@@ -1018,13 +1018,11 @@ needed to develop against either.
 Service-worker caching can mask changes during development. Use a hard reload,
 or "Update on reload" in the browser's Application panel.
 
-`http.server` does not read `.htaccess`, so the extensionless paths do not
-exist locally: open the standalone pages at `/ucl.html`,
-`/arcade.html`, `/worldcup.html`, `/cron.html`, `/crypto.html`, `/json.html`
-and `/diff.html` while developing. The links point at
-`/ucl`, `/arcade`, `/worldcup`, `/cron`, `/crypto`, `/json` and `/diff` and will 404 on
-the local server — that is expected, and the only part of the URL change that
-cannot be exercised without Apache.
+`http.server` does not read `.htaccess`, so extensionless paths return 404 when
+using standard `python -m http.server`. Run `python scripts/serve.py 8080` to
+serve `frontend/` with extensionless `/ucl`, `/arcade`, `/worldcup`, `/cron`,
+`/crypto`, `/json` and `/diff` routes automatically mapped to their `.html` files,
+matching production Apache rewrite behavior.
 
 To exercise the built output instead:
 
