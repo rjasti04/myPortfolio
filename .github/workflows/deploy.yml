@@ -543,6 +543,14 @@ jobs:
         run: |
           ssh "$EC2_USER@$EC2_HOST" bash -se <<'REMOTE'
           set -euo pipefail
+          sudo tee /etc/httpd/conf.d/rjasti.conf > /dev/null <<'CONF'
+          <Directory "/var/www/html">
+              Options -Indexes +FollowSymLinks
+              AllowOverride All
+              Require all granted
+          </Directory>
+          CONF
+          sudo httpd -t
           sudo systemctl restart fastapi.service
           sudo systemctl restart httpd
           REMOTE
@@ -634,6 +642,16 @@ jobs:
           else
             echo "GET /api/health -> 200"
           fi
+
+          # 4. Extensionless app routes resolve.
+          for app in ucl worldcup arcade cron crypto json diff; do
+            code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/$app" || echo 000)"
+            if [ "$code" != "200" ]; then
+              echo "::error::GET /$app returned $code - extensionless routing is broken"; failed=1
+            else
+              echo "GET /$app -> 200"
+            fi
+          done
 
           if [ "$failed" -ne 0 ]; then
             echo "::error::smoke test failed; rolling back"
