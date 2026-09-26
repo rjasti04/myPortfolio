@@ -544,10 +544,18 @@ jobs:
           ssh "$EC2_USER@$EC2_HOST" bash -se <<'REMOTE'
           set -euo pipefail
           sudo tee /etc/httpd/conf.d/rjasti.conf > /dev/null <<'CONF'
+          <IfModule !rewrite_module>
+              LoadModule rewrite_module modules/mod_rewrite.so
+          </IfModule>
           <Directory "/var/www/html">
               Options -Indexes +FollowSymLinks
               AllowOverride All
               Require all granted
+              RewriteEngine On
+              RewriteCond %{REQUEST_FILENAME} !-f
+              RewriteCond %{REQUEST_FILENAME} !-d
+              RewriteCond %{REQUEST_FILENAME}.html -f
+              RewriteRule ^(.*)$ $1.html [L]
           </Directory>
           CONF
           sudo httpd -t
@@ -611,7 +619,7 @@ jobs:
           failed=0
 
           # 1. The document root serves the app shell.
-          code="$(curl -fsS -o /tmp/index.out -w '%{http_code}' --max-time 15 "$SITE_URL/" || echo 000)"
+          code="$(curl -sS -o /tmp/index.out -w '%{http_code}' --max-time 15 "$SITE_URL/" || echo 000)"
           if [ "$code" != "200" ]; then
             echo "::error::GET / returned $code"; failed=1
           else
@@ -636,7 +644,7 @@ jobs:
           #    precisely because whether Apache strips /api decides which copy
           #    serves production, and getting that wrong is an outage that
           #    /health alone would not reveal if it were probed on the root mount.
-          code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/api/health" || echo 000)"
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/api/health" || echo 000)"
           if [ "$code" != "200" ]; then
             echo "::error::GET /api/health returned $code - prefix routing is broken"; failed=1
           else
@@ -645,7 +653,7 @@ jobs:
 
           # 4. Extensionless app routes resolve.
           for app in ucl worldcup arcade cron crypto json diff; do
-            code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/$app" || echo 000)"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$SITE_URL/$app" || echo 000)"
             if [ "$code" != "200" ]; then
               echo "::error::GET /$app returned $code - extensionless routing is broken"; failed=1
             else
