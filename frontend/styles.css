@@ -961,7 +961,7 @@ body {
 
 /* The browser's own pull-to-refresh, off - PullToRefresh in swipe-handler.js
    replaces it on every page. It had to: the AI panel's shell blocks the native
-  padding-inline: var(--space-sm);
+   gesture outright, so leaving it on elsewhere meant one spinner, threshold and
    release on that page and a different set on every other. Scoped to
    .js-enabled because without JS there is no replacement to fall back to, and
    the browser's version is then the only one there is.
@@ -970,12 +970,13 @@ body {
    the viewport; Chrome, whose own guidance for this is `body { overscroll-
    behavior-y: contain }`, honours either. Declaring both costs one selector
    and does not depend on which reading a browser took - the values agree, so
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+   whichever one wins propagates the same thing.
 
    -y alone. `contain` on both axes would also stop horizontal chaining, and
    navigation.js binds swipe-to-navigate on phones. */
 .js-enabled,
 .js-enabled body {
+  overscroll-behavior-y: contain;
 }
 
 body.nav-open {
