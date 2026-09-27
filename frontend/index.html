@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="author" content="Rajeev Jasti" />
-  <meta name="theme-color" content="#C5CF3F" />
+  <meta name="theme-color" content="#D88D31" />
   <meta name="description"
     content="Portfolio of Rajeev Jasti, Principal Data Engineer specializing in enterprise data platforms, backend services, and AI-enabled web applications." />
   <link rel="canonical" href="https://rjasti.com/" />
@@ -180,32 +180,16 @@
   <script>
     document.documentElement.classList.add("js-enabled");
   </script>
-  <!-- The landing portrait, and the LCP element - but not the same face on
-       both sides of the flip card's 901px boundary. Below it the card rests on
-       the FRONT face, as it always has. Above it the stylesheet rests it on the
-       BACK face instead (see "Above 900px the card rests on the STUDIO face" in
-       styles.css), so the front is the one behind the turn there. Hence two
-       preloads, each carrying the `media` its own face is actually on screen
-       for: one preload cannot warm both, and warming the wrong one is worse
-       than warming neither, because it spends the connection's first bytes on a
-       photograph the visitor has to click to see.
+  <!-- The landing portrait's studio face, and the LCP element at every width:
+       the card rests on it on a phone exactly as on a desktop (see "The card
+       rests on the STUDIO face" in styles.css), and the outdoor face is what
+       the turn brings round.
 
-       imagesrcset/imagesizes repeat each <picture> below verbatim: a bare href
+       imagesrcset/imagesizes repeat the <picture> below verbatim: a bare href
        preloads the 380w file while a wider viewport then goes on to fetch a
-       wider one, so the preload costs a round trip instead of saving one.
-
-       The back face keeps `loading="lazy" fetchpriority="low"` on the <img>
-       itself and that is deliberate, not an oversight this pair forgot to
-       update: neither attribute has a media-conditional form, so changing
-       either would change the phone too, and on a phone the back face is still
-       exactly what it was - off screen until a click. The desktop preload is
-       what gets the file there in time, and a lazy <img> whose bytes are
-       already in the cache decodes without a second fetch. -->
-  <link rel="preload" href="profile-cutout-380.webp" as="image" type="image/webp" media="(width <= 900px)"
-    imagesrcset="profile-cutout-380.webp 380w, profile-cutout-570.webp 570w, profile-cutout.webp 900w"
-    imagesizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)" />
-  <link rel="preload" href="profile-cutout-back-380.webp" as="image" type="image/webp" media="(width >= 901px)"
-    fetchpriority="high" imagesrcset="profile-cutout-back-380.webp 380w, profile-cutout-back.webp 497w"
+       wider one, so the preload costs a round trip instead of saving one. -->
+  <link rel="preload" href="profile-cutout-back-380.webp" as="image" type="image/webp" fetchpriority="high"
+    imagesrcset="profile-cutout-back-380.webp 380w, profile-cutout-back.webp 497w"
     imagesizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)" />
   <link rel="preload" href="styles.css" as="style" />
   <link rel="stylesheet" href="styles.css" />
@@ -617,30 +601,30 @@
                   <span class="color-picker-label">Primary</span>
                   <button type="button" class="color-input-wrapper" id="color-primary" data-color-key="primary"
                     aria-label="Primary color"
-                    data-color-value="#C5CF3F" style="--selected-color: #C5CF3F;" aria-haspopup="dialog"
+                    data-color-value="#D88D31" style="--selected-color: #D88D31;" aria-haspopup="dialog"
                     aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-primary">#C5CF3F</span>
+                    <span class="color-hex-display" id="hex-primary">#D88D31</span>
                   </button>
                 </div>
                 <div class="color-picker-group">
                   <span class="color-picker-label">Secondary</span>
                   <button type="button" class="color-input-wrapper" id="color-secondary" data-color-key="secondary"
                     aria-label="Secondary color"
-                    data-color-value="#3C82DD" style="--selected-color: #3C82DD;" aria-haspopup="dialog"
+                    data-color-value="#36C987" style="--selected-color: #36C987;" aria-haspopup="dialog"
                     aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-secondary">#3C82DD</span>
+                    <span class="color-hex-display" id="hex-secondary">#36C987</span>
                   </button>
                 </div>
                 <div class="color-picker-group">
                   <span class="color-picker-label">Highlight</span>
                   <button type="button" class="color-input-wrapper" id="color-accent" data-color-key="accent"
                     aria-label="Highlight color"
-                    data-color-value="#830FDB" style="--selected-color: #830FDB;" aria-haspopup="dialog"
+                    data-color-value="#9442D7" style="--selected-color: #9442D7;" aria-haspopup="dialog"
                     aria-expanded="false" aria-controls="theme-color-popover">
                     <span class="color-preview" aria-hidden="true"></span>
-                    <span class="color-hex-display" id="hex-accent">#830FDB</span>
+                    <span class="color-hex-display" id="hex-accent">#9442D7</span>
                   </button>
                 </div>
               </div>
@@ -742,8 +726,10 @@
       <section id="home" class="active" tabindex="-1">
         <div class="home-hero">
           <!-- Free-form portrait, not an avatar disc, and a flip card: the
-               face on top is the outdoor shot, and clicking it rotates the
-               studio shot that used to be the only portrait into view. Both
+               face on top is the studio shot at every width, and clicking it
+               rotates the outdoor shot into view. The class names still say
+               which photograph is which (`--front` outdoor, `--back` studio),
+               not which side is showing. Both
                sources are background-removed
                (scripts/generate_profile_cutout.py), so the page's own gradient
                runs behind either silhouette and the shape on the page is the
@@ -763,8 +749,8 @@
                The PNG fallback is the `img` src because JPEG cannot carry an
                alpha channel; each width/height pair is the intrinsic size of
                that face's widest source, and styles.css sets the rendered
-               width. The front face's box is the card's box - the back is
-               absolutely positioned into it - which is why
+               width. The studio face's box is the card's box - the outdoor
+               face is absolutely positioned into it - which is why
                generate_profile_cutout.py holds both mattes to one aspect
                ratio and fails the build if either drifts off it.
 
@@ -772,12 +758,11 @@
                asymmetry is deliberate. The front master is a 3024x4032
                original, so its ladder finally reaches the ~900w a 2x desktop
                asks for against the 450px cap in styles.css. The back is still
-               the 1254px master and stops at its matte's own 497 - which is
-               still affordable on a phone, where this face is on screen only
-               after a deliberate click, and is the accepted cost above 900px,
-               where it leads: 497 over the 450 CSS px the portrait caps at is
-               1.1x, so a desktop at 2x gets the one face on this page that is
-               not retina-sharp. The suit master is genuinely all the portrait
+               the 1254px master and stops at its matte's own 497 - the
+               accepted cost of it leading at every width: 497 over the 450 CSS
+               px the portrait caps at is 1.1x on a desktop, and a 390px phone
+               at 3x asks for ~840w, so neither gets a retina-sharp rest face.
+               The suit master is genuinely all the portrait
                there is - `--rebuild-matte --face back` in
                generate_profile_cutout.py reproduces it and cannot invent
                pixels. A higher-resolution re-shoot is the only fix. -->
@@ -796,7 +781,8 @@
                         profile-cutout-380.png 380w,
                         profile-cutout-570.png 570w,
                         profile-cutout.png 900w" sizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)"
-                      alt="" class="home-portrait-img" width="900" height="931" fetchpriority="high" loading="eager" />
+                      alt="" class="home-portrait-img" width="900" height="931" fetchpriority="low" loading="lazy"
+                      decoding="async" />
                   </picture>
                 </span>
 
@@ -810,8 +796,7 @@
                         profile-cutout-back-380.png 380w,
                         profile-cutout-back.png 497w"
                       sizes="(width <= 900px) min(72vw, 450px), clamp(375px, 40.5vw, 450px)" alt=""
-                      class="home-portrait-img" width="497" height="513" fetchpriority="low" loading="lazy"
-                      decoding="async" />
+                      class="home-portrait-img" width="497" height="513" fetchpriority="high" loading="eager" />
                   </picture>
                 </span>
               </span>

@@ -28,14 +28,14 @@ const FIXTURE = `<!DOCTYPE html><html><body>
         </div>
         <button type="button" id="theme-customizer-shuffle"></button>
         <p id="theme-customizer-status"></p>
-        <button type="button" id="color-primary" data-color-value="#C5CF3F" aria-expanded="false">
-          <span id="hex-primary">#C5CF3F</span>
+        <button type="button" id="color-primary" data-color-value="#D88D31" aria-expanded="false">
+          <span id="hex-primary">#D88D31</span>
         </button>
-        <button type="button" id="color-secondary" data-color-value="#3C82DD" aria-expanded="false">
-          <span id="hex-secondary">#3C82DD</span>
+        <button type="button" id="color-secondary" data-color-value="#36C987" aria-expanded="false">
+          <span id="hex-secondary">#36C987</span>
         </button>
-        <button type="button" id="color-accent" data-color-value="#830FDB" aria-expanded="false">
-          <span id="hex-accent">#830FDB</span>
+        <button type="button" id="color-accent" data-color-value="#9442D7" aria-expanded="false">
+          <span id="hex-accent">#9442D7</span>
         </button>
         <div id="theme-color-popover" hidden>
           <span id="color-popover-title"></span>

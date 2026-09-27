@@ -91,13 +91,13 @@ describe("build: caching contract", () => {
     });
 
     it("precaches the hashed LCP image, not a bare filename", () => {
-      const lcp = sw.precache.filter((u) => u.includes("profile-cutout-380"));
+      const lcp = sw.precache.filter((u) => u.includes("profile-cutout-back-380"));
       assert.strictEqual(
         lcp.length,
         1,
-        "expected exactly one profile-cutout-380 precache entry",
+        "expected exactly one profile-cutout-back-380 precache entry",
       );
-      assert.match(lcp[0], /^\/profile-cutout-380-[A-Za-z0-9_-]{8}\.webp$/);
+      assert.match(lcp[0], /^\/profile-cutout-back-380-[A-Za-z0-9_-]{8}\.webp$/);
     });
 
     // The precached width and the preloaded width have to be the same file:
@@ -116,7 +116,7 @@ describe("build: caching contract", () => {
       assert.ok(preload, "expected an image preload in dist/index.html");
       const href = preload[0].match(/\shref="([^"]+)"/);
       assert.ok(href, "image preload has no href");
-      const lcp = sw.precache.find((u) => u.includes("profile-cutout-380"));
+      const lcp = sw.precache.find((u) => u.includes("profile-cutout-back-380"));
       assert.strictEqual(
         `/${href[1]}`,
         lcp,

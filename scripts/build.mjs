@@ -599,15 +599,11 @@ async function main() {
     "/vendor/purify.min.js",
     "/vendor/marked.min.js",
     "/manifest.json",
-    // The LCP images, and the only hashed static assets in the shell. These are
-    // the landing portrait's two faces, and each has to stay the width
-    // index.html preloads for its own side of the 901px boundary - precaching
-    // a width the page never requests costs the install a fetch and still
-    // leaves the real LCP image cold. Two entries rather than one because the
-    // card rests on the front face below that boundary and on the back face
-    // above it, so an offline desktop and an offline phone open on different
-    // photographs.
-    shellUrl("profile-cutout-380.webp"),
+    // The LCP image, and the only hashed static asset in the shell: the
+    // landing portrait's studio face, which the card rests on at every width.
+    // It has to stay the width index.html preloads - precaching a width the
+    // page never requests costs the install a fetch and still leaves the real
+    // LCP image cold. The outdoor face is behind a click, so it is not here.
     shellUrl("profile-cutout-back-380.webp"),
   ].filter((p, i, all) => !p.endsWith(".map") && all.indexOf(p) === i);
 
