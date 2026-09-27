@@ -1,195 +1,341 @@
+/**
+ * The admin page's Users tab: every registered account, and the one action
+ * the admin can take on it - granting or revoking superuser access.
+ *
+ * Admin only. The server enforces it (`require_admin` on both routes) and
+ * refuses, with a 409, to change the configured admin or to grant an account
+ * that is unverified, inactive or deleted. The disabled buttons here only say
+ * so in advance.
+ */
+
 import { API_BASE } from "./analytics.js";
 import { authenticatedFetch } from "./auth.js";
+import { confirmAction } from "./confirm-dialog.js";
+import { showToast } from "./utils.js";
+import {
+  badge,
+  card,
+  dataTable,
+  el,
+  emptyState,
+  failureCard,
+  formatDate,
+  formatNumber,
+  icon,
+  pager,
+  searchField,
+  selectField,
+  skeleton,
+  timeCell,
+} from "./admin-ui.js";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 50;
+const ROLE_OPTIONS = [["", "All roles"], ["admin", "Admin"], ["superuser", "Superuser"], ["user", "User"]];
+const STATUS_OPTIONS = [
+  ["", "Any status"],
+  ["active", "Active"],
+  ["unverified", "Unverified"],
+  ["locked", "Locked"],
+  ["inactive", "Inactive"],
+  ["deleted", "Deleted"],
+];
+const ROLE_BADGES = {
+  admin: ["Admin", "admin", "crown"],
+  superuser: ["Superuser", "superuser", "shield-halved"],
+  user: ["User", "user", null],
+};
+const STATUS_BADGES = {
+  active: ["Active", "ok"],
+  unverified: ["Unverified", "warn"],
+  locked: ["Locked", "danger"],
+  inactive: ["Inactive", "muted"],
+  deleted: ["Deleted", "danger"],
+};
+// Why the action is unavailable, in the words the server's 409 would use.
+const BLOCKED = {
+  deleted: "Deleted accounts can't be granted access",
+  inactive: "Inactive accounts can't be granted access",
+  unverified: "The address must be verified first",
+};
+const COLUMNS = [
+  { key: "account", label: "Account", className: "admin-cell-account" },
+  { key: "role", label: "Role" },
+  { key: "status", label: "Status" },
+  { key: "security", label: "2FA" },
+  { key: "devices", label: "Signed in", align: "end" },
+  { key: "joined", label: "Joined", className: "admin-nowrap" },
+  { key: "last", label: "Last sign-in" },
+  { key: "access", label: "Superuser access", className: "admin-cell-action" },
+];
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function formatDate(value) {
-  if (!value) return "Never";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
-}
-
-export async function initAdminUsers() {
-  const section = document.getElementById("admin-user-management");
-  const root = document.getElementById("admin-users-root");
-  if (!section || !root) return;
-
-  section.hidden = false;
-  root.replaceChildren();
+export function createUsers(root, { onDenied = () => {} } = {}) {
   let search = "";
+  let role = "";
+  let status = "";
   let offset = 0;
-  let requestSequence = 0;
+  let loadSeq = 0;
+  let resultsHost = null;
 
-  const form = el("form", "admin-users-search");
-  form.setAttribute("role", "search");
-  const label = el("label", "sr-only", "Search email or username");
-  label.htmlFor = "admin-users-search-input";
-  const input = el("input", "admin-users-search-input");
-  input.id = label.htmlFor;
-  input.type = "search";
-  input.name = "search";
-  input.maxLength = 100;
-  input.placeholder = "Email or username";
-  const submit = el("button", "admin-users-search-submit", "Search");
-  submit.type = "submit";
-  form.append(label, input, submit);
-
-  const status = el("p", "admin-users-status", "Loading users...");
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
-
-  const tableWrap = el("div", "admin-users-table-wrap");
-  const table = el("table", "admin-users-table");
-  const head = document.createElement("thead");
-  const headerRow = document.createElement("tr");
-  ["Account", "Role", "Registered", "Last login", "Status", "Access"].forEach((text) => {
-    const cell = el("th", "", text);
-    cell.scope = "col";
-    headerRow.appendChild(cell);
-  });
-  head.appendChild(headerRow);
-  const body = document.createElement("tbody");
-  table.append(head, body);
-  tableWrap.appendChild(table);
-
-  const pager = el("div", "admin-users-pager");
-  const previous = el("button", "admin-users-page-btn", "Previous");
-  previous.type = "button";
-  previous.disabled = true;
-  const pageLabel = el("span", "admin-users-page-label", "");
-  const next = el("button", "admin-users-page-btn", "Next");
-  next.type = "button";
-  next.disabled = true;
-  pager.append(previous, pageLabel, next);
-  root.append(form, status, tableWrap, pager);
-
-  function clearSensitiveContent() {
-    section.hidden = true;
+  function clear() {
+    loadSeq += 1;
     root.replaceChildren();
-  }
-
-  function renderRows(users) {
-    body.replaceChildren();
-    users.forEach((user) => {
-      const row = document.createElement("tr");
-      const account = document.createElement("td");
-      account.append(el("strong", "admin-users-name", user.username || "Unnamed"));
-      account.append(el("span", "admin-users-email", user.email));
-      const role = el("td", "", user.role === "admin" ? "Admin" : user.role === "superuser" ? "Superuser" : "User");
-      const registered = el("td", "", formatDate(user.created_at));
-      const lastLogin = el("td", "", formatDate(user.last_login));
-      const accountStatus = user.deleted_at
-        ? "Deleted"
-        : !user.is_active
-          ? "Inactive"
-          : user.email_verified_at
-            ? "Verified"
-            : "Unverified";
-      const state = el("td", "", accountStatus);
-      const access = document.createElement("td");
-      const isAdmin = user.role === "admin";
-      const disabled = isAdmin || Boolean(user.deleted_at);
-      if (disabled) {
-        access.appendChild(el("span", "admin-users-protected", isAdmin ? "Protected" : "Unavailable"));
-      } else {
-        const enabled = user.role === "superuser";
-        const button = el("button", "admin-users-role-btn", enabled ? "Revoke" : "Grant");
-        button.type = "button";
-        button.dataset.userId = user.id;
-        button.dataset.enabled = String(enabled);
-        button.setAttribute("aria-label", `${enabled ? "Revoke" : "Grant"} superuser access for ${user.email}`);
-        access.appendChild(button);
-      }
-      row.append(account, role, registered, lastLogin, state, access);
-      body.appendChild(row);
-    });
-  }
-
-  async function load() {
-    const sequence = ++requestSequence;
-    status.textContent = "Loading users...";
-    previous.disabled = true;
-    next.disabled = true;
-    const url = `${API_BASE}/admin/users?search=${encodeURIComponent(search)}&offset=${offset}&limit=${PAGE_SIZE}`;
-    try {
-      const response = await authenticatedFetch(url);
-      if (sequence !== requestSequence) return;
-      if (response.status === 403 || response.status === 401) {
-        clearSensitiveContent();
-        return;
-      }
-      if (!response.ok) throw new Error("request failed");
-      const data = await response.json();
-      renderRows(data.items || []);
-      const total = Number(data.total) || 0;
-      const first = total ? offset + 1 : 0;
-      const last = Math.min(offset + PAGE_SIZE, total);
-      status.textContent = total ? `Showing ${first}-${last} of ${total} users.` : "No users found.";
-      pageLabel.textContent = total ? `${first}-${last} of ${total}` : "0 users";
-      previous.disabled = offset === 0;
-      next.disabled = offset + PAGE_SIZE >= total;
-    } catch {
-      if (sequence !== requestSequence) return;
-      body.replaceChildren();
-      status.textContent = "Could not load users. Try again.";
-      status.setAttribute("role", "alert");
-    }
-  }
-
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    search = input.value.trim();
+    resultsHost = null;
+    search = "";
+    role = "";
+    status = "";
     offset = 0;
-    status.setAttribute("role", "status");
-    await load();
-  });
-  previous.addEventListener("click", async () => {
-    offset = Math.max(0, offset - PAGE_SIZE);
-    await load();
-  });
-  next.addEventListener("click", async () => {
-    offset += PAGE_SIZE;
-    await load();
-  });
-  body.addEventListener("click", async (event) => {
-    const button = event.target.closest("button[data-user-id]");
-    if (!button) return;
-    const enabled = button.dataset.enabled !== "true";
-    const email = button.dataset.email;
-    if (!window.confirm(`${enabled ? "Grant" : "Revoke"} superuser access for ${email}?`)) return;
-    button.disabled = true;
-    status.setAttribute("role", "status");
-    status.textContent = "Updating account access...";
+  }
+
+  function denied() {
+    clear();
+    onDenied();
+  }
+
+  function build() {
+    root.replaceChildren();
+    const toolbar = el("div", "admin-toolbar");
+    const restart = () => {
+      offset = 0;
+      fetchPage();
+    };
+    toolbar.append(
+      searchField({
+        id: "admin-users-search",
+        label: "Search email or username",
+        placeholder: "Email or username",
+        value: search,
+        onSubmit: (value) => {
+          search = value;
+          restart();
+        },
+      }),
+      selectField({
+        id: "admin-users-role",
+        label: "Role",
+        options: ROLE_OPTIONS,
+        value: role,
+        onChange: (value) => {
+          role = value;
+          restart();
+        },
+      }),
+      selectField({
+        id: "admin-users-status",
+        label: "Status",
+        options: STATUS_OPTIONS,
+        value: status,
+        onChange: (value) => {
+          status = value;
+          restart();
+        },
+      }),
+    );
+    root.appendChild(toolbar);
+    resultsHost = el("div", "admin-results");
+    resultsHost.setAttribute("aria-live", "polite");
+    root.appendChild(resultsHost);
+  }
+
+  function url() {
+    const params = new URLSearchParams({ offset: String(offset), limit: String(PAGE_SIZE) });
+    if (search) params.set("search", search);
+    if (role) params.set("role", role);
+    if (status) params.set("status", status);
+    return `${API_BASE}/admin/users?${params}`;
+  }
+
+  async function fetchPage() {
+    const seq = ++loadSeq;
+    if (!resultsHost) build();
+    if (!resultsHost.childElementCount) resultsHost.appendChild(skeleton(5));
+    root.dataset.busy = "true";
+    let result;
     try {
-      const response = await authenticatedFetch(
-        `${API_BASE}/admin/users/${button.dataset.userId}/superuser`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled }),
-        }
+      const response = await authenticatedFetch(url());
+      result = response.ok ? { data: await response.json() } : { error: response.status };
+    } catch {
+      result = { error: "network" };
+    }
+    if (seq !== loadSeq) return false;
+    root.dataset.busy = "false";
+    if (result.error === 401 || result.error === 403) {
+      denied();
+      return false;
+    }
+    paint(result);
+    return true;
+  }
+
+  function accountCell(user) {
+    const wrap = el("div", "admin-account");
+    const avatar = el("span", "admin-avatar", (user.username || user.email || "?").charAt(0).toUpperCase());
+    avatar.setAttribute("aria-hidden", "true");
+    const text = el("div", "admin-stack");
+    text.appendChild(el("span", "admin-account-name", user.username || "No display name"));
+    text.appendChild(el("span", "admin-account-email", user.email));
+    wrap.append(avatar, text);
+    return wrap;
+  }
+
+  function roleCell(user) {
+    const [label, variant, glyph] = ROLE_BADGES[user.role] || ROLE_BADGES.user;
+    const wrap = el("div", "admin-stack");
+    wrap.appendChild(badge(label, variant, glyph));
+    if (user.role === "superuser" && user.superuser_granted_at) {
+      const since = el("span", "admin-muted admin-small", `since ${formatDate(user.superuser_granted_at, { time: false })}`);
+      wrap.appendChild(since);
+    }
+    return wrap;
+  }
+
+  function statusCell(user) {
+    const [label, variant] = STATUS_BADGES[user.status] || STATUS_BADGES.active;
+    const wrap = el("div", "admin-stack");
+    wrap.appendChild(badge(label, variant));
+    if (user.status === "locked" && user.locked_until) {
+      wrap.appendChild(el("span", "admin-muted admin-small", `until ${formatDate(user.locked_until)}`));
+    }
+    if (user.status === "deleted" && user.deleted_at) {
+      wrap.appendChild(el("span", "admin-muted admin-small", `on ${formatDate(user.deleted_at, { time: false })}`));
+    }
+    return wrap;
+  }
+
+  function accessCell(user) {
+    if (user.role === "admin") {
+      return el("span", "admin-muted admin-small", "Set by ADMIN_EMAIL");
+    }
+    const granted = user.role === "superuser" || Boolean(user.superuser_granted_at);
+    const blocked = !granted ? BLOCKED[user.status] : null;
+    if (blocked) return el("span", "admin-muted admin-small", blocked);
+    const button = el("button", `admin-btn ${granted ? "admin-btn--danger" : "admin-btn--accent"}`);
+    button.type = "button";
+    button.dataset.userId = user.id;
+    button.append(
+      icon(granted ? "user" : "shield-halved"),
+      el("span", "", granted ? "Revoke" : "Make superuser")
+    );
+    button.setAttribute(
+      "aria-label",
+      `${granted ? "Revoke superuser access from" : "Make superuser:"} ${user.email}`
+    );
+    button.addEventListener("click", () => changeAccess(user, !granted));
+    return button;
+  }
+
+  async function changeAccess(user, enabled) {
+    const who = user.username ? `${user.username} (${user.email})` : user.email;
+    const confirmed = await confirmAction(
+      enabled
+        ? {
+            title: "Make this account a superuser?",
+            body: `${who} will see the site's traffic and AI usage on this page. They will not see visitor addresses or other accounts, and you can revoke this at any time.`,
+            confirmLabel: "Make superuser",
+            destructive: false,
+          }
+        : {
+            title: "Revoke superuser access?",
+            body: `${who} will lose access to this page on their next request.`,
+            confirmLabel: "Revoke access",
+            destructive: true,
+          }
+    );
+    const buttonFor = () =>
+      [...(resultsHost?.querySelectorAll("button[data-user-id]") || [])].find(
+        (candidate) => candidate.dataset.userId === String(user.id)
       );
-      if (response.status === 403 || response.status === 401) {
-        clearSensitiveContent();
+    if (!confirmed) {
+      buttonFor()?.focus();
+      return;
+    }
+    const button = buttonFor();
+    if (button) button.disabled = true;
+    try {
+      const response = await authenticatedFetch(`${API_BASE}/admin/users/${user.id}/superuser`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (response.status === 401 || response.status === 403) {
+        denied();
         return;
       }
-      if (!response.ok) throw new Error("request failed");
-      status.textContent = `Superuser access ${enabled ? "granted" : "revoked"}.`;
-      await load();
-      if (!section.hidden) status.textContent = `Superuser access ${enabled ? "granted" : "revoked"}.`;
-    } catch {
-      button.disabled = false;
-      status.setAttribute("role", "alert");
-      status.textContent = "Could not update access. Try again.";
+      if (!response.ok) {
+        let detail = "Could not update access. Try again.";
+        try {
+          detail = (await response.json())?.detail || detail;
+        } catch {
+          /* keep the generic message */
+        }
+        throw new Error(detail);
+      }
+      showToast(enabled ? `${user.email} is now a superuser.` : `Superuser access revoked for ${user.email}.`, "success");
+      await fetchPage();
+      // The row was re-rendered; put focus back where the admin left it.
+      buttonFor()?.focus();
+    } catch (error) {
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.focus();
+      }
+      showToast(error.message || "Could not update access. Try again.", "error");
     }
-  });
+  }
 
-  await load();
+  function paint({ data, error }) {
+    resultsHost.replaceChildren();
+    if (error || !data) {
+      resultsHost.appendChild(failureCard("Registered users", "user", () => fetchPage()));
+      return;
+    }
+    const filtered = Boolean(search || role || status);
+    const { node, body } = card({
+      title: "Registered users",
+      iconName: "user",
+      meta: `${formatNumber(data.total)} account${data.total === 1 ? "" : "s"}${filtered ? " match" : ""}`,
+      className: "admin-card--table",
+    });
+    if (!data.items?.length) {
+      body.appendChild(emptyState(filtered ? "No account matches these filters." : "No accounts yet."));
+    } else {
+      body.appendChild(
+        dataTable({
+          caption: "Registered users",
+          columns: COLUMNS,
+          rows: data.items,
+          rowKey: (user) => String(user.id),
+          cell: (user, column) => {
+            switch (column.key) {
+              case "account": return accountCell(user);
+              case "role": return roleCell(user);
+              case "status": return statusCell(user);
+              case "security":
+                return user.is_totp_enabled ? badge("On", "ok", "shield-halved") : badge("Off", "muted");
+              case "devices": return formatNumber(user.live_sessions);
+              case "joined": return formatDate(user.created_at, { time: false });
+              case "last": return user.last_login ? timeCell(user.last_login) : el("span", "admin-muted", "Never");
+              default: return accessCell(user);
+            }
+          },
+        })
+      );
+      if (data.total > data.limit) {
+        body.appendChild(
+          pager({
+            offset: data.offset,
+            limit: data.limit,
+            total: data.total,
+            noun: "accounts",
+            onChange: (next) => {
+              offset = next;
+              fetchPage();
+            },
+          })
+        );
+      }
+    }
+    resultsHost.appendChild(node);
+  }
+
+  return { load: () => fetchPage(), clear };
 }

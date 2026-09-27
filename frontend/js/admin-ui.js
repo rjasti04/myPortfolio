@@ -1,0 +1,273 @@
+/**
+ * DOM helpers shared by the admin page's three tabs.
+ *
+ * Every string that could have come from a visitor - an email, a username, a
+ * user agent, a terminal command, a page path - reaches the document through
+ * `textContent`, never through markup. That is the rule the whole admin page
+ * leans on, and the reason there is no `innerHTML` in any admin module.
+ */
+
+export function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+/** A Font Awesome glyph. Only names already in the vendored subset render. */
+export function icon(name, className = "") {
+  const node = el("i", `fas fa-${name}${className ? ` ${className}` : ""}`);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+export function formatNumber(value) {
+  return Number(value || 0).toLocaleString();
+}
+
+export function formatPercent(ratio, digits = 1) {
+  return `${(Number(ratio || 0) * 100).toFixed(digits)}%`;
+}
+
+function toDate(value) {
+  if (!value) return null;
+  // The API's SQLite dev backend returns naive UTC; say so, or the browser
+  // reads it as local time and every figure shifts by the visitor's offset.
+  const text = String(value);
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatDate(value, { time = true } = {}) {
+  const date = toDate(value);
+  if (!date) return "—";
+  return date.toLocaleString(undefined, time
+    ? { dateStyle: "medium", timeStyle: "short" }
+    : { dateStyle: "medium" });
+}
+
+/** "5 min ago", with the exact time kept for the title attribute. */
+export function relativeTime(value, now = Date.now()) {
+  const date = toDate(value);
+  if (!date) return "—";
+  const seconds = Math.round((now - date.getTime()) / 1000);
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days} d ago`;
+  return formatDate(value, { time: false });
+}
+
+/** A <time> element: relative text, exact time on hover and for AT. */
+export function timeCell(value) {
+  const date = toDate(value);
+  if (!date) return el("span", "admin-muted", "—");
+  const node = el("time", "admin-time", relativeTime(value));
+  node.dateTime = date.toISOString();
+  node.title = formatDate(value);
+  return node;
+}
+
+/** A small pill. `variant` picks the colour family: admin, superuser, user,
+ *  ok, warn, danger, info, new, live, muted. */
+export function badge(text, variant = "muted", iconName = null) {
+  const node = el("span", `admin-badge admin-badge--${variant}`);
+  if (iconName) node.appendChild(icon(iconName));
+  node.appendChild(el("span", "", text));
+  return node;
+}
+
+export function card({ title, iconName = null, meta = null, className = "" } = {}) {
+  const node = el("section", `admin-card${className ? ` ${className}` : ""}`);
+  // A <div>, not a <header>: styles.css styles the bare `header` element as
+  // the site's sticky pill, and a card head would inherit all of it.
+  const head = el("div", "admin-card-head");
+  const heading = el("h2", "admin-card-title");
+  if (iconName) heading.appendChild(icon(iconName));
+  heading.appendChild(el("span", "", title));
+  head.appendChild(heading);
+  if (meta) head.appendChild(typeof meta === "string" ? el("span", "admin-card-meta", meta) : meta);
+  const body = el("div", "admin-card-body");
+  node.append(head, body);
+  return { node, body };
+}
+
+/** A card that says it failed. Painting zeroes instead would report a
+ *  measurement nobody took. */
+export function failureCard(title, iconName, onRetry) {
+  const { node, body } = card({ title, iconName, className: "admin-card--error" });
+  const message = el("p", "admin-empty admin-empty--error", "Could not load this panel.");
+  message.setAttribute("role", "alert");
+  body.appendChild(message);
+  if (onRetry) {
+    const retry = el("button", "admin-btn admin-btn--quiet");
+    retry.type = "button";
+    retry.append(icon("rotate-right"), el("span", "", "Retry"));
+    retry.addEventListener("click", onRetry);
+    body.appendChild(retry);
+  }
+  return node;
+}
+
+export function emptyState(text, iconName = "circle-info") {
+  const node = el("div", "admin-empty");
+  node.append(icon(iconName), el("span", "", text));
+  return node;
+}
+
+export function statTile({ label, value, hint = null, iconName = null, tone = "" }) {
+  const node = el("div", `admin-kpi${tone ? ` admin-kpi--${tone}` : ""}`);
+  const head = el("span", "admin-kpi-label");
+  if (iconName) head.appendChild(icon(iconName));
+  head.appendChild(el("span", "", label));
+  // Absent measurements read as an em dash, never as zero.
+  node.append(head, el("span", "admin-kpi-value", value ?? "—"));
+  if (hint) node.appendChild(el("span", "admin-kpi-hint", hint));
+  return node;
+}
+
+/** Horizontal bars, scaled to the largest row. */
+export function barList(rows, { label, value, emptyText, detail = null }) {
+  if (!rows || !rows.length) return emptyState(emptyText);
+  const peak = Math.max(...rows.map((row) => Number(value(row)) || 0), 1);
+  const list = el("ul", "admin-bars");
+  rows.forEach((row) => {
+    const amount = Number(value(row)) || 0;
+    const item = el("li", "admin-bar");
+    const fill = el("span", "admin-bar-fill");
+    fill.setAttribute("aria-hidden", "true");
+    fill.style.width = `${Math.max(2, Math.round((amount / peak) * 100))}%`;
+    const text = el("span", "admin-bar-text");
+    text.appendChild(el("span", "admin-bar-label", String(label(row) ?? "unknown")));
+    const extra = detail ? detail(row) : null;
+    if (extra) text.appendChild(el("span", "admin-bar-detail", extra));
+    item.append(fill, text, el("span", "admin-bar-value", formatNumber(amount)));
+    list.appendChild(item);
+  });
+  return list;
+}
+
+/**
+ * A table whose rows reflow into cards on narrow screens. Each cell carries
+ * its column's name in `data-label`, which the stylesheet prints above the
+ * value once the header row is hidden.
+ *
+ * columns: [{ key, label, className?, align? }]
+ * cell(row, column) returns a Node, a string or a number.
+ */
+export function dataTable({ caption, columns, rows, cell, rowKey = null }) {
+  const wrap = el("div", "admin-table-wrap");
+  const table = el("table", "admin-table");
+  table.appendChild(el("caption", "sr-only", caption));
+  const head = el("thead");
+  const headRow = el("tr");
+  columns.forEach((column) => {
+    const th = el("th", column.align === "end" ? "is-num" : "", column.label);
+    th.scope = "col";
+    headRow.appendChild(th);
+  });
+  head.appendChild(headRow);
+  const body = el("tbody");
+  rows.forEach((row) => {
+    const tr = el("tr");
+    if (rowKey) tr.dataset.key = rowKey(row);
+    columns.forEach((column) => {
+      const td = el("td", [column.className, column.align === "end" ? "is-num" : ""].filter(Boolean).join(" "));
+      td.dataset.label = column.label;
+      const content = cell(row, column);
+      if (content && typeof content === "object" && content.nodeType) td.appendChild(content);
+      else td.textContent = content ?? "—";
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.append(head, body);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+/** Previous / range / Next. `onChange(offset)` receives the new offset. */
+export function pager({ offset, limit, total, noun, onChange }) {
+  const nav = el("nav", "admin-pager");
+  nav.setAttribute("aria-label", `${noun} pages`);
+  const first = total ? offset + 1 : 0;
+  const last = Math.min(offset + limit, total);
+  const previous = el("button", "admin-btn admin-btn--quiet");
+  previous.type = "button";
+  previous.append(icon("chevron-left"), el("span", "", "Previous"));
+  previous.disabled = offset <= 0;
+  previous.addEventListener("click", () => onChange(Math.max(0, offset - limit)));
+  const next = el("button", "admin-btn admin-btn--quiet");
+  next.type = "button";
+  next.append(el("span", "", "Next"), icon("chevron-right"));
+  next.disabled = offset + limit >= total;
+  next.addEventListener("click", () => onChange(offset + limit));
+  const range = el(
+    "span",
+    "admin-pager-range",
+    total ? `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)}` : `No ${noun}`
+  );
+  nav.append(previous, range, next);
+  return nav;
+}
+
+/** A labelled <select>; `onChange(value)` fires on change. */
+export function selectField({ id, label, options, value, onChange }) {
+  const wrap = el("label", "admin-field");
+  wrap.htmlFor = id;
+  wrap.appendChild(el("span", "admin-field-label", label));
+  const select = el("select", "admin-select");
+  select.id = id;
+  options.forEach(([optionValue, text]) => {
+    const option = el("option", "", text);
+    option.value = optionValue;
+    option.selected = optionValue === value;
+    select.appendChild(option);
+  });
+  select.addEventListener("change", () => onChange(select.value));
+  wrap.appendChild(select);
+  return wrap;
+}
+
+/** A search form: a labelled input and a submit button. */
+export function searchField({ id, label, placeholder, value, maxLength = 100, pattern = null, onSubmit }) {
+  const form = el("form", "admin-search");
+  form.setAttribute("role", "search");
+  const labelNode = el("label", "sr-only", label);
+  labelNode.htmlFor = id;
+  const field = el("div", "admin-search-field");
+  const input = el("input", "admin-search-input");
+  input.id = id;
+  input.type = "search";
+  input.name = id;
+  input.maxLength = maxLength;
+  input.placeholder = placeholder;
+  input.value = value || "";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  if (pattern) input.pattern = pattern;
+  field.append(icon("magnifying-glass", "admin-search-icon"), input);
+  const submit = el("button", "admin-btn admin-btn--primary", "Search");
+  submit.type = "submit";
+  form.append(labelNode, field, submit);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (pattern && input.value && !input.checkValidity?.()) {
+      input.reportValidity?.();
+      return;
+    }
+    onSubmit(input.value.trim());
+  });
+  return form;
+}
+
+/** Placeholder rows while the first answer is in flight. */
+export function skeleton(lines = 3) {
+  const node = el("div", "admin-skeleton");
+  node.setAttribute("aria-hidden", "true");
+  for (let index = 0; index < lines; index += 1) node.appendChild(el("span", "admin-skeleton-line"));
+  return node;
+}
