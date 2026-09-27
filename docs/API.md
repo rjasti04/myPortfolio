@@ -761,11 +761,11 @@ not reachable from the browser to delete one by one.
 
 ## Owner analytics 🔒
 
-Aggregate reads across **every** session, gated by `require_owner`
-(`server/auth/dependencies.py`): `get_current_user`, then the caller's email
-must equal `OWNER_EMAIL`. Unset denies everyone — a misconfigured deploy that
-silently published every visitor's browsing to any registered account is a
-worse failure than one that locks the owner out.
+Aggregate reads across **every** visitor session are gated by
+`require_superuser` (`server/auth/dependencies.py`): the configured admin and
+accounts with an admin-granted superuser flag may read the aggregates. An
+unset `ADMIN_EMAIL` denies both roles. Raw IP analytics and account management
+remain configured-admin-only through `require_admin`.
 
 Every route takes `days` (1–365, default 30). The ceiling is deliberate: these
 are aggregates over a table that never shrinks: `ix_events_created_type` and
@@ -779,6 +779,12 @@ query that eventually times out.
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
 | `GET /admin/analytics/commands` | `terminal_command` counts by name, with recognised vs. mistyped (`limit` 1–100, default 25) |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
+| `GET /admin/analytics/ip-activity` | Admin-only anonymous visitor event counts grouped by IP, last event time and share of all matching events (`offset` 0–1,000,000; `limit` 1–100, default 25) |
+
+The IP endpoint includes only `user_sessions.user_id IS NULL` and events in the
+selected window. Its share denominator covers all qualifying anonymous-session
+events, including IP rows beyond the returned page. It does not return user
+agents or registered-user login history.
 
 `distinct_ips` is a **floor on people, not a count of them**: an office NATs to
 one address and a phone roams across several.
@@ -794,6 +800,22 @@ total branches all read.
 `chat_routes` has written those rows after every completed stream since the
 telemetry landed, and the chat UI reports per-conversation totals from its own
 metrics frames, so the monthly figure existed only in the table.
+
+## Admin user management 🔒
+
+These routes require the configured admin, not a delegated superuser:
+
+| Route | Returns or changes |
+| :--- | :--- |
+| `GET /admin/users` | Allowlisted user identity/status fields; optional case-insensitive `search` over email and username, `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `PATCH /admin/users/{user_id}/superuser` | Sets `{"enabled": true}` to grant or `false` to revoke; idempotent state changes are no-ops |
+
+The list includes soft-deleted rows marked by `deleted_at`. Password hashes,
+TOTP secrets, token data, and lockout internals are never serialized. The
+configured admin cannot be changed, and deleted accounts cannot be granted
+superuser access. Actual grant/revoke changes and the acting admin are written
+to `audit_events` in the same transaction. Effective roles are resolved from
+the live user row on each request, so revocation takes effect immediately.
 
 ---
 
@@ -882,7 +904,9 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/*` | `owner-analytics.js` — lazily imported by `activity.js`; a 401/403 leaves the section as a visitor sees it |
+| `GET /admin/analytics/{overview,funnel,commands,llm}` | `owner-analytics.js` on `/admin`; configured admin and delegated superusers |
+| `GET /admin/analytics/ip-activity` | `owner-analytics.js` on `/admin`; configured admin only |
+| `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |
 | `GET/DELETE /chat/history*` | `chat.js` — `syncServerHistory()` lists on load and on `auth-changed`, `hydrateSession()` fetches one transcript when its rail row is opened, `deleteRemoteConversation()` removes one server copy and `deleteAllRemoteConversations()` empties the account behind **Delete all** |

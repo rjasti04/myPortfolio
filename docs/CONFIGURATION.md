@@ -228,18 +228,18 @@ its HTML part and builds `Reply-To` with `formataddr` rather than an f-string.
 
 ---
 
-## Owner analytics
+## Admin access
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `OWNER_EMAIL` | *(unset)* | The one account allowed to read `/admin/analytics/*` |
+| `ADMIN_EMAIL` | *(unset)* | Verified account identity for the configured admin; an explicitly empty value disables admin and delegated roles |
+| `OWNER_EMAIL` | *(legacy fallback)* | Used only when `ADMIN_EMAIL` is not set, to preserve existing deployments |
 
-**Unset denies everyone.** `users` has no role column, and adding one for a
-site with a single real account would be a schema change in service of a
-constant; an env var is smaller and reversible. It fails closed on purpose: a
-misconfigured deploy that silently published every visitor's browsing to any
-registered account is a worse failure than one that locks the owner out of his
-own dashboard.
+The configured admin and admin-granted superusers can read aggregate analytics.
+Only the configured admin can list users, change superuser grants, or view raw
+visitor IP activity. A delegated grant is stored on the user row and is ignored
+while `ADMIN_EMAIL` resolves to an empty value; no database role migration is
+required.
 
 ---
 

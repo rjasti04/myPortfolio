@@ -10,6 +10,8 @@
 
 import { API_BASE } from "./analytics.js";
 import { authenticatedFetch, getAuthToken, isRejectedResponse, logoutUser } from "./auth.js";
+import { initTheme } from "./theme.js";
+import { initAdminUsers } from "./admin-users.js";
 import { initOwnerAnalytics } from "./owner-analytics.js";
 import { escapeHTML, showToast } from "./utils.js";
 
@@ -21,11 +23,24 @@ function showState(id) {
   }
 }
 
+function clearPrivateContent() {
+  const analytics = document.getElementById("act-owner");
+  if (analytics) {
+    analytics.hidden = true;
+    analytics.replaceChildren();
+  }
+  const users = document.getElementById("admin-user-management");
+  const userRoot = document.getElementById("admin-users-root");
+  if (users) users.hidden = true;
+  if (userRoot) userRoot.replaceChildren();
+}
+
 async function setupLogout() {
   const button = document.getElementById("admin-logout-btn");
   if (!button || logoutBound) return;
   logoutBound = true;
   button.addEventListener("click", async () => {
+    clearPrivateContent();
     await logoutUser();
     showToast("Signed out.", "success");
     window.location.href = "/";
@@ -33,6 +48,8 @@ async function setupLogout() {
 }
 
 export async function initAdminPage() {
+  clearPrivateContent();
+  initTheme();
   setupLogout();
 
   if (!getAuthToken()) {
@@ -54,7 +71,8 @@ export async function initAdminPage() {
     }
 
     const user = await res.json();
-    if (user.role !== "admin") {
+    if (user.role !== "admin" && user.role !== "superuser") {
+    clearPrivateContent();
       showState("admin-state-denied");
       return;
     }
@@ -67,8 +85,12 @@ export async function initAdminPage() {
     if (authContainer) authContainer.hidden = false;
 
     showState("admin-state-content");
-    await initOwnerAnalytics();
+    await Promise.all([
+      initOwnerAnalytics({ isAdmin: user.role === "admin" }),
+      user.role === "admin" ? initAdminUsers() : Promise.resolve(),
+    ]);
   } catch {
+    clearPrivateContent();
     showState("admin-state-error");
   }
 }

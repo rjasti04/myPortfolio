@@ -122,12 +122,19 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (80 lines)
+### `admin.js` (102 lines)
 
-`initAdminPage()` — verifies `/auth/me` and the returned `admin` role before
-showing the private page or initializing owner analytics. Signed-out and
-non-admin visitors get distinct states; every analytics endpoint still checks
-authorization on the server.
+`initAdminPage()` — initializes the saved theme, verifies `/auth/me`, and
+admits the configured `admin` or a delegated `superuser` to the aggregate
+dashboard. Only `admin` initializes the user manager and raw-IP panel. API
+routes enforce the same role boundary; private content is cleared on denial
+and sign-out.
+
+### `admin-users.js` (195 lines)
+
+`initAdminUsers()` — admin-only searchable/paginated user list and audited
+superuser grant/revoke controls. It renders database values as text, protects
+the configured admin and deleted accounts, and clears the list on 401/403.
 
 ### `app-logic.js` (46 lines)
 
@@ -574,12 +581,12 @@ invalid inside `role="listbox"`, so the kind is a badge *inside* each option
 Find-in-page is not a substitute: the router keeps one section in the DOM at a
 time, so the browser never has the other seven to search.
 
-### `owner-analytics.js` (316 lines)
+### `owner-analytics.js` (367 lines)
 
-`initOwnerAnalytics()` — the aggregate analytics panel on the dedicated Admin
-page. `admin.js` calls it only after `/auth/me` confirms the current caller is
-an admin; the `/admin/analytics/*` endpoints independently enforce the same
-server-side authorization. A rejected analytics request clears the panel.
+`initOwnerAnalytics({isAdmin})` — renders the aggregate analytics panel for
+admins and delegated superusers. Only admins request and see the separate
+per-IP visitor activity card; the endpoint independently requires the
+configured admin. A rejected aggregate request clears the panel.
 
 The window picker paints only the latest click's answer (`loadSeq`): a slower
 90-day query used to land after a 7-day one and sit under the pressed 7d button.
@@ -1062,15 +1069,17 @@ entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (29 lines)
+### `theme-prepaint.js` (33 lines)
 
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
 `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
 anything else falls to `prefers-color-scheme` - with the storage read guarded.
-Those pages hard-code `data-theme="dark"` as the no-JS default and used to apply
-a saved light theme at `DOMContentLoaded`, a visible dark flash. It is a file
-rather than an inline script because the four pages' CSP is
+The Dev Tools pages use the root attribute; when `/admin` loads it after the
+body opens, it also applies `body.dark-theme` and the root `color-scheme`. The
+Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used to
+apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is a
+file rather than an inline script because their CSP is
 `script-src 'self'`; `scripts/build.mjs` builds it as its own IIFE entry, the
 same way as `theme-bootstrap.js`. Each app's module still runs its own theme
 code afterwards, which syncs the toggle's icon and label and the

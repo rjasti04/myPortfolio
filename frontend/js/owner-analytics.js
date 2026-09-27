@@ -73,7 +73,7 @@ function barList(rows, { labelKey, valueKey, emptyText }) {
   return list;
 }
 
-export async function initOwnerAnalytics() {
+export async function initOwnerAnalytics({ isAdmin = false } = {}) {
   const root = document.getElementById("act-owner");
   if (!root) return;
 
@@ -96,8 +96,17 @@ export async function initOwnerAnalytics() {
   let loadSeq = 0;
 
   async function load() {
+    const panels = isAdmin
+      ? [
+          ...PANELS,
+          {
+            key: "ipActivity",
+            url: (days) => `${API_BASE}/admin/analytics/ip-activity?days=${days}&offset=0&limit=25`,
+          },
+        ]
+      : PANELS;
     const results = await Promise.all(
-      PANELS.map(async ({ key, url }) => {
+      panels.map(async ({ key, url }) => {
         try {
           const res = await authenticatedFetch(url(days));
           if (!res.ok) return { key, error: res.status };
@@ -205,6 +214,9 @@ export async function initOwnerAnalytics() {
     const body = document.getElementById("act-owner-body");
     if (!body) return;
     body.replaceChildren();
+    const rail = el("div", "act-owner-rail");
+    const grid = el("div", "act-owner-grid");
+    body.append(rail, grid);
 
     // --- Reach -------------------------------------------------------------
     const overview = results.overview;
@@ -222,8 +234,8 @@ export async function initOwnerAnalytics() {
           formatNumber((data.event_types || []).reduce((sum, row) => sum + row.count, 0))
         )
       );
-      body.appendChild(card("Reach", stats));
-      body.appendChild(
+      rail.appendChild(card("Reach", stats));
+      grid.appendChild(
         card(
           "Event mix",
           barList(data.event_types, {
@@ -233,7 +245,7 @@ export async function initOwnerAnalytics() {
           })
         )
       );
-      body.appendChild(
+      rail.appendChild(
         card(
           "Devices",
           barList(data.devices, {
@@ -244,7 +256,7 @@ export async function initOwnerAnalytics() {
         )
       );
     } else {
-      body.appendChild(failure("Reach"));
+      rail.appendChild(failure("Reach"));
     }
 
     // --- Where people go ---------------------------------------------------
@@ -257,9 +269,9 @@ export async function initOwnerAnalytics() {
         escapeHTML,
         emptyText: "No navigation recorded in this window.",
       });
-      body.appendChild(card("Where visitors go", paths));
+      grid.appendChild(card("Where visitors go", paths));
     } else {
-      body.appendChild(failure("Where visitors go"));
+      grid.appendChild(failure("Where visitors go"));
     }
 
     // --- Terminal ----------------------------------------------------------
@@ -284,9 +296,9 @@ export async function initOwnerAnalytics() {
           )
         );
       }
-      body.appendChild(card("Terminal commands", ...children));
+      grid.appendChild(card("Terminal commands", ...children));
     } else {
-      body.appendChild(failure("Terminal commands"));
+      grid.appendChild(failure("Terminal commands"));
     }
 
     // --- Bedrock -----------------------------------------------------------
@@ -308,9 +320,48 @@ export async function initOwnerAnalytics() {
           data.mean_latency_ms == null ? "—" : `${Math.round(data.mean_latency_ms)} ms`
         )
       );
-      body.appendChild(card("Bedrock usage", stats));
+      rail.appendChild(card("Bedrock usage", stats));
     } else {
-      body.appendChild(failure("Bedrock usage"));
+      rail.appendChild(failure("Bedrock usage"));
+    }
+
+    if (isAdmin) {
+      const ipActivity = results.ipActivity;
+      if (ipActivity?.data) {
+        const data = ipActivity.data;
+        const tableWrap = el("div", "act-owner-ip-wrap");
+        const table = el("table", "act-owner-ip-table");
+        const header = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        ["IP address", "Last activity", "Events", "Share"].forEach((label) => {
+          const cell = el("th", "", label);
+          cell.scope = "col";
+          headerRow.appendChild(cell);
+        });
+        header.appendChild(headerRow);
+        const rows = document.createElement("tbody");
+        (data.items || []).forEach((item) => {
+          const row = document.createElement("tr");
+          row.appendChild(el("td", "act-owner-ip-address", item.ip_address));
+          row.appendChild(el("td", "", new Date(item.last_activity_at).toLocaleString()));
+          row.appendChild(el("td", "", formatNumber(item.activity_count)));
+          row.appendChild(el("td", "", `${(Number(item.share || 0) * 100).toFixed(1)}%`));
+          rows.appendChild(row);
+        });
+        table.append(header, rows);
+        tableWrap.appendChild(table);
+        if (!data.items?.length) {
+          tableWrap.appendChild(el("p", "act-owner-empty", "No visitor events in this window."));
+        }
+        const summary = el(
+          "p",
+          "act-owner-hint",
+          `Showing ${data.items?.length || 0} of ${formatNumber(data.total_ips)} IPs from ${formatNumber(data.total_events)} events.`
+        );
+        grid.appendChild(card("Visitor IP activity", tableWrap, summary));
+      } else {
+        grid.appendChild(failure("Visitor IP activity"));
+      }
     }
   }
 }

@@ -95,7 +95,7 @@ describe('Owner analytics panel', () => {
     assert.equal(root.textContent, '', 'and must not ship an empty shell');
   });
 
-  it('renders every panel for the owner', async () => {
+  it('renders every aggregate panel for a superuser', async () => {
     dom.window.localStorage.setItem(AUTH_TOKEN_KEY, 'token');
     respond = serveAll();
     await initOwnerAnalytics();
@@ -104,11 +104,37 @@ describe('Owner analytics panel', () => {
     assert.equal(root.hidden, false);
     const titles = [...root.querySelectorAll('.act-owner-card-title')].map((n) => n.textContent);
     assert.deepEqual(titles, [
-      'Reach', 'Event mix', 'Devices', 'Where visitors go', 'Terminal commands', 'Bedrock usage',
+      'Reach', 'Devices', 'Bedrock usage', 'Event mix', 'Where visitors go', 'Terminal commands',
     ]);
     assert.match(root.textContent, /12/);          // sessions
     assert.match(root.textContent, /\/#resume/);   // reused renderPaths output
     assert.match(root.textContent, /75%/);         // cache hit rate
+  });
+
+  it('requests and renders IP activity only for admins', async () => {
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, 'token');
+    respond = (url) => {
+      if (url.includes('/analytics/ip-activity')) {
+        return ok({
+          window_days: 30,
+          total_events: 4,
+          total_ips: 2,
+          items: [{
+            ip_address: '203.0.113.8',
+            last_activity_at: '2026-09-27T10:00:00Z',
+            activity_count: 3,
+            share: 0.75,
+          }],
+        });
+      }
+      const key = Object.keys(FIXTURES).find((item) => url.includes(`/analytics/${item}`));
+      return key ? ok(FIXTURES[key]) : status(404);
+    };
+    await initOwnerAnalytics({ isAdmin: true });
+
+    assert.equal(calls.some((url) => url.includes('/analytics/ip-activity')), true);
+    assert.match(document.getElementById('act-owner').textContent, /203\.0\.113\.8/);
+    assert.match(document.getElementById('act-owner').textContent, /75\.0%/);
   });
 
   it('flags commands that were typed but not recognised', async () => {
