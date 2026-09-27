@@ -212,7 +212,9 @@ const SKIP_DIRS = new Set(["tests"]);
      three armed confirm labels, and the new theme-prepaint entry.
      CSS 297 -> 298, JS 391 -> 392.
    Section 4 in all: CSS 296.0 -> 297.5 KiB, JS 387.0 -> 391.2 KiB. */
-const BUDGETS_KIB = { js: 392, css: 298 };
+/* Raised 392/298 -> 393/299 for the dedicated admin analytics page. Its
+  independent entry point and page styles add 0.1 KiB JS and 0.3 KiB CSS. */
+const BUDGETS_KIB = { js: 393, css: 299 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -304,6 +306,7 @@ async function main() {
     entryPoints: {
       main: join(SRC, "js/main.js"),
       "auth-ui": join(SRC, "js/auth-ui.js"),
+      admin: join(SRC, "js/admin.js"),
     },
     bundle: true,
     splitting: true,
@@ -322,12 +325,12 @@ async function main() {
   const jsOutputs = jsResult.metafile.outputs;
   for (const [outPath, meta] of Object.entries(jsOutputs)) {
     if (!meta.entryPoint) continue;
-    const src = relative(SRC, join(ROOT, meta.entryPoint));
-    // Only the two real entry points get referenced from index.html. Everything
-    // else with an `entryPoint` here is a dynamic-import chunk, which the
-    // browser resolves through the entry.
-    if (src === "js/main.js" || src === "js/auth-ui.js") {
-      rewrites.set(src, relative(OUT, join(ROOT, outPath)));
+    const src = relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/");
+    // Page entry points are rewritten in their HTML. Everything else with an
+    // `entryPoint` here is a dynamic-import chunk, which the browser resolves
+    // through the entry.
+    if (src === "js/main.js" || src === "js/auth-ui.js" || src === "js/admin.js") {
+      rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
     }
   }
 

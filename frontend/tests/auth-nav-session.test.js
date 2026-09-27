@@ -71,6 +71,7 @@ describe('Header session handling', () => {
   let refreshStatus = 429;
   let signedIn = false;
   let username = 'owner';
+  let role = 'user';
 
   before(async () => {
     dom = installDom(
@@ -89,7 +90,7 @@ describe('Header session handling', () => {
           ok: true, status: 200,
           json: async () => ({
             id: 'u1', email: 'owner@example.com', username,
-            is_totp_enabled: false, is_active: true,
+            is_totp_enabled: false, is_active: true, role,
           }),
         };
       }
@@ -109,6 +110,7 @@ describe('Header session handling', () => {
     localStorage.setItem('rj_refresh_token', 'refresh-0');
     signedIn = false;
     username = 'owner';
+    role = 'user';
   });
 
   for (const status of [429, 500, 503]) {
@@ -182,6 +184,20 @@ describe('Header session handling', () => {
       assert.match(btn.getAttribute('aria-label'), /owner/);
       for (const icon of document.querySelectorAll('#nav-auth-container i')) {
         assert.equal(icon.getAttribute('aria-hidden'), 'true');
+      }
+    });
+
+    it('shows an accessible Admin Panel link only for the admin role', async () => {
+      role = 'admin';
+      await renderHeader();
+      const link = document.getElementById('nav-admin-btn');
+      assert.equal(link.tagName, 'A');
+      assert.equal(link.getAttribute('href'), '/admin');
+      assert.equal(link.textContent.trim(), 'Admin Panel');
+
+      for (role of ['superuser', 'user']) {
+        await renderHeader();
+        assert.equal(document.getElementById('nav-admin-btn'), null, `${role} must not see the link`);
       }
     });
 

@@ -10981,10 +10981,8 @@ nav a:focus-visible .nav-shortcut {
 }
 
 /* ── Owner analytics ──
-   Reads across every session, unlike everything else in this section, so it is
-   set apart by a rule and its own heading rather than blending into the
-   visitor's own dashboard. Built by js/owner-analytics.js only after the API
-   confirms the caller is the owner. */
+  Shared aggregate analytics presentation for the dedicated Admin page.
+  Built by js/owner-analytics.js only after the page confirms the admin role. */
 .act-owner {
   margin-top: clamp(24px, 4vw, 44px);
   padding-top: clamp(20px, 3vw, 32px);
@@ -14120,3 +14118,69 @@ body.cmd-palette-open {
 }
 
 /* #endregion */
+
+/* #region ADMIN PAGE --------------------------------------------------*/
+
+.admin-main {
+  min-height: 100vh;
+  padding: var(--space-xl) var(--space-lg);
+}
+
+.admin-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+}
+
+.admin-state-inner {
+  text-align: center;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.admin-state-inner > i {
+  font-size: 2.5rem;
+  color: var(--accent-fill, var(--accent));
+  opacity: 0.8;
+}
+
+.admin-state-inner h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.admin-state-inner p {
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.admin-content-inner {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.admin-page-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.admin-page-title > i {
+  color: var(--accent-fill, var(--accent));
+}
+
+.admin-page-lede {
+  color: var(--text-muted);
+  margin-bottom: var(--space-xl);
+}
+
+/* #endregion ADMIN PAGE */
