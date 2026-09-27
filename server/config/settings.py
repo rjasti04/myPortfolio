@@ -124,17 +124,16 @@ CONTACT_RATE_LIMIT_PER_HOUR = _env_int("CONTACT_RATE_LIMIT_PER_HOUR", 5)
 #
 # Resolution order:
 #   1. ADMIN_EMAIL env var (explicit)
-#   2. OWNER_EMAIL env var (one-release fallback for existing deployments)
-#   3. Default: inboxtorj@gmail.com
+#   2. OWNER_EMAIL env var (legacy fallback for existing deployments)
 #
-# An explicitly empty ADMIN_EMAIL= is the kill switch: it leaves no admin and
-# disables superuser access too (ADR-026). This preserves the promise that an
-# unset OWNER_EMAIL made: nobody reads the aggregates.
+# An unset or empty value is the kill switch: no admin, and superuser grants
+# resolve to 'user' too (ADR-026). There is no hardcoded default: shipping one
+# in source means anyone reading the repository knows a valid admin address.
 _admin_raw = os.getenv("ADMIN_EMAIL")
 if _admin_raw is None:
-    # Not set at all - try the legacy name, then the default.
+    # Not set at all - try the legacy name only.
     _owner_fallback = (os.getenv("OWNER_EMAIL") or "").strip().lower()
-    ADMIN_EMAIL: str = _owner_fallback or "inboxtorj@gmail.com"
+    ADMIN_EMAIL: str = _owner_fallback
 else:
     # Explicitly set (possibly to empty string - that is the kill switch).
     ADMIN_EMAIL = _admin_raw.strip().lower()

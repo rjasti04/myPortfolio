@@ -63,9 +63,16 @@ async def refresh_token(
 
 @router.get("/me", response_model=UserResponse)
 async def read_users_me(current_user: User = Depends(get_current_user)):
-    # role is not a DB column, so we attach it before Pydantic serialises.
-    current_user.role = resolve_role(current_user)  # type: ignore[attr-defined]
-    return current_user
+    return UserResponse(
+        id=current_user.id,
+        email=current_user.email,
+        username=current_user.username,
+        created_at=current_user.created_at,
+        is_active=current_user.is_active,
+        is_totp_enabled=current_user.is_totp_enabled,
+        email_verified_at=current_user.email_verified_at,
+        role=resolve_role(current_user),
+    )
 
 @router.post("/2fa/setup", response_model=Setup2FAResponse)
 async def setup_2fa(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):

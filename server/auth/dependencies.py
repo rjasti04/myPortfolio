@@ -6,11 +6,9 @@ from typing import Literal, Optional
 from server.db.database import get_db
 from server.models.user import User
 from server.auth.security import verify_token
-from server.config.settings import ADMIN_EMAIL, OWNER_EMAIL as CONFIG_OWNER_EMAIL
+from server.config.settings import ADMIN_EMAIL
 import structlog
 import uuid
-
-OWNER_EMAIL: str = CONFIG_OWNER_EMAIL
 
 logger = structlog.get_logger(__name__)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -150,11 +148,11 @@ async def require_superuser(current_user: User = Depends(get_current_user)) -> U
 async def require_owner(current_user: User = Depends(get_current_user)) -> User:
     """Gate for the owner analytics routes.
 
-    Checks OWNER_EMAIL, the module-level variable, so tests can monkeypatch it
-    independently of ADMIN_EMAIL. Fails closed when OWNER_EMAIL is unset.
+    Requires ADMIN_EMAIL to be configured and the current user to resolve as
+    admin (verified email, matching address). Fails closed when ADMIN_EMAIL is
+    unset or empty.
     """
-    email = (current_user.email or "").strip().lower()
-    if not OWNER_EMAIL or email != OWNER_EMAIL.strip().lower():
+    if not ADMIN_EMAIL or resolve_role(current_user) != "admin":
         logger.warning("owner_access_denied", user_id=str(current_user.id))
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
     return current_user
