@@ -90,7 +90,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   banner carrying the same `id`, so `getElementById` found the first and the
   newest banner's Refresh did nothing.
 
-### `auth-ui.js` (1,692 lines)
+### `auth-ui.js` (1,695 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -122,19 +122,70 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (102 lines)
+### `admin.js` (368 lines)
 
-`initAdminPage()` — initializes the saved theme, verifies `/auth/me`, and
-admits the configured `admin` or a delegated `superuser` to the aggregate
-dashboard. Only `admin` initializes the user manager and raw-IP panel. API
-routes enforce the same role boundary; private content is cleared on denial
-and sign-out.
+The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
+role gate: it asks `/auth/me` before requesting or showing anything, shows the
+sign-in, denied or error state otherwise, and admits the configured `admin` or
+a delegated `superuser`. It re-runs on `auth-changed` and on a `storage` change
+of the access token, clearing every tab first, so signing out here, in another
+tab, or through a refused refresh takes the figures with it. A tab whose own
+request is refused sends the page back through the gate once, then shows the
+denied state rather than reloading forever.
 
-### `admin-users.js` (195 lines)
+The page wears a copy of the SPA header (see `admin.html`) and drives it with
+the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
+`initHeaderControls()` from `navigation.js`. Only the account menu is rendered
+here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
+keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
+this page does not carry.
 
-`initAdminUsers()` — admin-only searchable/paginated user list and audited
-superuser grant/revoke controls. It renders database values as text, protects
-the configured admin and deleted accounts, and clears the list on 401/403.
+Three ARIA tabs (roving tabindex; arrows, Home, End) under one reporting-window
+control: Overview for both roles, Visitors and Users for the admin alone. A
+superuser gets no tab list. Each tab loads when first opened and again only when
+the window it depends on changes; the open tab is kept in the hash with
+`replaceState`. The API enforces the same boundary on every route.
+
+### `admin-ui.js` (273 lines)
+
+DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
+`statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
+`badge`, `timeCell` and date formatting. Everything a visitor could have typed
+reaches the document through `textContent`; no admin module uses `innerHTML`.
+`dataTable` sets `data-label` on every cell, which `admin.css` prints above
+each value once the table reflows into cards below 640px.
+
+### `admin-overview.js` (251 lines)
+
+`createOverview(root, {onDenied})` - the Overview tab: headline tiles, event
+mix, paths, terminal commands, devices and AI usage from the four
+`/admin/analytics/*` routes, open to both staff roles. Each URL is written out
+in full for `test_frontend_api_contract.py`. Only the latest window may paint
+(`loadSeq`): a slower 1-year query used to land after a 7-day one and sit under
+the pressed 7-day button (C14). A failed panel renders a `role="alert"` card
+with Retry, never zeroes - zeroes would report a measurement nobody took
+(`docs/review/uiux.md` finding 19). Any 401/403 clears the tab and calls
+`onDenied`. Replaces `owner-analytics.js`; it no longer borrows
+`renderPaths`, whose path buttons are selection toggles that mean nothing here.
+
+### `admin-visitors.js` (246 lines)
+
+`createVisitors(root, {onDenied})` - the admin-only Visitors tab over
+`GET /admin/analytics/ip-activity`: per address, first and last seen, sessions,
+events and share, sign-ins and devices, with New, Live and Proxy badges, an
+IP-prefix search, four sort orders and 25-row pages. The caveats on reading the
+figures sit in a `<details>` above the table.
+
+### `admin-users.js` (341 lines)
+
+`createUsers(root, {onDenied})` - the admin-only Users tab over
+`GET /admin/users`: role, status with the lock's end, 2FA, signed-in devices,
+superuser-since, joined and last sign-in, with search, role and status filters
+and 50-row pages. Grant and revoke go through `confirmAction()` naming the
+consequence, then a toast, a reload and focus back on the row's button. Rows the
+server would refuse (the configured admin; unverified, inactive or deleted
+accounts) show why instead of a button, and a refused change toasts the
+server's own reason.
 
 ### `app-logic.js` (46 lines)
 
@@ -581,31 +632,6 @@ invalid inside `role="listbox"`, so the kind is a badge *inside* each option
 Find-in-page is not a substitute: the router keeps one section in the DOM at a
 time, so the browser never has the other seven to search.
 
-### `owner-analytics.js` (423 lines)
-
-`initOwnerAnalytics({isAdmin})` — renders the aggregate analytics panel for
-admins and delegated superusers. Only admins request and see the separate
-per-IP visitor activity card; the endpoint independently requires the
-configured admin. A rejected aggregate request clears the panel.
-IP activity is fetched in 25-row offset pages, and the table wraps long
-addresses to stay within its panel.
-
-The window picker paints only the latest click's answer (`loadSeq`): a slower
-90-day query used to land after a 7-day one and sit under the pressed 7d button.
-
-The reporting-window controls continue to reuse the same chart renderers and
-API endpoints; Activity remains focused on the signed-in visitor's own
-session.
-
-The chart layer is reused unchanged. `renderPaths` from `activity-charts.js`
-takes `{steps, transitions}`, which is the shape the cross-session funnel
-endpoint returns — the payoff for those exports having been written as pure
-paints over data rather than against session state.
-
-A panel whose request failed renders a `role="alert"` card, not zeroes.
-Rendering it as zeroes would report a measurement nobody took, which is the
-defect `docs/review/uiux.md` finding 19 was written against.
-
 ### `search-index.js` (155 lines, generated)
 
 `CONTENT_INDEX` — the entries the `Ctrl+K` palette searches alongside the
@@ -631,11 +657,16 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (714 lines)
+### `navigation.js` (728 lines)
 
-`initNavigation()`, `setActiveSection(target)`,
+`initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
 `closeAllDropdowns()`.
+
+`initHeaderControls()` is the header on its own - hamburger panel, header
+dropdowns, Escape and the Tab trap, the compact header on scroll - and
+`initNavigation()` calls it first. It is split out so `/admin`, which carries a
+copy of the header but none of the sections, can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
 menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
@@ -1071,14 +1102,16 @@ entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (33 lines)
+### `theme-prepaint.js` (38 lines)
 
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
 `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
 anything else falls to `prefers-color-scheme` - with the storage read guarded.
-The Dev Tools pages use the root attribute; when `/admin` loads it after the
-body opens, it also applies `body.dark-theme` and the root `color-scheme`. The
+The Dev Tools pages use the root attribute; when `/admin` or `/privacy` loads
+it after the body opens, it also applies `body.dark-theme`, the root
+`color-scheme` and the `js-enabled` class index.html's inline pre-boot script
+sets, so the copied header's `.js-only` controls paint with the page. The
 Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used to
 apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is a
 file rather than an inline script because their CSP is

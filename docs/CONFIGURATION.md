@@ -232,14 +232,17 @@ its HTML part and builds `Reply-To` with `formataddr` rather than an f-string.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `ADMIN_EMAIL` | *(unset)* | Verified account identity for the configured admin; an explicitly empty value disables admin and delegated roles |
-| `OWNER_EMAIL` | *(legacy fallback)* | Used only when `ADMIN_EMAIL` is not set, to preserve existing deployments |
+| `ADMIN_EMAIL` | `inboxtorj@gmail.com` | The verified account that holds the admin role. Unset means the default; an explicitly empty value is the kill switch and disables the admin and every delegated superuser |
+| `OWNER_EMAIL` | *(legacy fallback)* | The pre-roles name, read only when `ADMIN_EMAIL` is not set at all; an explicitly empty value is also the kill switch |
 
 The configured admin and admin-granted superusers can read aggregate analytics.
 Only the configured admin can list users, change superuser grants, or view raw
 visitor IP activity. A delegated grant is stored on the user row and is ignored
 while `ADMIN_EMAIL` resolves to an empty value; no database role migration is
-required.
+required. The default is safe to ship because the match needs a *verified*
+account: registering the address without access to its inbox resolves to
+`user`. After a deploy with neither variable set, that address is the admin in
+every environment, staging included.
 
 ---
 

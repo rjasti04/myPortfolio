@@ -181,7 +181,7 @@ access token.
 | POST | `/auth/register` | — | Create an account |
 | POST | `/auth/login` | — | Password sign-in; may return a 2FA challenge |
 | POST | `/auth/refresh` | refresh token in body | Rotate the token pair |
-| GET | `/auth/me` | 🔒 | Current user |
+| GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) |
 | POST | `/auth/logout` | refresh token in body (🔒 fallback) | End this device's session |
 | POST | `/auth/2fa/setup` | 🔒 | Generate a TOTP secret + QR code |
 | POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required) |
@@ -764,8 +764,12 @@ not reachable from the browser to delete one by one.
 Aggregate reads across **every** visitor session are gated by
 `require_superuser` (`server/auth/dependencies.py`): the configured admin and
 accounts with an admin-granted superuser flag may read the aggregates. An
-unset `ADMIN_EMAIL` denies both roles. Raw IP analytics and account management
-remain configured-admin-only through `require_admin`.
+explicitly empty `ADMIN_EMAIL` denies both roles; unset, it defaults to
+`inboxtorj@gmail.com` (`docs/CONFIGURATION.md`). Raw IP analytics and account
+management remain configured-admin-only through `require_admin`.
+`tests/backend/integration/test_admin_management.py` generates its auth matrix
+from every `/admin` route in the OpenAPI schema, so a new route without a gate
+fails CI.
 
 Every route takes `days` (1–365, default 30). The ceiling is deliberate: these
 are aggregates over a table that never shrinks: `ix_events_created_type` and
@@ -779,12 +783,19 @@ query that eventually times out.
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
 | `GET /admin/analytics/commands` | `terminal_command` counts by name, with recognised vs. mistyped (`limit` 1–100, default 25) |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
-| `GET /admin/analytics/ip-activity` | Admin-only anonymous visitor event counts grouped by IP, last event time and share of all matching events (`offset` 0–1,000,000; `limit` 1–100, default 25) |
+| `GET /admin/analytics/ip-activity` | **Admin only.** One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`. Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
 
-The IP endpoint includes only `user_sessions.user_id IS NULL` and events in the
-selected window. Its share denominator covers all qualifying anonymous-session
-events, including IP rows beyond the returned page. It does not return user
-agents or registered-user login history.
+The IP endpoint counts only anonymous sessions (`user_sessions.user_id IS
+NULL`, ADR-015) started in the window, the same definition as the overview's
+`distinct_ips`, so `total_ips` agrees with it. `first_seen_at` is the earliest
+session ever recorded from the address, so a returning address never reads as
+new; `ix_user_sessions_ip_started` serves it. Sign-ins come from
+`audit_events` (`event_type = 'sign_in'`) and count only from the day that
+table shipped; a sign-in is never tied to a session. The share's denominator
+is every qualifying event in the window, not just the returned page and not
+narrowed by `q`. `is_loopback` marks rows recorded before the trusted-proxy fix,
+which carry the proxy's address. No user agent or account identity is
+returned.
 
 `distinct_ips` is a **floor on people, not a count of them**: an office NATs to
 one address and a phone roams across several.
@@ -807,15 +818,18 @@ These routes require the configured admin, not a delegated superuser:
 
 | Route | Returns or changes |
 | :--- | :--- |
-| `GET /admin/users` | Allowlisted user identity/status fields; optional case-insensitive `search` over email and username, `offset` 0–1,000,000, `limit` 1–100 (default 25) |
-| `PATCH /admin/users/{user_id}/superuser` | Sets `{"enabled": true}` to grant or `false` to revoke; idempotent state changes are no-ops |
+| `GET /admin/users` | Allowlisted fields: identity, `role`, a derived `status` (`deleted` > `inactive` > `unverified` > `locked` > `active`), `is_totp_enabled`, `locked_until` (the later lock, only while in force), `live_sessions` (unrevoked, unexpired refresh tokens) and `superuser_granted_at`. Optional `search` (case-insensitive over email and username; `%` and `_` are literal), `role` (`admin`, `superuser`, `user`), `status`, `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `PATCH /admin/users/{user_id}/superuser` | Sets `{"enabled": true}` to grant or `false` to revoke; a request that changes nothing writes nothing and returns `changed: false`. 404 for an unknown id; 409 for the configured admin, and for a grant to an unverified, inactive or deleted account. A revoke is always allowed |
 
-The list includes soft-deleted rows marked by `deleted_at`. Password hashes,
-TOTP secrets, token data, and lockout internals are never serialized. The
-configured admin cannot be changed, and deleted accounts cannot be granted
-superuser access. Actual grant/revoke changes and the acting admin are written
-to `audit_events` in the same transaction. Effective roles are resolved from
-the live user row on each request, so revocation takes effect immediately.
+The list includes soft-deleted rows. Password hashes, TOTP secrets and
+counters, the lockout tallies and token data are never serialized. The `role`
+filter is `role_condition()`, the SQL mirror of `resolve_role()`, and a test
+checks the two agree. Each real grant or revoke writes one `audit_events` row -
+actor, subject, IP address, user agent, previous and new role - in the same
+transaction. Deleting an account clears its grant (with its own audit row), so
+reactivating it within 30 days signs back in as `user`. Effective roles are
+resolved from the live user row on each request, so a change takes effect on
+the target's next request.
 
 ---
 
@@ -904,8 +918,8 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,commands,llm}` | `owner-analytics.js` on `/admin`; configured admin and delegated superusers |
-| `GET /admin/analytics/ip-activity` | `owner-analytics.js` on `/admin`; configured admin only |
+| `GET /admin/analytics/{overview,funnel,commands,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
+| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin only |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |

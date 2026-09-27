@@ -84,6 +84,7 @@ signed-in user, which is what `GET /auth/sessions` lists.
 | `totp_failed_attempts` | `INTEGER` | no | The code tally: wrong or replayed TOTP codes. Default `0`; 5 triggers a lock |
 | `totp_locked_until` | `TIMESTAMPTZ` | yes | Code lock: 15 minutes from the fifth failure |
 | `totp_last_step` | `BIGINT` | yes | The 30-second step a code was last accepted for; a code for that step or an earlier one is refused |
+| `superuser_granted_at` | `TIMESTAMPTZ` | yes | When the admin granted superuser access; `NULL` means none. Cleared when the account is deleted. The admin role itself is configuration (`ADMIN_EMAIL`), never a column - ADR-026 |
 
 Failed second factors have their **own** tally. They used to share
 `failed_login_attempts` with passwords, which made a lock from password guesses
@@ -204,6 +205,26 @@ A new password is checked against the current hash plus these five.
 Only written for signed-in callers. List queries deliberately select the summary
 columns and never the blob.
 
+### `audit_events`
+
+Append-only: nothing updates or deletes a row except the cascade below.
+
+| Column | Type | Null | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `BIGINT` | no | PK (`INTEGER` under SQLite, as `user_activity_events`) |
+| `created_at` | `TIMESTAMPTZ` | no | `now()`, indexed |
+| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted` or `admin_superuser_revoked`; indexed |
+| `actor_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: an admin's action outlives the actor's account |
+| `subject_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE CASCADE`: a purged account takes its own history with it |
+| `ip_address` | `VARCHAR(64)` | yes | The request's client address, through the trusted-proxy reader |
+| `user_agent` | `VARCHAR(512)` | yes | |
+| `details` | `JSONB` | yes | The sign-in method, or the previous and new role (and `reason` when a deletion revoked it) |
+
+A `sign_in` row is written where a sign-in completes and mints a token pair -
+password, 2FA and magic link - and never by a refresh, which is why the admin's
+Visitors tab can count sign-ins per address. Nothing links a row to an
+analytics session (ADR-015).
+
 ---
 
 ## Indexes
@@ -221,6 +242,8 @@ columns and never the blob.
 | `ix_one_time_tokens_user_purpose` | `one_time_tokens` | `(user_id, purpose)` | Per-purpose sweeps, and bulk voiding on password change or logout through its leading column |
 | `ix_password_history_user_created` | `password_history` | `(user_id, created_at DESC)` | Fetch and prune the most recent N |
 | `ix_ai_conversations_user_updated` | `ai_conversations` | `(user_id, updated_at DESC)` | The history list ordering |
+| `ix_user_sessions_ip_started` | `user_sessions` | `(ip_address, started_at)` | The Visitors tab's all-time first-seen per address (`/admin/analytics/ip-activity`) |
+| `ix_audit_events_*` | `audit_events` | `(created_at)`, `(event_type)`, `(actor_user_id)`, `(subject_user_id)` | Sign-in lookups by type and time, and the two FK cascades |
 
 The `event_id DESC` tiebreak in `ix_events_session_created` is not cosmetic:
 bulk inserts share a `created_at`, and without a stable secondary sort the same
@@ -338,6 +361,7 @@ start and every 24 hours. Growth and lifecycle today:
 | `one_time_tokens` | Retained after `used_at` is set, as an audit trail |
 | `password_history` | Pruned to the most recent 5 per user on every password change |
 | `ai_conversations` | Retained until the owner deletes the conversation or the account |
+| `audit_events` | Retained; a purged account's rows as subject cascade with it, and its rows as actor keep a `NULL` actor |
 | Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations. Before the purge existed they were kept for good unless the address registered again |
 
 If event volume becomes a problem, partitioning `user_activity_events` by

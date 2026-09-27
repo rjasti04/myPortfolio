@@ -1,10 +1,15 @@
 # Intent: Admin Panel — Roles, Users, IP Activity and a Privacy Note
 
-**Companion spec**: not written yet. It will go to
-`.claude/specs/2026-09-25-admin-panel.md` once this intent is approved.
-**Status**: proposed. Nothing is implemented yet. Line numbers refer to
-`1506644`. The owner answered the four open questions on 2026-09-25, and this
-revision includes the answers (§7, "Owner decisions").
+**Companion spec**: never written as such. Implementation followed
+`.claude/specs/2026-09-27-admin-panel-roles-analytics.md`, and the 2026-09-27
+review brought it back in line with this intent.
+**Status**: implemented (#276-#279 and the 2026-09-27 review). The deliberate
+differences, recorded in ADR-026: the panel is a standalone `/admin` page with
+a copy of the SPA header, not a section of the SPA; the IP view is admin-only,
+with no per-IP detail view yet; the privacy page uses the site's own styles
+rather than the Dev Tools shell. Line numbers below refer to `1506644`. The
+owner answered the four open questions on 2026-09-25, and this revision
+includes the answers (§7, "Owner decisions").
 
 ## 1. Problem & Persona Context
 

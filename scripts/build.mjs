@@ -215,17 +215,19 @@ const SKIP_DIRS = new Set(["tests"]);
 /* Raised 393/299 -> 400/302 for admin-only user management, role delegation,
    and per-IP visitor analytics. Measured output is 398.0 KiB JS and 301.6 KiB
    CSS; this leaves 2 KiB JS and 0.4 KiB CSS of maintenance headroom. */
-/* Raised 400/302 -> 414/314 for the admin page redesign (2026-09-27). Every
-   byte of it is a file only /admin loads, so no visitor downloads more:
+/* Raised 400/302 -> 414/316 for the admin page redesign and the privacy note
+   (2026-09-27). Every byte is in a file only /admin or /privacy loads, so no
+   visitor of the SPA downloads more:
    - CSS: styles.css, which blocks first paint on every visit, lost the ~470
      lines of admin and owner-analytics rules (195.3 -> 188.2 KB), and the new
      admin.css (16.9 KB) carries the tabbed dashboard - tiles, tables that
-     reflow into cards on phones, badges, filters. Net 301.6 -> 311.9 KiB.
+     reflow into cards on phones, badges, filters. privacy.css (1.9 KB) styles
+     the note on the site's own tokens. Net 301.6 -> 313.8 KiB.
    - JS: the three tabs as their own modules (admin-overview, admin-visitors,
      admin-users) plus shared helpers (admin-ui) and the page entry, which now
      also drives the copied SPA header. 399.6 -> 411.6 KiB.
    Both leave about 2 KiB of headroom. */
-const BUDGETS_KIB = { js: 414, css: 314 };
+const BUDGETS_KIB = { js: 414, css: 316 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
