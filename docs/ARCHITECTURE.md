@@ -119,7 +119,7 @@ fire-and-forget tasks are awaited, and the SQLAlchemy engine is disposed.
 | `auth-modal.css` | Account modal, profile dropdown, password meter, 2FA and session UI |
 | `fonts.css`, `fonts/` | **Generated** by `scripts/vendor_fonts.py` — subset Plus Jakarta Sans + Font Awesome |
 | `sw.js` | Service worker: precache install, network-first for documents, stale-while-revalidate for hashed assets, API responses never cached |
-| `manifest.json` | PWA metadata (`standalone`, dark splash background, citron `theme_color`, two icons) |
+| `manifest.json` | PWA metadata (`standalone`, dark splash background, amber `theme_color`, two icons) |
 | `.htaccess` | Apache canonical-URL rewrites (extensionless paths, apex host), compression, cache headers (immutable for hashed assets), security headers |
 | `js/` | ES modules; see [`JAVASCRIPT.md`](JAVASCRIPT.md) |
 | `js/arcade/` | The `/arcade` page's own modules — a shell, a loop/canvas helper, input binders, storage, a Web Audio synth and six games. Built as a separate esbuild entry point; shares nothing with the SPA |

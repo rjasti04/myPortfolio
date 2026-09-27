@@ -152,7 +152,7 @@ Classic script. Replays a saved custom palette from
 `localStorage.rj_theme_palette` onto `document.body` inline properties before
 the modules run, and seeds the `theme-color` meta from that palette's
 `--accent-fill` in the same pass — otherwise a saved theme launches on the
-shipped citron browser bar until `applyTheme()` runs at DOMContentLoaded, which
+shipped amber browser bar until `applyTheme()` runs at DOMContentLoaded, which
 is most visible in the installed PWA. It takes the value from the palette
 rather than a computed style: this runs before first paint, so there may be
 nothing resolved to read.
@@ -825,7 +825,7 @@ memory overhead and blind to dynamically created nodes.
 (hysteresis avoids flicker), and honours `prefers-reduced-motion` for the scroll
 itself.
 
-### `home-portrait.js` (81 lines)
+### `home-portrait.js` (64 lines)
 
 `initHomePortrait()` — the landing portrait's flip card. The rotation is
 entirely CSS; this module owns the two things CSS cannot do.
@@ -838,17 +838,13 @@ happened, the same pattern as the theme shuffle's status line.
 
 State lives in `aria-pressed`, which is also the selector the stylesheet
 rotates on — one source of truth, and no class that can drift from what is
-announced. It means "turned from rest", though, not "showing the back": above
-900px the stylesheet rests the card on the *studio* face, so `STUDIO_LEADS`
-(`matchMedia("(width >= 901px)")`, read live on every click rather than once at
-startup) is what the announcement is resolved against. That query is the
-stylesheet's own boundary, and the one number the two files have to agree on.
+announced. It means "turned from rest", and the stylesheet rests the card on
+the *studio* (`--back`) face at every width, so pressed announces the outdoor
+photo and unpressed the studio one.
 
-The back face is `fetchpriority="low"` so it queues behind the LCP; the first
-`pointerenter` or `focus` raises it to `high`, which is the earliest honest
-signal that a click is coming. Above 900px that face *is* the LCP and
-`index.html` preloads it, so the warm-up is a no-op there — the `complete`
-check is what makes it one, and no width test belongs in it.
+The outdoor (`--front`) face is `fetchpriority="low"` so it queues behind the
+LCP; the first `pointerenter` or `focus` raises it to `high`, which is the
+earliest honest signal that a click is coming.
 
 See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 

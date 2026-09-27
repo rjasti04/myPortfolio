@@ -12,60 +12,55 @@
      and must stay light, matching the light --bg below. */
   color-scheme: light;
 
-  /* Citron, azure and violet - hues 64, 214 and 274, so no two of the three
-     sit closer than 60 degrees on the wheel. That separation is the standing
-     constraint rather than these particular hues: the palette two revisions
-     back paired amber with Solarized's own green (#859900) and yellow
-     (#B58900), and two of three hues inside 30 degrees of each other is one
-     colour twice.
+  /* Amber, emerald and violet - hues 33, 153 and 273, an exact triad, so no
+     two of the three sit closer than 120 degrees on the wheel. The standing
+     constraint is at least 60 degrees of separation rather than these
+     particular hues: an earlier palette paired amber with Solarized's own
+     green (#859900) and yellow (#B58900), and two of three hues inside 30
+     degrees of each other is one colour twice.
 
-     The saturation travels with the hue, which is why it is a token too - the
-     accent ramp is 60% where the amber it replaced was 92%, and a rule that
-     reached for the hue and kept the old saturation would render a colour
-     nothing else on the page uses. */
-  --accent-hue: 64;
-  --accent-sat: 60%;
+     The saturation travels with the hue, which is why it is a token too - a
+     rule that reached for the hue and kept an old saturation would render a
+     colour nothing else on the page uses. */
+  --accent-hue: 33;
+  --accent-sat: 68%;
 
   /* Hex for the same reason the other two fills below are: the customiser's
      picker reports these defaults as hex, and "the value the picker shows is
      the value the page paints" is either true of every control or it is not a
-     property anyone can rely on. These three happen to round-trip exactly
-     (#C5CF3F is hsl(64, 60%, 53%) both ways), but that is luck rather than a
-     rule - hsl(38, 92%, 50%) resolved to #F59F0A against the #F59E0B the
-     picker showed, and the next palette can land the same way. The variants
-     stay in hsl(). */
-  --accent-fill: #c5cf3f;
-  --accent-text: hsl(64, 60%, 26%);
-  --accent-hover: hsl(64, 60%, 43%);
+     property anyone can rely on. The variants stay in hsl(). */
+  --accent-fill: #d88d31;
+  --accent-text: hsl(33, 68%, 30%);
+  --accent-hover: hsl(33, 68%, 42%);
   --accent: var(--accent-fill);
-  --accent-soft: hsla(64, 60%, 53%, 0.15);
+  --accent-soft: hsla(33, 68%, 52%, 0.15);
 
-  --accent-mild: hsla(64, 60%, 53%, 0.58);
+  --accent-mild: hsla(33, 68%, 52%, 0.58);
   /* The two fills are hex for the reason given above the accent ramp. The
      `-text` variants stay in hsl() because their whole content is "the fill's
      hue and saturation, darker": the numbers are only meaningful next to the
      fill they came from. Both are chosen against measured contrast rather
-     than a fixed offset from the fill - 5.81:1 and 7.95:1 on --bg - because
+     than a fixed offset from the fill - 5.70:1 and 7.67:1 on --bg - because
      the same offset lands differently on every hue: violet at its own fill
-     lightness already clears 6:1 where citron at that lightness clears
+     lightness already clears 4.5:1 where emerald at that lightness clears
      nothing. `.hero-kicker` renders --secondary-text at body size, so this is
      AA for normal text and not the 3:1 large-text allowance. */
-  --secondary-fill: #3c82dd;
-  --secondary-text: hsl(214, 70%, 42%);
-  --data-fill: #830fdb;
-  --data-text: hsl(274, 87%, 40%);
+  --secondary-fill: #36c987;
+  --secondary-text: hsl(153, 58%, 28%);
+  --data-fill: #9442d7;
+  --data-text: hsl(273, 65%, 42%);
   /* Ink on accent/secondary FILLS - .btn is a gradient between the two, so it
-     has to clear both ends. Dark ink is 11.2:1 on citron in both themes and
-     4.9:1 on azure, against 1.7:1 and 3.9:1 for white; #fff failed WCAG AA
-     sitewide before this token existed. --data-fill is never a text ground:
-     violet is the one fill dark ink cannot sit on (2.8:1), and it appears
-     only inside decorative gradients. */
+     has to clear both ends. Dark ink is 7.0:1 on amber (7.5:1 on the dark
+     theme's lighter fill) and 8.9:1 on emerald, against 2.7:1 and 2.1:1 for
+     white; #fff failed WCAG AA sitewide before this token existed.
+     --data-fill is never a text ground: violet is the one fill dark ink
+     cannot sit on (3.6:1), and it appears only inside decorative gradients. */
   --on-accent: #14100a;
   --on-accent-inverse: #fff;
   /* Aliases for names referenced in CSS/HTML but never defined. Without
      these the declarations were invalid and silently dropped. */
   --bg: #f8fafb;
-  --bg-gradient: radial-gradient(ellipse at top left, #ffffff, hsl(64, 55%, 95%) 35%, hsl(214, 50%, 96%) 70%, #fdfdfd);
+  --bg-gradient: radial-gradient(ellipse at top left, #ffffff, hsl(33, 55%, 95%) 35%, hsl(153, 50%, 96%) 70%, #fdfdfd);
 
   /* How much of the site backdrop's drawing survives to the page. It is a wash
      of the theme's own --bg, so the ground under the text stays the ground the
@@ -93,7 +88,7 @@
   --surface: hsl(0, 0%, 100%, 0.92);
   --surface-soft: hsl(0, 0%, 100%, 0.70);
   --card-bg: var(--surface);
-  --skill-bg: hsl(64, 40%, 97%, 0.85);
+  --skill-bg: hsl(33, 40%, 97%, 0.85);
   --header-height: 72px;
   /* How far the sticky header floats below the top of the scrollport. It is
      read back by the #home centring rules, which have to add it to main's
@@ -495,21 +490,19 @@ body.dark-theme {
   --wash-sink: hsl(0, 0%, 0%, 0.28);
   --select-bg: #0f1419;
   /* Dark-theme accent ramp. */
-  --accent-fill: hsl(64, 60%, 55%);
-  --accent-text: hsl(64, 60%, 65%);
-  --accent-hover: hsl(64, 60%, 45%);
-  --accent-soft: hsla(64, 60%, 55%, 0.20);
-  --accent-mild: hsla(64, 60%, 55%, 0.58);
-  /* 11.67:1 on this ground - see the note on body's declaration. */
+  --accent-fill: hsl(33, 68%, 55%);
+  --accent-text: hsl(33, 68%, 65%);
+  --accent-hover: hsl(33, 68%, 45%);
+  --accent-soft: hsla(33, 68%, 55%, 0.20);
+  --accent-mild: hsla(33, 68%, 55%, 0.58);
+  /* 7.63:1 on this ground - see the note on body's declaration. */
   --control-accent-border: var(--accent-fill);
   /* Same hue and saturation as the fills in :root, lifted for the near-black
-     ground: 8.19:1 and 7.61:1. They land closer together than the pair they
-     replace (12.34:1 and 8.11:1) because both of these hues are intrinsically
-     dark - azure and violet have to be lifted well past their light-theme
-     lightness to clear the 4.5:1 they owe as body-size text, where emerald
-     cleared it at 50%. */
-  --secondary-text: hsl(214, 70%, 70%);
-  --data-text: hsl(274, 87%, 75%);
+     ground: 9.80:1 and 8.16:1. Violet is intrinsically dark and has to be
+     lifted well past its light-theme lightness to clear the 4.5:1 it owes as
+     body-size text; emerald clears it at barely more than its fill. */
+  --secondary-text: hsl(153, 58%, 55%);
+  --data-text: hsl(273, 65%, 75%);
   --color-success: #34d399;
   --color-warning: #fbbf24;
   --color-error: #fb7185;
@@ -598,18 +591,17 @@ body {
      overridden on body.dark-theme. Defining it on body picks up both that
      override and the inline properties the theme customiser writes to body.
 
-     Not --accent-fill: measured against --bg it is 1.62:1, under the 3:1 WCAG
-     1.4.11 requires - and citron is lighter than the amber it replaced, so
-     the fill misses that bar by more than it used to. --accent-text measures
-     5.52:1 on --bg light and 13.08:1 on the dark ground. */
+     Not --accent-fill: measured against --bg it is 2.58:1, under the 3:1 WCAG
+     1.4.11 requires. --accent-text measures 6.36:1 on --bg light and 9.52:1
+     on the dark ground. */
   --focus-ring: var(--accent-text);
 
   /* The edge of an outline control - the .home-* pills and icon discs, whose
      border IS the affordance since they have no fill to read instead.
      Measured against the light page ground - the tinted stop of
-     --bg-gradient, not flat white - --accent-fill is 1.60:1, under the 3:1
+     --bg-gradient, not flat white - --accent-fill is 2.45:1, under the 3:1
      WCAG 2.2 SC 1.4.11 requires of a control's visual boundary; --accent-text
-     is 5.45:1. On the dark ground the fill is already 11.67:1 and is the
+     is 6.04:1. On the dark ground the fill is already 7.63:1 and is the
      brighter edge, so the two themes diverge rather than share one value. Resolved on body for the same substitution reason as --focus-ring:
      both source tokens are overridden on body.dark-theme and written to
      body.style by the theme customiser. */
@@ -3333,8 +3325,8 @@ body.dark-theme .home-portrait picture {
 }
 
 /* ── FLIP CARD ──
-   The portrait is a button, and clicking it rotates the card to the studio
-   shot on the back. Three elements, each doing exactly one job, because
+   The portrait is a button, and clicking it rotates the card from the studio
+   shot to the outdoor one. Three elements, each doing exactly one job, because
    collapsing any two of them breaks something:
 
      .home-portrait-flip  the <button>. Owns the perspective and the stacking.
@@ -3421,11 +3413,20 @@ body.dark-theme .home-portrait picture {
   backface-visibility: hidden;
 }
 
-/* The back is lifted out of flow and laid over the front, so the FRONT face is
-   what gives the card its height. Both mattes are held to one aspect ratio by
-   generate_profile_cutout.py precisely so that this cannot letterbox - see
-   SHARED_ASPECT there. */
-.home-portrait-face--back {
+/* The card rests on the STUDIO face at every width - the suit shot is the
+   portrait the landing view opens on, on a phone exactly as on a desktop, and
+   the hat shot is what a click brings round. The class names still say which
+   photograph is which (`--front` is the outdoor shot, `--back` the studio
+   one), not which side is showing.
+
+   The outdoor face is lifted out of flow, turned away and laid over the studio
+   one, so the studio face - the visible one - is what gives the card its
+   height. Traded on the two faces rather than by giving `.home-portrait-card`
+   a 180deg rest transform: rotate the card instead and the hidden face's box
+   would be sizing a panel showing the other photograph. Both mattes are held
+   to one aspect ratio by generate_profile_cutout.py precisely so that this
+   cannot letterbox - see SHARED_ASPECT there. */
+.home-portrait-face--front {
   position: absolute;
   inset: 0;
   transform: rotateY(180deg);
@@ -4102,39 +4103,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   .home-portrait {
     width: min(clamp(375px, 40.5vw, 450px),
         calc(90dvh - 88px - 1.93 * var(--hero-frame-pad-block)));
-  }
-
-  /* ── Above 900px the card rests on the STUDIO face ──
-     The frame is a desktop-only surface and the suit shot is the portrait it
-     was composed around, so this is the face the landing view opens on here.
-     The hat shot is what a click brings round. Below 901px none of this
-     applies and the front still leads, which is the whole of the difference
-     between the two views.
-
-     Traded on the two FACES rather than by giving `.home-portrait-card` a
-     180deg rest transform, and the reason is the one the FLIP CARD block
-     states: the in-flow face is what gives the card its height, and the
-     absolute one stretches to it. Rotate the card instead and the hat shot's
-     box would still be sizing a panel showing the suit shot - right until
-     the day the two masters stop agreeing on SHARED_ASPECT, at which point
-     the back face silently letterboxes inside a box measured from the front.
-     Swapping which face is in flow keeps "the visible face sizes the card"
-     true on both sides of the breakpoint.
-
-     `.home-portrait-flip[aria-pressed="true"]`'s rotation is untouched - the
-     card still turns 180deg, it just starts from the other side. Which
-     photograph that lands on is no longer fixed, so js/home-portrait.js
-     resolves the announcement against this same 901px boundary rather than
-     assuming pressed means the back. */
-  .home-portrait-face--front {
-    position: absolute;
-    inset: 0;
-    transform: rotateY(180deg);
-  }
-
-  .home-portrait-face--back {
-    position: static;
-    transform: none;
   }
 }
 
@@ -7709,13 +7677,13 @@ body.dark-theme .skill-tag.primary {
 /* High Contrast Mode Support */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
-    --accent-text: hsl(64, 60%, 22%);
+    --accent-text: hsl(33, 68%, 22%);
     --border: hsl(220, 39%, 11%, 0.30);
     --muted: #334155;
   }
 
   body.dark-theme {
-    --accent-text: hsl(64, 100%, 76%);
+    --accent-text: hsl(33, 100%, 76%);
     --border: hsl(60, 9%, 98%, 0.30);
     --muted: #e2e8f0;
     --text: #ffffff;

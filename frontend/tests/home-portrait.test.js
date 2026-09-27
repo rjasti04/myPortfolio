@@ -15,17 +15,16 @@ import { JSDOM } from 'jsdom';
 //   2. The CSS selector that rotates the card reads `aria-pressed` directly,
 //      so the accessible state IS the visual state. Swap it for a class and
 //      the card still turns while screen readers are told nothing.
-//   3. Each face has to be preloaded for exactly the widths it actually leads
-//      at, and for no others. Above 900px the stylesheet rests the card on the
-//      BACK face, so the two preloads are media-scoped and swapping or
-//      dropping a `media` attribute spends the connection's first bytes on a
-//      photograph nobody has asked to see - which is invisible in every test
-//      that only checks a file is preloaded at all.
-//   4. `aria-pressed` means "turned from rest", and rest is not the same face
-//      at every width, so the status line has to resolve one against the
-//      other. Get this backwards and the card looks right while a screen
-//      reader is told the opposite of what is on screen - the one failure
-//      mode nobody sighted will ever catch.
+//   3. The card rests on the studio (`--back`) face at every width, so that
+//      face - and only that face - is the LCP: preloaded, eager and high
+//      priority, while the outdoor face waits behind the turn. Preload the
+//      wrong one and the connection's first bytes go on a photograph nobody
+//      has asked to see - which is invisible in every test that only checks a
+//      file is preloaded at all.
+//   4. `aria-pressed` means "turned from rest", and rest is the studio face,
+//      so pressed is the outdoor one. Get this backwards and the card looks
+//      right while a screen reader is told the opposite of what is on screen -
+//      the one failure mode nobody sighted will ever catch.
 //
 // The rotation itself, the perspective and the reduced-motion fallback are
 // left to the browser; jsdom computes no transforms and asserting on the
@@ -50,23 +49,8 @@ describe('Home portrait flip', () => {
   let dom;
   let initHomePortrait;
 
-  // The module resolves the rest face through `matchMedia` at import time and
-  // reads `.matches` live on every click. jsdom evaluates no media queries and
-  // reports `matches: false` for everything, which is the phone - reachable,
-  // but only half the contract. A stub whose answer this suite owns is what
-  // makes the desktop half reachable at all.
-  let studioLeads = false;
-
   before(async () => {
     dom = new JSDOM(MARKUP, { url: 'https://rjasti.com/' });
-    dom.window.matchMedia = (query) => ({
-      media: query,
-      get matches() {
-        return studioLeads;
-      },
-      addEventListener() {},
-      removeEventListener() {},
-    });
     global.document = dom.window.document;
     global.window = dom.window;
     ({ initHomePortrait } = await import('../js/home-portrait.js'));
@@ -79,7 +63,6 @@ describe('Home portrait flip', () => {
   });
 
   beforeEach(() => {
-    studioLeads = false;
     dom.window.document.body.innerHTML = new JSDOM(MARKUP).window.document.body.innerHTML;
   });
 
@@ -108,54 +91,42 @@ describe('Home portrait flip', () => {
     assert.strictEqual(status().textContent, '', 'says nothing before anything has happened');
 
     button().click();
-    const back = status().textContent;
+    const turned = status().textContent;
     button().click();
-    const front = status().textContent;
+    const rest = status().textContent;
 
-    assert.ok(back.length > 0 && front.length > 0, 'both faces announce something');
-    assert.notStrictEqual(back, front, 'the two faces must not announce the same thing');
+    assert.ok(turned.length > 0 && rest.length > 0, 'both faces announce something');
+    assert.notStrictEqual(turned, rest, 'the two faces must not announce the same thing');
   });
 
-  it('names the face the width actually rests on, not the pressed state', () => {
-    // On a phone the card rests on the outdoor shot, so the first turn lands on
-    // the studio one. Above 900px the stylesheet trades the faces over and the
-    // same turn lands on the outdoor shot instead. `aria-pressed` is identical
-    // in both runs - only the announcement may differ, and it must.
+  it('names the outdoor photo on the first turn, since the card rests on the studio one', () => {
     initHomePortrait();
     button().click();
-    const phone = status().textContent;
     assert.strictEqual(button().getAttribute('aria-pressed'), 'true');
+    assert.match(status().textContent, /outdoor/i);
 
-    studioLeads = true;
     button().click();
-    button().click();
-    const desktop = status().textContent;
-    assert.strictEqual(button().getAttribute('aria-pressed'), 'true');
-
-    assert.notStrictEqual(
-      phone,
-      desktop,
-      'the same pressed state shows a different photograph on either side of 900px'
-    );
+    assert.strictEqual(button().getAttribute('aria-pressed'), 'false');
+    assert.match(status().textContent, /studio/i);
   });
 
-  it('raises the back face priority on the first hover, once', () => {
+  it('raises the hidden face priority on the first hover, once', () => {
     initHomePortrait();
-    const back = dom.window.document.querySelector('.home-portrait-face--back img');
+    const hidden = dom.window.document.querySelector('.home-portrait-face--front img');
     // The fixture gives both faces a `src` on purpose: an <img> with no src is
     // "completely available" per spec, so jsdom reports `complete === true` and
     // the warm-up correctly declines to touch an image it thinks has arrived.
     // With a src and no loader configured it stays false - the state the
     // warm-up exists for, and the one a real slow connection produces.
-    assert.strictEqual(back.complete, false);
+    assert.strictEqual(hidden.complete, false);
 
     button().dispatchEvent(new dom.window.Event('pointerenter'));
-    assert.strictEqual(back.fetchPriority, 'high');
+    assert.strictEqual(hidden.fetchPriority, 'high');
 
     // The listener is `once`, so a second hover must not re-register work.
-    back.fetchPriority = 'low';
+    hidden.fetchPriority = 'low';
     button().dispatchEvent(new dom.window.Event('pointerenter'));
-    assert.strictEqual(back.fetchPriority, 'low', 'warm-up must not run twice');
+    assert.strictEqual(hidden.fetchPriority, 'low', 'warm-up must not run twice');
   });
 
   it('does not blow up when the portrait is not on the page', () => {
@@ -176,62 +147,44 @@ describe('Home portrait markup contract', () => {
     assert.ok(back, 'back face image');
   });
 
-  // `loading` and `fetchpriority` have no media-conditional form, so they stay
-  // written for the phone - where the front face leads and the back one is off
-  // screen until a click. Above 900px the rest face is the other way round and
-  // the media-scoped preload below is the only lever there is; these four
-  // attributes are deliberately NOT the place that gets fixed.
-  it('keeps the phone attributes written for the phone', () => {
-    assert.strictEqual(front.getAttribute('fetchpriority'), 'high');
-    assert.strictEqual(front.getAttribute('loading'), 'eager');
-    assert.strictEqual(back.getAttribute('fetchpriority'), 'low');
-    assert.strictEqual(back.getAttribute('loading'), 'lazy');
+  // The studio face is the rest face at every width, so it is the LCP and
+  // carries the eager, high-priority attributes; the outdoor face is behind a
+  // click and waits.
+  it('loads the rest face first and the turned face lazily', () => {
+    assert.strictEqual(back.getAttribute('fetchpriority'), 'high');
+    assert.strictEqual(back.getAttribute('loading'), 'eager');
+    assert.strictEqual(front.getAttribute('fetchpriority'), 'low');
+    assert.strictEqual(front.getAttribute('loading'), 'lazy');
   });
 
   const imagePreloads = () => [...doc.querySelectorAll('link[rel="preload"][as="image"]')];
-  const preloadFor = (pattern) =>
-    imagePreloads().find((link) => pattern.test(link.getAttribute('imagesrcset') || ''));
 
-  it('preloads each face only for the widths that face leads at', () => {
-    const frontPreload = preloadFor(/^profile-cutout-380\.webp/);
-    const backPreload = preloadFor(/^profile-cutout-back-380\.webp/);
+  it('preloads the studio face, at every width, and nothing else', () => {
+    const preloads = imagePreloads();
+    assert.strictEqual(preloads.length, 1, 'exactly one image preload');
 
-    assert.ok(frontPreload, 'the front face is preloaded');
-    assert.ok(backPreload, 'so is the back face, which leads above 900px');
-
-    // Scoped, and scoped the right way round. Without `media` both fire at
-    // every width and one of them is always the wrong photograph; swapped,
-    // every visitor waits on a face they cannot see.
-    assert.strictEqual(frontPreload.getAttribute('media'), '(width <= 900px)');
-    assert.strictEqual(backPreload.getAttribute('media'), '(width >= 901px)');
-
-    // The front preload has to stay first: scripts/tests/build.test.js reads
-    // the first image preload in dist/index.html and asserts the service
-    // worker precaches that same file.
-    assert.strictEqual(imagePreloads()[0], frontPreload, 'the front preload comes first');
+    const [preload] = preloads;
+    assert.match(preload.getAttribute('imagesrcset') || '', /^profile-cutout-back-380\.webp/);
+    // No `media`: the studio face leads on a phone as on a desktop, so a
+    // width-scoped preload would leave one of them fetching the LCP cold.
+    assert.strictEqual(preload.hasAttribute('media'), false);
   });
 
-  it('preloads exactly the srcset each <picture> will pick from', () => {
+  it('preloads exactly the srcset the studio <picture> will pick from', () => {
     const normalise = (value) => value.replace(/\s+/g, ' ').trim();
+    const [preload] = imagePreloads();
+    const source = doc.querySelector('.home-portrait-face--back source[type="image/webp"]');
 
-    for (const [face, pattern] of [
-      ['front', /^profile-cutout-380\.webp/],
-      ['back', /^profile-cutout-back-380\.webp/],
-    ]) {
-      const preload = preloadFor(pattern);
-      const source = doc.querySelector(`.home-portrait-face--${face} source[type="image/webp"]`);
-
-      assert.strictEqual(
-        normalise(preload.getAttribute('imagesrcset')),
-        normalise(source.getAttribute('srcset')),
-        `the ${face} preload does not match its <picture>, which costs a round trip instead of saving one`
-      );
-      assert.strictEqual(
-        normalise(preload.getAttribute('imagesizes')),
-        normalise(source.getAttribute('sizes')),
-        `the ${face} preload and its <picture> disagree on sizes`
-      );
-    }
+    assert.strictEqual(
+      normalise(preload.getAttribute('imagesrcset')),
+      normalise(source.getAttribute('srcset')),
+      'the preload does not match its <picture>, which costs a round trip instead of saving one'
+    );
+    assert.strictEqual(
+      normalise(preload.getAttribute('imagesizes')),
+      normalise(source.getAttribute('sizes')),
+      'the preload and its <picture> disagree on sizes'
+    );
   });
 
   it('ships the flip button disabled, for the no-JS page', () => {
