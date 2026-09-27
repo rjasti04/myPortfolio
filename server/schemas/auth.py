@@ -113,3 +113,5 @@ class UserResponse(BaseModel):
     # Exposed so the account UI can say why a login was refused, and offer to
     # send another link. NULL until the address is confirmed.
     email_verified_at: Optional[datetime.datetime] = None
+    # Resolved from configuration + DB on every request; never a JWT claim.
+    role: str = "user"

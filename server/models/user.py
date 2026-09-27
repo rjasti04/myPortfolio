@@ -31,3 +31,7 @@ class User(Base):
     # whole step, so without this one observed over a shoulder or through a
     # phishing proxy could be replayed until the step ran out (RFC 6238 §5.2).
     totp_last_step = Column(BigInteger, nullable=True)
+    # NULL means no superuser grant. A timestamp rather than a boolean for the
+    # same reason email_verified_at is one: it records *when* the grant was made.
+    # The admin role comes from configuration (ADMIN_EMAIL), never this column.
+    superuser_granted_at = Column(DateTime(timezone=True), nullable=True)
