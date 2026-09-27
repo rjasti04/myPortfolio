@@ -65,8 +65,8 @@ def upgrade() -> None:
     )
     op.create_index("ix_audit_events_created_at", "audit_events", ["created_at"])
     op.create_index("ix_audit_events_event_type", "audit_events", ["event_type"])
-    op.create_index("ix_audit_events_actor", "audit_events", ["actor_user_id"])
-    op.create_index("ix_audit_events_subject", "audit_events", ["subject_user_id"])
+    op.create_index("ix_audit_events_actor_user_id", "audit_events", ["actor_user_id"])
+    op.create_index("ix_audit_events_subject_user_id", "audit_events", ["subject_user_id"])
 
     # ── user_sessions: composite for IP-activity first-seen queries ──────────
     op.create_index(
@@ -78,8 +78,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_user_sessions_ip_started", table_name="user_sessions")
-    op.drop_index("ix_audit_events_subject", table_name="audit_events")
-    op.drop_index("ix_audit_events_actor", table_name="audit_events")
+    op.drop_index("ix_audit_events_subject_user_id", table_name="audit_events")
+    op.drop_index("ix_audit_events_actor_user_id", table_name="audit_events")
     op.drop_index("ix_audit_events_event_type", table_name="audit_events")
     op.drop_index("ix_audit_events_created_at", table_name="audit_events")
     op.drop_table("audit_events")
