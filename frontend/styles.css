@@ -961,7 +961,7 @@ body {
 
 /* The browser's own pull-to-refresh, off - PullToRefresh in swipe-handler.js
    replaces it on every page. It had to: the AI panel's shell blocks the native
-   gesture outright, so leaving it on elsewhere meant one spinner, threshold and
+  padding-inline: var(--space-sm);
    release on that page and a different set on every other. Scoped to
    .js-enabled because without JS there is no replacement to fall back to, and
    the browser's version is then the only one there is.
@@ -970,13 +970,12 @@ body {
    the viewport; Chrome, whose own guidance for this is `body { overscroll-
    behavior-y: contain }`, honours either. Declaring both costs one selector
    and does not depend on which reading a browser took - the values agree, so
-   whichever one wins propagates the same thing.
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 
    -y alone. `contain` on both axes would also stop horizontal chaining, and
    navigation.js binds swipe-to-navigate on phones. */
 .js-enabled,
 .js-enabled body {
-  overscroll-behavior-y: contain;
 }
 
 body.nav-open {
@@ -10999,9 +10998,9 @@ nav a:focus-visible .nav-shortcut {
 .act-owner-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-sm) var(--space-lg);
-  margin-bottom: 18px;
+  margin-bottom: var(--space-lg);
 }
 
 .act-owner-title {
@@ -11039,20 +11038,25 @@ nav a:focus-visible .nav-shortcut {
   display: grid;
   align-items: start;
   gap: var(--space-lg);
-  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 2.2fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.act-owner-rail {
+.act-owner-grid,
+.act-owner-secondary-grid {
   display: grid;
   align-content: start;
   gap: var(--space-lg);
 }
 
 .act-owner-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.act-owner-secondary-grid {
   display: grid;
   align-content: start;
   gap: var(--space-lg);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Flat, which is how the panel stays set apart from the visitor's elevated
@@ -11081,7 +11085,6 @@ nav a:focus-visible .nav-shortcut {
   color: var(--muted);
 }
 
-.act-owner-ip-wrap,
 .admin-users-table-wrap {
   max-width: 100%;
   overflow-x: auto;
@@ -11093,6 +11096,11 @@ nav a:focus-visible .nav-shortcut {
   border-collapse: collapse;
   font-size: var(--text-xs);
   text-align: left;
+}
+
+.act-owner-ip-table {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
 }
 
 .act-owner-ip-table th,
@@ -11112,7 +11120,23 @@ nav a:focus-visible .nav-shortcut {
 
 .act-owner-ip-address {
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.act-owner-pagination {
+  justify-content: space-between;
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--border);
+}
+
+.act-owner-page-btn:disabled {
+  opacity: 0.5;
+}
+
+.act-owner-page-status {
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 .act-owner-stats {
@@ -11123,6 +11147,7 @@ nav a:focus-visible .nav-shortcut {
 
 .act-owner-stat {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: var(--space-3xs);
 }
@@ -11136,6 +11161,7 @@ nav a:focus-visible .nav-shortcut {
 .act-owner-stat-label {
   color: var(--muted);
   font-size: var(--text-xs);
+  line-height: 1.35;
 }
 
 .act-owner-stat-hint {
@@ -14346,22 +14372,14 @@ body.cmd-palette-open {
 }
 
 @media (width <=1100px) {
-  .act-owner-body {
-    grid-template-columns: minmax(190px, 0.8fr) minmax(0, 1.8fr);
-  }
-
   .act-owner-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (width <=760px) {
-  .act-owner-body {
+  .act-owner-secondary-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .act-owner-rail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -14370,9 +14388,20 @@ body.cmd-palette-open {
     padding: var(--space-lg) var(--space-md);
   }
 
-  .act-owner-rail,
   .act-owner-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .act-owner-metrics .act-owner-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .act-owner-stat {
+    padding-inline: var(--space-xs);
+  }
+
+  .act-owner-stat:nth-child(2) {
+    border-right: 0;
   }
 
   .admin-users-search {

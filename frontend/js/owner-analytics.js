@@ -17,6 +17,7 @@ import { escapeHTML } from "./utils.js";
 
 const WINDOWS = [7, 30, 90, 365];
 const DEFAULT_WINDOW = 30;
+const IP_PAGE_SIZE = 25;
 
 /* Each URL is written out in full rather than built from a variable segment.
    tests/backend/integration/test_frontend_api_contract.py scans this file for
@@ -92,21 +93,26 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
   }
 
   let days = DEFAULT_WINDOW;
+  let ipOffset = 0;
+  let ipLoadSeq = 0;
   // Bumped by every window change; see the picker's click handler.
   let loadSeq = 0;
 
+  async function loadIpActivity(offset) {
+    try {
+      const res = await authenticatedFetch(
+        `${API_BASE}/admin/analytics/ip-activity?days=${days}&offset=${offset}&limit=${IP_PAGE_SIZE}`
+      );
+      if (!res.ok) return { key: "ipActivity", error: res.status };
+      return { key: "ipActivity", data: await res.json() };
+    } catch {
+      return { key: "ipActivity", error: "network" };
+    }
+  }
+
   async function load() {
-    const panels = isAdmin
-      ? [
-          ...PANELS,
-          {
-            key: "ipActivity",
-            url: (days) => `${API_BASE}/admin/analytics/ip-activity?days=${days}&offset=0&limit=25`,
-          },
-        ]
-      : PANELS;
-    const results = await Promise.all(
-      panels.map(async ({ key, url }) => {
+    const requests = [
+      ...PANELS.map(async ({ key, url }) => {
         try {
           const res = await authenticatedFetch(url(days));
           if (!res.ok) return { key, error: res.status };
@@ -114,8 +120,10 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
         } catch {
           return { key, error: "network" };
         }
-      })
-    );
+      }),
+    ];
+    if (isAdmin) requests.push(loadIpActivity(ipOffset));
+    const results = await Promise.all(requests);
     return Object.fromEntries(results.map((result) => [result.key, result]));
   }
 
@@ -160,6 +168,8 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
       button.addEventListener("click", async () => {
         if (option === days) return;
         days = option;
+        ipOffset = 0;
+        ipLoadSeq += 1;
         picker.querySelectorAll("button").forEach((other) => {
           other.setAttribute("aria-pressed", String(Number(other.dataset.days) === days));
         });
@@ -214,15 +224,16 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
     const body = document.getElementById("act-owner-body");
     if (!body) return;
     body.replaceChildren();
-    const rail = el("div", "act-owner-rail");
+    const metrics = el("div", "act-owner-metrics");
+    const stats = el("div", "act-owner-stats");
     const grid = el("div", "act-owner-grid");
-    body.append(rail, grid);
+    const secondaryGrid = el("div", "act-owner-secondary-grid");
+    body.append(metrics, grid, secondaryGrid);
 
     // --- Reach -------------------------------------------------------------
     const overview = results.overview;
     if (overview?.data) {
       const { data } = overview;
-      const stats = el("div", "act-owner-stats");
       stats.appendChild(stat("Sessions", formatNumber(data.sessions)));
       stats.appendChild(
         stat("Distinct IPs", formatNumber(data.distinct_ips), "a floor on people, not a count")
@@ -234,7 +245,7 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
           formatNumber((data.event_types || []).reduce((sum, row) => sum + row.count, 0))
         )
       );
-      rail.appendChild(card("Reach", stats));
+      metrics.appendChild(card("Reach", stats));
       grid.appendChild(
         card(
           "Event mix",
@@ -245,7 +256,7 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
           })
         )
       );
-      rail.appendChild(
+      secondaryGrid.appendChild(
         card(
           "Devices",
           barList(data.devices, {
@@ -256,7 +267,7 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
         )
       );
     } else {
-      rail.appendChild(failure("Reach"));
+      metrics.appendChild(failure("Reach"));
     }
 
     // --- Where people go ---------------------------------------------------
@@ -320,48 +331,93 @@ export async function initOwnerAnalytics({ isAdmin = false } = {}) {
           data.mean_latency_ms == null ? "—" : `${Math.round(data.mean_latency_ms)} ms`
         )
       );
-      rail.appendChild(card("Bedrock usage", stats));
+      secondaryGrid.appendChild(card("Bedrock usage", stats));
     } else {
-      rail.appendChild(failure("Bedrock usage"));
+      secondaryGrid.appendChild(failure("Bedrock usage"));
     }
 
     if (isAdmin) {
       const ipActivity = results.ipActivity;
       if (ipActivity?.data) {
-        const data = ipActivity.data;
-        const tableWrap = el("div", "act-owner-ip-wrap");
-        const table = el("table", "act-owner-ip-table");
-        const header = document.createElement("thead");
-        const headerRow = document.createElement("tr");
-        ["IP address", "Last activity", "Events", "Share"].forEach((label) => {
-          const cell = el("th", "", label);
-          cell.scope = "col";
-          headerRow.appendChild(cell);
-        });
-        header.appendChild(headerRow);
-        const rows = document.createElement("tbody");
-        (data.items || []).forEach((item) => {
-          const row = document.createElement("tr");
-          row.appendChild(el("td", "act-owner-ip-address", item.ip_address));
-          row.appendChild(el("td", "", new Date(item.last_activity_at).toLocaleString()));
-          row.appendChild(el("td", "", formatNumber(item.activity_count)));
-          row.appendChild(el("td", "", `${(Number(item.share || 0) * 100).toFixed(1)}%`));
-          rows.appendChild(row);
-        });
-        table.append(header, rows);
-        tableWrap.appendChild(table);
-        if (!data.items?.length) {
-          tableWrap.appendChild(el("p", "act-owner-empty", "No visitor events in this window."));
-        }
-        const summary = el(
-          "p",
-          "act-owner-hint",
-          `Showing ${data.items?.length || 0} of ${formatNumber(data.total_ips)} IPs from ${formatNumber(data.total_events)} events.`
-        );
-        grid.appendChild(card("Visitor IP activity", tableWrap, summary));
+        grid.appendChild(renderIpActivityCard(ipActivity.data));
       } else {
         grid.appendChild(failure("Visitor IP activity"));
       }
     }
+  }
+
+  function renderIpActivityCard(data) {
+    const tableWrap = el("div", "act-owner-ip-wrap");
+    const table = el("table", "act-owner-ip-table");
+    const header = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    ["IP address", "Last activity", "Events", "Share"].forEach((label) => {
+      const cell = el("th", "", label);
+      cell.scope = "col";
+      headerRow.appendChild(cell);
+    });
+    header.appendChild(headerRow);
+    const rows = document.createElement("tbody");
+    (data.items || []).forEach((item) => {
+      const row = document.createElement("tr");
+      row.appendChild(el("td", "act-owner-ip-address", item.ip_address));
+      row.appendChild(
+        el("td", "", new Date(item.last_activity_at).toLocaleString(undefined, {
+          dateStyle: "short",
+          timeStyle: "short",
+        }))
+      );
+      row.appendChild(el("td", "", formatNumber(item.activity_count)));
+      row.appendChild(el("td", "", `${(Number(item.share || 0) * 100).toFixed(1)}%`));
+      rows.appendChild(row);
+    });
+    table.append(header, rows);
+    tableWrap.appendChild(table);
+    if (!data.items?.length) {
+      tableWrap.appendChild(el("p", "act-owner-empty", "No visitor events in this window."));
+    }
+
+    const start = data.total_ips ? data.offset + 1 : 0;
+    const end = Math.min(data.offset + (data.items?.length || 0), data.total_ips);
+    const summary = el(
+      "p",
+      "act-owner-hint",
+      `Showing ${formatNumber(start)}-${formatNumber(end)} of ${formatNumber(data.total_ips)} IPs from ${formatNumber(data.total_events)} events.`
+    );
+    const content = [tableWrap, summary];
+    const pageCount = Math.ceil(data.total_ips / data.limit);
+    if (pageCount > 1) {
+      const pagination = el("nav", "act-owner-window act-owner-pagination");
+      pagination.setAttribute("aria-label", "Visitor IP activity pages");
+      const previous = el("button", "act-owner-window-btn act-owner-page-btn", "Previous");
+      previous.type = "button";
+      previous.disabled = data.offset === 0;
+      previous.addEventListener("click", () => changeIpPage(Math.max(0, data.offset - data.limit)));
+      const status = el("span", "act-owner-page-status", `Page ${Math.floor(data.offset / data.limit) + 1} of ${pageCount}`);
+      const next = el("button", "act-owner-window-btn act-owner-page-btn", "Next");
+      next.type = "button";
+      next.disabled = data.offset + data.limit >= data.total_ips;
+      next.addEventListener("click", () => changeIpPage(data.offset + data.limit));
+      pagination.append(previous, status, next);
+      content.push(pagination);
+    }
+    return card("Visitor IP activity", ...content);
+  }
+
+  async function changeIpPage(offset) {
+    const seq = ++ipLoadSeq;
+    const currentCard = document.querySelector(".act-owner-grid .act-owner-card:last-child");
+    const buttons = currentCard?.querySelectorAll(".act-owner-page-btn");
+    buttons?.forEach((button) => { button.disabled = true; });
+    const result = await loadIpActivity(offset);
+    if (seq !== ipLoadSeq) return;
+    if (result.error === 401 || result.error === 403) {
+      hide();
+      return;
+    }
+    const replacement = result.data
+      ? renderIpActivityCard(result.data)
+      : failure("Visitor IP activity");
+    if (currentCard?.isConnected) currentCard.replaceWith(replacement);
   }
 }
