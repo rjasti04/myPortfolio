@@ -212,9 +212,10 @@ const SKIP_DIRS = new Set(["tests"]);
      three armed confirm labels, and the new theme-prepaint entry.
      CSS 297 -> 298, JS 391 -> 392.
    Section 4 in all: CSS 296.0 -> 297.5 KiB, JS 387.0 -> 391.2 KiB. */
-/* Raised 392/298 -> 393/299 for the dedicated admin analytics page. Its
-  independent entry point and page styles add 0.1 KiB JS and 0.3 KiB CSS. */
-const BUDGETS_KIB = { js: 393, css: 299 };
+/* Raised 393/299 -> 400/302 for admin-only user management, role delegation,
+   and per-IP visitor analytics. Measured output is 398.0 KiB JS and 301.6 KiB
+   CSS; this leaves 2 KiB JS and 0.4 KiB CSS of maintenance headroom. */
+const BUDGETS_KIB = { js: 400, css: 302 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -375,7 +376,12 @@ async function main() {
     outdir: join(OUT, "assets"), entryNames: "[name]-[hash]", metafile: true, logLevel: "warning",
   });
   for (const [outPath, meta] of Object.entries(bootstrap.metafile.outputs)) {
-    if (meta.entryPoint) rewrites.set("js/theme-bootstrap.js", relative(OUT, join(ROOT, outPath)));
+    if (meta.entryPoint) {
+      rewrites.set(
+        "js/theme-bootstrap.js",
+        relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
+      );
+    }
   }
 
   // The Dev Tools apps' equivalent, for the same reason: it runs before first
@@ -386,7 +392,12 @@ async function main() {
     outdir: join(OUT, "assets"), entryNames: "[name]-[hash]", metafile: true, logLevel: "warning",
   });
   for (const [outPath, meta] of Object.entries(prepaint.metafile.outputs)) {
-    if (meta.entryPoint) rewrites.set("js/app-shared/theme-prepaint.js", relative(OUT, join(ROOT, outPath)));
+    if (meta.entryPoint) {
+      rewrites.set(
+        "js/app-shared/theme-prepaint.js",
+        relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
+      );
+    }
   }
 
   // The six standalone-app entries, built as ONE splitting group.

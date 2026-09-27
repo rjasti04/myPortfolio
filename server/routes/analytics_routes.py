@@ -23,11 +23,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_owner
+from server.auth.dependencies import require_admin, require_superuser
 from server.db.database import get_db
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
 from server.models.user import User
+from server.schemas.admin import IpActivityItem, IpActivityResponse
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
 
@@ -51,7 +52,7 @@ def _window(days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS)) -> int:
 async def overview(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_owner),
+    _privileged: User = Depends(require_superuser),
 ):
     since = _since(days)
 
@@ -113,7 +114,7 @@ async def funnel(
     days: int = Depends(_window),
     limit: int = Query(default=10, ge=1, le=25),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_owner),
+    _privileged: User = Depends(require_superuser),
 ):
     since = _since(days)
 
@@ -221,7 +222,7 @@ async def commands(
     days: int = Depends(_window),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_owner),
+    _privileged: User = Depends(require_superuser),
 ):
     """The answer decides which commands are worth keeping.
 
@@ -279,7 +280,7 @@ async def commands(
 async def llm_usage(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_owner),
+    _privileged: User = Depends(require_superuser),
 ):
     """`ai_llm_telemetry` events carry per-turn tokens, cache hits and latency.
 
@@ -348,3 +349,60 @@ async def llm_usage(
             for row in by_model
         ],
     }
+
+
+@router.get("/ip-activity", response_model=IpActivityResponse)
+async def ip_activity(
+    days: int = Depends(_window),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    since = _since(days)
+    grouped = (
+        select(
+            UserSession.ip_address.label("ip_address"),
+            func.max(UserActivityEvent.created_at).label("last_activity_at"),
+            func.count(UserActivityEvent.event_id).label("activity_count"),
+        )
+        .join(UserActivityEvent, UserActivityEvent.session_id == UserSession.session_id)
+        .where(
+            UserSession.user_id.is_(None),
+            UserActivityEvent.created_at >= since,
+        )
+        .group_by(UserSession.ip_address)
+        .subquery()
+    )
+    total_events = await db.scalar(
+        select(func.count(UserActivityEvent.event_id))
+        .join(UserSession, UserSession.session_id == UserActivityEvent.session_id)
+        .where(
+            UserSession.user_id.is_(None),
+            UserActivityEvent.created_at >= since,
+        )
+    )
+    total_ips = await db.scalar(select(func.count()).select_from(grouped))
+    result = await db.execute(
+        select(grouped)
+        .order_by(grouped.c.activity_count.desc(), grouped.c.ip_address)
+        .offset(offset)
+        .limit(limit)
+    )
+    total = total_events or 0
+    return IpActivityResponse(
+        window_days=days,
+        total_events=total,
+        total_ips=total_ips or 0,
+        offset=offset,
+        limit=limit,
+        items=[
+            IpActivityItem(
+                ip_address=row.ip_address,
+                last_activity_at=row.last_activity_at,
+                activity_count=row.activity_count,
+                share=round(row.activity_count / total, 4) if total else 0.0,
+            )
+            for row in result
+        ],
+    )

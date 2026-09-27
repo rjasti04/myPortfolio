@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#C5CF3F" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="referrer" content="no-referrer" />
   <title>Admin Panel | Rajeev Jasti</title>
@@ -16,12 +17,22 @@
 </head>
 
 <body>
+  <script src="js/app-shared/theme-prepaint.js"></script>
+  <script src="js/theme-bootstrap.js"></script>
+  <div class="site-backdrop" aria-hidden="true"></div>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
   <header class="header" role="banner">
     <div class="header-inner">
-      <a href="/" class="header-brand" aria-label="Back to portfolio">
-        <span class="header-brand-text">rjasti.com</span>
+      <a href="/" class="header-left logo-text" aria-label="Back to portfolio">
+        <span>rjasti.com</span>
       </a>
       <div class="header-actions">
+        <button type="button" class="header-icon-btn" id="theme-toggle"
+          title="Theme: following system. Switch to light."
+          aria-label="Theme: following system. Switch to light.">
+          <i class="fas fa-display" id="theme-icon" aria-hidden="true"></i>
+        </button>
         <div class="nav-auth-container" id="admin-nav-auth" hidden>
           <span class="nav-user-profile" aria-hidden="true">
             <span class="nav-user-icon" id="admin-user-icon" aria-hidden="true">A</span>
@@ -50,7 +61,7 @@
       <div class="admin-state-inner">
         <i class="fas fa-lock" aria-hidden="true"></i>
         <h1>Sign in required</h1>
-        <p>You need to be signed in as an admin to view this page.</p>
+        <p>You need an admin or superuser account to view this page.</p>
         <a href="/" class="btn btn-primary">Go to portfolio</a>
       </div>
     </div>
@@ -60,7 +71,7 @@
       <div class="admin-state-inner">
         <i class="fas fa-ban" aria-hidden="true"></i>
         <h1>Access denied</h1>
-        <p>Your account does not have admin access.</p>
+        <p>Your account does not have admin or superuser access.</p>
         <a href="/" class="btn btn-primary">Go to portfolio</a>
       </div>
     </div>
@@ -86,6 +97,16 @@
 
         <!-- Owner analytics panel, built by owner-analytics.js -->
         <div class="act-owner" id="act-owner" hidden></div>
+
+        <section class="admin-users" id="admin-user-management" aria-labelledby="admin-users-title" hidden>
+          <div class="admin-users-heading">
+            <div>
+              <h2 id="admin-users-title">Registered users</h2>
+              <p>Search accounts and manage delegated superuser access.</p>
+            </div>
+          </div>
+          <div id="admin-users-root"></div>
+        </section>
       </div>
     </div>
 

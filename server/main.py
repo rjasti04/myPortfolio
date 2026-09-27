@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server.routes import (
+    admin_routes,
     analytics_routes,
     chat_routes,
     contact_routes,
@@ -109,6 +110,7 @@ app.add_middleware(RequestIDMiddleware)
 
 # Register Routers under both /api and root / for dual-prefix resilience
 routers = [
+    admin_routes.router,
     analytics_routes.router,
     chat_routes.router,
     contact_routes.router,

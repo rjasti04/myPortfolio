@@ -11037,14 +11037,30 @@ nav a:focus-visible .nav-shortcut {
 
 .act-owner-body {
   display: grid;
+  align-items: start;
   gap: var(--space-lg);
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 2.2fr);
+}
+
+.act-owner-rail {
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
+}
+
+.act-owner-grid {
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 /* Flat, which is how the panel stays set apart from the visitor's elevated
    cards - but on a face. Without one the circuit drawing ran behind every
    figure, which is what the opaque-surfaces pass removed everywhere else. */
 .act-owner-card {
+  min-width: 0;
+  align-self: start;
   padding: var(--space-lg);
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -11063,6 +11079,40 @@ nav a:focus-visible .nav-shortcut {
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--muted);
+}
+
+.act-owner-ip-wrap,
+.admin-users-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.act-owner-ip-table,
+.admin-users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+.act-owner-ip-table th,
+.act-owner-ip-table td,
+.admin-users-table th,
+.admin-users-table td {
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.act-owner-ip-table th,
+.admin-users-table th {
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+}
+
+.act-owner-ip-address {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .act-owner-stats {
@@ -14161,7 +14211,7 @@ body.cmd-palette-open {
 
 .admin-content-inner {
   width: 100%;
-  max-width: 1100px;
+  max-width: 1480px;
   margin: 0 auto;
 }
 
@@ -14181,6 +14231,162 @@ body.cmd-palette-open {
 .admin-page-lede {
   color: var(--text-muted);
   margin-bottom: var(--space-xl);
+}
+
+.admin-users {
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--border);
+}
+
+.admin-users[hidden] {
+  display: none;
+}
+
+.admin-users-heading h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.admin-users-heading p {
+  margin: var(--space-xs) 0 var(--space-lg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.admin-users-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-md);
+}
+
+.admin-users-search-input {
+  min-width: 0;
+  width: min(30rem, 100%);
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.admin-users-search-submit,
+.admin-users-page-btn,
+.admin-users-role-btn {
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.admin-users-search-submit {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+.admin-users-role-btn:hover,
+.admin-users-page-btn:not(:disabled):hover {
+  border-color: var(--accent-mild);
+  background: var(--accent-soft);
+}
+
+.admin-users-role-btn:focus-visible,
+.admin-users-page-btn:focus-visible,
+.admin-users-search-submit:focus-visible,
+.admin-users-search-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-users-role-btn:disabled,
+.admin-users-page-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.admin-users-name,
+.admin-users-email {
+  display: block;
+}
+
+.admin-users-email,
+.admin-users-protected,
+.admin-users-status {
+  color: var(--muted);
+}
+
+.admin-users-status {
+  min-height: 1.5em;
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.admin-users-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.admin-users-page-label {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (width <=1100px) {
+  .act-owner-body {
+    grid-template-columns: minmax(190px, 0.8fr) minmax(0, 1.8fr);
+  }
+
+  .act-owner-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <=760px) {
+  .act-owner-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .act-owner-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <=560px) {
+  .admin-main {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .act-owner-rail,
+  .act-owner-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-users-search {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-users-search-input {
+    width: 100%;
+  }
+
+  .admin-users-table {
+    min-width: 680px;
+  }
 }
 
 /* #endregion ADMIN PAGE */

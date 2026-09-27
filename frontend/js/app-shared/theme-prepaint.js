@@ -11,8 +11,8 @@
  * choice as js/theme-bootstrap.js, and built the same way (an IIFE entry in
  * scripts/build.mjs).
  *
- * Only data-theme is set here. The modules still run their own theme code,
- * which syncs the icon, the label and <meta name="theme-color">.
+ * The root attribute is used by Dev Tools CSS. When loaded after <body> opens,
+ * the same pass also applies the portfolio body's theme class and color scheme.
  */
 (function () {
   var theme = null;
@@ -26,4 +26,8 @@
       window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
   document.documentElement.setAttribute("data-theme", theme);
+  if (document.body) {
+    document.body.classList.toggle("dark-theme", theme === "dark");
+    document.documentElement.style.colorScheme = theme;
+  }
 })();

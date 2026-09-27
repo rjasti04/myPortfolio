@@ -503,20 +503,32 @@ The `robots.txt` disallows `/api/`.
 ---
 
 ## Owner analytics
+`/admin/analytics/{overview,funnel,commands,llm}` reads across every visitor's
+session and takes `require_superuser`. The configured admin and explicitly
+delegated superusers may see these aggregates. Role resolution reads the live
+user row on each request; it is never trusted from a JWT claim.
 
-`/admin/analytics/*` is the only surface that reads across every visitor's
-session, so it takes `require_owner`: `get_current_user`, then an equality
-check against the `OWNER_EMAIL` setting. `users` carries no role column and
-this site has one real account, so the owner is named by configuration rather
-than by a schema change made in service of a constant.
+The guard **fails closed**. An unset `ADMIN_EMAIL` denies everyone, including
+delegated accounts. The configured admin is identified by verified email from
+configuration; delegated access uses `users.superuser_granted_at`.
 
-It **fails closed**. An unset `OWNER_EMAIL` denies everyone, including the
-owner: a deploy that silently published every visitor's browsing to any
-registered account is a worse failure than one that locks the dashboard.
+The analytics window is capped at 365 days. The date columns are indexed, but
+a year-long window is still a year-long scan of a table that never shrinks.
 
-The window is capped at 365 days. The date columns are indexed, but a
-year-long window is still a year-long scan of a table that never shrinks, and
-an unbounded range is the query that eventually times out.
+`GET /admin/analytics/ip-activity` is more sensitive than those aggregates and
+requires `require_admin`, not `require_superuser`. It groups tracked events by
+IP only through anonymous visitor sessions (`user_sessions.user_id IS NULL`),
+and reports last event time, event count, and share of all matching events in
+the selected window. It returns no user agent or account login history. Keep
+the endpoint out of superuser page requests as well as denying it server-side.
+
+`GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
+`require_admin`. The list serializes an explicit identity/status allowlist;
+password hashes, TOTP secrets, token data, and lockout internals are excluded.
+Grant/revoke writes `users.superuser_granted_at` and an `audit_events` record
+with actor and subject in one transaction. The configured admin is protected
+from changes, and deleted accounts cannot be granted access. Frontend hiding
+is only presentation; these route dependencies are the security boundary.
 
 ---
 
