@@ -581,12 +581,14 @@ invalid inside `role="listbox"`, so the kind is a badge *inside* each option
 Find-in-page is not a substitute: the router keeps one section in the DOM at a
 time, so the browser never has the other seven to search.
 
-### `owner-analytics.js` (367 lines)
+### `owner-analytics.js` (423 lines)
 
 `initOwnerAnalytics({isAdmin})` — renders the aggregate analytics panel for
 admins and delegated superusers. Only admins request and see the separate
 per-IP visitor activity card; the endpoint independently requires the
 configured admin. A rejected aggregate request clears the panel.
+IP activity is fetched in 25-row offset pages, and the table wraps long
+addresses to stay within its panel.
 
 The window picker paints only the latest click's answer (`loadSeq`): a slower
 90-day query used to land after a 7-day one and sit under the pressed 7d button.
