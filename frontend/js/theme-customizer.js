@@ -67,9 +67,9 @@ function hslToHex(h, s, l) {
 // / --data-fill tokens in styles.css, which are what the page paints when no
 // custom palette is stored; the picker reports these, so the two have to agree.
 const DEFAULT_COLORS = {
-  primary: '#C5CF3F',
-  secondary: '#3C82DD',
-  accent: '#830FDB'
+  primary: '#D88D31',
+  secondary: '#36C987',
+  accent: '#9442D7'
 };
 
 // ── Randomiser ──
@@ -259,7 +259,7 @@ export function syncThemeColorMeta(isDark = document.body.classList.contains('da
   // `body.dark-theme` and the customizer sets its inline properties there too,
   // so the root still resolves to the LIGHT accent on a dark page.
   const accentColor = getComputedStyle(document.body).getPropertyValue('--accent-fill').trim();
-  meta.setAttribute('content', accentColor || (isDark ? '#0a0a0b' : '#C5CF3F'));
+  meta.setAttribute('content', accentColor || (isDark ? '#0a0a0b' : '#D88D31'));
 }
 
 function applyPaletteVariables(palette, isDark) {

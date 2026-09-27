@@ -27,7 +27,7 @@ token declared on `:root` freezes at the light accent and ignores both
 ## The four rules
 
 1. **Three-hue separation.** The palette is three hues, no two closer than 60°
-   on the wheel — currently citron 64, azure 214, violet 274. Saturation travels
+   on the wheel — currently amber 33, emerald 153, violet 273. Saturation travels
    with the hue, which is why `--accent-sat` is a token and not a literal.
 2. **Contrast is measured, not estimated.** Every `-text` variant is chosen
    against a computed ratio and clears WCAG AA for normal text on `--bg`, not
@@ -133,8 +133,8 @@ Three fills and their derived variants, in both themes:
 
 | Family | Fill | Text variant | Role |
 | :--- | :--- | :--- | :--- |
-| accent | `--accent-fill` | `--accent-text` | primary action, citron |
-| secondary | `--secondary-fill` | `--secondary-text` | azure |
+| accent | `--accent-fill` | `--accent-text` | primary action, amber |
+| secondary | `--secondary-fill` | `--secondary-text` | emerald |
 | data | `--data-fill` | `--data-text` | violet — **never a text ground** |
 
 Fills are hex and variants are `hsl()`, and that split is deliberate: the
@@ -143,9 +143,9 @@ is the value the page paints" is either true of every control or it is not a
 property anyone can rely on. The variants stay `hsl()` because their whole
 content is "the fill's hue and saturation, darker".
 
-`--on-accent` is dark ink (11.2:1 on citron, 4.9:1 on azure) because `#fff`
+`--on-accent` is dark ink (7.0:1 on amber, 8.9:1 on emerald) because `#fff`
 failed WCAG AA sitewide before the token existed. `--data-fill` is the one fill
-dark ink cannot sit on (2.8:1), which is why violet appears only inside
+dark ink cannot sit on (3.6:1), which is why violet appears only inside
 decorative gradients.
 
 Beyond those: five **event-family** hues for the activity log — five rather than

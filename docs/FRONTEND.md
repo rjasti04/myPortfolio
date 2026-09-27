@@ -104,9 +104,8 @@ The section list is duplicated in four places that have to move together: the
 **Head, in order:** meta CSP → viewport/robots/author/theme-color → Open Graph
 and Twitter cards → canonical → JSON-LD `Person` structured data → icons and
 manifest → standalone-launch meta and the `apple-touch-startup-image`
-links → `js-enabled` marker script → preloads (`profile-cutout-380.webp` under
-`media="(width <= 900px)"`, `profile-cutout-back-380.webp` under
-`media="(width >= 901px)"`, `styles.css`) → stylesheets (`styles.css`, `auth-modal.css`, `fonts.css`) →
+links → `js-enabled` marker script → preloads (`profile-cutout-back-380.webp`,
+`styles.css`) → stylesheets (`styles.css`, `auth-modal.css`, `fonts.css`) →
 two font preloads.
 
 **Body head, in order:** skip link → inline theme bootstrap →
@@ -260,31 +259,31 @@ variants from one hex value, checks contrast, writes CSS custom properties onto
 `document.body`, and persists the palette. `reapplyCustomTheme(isDark)` is
 called from `applyTheme` so a light/dark flip re-derives the right variant set.
 
-The shipped defaults are citron `#C5CF3F`, azure `#3C82DD` and violet
-`#830FDB` — hues 64, 214 and 274, so no two sit closer than 60 degrees on the
-wheel — defined as the `--accent-*`, `--secondary-*` and `--data-*` tokens in
+The shipped defaults are amber `#D88D31`, emerald `#36C987` and violet
+`#9442D7` — hues 33, 153 and 273, an exact triad, so no two sit closer than 60
+degrees on the wheel — defined as the `--accent-*`, `--secondary-*` and `--data-*` tokens in
 the DESIGN TOKENS region of `styles.css`. Two notes on how they are written
 there. The fills are **hex, not `hsl()`**: rounding an `hsl()` triple back to 8
 bits can drift a unit or two, the customiser's picker reports these as hex, and
 a default the picker names has to be the colour the page paints or applying the
 value already on screen shifts it. The `-text` variants stay in `hsl()`,
 because their content is "the fill's hue and saturation, darker", and they are
-chosen against measured contrast rather than a fixed offset — 5.81:1 and
-7.95:1 on `--bg` in light, 8.19:1 and 7.61:1 in dark. A fixed offset cannot
-work across hues: violet at its own fill lightness already clears 6:1 on the
-light ground where citron at that lightness clears nothing, and on the dark
-ground both of these hues have to be lifted well past their light-theme
-lightness where the emerald they replace cleared AA at 50%. `.hero-kicker`
+chosen against measured contrast rather than a fixed offset — 5.70:1 and
+7.67:1 on `--bg` in light, 9.80:1 and 8.16:1 in dark. A fixed offset cannot
+work across hues: violet at its own fill lightness already clears 4.5:1 on the
+light ground where emerald at that lightness clears nothing, and on the dark
+ground violet has to be lifted well past its light-theme lightness where
+emerald clears AA barely above its fill. `.hero-kicker`
 renders `--secondary-text` at body size, so that is AA for normal text.
 
 Two more consequences of this palette worth knowing before changing a rule.
-`--accent-sat` is a token beside `--accent-hue` because the accent ramp is 60%
-where the amber before it was 92%, and a rule that reaches for the hue and
+`--accent-sat` is a token beside `--accent-hue` because the accent ramp is 68%
+where an earlier amber was 92%, and a rule that reaches for the hue and
 keeps a literal saturation renders a colour nothing else on the page uses.
 And `--data-fill` is never a text ground: violet is the one fill `--on-accent`
-cannot sit on (2.8:1), so it appears only inside decorative gradients, while
+cannot sit on (3.6:1), so it appears only inside decorative gradients, while
 `.btn` — a gradient from `--accent-fill` to `--secondary-fill` — clears AA at
-both ends (11.2:1 and 4.9:1).
+both ends (7.0:1 and 8.9:1).
 
 The panel offers four ways in, all of which are **previews** until Apply — a
 MutationObserver rolls the palette back to whatever the panel opened showing if
@@ -353,7 +352,7 @@ save that did nothing.
 ### `manifest.json`
 
 `name`, `short_name: "RJ"`, `start_url: "/"`, `display: standalone`,
-`background_color: #0a0e14`, `theme_color: #C5CF3F`, `orientation: any`, and the
+`background_color: #0a0e14`, `theme_color: #D88D31`, `orientation: any`, and the
 three `android-chrome-*` icons — the 192 and 512 as `purpose: "any"`, plus
 `android-chrome-maskable-512x512.png` as `purpose: "maskable"`.
 
@@ -502,8 +501,8 @@ missing, so a failed update is visible but not dangerous.
 
 | Path | Notes |
 | :--- | :--- |
-| `profile-cutout-380.{png,webp}`, `profile-cutout-570.{png,webp}`, `profile-cutout.{png,webp}` | The landing portrait's **front** face — the outdoor shot, background-removed so the page's own gradient and backdrop show through the silhouette. Three widths × two formats, from `scripts/generate_profile_cutout.py`, which crops the bust out of a 3024×4032 master; 900 is the 2x of the 450px cap in `styles.css`, so the ladder now covers every width the `sizes` attribute can ask for. PNG rather than JPEG because the fallback has to carry an alpha channel. `profile-cutout-380.webp` is the LCP image **below 901px**: `index.html` preloads it under `media="(width <= 900px)"` and the build precaches it, and `scripts/tests/build.test.js` asserts those two stay the same file. Above that width this face is the one behind the turn |
-| `profile-cutout-back-380.{png,webp}`, `profile-cutout-back.{png,webp}` | The **back** face — the studio shot, which was the only landing portrait until the card learned to flip. Same generator, same shape (both mattes are held to one aspect ratio; see `SHARED_ASPECT`), two widths rather than three because its master is 1254px and 497 is all the bust there is. **This is the face the card rests on above 900px**, so it is the LCP image there: `index.html` preloads it under `media="(width >= 901px)"` and the build precaches it too. 497 over the 450px cap is 1.1x, which makes it the one face on the page that is not retina-sharp on a 2x desktop — the accepted cost of leading, and only a higher-resolution re-shoot fixes it. The `<img>` keeps `fetchpriority="low" loading="lazy"` because neither attribute has a media-conditional form and on a phone this face is still off screen until a click — see [The flip card](#the-flip-card) |
+| `profile-cutout-380.{png,webp}`, `profile-cutout-570.{png,webp}`, `profile-cutout.{png,webp}` | The landing portrait's **front** face — the outdoor shot, background-removed so the page's own gradient and backdrop show through the silhouette. Three widths × two formats, from `scripts/generate_profile_cutout.py`, which crops the bust out of a 3024×4032 master; 900 is the 2x of the 450px cap in `styles.css`, so the ladder now covers every width the `sizes` attribute can ask for. PNG rather than JPEG because the fallback has to carry an alpha channel. This face is the one behind the turn at every width, so its `<img>` is `fetchpriority="low" loading="lazy"` and it is neither preloaded nor precached |
+| `profile-cutout-back-380.{png,webp}`, `profile-cutout-back.{png,webp}` | The **back** face — the studio shot, which was the only landing portrait until the card learned to flip. Same generator, same shape (both mattes are held to one aspect ratio; see `SHARED_ASPECT`), two widths rather than three because its master is 1254px and 497 is all the bust there is. **This is the face the card rests on at every width**, so it is the LCP image: `index.html` preloads it, its `<img>` is `fetchpriority="high" loading="eager"`, and the build precaches it. 497 over the 450px cap is 1.1x on a desktop and a 3x phone asks for ~840w, so it is not retina-sharp on either — the accepted cost of leading, and only a higher-resolution re-shoot fixes it. See [The flip card](#the-flip-card) |
 | `site-backdrop.{webp,jpg}` | The site's ground — a technical schematic behind every section of the SPA, carried by `<div class="site-backdrop">` and painted by CSS alone. **Generated** by `scripts/generate_backdrop.py` from `assets/site-backdrop-master.jpg` (2624×1628), downscaled to 1920×1191; the script's `TARGET_WIDTH` is a ceiling, so a smaller master is never upscaled. Two formats because the rule uses `image-set()`: WebP at 66 KB, JPEG at 185 KB as the fallback. The source is a dark-ground drawing, so the dark theme uses it as-is and the light theme inverts it with `filter: invert(1) hue-rotate(180deg)` rather than downloading a second asset. A `--backdrop-scrim` wash on a separate pseudo-element holds text contrast, and `background-blend-mode: luminosity` over `--backdrop-tint` pulls the source's cyan toward the theme's own accent hue so the drawing belongs to the palette rather than sitting beside it — see [Colour](DESIGN.md#colour). **Phones get no backdrop at all** — `(pointer: coarse) and (width <= 768px)`, the same definition as `mobileDevice` in `js/config.js`; the portrait's paint panel deliberately stays, since below 901px it is then the only ground the landing view has — above that width neither exists there, because the hero's glass frame is what stands between the drawing and the type. Referenced from `styles.css`, so esbuild's CSS asset loader hashes it rather than the copy loop, which is also why it is **not** in the service-worker precache list: `shellUrl()` cannot resolve an esbuild hash |
 | `brush-backdrop.webp` | The painted panel the landing portrait stands in front of **below 901px**, used by `.home-portrait::before` as an *alpha mask* over a solid `--accent-fill` - it carries the shape, the theme carries the colour, so the customiser's accent paints it with nothing to re-tune. The rule is scoped to `(width <= 900px)`, so above that the pseudo-element is never generated and nothing fetches the file. **Generated** by `scripts/generate_brush_backdrop.py` from the one photographed swipe in `assets/brush-stroke-master.jpg` - see [The painted panel](#the-painted-panel) |
 | `profile-pic.jpeg` | The un-cut headshot at 725px, from `scripts/generate_profile_pics.py`, referenced by the JSON-LD `Person` image. The 160w and 360w variants and the WebP of each were published on every deploy and read by nothing once the landing view moved to the cutout above, so they and the ladder that produced them were removed |
@@ -799,16 +798,14 @@ pointer cursor and no glyph in the corner — the affordance is deliberately
 absent, so the flip is something a visitor finds rather than something the
 landing view advertises.
 
-**Which face it rests on depends on the width.** Below 901px the card rests on
-the front (outdoor) face and the turn brings the studio shot round, as it always
-has. Above it — where the hero wears its glass frame, and the studio shot is the
-portrait that frame was composed around — the stylesheet trades the two faces
-over: `.home-portrait-face--back` goes `position: static`, the front goes
-absolute at `rotateY(180deg)`, and the turn brings the outdoor shot round
-instead. Traded on the *faces* rather than by giving the card a 180deg rest
-transform, because the in-flow face is what gives the card its height and the
-absolute one stretches to it; rotating the card would leave one face's box
-sizing a panel showing the other.
+**It rests on the studio face at every width.** `.home-portrait-face--back`
+(the studio shot) is in flow, and `.home-portrait-face--front` (the outdoor
+shot) is absolute at `rotateY(180deg)`, so the turn brings the outdoor shot
+round on a phone exactly as on a desktop. The class names say which photograph
+is which, not which side is showing. Traded on the *faces* rather than by giving
+the card a 180deg rest transform, because the in-flow face is what gives the
+card its height and the absolute one stretches to it; rotating the card would
+leave one face's box sizing a panel showing the other.
 
 Three elements, each with one job, because collapsing any two of them breaks
 something:
@@ -845,23 +842,15 @@ Four things about it are load-bearing and easy to undo by accident, so
    faces are `alt=""` — neither photograph carries information the name beside
    it does not — so `#home-portrait-status` is the only place the change is
    announced, the same pattern as `#home-theme-status`.
-3. **`aria-pressed` means "turned from rest", and rest is not the same face at
-   every width**, so `js/home-portrait.js` resolves one against the other
-   through `matchMedia("(width >= 901px)")` — the same boundary the stylesheet
-   uses, and the one number the two files have to agree on. Read live rather
-   than once at startup, so a window resized across 900px announces what is
-   actually on screen. Get this backwards and the card looks right while a
-   screen reader is told the opposite.
-4. **Each face is preloaded for exactly the widths it leads at.** Two
-   media-scoped preloads, front under `(width <= 900px)` and back under
-   `(width >= 901px)`, and the front one stays first in the document because
-   `scripts/tests/build.test.js` reads the first image preload in
-   `dist/index.html` and asserts the service worker precaches that same file.
-   The `<img>` attributes stay written for the phone — `fetchpriority="low"`,
-   `loading="lazy"` on the back face — because neither has a media-conditional
-   form. The module raises the back face to `high` on the first hover or focus,
-   which is the earliest honest signal that a click is coming below 901px and a
-   no-op above it, where that image is already the preloaded LCP.
+3. **`aria-pressed` means "turned from rest", and rest is the studio face**, so
+   pressed announces the outdoor photo. Get this backwards and the card looks
+   right while a screen reader is told the opposite.
+4. **Only the studio face is preloaded**, with no `media`, because it leads at
+   every width; `scripts/tests/build.test.js` reads that image preload in
+   `dist/index.html` and asserts the service worker precaches the same file.
+   Its `<img>` is `fetchpriority="high" loading="eager"`; the outdoor face is
+   `fetchpriority="low" loading="lazy"`, and the module raises it to `high` on
+   the first hover or focus, the earliest honest signal that a click is coming.
 
 Nothing here animates under `prefers-reduced-motion: reduce`. The global block
 in the ACCESSIBILITY & PRINT PREFERENCES region of `styles.css` clamps every
