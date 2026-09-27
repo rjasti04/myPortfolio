@@ -120,27 +120,29 @@ CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "inboxtorj@gmail.com")
 CONTACT_RATE_LIMIT_PER_HOUR = _env_int("CONTACT_RATE_LIMIT_PER_HOUR", 5)
 
 # Who holds the admin role. The match requires a verified address, so
-# registering the address without inbox access gains nothing.
+# registering the address without inbox access gains nothing - and this one is
+# already public as the CONTACT_EMAIL default above, so defaulting to it gives
+# nothing away either (ADR-026).
 #
-# Resolution order:
-#   1. ADMIN_EMAIL env var (explicit)
-#   2. OWNER_EMAIL env var (legacy fallback for existing deployments)
+# Resolution order - the first variable that is *set* wins, even when empty:
+#   1. ADMIN_EMAIL
+#   2. OWNER_EMAIL, the pre-roles name, honoured for existing deployments
+#   3. DEFAULT_ADMIN_EMAIL
 #
-# An unset or empty value is the kill switch: no admin, and superuser grants
-# resolve to 'user' too (ADR-026). There is no hardcoded default: shipping one
-# in source means anyone reading the repository knows a valid admin address.
-_admin_raw = os.getenv("ADMIN_EMAIL")
-if _admin_raw is None:
-    # Not set at all - try the legacy name only.
-    _owner_fallback = (os.getenv("OWNER_EMAIL") or "").strip().lower()
-    ADMIN_EMAIL: str = _owner_fallback
-else:
-    # Explicitly set (possibly to empty string - that is the kill switch).
-    ADMIN_EMAIL = _admin_raw.strip().lower()
+# An explicitly empty value is the kill switch: no admin, and superuser grants
+# resolve to 'user' too, so nobody can reach the admin panel or its routes.
+DEFAULT_ADMIN_EMAIL = "inboxtorj@gmail.com"
 
-# Keep the old name as an alias so existing code that imports OWNER_EMAIL
-# continues to work through the transition release.
-OWNER_EMAIL = ADMIN_EMAIL
+
+def _resolve_admin_email(env) -> str:
+    for name in ("ADMIN_EMAIL", "OWNER_EMAIL"):
+        value = env.get(name)
+        if value is not None:
+            return value.strip().lower()
+    return DEFAULT_ADMIN_EMAIL
+
+
+ADMIN_EMAIL: str = _resolve_admin_email(os.environ)
 
 # Concurrent SSE connections one analytics session may hold open. A session
 # token is free - POST /sessions is unauthenticated by design - and an open

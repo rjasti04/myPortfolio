@@ -1,6 +1,7 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import and_, false, func, not_, or_
 from sqlalchemy.future import select
 from typing import Literal, Optional
 from server.db.database import get_db
@@ -122,10 +123,34 @@ def resolve_role(user: User) -> Literal["admin", "superuser", "user"]:
     return "user"
 
 
+def role_condition(role: Literal["admin", "superuser", "user"]):
+    """The SQL mirror of `resolve_role`, for filtering the user list by role.
+
+    Kept beside the resolver so the rule lives in one module, and a test checks
+    the two agree for every combination of address, verification and grant.
+    Emails are stored lowercase, but the comparison lowers them anyway, as the
+    resolver does.
+    """
+    if not ADMIN_EMAIL:
+        is_admin = false()
+        is_superuser = false()
+    else:
+        is_admin = and_(
+            func.lower(func.trim(User.email)) == ADMIN_EMAIL,
+            User.email_verified_at.is_not(None),
+        )
+        is_superuser = and_(not_(is_admin), User.superuser_granted_at.is_not(None))
+    if role == "admin":
+        return is_admin
+    if role == "superuser":
+        return is_superuser
+    return not_(or_(is_admin, is_superuser))
+
+
 async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """Gate for admin-only routes (user list, role management).
 
-    Fails closed when ADMIN_EMAIL is unset or empty.
+    Fails closed when ADMIN_EMAIL is set empty (the kill switch).
     """
     if resolve_role(current_user) != "admin":
         logger.warning("admin_access_denied", user_id=str(current_user.id))
@@ -136,23 +161,10 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
 async def require_superuser(current_user: User = Depends(get_current_user)) -> User:
     """Gate for routes open to superusers and the admin (roles are ordered).
 
-    Fails closed when ADMIN_EMAIL is unset or empty (kill switch).
+    Fails closed when ADMIN_EMAIL is set empty (the kill switch).
     """
     role = resolve_role(current_user)
     if role not in ("admin", "superuser"):
         logger.warning("superuser_access_denied", user_id=str(current_user.id))
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
-    return current_user
-
-
-async def require_owner(current_user: User = Depends(get_current_user)) -> User:
-    """Gate for the owner analytics routes.
-
-    Requires ADMIN_EMAIL to be configured and the current user to resolve as
-    admin (verified email, matching address). Fails closed when ADMIN_EMAIL is
-    unset or empty.
-    """
-    if not ADMIN_EMAIL or resolve_role(current_user) != "admin":
-        logger.warning("owner_access_denied", user_id=str(current_user.id))
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
     return current_user

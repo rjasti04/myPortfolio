@@ -4,8 +4,16 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+Role = Literal["admin", "superuser", "user"]
+# One status per account, in precedence order: a deleted account is reported as
+# deleted however its other flags read, then inactive, unverified and locked.
+AccountStatus = Literal["deleted", "inactive", "unverified", "locked", "active"]
+
 
 class AdminUserItem(BaseModel):
+    """One row of the admin's user list. An allowlist, never an ORM dump: no
+    password hash, no TOTP secret or counter, no tally counts, no tokens."""
+
     id: UUID
     email: str
     username: str | None
@@ -14,7 +22,15 @@ class AdminUserItem(BaseModel):
     email_verified_at: datetime | None
     is_active: bool
     deleted_at: datetime | None
-    role: Literal["admin", "superuser", "user"]
+    role: Role
+    status: AccountStatus
+    is_totp_enabled: bool
+    # When the later of the two lockout tallies releases - only while one is
+    # still in force. The tallies themselves stay private.
+    locked_until: datetime | None
+    # Unrevoked, unexpired refresh tokens: the devices signed in right now.
+    live_sessions: int
+    superuser_granted_at: datetime | None
 
 
 class AdminUserListResponse(BaseModel):
@@ -30,16 +46,33 @@ class SuperuserGrantRequest(BaseModel):
 
 class SuperuserGrantResponse(BaseModel):
     user_id: UUID
-    role: Literal["admin", "superuser", "user"]
+    role: Role
     superuser_granted_at: datetime | None
     changed: bool
 
 
+class DeviceCount(BaseModel):
+    device: str
+    count: int
+
+
 class IpActivityItem(BaseModel):
     ip_address: str
-    last_activity_at: datetime
-    activity_count: int
+    # The earliest session ever recorded from this address, not just in the
+    # window, so a returning address never looks new.
+    first_seen_at: datetime
+    last_seen_at: datetime
+    is_new: bool
+    sessions: int
+    live: bool
+    devices: list[DeviceCount]
+    events: int
     share: float
+    sign_ins: int
+    last_sign_in_at: datetime | None
+    # 127.0.0.0/8 or ::1: sessions recorded before the trusted-proxy fix carry
+    # the proxy's loopback address rather than the visitor's.
+    is_loopback: bool
 
 
 class IpActivityResponse(BaseModel):
@@ -48,4 +81,5 @@ class IpActivityResponse(BaseModel):
     total_ips: int
     offset: int
     limit: int
+    sort: Literal["last_seen", "first_seen", "sessions", "events"]
     items: list[IpActivityItem]
