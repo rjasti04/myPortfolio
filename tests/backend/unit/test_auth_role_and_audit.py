@@ -4,6 +4,7 @@ resolve_role must be fail-closed: no ADMIN_EMAIL → no admin, no superuser.
 _write_sign_in_audit must fire on full sign-ins and never on token rotation.
 """
 
+import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -21,6 +22,7 @@ from server.services import auth_service
 def _user(email="admin@example.com", verified=True, superuser=False):
     now = datetime.now(timezone.utc)
     return SimpleNamespace(
+        id=uuid.uuid4(),
         email=email,
         email_verified_at=now if verified else None,
         superuser_granted_at=now if superuser else None,

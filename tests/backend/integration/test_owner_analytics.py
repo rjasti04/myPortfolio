@@ -24,7 +24,7 @@ WINDOW = "?days=30"
 
 @pytest.fixture
 def owner_configured(monkeypatch):
-    monkeypatch.setattr(auth_dependencies, "OWNER_EMAIL", OWNER_EMAIL)
+    monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", OWNER_EMAIL)
 
 
 # The database is session-scoped, so the owner account outlives the test that
@@ -149,7 +149,7 @@ async def test_a_signed_in_stranger_cannot_read_them(async_client, owner_configu
 async def test_an_unset_owner_email_denies_everyone(async_client, monkeypatch, path):
     """Fails closed. A misconfigured deploy that silently published every
     visitor's browsing to any registered account is the worse failure."""
-    monkeypatch.setattr(auth_dependencies, "OWNER_EMAIL", "")
+    monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", "")
     headers = await _headers(async_client, f"nobody-{uuid.uuid4().hex[:8]}@example.com")
     assert (
         await async_client.get(f"/api/admin/analytics{path}", headers=headers)
