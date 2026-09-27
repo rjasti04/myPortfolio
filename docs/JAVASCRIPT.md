@@ -90,7 +90,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   banner carrying the same `id`, so `getElementById` found the first and the
   newest banner's Refresh did nothing.
 
-### `auth-ui.js` (1,686 lines)
+### `auth-ui.js` (1,692 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -121,6 +121,13 @@ never through the `innerHTML` template.
 
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
+
+### `admin.js` (80 lines)
+
+`initAdminPage()` — verifies `/auth/me` and the returned `admin` role before
+showing the private page or initializing owner analytics. Signed-out and
+non-admin visitors get distinct states; every analytics endpoint still checks
+authorization on the server.
 
 ### `app-logic.js` (46 lines)
 
@@ -360,7 +367,7 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
-### `activity.js` (1,461 lines, lazy)
+### `activity.js` (1,437 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
@@ -567,23 +574,19 @@ invalid inside `role="listbox"`, so the kind is a badge *inside* each option
 Find-in-page is not a substitute: the router keeps one section in the DOM at a
 time, so the browser never has the other seven to search.
 
-### `owner-analytics.js` (319 lines, lazy)
+### `owner-analytics.js` (316 lines)
 
-`initOwnerAnalytics()` — the aggregate panel at the foot of the Activity
-section. Everything above it is the visitor's own session, which is what the
-section's intro promises; this reads across **every** session, so it is built
-only after `/admin/analytics/*` confirms the caller is the owner. A 401 or 403
-hides the panel and clears it, so the page never ships an empty shell of it to
-a visitor — and signing out takes it down, or the next person at that browser
-would see the previous owner's figures.
+`initOwnerAnalytics()` — the aggregate analytics panel on the dedicated Admin
+page. `admin.js` calls it only after `/auth/me` confirms the current caller is
+an admin; the `/admin/analytics/*` endpoints independently enforce the same
+server-side authorization. A rejected analytics request clears the panel.
 
 The window picker paints only the latest click's answer (`loadSeq`): a slower
 90-day query used to land after a 7-day one and sit under the pressed 7d button.
 
-`activity.js` imports it dynamically and does **not** await it: a slow or
-failing request for this must not hold up the dashboard the section actually
-promises. It re-runs on `auth-changed`, which is exactly when the answer to
-"is this the owner" changes.
+The reporting-window controls continue to reuse the same chart renderers and
+API endpoints; Activity remains focused on the signed-in visitor's own
+session.
 
 The chart layer is reused unchanged. `renderPaths` from `activity-charts.js`
 takes `{steps, transitions}`, which is the shape the cross-session funnel

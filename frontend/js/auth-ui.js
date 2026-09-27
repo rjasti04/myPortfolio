@@ -1492,11 +1492,17 @@ async function setupNavUI() {
                    were unreachable from a keyboard (WCAG 2.1.1), and the
                    dialog-close focus fallback above called .focus() on a node
                    that cannot take it. */
+                const adminItem = user.role === 'admin'
+                    ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
+                            <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
+                        </a>`
+                    : '';
                 authContainer.innerHTML = `
                     <button type="button" class="nav-user-profile" id="nav-user-btn" aria-expanded="false" aria-controls="nav-user-dropdown">
                         <span class="nav-user-icon" aria-hidden="true">${escapeHTML(initial)}</span>
                     </button>
                     <div class="nav-user-dropdown" id="nav-user-dropdown">
+                        ${adminItem}
                         <button type="button" class="nav-dropdown-item" id="nav-2fa-btn">
                             <i class="fas fa-shield-halved" aria-hidden="true"></i> ${user.is_totp_enabled ? 'Manage 2FA' : 'Setup 2FA'}
                         </button>

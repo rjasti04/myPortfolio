@@ -220,6 +220,16 @@ describe("build: caching contract", () => {
     });
   });
 
+  describe("admin page assets", () => {
+    it("ships the private page with its hashed admin entry point", () => {
+      const html = readFileSync(join(DIST, "admin.html"), "utf8");
+      assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+      const entry = html.match(/<script type="module" src="(assets\/admin-[^\"]+\.js)"/);
+      assert.ok(entry, "admin.html must reference the built admin entry point");
+      assert.ok(existsSync(join(DIST, entry[1])), `dist/${entry[1]} is missing`);
+    });
+  });
+
   describe("shipped references", () => {
     it("no page or manifest points at an un-hashed image or PDF", () => {
       const pages = files.filter(

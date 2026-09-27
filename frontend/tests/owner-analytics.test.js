@@ -2,9 +2,8 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { JSDOM } from 'jsdom';
 
-/* The owner-only aggregate panel. Everything else in the Activity section is
-   the visitor's own session; this reads across every session, so the gating
-   matters more than the rendering. */
+/* The admin-only aggregate panel on its dedicated page. Activity remains
+  scoped to the signed-in visitor's own session. */
 
 const AUTH_TOKEN_KEY = 'rj_access_token';
 

@@ -1,10 +1,8 @@
-/* Aggregate analytics, owner only.
+/* Aggregate analytics, admin only.
  *
- * Everything else in the Activity section is the visitor's own session, which
- * is what its intro promises. This panel reads across every session, so it is
- * built only after the API confirms the signed-in caller is the owner - a 403
- * leaves the section exactly as a visitor sees it, with no empty shell shipped
- * to the page.
+ * The dedicated Admin page checks `/auth/me` before calling this module. The
+ * analytics endpoints retain their own server-side authorization, so a
+ * rejected request leaves no aggregate data in the document.
  *
  * The renderers come from activity-charts.js unchanged. They were written as
  * pure paints over data ("activity.js owns all state; every export here is a
@@ -114,8 +112,7 @@ export async function initOwnerAnalytics() {
 
   const first = await load();
 
-  // 401 or 403 anywhere means this caller is not the owner. Leave the section
-  // exactly as a visitor sees it rather than showing a panel that cannot fill.
+  // A rejected endpoint must not leave partial aggregate data visible.
   const denied = Object.values(first).some(
     (result) => result.error === 401 || result.error === 403
   );
