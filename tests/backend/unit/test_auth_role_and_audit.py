@@ -6,7 +6,7 @@ _write_sign_in_audit must fire on full sign-ins and never on token rotation.
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
