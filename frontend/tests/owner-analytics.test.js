@@ -104,8 +104,10 @@ describe('Owner analytics panel', () => {
     assert.equal(root.hidden, false);
     const titles = [...root.querySelectorAll('.act-owner-card-title')].map((n) => n.textContent);
     assert.deepEqual(titles, [
-      'Reach', 'Devices', 'Bedrock usage', 'Event mix', 'Where visitors go', 'Terminal commands',
+      'Reach', 'Event mix', 'Where visitors go', 'Terminal commands', 'Devices', 'Bedrock usage',
     ]);
+    assert.equal(root.querySelectorAll('.act-owner-metrics .act-owner-stat-label').length, 4);
+    assert.equal(root.querySelector('.act-owner-body').children[1].className, 'act-owner-grid');
     assert.match(root.textContent, /12/);          // sessions
     assert.match(root.textContent, /\/#resume/);   // reused renderPaths output
     assert.match(root.textContent, /75%/);         // cache hit rate
@@ -119,6 +121,8 @@ describe('Owner analytics panel', () => {
           window_days: 30,
           total_events: 4,
           total_ips: 2,
+          offset: 0,
+          limit: 25,
           items: [{
             ip_address: '203.0.113.8',
             last_activity_at: '2026-09-27T10:00:00Z',
@@ -135,6 +139,50 @@ describe('Owner analytics panel', () => {
     assert.equal(calls.some((url) => url.includes('/analytics/ip-activity')), true);
     assert.match(document.getElementById('act-owner').textContent, /203\.0\.113\.8/);
     assert.match(document.getElementById('act-owner').textContent, /75\.0%/);
+  });
+
+  it('paginates IP activity through the API without reloading other panels', async () => {
+    dom.window.localStorage.setItem(AUTH_TOKEN_KEY, 'token');
+    const totalIps = 30;
+    respond = (url) => {
+      if (url.includes('/analytics/ip-activity')) {
+        const { offset, limit } = Object.fromEntries(new URL(url).searchParams);
+        const start = Number(offset);
+        const pageSize = Number(limit);
+        return ok({
+          window_days: 30,
+          total_events: totalIps,
+          total_ips: totalIps,
+          offset: start,
+          limit: pageSize,
+          items: Array.from({ length: Math.min(pageSize, totalIps - start) }, (_, index) => ({
+            ip_address: `203.0.113.${start + index + 1}`,
+            last_activity_at: '2026-09-27T10:00:00Z',
+            activity_count: 1,
+            share: 1 / totalIps,
+          })),
+        });
+      }
+      const key = Object.keys(FIXTURES).find((item) => url.includes(`/analytics/${item}`));
+      return key ? ok(FIXTURES[key]) : status(404);
+    };
+    await initOwnerAnalytics({ isAdmin: true });
+
+    assert.equal(
+      document.querySelector('.act-owner-ip-table tbody tr:first-child .act-owner-ip-address').textContent,
+      '203.0.113.1'
+    );
+    assert.equal(calls.filter((url) => url.includes('/analytics/')).length, 5);
+    document.querySelector('.act-owner-page-btn:not(:disabled)').click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    assert.ok(calls.some((url) => url.includes('offset=25&limit=25')));
+    assert.equal(
+      document.querySelector('.act-owner-ip-table tbody tr:first-child .act-owner-ip-address').textContent,
+      '203.0.113.26'
+    );
+    assert.match(document.querySelector('.act-owner-page-status').textContent, /Page 2 of 2/);
+    assert.equal(calls.filter((url) => url.includes('/analytics/')).length, 6);
   });
 
   it('flags commands that were typed but not recognised', async () => {
