@@ -1,0 +1,137 @@
+/* The privacy note (/privacy): a document on the site's own tokens, fonts and
+ * header. Loaded after styles.css; tokens only (ADR-024). */
+
+/* The SPA header is a three-column grid with the nav in the middle; this
+   page has no nav, so the actions take the last column themselves. */
+#header .header-actions {
+  grid-column: 3;
+}
+
+.privacy-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+}
+
+.privacy-back:hover {
+  background: var(--wash-raise);
+}
+
+.privacy-back:focus-visible,
+.privacy a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.privacy-main:focus {
+  outline: none;
+}
+
+.privacy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  max-width: 78ch;
+  margin: 0 auto;
+}
+
+.privacy .section-lede {
+  margin-bottom: var(--space-sm);
+}
+
+.privacy-card {
+  padding: var(--space-xl);
+  line-height: var(--leading-relaxed);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-1);
+  backdrop-filter: blur(var(--blur-xl));
+  -webkit-backdrop-filter: blur(var(--blur-xl));
+}
+
+.privacy-card--summary {
+  border-color: var(--accent-mild);
+}
+
+.privacy-card h2 {
+  margin: 0 0 var(--space-md);
+  font-size: var(--text-xl);
+}
+
+.privacy-card p,
+.privacy-card ul {
+  margin: 0 0 var(--space-md);
+}
+
+.privacy-card > :last-child {
+  margin-bottom: 0;
+}
+
+.privacy-card ul {
+  padding-left: var(--space-xl);
+}
+
+.privacy-card li + li {
+  margin-top: var(--space-xs);
+}
+
+.privacy a {
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+
+.privacy code {
+  padding: 0 var(--space-2xs);
+  font-size: 0.9em;
+  background: var(--wash-sink);
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.privacy-events {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-sm) var(--space-lg);
+  margin: 0 0 var(--space-md);
+}
+
+.privacy-events dt {
+  font-weight: var(--weight-semibold);
+}
+
+.privacy-events dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+@media (width <= 640px) {
+  .privacy-card {
+    padding: var(--space-lg);
+  }
+
+  .privacy-events {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2xs);
+  }
+
+  .privacy-events dd + dt {
+    margin-top: var(--space-sm);
+  }
+
+  .privacy-back span {
+    display: none;
+  }
+
+  .privacy-back {
+    padding: 0 var(--space-md);
+  }
+}
