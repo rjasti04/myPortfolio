@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 # Least privilege for GITHUB_TOKEN: this workflow only reads the repository.
-# Actions are pinned to commit SHAs; see deploy.yml for why.
+# Actions are pinned to commit SHAs; see ci.yml for why.
 permissions:
   contents: read
 
@@ -35,7 +35,7 @@ jobs:
 
       # The full audit stays advisory (dev tooling carries transitive
       # advisories that should not redden the week); the shipped packages are
-      # held to it, as in deploy.yml.
+      # held to it, as in ci.yml.
       - name: Install Frontend Tools & Audit
         run: |
           npm ci --no-audit --no-fund
@@ -50,6 +50,10 @@ jobs:
           pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off
           ruff check server tests
 
+      # Serial on purpose, unlike ci.yml's `-n auto`. Between them the two
+      # catch order dependence in both directions: a test that needs an earlier
+      # one's leftovers fails under xdist, and one that passes only because a
+      # worker kept it apart from another fails here.
       - name: Run Backend Pytest Suite
         run: pytest --cov=server --cov-report=term-missing --cov-fail-under=55
         env:

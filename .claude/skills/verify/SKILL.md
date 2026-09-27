@@ -10,7 +10,7 @@ When `/verify` is invoked:
 ## 1. Targeted Quality Gate Execution
 Determine impacted layers from `git status` / `git diff`, then run the gates the
 `testing` skill defines for those layers - it is the single source of truth for
-the commands, and `.github/workflows/deploy.yml` runs the same ones.
+the commands, and `.github/workflows/ci.yml` runs the same ones.
 
 Two differences apply here, because verification must not mutate the tree:
 

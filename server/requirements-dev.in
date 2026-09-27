@@ -14,6 +14,13 @@ pytest-asyncio>=0.23.0
 pytest-cov>=5.0.0
 aiosqlite>=0.19.0
 
+# Parallel test workers. The suite is CPU-bound - bcrypt at production cost in
+# the auth tests - so on one core it took 2m32s, most of every CI run. CI runs
+# it as `pytest -n auto --dist worksteal`; each worker is its own process with
+# its own in-memory database, so no state is shared between them. A plain
+# `pytest` still runs serially and is still the reference.
+pytest-xdist>=3.6.0
+
 # Linting. The backend had none: the frontend got ESLint and Stylelint while
 # Python got nothing, and ruff flags the undefined-attribute class of bug that
 # put five broken auth routes into production.

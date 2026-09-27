@@ -94,7 +94,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   └── tests/                   # Node suites for the build's caching contract
 ├── docs/                        # Documentation set (see index below)
 ├── assets/                      # Generator sources (icon, headshot, landing portrait, paint swipe) — deliberately outside the published web root
-├── .github/workflows/deploy.yml # CI/CD pipeline
+├── .github/workflows/           # ci.yml runs every check; deploy.yml runs them on main, then deploys
 └── AGENTS.md                    # Single source of truth for AI-agent operating rules
 ```
 
@@ -146,7 +146,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 | Requirement | Notes |
 | :--- | :--- |
 | Node.js ≥ 22 | Declared in `package.json` `engines`; CI uses 22 |
-| npm | `npm ci` is used by CI and the deploy |
+| npm | `npm ci` is used by CI; the deploy installs nothing |
 | Python 3.10+ | CI runs the backend suite on 3.10 **and** 3.12 |
 | PostgreSQL | Required for the API; CI's migration job uses `postgres:16` |
 | AWS credentials | Only for chat/model endpoints; must permit `bedrock` and `bedrock-runtime` |
@@ -309,14 +309,26 @@ configuration checks. `PYTHONPATH` must include the repository root.
 generated service-worker precache list. `frontend/` remains the source of truth
 and stays runnable on its own; the build only ever reads from it.
 
-`.github/workflows/deploy.yml` runs three quality gates in parallel
-(frontend lint/test/build/CSP, backend lint/pytest on Python 3.10 and 3.12,
-and migrations + `alembic check` drift detection against a real PostgreSQL),
-then — only on a push to `main` — snapshots the current release, rsyncs
-`dist/` to Apache's document root and `server/` to the API host, installs the
-hash-pinned lock, runs `alembic upgrade head`, restarts systemd units, probes
-`/api/health`, smoke-tests the deployed site, and rolls back automatically on
-any failure.
+`.github/workflows/ci.yml` runs every check in parallel on each pull request:
+
+- the agent configuration
+- `actionlint` over the workflows
+- frontend lint, test, build, CSP and the shipped-package audit
+- backend lint, `pip-audit` and pytest, on Python 3.10 and 3.12
+- migrations and `alembic check` drift detection against a real PostgreSQL
+
+On a push to `main`, `.github/workflows/deploy.yml` runs the same checks on the
+pushed commit, then deploys the release that run built. It:
+
+1. refuses a commit that `main` has already moved past
+2. verifies the release against its manifest
+3. snapshots the current release
+4. rsyncs `dist/` to Apache's document root and `server/` to the API host
+5. installs the hash-pinned lock and runs `alembic upgrade head`
+6. restarts the systemd units, probes `/api/health` and smoke-tests the
+   deployed site
+
+It rolls back automatically on any failure.
 
 **→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md)**
 
