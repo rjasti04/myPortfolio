@@ -6,6 +6,7 @@ Build, continuous integration, deployment, rollback and day-two operations.
 - [CI/CD pipeline](#cicd-pipeline)
 - [Quality gates](#quality-gates)
 - [Deployment](#deployment)
+- [Failure behaviour](#failure-behaviour)
 - [Rollback](#rollback)
 - [Production layout](#production-layout)
 - [Monitoring](#monitoring)
@@ -60,42 +61,115 @@ broken deploy.
 
 ## CI/CD pipeline
 
-`.github/workflows/deploy.yml`, triggered on push to `main` and on pull requests
-targeting `main`. (Restricting the push trigger to `main` matters: `'**'` ran the
-whole matrix twice for any branch with an open PR — once for the push and once
-for the PR — doubling cost for no extra signal.)
+Two workflow files share one definition of the checks:
+
+| File | Runs on | Does |
+| :--- | :--- | :--- |
+| `.github/workflows/ci.yml` | Pull requests to `main`, and when called | Every check (see [Quality gates](#quality-gates)). On `main` it also uploads the release |
+| `.github/workflows/deploy.yml` | Push to `main` | Calls `ci.yml` on the pushed commit, then deploys that run's release |
+| `.github/workflows/weekly-audit.yml` | Mondays 04:00 UTC, or by hand | Re-scans an unchanged `main` for newly published advisories |
 
 ```
-   push/PR to main
-         │
-   ┌─────┴──────────────────┬──────────────────────┐
-   ▼                        ▼                      ▼
-frontend-check         backend-check          migration-check
-lint · test · build    pip-audit · ruff       single head · upgrade
-CSP hashes · audits    pytest (3.10 + 3.12)   alembic check · downgrade
-dist/ artifact
-   └────────────────────────┴──────────────────────┘
-                            │  all three green, push to main only
-                            ▼
-                         deploy
-   download dist/ → snapshot → verify sources → rsync server/ → rsync dist/
-   → pip install --require-hashes → alembic upgrade head
-   → restart units → health probe → smoke test
-                            │
-                       on any failure
-                            ▼
-                    roll back → confirm health
+ pull request ──► ci.yml            the review signal; builds, never deploys
+
+ push to main ──► deploy.yml
+                    │
+                    ├─ ci      uses ./.github/workflows/ci.yml - same commit,
+                    │          same run, no secrets
+                    │   agent config · workflow lint · frontend · backend 3.10
+                    │   + 3.12 · migrations  (parallel)
+                    │   └─► release-<sha> = dist/ + COMMIT + dist.sha256
+                    │
+                    └─ deploy  needs: ci (every check green); one at a time
+                        tip-of-main check → download + verify the release
+                        → SSH key → snapshot → verify sources
+                        → rsync server/ and dist/ → pip install --require-hashes
+                        → alembic upgrade head → restart → health → smoke
+                               │ failure or cancellation after the snapshot
+                               ▼
+                        roll back → confirm health
 ```
 
-The three gates run concurrently with `cancel-in-progress: true` (safe — nothing
-they do is stateful). Every workflow runs with `permissions: contents: read`, and
-every action is pinned to a commit SHA, with Dependabot keeping the pins current. The deploy job uses `cancel-in-progress: false` so
-concurrent merges **queue** rather than cancel: interrupting a half-finished
-migration or file sync is worse than waiting.
+### Why the checks run twice and the deploy runs none
+
+A pull request's run tests `refs/pull/N/merge`, GitHub's trial merge of the
+branch into `main` as `main` stood when the run started. That commit never
+exists on `main`: merging makes a new squash commit. If anything else merged in
+between, its tree is a combination nobody has tested.
+
+A merge queue tests the exact commit that lands, but merge queues are only
+available to organization-owned repositories. So the checks run again on the
+push, once, against the commit that will ship. That run gates the deploy, and
+its build is what the deploy ships.
+
+Reusing the pull request's result instead would take three things: strict
+up-to-date branch protection, a tree comparison, and a fallback for when either
+fails. That is more machinery than the minute or so it would save.
+
+Nothing is repeated inside the deploy. It installs no npm package, builds
+nothing and runs no test. It ships the release `ci.yml` built, checked and
+hashed a minute earlier in the same workflow run.
+
+### How the release is bound to its commit
+
+- `ci.yml` runs *inside* `deploy.yml`'s run, because `./` resolves to the same
+  commit. Both jobs therefore see one `github.sha`.
+- `frontend-check` builds `dist/` and runs every check against it. It then
+  stages `release/`:
+  - a copy of `dist/`
+  - `COMMIT`, holding the SHA
+  - `dist.sha256`, a digest per file
+
+  It uploads this as `release-<sha>` with `include-hidden-files: true`.
+- `deploy` downloads `release-<sha>` from the current run only (no `run-id`).
+  Before the SSH key is written, it stops unless three things hold: `COMMIT` is
+  this run's SHA, every listed file verifies, and nothing unlisted is present.
+
+`include-hidden-files` is load-bearing. `upload-artifact` drops dotfiles by
+default, and `dist/.htaccess` is one. From #260 (2026-09-24) until the option was
+set, every deploy shipped `dist/` without it, and `rsync --delete` removed the
+live copy. The security headers, the cache policy, compression and the
+redirects went with it.
+
+### Concurrency
+
+- **Checks**: job-level groups per ref, `cancel-in-progress: true`. A newer push
+  to the same pull request, or to `main`, cancels the older run's checks. A run
+  whose `ci` was cancelled never deploys; the newer run does.
+- **Deploy**: group `production-deploy`, `cancel-in-progress: false`. One
+  deploy runs and at most one waits. A newer waiting deploy replaces an older
+  one, so a burst of merges ships only the newest. Nothing interrupts a running
+  deploy.
+- **No workflow-level group**, on purpose: on `main` it would cancel a deploy
+  part-way through `rsync --delete`.
+
+Every workflow runs with `permissions: contents: read`. Every action is pinned
+to a commit SHA, with Dependabot keeping the pins current, and the `actionlint`
+binary is pinned by version and sha256.
 
 ---
 
 ## Quality gates
+
+All five jobs in `ci.yml` run on every pull request and on every push to
+`main`, in parallel, and the deploy needs every one of them. Their job names
+are what branch protection matches, so they stay stable.
+
+### `agent-config-check` (5 min)
+
+`python3 scripts/check_agent_config.py`: the agent configuration under
+`.claude/` and `.agents/` (skills and their mirrors, agents, hooks, rules).
+
+### `workflow-lint` (5 min)
+
+`actionlint` 1.7.12 over every file in `.github/workflows/`. The binary comes
+from the actionlint release and is checked against its published sha256. It
+checks syntax, expressions, the `needs` graph and the call into `ci.yml`, and
+runs `shellcheck` over every `run:` block.
+
+`deploy.yml` does not run on pull requests. Without this job, a mistake in it
+would surface only after merge, as a push that runs nothing. Dependabot does not
+track the pin, so bump the version and checksum together.
 
 ### `frontend-check` (20 min, Node 22)
 
@@ -111,8 +185,10 @@ migration or file sync is worse than waiting.
 8. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
    packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
    `dependencies`). An unreachable advisory endpoint is a warning, not a failure
-9. On a push to `main` only, `dist/` is uploaded as the `dist` artifact (kept a
-   day) for the deploy job
+9. On a push to `main` only, `release/` is staged and uploaded as
+   `release-<sha>`, kept a day, dotfiles included. It holds `dist/`, `COMMIT`
+   and `dist.sha256`; see
+   [How the release is bound to its commit](#how-the-release-is-bound-to-its-commit)
 
 ### `backend-check` (15 min, Python 3.10 **and** 3.12)
 
@@ -127,11 +203,27 @@ covers the range — this job is what proves it.
 2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip` —
    **blocking**, on the 3.10 leg only (both legs install the same lock)
 3. `ruff check server tests`
-4. `pytest --cov=server --cov-report=term-missing --cov-fail-under=55`
+4. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
+   The suite is CPU-bound (bcrypt at production cost in the auth tests), and
+   run serially it was 2m32s of a roughly 3-minute pipeline.
+   - `-n auto` runs one `pytest-xdist` worker per vCPU. Each is its own process
+     with its own in-memory database.
+   - `worksteal` keeps the slow auth tests from piling onto one worker.
+   - Locally, four workers take 46 s. `pytest-cov` merges the workers' data
+     before the floor is checked.
+   - A plain `pytest` still runs serially, and the weekly audit runs it that
+     way. Between them the two catch order dependence in either direction.
+5. `python3 scripts/check_backdrop_traces.py`. It needs Pillow, which is why it
+   runs here rather than in the frontend job.
 
 Environment: `TESTING=true`, `DATABASE_URL=sqlite+aiosqlite:///:memory:`,
 `AWS_REGION=us-east-1`, `DEFAULT_MODEL_ID=google.gemma-3-4b-it`, and a
 test-only `JWT_SECRET`.
+
+The chat persona evals in `tests/evals/` are part of this suite, because
+`pytest.ini`'s `testpaths` collects them. They run on both interpreters and gate
+the deploy. A separate `agent-evals.yml` used to run the same six tests a
+second time, and it gated nothing.
 
 ### `migration-check` (15 min, Python 3.10, `postgres:16` service)
 
@@ -144,34 +236,76 @@ against production. This job closes that gap:
 2. `alembic upgrade head` against real PostgreSQL
 3. **`alembic check`** — compares the models against the schema the migrations
    just built and fails if they disagree
-4. `alembic downgrade base && alembic upgrade head` — proves reversibility
+4. `alembic downgrade base && alembic upgrade head && alembic check`, which
+   proves reversibility.
+   - The second `check` is what makes the round trip a comparison. A downgrade
+     that leaves something behind (a table, an index, a column no later upgrade
+     recreates) does not make the re-upgrade fail; it shows up only as drift.
 
 ---
 
 ## Deployment
 
-Runs only on a push to `main` with all three gates green.
+Runs only on a push to `main`, and only once every job in the same run's `ci`
+has succeeded. `needs: ci` is the gate the workflow engine enforces. There is no
+status lookup to get wrong, and no other run's result can satisfy it.
 
 | Step | What it does | Why it exists |
 | :--- | :--- | :--- |
 | Checkout `github.sha` | Pins to the commit that triggered the run | Checking out the branch would deploy whatever `main` points at when the job starts, not what the gates passed |
-| Download `dist/` | The `dist` artifact `frontend-check` built and tested from the same commit | This job used to run `npm ci` and `npm run build` itself, *after* writing a root-equivalent SSH key to disk - one compromised package's install script would have been root on the host. It now runs no package code at all |
+| **Refuse a superseded commit** | `git ls-remote` must report `github.sha` as the tip of `main`; a failed lookup also stops the job | A re-run keeps its original commit, so re-running an old run rebuilds and ships that old commit. GitHub also does not guarantee a concurrency queue's order. Without this check, an older commit could land over a newer one, and the smoke test would pass, because it compares against the run's own build. The newer commit's run deploys it |
+| Download the release | `release-<sha>`, which `ci.yml` built and checked in this run; no `run-id`, so no other run's artifact | This job used to run `npm ci` and `npm run build` itself, *after* writing a root-equivalent SSH key to disk. One compromised package's install script would have been root on the host. It now runs no package code at all |
+| **Verify the release** | `COMMIT` equals `github.sha`; `sha256sum -c` over every listed file; the file count equals the manifest's | Runs before the SSH key exists. A file lost or altered between build and deploy fails here instead of on the site. The dotfile loss described [above](#how-the-release-is-bound-to-its-commit) is exactly what it catches |
 | Configure SSH | Writes the key from `env:` (never `${{ }}` inside `run:`); uses `EC2_HOST_KEY` if set, else `ssh-keyscan` with a warning | Pinned host key means the deploy refuses to talk to anything else |
 | **Snapshot** | `rsync` of `server/` and the web root into `deploy-backups/<UTC stamp>/`, records `alembic current`, repoints `current`, prunes to 10 | Everything after this is recoverable. A single `.prev` pair reached exactly one release back — two bad deploys and the last good one was gone |
-| Verify sources | Refuses if `server/` or `dist/` has fewer than 5 files, or `dist/index.html` / `dist/assets` is missing | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
+| Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
-| rsync `dist/` → web root | `--rsync-path="sudo rsync"` | Ships the built output, not the source tree |
+| rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
 | Install + migrate | `pip install --require-hashes` then `alembic upgrade head` | Same hash-checked lock CI tested. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
 | Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd` | |
 | **Health probe** | Units active, then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark |
-| **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. Read-only; nothing writes to production data |
+| **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
+
+### What stays in the deploy, and why CI cannot do it
+
+| Check | Why it belongs here |
+| :--- | :--- |
+| Tip-of-`main` check | `main` can move between the checks finishing and the deploy starting |
+| Release verification | Proves the bytes that arrived are the bytes CI hashed, across the upload/download hop |
+| Snapshot | Captures the state of the host, not of the repository |
+| `alembic upgrade head` | Changes the production schema. CI proves only that the chain applies to an empty database |
+| Units active + health probe | Import-time configuration (`JWT_SECRET`, `DATABASE_URL`) exists only on the host |
+| Smoke test | Apache routing, the `/api` prefix and the landed `sw.js` are properties of the deployed site |
+| Rollback + confirmation | Recovers the host |
+
+---
+
+## Failure behaviour
+
+| Situation | What happens |
+| :--- | :--- |
+| Every check passes | `deploy` starts, then runs its tip check and release verification |
+| A check fails | `ci` fails, `deploy` never starts, and the host is untouched |
+| The checks are cancelled (a newer push superseded them) | `deploy` never starts; the newer run deploys |
+| The checks are still running | `deploy` waits on `needs: ci` |
+| No run at all (an invalid workflow, `[skip ci]`) | Nothing deploys; the next push to `main` carries the change |
+| The release is missing or expired | The download fails before the SSH key is written, so nothing on the host changes |
+| The release does not match the commit | Verification fails before the SSH key is written |
+| Two commits merge close together | The older run's checks are cancelled, so it never deploys. If they had already finished, its deploy is replaced while waiting, or refused once `main` has moved |
+| Two deploys are triggered close together | They run one at a time, and a newer waiting deploy replaces an older one. A running deploy is never cancelled by another |
+| The deploy fails after files are copied | Automatic [rollback](#rollback), then a health confirmation |
+| A migration succeeds, then the deploy fails | Code rolls back, the schema does not. Migrations must be backward-compatible (below), and the snapshot records the pre-deploy revision |
+| A running deploy is cancelled by hand | It rolls back: `cancelled()` triggers the same steps as `failure()` |
 
 ---
 
 ## Rollback
 
 Automatic on any failure, or cancellation, after the snapshot succeeded
-(`if: (failure() || cancelled()) && env.DEPLOY_SNAPSHOT == 'ok'`).
+(`if: (failure() || cancelled()) && env.DEPLOY_SNAPSHOT == 'ok'`). A deploy
+that stops before the snapshot has changed nothing on the host, so there is
+nothing to roll back. That covers a superseded commit and a missing or
+mismatched release.
 
 A hang counts as a failure. Every deploy step that can take more than seconds
 carries its own `timeout-minutes`, sized to its worst case, and a step timeout
@@ -321,6 +455,41 @@ Someone edited an inline script in `index.html`, or Prettier reformatted it. Run
 `python scripts/check_csp_hashes.py`; it prints the required
 `'sha256-…'` value. Paste it into the `script-src` directive and re-run. If the
 edit was accidental, revert instead.
+
+### A deploy failed with "Refusing to deploy a superseded commit"
+
+Expected when an old run is re-run, or when a deploy starts after `main` has
+moved on. Nothing reached the host, and the run for the newer commit deploys
+it. To redeploy `main` as it stands, re-run **all jobs** of the newest run on
+`main`. That rebuilds its release, so the one-day retention cannot get in the
+way.
+
+### A deploy failed verifying the release
+
+The release that arrived is not what `ci.yml` built for this commit, and
+nothing reached the host. The error names the file:
+
+| Error | Meaning |
+| :--- | :--- |
+| `No such file or directory` | A file is missing |
+| `checksum did NOT match` | A file changed |
+| A count mismatch | A file is present that the manifest does not list |
+| A `COMMIT` for another SHA | The release was built for a different commit |
+
+Re-run all jobs to rebuild it. If a dotfile is the one missing, check that the
+upload step still sets `include-hidden-files: true`.
+
+### The smoke test warns that `/regex` did not return 301
+
+The document root's `.htaccess` is not in effect, and neither are its security
+headers, cache policy or redirects.
+
+1. Check that `/var/www/html/.htaccess` exists.
+2. Check that the vhost grants `AllowOverride` on the document root. The deploy
+   writes `AllowOverride All` into `/etc/httpd/conf.d/rjasti.conf`.
+3. Check that `mod_headers` is loaded.
+
+`curl -sI https://rjasti.com/` should show `X-Frame-Options: SAMEORIGIN`.
 
 ---
 

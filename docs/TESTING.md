@@ -27,6 +27,7 @@ PYTHONPATH=. pytest                          # pytest.ini sets testpaths
 PYTHONPATH=. pytest tests/backend/unit        # one directory
 PYTHONPATH=. pytest -k "session_token"        # by name
 PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
+PYTHONPATH=. pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55  # CI's form: a worker per CPU
 
 # Lint
 npm run lint                                 # ESLint + Stylelint

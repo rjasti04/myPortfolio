@@ -25,7 +25,7 @@ fi
 
 note() { printf '%s\n' "$*" >&2; }
 
-# Frontend. `npm ci` is what AGENTS.md 6 and .github/workflows/deploy.yml both
+# Frontend. `npm ci` is what AGENTS.md 6 and .github/workflows/ci.yml both
 # run, so a green local suite means a green pipeline. It is skipped entirely
 # when node_modules is already present, which is what makes the container's
 # post-hook cache worth having.

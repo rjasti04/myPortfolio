@@ -148,10 +148,11 @@ is not a licence to pad — §4's "Zero Fluff" still governs. For every finding:
     satisfy the import-time validation (`docs/TESTING.md`), so you never export anything to
     run it. `PYTHONPATH` must include the repo root.
 *   **Autonomous Test Commands:** These are what CI runs
-    (`.github/workflows/deploy.yml`); use the same ones so a green local run means a
+    (`.github/workflows/ci.yml`); use the same ones so a green local run means a
     green pipeline.
     *   *Backend (pytest over in-memory SQLite):* `PYTHONPATH=. pytest`
         (`pytest.ini` sets `testpaths`, so no path argument is needed.) CI adds
+        `-n auto --dist worksteal` (parallel workers) and
         `--cov=server --cov-report=term-missing --cov-fail-under=55`, so a change that
         drops coverage under 55% fails the build. Lint with `ruff check server tests`.
         On Windows PowerShell the same thing reads `$env:PYTHONPATH='.'; pytest`.
