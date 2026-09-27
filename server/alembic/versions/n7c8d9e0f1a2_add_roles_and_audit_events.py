@@ -41,9 +41,9 @@ def upgrade() -> None:
         ),
         sa.Column("event_type", sa.String(length=64), nullable=False),
         # ON DELETE SET NULL: an admin's action outlives the actor's account.
-        sa.Column("actor_user_id", sa.String(length=36), nullable=True),
+        sa.Column("actor_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         # ON DELETE CASCADE: purge removes a deleted account's own rows.
-        sa.Column("subject_user_id", sa.String(length=36), nullable=True),
+        sa.Column("subject_user_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("ip_address", sa.String(length=64), nullable=True),
         sa.Column("user_agent", sa.String(length=512), nullable=True),
         sa.Column(
