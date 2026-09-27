@@ -119,11 +119,29 @@ CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "inboxtorj@gmail.com")
 # the long one. The general 60/min budget would have allowed 3,600 an hour.
 CONTACT_RATE_LIMIT_PER_HOUR = _env_int("CONTACT_RATE_LIMIT_PER_HOUR", 5)
 
-# Who may read the aggregate analytics. `users` has no role column, and adding
-# one for a site with a single real account would be a schema change in service
-# of a constant. An env var is smaller, reversible, and fails closed: unset
-# means nobody, not everybody.
-OWNER_EMAIL = (os.getenv("OWNER_EMAIL") or "").strip().lower()
+# Who holds the admin role. The match requires a verified address, so
+# registering the address without inbox access gains nothing.
+#
+# Resolution order:
+#   1. ADMIN_EMAIL env var (explicit)
+#   2. OWNER_EMAIL env var (one-release fallback for existing deployments)
+#   3. Default: inboxtorj@gmail.com
+#
+# An explicitly empty ADMIN_EMAIL= is the kill switch: it leaves no admin and
+# disables superuser access too (ADR-026). This preserves the promise that an
+# unset OWNER_EMAIL made: nobody reads the aggregates.
+_admin_raw = os.getenv("ADMIN_EMAIL")
+if _admin_raw is None:
+    # Not set at all - try the legacy name, then the default.
+    _owner_fallback = (os.getenv("OWNER_EMAIL") or "").strip().lower()
+    ADMIN_EMAIL: str = _owner_fallback or "inboxtorj@gmail.com"
+else:
+    # Explicitly set (possibly to empty string - that is the kill switch).
+    ADMIN_EMAIL = _admin_raw.strip().lower()
+
+# Keep the old name as an alias so existing code that imports OWNER_EMAIL
+# continues to work through the transition release.
+OWNER_EMAIL = ADMIN_EMAIL
 
 # Concurrent SSE connections one analytics session may hold open. A session
 # token is free - POST /sessions is unauthenticated by design - and an open

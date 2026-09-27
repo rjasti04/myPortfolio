@@ -15,6 +15,7 @@ from server.auth.dependencies import (
     get_current_session_jti,
     get_current_user,
     get_optional_current_user,
+    resolve_role,
 )
 from server.models.user import User
 
@@ -62,6 +63,8 @@ async def refresh_token(
 
 @router.get("/me", response_model=UserResponse)
 async def read_users_me(current_user: User = Depends(get_current_user)):
+    # role is not a DB column, so we attach it before Pydantic serialises.
+    current_user.role = resolve_role(current_user)  # type: ignore[attr-defined]
     return current_user
 
 @router.post("/2fa/setup", response_model=Setup2FAResponse)

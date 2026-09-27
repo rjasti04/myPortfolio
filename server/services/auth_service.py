@@ -8,6 +8,7 @@ from server.models.user import User
 from server.models.token import RefreshToken
 from server.models.one_time_token import OneTimeToken
 from server.models.password_history import PasswordHistory
+from server.models.audit_event import AuditEvent
 from server.config.settings import TRUSTED_PROXY_NETWORKS
 from server.db.database import AsyncSessionLocal
 from server.utils.ip_utils import client_ip_from_request
@@ -116,6 +117,25 @@ def _session_context(request: Optional[Request]) -> dict[str, Any]:
         "user_agent": user_agent[:512] if user_agent else None,
         "device_type": device_type_from_user_agent(user_agent),
     }
+
+
+def _write_sign_in_audit(
+    db: AsyncSession, user: User, method: str, request: Optional[Request]
+) -> None:
+    """Append one sign_in row to audit_events. The caller commits.
+
+    A refresh is not a sign-in and must not call this. Only the three paths
+    that complete a full authentication and mint a fresh token pair do:
+    password login, 2FA verification, and magic-link redemption.
+    """
+    ctx = _session_context(request)
+    db.add(AuditEvent(
+        event_type="sign_in",
+        subject_user_id=str(user.id),
+        ip_address=ctx["ip_address"],
+        user_agent=ctx["user_agent"],
+        details={"method": method},
+    ))
 
 
 @dataclass(frozen=True)
@@ -532,6 +552,7 @@ async def authenticate_user(
         **_session_context(request),
     )
     db.add(db_token)
+    _write_sign_in_audit(db, user, "password", request)
     await db.commit()
 
     logger.info("user_logged_in", user_id=str(user.id), email=user.email)
@@ -1301,6 +1322,7 @@ async def verify_2fa_login(
         **_session_context(request),
     )
     db.add(db_token)
+    _write_sign_in_audit(db, user, "2fa", request)
     await db.commit()
 
     logger.info("2fa_login_completed", user_id=str(user.id))
@@ -1392,6 +1414,7 @@ async def verify_magic_link(
         **_session_context(request),
     )
     db.add(new_db_token)
+    _write_sign_in_audit(db, user, "magic_link", request)
     await db.commit()
 
     logger.info("magic_link_login_completed", user_id=str(user.id))

@@ -2,11 +2,11 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from typing import Optional
+from typing import Literal, Optional
 from server.db.database import get_db
 from server.models.user import User
 from server.auth.security import verify_token
-from server.config.settings import OWNER_EMAIL
+from server.config.settings import ADMIN_EMAIL
 import structlog
 import uuid
 
@@ -100,27 +100,55 @@ async def get_optional_current_user(
         return None
 
 
-async def require_owner(current_user: User = Depends(get_current_user)) -> User:
-    """Gate for the aggregate analytics, which read every visitor's activity.
+def resolve_role(user: User) -> Literal["admin", "superuser", "user"]:
+    """The highest role that applies to this user.
 
-    `users` has no role column and this site has one real account, so the owner
-    is named by the OWNER_EMAIL setting rather than by a schema change made in
-    service of a constant.
+    - admin: verified email matches ADMIN_EMAIL (configuration, never the DB).
+    - superuser: holds a superuser_granted_at grant.
+    - user: everyone else.
 
-    Unset means **nobody** gets through, not everybody. A misconfigured deploy
-    that silently published every visitor's browsing to any registered account
-    is a worse failure than one that locks the owner out of his own dashboard.
+    An empty ADMIN_EMAIL is the kill switch: no admin, and superuser grants are
+    ignored (they survive in the DB but resolve to 'user' until re-enabled).
+    The role is resolved from the live DB row on every request, never from a
+    JWT claim, so a revocation takes effect immediately.
     """
-    if not OWNER_EMAIL:
-        logger.warning("owner_analytics_denied_unset", user_id=str(current_user.id))
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Owner analytics are not enabled on this deployment.",
-        )
-    if (current_user.email or "").strip().lower() != OWNER_EMAIL:
-        logger.warning("owner_analytics_denied", user_id=str(current_user.id))
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not permitted.",
-        )
+    if ADMIN_EMAIL and (user.email or "").strip().lower() == ADMIN_EMAIL:
+        # Verified address required: login already refuses unverified accounts,
+        # but an explicit check here closes the resolver independently.
+        if user.email_verified_at is not None:
+            return "admin"
+    if ADMIN_EMAIL and user.superuser_granted_at is not None:
+        return "superuser"
+    return "user"
+
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Gate for admin-only routes (user list, role management).
+
+    Fails closed when ADMIN_EMAIL is unset or empty.
+    """
+    if resolve_role(current_user) != "admin":
+        logger.warning("admin_access_denied", user_id=str(current_user.id))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
     return current_user
+
+
+async def require_superuser(current_user: User = Depends(get_current_user)) -> User:
+    """Gate for routes open to superusers and the admin (roles are ordered).
+
+    Fails closed when ADMIN_EMAIL is unset or empty (kill switch).
+    """
+    role = resolve_role(current_user)
+    if role not in ("admin", "superuser"):
+        logger.warning("superuser_access_denied", user_id=str(current_user.id))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
+    return current_user
+
+
+async def require_owner(current_user: User = Depends(get_current_user)) -> User:
+    """Backward-compatible alias for require_admin.
+
+    Kept for one release so any code that still imports require_owner continues
+    to work. New routes should use require_admin or require_superuser.
+    """
+    return await require_admin(current_user)

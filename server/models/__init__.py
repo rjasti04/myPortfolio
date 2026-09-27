@@ -15,6 +15,7 @@ from server.models.token import RefreshToken
 from server.models.password_history import PasswordHistory
 from server.models.ai_conversation import AIConversation
 from server.models.one_time_token import OneTimeToken
+from server.models.audit_event import AuditEvent
 
 __all__ = [
     "Base",
@@ -25,4 +26,5 @@ __all__ = [
     "PasswordHistory",
     "AIConversation",
     "OneTimeToken",
+    "AuditEvent",
 ]
