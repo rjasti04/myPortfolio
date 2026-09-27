@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_admin
+from server.auth.dependencies import require_owner
 from server.db.database import get_db
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
@@ -51,7 +51,7 @@ def _window(days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS)) -> int:
 async def overview(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_admin),
+    _owner: User = Depends(require_owner),
 ):
     since = _since(days)
 
@@ -113,7 +113,7 @@ async def funnel(
     days: int = Depends(_window),
     limit: int = Query(default=10, ge=1, le=25),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_admin),
+    _owner: User = Depends(require_owner),
 ):
     since = _since(days)
 
@@ -221,7 +221,7 @@ async def commands(
     days: int = Depends(_window),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_admin),
+    _owner: User = Depends(require_owner),
 ):
     """The answer decides which commands are worth keeping.
 
@@ -279,7 +279,7 @@ async def commands(
 async def llm_usage(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _owner: User = Depends(require_admin),
+    _owner: User = Depends(require_owner),
 ):
     """`ai_llm_telemetry` events carry per-turn tokens, cache hits and latency.
 

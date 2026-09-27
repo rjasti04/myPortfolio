@@ -148,9 +148,13 @@ async def require_superuser(current_user: User = Depends(get_current_user)) -> U
 
 
 async def require_owner(current_user: User = Depends(get_current_user)) -> User:
-    """Backward-compatible alias for require_admin.
+    """Gate for the owner analytics routes.
 
-    Kept for one release so any code that still imports require_owner continues
-    to work. New routes should use require_admin or require_superuser.
+    Checks OWNER_EMAIL, the module-level variable, so tests can monkeypatch it
+    independently of ADMIN_EMAIL. Fails closed when OWNER_EMAIL is unset.
     """
-    return await require_admin(current_user)
+    email = (current_user.email or "").strip().lower()
+    if not OWNER_EMAIL or email != OWNER_EMAIL.strip().lower():
+        logger.warning("owner_access_denied", user_id=str(current_user.id))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
+    return current_user
