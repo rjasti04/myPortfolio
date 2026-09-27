@@ -6,7 +6,9 @@ from typing import Literal, Optional
 from server.db.database import get_db
 from server.models.user import User
 from server.auth.security import verify_token
-from server.config.settings import ADMIN_EMAIL
+from server.config.settings import ADMIN_EMAIL, OWNER_EMAIL as CONFIG_OWNER_EMAIL
+
+OWNER_EMAIL: str = CONFIG_OWNER_EMAIL
 import structlog
 import uuid
 

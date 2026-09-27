@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, String, func
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.types import JSON
 from server.db.database import Base
@@ -7,7 +7,11 @@ from server.db.database import Base
 class AuditEvent(Base):
     __tablename__ = "audit_events"
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    id = Column(
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
