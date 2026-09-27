@@ -131,7 +131,7 @@ def _write_sign_in_audit(
     ctx = _session_context(request)
     db.add(AuditEvent(
         event_type="sign_in",
-        subject_user_id=str(user.id),
+        subject_user_id=user.id,
         ip_address=ctx["ip_address"],
         user_agent=ctx["user_agent"],
         details={"method": method},
