@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <!-- No inline script and no connection anywhere: the page is a document.
+       The two classic files below resolve the saved theme before first paint. -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description"
+    content="What rjasti.com records when you visit, what an account stores, who receives any of it, who can see it, and how long it is kept." />
+  <meta name="theme-color" content="#D88D31" />
+  <title>Privacy note | Rajeev Jasti</title>
+  <link rel="canonical" href="https://rjasti.com/privacy" />
+  <link rel="shortcut icon" href="favicon.ico" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="privacy.css" />
+</head>
+
+<body>
+  <script src="js/app-shared/theme-prepaint.js"></script>
+  <script src="js/theme-bootstrap.js"></script>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="site-backdrop" aria-hidden="true"></div>
+
+  <div class="layout">
+    <header id="header">
+      <div class="header-left">
+        <a href="/" class="logo-text" aria-label="Rajeev Jasti - Home">RJ</a>
+      </div>
+      <div class="header-actions">
+        <a href="/" class="privacy-back" aria-label="Back to the portfolio">
+          <i class="fas fa-arrow-left" aria-hidden="true"></i><span>Back to the portfolio</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Every claim below is checked against the code it describes; the
+         source is named in the comment beside it. A change to what the site
+         records, stores or shares needs a matching change here - the pre-merge
+         checklist in docs/SECURITY.md asks, and tests/backend/unit/
+         test_privacy_note.py fails if an event type goes unlisted. -->
+    <main id="main-content" class="privacy-main" tabindex="-1">
+      <article class="privacy">
+        <h1 class="section-title">Privacy note</h1>
+        <p class="section-lede">What this site records when you visit, what an account stores, who receives any of
+          it, who can see it, and how long it is kept. Last updated <time datetime="2026-09-27">27 September
+            2026</time>.</p>
+
+        <div class="privacy-card privacy-card--summary">
+          <h2>The short version</h2>
+          <ul>
+            <li>Each visit records your IP address, your browser and what you do on the page, to see how the site is
+              used.</li>
+            <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
+            <li>IP addresses are kept in full and do not expire.</li>
+            <li>Only the site owner sees addresses and accounts. People he trusts may see totals, never individual
+              visits.</li>
+          </ul>
+        </div>
+
+        <!-- server/models/session.py, server/models/event.py,
+             server/schemas/event.py (EVENT_TYPES), js/analytics.js -->
+        <div class="privacy-card">
+          <h2 id="visits">What a visit records</h2>
+          <p>Each browser tab that opens the site starts a <strong>session</strong>. It records your IP address, your
+            browser's user-agent string, the kind of device (desktop, mobile or tablet), when the session started, when
+            it was last active and how it ended.</p>
+          <p>While the tab is open, the session records these <strong>events</strong>, each with the time and the
+            section of the page:</p>
+          <dl class="privacy-events">
+            <dt><code>page_view</code></dt>
+            <dd>Which section of the site you opened.</dd>
+            <dt><code>click</code></dt>
+            <dd>The kind of element you clicked (a link or a button), whether it has an id, and, for a link, the site
+              it points to. Never the text you clicked.</dd>
+            <dt><code>scroll_depth</code></dt>
+            <dd>How far down the page you scrolled.</dd>
+            <dt><code>terminal_command</code></dt>
+            <dd>A command typed into the site's terminal, and whether it was recognised.</dd>
+            <dt><code>theme_change</code></dt>
+            <dd>Switching between the light and dark themes.</dd>
+            <dt><code>copy_email</code></dt>
+            <dd>That you copied the contact address, and whether the copy worked.</dd>
+            <dt><code>contact_prompt</code></dt>
+            <dd>Which suggested topic you loaded into the contact form.</dd>
+            <dt><code>contact_submission</code></dt>
+            <dd>That the contact form was sent or failed, and by which route. Your message itself is emailed, not
+              stored here.</dd>
+            <dt><code>ai_llm_telemetry</code></dt>
+            <dd>For each reply from the AI chat: the model, how many tokens it used, and how long it took. Not the
+              words of the conversation.</dd>
+            <dt><code>client_error</code></dt>
+            <dd>The type and message of a script error on the page, so it can be fixed.</dd>
+          </dl>
+          <p>Visit records are never linked to an account, even when you are signed in. You can watch your own session
+            record itself, live, in the <a href="/#activity">Activity</a> section.</p>
+        </div>
+
+        <!-- server/auth/session_token.py (rj_session_token),
+             server/controllers/session_controller.py (HttpOnly, SameSite=Strict,
+             24 h), js/auth.js, js/analytics.js, js/theme*.js, js/chat.js,
+             js/terminal/history.js -->
+        <div class="privacy-card">
+          <h2 id="browser">What your browser keeps</h2>
+          <ul>
+            <li>One cookie, <code>rj_session_token</code>, which proves a session is yours. It is
+              <code>HttpOnly</code> and <code>SameSite=Strict</code>, and it lasts 24 hours.</li>
+            <li>For the open tab only (<code>sessionStorage</code>): the session's id and token.</li>
+            <li>On this device (<code>localStorage</code>): your theme and colour choices, events waiting to be sent,
+              your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in, your
+              sign-in tokens. Chats that belong to an account are removed from the browser when you sign out.</li>
+          </ul>
+        </div>
+
+        <!-- server/models/user.py, token.py, password_history.py,
+             audit_event.py, ai_conversation.py; server/routes/chat_routes.py -->
+        <div class="privacy-card">
+          <h2 id="accounts">If you create an account</h2>
+          <p>An account stores your email address and an optional display name. Your password is kept only as a hash,
+            along with earlier hashes so an old password cannot be reused. It also stores:</p>
+          <ul>
+            <li>each sign-in: the time, the IP address, the browser and the method used;</li>
+            <li>each device signed in: its IP address, browser and device type;</li>
+            <li>your two-factor secret, if you turn two-factor sign-in on;</li>
+            <li>the conversations you have with the AI chat while signed in, so you can return to them.</li>
+          </ul>
+        </div>
+
+        <!-- server/services/bedrock_service.py, hibp_service.py (range API,
+             first 5 characters), notification_service.py (SMTP),
+             js/form.js (FormSubmit fallback) -->
+        <div class="privacy-card">
+          <h2 id="third-parties">Who else receives anything</h2>
+          <ul>
+            <li><strong>Amazon Bedrock</strong> receives the messages you send the AI chat, to write the reply.</li>
+            <li><strong>Have I Been Pwned</strong> is asked whether a new password has appeared in a breach. It
+              receives only the first five characters of the password's SHA-1 hash, never the password.</li>
+            <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
+              reached. Otherwise the site's server emails your message straight to me.</li>
+          </ul>
+          <p>That is the whole list. Fonts, icons and scripts are served by this site itself, and no other service is
+            contacted while you browse.</p>
+        </div>
+
+        <!-- server/auth/dependencies.py (require_admin, require_superuser),
+             server/routes/admin_routes.py, analytics_routes.py -->
+        <div class="privacy-card">
+          <h2 id="access">Who can see it</h2>
+          <ul>
+            <li><strong>The site owner</strong> can see everything described here, including each IP address with
+              its visits and the list of accounts.</li>
+            <li><strong>People the owner makes superusers</strong> can see totals only: how many sessions and events,
+              which sections and terminal commands, which devices, and how much the AI chat was used. They cannot see
+              IP addresses or accounts.</li>
+          </ul>
+        </div>
+
+        <!-- server/services/auth_service.py (ACCOUNT_REACTIVATION_WINDOW,
+             purge_deleted_accounts, ON DELETE CASCADE foreign keys) -->
+        <div class="privacy-card">
+          <h2 id="retention">How long it is kept</h2>
+          <p>IP addresses are stored in full, and visit records do not expire.</p>
+          <p>If you delete your account, you have 30 days to change your mind: signing in again restores it. After
+            that the account is deleted, together with its sign-in history, devices, password history and saved
+            conversations. Visit records were never linked to the account, so they are not affected.</p>
+        </div>
+
+        <div class="privacy-card">
+          <h2 id="contact">Questions, or a request to delete</h2>
+          <p>Use the <a href="/#contact">contact form</a> or email
+            <a href="mailto:inboxtorj@gmail.com">inboxtorj@gmail.com</a>.</p>
+        </div>
+      </article>
+    </main>
+  </div>
+</body>
+
+</html>

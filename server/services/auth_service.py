@@ -1070,6 +1070,17 @@ async def delete_user_account(
 
     user.deleted_at = now
     user.is_active = False
+    # Signing back in within 30 days reactivates the account, and it must come
+    # back as a plain user: a privilege is re-granted by the admin, never
+    # restored as a side effect of logging in.
+    if user.superuser_granted_at is not None:
+        user.superuser_granted_at = None
+        db.add(AuditEvent(
+            event_type="admin_superuser_revoked",
+            actor_user_id=user.id,
+            subject_user_id=user.id,
+            details={"previous_role": "superuser", "new_role": "user", "reason": "account_deleted"},
+        ))
     db.add(user)
 
     # Invalidate active sessions & refresh tokens

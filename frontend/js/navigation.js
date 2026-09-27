@@ -243,11 +243,19 @@ export function syncSectionWithHash(hash = window.location.hash) {
   setActiveSection(target);
 }
 
-export function initNavigation() {
+/**
+ * The header's own controls: the hamburger and its panel, the header
+ * dropdowns (the theme customiser), Escape and the Tab trap, and the compact
+ * header on scroll.
+ *
+ * Split out of initNavigation so a standalone page that carries a copy of the
+ * SPA header - /admin - can drive it without the section router, whose links,
+ * hash sync, bottom bar and swipe gestures only mean something inside the SPA.
+ * initNavigation still calls this first, so the SPA behaves exactly as before.
+ */
+export function initHeaderControls() {
   hamburger = document.getElementById("hamburger-toggle");
   navMenu = document.getElementById("nav-menu");
-  navLinks = Array.from(document.querySelectorAll("nav a[data-target]"));
-  sections = Array.from(document.querySelectorAll("main section"));
 
   if (hamburger) {
     hamburger.addEventListener("click", (event) => {
@@ -288,27 +296,6 @@ export function initNavigation() {
         setMobileMenuState(false);
       }
     }
-  });
-
-  navLinks.forEach((link) => {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      navigateToSection(link.dataset.target);
-    });
-  });
-
-  document.querySelectorAll("a.nav-cta[data-target]").forEach((link) => {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      navigateToSection(link.dataset.target);
-    });
-  });
-
-  document.querySelectorAll(".logo-text[data-target], #logo-home-link").forEach((link) => {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      navigateToSection(link.dataset.target || "home");
-    });
   });
 
   // Generic Dropdown Logic
@@ -398,14 +385,58 @@ export function initNavigation() {
     }
   });
 
-  window.addEventListener("hashchange", () => syncSectionWithHash());
-  window.addEventListener("popstate", () => syncSectionWithHash());
-
   if (typeof compactViewport.addEventListener === "function") {
     compactViewport.addEventListener("change", (event) => {
       if (!event.matches) setMobileMenuState(false);
     });
   }
+
+  // Compact header on scroll
+  const headerEl = document.getElementById("header");
+  if (headerEl) {
+    let scrollTicking = false;
+    const onScroll = () => {
+      if (!scrollTicking) {
+        requestAnimationFrame(() => {
+          headerEl.classList.toggle("scrolled", window.scrollY > 32);
+          scrollTicking = false;
+        });
+        scrollTicking = true;
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+  }
+}
+
+export function initNavigation() {
+  initHeaderControls();
+  navLinks = Array.from(document.querySelectorAll("nav a[data-target]"));
+  sections = Array.from(document.querySelectorAll("main section"));
+
+  navLinks.forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigateToSection(link.dataset.target);
+    });
+  });
+
+  document.querySelectorAll("a.nav-cta[data-target]").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigateToSection(link.dataset.target);
+    });
+  });
+
+  document.querySelectorAll(".logo-text[data-target], #logo-home-link").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      navigateToSection(link.dataset.target || "home");
+    });
+  });
+
+  window.addEventListener("hashchange", () => syncSectionWithHash());
+  window.addEventListener("popstate", () => syncSectionWithHash());
 
   syncSectionWithHash();
 
@@ -439,23 +470,6 @@ export function initNavigation() {
   };
   syncSwipeGestures();
   mobileDevice.addEventListener("change", syncSwipeGestures);
-
-  // Compact header on scroll
-  const headerEl = document.getElementById("header");
-  if (headerEl) {
-    let scrollTicking = false;
-    const onScroll = () => {
-      if (!scrollTicking) {
-        requestAnimationFrame(() => {
-          headerEl.classList.toggle("scrolled", window.scrollY > 32);
-          scrollTicking = false;
-        });
-        scrollTicking = true;
-      }
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
-  }
 
   // Force scroll to top on initial load if landing on home or #about
   const currentHash = window.location.hash;

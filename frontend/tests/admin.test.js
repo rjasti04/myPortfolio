@@ -3,9 +3,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-const ACCESS_TOKEN_KEY = 'rj_access_token';
+/* The /admin page: the role gate, the tabs each role gets, the shared
+   reporting window, sign-out, and the copy of the SPA header it wears. */
 
-describe('Admin page access', () => {
+const ACCESS_TOKEN_KEY = 'rj_access_token';
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const REPORTS = {
+  overview: { sessions: 5, distinct_ips: 4, active_sessions: 1, event_types: [], devices: [] },
+  funnel: { total_hits: 0, steps: [], transitions: [] },
+  commands: { commands: [] },
+  llm: { turns: 0, input_tokens: 0, output_tokens: 0, cache_hit_rate: 0, mean_latency_ms: null, by_model: [] },
+};
+const IP_PAGE = { window_days: 30, total_events: 0, total_ips: 0, offset: 0, limit: 25, sort: 'last_seen', items: [] };
+const USER_PAGE = { items: [], total: 0, offset: 0, limit: 50 };
+
+describe('Admin page', () => {
   let dom;
   let initAdminPage;
   let calls;
@@ -13,163 +26,328 @@ describe('Admin page access', () => {
 
   const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   const status = (code) => ({ ok: false, status: code, json: async () => ({}) });
+  const $ = (id) => document.getElementById(id);
+  const visible = (id) => !$(id).hidden;
+
+  const staff = (role, overrides = {}) => (url) => {
+    const path = url.pathname;
+    if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role });
+    if (path.endsWith('/auth/logout')) return ok({});
+    if (overrides[path]) return overrides[path](url);
+    const report = Object.keys(REPORTS).find((key) => path.endsWith(`/admin/analytics/${key}`));
+    if (report) return ok(REPORTS[report]);
+    if (path.endsWith('/admin/analytics/ip-activity')) return ok(IP_PAGE);
+    if (path.endsWith('/admin/users')) return ok(USER_PAGE);
+    return status(404);
+  };
+  const paths = () => calls.map((url) => url.pathname);
 
   before(async () => {
     const html = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
-    dom = new JSDOM(html, { url: 'https://rjasti.com/admin' });
+    dom = new JSDOM(html, { url: 'https://rjasti.com/admin', pretendToBeVisual: true });
     global.window = dom.window;
     global.document = dom.window.document;
     global.localStorage = dom.window.localStorage;
     global.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-    dom.window.matchMedia = () => ({
-      matches: false,
-      addEventListener() {},
-      removeEventListener() {},
-    });
+    global.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+    global.MutationObserver = dom.window.MutationObserver;
+    global.Element = dom.window.Element;
+    // jsdom's EventTarget accepts only its own AbortSignal.
+    global.AbortController = dom.window.AbortController;
+    // auth.js announces sign-out with `new Event('auth-changed')`.
+    global.Event = dom.window.Event;
+    dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+    dom.window.scrollTo = () => {};
     calls = [];
     respond = () => status(404);
     global.fetch = async (url) => {
-      const path = new URL(String(url)).pathname;
-      calls.push(path);
-      return respond(path);
+      const parsed = new URL(String(url));
+      calls.push(parsed);
+      return respond(parsed);
     };
     ({ initAdminPage } = await import('../js/admin.js'));
     document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+    await settle();
   });
 
   after(() => {
     dom.window.close();
-    delete global.window;
-    delete global.document;
-    delete global.localStorage;
-    delete global.getComputedStyle;
-    delete global.fetch;
+    for (const name of ['window', 'document', 'localStorage', 'getComputedStyle', 'requestAnimationFrame',
+      'MutationObserver', 'Element', 'AbortController', 'Event', 'fetch']) {
+      delete global[name];
+    }
   });
 
   beforeEach(() => {
     calls.length = 0;
     respond = () => status(404);
     localStorage.clear();
-    document.getElementById('admin-nav-auth').hidden = true;
-    const panel = document.getElementById('act-owner');
-    panel.hidden = true;
-    panel.replaceChildren();
-    document.getElementById('admin-user-management').hidden = true;
-    dom.window.confirm = () => true;
+    dom.window.history.replaceState(null, '', '/admin');
   });
 
-  it('shows sign-in state without requesting protected data when signed out', async () => {
+  it('shows the sign-in state, and asks for nothing, when signed out', async () => {
     await initAdminPage();
 
-    assert.equal(document.getElementById('admin-state-signin').hidden, false);
-    assert.equal(document.getElementById('admin-nav-auth').hidden, true);
+    assert.equal(visible('admin-state-signin'), true);
+    assert.equal(visible('admin-state-content'), false);
     assert.deepEqual(calls, []);
+    assert.equal($('nav-login-btn').getAttribute('href'), '/');
   });
 
-  it('shows a retry state when role verification is unavailable', async () => {
+  it('shows a retry state when the role check itself fails', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'saved-token');
-    respond = (path) => path.endsWith('/auth/me') ? status(503) : status(404);
+    respond = (url) => (url.pathname.endsWith('/auth/me') ? status(503) : status(404));
 
     await initAdminPage();
 
-    assert.equal(document.getElementById('admin-state-error').hidden, false);
-    assert.deepEqual(calls.map((path) => path.split('/').at(-1)), ['me']);
+    assert.equal(visible('admin-state-error'), true);
+    assert.deepEqual(paths().map((path) => path.split('/').at(-1)), ['me']);
   });
 
-  it('denies regular roles before requesting analytics', async () => {
+  it('denies a plain user before any admin request', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'user-token');
-    respond = (path) => path.endsWith('/auth/me')
-      ? ok({ username: 'visitor', email: 'visitor@example.com', role: 'user' })
-      : status(403);
+    respond = staff('user');
 
     await initAdminPage();
 
-    assert.equal(document.getElementById('admin-state-denied').hidden, false);
-    assert.equal(document.getElementById('admin-nav-auth').hidden, true);
-    assert.deepEqual(calls.map((path) => path.split('/').at(-1)), ['me']);
+    assert.equal(visible('admin-state-denied'), true);
+    assert.deepEqual(paths().map((path) => path.split('/').at(-1)), ['me']);
+    // Still signed in, so the header shows the account menu, not a login link.
+    assert.ok($('nav-user-btn'));
   });
 
-  it('shows analytics only after admin role confirmation', async () => {
+  it('gives the admin three tabs and loads each one only when opened', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
-    const reports = {
-      overview: { sessions: 5, distinct_ips: 4, active_sessions: 1, event_types: [], devices: [] },
-      funnel: { steps: [], transitions: [] },
-      commands: { commands: [] },
-      llm: { turns: 0, input_tokens: 0, output_tokens: 0, cache_hit_rate: 0, mean_latency_ms: null },
-    };
-    const userList = {
-      items: [{
-        id: 'user-1', email: 'delegate@example.com', username: 'delegate', role: 'user',
-        created_at: '2026-09-01T00:00:00Z', last_login: null,
-        email_verified_at: '2026-09-01T00:00:00Z', is_active: true, deleted_at: null,
-      }],
-      total: 1,
-      offset: 0,
-      limit: 25,
-    };
-    respond = (path) => {
-      if (path.endsWith('/auth/me')) {
-        return ok({ username: 'owner', email: 'owner@example.com', role: 'admin' });
-      }
-      const endpoint = Object.keys(reports).find((key) => path.endsWith(`/analytics/${key}`));
-      if (path.endsWith('/admin/users')) return ok(userList);
-      if (path.endsWith('/superuser')) {
-        userList.items[0].role = 'superuser';
-        return ok({ user_id: 'user-1', role: 'superuser', changed: true });
-      }
-      if (path.endsWith('/analytics/ip-activity')) {
-        return ok({ window_days: 30, total_events: 0, total_ips: 0, items: [] });
-      }
-      return endpoint ? ok(reports[endpoint]) : status(404);
-    };
+    respond = staff('admin');
 
     await initAdminPage();
 
-    assert.equal(document.getElementById('admin-state-content').hidden, false);
-    assert.equal(document.getElementById('admin-nav-auth').hidden, false);
-    assert.equal(document.getElementById('act-owner').hidden, false);
-    assert.equal(document.getElementById('admin-user-management').hidden, false);
-    assert.equal(calls[0].endsWith('/auth/me'), true);
-    assert.equal(calls.filter((path) => path.includes('/admin/analytics/')).length, 5);
-    assert.equal(calls.includes('/api/admin/users'), true);
-    assert.match(document.querySelector('#admin-users-root tbody').textContent, /delegate@example\.com/);
+    assert.equal(visible('admin-state-content'), true);
+    assert.equal(visible('admin-tabs'), true);
+    for (const tab of ['overview', 'visitors', 'users']) {
+      assert.equal(visible(`admin-tab-${tab}`), true, tab);
+    }
+    assert.match($('admin-role-badge').textContent, /Admin/);
+    assert.equal(paths()[0].endsWith('/auth/me'), true);
+    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 4);
+    assert.equal(paths().some((path) => path.endsWith('/ip-activity') || path.endsWith('/admin/users')), false);
+    assert.match($('admin-panel-overview').textContent, /Distinct IPs/);
 
-    document.querySelector('.admin-users-role-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(calls.some((path) => path.endsWith('/superuser')), true);
-    assert.match(document.querySelector('#admin-users-root tbody').textContent, /Superuser/);
+    $('admin-tab-visitors').click();
+    await settle();
+    assert.equal(visible('admin-panel-visitors'), true);
+    assert.equal(visible('admin-panel-overview'), false);
+    assert.equal($('admin-tab-visitors').getAttribute('aria-selected'), 'true');
+    assert.equal(dom.window.location.hash, '#visitors');
+    assert.equal(paths().filter((path) => path.endsWith('/ip-activity')).length, 1);
+
+    $('admin-tab-users').click();
+    await settle();
+    assert.equal(paths().filter((path) => path.endsWith('/admin/users')).length, 1);
+    // The users list does not depend on the reporting window.
+    assert.equal(visible('admin-window'), false);
+
+    // Going back does not refetch what is already on screen.
+    $('admin-tab-overview').click();
+    await settle();
+    assert.equal(paths().filter((path) => path.includes('/admin/analytics/overview')).length, 1);
   });
 
-  it('lets superusers view aggregates without requesting admin-only data', async () => {
+  it('gives a superuser the overview alone, with no admin-only request', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
-    const reports = {
-      overview: { sessions: 2, distinct_ips: 2, active_sessions: 0, event_types: [], devices: [] },
-      funnel: { steps: [], transitions: [] },
-      commands: { commands: [] },
-      llm: { turns: 0, input_tokens: 0, output_tokens: 0, cache_hit_rate: 0, mean_latency_ms: null },
-    };
-    respond = (path) => {
-      if (path.endsWith('/auth/me')) return ok({ username: 'delegate', email: 'delegate@example.com', role: 'superuser' });
-      const endpoint = Object.keys(reports).find((key) => path.endsWith(`/analytics/${key}`));
-      return endpoint ? ok(reports[endpoint]) : status(403);
-    };
+    respond = staff('superuser');
+    dom.window.history.replaceState(null, '', '/admin#users');
 
     await initAdminPage();
 
-    assert.equal(document.getElementById('admin-state-content').hidden, false);
-    assert.equal(document.getElementById('act-owner').hidden, false);
-    assert.equal(document.getElementById('admin-user-management').hidden, true);
-    assert.equal(calls.some((path) => path.includes('/admin/users')), false);
-    assert.equal(calls.some((path) => path.endsWith('/analytics/ip-activity')), false);
+    assert.equal(visible('admin-state-content'), true);
+    assert.equal(visible('admin-tabs'), false, 'a tab list of one is noise');
+    assert.equal(visible('admin-tab-visitors'), false);
+    assert.equal(visible('admin-tab-users'), false);
+    assert.equal(visible('admin-panel-overview'), true, 'an admin-only hash falls back to the overview');
+    assert.match($('admin-role-badge').textContent, /Superuser/);
+    assert.equal(paths().some((path) => path.includes('/admin/users') || path.endsWith('/ip-activity')), false);
   });
 
-  it('keeps owner analytics off Activity and mounts it on the private page', () => {
-    const activityHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-    const activityJs = readFileSync(new URL('../js/activity.js', import.meta.url), 'utf8');
-    const adminHtml = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
+  it('opens the tab named in the address', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    dom.window.history.replaceState(null, '', '/admin#users');
 
-    assert.doesNotMatch(activityHtml, /id="act-owner"/);
-    assert.doesNotMatch(activityJs, /owner-analytics|initOwnerAnalytics/);
-    assert.match(adminHtml, /id="act-owner"/);
+    await initAdminPage();
+
+    assert.equal(visible('admin-panel-users'), true);
+    assert.equal(paths().filter((path) => path.endsWith('/admin/users')).length, 1);
+    assert.equal(paths().some((path) => path.includes('/admin/analytics/')), false);
+  });
+
+  it('moves between tabs with the arrow keys', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+
+    const key = (name) => $('admin-tabs').dispatchEvent(
+      new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true })
+    );
+    key('ArrowRight');
+    assert.equal(document.activeElement, $('admin-tab-visitors'));
+    assert.equal($('admin-tab-visitors').tabIndex, 0);
+    assert.equal($('admin-tab-overview').tabIndex, -1);
+    key('End');
+    assert.equal(document.activeElement, $('admin-tab-users'));
+    key('ArrowRight');
+    assert.equal(document.activeElement, $('admin-tab-overview'));
+    await settle();
+  });
+
+  it('reloads the open tab for a new reporting window', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+    calls.length = 0;
+
+    document.querySelector('.admin-window-btn[data-days="7"]').click();
+    await settle();
+
+    assert.equal(calls.filter((url) => url.searchParams.get('days') === '7').length, 4);
+    assert.equal(document.querySelector('.admin-window-btn[aria-pressed="true"]').dataset.days, '7');
+
+    $('admin-tab-visitors').click();
+    await settle();
+    const ip = calls.find((url) => url.pathname.endsWith('/ip-activity'));
+    assert.equal(ip.searchParams.get('days'), '7');
+  });
+
+  it('clears every figure when the session ends elsewhere', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+    assert.notEqual($('admin-panel-overview').textContent, '');
+
+    localStorage.clear();
+    dom.window.dispatchEvent(new dom.window.Event('auth-changed'));
+    await settle();
+
+    assert.equal(visible('admin-state-signin'), true);
+    assert.equal(visible('admin-state-content'), false);
+    for (const tab of ['overview', 'visitors', 'users']) {
+      assert.equal($(`admin-panel-${tab}`).textContent, '', tab);
+    }
+    assert.equal($('admin-role-badge').textContent, '');
+  });
+
+  it('survives a token refresh in another tab, but not a sign-out or another account', async () => {
+    const jwt = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('admin-id'));
+    respond = staff('admin');
+    await initAdminPage();
+    const storage = () => dom.window.dispatchEvent(
+      new dom.window.StorageEvent('storage', { key: ACCESS_TOKEN_KEY })
+    );
+
+    calls.length = 0;
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('admin-id'));
+    storage();
+    await settle();
+    assert.deepEqual(calls, [], 'a rotated token for the same account changes nothing');
+    assert.notEqual($('admin-panel-overview').textContent, '');
+
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('someone-else'));
+    storage();
+    await settle();
+    assert.equal(paths().filter((path) => path.endsWith('/auth/me')).length, 1, 'another account re-runs the gate');
+
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    storage();
+    await settle();
+    assert.equal(visible('admin-state-signin'), true);
+    assert.equal($('admin-panel-overview').textContent, '');
+  });
+
+  it('shows the denied state, without looping, when a data route refuses', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin', { '/api/admin/analytics/overview': () => status(403) });
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-state-denied'), true);
+    assert.equal($('admin-panel-overview').textContent, '');
+    assert.equal(paths().filter((path) => path.endsWith('/auth/me')).length, 2);
+  });
+
+  it('signs out from the account menu and takes the figures with it', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    localStorage.setItem('rj_refresh_token', 'refresh');
+    respond = staff('admin');
+    await initAdminPage();
+
+    $('nav-user-btn').click();
+    assert.equal($('nav-user-btn').getAttribute('aria-expanded'), 'true');
+    assert.equal($('nav-admin-btn').getAttribute('aria-current'), 'page');
+    $('nav-logout-btn').click();
+    await settle();
+
+    assert.equal(localStorage.getItem(ACCESS_TOKEN_KEY), null);
+    assert.ok(paths().some((path) => path.endsWith('/auth/logout')));
+    assert.equal($('admin-panel-overview').textContent, '');
+    assert.equal(visible('admin-state-content'), false);
+  });
+
+  it('renders the signed-in name as text', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = (url) => (url.pathname.endsWith('/auth/me')
+      ? ok({ username: '<img src=x onerror=alert(1)>', email: 'x@example.com', role: 'admin' })
+      : staff('admin')(url));
+
+    await initAdminPage();
+
+    assert.equal(document.querySelector('#admin-who img'), null);
+    assert.match($('admin-who').textContent, /<img src=x/);
+    assert.equal(document.querySelector('#nav-auth-container img'), null);
+  });
+
+  describe('header', () => {
+    const parse = (file) => new JSDOM(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')).window.document;
+    const index = parse('index.html');
+    const admin = parse('admin.html');
+    const squash = (node) => node.outerHTML.replace(/\s+/g, ' ').trim();
+
+    it('is the SPA header, control for control', () => {
+      for (const id of ['theme-customizer-dropdown', 'hamburger-toggle', 'worldcup-link', 'ucl-link', 'theme-toggle']) {
+        assert.equal(squash(admin.getElementById(id)), squash(index.getElementById(id)), `#${id} drifted`);
+      }
+      assert.equal(
+        squash(admin.querySelector('.nav-menu-header')),
+        squash(index.querySelector('.nav-menu-header'))
+      );
+      const shape = (doc) => [...doc.querySelector('#header').children].map((node) => `${node.tagName}#${node.id}.${node.className}`);
+      assert.deepEqual(shape(admin), shape(index));
+      const actions = (doc) => [...doc.querySelector('#header .header-actions').children].map((node) => node.id);
+      assert.deepEqual(actions(admin), actions(index));
+    });
+
+    it('links every section the SPA nav does, in the same order', () => {
+      const links = (doc) => [...doc.querySelectorAll('#nav-menu .nav-menu-links a')].map((link) => ({
+        label: link.textContent.trim(),
+        icon: link.querySelector('.nav-icon').className,
+        section: (link.dataset.target || link.getAttribute('href').replace(/^\/#?/, '')) || 'home',
+      }));
+      assert.deepEqual(links(admin), links(index));
+      for (const link of admin.querySelectorAll('#nav-menu a')) {
+        assert.match(link.getAttribute('href'), /^\/(#[a-z]+)?$/, 'links leave for the SPA');
+        assert.equal(link.dataset.target, undefined, 'nothing routes in place on /admin');
+      }
+    });
+
+    it('carries the page footnote to the privacy note', () => {
+      assert.ok(admin.querySelector('.admin-footnote a[href="/privacy"]'));
+    });
+
+    it('keeps the aggregate panel off the visitor Activity section', () => {
+      const activityJs = readFileSync(new URL('../js/activity.js', import.meta.url), 'utf8');
+      assert.equal(index.getElementById('act-owner'), null);
+      assert.doesNotMatch(activityJs, /owner-analytics|admin-overview/);
+    });
   });
 });

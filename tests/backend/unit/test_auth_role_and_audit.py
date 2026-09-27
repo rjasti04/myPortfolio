@@ -71,38 +71,61 @@ def test_unmatched_email_is_plain_user(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# require_owner: fail-closed when ADMIN_EMAIL is empty
+# require_admin: fail-closed when ADMIN_EMAIL is empty
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_require_owner_denies_when_admin_email_unset(monkeypatch):
+async def test_require_admin_denies_when_admin_email_empty(monkeypatch):
     from fastapi import HTTPException
 
     monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "")
     user = _user()
     with pytest.raises(HTTPException) as exc:
-        await dependencies.require_owner(current_user=user)
+        await dependencies.require_admin(current_user=user)
     assert exc.value.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_require_owner_denies_non_admin(monkeypatch):
+async def test_require_admin_denies_non_admin(monkeypatch):
     from fastapi import HTTPException
 
     monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "admin@example.com")
-    user = _user(email="other@example.com")
+    user = _user(email="other@example.com", superuser=True)
     with pytest.raises(HTTPException) as exc:
-        await dependencies.require_owner(current_user=user)
+        await dependencies.require_admin(current_user=user)
     assert exc.value.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_require_owner_allows_verified_admin(monkeypatch):
+async def test_require_admin_allows_verified_admin(monkeypatch):
     monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "admin@example.com")
     user = _user()
-    result = await dependencies.require_owner(current_user=user)
+    result = await dependencies.require_admin(current_user=user)
     assert result is user
+
+
+# ---------------------------------------------------------------------------
+# ADMIN_EMAIL resolution: a default, a legacy name, and an explicit kill switch
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({}, "inboxtorj@gmail.com"),
+        ({"ADMIN_EMAIL": " Someone@Example.com "}, "someone@example.com"),
+        ({"ADMIN_EMAIL": ""}, ""),
+        ({"OWNER_EMAIL": "owner@example.com"}, "owner@example.com"),
+        ({"OWNER_EMAIL": ""}, ""),
+        ({"ADMIN_EMAIL": "a@example.com", "OWNER_EMAIL": "b@example.com"}, "a@example.com"),
+        ({"ADMIN_EMAIL": "", "OWNER_EMAIL": "b@example.com"}, ""),
+    ],
+)
+def test_admin_email_resolution(env, expected):
+    from server.config.settings import _resolve_admin_email
+
+    assert _resolve_admin_email(env) == expected
 
 
 # ---------------------------------------------------------------------------

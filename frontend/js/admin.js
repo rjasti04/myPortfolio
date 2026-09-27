@@ -1,102 +1,377 @@
 /**
- * Admin panel entry point.
+ * Admin page entry point.
  *
- * Checks /auth/me before requesting or displaying any admin data. A
- * signed-out visitors see a sign-in state and non-admins are denied; the
- * owner analytics panel is only built after the role is confirmed.
- * The server enforces the same check on every admin API endpoint —
- * this is a UX gate, not a security boundary.
+ * Asks `/auth/me` before requesting or showing anything. A signed-out visitor
+ * gets the sign-in state and a signed-in user the denied state; only the admin
+ * and superusers get the dashboard, and each tab is built for the roles that
+ * may see it. The server enforces the same rule on every admin route - this
+ * is the presentation of that boundary, not the boundary itself.
+ *
+ * The page wears a copy of the SPA header (see admin.html), driven by the same
+ * modules: theme, theme customiser and the header controls from navigation.js.
+ * Only the account menu is rendered here, because the SPA's one lives inside
+ * auth-ui.js alongside dialogs this page does not carry.
  */
 
 import { API_BASE } from "./analytics.js";
-import { authenticatedFetch, getAuthToken, isRejectedResponse, logoutUser } from "./auth.js";
+import {
+  AUTH_TOKEN_KEY,
+  authenticatedFetch,
+  getAuthToken,
+  getTokenSubject,
+  isRejectedResponse,
+  logoutUser,
+} from "./auth.js";
 import { initTheme } from "./theme.js";
-import { initAdminUsers } from "./admin-users.js";
-import { initOwnerAnalytics } from "./owner-analytics.js";
-import { escapeHTML, showToast } from "./utils.js";
+import { initThemeCustomizer } from "./theme-customizer.js";
+import { closeAllDropdowns, initHeaderControls } from "./navigation.js";
+import { PullToRefresh } from "./swipe-handler.js";
+import { createOverview } from "./admin-overview.js";
+import { createVisitors } from "./admin-visitors.js";
+import { createUsers } from "./admin-users.js";
+import { el, icon } from "./admin-ui.js";
 
-let logoutBound = false;
+const TABS = ["overview", "visitors", "users"];
+const ADMIN_ONLY_TABS = new Set(["visitors", "users"]);
+// Tabs whose figures depend on the reporting window.
+const WINDOWED_TABS = new Set(["overview", "visitors"]);
+const LEDES = {
+  admin: "Traffic, AI usage, visitor addresses and accounts. Every figure is fetched live, after the API has confirmed your role.",
+  superuser: "Traffic and AI usage across every visitor session. Visitor addresses and accounts stay with the site's admin.",
+};
+
+let booted = false;
+let gateSeq = 0;
+let role = null;
+let activeTab = "overview";
+let days = 30;
+let tabs = null;
+// The window each tab last loaded for; null means "not loaded since reset".
+const loadedFor = { overview: null, visitors: null, users: null };
+let menuListeners = null;
+// Set when a tab's own request was refused. The gate then asks /auth/me again:
+// a revoked role reads as denied, and a role the API still reports but the
+// data routes refuse is shown as denied too, rather than reloaded forever.
+let refusedByApi = false;
+// Whose token the gate last checked, so a storage event can tell a routine
+// refresh in another tab (same account) from a sign-out or a different account.
+let gatedSubject = null;
+
+function $(id) {
+  return document.getElementById(id);
+}
 
 function showState(id) {
-  for (const el of document.querySelectorAll(".admin-state")) {
-    el.hidden = el.id !== id;
+  for (const node of document.querySelectorAll(".admin-state, .admin-shell")) {
+    node.hidden = node.id !== id;
   }
 }
 
+function getTabs() {
+  if (!tabs) {
+    const onDenied = () => {
+      refusedByApi = true;
+      initAdminPage();
+    };
+    tabs = {
+      overview: createOverview($("admin-panel-overview"), { onDenied }),
+      visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
+      users: createUsers($("admin-panel-users"), { onDenied }),
+    };
+  }
+  return tabs;
+}
+
+/** Everything a previous caller could have seen goes, before anything else. */
 function clearPrivateContent() {
-  const analytics = document.getElementById("act-owner");
-  if (analytics) {
-    analytics.hidden = true;
-    analytics.replaceChildren();
+  for (const name of TABS) {
+    getTabs()[name].clear();
+    loadedFor[name] = null;
   }
-  const users = document.getElementById("admin-user-management");
-  const userRoot = document.getElementById("admin-users-root");
-  if (users) users.hidden = true;
-  if (userRoot) userRoot.replaceChildren();
+  role = null;
+  const badge = $("admin-role-badge");
+  if (badge) badge.replaceChildren();
+  const who = $("admin-who");
+  if (who) who.textContent = "";
 }
 
-async function setupLogout() {
-  const button = document.getElementById("admin-logout-btn");
-  if (!button || logoutBound) return;
-  logoutBound = true;
-  button.addEventListener("click", async () => {
+// --- Account menu -----------------------------------------------------------
+
+function renderSignedOutAccount() {
+  menuListeners?.abort();
+  menuListeners = null;
+  const container = $("nav-auth-container");
+  if (!container) return;
+  // The SPA's own control opens its sign-in dialog; this page has none, so it
+  // is a link to the portfolio, where signing in happens.
+  const link = el("a", "header-icon-btn nav-auth-btn");
+  link.id = "nav-login-btn";
+  link.href = "/";
+  link.title = "Log In";
+  link.setAttribute("aria-label", "Log in on the portfolio");
+  link.appendChild(icon("right-to-bracket"));
+  container.replaceChildren(link);
+}
+
+function renderAccountMenu(user) {
+  menuListeners?.abort();
+  menuListeners = new AbortController();
+  const { signal } = menuListeners;
+  const container = $("nav-auth-container");
+  if (!container) return;
+
+  const name = user.username || user.email;
+  const button = el("button", "nav-user-profile");
+  button.type = "button";
+  button.id = "nav-user-btn";
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-controls", "nav-user-dropdown");
+  button.setAttribute("aria-label", `Account menu for ${name}`);
+  button.title = `Account menu for ${name}`;
+  const initial = el("span", "nav-user-icon", (name || "?").charAt(0).toUpperCase());
+  initial.setAttribute("aria-hidden", "true");
+  button.appendChild(initial);
+
+  const dropdown = el("div", "nav-user-dropdown");
+  dropdown.id = "nav-user-dropdown";
+  const adminLink = el("a", "nav-dropdown-item");
+  adminLink.id = "nav-admin-btn";
+  adminLink.href = "/admin";
+  adminLink.setAttribute("aria-current", "page");
+  adminLink.append(icon("chart-line"), " Admin Panel");
+  const home = el("a", "nav-dropdown-item");
+  home.href = "/";
+  home.append(icon("home"), " Back to portfolio");
+  const logout = el("button", "nav-dropdown-item");
+  logout.type = "button";
+  logout.id = "nav-logout-btn";
+  logout.append(icon("right-from-bracket"), " Logout");
+  dropdown.append(adminLink, home, logout);
+  container.replaceChildren(button, dropdown);
+
+  // The same disclosure pattern as the SPA's menu in auth-ui.js.
+  const items = () => [...dropdown.querySelectorAll(".nav-dropdown-item")];
+  const close = ({ restoreFocus = false } = {}) => {
+    dropdown.classList.remove("show");
+    button.setAttribute("aria-expanded", "false");
+    if (restoreFocus) button.focus();
+  };
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (dropdown.classList.contains("show")) {
+      close();
+      return;
+    }
+    closeAllDropdowns();
+    dropdown.classList.add("show");
+    button.setAttribute("aria-expanded", "true");
+    requestAnimationFrame(() => items()[0]?.focus());
+  });
+  dropdown.addEventListener("keydown", (event) => {
+    const list = items();
+    const index = list.indexOf(document.activeElement);
+    let next = null;
+    if (event.key === "ArrowDown") next = list[(index + 1) % list.length];
+    else if (event.key === "ArrowUp") next = list[(index - 1 + list.length) % list.length];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else if (event.key === "Escape") {
+      close({ restoreFocus: true });
+      return;
+    }
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+  dropdown.addEventListener("focusout", (event) => {
+    const to = event.relatedTarget;
+    if (!to || dropdown.contains(to) || to === button) return;
+    close();
+  });
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!dropdown.contains(event.target) && !button.contains(event.target)) close();
+    },
+    { signal }
+  );
+  logout.addEventListener("click", async () => {
+    close();
     clearPrivateContent();
+    showState("admin-state-signin");
     await logoutUser();
-    showToast("Signed out.", "success");
-    window.location.href = "/";
+    window.location.assign("/");
   });
 }
 
+// --- Tabs and the reporting window ------------------------------------------
+
+function allowedTabs() {
+  return role === "admin" ? TABS : TABS.filter((name) => !ADMIN_ONLY_TABS.has(name));
+}
+
+function tabFromHash() {
+  const name = window.location.hash.replace(/^#/, "");
+  return allowedTabs().includes(name) ? name : "overview";
+}
+
+function loadTab(name) {
+  if (!role || !allowedTabs().includes(name)) return;
+  const wanted = WINDOWED_TABS.has(name) ? days : "all";
+  if (loadedFor[name] === wanted) return;
+  loadedFor[name] = wanted;
+  const tab = getTabs()[name];
+  return name === "users" ? tab.load() : tab.load(days);
+}
+
+function selectTab(name, { focus = false, updateHash = true } = {}) {
+  if (!allowedTabs().includes(name)) name = "overview";
+  activeTab = name;
+  for (const tabName of TABS) {
+    const button = $(`admin-tab-${tabName}`);
+    const panel = $(`admin-panel-${tabName}`);
+    const selected = tabName === name;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    panel.hidden = !selected;
+  }
+  if (focus) $(`admin-tab-${name}`).focus();
+  // The window picker only means something to the windowed tabs.
+  $("admin-window").hidden = !WINDOWED_TABS.has(name);
+  if (updateHash && window.location.hash !== `#${name}`) {
+    window.history.replaceState(null, "", name === "overview" ? window.location.pathname : `#${name}`);
+  }
+  return loadTab(name);
+}
+
+function bindTabs() {
+  const list = $("admin-tabs");
+  list.addEventListener("click", (event) => {
+    const button = event.target.closest("[role=tab]");
+    if (button) selectTab(button.dataset.tab);
+  });
+  // The ARIA tabs pattern: arrows move between tabs, Home and End jump.
+  list.addEventListener("keydown", (event) => {
+    const visible = allowedTabs();
+    const index = visible.indexOf(activeTab);
+    let next = null;
+    if (event.key === "ArrowRight") next = visible[(index + 1) % visible.length];
+    else if (event.key === "ArrowLeft") next = visible[(index - 1 + visible.length) % visible.length];
+    else if (event.key === "Home") next = visible[0];
+    else if (event.key === "End") next = visible[visible.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    selectTab(next, { focus: true });
+  });
+  window.addEventListener("hashchange", () => {
+    if (role) selectTab(tabFromHash(), { updateHash: false });
+  });
+}
+
+function bindWindowPicker() {
+  const picker = $("admin-window");
+  picker.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-days]");
+    if (!button) return;
+    const next = Number(button.dataset.days);
+    if (next === days) return;
+    days = next;
+    for (const option of picker.querySelectorAll("button[data-days]")) {
+      option.setAttribute("aria-pressed", String(Number(option.dataset.days) === days));
+    }
+    // The open tab reloads now; the other windowed tab on its next visit.
+    loadTab(activeTab);
+  });
+}
+
+// --- The gate ---------------------------------------------------------------
+
+function applyRole(user) {
+  role = user.role;
+  const badge = $("admin-role-badge");
+  badge.className = `admin-badge admin-badge--${role}`;
+  badge.replaceChildren(
+    icon(role === "admin" ? "crown" : "shield-halved"),
+    el("span", "", role === "admin" ? "Admin" : "Superuser")
+  );
+  $("admin-who").textContent = `Signed in as ${user.username || user.email}`;
+  $("admin-lede").textContent = LEDES[role];
+  for (const name of TABS) {
+    $(`admin-tab-${name}`).hidden = !allowedTabs().includes(name);
+  }
+  // A superuser has one tab, and a tab list of one is noise.
+  $("admin-tabs").hidden = allowedTabs().length < 2;
+}
+
 export async function initAdminPage() {
+  const seq = ++gateSeq;
   clearPrivateContent();
-  initTheme();
-  setupLogout();
+  gatedSubject = getTokenSubject();
 
   if (!getAuthToken()) {
+    renderSignedOutAccount();
     showState("admin-state-signin");
     return;
   }
 
   showState("admin-state-loading");
-
+  let user;
   try {
-    const res = await authenticatedFetch(`${API_BASE}/auth/me`);
-    if (!res.ok) {
-      if (isRejectedResponse(res)) {
-        showState("admin-state-signin");
-      } else {
-        showState("admin-state-error");
-      }
+    const response = await authenticatedFetch(`${API_BASE}/auth/me`);
+    if (seq !== gateSeq) return;
+    if (!response.ok) {
+      renderSignedOutAccount();
+      showState(isRejectedResponse(response) ? "admin-state-signin" : "admin-state-error");
       return;
     }
-
-    const user = await res.json();
-    if (user.role !== "admin" && user.role !== "superuser") {
-    clearPrivateContent();
-      showState("admin-state-denied");
-      return;
-    }
-
-    // Populate the username initial in the header button.
-    const initial = (user.username || user.email).charAt(0).toUpperCase();
-    const iconEl = document.getElementById("admin-user-icon");
-    if (iconEl) iconEl.textContent = escapeHTML(initial);
-    const authContainer = document.getElementById("admin-nav-auth");
-    if (authContainer) authContainer.hidden = false;
-
-    showState("admin-state-content");
-    await Promise.all([
-      initOwnerAnalytics({ isAdmin: user.role === "admin" }),
-      user.role === "admin" ? initAdminUsers() : Promise.resolve(),
-    ]);
+    user = await response.json();
   } catch {
-    clearPrivateContent();
+    if (seq !== gateSeq) return;
     showState("admin-state-error");
+    return;
   }
+  if (seq !== gateSeq) return;
+
+  renderAccountMenu(user);
+  const refused = refusedByApi;
+  refusedByApi = false;
+  if ((user.role !== "admin" && user.role !== "superuser") || refused) {
+    showState("admin-state-denied");
+    return;
+  }
+
+  applyRole(user);
+  showState("admin-state-content");
+  await selectTab(tabFromHash(), { updateHash: false });
+}
+
+function boot() {
+  if (booted) return;
+  booted = true;
+  initTheme();
+  initHeaderControls();
+  initThemeCustomizer();
+  bindTabs();
+  bindWindowPicker();
+  // The same pull-to-refresh the SPA uses; `.js-enabled` switches the
+  // browser's own off, so without this there would be none.
+  new PullToRefresh(document.scrollingElement || document.documentElement, () => window.location.reload());
+
+  // Signing out - here, in another tab, or by a refresh the server refused -
+  // must take every figure with it. The gate runs again and decides.
+  window.addEventListener("auth-changed", () => initAdminPage());
+  // Another tab refreshing the same account's token rotates it every half
+  // hour; that must not wipe this page. A removed token, or one for another
+  // account, must.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && event.key !== AUTH_TOKEN_KEY) return;
+    if (!getAuthToken() || getTokenSubject() !== gatedSubject) initAdminPage();
+  });
+  initAdminPage();
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initAdminPage);
+  document.addEventListener("DOMContentLoaded", boot);
 } else {
-  initAdminPage();
+  boot();
 }

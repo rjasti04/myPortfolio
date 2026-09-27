@@ -1,7 +1,7 @@
 # Admin Panel Roles and Analytics Technical Spec
 
 Date: 2026-09-27
-Status: Approved for implementation
+Status: Implemented. Partly superseded on 2026-09-27 - the per-IP contract, the user-list fields and filters, the grant refusals and the page layout are now as `docs/API.md` and ADR-026 describe.
 Intent: `.claude/intents/2026-09-27-admin-panel-roles-analytics.md`
 
 ## Scope

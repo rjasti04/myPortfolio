@@ -1,7 +1,7 @@
 # Admin Panel Roles and Analytics Intent
 
 Date: 2026-09-27
-Status: Approved for implementation
+Status: Implemented. Partly superseded on 2026-09-27: the IP view now also reports first seen, sessions, sign-ins and devices, and `ADMIN_EMAIL` defaults to `inboxtorj@gmail.com`, per `.claude/intents/2026-09-25-admin-panel.md` (see ADR-026).
 
 ## Audience
 

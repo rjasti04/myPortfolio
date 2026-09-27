@@ -17,7 +17,9 @@ a live demo of the ingest pipeline, not a report, and the two audiences want
 different things from the same table.
 """
 
+import ipaddress
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
@@ -25,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.auth.dependencies import require_admin, require_superuser
 from server.db.database import get_db
+from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
 from server.models.user import User
@@ -351,58 +354,173 @@ async def llm_usage(
     }
 
 
+IpSort = Literal["last_seen", "first_seen", "sessions", "events"]
+
+
+def _as_utc(value: datetime) -> datetime:
+    """A naive timestamp from SQLite read as UTC; a tz-aware one left alone."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _is_loopback(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        return False
+
+
 @router.get("/ip-activity", response_model=IpActivityResponse)
 async def ip_activity(
     days: int = Depends(_window),
+    q: str | None = Query(default=None, max_length=64, pattern=r"^[0-9A-Fa-f:.]+$"),
+    sort: IpSort = Query(default="last_seen"),
     offset: int = Query(default=0, ge=0, le=1_000_000),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
+    """One row per address that opened a session in the window.
+
+    The same definition as the overview's "Distinct IPs", so the two totals
+    agree. Only anonymous sessions count (`user_id IS NULL` - ADR-015): an
+    account is never joined to its browsing. The sort and the page are one
+    statement; devices and sign-ins are then read for the page's addresses
+    only, so their cost does not grow with the window.
+    """
     since = _since(days)
-    grouped = (
+    anonymous = UserSession.user_id.is_(None)
+
+    window_filters = [anonymous, UserSession.started_at >= since]
+    if q:
+        window_filters.append(UserSession.ip_address.startswith(q, autoescape=True))
+    in_window = (
         select(
             UserSession.ip_address.label("ip_address"),
-            func.max(UserActivityEvent.created_at).label("last_activity_at"),
-            func.count(UserActivityEvent.event_id).label("activity_count"),
+            func.count(UserSession.session_id).label("sessions"),
+            func.max(UserSession.last_active_at).label("last_seen_at"),
+            func.max(case((UserSession.is_active.is_(True), 1), else_=0)).label("live"),
+        )
+        .where(*window_filters)
+        .group_by(UserSession.ip_address)
+        .subquery("in_window")
+    )
+    # All time, so a returning address never looks new. Limited to the
+    # window's addresses, and served by `ix_user_sessions_ip_started`.
+    first_seen = (
+        select(
+            UserSession.ip_address.label("ip_address"),
+            func.min(UserSession.started_at).label("first_seen_at"),
+        )
+        .where(anonymous, UserSession.ip_address.in_(select(in_window.c.ip_address)))
+        .group_by(UserSession.ip_address)
+        .subquery("first_seen")
+    )
+    events_by_ip = (
+        select(
+            UserSession.ip_address.label("ip_address"),
+            func.count(UserActivityEvent.event_id).label("events"),
         )
         .join(UserActivityEvent, UserActivityEvent.session_id == UserSession.session_id)
-        .where(
-            UserSession.user_id.is_(None),
-            UserActivityEvent.created_at >= since,
-        )
+        .where(anonymous, UserActivityEvent.created_at >= since)
         .group_by(UserSession.ip_address)
-        .subquery()
+        .subquery("events_by_ip")
     )
+    events = func.coalesce(events_by_ip.c.events, 0)
+    order = {
+        "last_seen": in_window.c.last_seen_at.desc(),
+        "first_seen": first_seen.c.first_seen_at.desc(),
+        "sessions": in_window.c.sessions.desc(),
+        "events": events.desc(),
+    }[sort]
+
+    total_ips = await db.scalar(select(func.count()).select_from(in_window))
+    # The share's denominator: every qualifying event in the window, not just
+    # the ones behind the rows on this page, and not narrowed by the search.
     total_events = await db.scalar(
         select(func.count(UserActivityEvent.event_id))
         .join(UserSession, UserSession.session_id == UserActivityEvent.session_id)
-        .where(
-            UserSession.user_id.is_(None),
-            UserActivityEvent.created_at >= since,
+        .where(anonymous, UserActivityEvent.created_at >= since)
+    ) or 0
+    rows = (
+        await db.execute(
+            select(
+                in_window.c.ip_address,
+                in_window.c.sessions,
+                in_window.c.last_seen_at,
+                in_window.c.live,
+                first_seen.c.first_seen_at,
+                events.label("events"),
+            )
+            .select_from(in_window)
+            .join(first_seen, first_seen.c.ip_address == in_window.c.ip_address)
+            .outerjoin(events_by_ip, events_by_ip.c.ip_address == in_window.c.ip_address)
+            .order_by(order, in_window.c.ip_address)
+            .offset(offset)
+            .limit(limit)
         )
-    )
-    total_ips = await db.scalar(select(func.count()).select_from(grouped))
-    result = await db.execute(
-        select(grouped)
-        .order_by(grouped.c.activity_count.desc(), grouped.c.ip_address)
-        .offset(offset)
-        .limit(limit)
-    )
-    total = total_events or 0
+    ).all()
+
+    addresses = [row.ip_address for row in rows]
+    devices: dict[str, list[dict]] = {}
+    sign_ins: dict[str, tuple[int, datetime | None]] = {}
+    if addresses:
+        device_rows = (
+            await db.execute(
+                select(
+                    UserSession.ip_address,
+                    UserSession.device_type,
+                    func.count().label("count"),
+                )
+                .where(
+                    anonymous,
+                    UserSession.started_at >= since,
+                    UserSession.ip_address.in_(addresses),
+                )
+                .group_by(UserSession.ip_address, UserSession.device_type)
+                .order_by(desc("count"))
+            )
+        ).all()
+        for row in device_rows:
+            devices.setdefault(row.ip_address, []).append(
+                {"device": row.device_type or "unknown", "count": row.count}
+            )
+        # Sign-ins from the audit table, which only records them from the day
+        # it shipped. The count is in the window; the latest is all time.
+        sign_in_rows = (
+            await db.execute(
+                select(
+                    AuditEvent.ip_address,
+                    func.sum(case((AuditEvent.created_at >= since, 1), else_=0)).label("count"),
+                    func.max(AuditEvent.created_at).label("latest"),
+                )
+                .where(AuditEvent.event_type == "sign_in", AuditEvent.ip_address.in_(addresses))
+                .group_by(AuditEvent.ip_address)
+            )
+        ).all()
+        sign_ins = {row.ip_address: (int(row.count or 0), row.latest) for row in sign_in_rows}
+
     return IpActivityResponse(
         window_days=days,
-        total_events=total,
+        total_events=total_events,
         total_ips=total_ips or 0,
         offset=offset,
         limit=limit,
+        sort=sort,
         items=[
             IpActivityItem(
                 ip_address=row.ip_address,
-                last_activity_at=row.last_activity_at,
-                activity_count=row.activity_count,
-                share=round(row.activity_count / total, 4) if total else 0.0,
+                first_seen_at=row.first_seen_at,
+                last_seen_at=row.last_seen_at,
+                is_new=_as_utc(row.first_seen_at) >= since,
+                sessions=row.sessions,
+                live=bool(row.live),
+                devices=devices.get(row.ip_address, []),
+                events=row.events,
+                share=round(row.events / total_events, 4) if total_events else 0.0,
+                sign_ins=sign_ins.get(row.ip_address, (0, None))[0],
+                last_sign_in_at=sign_ins.get(row.ip_address, (0, None))[1],
+                is_loopback=_is_loopback(row.ip_address),
             )
-            for row in result
+            for row in rows
         ],
     )

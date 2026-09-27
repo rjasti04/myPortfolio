@@ -526,6 +526,31 @@ any of them to the web root.
 
 ---
 
+## `/admin` and `/privacy`
+
+Two standalone pages that wear the **SPA's** look rather than the Dev Tools
+chrome: both load `styles.css` for its tokens, fonts, backdrop and header, and
+`theme-prepaint.js` then `theme-bootstrap.js` from the top of `<body>`, which
+sets the theme class, the saved palette and `js-enabled` before first paint.
+Neither has an inline script, so each carries its own CSP with
+`script-src 'self'` and no pinned hashes.
+
+- **`/admin`** (`admin.html`, `admin.css`, the `js/admin*.js` entry) carries a
+  copy of the SPA header - links go to `/#section` instead of routing in place,
+  and `js/admin.js` renders the account menu - driven by the SPA's own theme,
+  customiser and `initHeaderControls()` modules. `frontend/tests/admin.test.js`
+  fails if the copy drifts from `index.html`, so a header change is made in both.
+  Its styles live in `admin.css`, never in the render-blocking `styles.css`
+  (`scripts/tests/build.test.js` checks). `noindex`, and absent from the sitemap.
+- **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
+  minimal pill header, readable with scripts off. Every claim names the code it
+  describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or
+  the session cookie goes unlisted. It is linked from the contact form, the
+  registration form, the Activity lede, `/admin` and `sitemap.xml`.
+
+Because `styles.css` hides `main > section` once `js-enabled` is set (the
+section router's rule), neither page puts a `<section>` directly in `<main>`.
+
 ## App chrome
 
 The standalone apps linked from `/#apps` were written independently and had

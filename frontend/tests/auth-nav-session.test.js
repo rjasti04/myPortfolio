@@ -187,18 +187,19 @@ describe('Header session handling', () => {
       }
     });
 
-    it('shows an accessible Admin Panel link only for the admin role', async () => {
-      role = 'admin';
-      await renderHeader();
-      const link = document.getElementById('nav-admin-btn');
-      assert.equal(link.tagName, 'A');
-      assert.equal(link.getAttribute('href'), '/admin');
-      assert.equal(link.textContent.trim(), 'Admin Panel');
-
-      for (role of ['superuser', 'user']) {
+    it('shows an accessible Admin Panel link to both staff roles only', async () => {
+      for (role of ['admin', 'superuser']) {
         await renderHeader();
-        assert.equal(document.getElementById('nav-admin-btn'), null, `${role} must not see the link`);
+        const link = document.getElementById('nav-admin-btn');
+        assert.ok(link, `${role} must see the link`);
+        assert.equal(link.tagName, 'A');
+        assert.equal(link.getAttribute('href'), '/admin');
+        assert.equal(link.textContent.trim(), 'Admin Panel');
       }
+
+      role = 'user';
+      await renderHeader();
+      assert.equal(document.getElementById('nav-admin-btn'), null, 'a user must not see the link');
     });
 
     it('takes the username as text, never as markup', async () => {

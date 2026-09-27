@@ -1626,7 +1626,8 @@
 
       <section id="activity" tabindex="-1">
         <h1 class="section-title">Session Activity</h1>
-        <p class="section-lede">Everything this page has recorded about your own visit, live — and nobody else's.</p>
+        <p class="section-lede">Everything this page has recorded about your own visit, live — and nobody else's.
+          What the site keeps, and for how long, is in the <a href="/privacy">privacy note</a>.</p>
 
         <!-- Zone 1: who you are to the site right now, and whether it is listening.
              The four pipeline stages are real (browser -> FastAPI -> Kafka -> Postgres)
@@ -1869,8 +1870,11 @@
                 <button type="submit" class="btn contact-submit-btn" data-spring-hover>Send Message <i
                     class="fas fa-paper-plane" aria-hidden="true"></i></button>
                 <p id="contact-status" class="form-status" role="status" aria-live="polite"></p>
+                <!-- "No third party" was untrue in one case: when the API is
+                     unreachable, js/form.js falls back to FormSubmit. -->
                 <p class="contact-form-privacy"><i class="fas fa-lock" aria-hidden="true"></i> Goes straight to my
-                  inbox. No list, no newsletter, no third party.</p>
+                  inbox. No list, no newsletter. If this site's server is down, FormSubmit relays it instead.
+                  <a href="/privacy">Privacy note</a></p>
               </form>
             </div>
           </div>
@@ -2222,6 +2226,8 @@
           <button type="submit" class="btn btn-accent auth-submit-btn" id="register-submit-btn" aria-disabled="true">
             Create account <i class="fas fa-user-plus" aria-hidden="true"></i>
           </button>
+          <p class="auth-session-note">What an account stores, and who can see it, is in the
+            <a href="/privacy">privacy note</a>.</p>
         </form>
       </div>
 

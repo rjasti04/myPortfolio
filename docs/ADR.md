@@ -43,6 +43,7 @@ superseded` section, and cut the body back to a summary.
 | 023 | Server owns the chat persona and its cost ceilings | Accepted |
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
+| 026 | Roles for the admin panel | Accepted |
 
 ---
 
@@ -668,3 +669,72 @@ ones. JS that animates alongside CSS reads the scale through
   the 0.45s portrait bounce and the 760ms portrait flip.
 - The blanket `prefers-reduced-motion` rule in the ACCESSIBILITY region still
   overrides all of this, and must keep doing so.
+
+---
+
+## ADR-026: Roles for the admin panel
+
+**Status**: Accepted
+
+### Context
+One account could read the aggregate analytics: `require_owner` compared the
+caller's email with `OWNER_EMAIL`, and `users` deliberately had no role column,
+because a column "for a site with a single real account would be a schema
+change in service of a constant". The owner then asked to let trusted people
+read the traffic without sharing a password, to see who has an account, and to
+see which addresses visit - so accounts grew past one, which is exactly when
+the review that proposed owner analytics said to revisit it
+(`.claude/intents/2026-09-25-admin-panel.md`).
+
+### Decision
+Two staff roles, resolved from the live `users` row on every request by one
+function, `resolve_role()` in `server/auth/dependencies.py`:
+
+- **admin** - the account whose *verified* email equals `ADMIN_EMAIL`. It
+  comes from configuration, never the database, and defaults to
+  `inboxtorj@gmail.com`. An explicitly empty `ADMIN_EMAIL=` is the kill switch:
+  no admin, and every superuser grant ignored (kept, not deleted).
+- **superuser** - any other account holding `users.superuser_granted_at`, a
+  timestamp rather than a boolean for the same reason `email_verified_at` is
+  one. Only the admin grants or revokes it, through
+  `PATCH /admin/users/{user_id}/superuser`.
+
+Two gates replace `require_owner`: `require_superuser` for the four aggregate
+routes, `require_admin` for the user list, role changes and the per-IP view.
+`role_condition()` mirrors the resolver in SQL for the user-list filter. Every
+completed sign-in and every role change writes one row to `audit_events`.
+
+The panel is a standalone page, `/admin`, not a section of the SPA. It wears a
+copy of the SPA header - driven by the SPA's own theme, customiser and
+`initHeaderControls()` - and `frontend/tests/admin.test.js` fails if the copy
+drifts from `index.html`.
+
+### Rationale
+- **The role is never a JWT claim.** A claim would outlive a revoke by up to the
+  access token's 30 minutes; reading the row on every request makes a revoke
+  take effect on the next one, at the cost of nothing - `get_current_user`
+  already loads it.
+- **Configuration for the admin, the database for superusers.** The API can
+  neither demote nor lock out the top role, "one admin" is true by construction,
+  and a direct database write can create at most a superuser.
+- **The default address is safe to ship.** It is already public as the contact
+  address, and the match needs a verified account, so registering it without
+  access to its inbox gains nothing. Shipping no default meant an unconfigured
+  deployment had no admin at all.
+- **A standalone page, reversing the 09-25 intent's non-goal.** The intent kept
+  the panel inside the SPA to avoid duplicating the shell. The panel shipped as
+  `/admin` instead, which keeps staff-only markup and styles out of
+  `index.html` and the render-blocking stylesheet; the duplication that remains
+  is the header, and a parity test holds it.
+
+### Consequences
+- After a deploy with neither variable set, a verified `inboxtorj@gmail.com` is
+  the admin in every environment, staging included.
+- Deleting an account clears its grant, so reactivating within 30 days signs
+  back in as a user.
+- Any change to the SPA header has to be made in `admin.html` too; the parity
+  test says where.
+- `test_admin_management.py` generates its auth matrix from the OpenAPI schema,
+  so a new `/admin` route is held to admin-only until it is listed as
+  superuser-readable.
+

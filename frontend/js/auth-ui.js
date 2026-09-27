@@ -1492,7 +1492,10 @@ async function setupNavUI() {
                    were unreachable from a keyboard (WCAG 2.1.1), and the
                    dialog-close focus fallback above called .focus() on a node
                    that cannot take it. */
-                const adminItem = user.role === 'admin'
+                // Both staff roles reach /admin: a superuser sees the traffic
+                // and AI tabs there, the admin sees all of it. The page asks
+                // the API again before it shows anything.
+                const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
                         </a>`

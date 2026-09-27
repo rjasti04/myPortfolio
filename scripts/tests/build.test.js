@@ -227,6 +227,41 @@ describe("build: caching contract", () => {
       const entry = html.match(/<script type="module" src="(assets\/admin-[^\"]+\.js)"/);
       assert.ok(entry, "admin.html must reference the built admin entry point");
       assert.ok(existsSync(join(DIST, entry[1])), `dist/${entry[1]} is missing`);
+      // Its styles ride in their own file, never in the render-blocking one.
+      const css = html.match(/<link rel="stylesheet" href="(assets\/admin-[^"]+\.css)"/);
+      assert.ok(css, "admin.html must reference the built admin stylesheet");
+      assert.ok(existsSync(join(DIST, css[1])), `dist/${css[1]} is missing`);
+      const styles = readdirSync(join(DIST, "assets")).find((name) => /^styles-.*\.css$/.test(name));
+      assert.doesNotMatch(readFileSync(join(DIST, "assets", styles), "utf8"), /\.admin-|\.act-owner/);
+    });
+  });
+
+  describe("privacy note", () => {
+    it("ships as a static page with no inline script", () => {
+      const html = readFileSync(join(DIST, "privacy.html"), "utf8");
+      const csp = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/);
+      assert.ok(csp, "privacy.html carries its own CSP");
+      assert.doesNotMatch(csp[1], /unsafe-inline/);
+      assert.match(csp[1], /script-src 'self';/);
+      // Every <script> names a file; none carries a body.
+      for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+        assert.match(tag[1], /src="assets\//, `inline or unhashed script: ${tag[0].slice(0, 80)}`);
+        assert.equal(tag[2].trim(), "");
+      }
+    });
+
+    it("is linked from every place that collects data, and from the sitemap", () => {
+      const index = readFileSync(join(DIST, "index.html"), "utf8");
+      const linkIn = (html, marker) => {
+        const at = html.indexOf(marker);
+        assert.notEqual(at, -1, `${marker} not found`);
+        return html.slice(at, at + 1500).includes('href="/privacy"');
+      };
+      assert.ok(linkIn(index, 'class="contact-form-privacy"'), "the contact form links the note");
+      assert.ok(linkIn(index, 'id="register-submit-btn"'), "the registration form links the note");
+      assert.ok(linkIn(index, 'Everything this page has recorded'), "the Activity lede links the note");
+      assert.match(readFileSync(join(DIST, "admin.html"), "utf8"), /href="\/privacy"/);
+      assert.match(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /<loc>https:\/\/rjasti\.com\/privacy<\/loc>/);
     });
   });
 

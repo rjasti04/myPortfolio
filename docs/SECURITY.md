@@ -506,29 +506,44 @@ The `robots.txt` disallows `/api/`.
 `/admin/analytics/{overview,funnel,commands,llm}` reads across every visitor's
 session and takes `require_superuser`. The configured admin and explicitly
 delegated superusers may see these aggregates. Role resolution reads the live
-user row on each request; it is never trusted from a JWT claim.
+user row on each request; it is never trusted from a JWT claim, so a revoke
+takes effect on the target's next request.
 
-The guard **fails closed**. An unset `ADMIN_EMAIL` denies everyone, including
-delegated accounts. The configured admin is identified by verified email from
-configuration; delegated access uses `users.superuser_granted_at`.
+The admin is identified by a **verified** email matching `ADMIN_EMAIL`
+(ADR-026). Unset, it defaults to `inboxtorj@gmail.com` - already public as the
+contact address, and useless to anyone who cannot read that inbox, since an
+unverified account at the address resolves to `user`. Delegated access uses
+`users.superuser_granted_at`. The guard **fails closed**: an explicitly empty
+`ADMIN_EMAIL=` is the kill switch, denying the admin and every superuser, with
+grants kept but ignored until it is set again.
 
 The analytics window is capped at 365 days. The date columns are indexed, but
 a year-long window is still a year-long scan of a table that never shrinks.
 
 `GET /admin/analytics/ip-activity` is more sensitive than those aggregates and
-requires `require_admin`, not `require_superuser`. It groups tracked events by
-IP only through anonymous visitor sessions (`user_sessions.user_id IS NULL`),
-and reports last event time, event count, and share of all matching events in
-the selected window. It returns no user agent or account login history. Keep
-the endpoint out of superuser page requests as well as denying it server-side.
+requires `require_admin`, not `require_superuser`. It reads only anonymous
+visitor sessions (`user_sessions.user_id IS NULL`, ADR-015) and returns full
+addresses with first and last seen, session and event counts, devices and
+sign-in counts from `audit_events`. It returns no user agent and no account
+identity, and never joins an account to its browsing. `admin.js` never mounts
+the tab for a superuser, and the server refuses it regardless.
 
 `GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
-`require_admin`. The list serializes an explicit identity/status allowlist;
-password hashes, TOTP secrets, token data, and lockout internals are excluded.
-Grant/revoke writes `users.superuser_granted_at` and an `audit_events` record
-with actor and subject in one transaction. The configured admin is protected
-from changes, and deleted accounts cannot be granted access. Frontend hiding
-is only presentation; these route dependencies are the security boundary.
+`require_admin`. The list serializes an explicit allowlist; password hashes,
+TOTP secrets and counters, the lockout tallies and token data are excluded -
+only a derived status and when a lock ends. A grant or revoke writes
+`users.superuser_granted_at` and one `audit_events` row (actor, subject, IP,
+user agent, previous and new role) in one transaction. The configured admin
+cannot be changed through the API, and a grant to an unverified, inactive or
+deleted account is refused. Deleting an account clears its grant, so
+reactivation never restores a privilege. Frontend hiding is only
+presentation; these route dependencies are the security boundary, and
+`test_admin_management.py` generates its auth matrix from every `/admin` route
+so an ungated one fails CI.
+
+What the site records, who sees it and for how long is published at
+[`/privacy`](../frontend/privacy.html). `tests/backend/unit/test_privacy_note.py`
+fails if an event type or the session cookie is missing from it.
 
 ---
 
@@ -541,7 +556,7 @@ is only presentation; these route dependencies are the security boundary.
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the one cookie is `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
-| No account-level audit log | Security events are in application logs only | Add a table if accounts grow beyond personal use |
+| Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
@@ -562,7 +577,14 @@ Before merging anything that touches these areas:
 - [ ] **New request field?** Is it length-bounded? Could a caller make it
       expensive?
 - [ ] **New event type?** Add it to `EventTypeName` in `schemas/event.py`, or the
-      batch carrying it loses that event.
+      batch carrying it loses that event - and describe it in
+      `frontend/privacy.html`, or `test_privacy_note.py` fails.
+- [ ] **New stored field, cookie or third party?** Does the privacy note still
+      tell the truth? Every claim on `/privacy` names the code behind it.
+- [ ] **New `/admin` route?** Which gate - `require_admin` or
+      `require_superuser`? A superuser-readable route must be added to
+      `SUPERUSER_ROUTES` in `test_admin_management.py`; anything else is held
+      to admin-only by the generated matrix.
 - [ ] **Rendering user-controlled text?** Build DOM nodes, or `escapeHTML()`
       first.
 - [ ] **Touched `index.html`?** Run `npm run check:csp`.
