@@ -18,6 +18,7 @@ import {
   AUTH_TOKEN_KEY,
   authenticatedFetch,
   getAuthToken,
+  getTokenSubject,
   isRejectedResponse,
   logoutUser,
 } from "./auth.js";
@@ -52,6 +53,9 @@ let menuListeners = null;
 // a revoked role reads as denied, and a role the API still reports but the
 // data routes refuse is shown as denied too, rather than reloaded forever.
 let refusedByApi = false;
+// Whose token the gate last checked, so a storage event can tell a routine
+// refresh in another tab (same account) from a sign-out or a different account.
+let gatedSubject = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -302,6 +306,7 @@ function applyRole(user) {
 export async function initAdminPage() {
   const seq = ++gateSeq;
   clearPrivateContent();
+  gatedSubject = getTokenSubject();
 
   if (!getAuthToken()) {
     renderSignedOutAccount();
@@ -355,8 +360,12 @@ function boot() {
   // Signing out - here, in another tab, or by a refresh the server refused -
   // must take every figure with it. The gate runs again and decides.
   window.addEventListener("auth-changed", () => initAdminPage());
+  // Another tab refreshing the same account's token rotates it every half
+  // hour; that must not wipe this page. A removed token, or one for another
+  // account, must.
   window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === AUTH_TOKEN_KEY) initAdminPage();
+    if (event.key !== null && event.key !== AUTH_TOKEN_KEY) return;
+    if (!getAuthToken() || getTokenSubject() !== gatedSubject) initAdminPage();
   });
   initAdminPage();
 }

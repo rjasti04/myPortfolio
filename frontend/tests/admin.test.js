@@ -236,6 +236,34 @@ describe('Admin page', () => {
     assert.equal($('admin-role-badge').textContent, '');
   });
 
+  it('survives a token refresh in another tab, but not a sign-out or another account', async () => {
+    const jwt = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.y`;
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('admin-id'));
+    respond = staff('admin');
+    await initAdminPage();
+    const storage = () => dom.window.dispatchEvent(
+      new dom.window.StorageEvent('storage', { key: ACCESS_TOKEN_KEY })
+    );
+
+    calls.length = 0;
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('admin-id'));
+    storage();
+    await settle();
+    assert.deepEqual(calls, [], 'a rotated token for the same account changes nothing');
+    assert.notEqual($('admin-panel-overview').textContent, '');
+
+    localStorage.setItem(ACCESS_TOKEN_KEY, jwt('someone-else'));
+    storage();
+    await settle();
+    assert.equal(paths().filter((path) => path.endsWith('/auth/me')).length, 1, 'another account re-runs the gate');
+
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    storage();
+    await settle();
+    assert.equal(visible('admin-state-signin'), true);
+    assert.equal($('admin-panel-overview').textContent, '');
+  });
+
   it('shows the denied state, without looping, when a data route refuses', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
     respond = staff('admin', { '/api/admin/analytics/overview': () => status(403) });

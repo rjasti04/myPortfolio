@@ -122,14 +122,16 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (368 lines)
+### `admin.js` (377 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
 sign-in, denied or error state otherwise, and admits the configured `admin` or
-a delegated `superuser`. It re-runs on `auth-changed` and on a `storage` change
-of the access token, clearing every tab first, so signing out here, in another
-tab, or through a refused refresh takes the figures with it. A tab whose own
+a delegated `superuser`. It re-runs on `auth-changed`, and on a `storage` event
+that removes the access token or swaps it for another account's, clearing every
+tab first - so signing out here, in another tab, or through a refused refresh
+takes the figures with it, while another tab's routine token refresh for the
+same account changes nothing. A tab whose own
 request is refused sends the page back through the gate once, then shows the
 denied state rather than reloading forever.
 
