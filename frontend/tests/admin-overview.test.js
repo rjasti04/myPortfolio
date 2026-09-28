@@ -190,4 +190,61 @@ describe('Admin overview tab', () => {
     assert.equal(await pending, false);
     assert.equal(root.textContent, '');
   });
+
+  it('does not paginate cards when items fit within the page size', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    const pagers = root.querySelectorAll('.admin-grid--3 .admin-pager');
+    assert.equal(pagers.length, 0, 'cards with <= 5 items should not show pagers');
+  });
+
+  it('paginates cards in admin-grid--3 when items exceed page size', async () => {
+    const manyEvents = Array.from({ length: 7 }, (_, i) => ({
+      type: `event_${i + 1}`,
+      count: (7 - i) * 10,
+    }));
+    respond = (url) => {
+      if (url.includes('/analytics/overview')) {
+        return ok({ ...FIXTURES.overview, event_types: manyEvents });
+      }
+      return serveAll()(url);
+    };
+    await overview.load(30);
+
+    const eventCard = root.querySelectorAll('.admin-grid--3 .admin-card')[0];
+    const pager = eventCard.querySelector('.admin-pager');
+    assert.ok(pager, 'card with > 5 items must render a pager');
+
+    const range = pager.querySelector('.admin-pager-range');
+    assert.match(range.textContent, /1–5 of 7/);
+
+    const prevBtn = pager.querySelectorAll('button')[0];
+    const nextBtn = pager.querySelectorAll('button')[1];
+    assert.equal(prevBtn.disabled, true);
+    assert.equal(nextBtn.disabled, false);
+
+    let labels = [...eventCard.querySelectorAll('.admin-bar-label')].map((el) => el.textContent);
+    assert.deepEqual(labels, ['event_1', 'event_2', 'event_3', 'event_4', 'event_5']);
+
+    // Advance to page 2
+    nextBtn.click();
+    const pagerPage2 = eventCard.querySelector('.admin-pager');
+    assert.match(pagerPage2.querySelector('.admin-pager-range').textContent, /6–7 of 7/);
+    const prevBtn2 = pagerPage2.querySelectorAll('button')[0];
+    const nextBtn2 = pagerPage2.querySelectorAll('button')[1];
+    assert.equal(prevBtn2.disabled, false);
+    assert.equal(nextBtn2.disabled, true);
+
+    labels = [...eventCard.querySelectorAll('.admin-bar-label')].map((el) => el.textContent);
+    assert.deepEqual(labels, ['event_6', 'event_7']);
+
+    // Return to page 1
+    prevBtn2.click();
+    const pagerPage1 = eventCard.querySelector('.admin-pager');
+    assert.match(pagerPage1.querySelector('.admin-pager-range').textContent, /1–5 of 7/);
+    assert.equal(pagerPage1.querySelectorAll('button')[0].disabled, true);
+    assert.equal(pagerPage1.querySelectorAll('button')[1].disabled, false);
+    labels = [...eventCard.querySelectorAll('.admin-bar-label')].map((el) => el.textContent);
+    assert.deepEqual(labels, ['event_1', 'event_2', 'event_3', 'event_4', 'event_5']);
+  });
 });

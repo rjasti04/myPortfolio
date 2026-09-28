@@ -130,16 +130,16 @@ export function statTile({ label, value, hint = null, iconName = null, tone = ""
 }
 
 /** Horizontal bars, scaled to the largest row. */
-export function barList(rows, { label, value, emptyText, detail = null }) {
+export function barList(rows, { label, value, emptyText, detail = null, peak = null }) {
   if (!rows || !rows.length) return emptyState(emptyText);
-  const peak = Math.max(...rows.map((row) => Number(value(row)) || 0), 1);
+  const max = Math.max(peak ?? Math.max(...rows.map((row) => Number(value(row)) || 0), 1), 1);
   const list = el("ul", "admin-bars");
   rows.forEach((row) => {
     const amount = Number(value(row)) || 0;
     const item = el("li", "admin-bar");
     const fill = el("span", "admin-bar-fill");
     fill.setAttribute("aria-hidden", "true");
-    fill.style.width = `${Math.max(2, Math.round((amount / peak) * 100))}%`;
+    fill.style.width = `${Math.max(2, Math.round((amount / max) * 100))}%`;
     const text = el("span", "admin-bar-text");
     text.appendChild(el("span", "admin-bar-label", String(label(row) ?? "unknown")));
     const extra = detail ? detail(row) : null;

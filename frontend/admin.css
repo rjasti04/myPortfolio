@@ -410,16 +410,58 @@
 
 .admin-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.admin-grid--3 > .admin-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.admin-grid--3 > .admin-card > .admin-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.admin-grid--3 .admin-bars {
+  min-height: 214px;
+  align-content: start;
+}
+
+.admin-grid--3 .admin-empty {
+  min-height: 214px;
+}
+
+.admin-grid--3 .admin-pager {
+  margin-top: auto;
+  padding: var(--space-sm) 0 0;
+  border-top: 1px solid var(--border);
 }
 
 .admin-grid--split {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  align-items: stretch;
+}
+
+.admin-grid--split > .admin-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.admin-grid--split > .admin-card > .admin-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 /* --- Bars ------------------------------------------------------------------- */
 
 .admin-bars {
   display: grid;
+  align-content: start;
   gap: var(--space-xs);
   margin: 0;
   padding: 0;
