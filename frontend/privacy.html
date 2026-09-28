@@ -46,7 +46,7 @@
       <article class="privacy">
         <h1 class="section-title">Privacy note</h1>
         <p class="section-lede">What this site records when you visit, what an account stores, who receives any of
-          it, who can see it, and how long it is kept. Last updated <time datetime="2026-09-27">27 September
+          it, who can see it, and how long it is kept. Last updated <time datetime="2026-09-28">28 September
             2026</time>.</p>
 
         <div class="privacy-card privacy-card--summary">
@@ -145,16 +145,18 @@
             contacted while you browse.</p>
         </div>
 
-        <!-- server/auth/dependencies.py (require_admin, require_superuser),
-             server/routes/admin_routes.py, analytics_routes.py -->
+        <!-- server/auth/dependencies.py (require_admin, require_superuser,
+             get_current_user), server/routes/admin_routes.py, analytics_routes.py
+             (router, app_router) -->
         <div class="privacy-card">
           <h2 id="access">Who can see it</h2>
           <ul>
             <li><strong>The site owner</strong> can see everything described here, including each IP address with
               its visits and the list of accounts.</li>
-            <li><strong>People the owner makes superusers</strong> can see totals only: how many sessions and events,
-              which sections and terminal commands, which devices, and how much the AI chat was used. They cannot see
-              IP addresses or accounts.</li>
+            <li><strong>Anyone signed in to an account</strong> can see totals only, on the Activity page's App
+              activity tab: how many sessions and events, which sections and terminal commands, which devices, and how
+              much the AI chat was used. People the owner makes superusers see the same totals on the admin page.
+              Nobody but the owner can see IP addresses or accounts.</li>
           </ul>
         </div>
 

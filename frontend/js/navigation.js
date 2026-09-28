@@ -136,7 +136,7 @@ const ROUTE_META = {
   resume: { title: "Experience | Rajeev Jasti", label: "Experience" },
   hobbies: { title: "Interests & Hobbies | Rajeev Jasti", label: "Interests & Hobbies" },
   apps: { title: "Apps | Rajeev Jasti", label: "Apps" },
-  activity: { title: "Session Activity | Rajeev Jasti", label: "Session Activity" },
+  activity: { title: "Activity | Rajeev Jasti", label: "Activity" },
   contact: { title: "Contact | Rajeev Jasti", label: "Contact" },
   ai: { title: "Ask my AI | Rajeev Jasti", label: "Ask my AI" },
 };

@@ -242,7 +242,18 @@ const SKIP_DIRS = new Set(["tests"]);
    transitions and hovers, and its small-caps label once each instead of per
    selector, and the split bar clips its own ends - 1.3 KiB back, most of it
    duplication older than this pass. Both leave about 2 KiB of headroom. */
-const BUDGETS_KIB = { js: 421, css: 323 };
+/* JS raised 421 -> 424 for the Activity section's two tabs (2026-09-28).
+   App activity draws the admin Overview in the SPA for any signed-in account:
+   418.9 -> 422.5 KiB, all of it in lazy chunks - the tab switch in
+   activity.js, the new app-activity.js, and the import glue of admin-overview
+   and admin-ui moving out of the admin entry into a chunk both now share. The
+   SPA's entry is unchanged (61.8 KB); the one extra precache file is the old
+   auth + confirm-dialog chunk split in two, same bytes, because App activity
+   reaches auth.js but not the dialog. CSS stays at 323: styles.css gains the
+   tabs and the sign-in prompt (+1.7 KB, 322.6 KiB in all) and admin.css only
+   a shared selector - it is linked `disabled`, so the SPA never fetches it
+   until the tab opens. Leaves 1.5 KiB of JS headroom. */
+const BUDGETS_KIB = { js: 424, css: 323 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);

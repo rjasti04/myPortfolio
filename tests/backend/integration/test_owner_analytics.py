@@ -156,6 +156,39 @@ async def test_an_unset_owner_email_denies_everyone(async_client, monkeypatch, p
     ).status_code == 403
 
 
+# The SPA's App activity tab: the same four reports, for any signed-in account.
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.asyncio
+async def test_app_activity_requires_a_sign_in(async_client, path):
+    """A visitor holding only a session token gets nothing."""
+    assert (await async_client.get(f"/api/analytics/app{path}")).status_code == 401
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.asyncio
+async def test_app_activity_serves_any_account_what_the_admin_sees(async_client, owner_configured, path):
+    """One handler behind two gates, so the payloads cannot drift apart."""
+    await _seed()
+    member = await _headers(async_client, f"member-{uuid.uuid4().hex[:8]}@example.com")
+    owner = await _headers(async_client, OWNER_EMAIL)
+
+    shared = await async_client.get(f"/api/analytics/app{path}{WINDOW}", headers=member)
+    staff = await async_client.get(f"/api/admin/analytics{path}{WINDOW}", headers=owner)
+
+    assert shared.status_code == 200, shared.text
+    assert shared.json() == staff.json()
+
+
+@pytest.mark.asyncio
+async def test_ip_activity_has_no_app_activity_twin(async_client):
+    """Addresses stay with the admin: only the four aggregates are shared."""
+    member = await _headers(async_client, f"member-{uuid.uuid4().hex[:8]}@example.com")
+    response = await async_client.get(f"/api/analytics/app/ip-activity{WINDOW}", headers=member)
+    assert response.status_code == 404
+
+
 @pytest.mark.asyncio
 async def test_the_overview_counts_across_sessions(async_client, owner_configured):
     await _seed()

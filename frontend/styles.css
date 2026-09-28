@@ -9509,6 +9509,99 @@ nav a:focus-visible .nav-shortcut {
   color: var(--text);
 }
 
+/* ── Tabs ─────────────────────────────────────────────────────────────
+   Session activity and App activity, underlined on one hairline: the admin
+   page's .admin-tab, restated because admin.css only arrives once App
+   activity is opened. */
+.act-tabs {
+  display: flex;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
+.act-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  margin-bottom: -1px;
+  padding: var(--space-sm) var(--space-lg);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.act-tab:hover {
+  color: var(--text);
+  background: var(--wash-raise);
+}
+
+.act-tab[aria-selected="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent-fill);
+}
+
+.act-tab[aria-selected="true"] .fas {
+  color: var(--accent-text);
+}
+
+/* ── App activity ─────────────────────────────────────────────────────
+   The report itself is admin.css's; this is only its frame - the lede
+   beside the window and refresh, and the sign-in prompt a signed-out
+   visitor gets instead of any figures. */
+.act-app-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+
+.act-app-lede {
+  flex: 1 1 20rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.act-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-2xl) var(--space-xl);
+  text-align: center;
+}
+
+.act-gate-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  font-size: var(--text-xl);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-full);
+}
+
+.act-gate-text {
+  max-width: 40ch;
+  margin: 0;
+  color: var(--muted);
+}
+
 /* ── Zone 1: session bar ─────────────────────────────────────────────── */
 
 /* One line, and it never wraps: Refresh keeps the identity's row at every
@@ -10764,6 +10857,7 @@ nav a:focus-visible .nav-shortcut {
 /* Keyboard focus. The site styles focus per component rather than from one
    global rule, so the section carries its own - matching the 3px accent ring
    used across the header, buttons and chat. */
+.act-tab:focus-visible,
 .act-session:focus-visible,
 .act-refresh:focus-visible,
 .act-fam:focus-visible,
@@ -10888,6 +10982,18 @@ nav a:focus-visible .nav-shortcut {
 }
 
 @media (width <=640px) {
+  /* Two equal halves of the row rather than a scroller the section swipe
+     would fight over. */
+  .act-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: var(--space-sm);
+  }
+
+  .act-gate {
+    padding: var(--space-xl) var(--space-md);
+  }
+
   .act-bar {
     gap: var(--space-md);
     padding: var(--space-md) var(--space-md);
@@ -10944,6 +11050,14 @@ nav a:focus-visible .nav-shortcut {
   .act-stream-foot {
     padding-left: var(--space-md);
     padding-right: var(--space-md);
+  }
+}
+
+/* Both labels and their icons stop fitting side by side near 400px; the
+   words are the names, so the icons go. */
+@media (width <=400px) {
+  .act-tab .fas {
+    display: none;
   }
 }
 

@@ -785,6 +785,14 @@ query that eventually times out.
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
 | `GET /admin/analytics/ip-activity` | **Admin only.** One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`. Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
 
+The four aggregates - overview, funnel, commands and llm - are also served at
+`GET /analytics/app/{overview,funnel,commands,llm}` to **any signed-in account**
+(`get_current_user`; 401 without one) for the SPA's Activity → App activity
+tab. Each is the same handler registered on both routers with a different gate,
+so the parameters and payload are identical and cannot drift. They sit outside
+`/admin` on purpose: the generated `/admin` matrix keeps every staff route
+staff-only. `ip-activity` has no such twin.
+
 The IP endpoint counts only anonymous sessions (`user_sessions.user_id IS
 NULL`, ADR-015) started in the window, the same definition as the overview's
 `distinct_ips`, so `total_ips` agrees with it. `first_seen_at` is the earliest

@@ -541,7 +541,10 @@ Neither has an inline script, so each carries its own CSP with
   customiser and `initHeaderControls()` modules. `frontend/tests/admin.test.js`
   fails if the copy drifts from `index.html`, so a header change is made in both.
   Its styles live in `admin.css`, never in the render-blocking `styles.css`
-  (`scripts/tests/build.test.js` checks). `noindex`, and absent from the sitemap.
+  (`scripts/tests/build.test.js` checks). `index.html` links `admin.css` too,
+  `disabled` - so it is not fetched - until the Activity section's App activity
+  tab, which draws the same Overview, switches it on. `noindex`, and absent
+  from the sitemap.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or

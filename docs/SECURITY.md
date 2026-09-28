@@ -509,6 +509,18 @@ delegated superusers may see these aggregates. Role resolution reads the live
 user row on each request; it is never trusted from a JWT claim, so a revoke
 takes effect on the target's next request.
 
+The same four aggregates are also served at `/analytics/app/*` to any
+signed-in account (`get_current_user`), for the SPA's App activity tab. That
+is a deliberate widening: totals, device split, section paths, terminal command
+names (`__unknown__` for anything unrecognised - never typed text) and AI usage,
+but no IP address, account or per-session row. The routes are the same handlers
+with a different gate, and they sit outside `/admin`, so the generated matrix
+still holds every `/admin` route to a staff role and the `ADMIN_EMAIL` kill
+switch, which is about roles, does not reach them. `page_path` is
+visitor-supplied (≤ 256 characters) and the report sets it with `textContent`,
+so it can put arbitrary words in front of signed-in readers but never markup.
+Each request is a windowed scan of up to a year, on the general per-IP budget.
+
 The admin is identified by a **verified** email matching `ADMIN_EMAIL`
 (ADR-026). Unset, it defaults to `inboxtorj@gmail.com` - already public as the
 contact address, and useless to anyone who cannot read that inbox, since an

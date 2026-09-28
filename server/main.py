@@ -112,6 +112,7 @@ app.add_middleware(RequestIDMiddleware)
 routers = [
     admin_routes.router,
     analytics_routes.router,
+    analytics_routes.app_router,
     chat_routes.router,
     contact_routes.router,
     session_routes.router,
