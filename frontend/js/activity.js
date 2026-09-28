@@ -1,8 +1,9 @@
 /**
- * The Session Activity dashboard.
+ * The Activity section: its two tabs, and the Session activity dashboard that
+ * is the first of them. The second, App activity, is app-activity.js.
  *
- * The section answers one question for the reader: what has this site recorded
- * about my visit? Everything here is ordered by that question - the shape of
+ * Session activity answers one question for the reader: what has this site
+ * recorded about my visit? Everything here is ordered by that question - the shape of
  * the visit first, then the events themselves - rather than by the shape of
  * the pipeline that produced the data.
  *
@@ -1249,6 +1250,66 @@ function watchSessionBarFit() {
   targets.forEach((target) => observer.observe(target));
 }
 
+// ── Tabs ──
+
+/* Session activity is this module's own view and opens by default. App
+   activity is app-activity.js, imported the first time its tab is chosen. */
+let appActivityModule = null;
+
+function loadAppActivity() {
+  if (!appActivityModule) {
+    appActivityModule = import("./app-activity.js").catch((error) => {
+      appActivityModule = null;
+      // main.js answers a chunk a deploy has deleted with the update banner.
+      if (navigator.onLine !== false) window.dispatchEvent(new Event("rj:stale-build"));
+      console.warn("App activity failed to load:", error);
+      return null;
+    });
+  }
+  return appActivityModule;
+}
+
+function activityTabs() {
+  return [...document.querySelectorAll("#act-tabs [role='tab']")];
+}
+
+function selectActivityTab(tab, { focus = false } = {}) {
+  for (const each of activityTabs()) {
+    const selected = each === tab;
+    each.setAttribute("aria-selected", String(selected));
+    each.tabIndex = selected ? 0 : -1;
+    const panel = document.getElementById(each.getAttribute("aria-controls"));
+    if (panel) panel.hidden = !selected;
+  }
+  if (focus) tab.focus();
+  if (tab.dataset.tab === "app") loadAppActivity().then((module) => module?.showAppActivity());
+}
+
+function bindActivityTabs() {
+  const list = document.getElementById("act-tabs");
+  if (!list) return;
+  list.addEventListener("click", (event) => {
+    const tab = event.target.closest("[role='tab']");
+    if (tab && tab.getAttribute("aria-selected") !== "true") selectActivityTab(tab);
+  });
+  // The ARIA tabs pattern: arrows move between the tabs, Home and End jump.
+  list.addEventListener("keydown", (event) => {
+    const tabs = activityTabs();
+    // Selection follows focus, so the selected tab is the one being moved from.
+    const index = tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+    if (index < 0) return;
+    const next = {
+      ArrowRight: tabs[(index + 1) % tabs.length],
+      ArrowLeft: tabs[(index - 1 + tabs.length) % tabs.length],
+      Home: tabs[0],
+      End: tabs.at(-1),
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    selectActivityTab(next, { focus: true });
+  });
+}
+
 // ── Init ──
 
 const copyResetTimers = new WeakMap();
@@ -1420,6 +1481,7 @@ export function initActivity() {
     }
   });
 
+  bindActivityTabs();
   watchSessionBarFit();
 
   const section = document.getElementById("activity");

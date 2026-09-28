@@ -10,7 +10,9 @@
  *
  * The four endpoints keep their own server-side gate (`require_superuser`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
- * re-checks the caller's role. Only the latest window change may paint: a
+ * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
+ * mounts the same report over `panels` of its own, the `/analytics/app` twins
+ * any signed-in account may read. Only the latest window change may paint: a
  * 1-year query is slower than a 7-day one, and pressing one then the other
  * must not leave the older figures under the newer button (C14).
  */
@@ -357,7 +359,7 @@ function renderPaginatedBars(
   paintPage();
 }
 
-export function createOverview(root, { onDenied = () => {} } = {}) {
+export function createOverview(root, { onDenied = () => {}, panels = PANELS } = {}) {
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
   let requested = 30;
@@ -374,7 +376,7 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
     if (!root.childElementCount) root.appendChild(skeleton(6));
     root.dataset.busy = "true";
     root.setAttribute("aria-busy", "true");
-    const results = await Promise.all(PANELS.map((panel) => fetchPanel(panel, nextDays)));
+    const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextDays)));
     if (seq !== loadSeq) return false;
     root.dataset.busy = "false";
     root.removeAttribute("aria-busy");

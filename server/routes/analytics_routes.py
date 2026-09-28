@@ -12,9 +12,17 @@ single window-function pass, so the transition edges stay computable in the
 database rather than by pulling every event into the process. Steps,
 transitions and the total are three branches of one statement over that pass.
 
-The visitor-facing "Session Activity" section is deliberately untouched. It is
-a live demo of the ingest pipeline, not a report, and the two audiences want
+The visitor-facing Session activity tab is deliberately untouched. It is a
+live demo of the ingest pipeline, not a report, and the two audiences want
 different things from the same table.
+
+The four aggregate reports - overview, funnel, commands, llm - are served twice.
+Under `/admin/analytics` they take `require_superuser`, as the admin page always
+has. Under `/analytics/app` they take any signed-in account, for the SPA's App
+activity tab: the same function and the same payload, so the two can never
+drift. Only the gate differs, and it is a route dependency rather than a
+parameter so one handler can carry either. `ip-activity` has no such twin: IP
+addresses stay with the admin.
 """
 
 import ipaddress
@@ -25,7 +33,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_admin, require_superuser
+from server.auth.dependencies import get_current_user, require_admin, require_superuser
 from server.db.database import get_db
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
@@ -34,6 +42,12 @@ from server.models.user import User
 from server.schemas.admin import IpActivityItem, IpActivityResponse
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
+# The same totals for any signed-in account. Kept off /admin on purpose:
+# test_admin_management.py holds every /admin route to a staff role.
+app_router = APIRouter(prefix="/analytics/app", tags=["App activity"])
+
+STAFF = [Depends(require_superuser)]
+SIGNED_IN = [Depends(get_current_user)]
 
 # A year is the longest window offered. `ix_events_created_type` and
 # `ix_user_sessions_started_at` let every panel skip what falls before the
@@ -51,11 +65,11 @@ def _window(days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS)) -> int:
     return days
 
 
-@router.get("/overview", summary="Sessions, visitors and event mix over a window")
+@router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=STAFF)
+@app_router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=SIGNED_IN)
 async def overview(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _privileged: User = Depends(require_superuser),
 ):
     since = _since(days)
 
@@ -112,12 +126,12 @@ async def overview(
     }
 
 
-@router.get("/funnel", summary="Which paths visitors reach, and where they go next")
+@router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=STAFF)
+@app_router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=SIGNED_IN)
 async def funnel(
     days: int = Depends(_window),
     limit: int = Query(default=10, ge=1, le=25),
     db: AsyncSession = Depends(get_db),
-    _privileged: User = Depends(require_superuser),
 ):
     since = _since(days)
 
@@ -220,12 +234,12 @@ async def funnel(
     }
 
 
-@router.get("/commands", summary="Which terminal commands visitors actually run")
+@router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=STAFF)
+@app_router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=SIGNED_IN)
 async def commands(
     days: int = Depends(_window),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    _privileged: User = Depends(require_superuser),
 ):
     """The answer decides which commands are worth keeping.
 
@@ -279,11 +293,11 @@ async def commands(
     }
 
 
-@router.get("/llm", summary="Bedrock token spend and cache efficiency")
+@router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)
+@app_router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=SIGNED_IN)
 async def llm_usage(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
-    _privileged: User = Depends(require_superuser),
 ):
     """`ai_llm_telemetry` events carry per-turn tokens, cache hits and latency.
 

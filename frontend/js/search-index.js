@@ -27,8 +27,8 @@ export const CONTENT_INDEX = [
   },
   {
     "section": "activity",
-    "title": "Session Activity",
-    "text": "Everything this page has recorded about your own visit, live — and nobody else's. What the site keeps, and for how long, is in the privacy note.",
+    "title": "Activity",
+    "text": "What this page has recorded about your own visit, live, and once you sign in, how the whole site is used. What the site keeps, and for how long, is in the privacy note.",
     "kind": "section"
   },
   {

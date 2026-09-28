@@ -234,6 +234,15 @@ describe("build: caching contract", () => {
       const styles = readdirSync(join(DIST, "assets")).find((name) => /^styles-.*\.css$/.test(name));
       assert.doesNotMatch(readFileSync(join(DIST, "assets", styles), "utf8"), /\.admin-|\.act-owner/);
     });
+
+    it("links the SPA to the same stylesheet, disabled until App activity opens", () => {
+      // `disabled` is what keeps it off the SPA's first paint: without it every
+      // visitor downloads the admin report's styles before seeing anything.
+      const html = readFileSync(join(DIST, "index.html"), "utf8");
+      const link = html.match(/<link rel="stylesheet" href="(assets\/admin-[^"]+\.css)" id="admin-css" disabled \/>/);
+      assert.ok(link, "index.html must link the built admin stylesheet, disabled");
+      assert.ok(existsSync(join(DIST, link[1])), `dist/${link[1]} is missing`);
+    });
   });
 
   describe("privacy note", () => {
@@ -259,7 +268,7 @@ describe("build: caching contract", () => {
       };
       assert.ok(linkIn(index, 'class="contact-form-privacy"'), "the contact form links the note");
       assert.ok(linkIn(index, 'id="register-submit-btn"'), "the registration form links the note");
-      assert.ok(linkIn(index, 'Everything this page has recorded'), "the Activity lede links the note");
+      assert.ok(linkIn(index, 'What this page has recorded'), "the Activity lede links the note");
       assert.match(readFileSync(join(DIST, "admin.html"), "utf8"), /href="\/privacy"/);
       assert.match(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /<loc>https:\/\/rjasti\.com\/privacy<\/loc>/);
     });

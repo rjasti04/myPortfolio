@@ -161,12 +161,13 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `admin-overview.js` (570 lines)
+### `admin-overview.js` (572 lines)
 
-`createOverview(root, {onDenied})` - the Overview tab: headline tiles, an
+`createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
 paths, terminal commands and AI usage from the four `/admin/analytics/*` routes,
-open to both staff roles. `eventSeries(rows, days, now)` turns the overview's
+open to both staff roles. `panels` swaps the four URLs: `app-activity.js` draws
+the same report in the SPA from their `/analytics/app/*` twins. `eventSeries(rows, days, now)` turns the overview's
 `daily_events` into one point per day, zero-filling the days the API omits, and
 past 90 days sums them into weeks counted back from today so a short week is
 never the latest column. The chart is DOM, one tab stop: arrow keys move a
@@ -437,10 +438,16 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
-### `activity.js` (1,437 lines, lazy)
+### `activity.js` (1,499 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
+
+The section has two tabs (the ARIA tabs pattern: arrow keys, Home and End,
+selection follows focus). Session activity, the default, is everything below.
+App activity is `app-activity.js`, imported the first time its tab is chosen;
+a failed import raises `rj:stale-build`, which `main.js` answers with the update
+banner.
 
 The section answers one question for the reader: *what has this site recorded
 about my visit?* The whole session is fetched once (`limit=500`, the API's own
@@ -483,6 +490,21 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 `watchSessionBarFit()` measures, with a `ResizeObserver`, whether the pipeline
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
+
+### `app-activity.js` (162 lines, lazy)
+
+`showAppActivity()` - the Activity section's App activity tab: the admin page's
+Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
+which take any signed-in account (`get_current_user`). The admin page's Visitors
+and Users tabs have no counterpart. Signed out, it shows a sign-in prompt that
+fires `request-login-modal` and makes no request; `auth-changed`, or the token
+leaving `localStorage` in another tab, re-runs that check, and a sign-out or a
+refused token clears every figure. It carries the admin page's reporting window
+(7, 30, 90 days or a year; figures on screen for the chosen window are not
+refetched) and a refresh with its "Updated" time. `admin.css` is linked from
+`index.html` `disabled`, so the browser does not fetch it until this module
+removes the attribute before the first paint - a visitor who never signs in and
+opens the tab never downloads it.
 
 ### `activity-charts.js` (204 lines)
 

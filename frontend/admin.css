@@ -10,12 +10,15 @@
  * color-mix of one, so both themes and any customised palette carry through.
  * Tints are mixed into `transparent` rather than a surface so they read the
  * same over the card in either theme. The few dimensions no ramp covers - the
- * chart's height, a bar's thickness - are named once on .admin-main.
+ * chart's height, a bar's thickness - are named once on .admin-main, and on
+ * .admin-embed: the SPA's App activity tab, which draws the Overview and
+ * switches this file on the first time the tab opens (index.html).
  */
 
 /* --- Shell ---------------------------------------------------------------- */
 
-.admin-main {
+.admin-main,
+.admin-embed {
   /* The same stack the SPA's code blocks use, named once for the page. */
   --admin-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
   --admin-trend-height: 184px;
@@ -24,12 +27,15 @@
      keep the full touch target on a touch screen and tighten with a mouse.
      Either way they clear WCAG 2.2's 24px minimum. */
   --admin-compact-target: var(--min-touch-target);
+}
 
+.admin-main {
   min-height: calc(100vh - var(--header-height));
 }
 
 @media (pointer: fine) {
-  .admin-main {
+  .admin-main,
+  .admin-embed {
     --admin-compact-target: calc(var(--min-touch-target) - var(--space-md));
   }
 }
@@ -1456,7 +1462,8 @@
 }
 
 @media (width <= 760px) {
-  .admin-main {
+  .admin-main,
+  .admin-embed {
     --admin-trend-height: 140px;
   }
 

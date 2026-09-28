@@ -194,6 +194,10 @@
   <link rel="preload" href="styles.css" as="style" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="./auth-modal.css" />
+  <!-- The App activity tab's report styles. A `disabled` stylesheet is not
+       fetched at all until app-activity.js removes the attribute, so a visitor
+       who never opens that tab never downloads it. -->
+  <link rel="stylesheet" href="./admin.css" id="admin-css" disabled />
 
   <!-- Self-hosted, subset fonts. These were two render-blocking stylesheets on
        two more origins (fonts.googleapis.com and cdnjs), either of which being
@@ -1625,123 +1629,174 @@
       </section>
 
       <section id="activity" tabindex="-1">
-        <h1 class="section-title">Session Activity</h1>
-        <p class="section-lede">Everything this page has recorded about your own visit, live — and nobody else's.
-          What the site keeps, and for how long, is in the <a href="/privacy">privacy note</a>.</p>
+        <h1 class="section-title">Activity</h1>
+        <p class="section-lede">What this page has recorded about your own visit, live, and once you sign in,
+          how the whole site is used. What the site keeps, and for how long, is in the
+          <a href="/privacy">privacy note</a>.</p>
 
-        <!-- Zone 1: who you are to the site right now, and whether it is listening.
-             The four pipeline stages are real (browser -> FastAPI -> Kafka -> Postgres)
-             but they are context, not the answer, so they ride here as a chain of
-             labelled dots rather than owning a card of their own. -->
-        <div class="act-bar">
-          <span class="act-bar-identity">
-            <span class="act-live" id="act-live" data-status="disconnected" role="status" aria-live="polite">
-              <span class="act-live-dot" aria-hidden="true"></span>
-              <span id="act-live-label">Connecting&hellip;</span>
-            </span>
-
-            <button type="button" class="act-session" id="activity-session-pill" aria-label="Copy the full session ID"
-              disabled>
-              <span class="act-session-label">Session</span>
-              <span class="act-session-value" id="current-session-id">&mdash;</span>
-              <i class="fas fa-copy" aria-hidden="true"></i>
-            </button>
-          </span>
-
-          <!-- `no-swipe` because this row is `overflow-x: auto` and genuinely
-               overflows a phone by 40-110px (see the ACTIVITY region). Without
-               it the document-level SwipeHandler reads a drag toward "Postgres"
-               as a section swipe and navigates away mid-scroll. Same reason,
-               same marker, as `.terminal-panel` and `.skills-carousel`. -->
-          <div class="act-chain no-swipe">
-            <span class="act-stage" id="act-stage-browser" data-health="idle">
-              <i class="act-stage-dot" aria-hidden="true"></i>Browser</span>
-            <span class="act-chain-link" aria-hidden="true"></span>
-            <span class="act-stage" id="act-stage-api" data-health="idle">
-              <i class="act-stage-dot" aria-hidden="true"></i>API</span>
-            <span class="act-chain-link" aria-hidden="true"></span>
-            <span class="act-stage" id="act-stage-kafka" data-health="idle">
-              <i class="act-stage-dot" aria-hidden="true"></i>Kafka</span>
-            <span class="act-chain-link" aria-hidden="true"></span>
-            <span class="act-stage" id="act-stage-postgres" data-health="idle">
-              <i class="act-stage-dot" aria-hidden="true"></i>Postgres</span>
-            <span class="act-chain-latency" title="Round-trip time of the last API request, minus server time">
-              <b id="act-latency">&mdash;</b> ms</span>
-          </div>
-
-          <!-- The label is clipped, not removed, where the button goes icon-only
-               (see the ACTIVITY region), so "Refresh" stays its accessible name. -->
-          <button type="button" class="act-refresh" id="activity-refresh-btn" title="Refresh">
-            <i class="fas fa-sync-alt" aria-hidden="true"></i><span class="act-refresh-label">Refresh</span>
+        <!-- Two views of one table. Session activity is your visit alone and
+             needs no account; App activity is the admin page's Overview - the
+             same report, drawn by the same module - open to every signed-in
+             account, and nothing else from that page comes with it. -->
+        <div class="act-tabs" id="act-tabs" role="tablist" aria-label="Activity views">
+          <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
+            aria-controls="act-panel-session" aria-selected="true">
+            <i class="fas fa-user" aria-hidden="true"></i><span>Session activity</span>
+          </button>
+          <button type="button" class="act-tab" role="tab" id="act-tab-app" data-tab="app"
+            aria-controls="act-panel-app" aria-selected="false" tabindex="-1">
+            <i class="fas fa-chart-line" aria-hidden="true"></i><span>App activity</span>
           </button>
         </div>
 
-        <!-- Zone 2: the shape of the visit. Three figures a person can hold, then
-             the session strip, which answers "when was I busy" the way a rate
-             never could. -->
-        <div class="act-shape">
-          <div class="act-card act-visit">
-            <div class="act-stats" id="act-stats" aria-busy="true">
-              <div class="act-stat act-stat-lead">
-                <span class="act-stat-value" id="act-stat-total">0</span>
-                <span class="act-stat-label">Events recorded</span>
+        <div class="act-panel" id="act-panel-session" role="tabpanel" aria-labelledby="act-tab-session">
+          <!-- Zone 1: who you are to the site right now, and whether it is listening.
+               The four pipeline stages are real (browser -> FastAPI -> Kafka -> Postgres)
+               but they are context, not the answer, so they ride here as a chain of
+               labelled dots rather than owning a card of their own. -->
+          <div class="act-bar">
+            <span class="act-bar-identity">
+              <span class="act-live" id="act-live" data-status="disconnected" role="status" aria-live="polite">
+                <span class="act-live-dot" aria-hidden="true"></span>
+                <span id="act-live-label">Connecting&hellip;</span>
+              </span>
+
+              <button type="button" class="act-session" id="activity-session-pill" aria-label="Copy the full session ID"
+                disabled>
+                <span class="act-session-label">Session</span>
+                <span class="act-session-value" id="current-session-id">&mdash;</span>
+                <i class="fas fa-copy" aria-hidden="true"></i>
+              </button>
+            </span>
+
+            <!-- `no-swipe` because this row is `overflow-x: auto` and genuinely
+                 overflows a phone by 40-110px (see the ACTIVITY region). Without
+                 it the document-level SwipeHandler reads a drag toward "Postgres"
+                 as a section swipe and navigates away mid-scroll. Same reason,
+                 same marker, as `.terminal-panel` and `.skills-carousel`. -->
+            <div class="act-chain no-swipe">
+              <span class="act-stage" id="act-stage-browser" data-health="idle">
+                <i class="act-stage-dot" aria-hidden="true"></i>Browser</span>
+              <span class="act-chain-link" aria-hidden="true"></span>
+              <span class="act-stage" id="act-stage-api" data-health="idle">
+                <i class="act-stage-dot" aria-hidden="true"></i>API</span>
+              <span class="act-chain-link" aria-hidden="true"></span>
+              <span class="act-stage" id="act-stage-kafka" data-health="idle">
+                <i class="act-stage-dot" aria-hidden="true"></i>Kafka</span>
+              <span class="act-chain-link" aria-hidden="true"></span>
+              <span class="act-stage" id="act-stage-postgres" data-health="idle">
+                <i class="act-stage-dot" aria-hidden="true"></i>Postgres</span>
+              <span class="act-chain-latency" title="Round-trip time of the last API request, minus server time">
+                <b id="act-latency">&mdash;</b> ms</span>
+            </div>
+
+            <!-- The label is clipped, not removed, where the button goes icon-only
+                 (see the ACTIVITY region), so "Refresh" stays its accessible name. -->
+            <button type="button" class="act-refresh" id="activity-refresh-btn" title="Refresh">
+              <i class="fas fa-sync-alt" aria-hidden="true"></i><span class="act-refresh-label">Refresh</span>
+            </button>
+          </div>
+
+          <!-- Zone 2: the shape of the visit. Three figures a person can hold, then
+               the session strip, which answers "when was I busy" the way a rate
+               never could. -->
+          <div class="act-shape">
+            <div class="act-card act-visit">
+              <div class="act-stats" id="act-stats" aria-busy="true">
+                <div class="act-stat act-stat-lead">
+                  <span class="act-stat-value" id="act-stat-total">0</span>
+                  <span class="act-stat-label">Events recorded</span>
+                </div>
+                <div class="act-stat">
+                  <span class="act-stat-value" id="act-stat-duration">&mdash;</span>
+                  <span class="act-stat-label">Time on site</span>
+                </div>
+                <div class="act-stat">
+                  <span class="act-stat-value" id="act-stat-paths">0</span>
+                  <span class="act-stat-label">Sections visited</span>
+                </div>
               </div>
-              <div class="act-stat">
-                <span class="act-stat-value" id="act-stat-duration">&mdash;</span>
-                <span class="act-stat-label">Time on site</span>
-              </div>
-              <div class="act-stat">
-                <span class="act-stat-value" id="act-stat-paths">0</span>
-                <span class="act-stat-label">Sections visited</span>
+
+              <div class="act-timeline">
+                <div class="act-timeline-head">
+                  <h2 class="act-card-title">Your visit, minute by minute</h2>
+                  <span class="act-timeline-hint">Select a bar to filter</span>
+                </div>
+                <div class="act-timeline-plot" id="act-timeline" role="group"
+                  aria-label="Session timeline. Each bar is a slice of your visit; select one to filter the log."></div>
+                <div class="act-timeline-axis">
+                  <span id="act-tl-from">start</span><span>now</span>
+                </div>
+                <ul class="act-key">
+                  <li data-fam="nav"><i aria-hidden="true"></i>Navigation</li>
+                  <li data-fam="tap"><i aria-hidden="true"></i>Interaction</li>
+                  <li data-fam="pref"><i aria-hidden="true"></i>Preference</li>
+                  <li data-fam="reach"><i aria-hidden="true"></i>Contact</li>
+                </ul>
               </div>
             </div>
 
-            <div class="act-timeline">
-              <div class="act-timeline-head">
-                <h2 class="act-card-title">Your visit, minute by minute</h2>
-                <span class="act-timeline-hint">Select a bar to filter</span>
-              </div>
-              <div class="act-timeline-plot" id="act-timeline" role="group"
-                aria-label="Session timeline. Each bar is a slice of your visit; select one to filter the log."></div>
-              <div class="act-timeline-axis">
-                <span id="act-tl-from">start</span><span>now</span>
-              </div>
-              <ul class="act-key">
-                <li data-fam="nav"><i aria-hidden="true"></i>Navigation</li>
-                <li data-fam="tap"><i aria-hidden="true"></i>Interaction</li>
-                <li data-fam="pref"><i aria-hidden="true"></i>Preference</li>
-                <li data-fam="reach"><i aria-hidden="true"></i>Contact</li>
-              </ul>
+            <div class="act-card act-paths">
+              <h2 class="act-card-title">Where you went</h2>
+              <div class="act-paths-list" id="activity-funnel"></div>
             </div>
           </div>
 
-          <div class="act-card act-paths">
-            <h2 class="act-card-title">Where you went</h2>
-            <div class="act-paths-list" id="activity-funnel"></div>
+          <!-- Zone 3: the log, as the section's actual content. The family chips are
+               the filter control and the type breakdown at once - one surface rather
+               than a display plus a hidden interaction. -->
+          <div class="act-card act-filters">
+            <label class="act-search">
+              <span class="sr-only">Search your events</span>
+              <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+              <input type="search" id="act-search-input" autocomplete="off"
+                placeholder="Search a section, a command, a payload&hellip;">
+            </label>
+            <div class="act-families" id="act-families" role="group" aria-label="Filter by event family"></div>
+          </div>
+
+          <div id="act-active-filters" class="act-active-wrap"></div>
+
+          <div class="act-card act-log">
+            <ul class="act-stream" id="act-stream" data-state="loading"></ul>
+            <div class="act-stream-foot">
+              <p class="act-stream-status" id="act-stream-status" role="status" aria-live="polite"></p>
+              <button type="button" class="act-more" id="act-show-more" hidden>Show more</button>
+            </div>
           </div>
         </div>
 
-        <!-- Zone 3: the log, as the section's actual content. The family chips are
-             the filter control and the type breakdown at once - one surface rather
-             than a display plus a hidden interaction. -->
-        <div class="act-card act-filters">
-          <label class="act-search">
-            <span class="sr-only">Search your events</span>
-            <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
-            <input type="search" id="act-search-input" autocomplete="off"
-              placeholder="Search a section, a command, a payload&hellip;">
-          </label>
-          <div class="act-families" id="act-families" role="group" aria-label="Filter by event family"></div>
-        </div>
-
-        <div id="act-active-filters" class="act-active-wrap"></div>
-
-        <div class="act-card act-log">
-          <ul class="act-stream" id="act-stream" data-state="loading"></ul>
-          <div class="act-stream-foot">
-            <p class="act-stream-status" id="act-stream-status" role="status" aria-live="polite"></p>
-            <button type="button" class="act-more" id="act-show-more" hidden>Show more</button>
+        <!-- Holds no figures in its markup: app-activity.js fetches them only
+             for a signed-in account and clears them again on sign-out. The
+             window and refresh reuse the admin page's controls, which
+             admin.css styles once the tab switches it on. -->
+        <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app" hidden>
+          <div class="act-app-head">
+            <p class="act-app-lede">Traffic and AI usage across every visitor session, as totals. No IP address
+              or account is ever shown here.</p>
+            <div class="admin-controls" id="app-act-controls" hidden>
+              <div class="admin-window" id="app-act-window" role="group" aria-label="Reporting window">
+                <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
+                <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
+                <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
+                <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
+              </div>
+              <span class="admin-updated" id="app-act-updated"></span>
+              <button type="button" class="admin-refresh" id="app-act-refresh" title="Refresh App activity"
+                aria-label="Refresh App activity">
+                <i class="fas fa-rotate-right" aria-hidden="true"></i>
+              </button>
+            </div>
           </div>
+
+          <div class="act-card act-gate" id="app-act-signin" hidden>
+            <span class="act-gate-icon"><i class="fas fa-lock" aria-hidden="true"></i></span>
+            <h2 class="act-card-title">Sign in to see App activity</h2>
+            <p class="act-gate-text">Any account can see it. Your own session activity needs no account.</p>
+            <button type="button" class="btn" id="app-act-signin-btn">Log in</button>
+          </div>
+
+          <div class="admin-panel" id="app-act-overview"></div>
         </div>
 
         <noscript>
