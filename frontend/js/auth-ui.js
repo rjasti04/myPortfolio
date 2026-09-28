@@ -185,6 +185,11 @@ export async function initAuthUI() {
     function closeAuthModal() {
         // closeModal fires the onClose above, which restores `hidden`.
         closeModal(modal);
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.classList.remove('active');
+            modal.setAttribute('aria-hidden', 'true');
+        }
     }
 
     // Show modal via custom event
@@ -255,16 +260,27 @@ export async function initAuthUI() {
     });
 
     // Close modal
-    closeBtn.addEventListener('click', () => {
-        closeAuthModal();
-    });
-
-    // Close on click outside
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
+    if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
             closeAuthModal();
-        }
-    });
+        });
+    }
+
+    // Close on click outside or on delegated close button
+    if (modal) {
+        modal.addEventListener('click', (e) => {
+            if (e.target.closest('#auth-modal-close, .auth-modal-close')) {
+                e.preventDefault();
+                closeAuthModal();
+                return;
+            }
+            if (e.target === modal) {
+                closeAuthModal();
+            }
+        });
+    }
 
     // Tab switching
     const hiddenTabIds = ['forgot', 'change-password', 'reset-password', 'delete-account', 'magic-link', '2fa-verify', '2fa-setup', '2fa-manage', 'sessions'];

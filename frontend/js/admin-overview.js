@@ -15,10 +15,12 @@ import {
   barList,
   card,
   el,
+  emptyState,
   failureCard,
   formatNumber,
   formatPercent,
   icon,
+  pager,
   skeleton,
   statTile,
 } from "./admin-ui.js";
@@ -43,6 +45,55 @@ async function fetchPanel({ key, url }, days) {
   } catch {
     return { key, error: "network" };
   }
+}
+
+const CARD_PAGE_SIZE = 5;
+
+function renderPaginatedBars(
+  body,
+  rows,
+  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null }
+) {
+  const list = rows || [];
+  if (!list.length) {
+    body.appendChild(emptyState(emptyText));
+    return;
+  }
+  const peak = Math.max(...list.map((row) => Number(value(row)) || 0), 1);
+  let offset = 0;
+
+  function paintPage() {
+    body.replaceChildren();
+    const slice = list.slice(offset, offset + pageSize);
+    body.appendChild(
+      barList(slice, {
+        label,
+        value,
+        emptyText,
+        detail,
+        peak,
+      })
+    );
+    if (extra) {
+      body.appendChild(typeof extra === "function" ? extra() : extra);
+    }
+    if (list.length > pageSize) {
+      body.appendChild(
+        pager({
+          offset,
+          limit: pageSize,
+          total: list.length,
+          noun,
+          onChange: (next) => {
+            offset = next;
+            paintPage();
+          },
+        })
+      );
+    }
+  }
+
+  paintPage();
 }
 
 export function createOverview(root, { onDenied = () => {} } = {}) {
@@ -125,13 +176,12 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
     const behaviour = el("div", "admin-grid admin-grid--3");
     if (overview?.data) {
       const { node, body } = card({ title: "Event mix", iconName: "layer-group" });
-      body.appendChild(
-        barList(overview.data.event_types, {
-          label: (row) => row.type,
-          value: (row) => row.count,
-          emptyText: "No events in this window.",
-        })
-      );
+      renderPaginatedBars(body, overview.data.event_types, {
+        label: (row) => row.type,
+        value: (row) => row.count,
+        emptyText: "No events in this window.",
+        noun: "events",
+      });
       behaviour.appendChild(node);
     } else {
       behaviour.appendChild(failureCard("Event mix", "layer-group", retry));
@@ -144,18 +194,17 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
         iconName: "compass",
         meta: `${formatNumber(funnel.data.total_hits)} page events`,
       });
-      body.appendChild(
-        barList(funnel.data.steps, {
-          label: (row) => row.path || "—",
-          value: (row) => row.hits,
-          detail: (row) => {
-            const next = transitions.find((edge) => edge.from === row.path);
-            const share = formatPercent(row.share, 0);
-            return next ? `${share} · then ${next.to}` : share;
-          },
-          emptyText: "No navigation recorded in this window.",
-        })
-      );
+      renderPaginatedBars(body, funnel.data.steps, {
+        label: (row) => row.path || "—",
+        value: (row) => row.hits,
+        detail: (row) => {
+          const next = transitions.find((edge) => edge.from === row.path);
+          const share = formatPercent(row.share, 0);
+          return next ? `${share} · then ${next.to}` : share;
+        },
+        emptyText: "No navigation recorded in this window.",
+        noun: "pages",
+      });
       behaviour.appendChild(node);
     } else {
       behaviour.appendChild(failureCard("Where visitors go", "compass", retry));
@@ -165,17 +214,10 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
       const rows = commands.data.commands || [];
       const unrecognised = rows.filter((row) => row.recognised < row.runs);
       const { node, body } = card({ title: "Terminal commands", iconName: "code" });
-      body.appendChild(
-        barList(rows, {
-          label: (row) => row.command,
-          value: (row) => row.runs,
-          detail: (row) => (row.recognised < row.runs ? "not recognised" : null),
-          emptyText: "Nobody has run a command in this window.",
-        })
-      );
+      let note = null;
       if (unrecognised.length) {
         // A command typed but not recognised is a feature request in disguise.
-        const note = el("p", "admin-note");
+        note = el("p", "admin-note");
         note.append(
           icon("circle-info"),
           el(
@@ -184,8 +226,15 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
             `${unrecognised.length} command${unrecognised.length === 1 ? " was" : "s were"} typed but not recognised.`
           )
         );
-        body.appendChild(note);
       }
+      renderPaginatedBars(body, rows, {
+        label: (row) => row.command,
+        value: (row) => row.runs,
+        detail: (row) => (row.recognised < row.runs ? "not recognised" : null),
+        emptyText: "Nobody has run a command in this window.",
+        noun: "commands",
+        extra: note,
+      });
       behaviour.appendChild(node);
     } else {
       behaviour.appendChild(failureCard("Terminal commands", "code", retry));

@@ -277,5 +277,21 @@ describe('Header session handling', () => {
       await flush();
       assert.equal(document.activeElement, btn);
     });
+
+    it('closes the auth modal when the close button is clicked', async () => {
+      await renderHeader();
+      window.dispatchEvent(new window.Event('request-login-modal'));
+      await flush();
+
+      const modal = document.getElementById('auth-modal');
+      assert.equal(modal.classList.contains('hidden'), false);
+
+      const closeBtn = document.getElementById('auth-modal-close');
+      closeBtn.click();
+      await flush();
+
+      assert.equal(modal.classList.contains('hidden'), true);
+      assert.equal(modal.getAttribute('aria-hidden'), 'true');
+    });
   });
 });

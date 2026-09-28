@@ -90,7 +90,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   banner carrying the same `id`, so `getElementById` found the first and the
   newest banner's Refresh did nothing.
 
-### `auth-ui.js` (1,695 lines)
+### `auth-ui.js` (1,711 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -157,7 +157,7 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `admin-overview.js` (251 lines)
+### `admin-overview.js` (300 lines)
 
 `createOverview(root, {onDenied})` - the Overview tab: headline tiles, event
 mix, paths, terminal commands, devices and AI usage from the four
