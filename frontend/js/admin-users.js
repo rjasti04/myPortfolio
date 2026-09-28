@@ -193,7 +193,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     const wrap = el("div", "admin-stack");
     wrap.appendChild(badge(label, variant));
     if (user.status === "locked" && user.locked_until) {
-      wrap.appendChild(el("span", "admin-muted admin-small", `until ${formatDate(user.locked_until)}`));
+      wrap.appendChild(el("span", "admin-muted admin-small", `until ${formatDate(user.locked_until, { short: true })}`));
     }
     if (user.status === "deleted" && user.deleted_at) {
       wrap.appendChild(el("span", "admin-muted admin-small", `on ${formatDate(user.deleted_at, { time: false })}`));
@@ -208,7 +208,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     const granted = user.role === "superuser" || Boolean(user.superuser_granted_at);
     const blocked = !granted ? BLOCKED[user.status] : null;
     if (blocked) return el("span", "admin-muted admin-small", blocked);
-    const button = el("button", `admin-btn ${granted ? "admin-btn--danger" : "admin-btn--accent"}`);
+    const button = el("button", `admin-btn admin-btn--sm ${granted ? "admin-btn--danger" : "admin-btn--accent"}`);
     button.type = "button";
     button.dataset.userId = user.id;
     button.append(

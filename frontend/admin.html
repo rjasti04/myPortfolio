@@ -334,27 +334,39 @@
             <h1 class="section-title admin-title">Dashboard</h1>
             <p class="section-lede admin-lede" id="admin-lede">What visitors do on the site, across every session.</p>
           </div>
-          <div class="admin-window" id="admin-window" role="group" aria-label="Reporting window">
-            <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
-            <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
-            <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
-            <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
-          </div>
         </div>
 
-        <div class="admin-tabs" id="admin-tabs" role="tablist" aria-label="Admin sections">
-          <button type="button" class="admin-tab" role="tab" id="admin-tab-overview" data-tab="overview"
-            aria-controls="admin-panel-overview" aria-selected="true">
-            <i class="fas fa-chart-line" aria-hidden="true"></i><span>Overview</span>
-          </button>
-          <button type="button" class="admin-tab" role="tab" id="admin-tab-visitors" data-tab="visitors"
-            aria-controls="admin-panel-visitors" aria-selected="false" tabindex="-1" hidden>
-            <i class="fas fa-network-wired" aria-hidden="true"></i><span>Visitors</span>
-          </button>
-          <button type="button" class="admin-tab" role="tab" id="admin-tab-users" data-tab="users"
-            aria-controls="admin-panel-users" aria-selected="false" tabindex="-1" hidden>
-            <i class="fas fa-user" aria-hidden="true"></i><span>Users</span>
-          </button>
+        <!-- One row above the content it scopes: the sections on the left,
+             the reporting window and a refresh on the right. The window hides
+             on Users, which has none; the refresh stays for every tab. -->
+        <div class="admin-nav">
+          <div class="admin-tabs" id="admin-tabs" role="tablist" aria-label="Admin sections">
+            <button type="button" class="admin-tab" role="tab" id="admin-tab-overview" data-tab="overview"
+              aria-controls="admin-panel-overview" aria-selected="true">
+              <i class="fas fa-chart-line" aria-hidden="true"></i><span>Overview</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="admin-tab-visitors" data-tab="visitors"
+              aria-controls="admin-panel-visitors" aria-selected="false" tabindex="-1" hidden>
+              <i class="fas fa-network-wired" aria-hidden="true"></i><span>Visitors</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="admin-tab-users" data-tab="users"
+              aria-controls="admin-panel-users" aria-selected="false" tabindex="-1" hidden>
+              <i class="fas fa-user" aria-hidden="true"></i><span>Users</span>
+            </button>
+          </div>
+          <div class="admin-controls">
+            <div class="admin-window" id="admin-window" role="group" aria-label="Reporting window">
+              <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
+              <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
+              <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
+              <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
+            </div>
+            <span class="admin-updated" id="admin-updated"></span>
+            <button type="button" class="admin-refresh" id="admin-refresh" title="Refresh this tab"
+              aria-label="Refresh this tab">
+              <i class="fas fa-rotate-right" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
 
         <div class="admin-panel" id="admin-panel-overview" role="tabpanel" aria-labelledby="admin-tab-overview"

@@ -2,6 +2,12 @@
  * The admin page's Overview tab: aggregate traffic and AI usage across every
  * visitor session. Open to the admin and to superusers.
  *
+ * Reads top to bottom as a report: five headline figures, then events over
+ * time beside the device split, then what visitors did, then what the AI cost.
+ * The two charts are DOM, not canvas or a library, for the reason
+ * activity-charts.js gives: a few positioned elements, readable by assistive
+ * tech, coloured from tokens so every theme and custom palette carries through.
+ *
  * The four endpoints keep their own server-side gate (`require_superuser`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
  * re-checks the caller's role. Only the latest window change may paint: a
@@ -48,11 +54,264 @@ async function fetchPanel({ key, url }, days) {
 }
 
 const CARD_PAGE_SIZE = 5;
+const DAY_MS = 86_400_000;
+// Past this many days the trend sums by week: a year of daily columns is 365
+// slivers narrower than a pixel on a phone.
+const WEEKLY_AFTER_DAYS = 90;
+// Colour follows the device, never its rank: a window where mobile overtakes
+// desktop must not swap their colours.
+const DEVICE_SLOTS = { desktop: "accent", mobile: "secondary", tablet: "data" };
+
+function dayKey(time) {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/**
+ * The events-per-day series across the whole window, oldest first. The API
+ * omits a day with no events; left out, it would read as a gap in collection
+ * rather than a quiet day, so every day is filled. A window longer than
+ * WEEKLY_AFTER_DAYS is summed into seven-day columns counted back from today,
+ * so any short week is the oldest one, not the latest: a one-day "week" at
+ * the right edge would read as traffic falling off a cliff.
+ */
+export function eventSeries(rows, days, now = Date.now()) {
+  const counts = new Map();
+  for (const row of rows || []) {
+    const key = String(row.day).slice(0, 10);
+    counts.set(key, (counts.get(key) || 0) + (Number(row.count) || 0));
+  }
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  let first = today - (days - 1) * DAY_MS;
+  let last = today;
+  // The window is "the last N days" to the second, so its first calendar day
+  // can be a partial one before `first`; and the server's clock can be a day
+  // ahead of this one. Stretch one day either way for those, no further.
+  for (const key of counts.keys()) {
+    const time = Date.parse(`${key}T00:00:00Z`);
+    if (time === first - DAY_MS) first = time;
+    if (time === last + DAY_MS) last = time;
+  }
+  const daily = [];
+  for (let time = first; time <= last; time += DAY_MS) {
+    daily.push({ from: time, to: time, count: counts.get(dayKey(time)) || 0 });
+  }
+  if (days <= WEEKLY_AFTER_DAYS) return daily;
+  const weekly = [];
+  for (let end = daily.length; end > 0; end -= 7) {
+    const week = daily.slice(Math.max(0, end - 7), end);
+    weekly.unshift({ from: week[0].from, to: week.at(-1).to, count: week.reduce((sum, day) => sum + day.count, 0) });
+  }
+  return weekly;
+}
+
+function shortDate(time, { year = false } = {}) {
+  return new Date(time).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(year ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  });
+}
+
+/** A day, or a week as a range. `year` for a window that spans more than one. */
+function pointName(point, { year = false } = {}) {
+  if (point.from === point.to) return shortDate(point.from, { year });
+  return `${shortDate(point.from)} – ${shortDate(point.to, { year })}`;
+}
+
+/** A clean axis ceiling: 1, 2, 4, 6, 8 or 10 times a power of ten. */
+function niceCeiling(value) {
+  if (value <= 1) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 2, 4, 6, 8, 10].find((candidate) => candidate * power >= value);
+  return step * power;
+}
+
+function trendCard(data, days) {
+  const points = eventSeries(data.daily_events, days);
+  const weekly = days > WEEKLY_AFTER_DAYS;
+  const unit = weekly ? "week" : "day";
+  const { node, body } = card({
+    title: "Activity",
+    iconName: "chart-line",
+    meta: weekly ? "Events per week" : "Events per day",
+    className: "admin-card--trend",
+  });
+  const total = points.reduce((sum, point) => sum + point.count, 0);
+  if (!total) {
+    body.appendChild(emptyState("No events in this window."));
+    return node;
+  }
+  const busiest = points.reduce((top, point) => (point.count > top.count ? point : top), points[0]);
+  const average = Math.round(total / points.length);
+
+  const stats = el("dl", "admin-trend-stats");
+  [
+    ["Total", formatNumber(total)],
+    [`Average per ${unit}`, formatNumber(average)],
+    [weekly ? "Busiest week" : "Busiest day", `${formatNumber(busiest.count)} · ${pointName(busiest)}`],
+  ].forEach(([term, value]) => {
+    const item = el("div", "admin-trend-stat");
+    item.append(el("dt", "", term), el("dd", "", value));
+    stats.appendChild(item);
+  });
+  body.appendChild(stats);
+
+  const ceiling = niceCeiling(busiest.count);
+  const figure = el("figure", "admin-trend");
+  const summary = `Events per ${unit}, ${pointName(points[0], { year: weekly })} to ${pointName(points.at(-1), { year: weekly })}: ${formatNumber(total)} in total, busiest ${pointName(busiest, { year: weekly })} with ${formatNumber(busiest.count)}.`;
+
+  const axis = el("div", "admin-trend-y");
+  axis.setAttribute("aria-hidden", "true");
+  const ticks = [ceiling, ceiling / 2, 0].filter((tick) => Number.isInteger(tick));
+  ticks.forEach((tick) => axis.appendChild(el("span", "admin-trend-tick", formatNumber(tick))));
+
+  // One tab stop for the whole plot, not one per column: arrow keys move a
+  // cursor across it and a live region reads the value out.
+  const plot = el("div", "admin-trend-plot");
+  plot.tabIndex = 0;
+  plot.setAttribute("role", "img");
+  plot.setAttribute("aria-label", `${summary} Use the arrow keys to read each ${unit}.`);
+  ticks.forEach((tick) => {
+    const line = el("span", "admin-trend-line");
+    line.style.bottom = `${(tick / ceiling) * 100}%`;
+    plot.appendChild(line);
+  });
+  const columns = el("div", "admin-trend-cols");
+  columns.dataset.dense = String(points.length > 45);
+  const bars = points.map((point) => {
+    const column = el("span", "admin-trend-col");
+    const bar = el("span", "admin-trend-bar");
+    bar.style.height = `${point.count ? Math.max(1.5, (point.count / ceiling) * 100) : 0}%`;
+    column.appendChild(bar);
+    columns.appendChild(column);
+    return column;
+  });
+  plot.appendChild(columns);
+  const tip = el("div", "admin-trend-tip");
+  tip.hidden = true;
+  const tipValue = el("strong", "admin-trend-tip-value");
+  const tipLabel = el("span", "admin-trend-tip-label");
+  tip.append(tipValue, tipLabel);
+  plot.appendChild(tip);
+
+  const live = el("p", "sr-only");
+  live.setAttribute("aria-live", "polite");
+
+  let active = -1;
+  function show(index, { announce = false } = {}) {
+    active = Math.max(0, Math.min(points.length - 1, index));
+    bars.forEach((column, position) => column.classList.toggle("is-active", position === active));
+    columns.classList.add("has-active");
+    const point = points[active];
+    tipValue.textContent = `${formatNumber(point.count)} event${point.count === 1 ? "" : "s"}`;
+    tipLabel.textContent = pointName(point, { year: weekly });
+    const centre = ((active + 0.5) / points.length) * 100;
+    tip.style.left = `${centre}%`;
+    tip.dataset.edge = centre < 15 ? "start" : centre > 85 ? "end" : "";
+    tip.hidden = false;
+    if (announce) live.textContent = `${tipLabel.textContent}: ${tipValue.textContent}`;
+  }
+  function hide() {
+    if (document.activeElement === plot) return;
+    active = -1;
+    bars.forEach((column) => column.classList.remove("is-active"));
+    columns.classList.remove("has-active");
+    tip.hidden = true;
+  }
+  plot.addEventListener("pointermove", (event) => {
+    const box = columns.getBoundingClientRect();
+    if (!box.width) return;
+    show(Math.floor(((event.clientX - box.left) / box.width) * points.length));
+  });
+  plot.addEventListener("pointerleave", hide);
+  plot.addEventListener("focus", () => show(active < 0 ? points.length - 1 : active, { announce: true }));
+  plot.addEventListener("blur", () => {
+    active = -1;
+    hide();
+  });
+  plot.addEventListener("keydown", (event) => {
+    const moves = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: points.length - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    show(moves[event.key], { announce: true });
+  });
+
+  const x = el("div", "admin-trend-x");
+  x.setAttribute("aria-hidden", "true");
+  // A year's axis names months, so the two Septembers at its ends differ.
+  const tickDate = (time) => (weekly
+    ? new Date(time).toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })
+    : shortDate(time));
+  const middle = points[Math.floor((points.length - 1) / 2)];
+  x.append(el("span", "", tickDate(points[0].from)), el("span", "", tickDate(middle.from)), el("span", "", "Today"));
+
+  const frame = el("div", "admin-trend-frame");
+  frame.append(axis, plot, el("span", "admin-trend-corner"), x);
+  figure.append(frame, live);
+  body.appendChild(figure);
+  return node;
+}
+
+function devicesCard(rows) {
+  const { node, body } = card({ title: "Devices", iconName: "laptop", className: "admin-card--devices" });
+  const list = (rows || []).filter((row) => Number(row.count) > 0);
+  const total = list.reduce((sum, row) => sum + Number(row.count), 0);
+  if (!total) {
+    body.appendChild(emptyState("No sessions in this window."));
+    return node;
+  }
+  const share = (row) => Number(row.count) / total;
+  const slot = (row) => DEVICE_SLOTS[String(row.device).toLowerCase()] || "muted";
+  const lead = list[0];
+
+  const hero = el("p", "admin-split-hero");
+  hero.append(
+    el("span", "admin-split-hero-value", formatPercent(share(lead), 0)),
+    el("span", "admin-split-hero-label", `of sessions on ${lead.device}`)
+  );
+
+  // Part-to-whole as one stacked bar; the legend below carries every figure,
+  // so the colour is never the only way to tell the segments apart.
+  const bar = el("div", "admin-split");
+  bar.setAttribute("aria-hidden", "true");
+  list.forEach((row) => {
+    const segment = el("span", `admin-split-seg admin-split-seg--${slot(row)}`);
+    segment.style.flexGrow = String(row.count);
+    bar.appendChild(segment);
+  });
+
+  const legend = el("ul", "admin-legend");
+  list.forEach((row) => {
+    const item = el("li", "admin-legend-item");
+    const swatch = el("span", `admin-legend-swatch admin-split-seg--${slot(row)}`);
+    swatch.setAttribute("aria-hidden", "true");
+    item.append(
+      swatch,
+      el("span", "admin-legend-label", row.device),
+      el("span", "admin-legend-value", formatNumber(row.count)),
+      el("span", "admin-legend-share", formatPercent(share(row), 0))
+    );
+    legend.appendChild(item);
+  });
+  const key = el("div", "admin-split-key");
+  key.append(bar, legend);
+  body.append(hero, key);
+  return node;
+}
+
+/** "us.anthropic.claude-haiku-4-5-20251001-v1:0" -> "claude-haiku-4-5-20251001". */
+function modelName(id) {
+  return String(id || "unknown")
+    .replace(/^(us|eu|apac|global)\./, "")
+    .replace(/^anthropic\./, "")
+    .replace(/-v\d+(:\d+)?$/, "");
+}
 
 function renderPaginatedBars(
   body,
   rows,
-  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null }
+  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null, mono = false }
 ) {
   const list = rows || [];
   if (!list.length) {
@@ -72,6 +331,7 @@ function renderPaginatedBars(
         emptyText,
         detail,
         peak,
+        mono,
       })
     );
     if (extra) {
@@ -84,6 +344,7 @@ function renderPaginatedBars(
           limit: pageSize,
           total: list.length,
           noun,
+          compact: true,
           onChange: (next) => {
             offset = next;
             paintPage();
@@ -137,6 +398,7 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
     const events = overview?.data
       ? (overview.data.event_types || []).reduce((sum, row) => sum + (Number(row.count) || 0), 0)
       : null;
+    const sessions = overview?.data ? Number(overview.data.sessions) || 0 : 0;
     kpis.append(
       statTile({
         label: "Sessions",
@@ -153,7 +415,8 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
       statTile({
         label: "Live now",
         iconName: "circle",
-        tone: "live",
+        // The dot pulses only while someone is actually here.
+        tone: overview?.data?.active_sessions > 0 ? "live" : "quiet",
         value: overview?.data ? formatNumber(overview.data.active_sessions) : null,
         hint: "Sessions still sending a heartbeat",
       }),
@@ -161,7 +424,9 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
         label: "Events",
         iconName: "layer-group",
         value: events === null ? null : formatNumber(events),
-        hint: "Everything the sessions recorded",
+        hint: sessions && events !== null
+          ? `${(events / sessions).toFixed(1)} per session`
+          : "Everything the sessions recorded",
       }),
       statTile({
         label: "AI turns",
@@ -172,6 +437,18 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
     );
     root.appendChild(kpis);
 
+    // --- Over time, and on what --------------------------------------------
+    const traffic = el("div", "admin-grid admin-grid--split");
+    if (overview?.data) {
+      traffic.append(trendCard(overview.data, requested), devicesCard(overview.data.devices));
+    } else {
+      traffic.append(
+        failureCard("Activity", "chart-line", retry),
+        failureCard("Devices", "laptop", retry)
+      );
+    }
+    root.appendChild(traffic);
+
     // --- What visitors do --------------------------------------------------
     const behaviour = el("div", "admin-grid admin-grid--3");
     if (overview?.data) {
@@ -181,6 +458,7 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
         value: (row) => row.count,
         emptyText: "No events in this window.",
         noun: "events",
+        mono: true,
       });
       behaviour.appendChild(node);
     } else {
@@ -204,6 +482,7 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
         },
         emptyText: "No navigation recorded in this window.",
         noun: "pages",
+        mono: true,
       });
       behaviour.appendChild(node);
     } else {
@@ -234,6 +513,7 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
         emptyText: "Nobody has run a command in this window.",
         noun: "commands",
         extra: note,
+        mono: true,
       });
       behaviour.appendChild(node);
     } else {
@@ -241,30 +521,14 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
     }
     root.appendChild(behaviour);
 
-    // --- Devices and AI ----------------------------------------------------
-    const platform = el("div", "admin-grid admin-grid--split");
-    if (overview?.data) {
-      const { node, body } = card({ title: "Devices", iconName: "mobile-screen" });
-      body.appendChild(
-        barList(overview.data.devices, {
-          label: (row) => row.device,
-          value: (row) => row.count,
-          emptyText: "No sessions in this window.",
-        })
-      );
-      platform.appendChild(node);
-    } else {
-      platform.appendChild(failureCard("Devices", "mobile-screen", retry));
-    }
-
+    // --- AI ----------------------------------------------------------------
     if (llm?.data) {
       const { data } = llm;
-      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock" });
+      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock", className: "admin-card--ai" });
+      const layout = el("div", "admin-ai");
       const stats = el("div", "admin-stats");
       stats.append(
         statTile({ label: "Turns", value: formatNumber(data.turns) }),
-        statTile({ label: "Input tokens", value: formatNumber(data.input_tokens) }),
-        statTile({ label: "Output tokens", value: formatNumber(data.output_tokens) }),
         statTile({
           label: "Cache hit rate",
           value: data.turns ? `${Math.round(data.cache_hit_rate * 100)}%` : null,
@@ -273,27 +537,33 @@ export function createOverview(root, { onDenied = () => {} } = {}) {
           label: "Mean latency",
           // An em dash until a turn has been measured: 0 ms is a measurement,
           // and this is the absence of one. Same rule as the chat top bar.
-          value: data.mean_latency_ms == null ? null : `${Math.round(data.mean_latency_ms)} ms`,
+          value: data.mean_latency_ms == null ? null : `${formatNumber(Math.round(data.mean_latency_ms))} ms`,
         }),
+        statTile({ label: "Input tokens", value: formatNumber(data.input_tokens) }),
+        statTile({ label: "Output tokens", value: formatNumber(data.output_tokens) }),
       );
-      body.appendChild(stats);
+      layout.appendChild(stats);
       if ((data.by_model || []).length) {
-        body.appendChild(el("h3", "admin-subhead", "By model"));
-        body.appendChild(
+        const models = el("div", "admin-ai-models");
+        models.appendChild(el("h3", "admin-subhead", "By model"));
+        models.appendChild(
           barList(data.by_model, {
-            label: (row) => row.model_id || "unknown",
+            label: (row) => modelName(row.model_id),
+            title: (row) => row.model_id || null,
             value: (row) => row.turns,
             detail: (row) =>
               `${formatNumber(row.input_tokens)} in · ${formatNumber(row.output_tokens)} out`,
             emptyText: "",
+            mono: true,
           })
         );
+        layout.appendChild(models);
       }
-      platform.appendChild(node);
+      body.appendChild(layout);
+      root.appendChild(node);
     } else {
-      platform.appendChild(failureCard("AI usage", "robot", retry));
+      root.appendChild(failureCard("AI usage", "robot", retry));
     }
-    root.appendChild(platform);
   }
 
   return { load, clear };

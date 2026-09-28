@@ -227,7 +227,22 @@ const SKIP_DIRS = new Set(["tests"]);
      admin-users) plus shared helpers (admin-ui) and the page entry, which now
      also drives the copied SPA header. 399.6 -> 411.6 KiB.
    Both leave about 2 KiB of headroom. */
-const BUDGETS_KIB = { js: 414, css: 316 };
+/* Raised 414/316 -> 421/323 for the admin dashboard's second UI/UX pass
+   (2026-09-28). Again every byte is in a file only /admin loads - admin.css
+   and the admin-*.js modules - so no SPA visitor downloads more:
+   - JS 412.3 -> 418.9 KiB: the events-over-time chart the overview route's
+     `daily_events` had always carried and nothing drew (zero-filled series,
+     weekly buckets for a year, pointer and keyboard read-out), the stacked
+     device split, the refresh control with its "Updated" time, and the
+     compact in-card pager.
+   - CSS 314.3 -> 320.9 KiB: the chart, the split and its legend, the
+     tabs-and-filters row, the tile icon chips and live pulse, the pill-shaped
+     select, and the ranked bars' new track.
+   Trimmed before raising: admin.css now declares its glass blur, its control
+   transitions and hovers, and its small-caps label once each instead of per
+   selector, and the split bar clips its own ends - 1.3 KiB back, most of it
+   duplication older than this pass. Both leave about 2 KiB of headroom. */
+const BUDGETS_KIB = { js: 421, css: 323 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);

@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom';
 describe('Admin overview tab', () => {
   let dom;
   let createOverview;
+  let eventSeries;
   let respond;
   let calls;
   let root;
@@ -62,7 +63,7 @@ describe('Admin overview tab', () => {
       calls.push(String(url));
       return respond(String(url));
     };
-    ({ createOverview } = await import('../js/admin-overview.js'));
+    ({ createOverview, eventSeries } = await import('../js/admin-overview.js'));
   });
 
   after(() => {
@@ -86,7 +87,7 @@ describe('Admin overview tab', () => {
     await overview.load(30);
 
     const titles = [...root.querySelectorAll('.admin-card-title')].map((n) => n.textContent);
-    assert.deepEqual(titles, ['Event mix', 'Where visitors go', 'Terminal commands', 'Devices', 'AI usage']);
+    assert.deepEqual(titles, ['Activity', 'Devices', 'Event mix', 'Where visitors go', 'Terminal commands', 'AI usage']);
     const kpis = Object.fromEntries(
       [...root.querySelectorAll('.admin-kpis .admin-kpi')].map((tile) => [
         tile.querySelector('.admin-kpi-label').textContent,
@@ -101,6 +102,78 @@ describe('Admin overview tab', () => {
     assert.match(root.textContent, /75%/);
     assert.match(root.textContent, /812 ms/);
     assert.equal(denied, 0);
+  });
+
+  it('fills the days the API leaves out, and sums a year by week back from today', () => {
+    const now = Date.parse('2026-09-28T15:00:00Z');
+    const week = eventSeries([{ day: '2026-09-26', count: 4 }, { day: '2026-09-28', count: 2 }], 7, now);
+    assert.deepEqual(week.map((point) => point.count), [0, 0, 0, 0, 4, 0, 2], 'a quiet day is a zero, not a gap');
+
+    // A day just before the window (its partial first day) is kept; older is not.
+    const edges = eventSeries([{ day: '2026-09-21', count: 3 }, { day: '2025-01-01', count: 9 }], 7, now);
+    assert.equal(edges.length, 8);
+    assert.equal(edges[0].count, 3);
+
+    const year = eventSeries(
+      [{ day: '2026-09-28', count: 5 }, { day: '2026-09-22', count: 3 }, { day: '2026-09-21', count: 1 }],
+      365,
+      now
+    );
+    assert.equal(year.length, 53);
+    assert.equal(new Date(year.at(-1).from).toISOString().slice(0, 10), '2026-09-22');
+    assert.equal(year.at(-1).count, 8, 'the latest column is the seven days ending today');
+    assert.equal(year.at(-2).count, 1);
+    assert.equal(year.reduce((sum, point) => sum + point.count, 0), 9);
+  });
+
+  it('draws the trend as one keyboard stop that reads each day out', async () => {
+    respond = serveAll();
+    await overview.load(30);
+
+    const plot = root.querySelector('.admin-trend-plot');
+    assert.equal(plot.tabIndex, 0);
+    assert.match(plot.getAttribute('aria-label'), /^Events per day, .+ in total/);
+    const columns = root.querySelectorAll('.admin-trend-col');
+    assert.ok(columns.length === 30 || columns.length === 31, `${columns.length} columns`);
+
+    plot.focus();
+    plot.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    assert.equal(root.querySelector('.admin-trend-col.is-active'), columns[0]);
+    assert.match(root.querySelector('.admin-trend [aria-live]').textContent, /: \d+ events?$/);
+    assert.equal(root.querySelector('.admin-trend-tip').hidden, false);
+  });
+
+  it('splits sessions by device, with the colour following the device', async () => {
+    const devicesFrom = (devices) => (url) =>
+      url.includes('/analytics/overview') ? ok({ ...FIXTURES.overview, devices }) : serveAll()(url);
+    const legend = () => [...root.querySelectorAll('.admin-legend-item')].map((item) => [
+      item.querySelector('.admin-legend-label').textContent,
+      item.querySelector('.admin-legend-value').textContent,
+      item.querySelector('.admin-legend-share').textContent,
+      item.querySelector('.admin-legend-swatch').classList.contains('admin-split-seg--secondary'),
+    ]);
+
+    respond = serveAll();
+    await overview.load(30);
+    assert.equal(root.querySelector('.admin-split-hero-value').textContent, '67%');
+    assert.deepEqual(legend(), [['desktop', '8', '67%', false], ['mobile', '4', '33%', true]]);
+
+    respond = devicesFrom([{ device: 'mobile', count: 9 }, { device: 'desktop', count: 3 }]);
+    await overview.load(30);
+    assert.match(root.querySelector('.admin-split-hero-label').textContent, /mobile/);
+    assert.equal(legend()[0][3], true, 'mobile keeps its colour when it leads');
+  });
+
+  it('pulses the live tile only while someone is here', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    assert.ok(root.querySelector('.admin-kpi--live'));
+
+    respond = (url) =>
+      url.includes('/analytics/overview') ? ok({ ...FIXTURES.overview, active_sessions: 0 }) : serveAll()(url);
+    await overview.load(30);
+    assert.equal(root.querySelector('.admin-kpi--live'), null);
+    assert.ok(root.querySelector('.admin-kpi--quiet'));
   });
 
   it('renders visitor-typed text as text', async () => {
