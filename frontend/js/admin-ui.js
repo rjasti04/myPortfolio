@@ -38,9 +38,16 @@ function toDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function formatDate(value, { time = true } = {}) {
+export function formatDate(value, { time = true, short = false } = {}) {
   const date = toDate(value);
   if (!date) return "—";
+  // `short` drops the year: for a lock's end or a grant's start, which are
+  // days away at most, the year only makes the line wrap.
+  if (short) {
+    return date.toLocaleString(undefined, time
+      ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", year: "numeric" });
+  }
   return date.toLocaleString(undefined, time
     ? { dateStyle: "medium", timeStyle: "short" }
     : { dateStyle: "medium" });
@@ -120,31 +127,47 @@ export function emptyState(text, iconName = "circle-info") {
 
 export function statTile({ label, value, hint = null, iconName = null, tone = "" }) {
   const node = el("div", `admin-kpi${tone ? ` admin-kpi--${tone}` : ""}`);
-  const head = el("span", "admin-kpi-label");
-  if (iconName) head.appendChild(icon(iconName));
-  head.appendChild(el("span", "", label));
+  const head = el("span", "admin-kpi-head");
+  if (iconName) {
+    const chip = el("span", "admin-kpi-icon");
+    chip.setAttribute("aria-hidden", "true");
+    chip.appendChild(icon(iconName));
+    head.appendChild(chip);
+  }
+  head.appendChild(el("span", "admin-kpi-label", label));
   // Absent measurements read as an em dash, never as zero.
   node.append(head, el("span", "admin-kpi-value", value ?? "—"));
   if (hint) node.appendChild(el("span", "admin-kpi-hint", hint));
   return node;
 }
 
-/** Horizontal bars, scaled to the largest row. */
-export function barList(rows, { label, value, emptyText, detail = null, peak = null }) {
+/**
+ * A ranked list: label and value on one line, a thin bar under them scaled to
+ * the largest row (or `peak`, so every page of a paged list shares a scale).
+ * `mono` sets identifiers - event types, paths, commands - in the code face;
+ * `title` puts a row's full name on hover where `label` shortened it.
+ */
+export function barList(rows, { label, value, emptyText, detail = null, peak = null, mono = false, title = null }) {
   if (!rows || !rows.length) return emptyState(emptyText);
   const max = Math.max(peak ?? Math.max(...rows.map((row) => Number(value(row)) || 0), 1), 1);
   const list = el("ul", "admin-bars");
   rows.forEach((row) => {
     const amount = Number(value(row)) || 0;
     const item = el("li", "admin-bar");
-    const fill = el("span", "admin-bar-fill");
-    fill.setAttribute("aria-hidden", "true");
-    fill.style.width = `${Math.max(2, Math.round((amount / max) * 100))}%`;
-    const text = el("span", "admin-bar-text");
-    text.appendChild(el("span", "admin-bar-label", String(label(row) ?? "unknown")));
+    const head = el("span", "admin-bar-head");
+    const name = el("span", `admin-bar-label${mono ? " admin-bar-label--mono" : ""}`, String(label(row) ?? "unknown"));
+    const full = title ? title(row) : null;
+    if (full) name.title = full;
+    head.append(name, el("span", "admin-bar-value", formatNumber(amount)));
+    item.appendChild(head);
     const extra = detail ? detail(row) : null;
-    if (extra) text.appendChild(el("span", "admin-bar-detail", extra));
-    item.append(fill, text, el("span", "admin-bar-value", formatNumber(amount)));
+    if (extra) item.appendChild(el("span", "admin-bar-detail", extra));
+    const track = el("span", "admin-bar-track");
+    track.setAttribute("aria-hidden", "true");
+    const fill = el("span", "admin-bar-fill");
+    fill.style.width = `${amount > 0 ? Math.max(1, (amount / max) * 100) : 0}%`;
+    track.appendChild(fill);
+    item.appendChild(track);
     list.appendChild(item);
   });
   return list;
@@ -189,20 +212,34 @@ export function dataTable({ caption, columns, rows, cell, rowKey = null }) {
   return wrap;
 }
 
-/** Previous / range / Next. `onChange(offset)` receives the new offset. */
-export function pager({ offset, limit, total, noun, onChange }) {
-  const nav = el("nav", "admin-pager");
+/**
+ * Previous / range / Next. `onChange(offset)` receives the new offset.
+ * `compact` is the in-card form: the range first, then two icon buttons, so a
+ * five-row list is not outweighed by its own paging.
+ */
+export function pager({ offset, limit, total, noun, onChange, compact = false }) {
+  const nav = el("nav", `admin-pager${compact ? " admin-pager--compact" : ""}`);
   nav.setAttribute("aria-label", `${noun} pages`);
   const first = total ? offset + 1 : 0;
   const last = Math.min(offset + limit, total);
-  const previous = el("button", "admin-btn admin-btn--quiet");
-  previous.type = "button";
-  previous.append(icon("chevron-left"), el("span", "", "Previous"));
+  const step = (className, glyph, text, before) => {
+    const button = el("button", `admin-btn admin-btn--quiet${className}`);
+    button.type = "button";
+    if (compact) {
+      button.setAttribute("aria-label", `${text} ${noun}`);
+      button.title = `${text} ${noun}`;
+      button.appendChild(icon(glyph));
+    } else if (before) {
+      button.append(icon(glyph), el("span", "", text));
+    } else {
+      button.append(el("span", "", text), icon(glyph));
+    }
+    return button;
+  };
+  const previous = step(compact ? " admin-btn--icon" : "", "chevron-left", "Previous", true);
   previous.disabled = offset <= 0;
   previous.addEventListener("click", () => onChange(Math.max(0, offset - limit)));
-  const next = el("button", "admin-btn admin-btn--quiet");
-  next.type = "button";
-  next.append(el("span", "", "Next"), icon("chevron-right"));
+  const next = step(compact ? " admin-btn--icon" : "", "chevron-right", "Next", false);
   next.disabled = offset + limit >= total;
   next.addEventListener("click", () => onChange(offset + limit));
   const range = el(
@@ -210,7 +247,13 @@ export function pager({ offset, limit, total, noun, onChange }) {
     "admin-pager-range",
     total ? `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)}` : `No ${noun}`
   );
-  nav.append(previous, range, next);
+  if (compact) {
+    const steps = el("span", "admin-pager-steps");
+    steps.append(previous, next);
+    nav.append(range, steps);
+  } else {
+    nav.append(previous, range, next);
+  }
   return nav;
 }
 

@@ -122,7 +122,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (377 lines)
+### `admin.js` (415 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -142,26 +142,36 @@ here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
 keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry.
 
-Three ARIA tabs (roving tabindex; arrows, Home, End) under one reporting-window
-control: Overview for both roles, Visitors and Users for the admin alone. A
-superuser gets no tab list. Each tab loads when first opened and again only when
-the window it depends on changes; the open tab is kept in the hash with
+Three ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
+reporting-window control and a refresh button: Overview for both roles, Visitors
+and Users for the admin alone. A superuser gets no tab list. Each tab loads when
+first opened and again only when the window it depends on changes, or when the
+refresh button forces it (`loadTab(name, {force})`); the time the open tab last
+painted is shown beside that button. The open tab is kept in the hash with
 `replaceState`. The API enforces the same boundary on every route.
 
-### `admin-ui.js` (273 lines)
+### `admin-ui.js` (316 lines)
 
 DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
 `statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
-`badge`, `timeCell` and date formatting. Everything a visitor could have typed
+`badge`, `timeCell` and date formatting. `barList` is a ranked list - label and
+value over a thin bar - with `mono` for identifiers; `pager({compact})` is the
+in-card form, a range and two icon buttons. Everything a visitor could have typed
 reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `admin-overview.js` (300 lines)
+### `admin-overview.js` (570 lines)
 
-`createOverview(root, {onDenied})` - the Overview tab: headline tiles, event
-mix, paths, terminal commands, devices and AI usage from the four
-`/admin/analytics/*` routes, open to both staff roles. Each URL is written out
+`createOverview(root, {onDenied})` - the Overview tab: headline tiles, an
+events-over-time column chart beside a stacked device split, then event mix,
+paths, terminal commands and AI usage from the four `/admin/analytics/*` routes,
+open to both staff roles. `eventSeries(rows, days, now)` turns the overview's
+`daily_events` into one point per day, zero-filling the days the API omits, and
+past 90 days sums them into weeks counted back from today so a short week is
+never the latest column. The chart is DOM, one tab stop: arrow keys move a
+cursor and a live region reads each value; device colours follow the device,
+never its rank. Each URL is written out
 in full for `test_frontend_api_contract.py`. Only the latest window may paint
 (`loadSeq`): a slower 1-year query used to land after a 7-day one and sit under
 the pressed 7-day button (C14). A failed panel renders a `role="alert"` card

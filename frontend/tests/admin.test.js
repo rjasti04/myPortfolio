@@ -218,6 +218,26 @@ describe('Admin page', () => {
     assert.equal(ip.searchParams.get('days'), '7');
   });
 
+  it('refreshes the open tab on demand and says when it last loaded', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+    assert.match($('admin-updated').textContent, /^Updated /);
+    calls.length = 0;
+
+    $('admin-refresh').click();
+    await settle();
+    // Only the open tab reloads, and it reloads although its window is unchanged.
+    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 4);
+    assert.equal(paths().some((path) => path.endsWith('/ip-activity') || path.endsWith('/admin/users')), false);
+    assert.equal($('admin-refresh').hasAttribute('aria-busy'), false);
+
+    // Signing out takes the timestamp with the figures.
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    await initAdminPage();
+    assert.equal($('admin-updated').textContent, '');
+  });
+
   it('clears every figure when the session ends elsewhere', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
     respond = staff('admin');

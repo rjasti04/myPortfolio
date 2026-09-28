@@ -9,13 +9,29 @@
  * Tokens only (ADR-024, docs/DESIGN.md). Every colour below is a token or a
  * color-mix of one, so both themes and any customised palette carry through.
  * Tints are mixed into `transparent` rather than a surface so they read the
- * same over the card in either theme.
+ * same over the card in either theme. The few dimensions no ramp covers - the
+ * chart's height, a bar's thickness - are named once on .admin-main.
  */
 
 /* --- Shell ---------------------------------------------------------------- */
 
 .admin-main {
+  /* The same stack the SPA's code blocks use, named once for the page. */
+  --admin-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  --admin-trend-height: 184px;
+  --admin-bar-size: 6px;
+  /* Secondary controls - the window, refresh, in-card paging, row actions -
+     keep the full touch target on a touch screen and tighten with a mouse.
+     Either way they clear WCAG 2.2's 24px minimum. */
+  --admin-compact-target: var(--min-touch-target);
+
   min-height: calc(100vh - var(--header-height));
+}
+
+@media (pointer: fine) {
+  .admin-main {
+    --admin-compact-target: calc(var(--min-touch-target) - var(--space-md));
+  }
 }
 
 .admin-main:focus {
@@ -41,6 +57,17 @@
   min-height: 60vh;
 }
 
+/* Every glass surface on the page, blurred once. */
+.admin-state-card,
+.admin-card,
+.admin-kpi,
+.admin-window,
+.admin-refresh,
+.admin-trend-tip {
+  backdrop-filter: blur(var(--blur-xl));
+  -webkit-backdrop-filter: blur(var(--blur-xl));
+}
+
 .admin-state-card {
   display: flex;
   flex-direction: column;
@@ -53,8 +80,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--elev-2);
-  backdrop-filter: blur(var(--blur-xl));
-  -webkit-backdrop-filter: blur(var(--blur-xl));
 }
 
 .admin-state-icon {
@@ -104,16 +129,7 @@
 
 /* --- Hero ------------------------------------------------------------------- */
 
-.admin-hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-lg) var(--space-xl);
-}
-
 .admin-hero-text {
-  flex: 1 1 420px;
   min-width: 0;
 }
 
@@ -134,61 +150,50 @@
 /* .section-title brings the gradient and the underline bar; the lede owns
    the gap to the content, so the title's own margin shrinks. */
 .admin-title.section-title {
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-md);
 }
 
 .admin-lede.section-lede {
+  max-width: 60ch;
   margin-bottom: 0;
   font-size: var(--text-base);
 }
 
-/* The reporting window: one segmented control for every windowed tab. */
-.admin-window {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-3xs);
-  padding: var(--space-2xs);
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  backdrop-filter: blur(var(--blur-xl));
-  -webkit-backdrop-filter: blur(var(--blur-xl));
-}
+/* --- Tabs and the reporting window ------------------------------------------ */
 
-.admin-window-btn {
-  min-height: var(--min-touch-target);
-  padding: 0 var(--space-lg);
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-full);
-  cursor: pointer;
+.admin-tab,
+.admin-window-btn,
+.admin-refresh,
+.admin-btn {
   transition:
     color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard);
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
-.admin-window-btn:hover {
+.admin-tab:hover,
+.admin-window-btn:hover,
+.admin-refresh:hover {
   color: var(--text);
   background: var(--wash-raise);
 }
 
-.admin-window-btn[aria-pressed="true"] {
-  color: var(--on-accent);
-  background: var(--accent-fill);
+/* One row: the sections on the left, the filters that scope them on the
+   right, on a shared hairline the selected tab's underline sits on. */
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--border);
 }
-
-/* --- Tabs ------------------------------------------------------------------- */
 
 .admin-tabs {
   display: flex;
   gap: var(--space-2xs);
+  margin-bottom: -1px;
   overflow-x: auto;
-  border-bottom: 1px solid var(--border);
   scrollbar-width: none;
 }
 
@@ -197,7 +202,6 @@
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--min-touch-target);
-  margin-bottom: -1px;
   padding: var(--space-sm) var(--space-lg);
   color: var(--muted);
   font: inherit;
@@ -208,15 +212,6 @@
   border-bottom: 3px solid transparent;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
-}
-
-.admin-tab:hover {
-  color: var(--text);
-  background: var(--wash-raise);
 }
 
 .admin-tab[aria-selected="true"] {
@@ -228,6 +223,78 @@
   color: var(--accent-text);
 }
 
+.admin-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  margin-left: auto;
+  padding-bottom: var(--space-sm);
+}
+
+.admin-window {
+  display: inline-flex;
+  gap: var(--space-3xs);
+  padding: var(--space-3xs);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+}
+
+.admin-window-btn {
+  min-height: var(--admin-compact-target);
+  padding: 0 var(--space-md);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.admin-window-btn[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+}
+
+.admin-updated {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-updated:empty {
+  display: none;
+}
+
+/* Sized to the window control beside it: its buttons plus its padding and
+   border. */
+.admin-refresh {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--admin-compact-target) + var(--space-xs));
+  height: calc(var(--admin-compact-target) + var(--space-xs));
+  color: var(--muted);
+  font: inherit;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+.admin-refresh[aria-busy="true"] {
+  color: var(--accent-text);
+  cursor: progress;
+}
+
+.admin-refresh[aria-busy="true"] .fas {
+  animation: admin-spin 0.9s linear infinite;
+}
+
 .admin-panel {
   display: flex;
   flex-direction: column;
@@ -236,6 +303,7 @@
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
+/* Refetch keeps the frame: the old figures fade rather than vanish. */
 .admin-panel[data-busy="true"] {
   opacity: 0.6;
 }
@@ -243,8 +311,9 @@
 .admin-panel:focus-visible,
 .admin-tab:focus-visible,
 .admin-window-btn:focus-visible,
+.admin-refresh:focus-visible,
 .admin-btn:focus-visible,
-.admin-select:focus-visible,
+.admin-field:focus-within,
 .admin-search-input:focus-visible,
 .admin-caveats summary:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -260,8 +329,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--elev-1);
-  backdrop-filter: blur(var(--blur-xl));
-  -webkit-backdrop-filter: blur(var(--blur-xl));
 }
 
 .admin-card {
@@ -279,16 +346,26 @@
   margin-bottom: var(--space-lg);
 }
 
+/* The page's one small-caps label: card titles, tile labels, subheads, table
+   heads and the labels the phone layout prints over each cell. */
+.admin-card-title,
+.admin-kpi-label,
+.admin-subhead,
+.admin-table th,
+.admin-table td::before {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
 .admin-card-title {
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
   margin: 0;
-  color: var(--muted);
   font-size: var(--text-sm);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
 }
 
 .admin-card-title .fas {
@@ -299,6 +376,13 @@
   color: var(--muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+.admin-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .admin-card--error {
@@ -322,71 +406,112 @@
 }
 
 .admin-subhead {
-  margin: var(--space-xl) 0 var(--space-sm);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  margin: 0 0 var(--space-md);
 }
 
 /* --- Headline figures ------------------------------------------------------- */
 
 .admin-kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-lg);
 }
 
 .admin-kpi {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
   padding: var(--space-lg) var(--space-xl);
 }
 
-.admin-kpi-label {
-  display: inline-flex;
+.admin-kpi-head {
+  display: flex;
   align-items: center;
   gap: var(--space-sm);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  min-width: 0;
 }
 
-.admin-kpi-label .fas {
+.admin-kpi-icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--space-2xl);
+  height: var(--space-2xl);
   color: var(--accent-text);
+  font-size: var(--text-sm);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
 }
 
-.admin-kpi--live .admin-kpi-label .fas {
-  color: var(--color-success);
-  font-size: 0.6em;
+.admin-kpi-label {
+  min-width: 0;
 }
 
+/* A large standalone figure keeps proportional digits; tabular ones are for
+   columns that have to line up. */
 .admin-kpi-value {
+  margin-top: var(--space-2xs);
   color: var(--text);
   font-size: var(--text-4xl);
   font-weight: var(--weight-extrabold);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
 .admin-kpi-hint {
   color: var(--muted);
   font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+}
+
+.admin-kpi--live .admin-kpi-icon,
+.admin-kpi--quiet .admin-kpi-icon {
+  font-size: var(--text-2xs);
+}
+
+.admin-kpi--live .admin-kpi-icon {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+
+.admin-kpi--live .admin-kpi-icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid color-mix(in srgb, var(--color-success) 55%, transparent);
+  border-radius: inherit;
+  animation: admin-pulse 2.4s var(--ease-enter) infinite;
+}
+
+.admin-kpi--quiet .admin-kpi-icon {
+  color: var(--muted);
+  background: var(--wash-raise);
+}
+
+@keyframes admin-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.75);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
 }
 
 /* The same tile, flat, inside the AI usage card. */
 .admin-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-lg) var(--space-xl);
+  align-content: start;
 }
 
 .admin-stats .admin-kpi {
+  gap: var(--space-2xs);
   padding: 0;
   background: none;
   border: 0;
@@ -397,6 +522,7 @@
 }
 
 .admin-stats .admin-kpi-value {
+  margin-top: 0;
   font-size: var(--text-2xl);
 }
 
@@ -404,109 +530,73 @@
 
 .admin-grid {
   display: grid;
-  align-items: start;
+  align-items: stretch;
   gap: var(--space-lg);
 }
 
 .admin-grid--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-}
-
-.admin-grid--3 > .admin-card {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.admin-grid--3 > .admin-card > .admin-card-body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.admin-grid--3 .admin-bars {
-  min-height: 214px;
-  align-content: start;
-}
-
-.admin-grid--3 .admin-empty {
-  min-height: 214px;
-}
-
-.admin-grid--3 .admin-pager {
-  margin-top: auto;
-  padding: var(--space-sm) 0 0;
-  border-top: 1px solid var(--border);
 }
 
 .admin-grid--split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
-.admin-grid--split > .admin-card {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+/* A paged list keeps its pager on the card's floor, so three cards of
+   different row heights still end on one line. */
+.admin-grid--3 .admin-pager {
+  margin-top: auto;
 }
 
-.admin-grid--split > .admin-card > .admin-card-body {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-/* --- Bars ------------------------------------------------------------------- */
+/* --- Ranked bars ------------------------------------------------------------ */
 
 .admin-bars {
   display: grid;
   align-content: start;
-  gap: var(--space-xs);
-  margin: 0;
+  gap: var(--space-md);
+  margin: 0 0 var(--space-lg);
   padding: 0;
   list-style: none;
 }
 
+.admin-bars:last-child {
+  margin-bottom: 0;
+}
+
 .admin-bar {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: 38px;
-  padding: var(--space-xs) var(--space-md);
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--wash-sink);
+  gap: var(--space-2xs);
+  min-width: 0;
 }
 
-.admin-bar-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--accent-fill) 34%, transparent),
-    color-mix(in srgb, var(--secondary-fill) 26%, transparent)
-  );
-  border-radius: inherit;
-}
-
-.admin-bar-text,
-.admin-bar-value {
-  position: relative;
-}
-
-.admin-bar-text {
+.admin-bar-head {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
   min-width: 0;
 }
 
 .admin-bar-label {
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
+}
+
+/* Regular weight: most monospace faces ship only regular and bold, so a
+   semibold request lands on bold and shouts over the figures beside it. */
+.admin-bar-label--mono {
+  font-family: var(--admin-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+
+.admin-bar-value {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-bar-detail {
@@ -515,10 +605,280 @@
   overflow-wrap: anywhere;
 }
 
-.admin-bar-value {
+.admin-bar-track {
+  display: block;
+  height: var(--admin-bar-size);
+  overflow: hidden;
+  background: var(--wash-sink);
+  border-radius: var(--radius-full);
+}
+
+.admin-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent-fill);
+  border-radius: var(--radius-full);
+}
+
+/* --- Activity trend --------------------------------------------------------- */
+
+.admin-trend-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-2xl);
+  margin: 0 0 var(--space-xl);
+}
+
+.admin-trend-stat dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.admin-trend-stat dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.admin-trend {
+  margin: auto 0 0;
+}
+
+.admin-trend-frame {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: var(--admin-trend-height) auto;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+/* The labels sit in flow and spread to the plot's top, middle and floor;
+   the negative margin centres the first and last on the plot's edges. */
+.admin-trend-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: -0.5em 0;
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+}
+
+.admin-trend-plot {
+  position: relative;
+  cursor: crosshair;
+  border-radius: var(--radius-2xs);
+}
+
+.admin-trend-plot:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: var(--space-xs);
+}
+
+.admin-trend-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.admin-trend-cols {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3xs);
+}
+
+/* Past a month and a half of columns the 2px gap would outweigh the bars. */
+.admin-trend-cols[data-dense="true"] {
+  gap: 1px;
+}
+
+.admin-trend-col {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+}
+
+.admin-trend-bar {
+  width: 100%;
+  max-width: var(--space-xl);
+  background: var(--accent-fill);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.admin-trend-cols.has-active .admin-trend-col:not(.is-active) .admin-trend-bar {
+  opacity: 0.4;
+}
+
+.admin-trend-tip {
+  position: absolute;
+  bottom: calc(100% + var(--space-xs));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-xs) var(--space-md);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--elev-2);
+  transform: translateX(-50%);
+}
+
+.admin-trend-tip[data-edge="start"] {
+  transform: translateX(calc(-1 * var(--space-md)));
+}
+
+.admin-trend-tip[data-edge="end"] {
+  transform: translateX(calc(-100% + var(--space-md)));
+}
+
+.admin-trend-tip-value {
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-trend-tip-label {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+
+.admin-trend-x {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+
+/* --- Device split ----------------------------------------------------------- */
+
+.admin-card--devices .admin-card-body {
+  gap: var(--space-lg);
+}
+
+.admin-split-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  margin: 0;
+}
+
+.admin-split-hero-value {
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-extrabold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+}
+
+.admin-split-hero-label {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* One stacked bar; a 2px gap, not a stroke, separates the segments. */
+.admin-split {
+  display: flex;
+  gap: var(--space-3xs);
+  height: var(--space-md);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+}
+
+.admin-split-seg {
+  flex: 1 1 0;
+  min-width: var(--space-2xs);
+  border-radius: var(--radius-2xs);
+}
+
+.admin-split-seg--accent {
+  background: var(--accent-fill);
+}
+
+.admin-split-seg--secondary {
+  background: var(--secondary-fill);
+}
+
+.admin-split-seg--data {
+  background: var(--data-fill);
+}
+
+.admin-split-seg--muted {
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+
+/* The bar and its legend travel together, on the card's floor, so they end
+   level with the trend chart's axis beside them. */
+.admin-split-key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin-top: auto;
+}
+
+.admin-legend {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-legend-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 3.5ch;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) 0;
+  font-size: var(--text-sm);
+  border-top: 1px solid var(--border);
+}
+
+.admin-legend-swatch {
+  width: var(--space-md);
+  height: var(--space-md);
+  min-width: 0;
+  border-radius: var(--radius-2xs);
+}
+
+.admin-legend-label {
+  font-weight: var(--weight-semibold);
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+
+.admin-legend-value {
   font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
+}
+
+.admin-legend-share {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* --- AI usage --------------------------------------------------------------- */
+
+.admin-ai {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-xl) var(--space-2xl);
+  align-items: start;
+}
+
+.admin-ai-models {
+  min-width: 0;
+  padding-left: var(--space-2xl);
+  border-left: 1px solid var(--border);
 }
 
 /* --- Messages --------------------------------------------------------------- */
@@ -538,7 +898,7 @@
 }
 
 .admin-note {
-  margin-top: var(--space-md);
+  margin-bottom: var(--space-lg);
   font-size: var(--text-xs);
 }
 
@@ -548,7 +908,7 @@
 }
 
 .admin-caveats {
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-sm) var(--space-lg);
   color: var(--muted);
   font-size: var(--text-sm);
   background: var(--surface-soft);
@@ -560,7 +920,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: 28px;
+  min-height: var(--admin-compact-target);
   color: var(--text);
   font-weight: var(--weight-semibold);
   cursor: pointer;
@@ -571,7 +931,7 @@
 }
 
 .admin-caveats ul {
-  margin: var(--space-sm) 0 0;
+  margin: var(--space-xs) 0 var(--space-sm);
   padding-left: var(--space-xl);
   line-height: var(--leading-relaxed);
 }
@@ -596,8 +956,8 @@
 .admin-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-md) var(--space-lg);
+  align-items: center;
+  gap: var(--space-md);
 }
 
 .admin-search {
@@ -622,10 +982,10 @@
   pointer-events: none;
 }
 
-.admin-search-input,
-.admin-select {
+.admin-search-input {
   width: 100%;
   min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg) 0 calc(var(--space-lg) + var(--space-xl));
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
@@ -634,26 +994,44 @@
   border-radius: var(--radius-full);
 }
 
-.admin-search-input {
-  padding: 0 var(--space-lg) 0 calc(var(--space-lg) + 24px);
-}
-
-.admin-select {
-  padding: 0 var(--space-lg);
-  cursor: pointer;
-}
-
+/* A labelled select as one pill: the label reads inside it, so the toolbar
+   keeps a single baseline instead of a caption floating over each filter. */
 .admin-field {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2xs);
-  min-width: 150px;
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-xs) 0 var(--space-lg);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  cursor: pointer;
 }
 
 .admin-field-label {
   color: var(--muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.admin-select {
+  min-width: 0;
+  min-height: calc(var(--min-touch-target) - 2px);
+  padding: 0 var(--space-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  background: var(--select-bg);
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+
+/* The pill shows focus for the select inside it. */
+.admin-select:focus-visible {
+  outline: none;
 }
 
 .admin-btn {
@@ -672,10 +1050,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .admin-btn:hover:not(:disabled) {
@@ -684,7 +1058,7 @@
 
 .admin-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .admin-btn--primary {
@@ -698,12 +1072,12 @@
 }
 
 .admin-btn--accent {
-  background: var(--accent-soft);
+  color: var(--accent-text);
   border-color: var(--accent-mild);
 }
 
 .admin-btn--accent:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-fill) 32%, transparent);
+  background: var(--accent-soft);
 }
 
 .admin-btn--danger {
@@ -724,6 +1098,18 @@
   color: var(--text);
 }
 
+.admin-btn--sm {
+  min-height: var(--admin-compact-target);
+  padding: 0 var(--space-md);
+  font-size: var(--text-xs);
+}
+
+.admin-btn--icon {
+  width: var(--admin-compact-target);
+  min-height: var(--admin-compact-target);
+  padding: 0;
+}
+
 /* --- Tables ----------------------------------------------------------------- */
 
 .admin-table-wrap {
@@ -739,22 +1125,29 @@
   border-spacing: 0;
 }
 
+/* Eight columns on the Users table: 12px sides keep them inside the card at
+   desktop width, with the outer edges kept to the card's own 16px. */
 .admin-table th {
-  padding: var(--space-sm) var(--space-lg);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  padding: var(--space-sm) var(--space-md);
   white-space: nowrap;
   background: var(--wash-sink);
   border-bottom: 1px solid var(--border);
 }
 
 .admin-table td {
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-md);
   vertical-align: middle;
   border-bottom: 1px solid var(--border);
+}
+
+.admin-table th:first-child,
+.admin-table td:first-child {
+  padding-left: var(--space-lg);
+}
+
+.admin-table th:last-child,
+.admin-table td:last-child {
+  padding-right: var(--space-lg);
 }
 
 .admin-table tbody tr:last-child td {
@@ -793,19 +1186,26 @@
   font-size: var(--text-xs);
 }
 
+/* "since", "until" and "on" lines under a badge: one line, never three. */
+.admin-stack > .admin-small {
+  white-space: nowrap;
+}
+
 .admin-time {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+/* The address, then its badges on the same line while they fit. */
 .admin-ip {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-sm);
 }
 
 .admin-ip-address {
-  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  font-family: var(--admin-mono);
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
 }
@@ -846,7 +1246,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-md);
-  min-width: 250px;
+  min-width: 230px;
 }
 
 .admin-avatar {
@@ -873,7 +1273,7 @@
 }
 
 .admin-cell-action {
-  min-width: 170px;
+  min-width: 150px;
 }
 
 .admin-nowrap {
@@ -949,6 +1349,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* In a card: a hairline, the range, two small arrows. */
+.admin-pager--compact {
+  padding: var(--space-sm) 0 0;
+}
+
+.admin-pager--compact .admin-pager-range {
+  font-size: var(--text-xs);
+}
+
+.admin-pager-steps {
+  display: inline-flex;
+  gap: var(--space-2xs);
+}
+
+.admin-pager--compact .admin-btn--icon {
+  border-color: var(--border);
+}
+
 /* --- Loading ---------------------------------------------------------------- */
 
 .admin-results {
@@ -985,7 +1403,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .admin-spinner,
-  .admin-skeleton-line {
+  .admin-skeleton-line,
+  .admin-refresh[aria-busy="true"] .fas,
+  .admin-kpi--live .admin-kpi-icon::after {
     animation: none;
   }
 }
@@ -993,6 +1413,20 @@
 /* --- Responsive ------------------------------------------------------------- */
 
 @media (width <= 1100px) {
+  /* Five tiles as three over two, both rows full: a six-column grid where
+     the first three take two columns each and the last two take three. */
+  .admin-kpis {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .admin-kpi {
+    grid-column: span 2;
+  }
+
+  .admin-kpi:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+
   .admin-grid--3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1001,40 +1435,69 @@
   .admin-grid--3 > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
+
+  .admin-updated {
+    display: none;
+  }
 }
 
 @media (width <= 860px) {
-  .admin-grid--split {
+  .admin-grid--split,
+  .admin-ai {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-ai-models {
+    padding-top: var(--space-xl);
+    padding-left: 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 }
 
 @media (width <= 760px) {
+  .admin-main {
+    --admin-trend-height: 140px;
+  }
+
   .admin-grid--3 {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .admin-hero {
+  /* Stacked: the sections, then the filters, each a full row. */
+  .admin-nav {
     flex-direction: column;
     align-items: stretch;
+    gap: var(--space-md);
+    border-bottom: 0;
   }
 
-  .admin-hero-text {
-    flex-basis: auto;
-  }
-
-  .admin-window {
-    display: flex;
-  }
-
-  .admin-window-btn {
-    flex: 1 1 0;
-    padding: 0 var(--space-sm);
+  .admin-tabs {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .admin-tab {
     flex: 1 1 0;
     justify-content: center;
+    margin-bottom: -1px;
+  }
+
+  /* With the window hidden (Users) the refresh keeps to the right. */
+  .admin-controls {
+    justify-content: flex-end;
+    margin-left: 0;
+    padding-bottom: 0;
+  }
+
+  .admin-window {
+    display: flex;
+    flex: 1 1 auto;
+  }
+
+  .admin-window-btn {
+    flex: 1 1 0;
+    padding: 0 var(--space-xs);
   }
 
   .admin-card {
@@ -1054,6 +1517,11 @@
     gap: var(--space-md);
   }
 
+  .admin-kpi,
+  .admin-kpi:nth-child(n + 4) {
+    grid-column: auto;
+  }
+
   /* Five tiles in two columns leave the last alone; give it the row. */
   .admin-kpis > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
@@ -1067,12 +1535,24 @@
     font-size: var(--text-2xl);
   }
 
+  .admin-trend-stats {
+    gap: var(--space-md) var(--space-xl);
+  }
+
+  .admin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .admin-toolbar > * {
     flex: 1 1 100%;
   }
 
-  .admin-field {
+  .admin-toolbar > .admin-field {
     flex: 1 1 140px;
+  }
+
+  .admin-select {
+    flex: 1 1 auto;
   }
 }
 
@@ -1107,7 +1587,9 @@
     border-bottom: 0;
   }
 
-  .admin-table td {
+  .admin-table td,
+  .admin-table td:first-child,
+  .admin-table td:last-child {
     padding: 0;
     border: 0;
   }
@@ -1116,11 +1598,7 @@
     content: attr(data-label);
     display: block;
     margin-bottom: var(--space-3xs);
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    text-transform: uppercase;
+    font-size: var(--text-2xs);
   }
 
   .admin-table .admin-cell-ip,
@@ -1153,5 +1631,9 @@
 
   .admin-pager {
     padding: var(--space-sm);
+  }
+
+  .admin-pager--compact {
+    padding: var(--space-sm) 0 0;
   }
 }

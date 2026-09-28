@@ -36,7 +36,7 @@ const ADMIN_ONLY_TABS = new Set(["visitors", "users"]);
 // Tabs whose figures depend on the reporting window.
 const WINDOWED_TABS = new Set(["overview", "visitors"]);
 const LEDES = {
-  admin: "Traffic, AI usage, visitor addresses and accounts. Every figure is fetched live, after the API has confirmed your role.",
+  admin: "Traffic, AI usage, visitor addresses and accounts on rjasti.com.",
   superuser: "Traffic and AI usage across every visitor session. Visitor addresses and accounts stay with the site's admin.",
 };
 
@@ -48,6 +48,8 @@ let days = 30;
 let tabs = null;
 // The window each tab last loaded for; null means "not loaded since reset".
 const loadedFor = { overview: null, visitors: null, users: null };
+// When each tab last painted, for the "Updated" line beside the refresh.
+const loadedAt = { overview: null, visitors: null, users: null };
 let menuListeners = null;
 // Set when a tab's own request was refused. The gate then asks /auth/me again:
 // a revoked role reads as denied, and a role the API still reports but the
@@ -87,8 +89,10 @@ function clearPrivateContent() {
   for (const name of TABS) {
     getTabs()[name].clear();
     loadedFor[name] = null;
+    loadedAt[name] = null;
   }
   role = null;
+  showUpdated();
   const badge = $("admin-role-badge");
   if (badge) badge.replaceChildren();
   const who = $("admin-who");
@@ -215,13 +219,30 @@ function tabFromHash() {
   return allowedTabs().includes(name) ? name : "overview";
 }
 
-function loadTab(name) {
+function showUpdated() {
+  const node = $("admin-updated");
+  if (!node) return;
+  const at = loadedAt[activeTab];
+  node.textContent = at
+    ? `Updated ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : "";
+}
+
+/** `force` reloads a tab already loaded for this window - the refresh button. */
+function loadTab(name, { force = false } = {}) {
   if (!role || !allowedTabs().includes(name)) return;
   const wanted = WINDOWED_TABS.has(name) ? days : "all";
-  if (loadedFor[name] === wanted) return;
+  if (!force && loadedFor[name] === wanted) return;
   loadedFor[name] = wanted;
   const tab = getTabs()[name];
-  return name === "users" ? tab.load() : tab.load(days);
+  const pending = name === "users" ? tab.load() : tab.load(days);
+  return Promise.resolve(pending).then((painted) => {
+    if (painted) {
+      loadedAt[name] = new Date();
+      if (name === activeTab) showUpdated();
+    }
+    return painted;
+  });
 }
 
 function selectTab(name, { focus = false, updateHash = true } = {}) {
@@ -238,6 +259,7 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
   if (focus) $(`admin-tab-${name}`).focus();
   // The window picker only means something to the windowed tabs.
   $("admin-window").hidden = !WINDOWED_TABS.has(name);
+  showUpdated();
   if (updateHash && window.location.hash !== `#${name}`) {
     window.history.replaceState(null, "", name === "overview" ? window.location.pathname : `#${name}`);
   }
@@ -281,6 +303,21 @@ function bindWindowPicker() {
     }
     // The open tab reloads now; the other windowed tab on its next visit.
     loadTab(activeTab);
+  });
+}
+
+function bindRefresh() {
+  const button = $("admin-refresh");
+  button.addEventListener("click", async () => {
+    // aria-busy rather than `disabled`: disabling the focused button would
+    // drop keyboard focus to the page while the tab reloads.
+    if (button.getAttribute("aria-busy") === "true") return;
+    button.setAttribute("aria-busy", "true");
+    try {
+      await loadTab(activeTab, { force: true });
+    } finally {
+      button.removeAttribute("aria-busy");
+    }
   });
 }
 
@@ -353,6 +390,7 @@ function boot() {
   initThemeCustomizer();
   bindTabs();
   bindWindowPicker();
+  bindRefresh();
   // The same pull-to-refresh the SPA uses; `.js-enabled` switches the
   // browser's own off, so without this there would be none.
   new PullToRefresh(document.scrollingElement || document.documentElement, () => window.location.reload());
