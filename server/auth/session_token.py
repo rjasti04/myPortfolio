@@ -31,8 +31,41 @@ SESSION_ID_HEADER = "X-Session-ID"
 SESSION_TOKEN_QUERY = "session_token"
 # Set at session creation and sent automatically on same-origin requests,
 # including EventSource, which cannot set headers. This is what let the token
-# come out of the query string.
+# come out of the query string. The cookie is named per session - see
+# `session_cookie_name` - and this is the prefix.
 SESSION_TOKEN_COOKIE = "rj_session_token"
+
+
+def session_cookie_name(session_id: UUID | str) -> str:
+    """The cookie that carries one session's token.
+
+    Every tab starts its own session, but cookies are shared by the whole
+    browser. Under a single name each new tab overwrote the last one's token,
+    so the older tab's EventSource sent a token for the wrong session and its
+    stream was refused with a 403. One name per session lets them coexist.
+    """
+    return f"{SESSION_TOKEN_COOKIE}_{session_id}"
+
+
+# The browser sends every session's cookie on every request to the site. At
+# ~120 bytes each, a few dozen push the Cookie header past Apache's 8 KB
+# request-header limit, and from then on every request - pages included -
+# fails with a 400 until they expire.
+MAX_SESSION_COOKIES = 20
+
+
+def surplus_session_cookies(request: Request) -> list[str]:
+    """Session cookies to retire so that, counting the one about to be set, at
+    most MAX_SESSION_COOKIES remain.
+
+    Oldest first: browsers list cookies that share a path in creation order
+    (RFC 6265 section 5.4), and `request.cookies` keeps the header's order. A
+    retired cookie costs its tab only the live stream - every other call sends
+    the token as a header.
+    """
+    prefix = f"{SESSION_TOKEN_COOKIE}_"
+    names = [name for name in request.cookies if name.startswith(prefix)]
+    return names[: max(0, len(names) - MAX_SESSION_COOKIES + 1)]
 
 
 def sign_session(session_id: UUID | str) -> str:
@@ -50,7 +83,9 @@ def token_matches(session_id: UUID | str, token: Optional[str]) -> bool:
     return hmac.compare_digest(sign_session(session_id), token)
 
 
-def _extract(request: Request, query_token: Optional[str]) -> Optional[str]:
+def _extract(
+    request: Request, session_id: UUID | str, query_token: Optional[str]
+) -> Optional[str]:
     """Header first, then cookie, then the query parameter.
 
     The query parameter existed only because EventSource cannot set headers, so
@@ -59,9 +94,14 @@ def _extract(request: Request, query_token: Optional[str]) -> Optional[str]:
     A cookie covers EventSource on a same-origin API, so the query parameter is
     now a deprecated fallback: still accepted so a client cached from before
     this deploy keeps working, but nothing issues one any more.
+
+    The unsuffixed cookie is the same kind of fallback, for a session created
+    before cookies were named per session. It is still checked against the id,
+    so it can only ever unlock the session it was issued for.
     """
     return (
         request.headers.get(SESSION_TOKEN_HEADER)
+        or request.cookies.get(session_cookie_name(session_id))
         or request.cookies.get(SESSION_TOKEN_COOKIE)
         or query_token
     )
@@ -75,7 +115,7 @@ def assert_session_access(
     Deliberately identical whether or not the session exists, so this cannot be
     used to test which ids are real.
     """
-    if not token_matches(session_id, _extract(request, query_token)):
+    if not token_matches(session_id, _extract(request, session_id, query_token)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="A valid session token is required for this session.",
@@ -100,7 +140,7 @@ def verified_session_id(request: Request) -> Optional[UUID]:
         session_id = UUID(raw)
     except ValueError:
         return None
-    return session_id if token_matches(session_id, _extract(request, None)) else None
+    return session_id if token_matches(session_id, _extract(request, session_id, None)) else None
 
 
 async def require_session_access(

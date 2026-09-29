@@ -311,9 +311,11 @@ async def test_session_creation_sets_the_token_as_a_cookie(async_client):
     )
     assert response.status_code == 201
 
-    cookie = response.cookies.get("rj_session_token")
+    body = response.json()
+    # Named per session, so a second tab's session cannot overwrite this one's.
+    cookie = response.cookies.get(f"rj_session_token_{body['session_id']}")
     assert cookie, "the session token must be issued as a cookie"
-    assert cookie == response.json()["session_token"]
+    assert cookie == body["session_token"]
 
     header = response.headers["set-cookie"]
     assert "HttpOnly" in header, "no script on the page should be able to read it"

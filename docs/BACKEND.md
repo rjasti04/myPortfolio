@@ -253,7 +253,7 @@ streaming generator, its telemetry write and its transcript persistence.
 `create_session`, `session_heartbeat`, `end_session`, `get_session`. Creation
 resolves the client IP server-side via `client_ip_from_request` (honouring
 `X-Forwarded-For` only from a trusted proxy), truncates the user agent to 512
-characters, signs the capability token, and sets the `rj_session_token` cookie
+characters, signs the capability token, and sets the `rj_session_token_<session_id>` cookie
 (`HttpOnly`, `SameSite=Strict`, `Secure` only over HTTPS so plain-HTTP local
 development still works, `Max-Age` 24h). The three other handlers depend on
 `require_session_access`.

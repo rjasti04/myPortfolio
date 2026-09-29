@@ -14,7 +14,12 @@ import uuid
 
 import pytest
 
-from server.auth.session_token import sign_session
+from server.auth.session_token import (
+    MAX_SESSION_COOKIES,
+    SESSION_TOKEN_COOKIE,
+    session_cookie_name,
+    sign_session,
+)
 
 
 async def _new_session(async_client):
@@ -185,19 +190,81 @@ async def test_a_session_cookie_does_not_unlock_another_session(async_client, su
     """
     victim_id, _ = await _new_session(async_client)
 
-    # Creating the attacker's session replaces the cookie with *their* token,
-    # which is exactly the state a real attacker would be in.
-    _, _attacker_headers = await _new_session(async_client)
+    # The attacker is another browser, so their jar never held the victim's
+    # cookie - only the one their own session was issued.
+    _drop_credentials(async_client)
+    _, attacker_headers = await _new_session(async_client)
 
-    response = await async_client.get(f"/api/sessions/{victim_id}{suffix}")
-    assert response.status_code == 403
+    own_cookie = await async_client.get(f"/api/sessions/{victim_id}{suffix}")
+
+    # Nor does relabelling their token as the victim's cookie help: the name
+    # picks which cookie is read, the HMAC still decides.
+    async_client.cookies.set(session_cookie_name(victim_id), attacker_headers["X-Session-Token"])
+    relabelled = await async_client.get(f"/api/sessions/{victim_id}{suffix}")
+    _drop_credentials(async_client)
+
+    assert own_cookie.status_code == 403
+    assert relabelled.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_second_session_in_the_same_browser_leaves_the_first_one_working(async_client):
+    """Every tab starts its own session, but a browser has one cookie jar.
+
+    Under a single cookie name the second tab's session overwrote the first
+    tab's token, so the first tab's EventSource - which has only the cookie -
+    was refused and its Activity pill read "Not live · use Refresh".
+    """
+    _drop_credentials(async_client)
+    first_id, _ = await _new_session(async_client)
+    second_id, _ = await _new_session(async_client)
+
+    # Cookie only, as EventSource sends it. /events runs the stream's exact
+    # check and, unlike the stream, answers instead of holding the line open.
+    first = await async_client.get(f"/api/sessions/{first_id}/events")
+    second = await async_client.get(f"/api/sessions/{second_id}/events")
+    _drop_credentials(async_client)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_creating_a_session_retires_the_oldest_cookies_past_the_cap(async_client):
+    """One cookie per session means one more per tab, all sent on every request
+    to the site. Uncapped, a few dozen tabs in a day push the Cookie header past
+    the web server's limit and every request to the site fails."""
+    _drop_credentials(async_client)
+    ids = [(await _new_session(async_client))[0] for _ in range(MAX_SESSION_COOKIES + 2)]
+    held = [name for name in async_client.cookies if name.startswith(f"{SESSION_TOKEN_COOKIE}_")]
+    _drop_credentials(async_client)
+
+    assert held == [session_cookie_name(session_id) for session_id in ids[2:]]
+
+
+@pytest.mark.asyncio
+async def test_the_unsuffixed_cookie_still_unlocks_only_its_own_session(async_client):
+    """A session created before cookies were named per session holds its token
+    under the bare name, and a tab keeps its session across reloads."""
+    own_id, own_headers = await _new_session(async_client)
+    other_id, _ = await _new_session(async_client)
+    _drop_credentials(async_client)
+    async_client.cookies.set(SESSION_TOKEN_COOKIE, own_headers["X-Session-Token"])
+
+    own = await async_client.get(f"/api/sessions/{own_id}/events")
+    other = await async_client.get(f"/api/sessions/{other_id}/events")
+    _drop_credentials(async_client)
+
+    assert own.status_code == 200
+    assert other.status_code == 403
 
 
 @pytest.mark.asyncio
 async def test_a_forged_cookie_is_refused(async_client):
     session_id, _ = await _new_session(async_client)
     _drop_credentials(async_client)
-    async_client.cookies.set("rj_session_token", "0" * 64)
+    async_client.cookies.set(session_cookie_name(session_id), "0" * 64)
+    async_client.cookies.set(SESSION_TOKEN_COOKIE, "0" * 64)
 
     response = await async_client.get(f"/api/sessions/{session_id}/events")
     assert response.status_code == 403

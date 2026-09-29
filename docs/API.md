@@ -53,13 +53,18 @@ session id (`hmac(JWT_SECRET, "analytics-session:{session_id}")`), returned in
 the response body **and** set as a cookie:
 
 ```
-Set-Cookie: rj_session_token=<hex>; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400
+Set-Cookie: rj_session_token_<session_id>=<hex>; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400
 ```
 
 Present it on every session-scoped call, in this precedence order:
 
 1. `X-Session-Token: <token>` — preferred for `fetch`
-2. `rj_session_token` cookie — automatic, and the only option for `EventSource`
+2. `rj_session_token_<session_id>` cookie — automatic, and the only option for
+   `EventSource`. Named per session because each tab starts its own session and
+   a single name let the newest tab overwrite the others' tokens. Creating a
+   session keeps the 20 newest and retires the rest, which holds the Cookie
+   header well under the web server's 8 KB limit. The bare `rj_session_token`
+   issued before per-session names is still read
 3. `?session_token=<token>` — **deprecated**, still accepted for clients cached
    from before the cookie existed; nothing issues one any more
 
@@ -450,7 +455,7 @@ before storage.
 { "session_id": "550e8400-…", "session_token": "9f2c…e41a", "started_at": "2026-01-15T10:30:00Z" }
 ```
 
-Also sets the `rj_session_token` cookie. Client IP is resolved server-side
+Also sets the `rj_session_token_<session_id>` cookie. Client IP is resolved server-side
 (`X-Forwarded-For` honoured only from a trusted proxy) — it is never accepted
 from the body. **The token is issued exactly once, here.** Store it with the id.
 
