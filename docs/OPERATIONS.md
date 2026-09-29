@@ -464,7 +464,7 @@ driven from two paths precisely to prevent that, and
 ### The activity dashboard shows no live events
 
 Check in order: is a session token present (`sessionStorage.rj_session_id` and
-the `rj_session_token` cookie)? Does `GET /sessions/{id}/stream` return 429
+the `rj_session_token_<session_id>` cookie for that id)? Does `GET /sessions/{id}/stream` return 429
 (stream cap reached)? Does `/system/pipeline` show `fastapi.listeners > 0`? With
 more than one API process, `ENABLE_PG_FANOUT` must be on or an event ingested by
 one worker never reaches a listener on another.

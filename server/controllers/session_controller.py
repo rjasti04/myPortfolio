@@ -10,9 +10,10 @@ from server.models.session import UserSession
 from server.schemas.session import SessionCreate, SessionEnd
 from server.config.settings import TRUSTED_PROXY_NETWORKS
 from server.auth.session_token import (
-    SESSION_TOKEN_COOKIE,
     require_session_access,
+    session_cookie_name,
     sign_session,
+    surplus_session_cookies,
 )
 from server.utils.ip_utils import client_ip_from_request
 
@@ -60,14 +61,17 @@ async def create_session(
     # having to carry it in the query string, where it ended up in the access
     # log and in browser history. HttpOnly keeps it out of reach of any script
     # on the page, including a compromised third-party bundle.
+    # Set only over TLS in production. Left off for plain-HTTP local
+    # development, where the browser would otherwise drop the cookie.
+    secure = request.url.scheme == "https"
+    for name in surplus_session_cookies(request):
+        response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="strict")
     response.set_cookie(
-        key=SESSION_TOKEN_COOKIE,
+        key=session_cookie_name(session_db.session_id),
         value=token,
         httponly=True,
         samesite="strict",
-        # Set only over TLS in production. Left off for plain-HTTP local
-        # development, where the browser would otherwise drop the cookie.
-        secure=request.url.scheme == "https",
+        secure=secure,
         path="/",
         max_age=60 * 60 * 24,
     )

@@ -271,7 +271,8 @@ token = hmac_sha256(JWT_SECRET, "analytics-session:" + session_id)
 - **Constant-time comparison** — `hmac.compare_digest`; a plain `==` leaks the
   shared prefix length through timing.
 - **Transport** — `X-Session-Token` header (preferred), an `HttpOnly;
-  SameSite=Strict` cookie (automatic, and the only option for `EventSource`), or
+  SameSite=Strict` cookie named per session, `rj_session_token_<session_id>`
+  (automatic, and the only option for `EventSource`), or
   a deprecated `?session_token=` query parameter kept only for clients cached
   from before the cookie existed. The query form put a bearer credential into
   the web server's access log, browser history and any `Referer` the page
@@ -566,7 +567,7 @@ fails if an event type or the session cookie is missing from it.
 | In-memory rate limiting | Budgets are per process; N instances means N× the limit | Redis-backed limiter (ADR-012) |
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
-| No CSRF tokens | Mitigated: the API is JSON + bearer token, and the one cookie is `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
+| No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
 | Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |

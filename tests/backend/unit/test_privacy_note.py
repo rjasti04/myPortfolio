@@ -20,6 +20,7 @@ def test_every_event_type_is_disclosed():
 
 
 def test_the_session_cookie_is_disclosed_by_name():
-    from server.auth.session_token import SESSION_TOKEN_COOKIE
+    from server.auth.session_token import session_cookie_name
 
-    assert f"<code>{SESSION_TOKEN_COOKIE}</code>" in PRIVACY_PAGE.read_text(encoding="utf-8")
+    disclosed = f"<code>{session_cookie_name('&lt;session id&gt;')}</code>"
+    assert disclosed in PRIVACY_PAGE.read_text(encoding="utf-8")

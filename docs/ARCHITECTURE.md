@@ -269,7 +269,7 @@ analytics.js                    FastAPI                     PostgreSQL
 POST /sessions           ──►  create UserSession
                               sign HMAC capability token
                          ◄──  { session_id, session_token }
-                              + Set-Cookie rj_session_token (HttpOnly, Strict)
+                              + Set-Cookie rj_session_token_<id> (HttpOnly, Strict)
 
 trackEvent(...)  → queue (localStorage, namespaced per session)
   flush on: 10 queued · 2s timer · visibilitychange · pagehide

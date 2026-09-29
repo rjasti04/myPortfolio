@@ -1587,7 +1587,7 @@ pathological pair and says what was left out.
 | `rj-json:preferences` | localStorage | `json/json-main.js` | Active tab, indent, path dialect, convert format. The **document itself** is written here only while "Remember my document" is on, which defaults to off — people paste tokens into JSON tools |
 | `rj-diff:preferences` | localStorage | `diff/diff-ui.js`, `diff/diff-main.js` | Active tab, split/unified view, the four normalisation toggles, wrap and context |
 | `rj-diff:left`, `rj-diff:right` | localStorage | `diff/diff-ui.js` | The two panes, written **only** while "Remember my panes" is on. It defaults to off, and switching it off deletes both keys rather than just stopping the writes |
-| `rj_session_token` | **cookie** | the API | Same token, `HttpOnly; SameSite=Strict` — what `EventSource` sends |
+| `rj_session_token_<session_id>` | **cookie** | the API | Same token, `HttpOnly; SameSite=Strict` — what `EventSource` sends. One per session, so tabs do not overwrite each other's |
 
 A session stored before capability tokens existed is discarded on load, so a
 fresh one is created rather than issuing calls that will be refused.
