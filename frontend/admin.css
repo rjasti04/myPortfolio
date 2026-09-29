@@ -12,7 +12,8 @@
  * same over the card in either theme. The few dimensions no ramp covers - the
  * chart's height, a bar's thickness - are named once on .admin-main, and on
  * .admin-embed: the SPA's App activity tab, which draws the Overview and
- * switches this file on the first time the tab opens (index.html).
+ * switches this file on the first time the tab opens, and the tab row that
+ * carries its controls (index.html).
  */
 
 /* --- Shell ---------------------------------------------------------------- */
@@ -1493,7 +1494,8 @@
     padding-bottom: 0;
   }
 
-  .admin-controls:not(:has(#admin-refresh)):not(:has(#admin-window:not([hidden]))) {
+  /* By id: the SPA's App activity controls hold neither, and stay. */
+  #admin-controls:not(:has(#admin-refresh)):not(:has(#admin-window:not([hidden]))) {
     display: none;
   }
 

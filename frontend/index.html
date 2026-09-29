@@ -1631,16 +1631,35 @@
         <!-- Two views of one table. Session activity is your visit alone and
              needs no account; App activity is the admin page's Overview - the
              same report, drawn by the same module - open to every visitor,
-             and nothing else from that page comes with it. -->
-        <div class="act-tabs" id="act-tabs" role="tablist" aria-label="Activity views">
-          <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
-            aria-controls="act-panel-session" aria-selected="true">
-            <i class="fas fa-user" aria-hidden="true"></i><span>Session activity</span>
-          </button>
-          <button type="button" class="act-tab" role="tab" id="act-tab-app" data-tab="app"
-            aria-controls="act-panel-app" aria-selected="false" tabindex="-1">
-            <i class="fas fa-chart-line" aria-hidden="true"></i><span>App activity</span>
-          </button>
+             and nothing else from that page comes with it.
+             One row, as on the admin page: the views on the left, App
+             activity's window and refresh on the right. Those reuse the admin
+             page's controls, which admin.css styles once the tab switches it
+             on, and .admin-embed is what carries that file's sizing tokens. -->
+        <div class="act-nav admin-embed">
+          <div class="act-tabs" id="act-tabs" role="tablist" aria-label="Activity views">
+            <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
+              aria-controls="act-panel-session" aria-selected="true">
+              <i class="fas fa-user" aria-hidden="true"></i><span>Session activity</span>
+            </button>
+            <button type="button" class="act-tab" role="tab" id="act-tab-app" data-tab="app"
+              aria-controls="act-panel-app" aria-selected="false" tabindex="-1">
+              <i class="fas fa-chart-line" aria-hidden="true"></i><span>App activity</span>
+            </button>
+          </div>
+          <div class="admin-controls" id="app-act-controls" hidden>
+            <div class="admin-window" id="app-act-window" role="group" aria-label="Reporting window">
+              <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
+              <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
+              <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
+              <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
+            </div>
+            <span class="admin-updated" id="app-act-updated"></span>
+            <button type="button" class="admin-refresh" id="app-act-refresh" title="Refresh App activity"
+              aria-label="Refresh App activity">
+              <i class="fas fa-rotate-right" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
 
         <div class="act-panel" id="act-panel-session" role="tabpanel" aria-labelledby="act-tab-session">
@@ -1760,26 +1779,8 @@
           </div>
         </div>
 
-        <!-- Holds no figures in its markup: app-activity.js fetches them on demand.
-             The window and refresh reuse the admin page's controls, which
-             admin.css styles once the tab switches it on. -->
+        <!-- Holds no figures in its markup: app-activity.js fetches them on demand. -->
         <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app" hidden>
-          <div class="act-app-head">
-            <div class="admin-controls" id="app-act-controls" hidden>
-              <div class="admin-window" id="app-act-window" role="group" aria-label="Reporting window">
-                <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
-                <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
-                <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
-                <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
-              </div>
-              <span class="admin-updated" id="app-act-updated"></span>
-              <button type="button" class="admin-refresh" id="app-act-refresh" title="Refresh App activity"
-                aria-label="Refresh App activity">
-                <i class="fas fa-rotate-right" aria-hidden="true"></i>
-              </button>
-            </div>
-          </div>
-
           <div class="admin-panel" id="app-act-overview"></div>
         </div>
 
