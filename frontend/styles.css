@@ -9514,14 +9514,24 @@ nav a:focus-visible .nav-shortcut {
 }
 
 /* ── Tabs ─────────────────────────────────────────────────────────────
-   Session activity and App activity, underlined on one hairline: the admin
-   page's .admin-tab, restated because admin.css only arrives once App
-   activity is opened. */
+   One row: Session activity and App activity on the left, App activity's
+   window and refresh on the right, on a shared hairline the selected tab's
+   underline sits on. The admin page's .admin-nav and .admin-tab, restated
+   because admin.css only arrives once App activity is opened; the controls
+   themselves are admin.css's. */
+.act-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+
 .act-tabs {
   display: flex;
   gap: var(--space-2xs);
-  margin-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--border);
 }
 
 .act-tab {
@@ -9560,19 +9570,28 @@ nav a:focus-visible .nav-shortcut {
   color: var(--accent-text);
 }
 
-/* ── App activity ─────────────────────────────────────────────────────
-   The report itself is admin.css's; this is only its frame - the
-   reporting window and refresh. */
-.act-app-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: var(--space-lg);
+/* The controls scope App activity alone. On Session activity they keep
+   their place, so the tabs hold still as the views switch. */
+.act-nav:has(#act-tab-app[aria-selected="false"]) #app-act-controls {
+  visibility: hidden;
 }
 
+/* Stacked, as on the admin page: the tabs, then the controls, each a full
+   row - which on Session activity the controls give up. */
 @media (width <= 768px), (orientation: portrait) {
-  .act-app-head {
-    width: 100%;
+  .act-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-md);
+    border-bottom: 0;
+  }
+
+  .act-tabs {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .act-nav:has(#act-tab-app[aria-selected="false"]) #app-act-controls {
+    display: none;
   }
 }
 
