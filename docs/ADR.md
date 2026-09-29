@@ -493,7 +493,9 @@ installed with `--require-hashes`.
 
 ### Consequences
 - Adding a dependency means regenerating **both** locks.
-- CI tests Python 3.10 *and* 3.12, which is what proves the universal resolve.
+- CI tests Python 3.11, the production host's interpreter. It tested 3.10 and
+  3.12 until 2026-09-29, when it was found that neither was the host's version;
+  the lock still installs on the 3.10 floor, but CI no longer proves it.
 - `test_dependency_locks.py` asserts every direct dependency is pinned, every pin
   carries a hash, and the two locks agree.
 

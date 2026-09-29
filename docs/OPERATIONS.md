@@ -65,22 +65,29 @@ Two workflow files share one definition of the checks:
 
 | File | Runs on | Does |
 | :--- | :--- | :--- |
-| `.github/workflows/ci.yml` | Pull requests to `main`, and when called | Every check (see [Quality gates](#quality-gates)). On `main` it also uploads the release |
-| `.github/workflows/deploy.yml` | Push to `main` | Calls `ci.yml` on the pushed commit, then deploys that run's release |
+| `.github/workflows/ci.yml` | Pull requests to `main`, and when called | Every check (see [Quality gates](#quality-gates)) |
+| `.github/workflows/deploy.yml` | Push to `main` | Skips the checks if the pull request's run already covered this exact tree, otherwise calls `ci.yml` on the pushed commit; builds the release; deploys it |
 | `.github/workflows/weekly-audit.yml` | Mondays 04:00 UTC, or by hand | Re-scans an unchanged `main` for newly published advisories |
 
 ```
- pull request ──► ci.yml            the review signal; builds, never deploys
+ pull request ──► ci.yml            the review signal; never deploys
 
  push to main ──► deploy.yml
                     │
-                    ├─ ci      uses ./.github/workflows/ci.yml - same commit,
-                    │          same run, no secrets
-                    │   agent config · workflow lint · frontend · backend 3.10
-                    │   + 3.12 · migrations  (parallel)
+                    ├─ pr-check  did the merged PR's ci.yml run pass on a
+                    │            branch that already held main's previous tip?
+                    │   yes ──► ci skipped
+                    │   no  ──► ci  uses ./.github/workflows/ci.yml - same
+                    │               commit, same run, no secrets
+                    │     agent config · workflow lint · frontend · backend
+                    │     3.11 · migrations  (parallel)
+                    │
+                    ├─ build     npm ci → npm run build, no secrets (parallel
+                    │            with pr-check)
                     │   └─► release-<sha> = dist/ + COMMIT + dist.sha256
                     │
-                    └─ deploy  needs: ci (every check green); one at a time
+                    └─ deploy  needs build, and ci green or proven by pr-check;
+                        one at a time
                         tip-of-main check → download + verify the release
                         → SSH key → snapshot → verify sources
                         → rsync server/ and dist/ → pip install --require-hashes
@@ -90,37 +97,47 @@ Two workflow files share one definition of the checks:
                         roll back → confirm health
 ```
 
-### Why the checks run twice and the deploy runs none
+### When `main` runs the checks again
 
 A pull request's run tests `refs/pull/N/merge`, GitHub's trial merge of the
 branch into `main` as `main` stood when the run started. That commit never
 exists on `main`: merging makes a new squash commit. If anything else merged in
-between, its tree is a combination nobody has tested.
+between, its tree is a combination nobody has tested, and a merge queue (which
+would test the exact commit) is only available to organization-owned
+repositories.
 
-A merge queue tests the exact commit that lands, but merge queues are only
-available to organization-owned repositories. So the checks run again on the
-push, once, against the commit that will ship. That run gates the deploy, and
-its build is what the deploy ships.
+So `pr-check` proves, from the API, that the pull request's run covered the
+tree being pushed. It skips `ci` only if all four hold:
 
-Reusing the pull request's result instead would take three things: strict
-up-to-date branch protection, a tree comparison, and a fallback for when either
-fails. That is more machinery than the minute or so it would save.
+1. A pull request merged into `main` has this commit as its `merge_commit_sha`.
+2. The latest `ci.yml` run on that pull request's head concluded `success`.
+3. `compare/<before>...<head>` is `ahead` or `identical`: the branch already
+   contained `main`'s previous tip, so the trial merge CI tested was the branch
+   head itself.
+4. The pushed commit's tree is the head's tree.
+
+Anything else runs `ci.yml` on the pushed commit, as every push used to: a
+direct push, a branch that was behind `main`, a red or missing run, an API
+error. `pr-check` never fails the run itself; it only decides.
+
+Turn on **Require branches to be up to date before merging** in the branch
+protection for `main` and condition 3 holds for every merge, so every merge
+skips the second run.
 
 Nothing is repeated inside the deploy. It installs no npm package, builds
-nothing and runs no test. It ships the release `ci.yml` built, checked and
-hashed a minute earlier in the same workflow run.
+nothing and runs no test. It ships the release the `build` job made a minute
+earlier in the same workflow run.
 
 ### How the release is bound to its commit
 
-- `ci.yml` runs *inside* `deploy.yml`'s run, because `./` resolves to the same
-  commit. Both jobs therefore see one `github.sha`.
-- `frontend-check` builds `dist/` and runs every check against it. It then
+- `build` checks out `github.sha`, runs `npm ci` and `npm run build`, and
   stages `release/`:
   - a copy of `dist/`
   - `COMMIT`, holding the SHA
   - `dist.sha256`, a digest per file
 
-  It uploads this as `release-<sha>` with `include-hidden-files: true`.
+  It uploads this as `release-<sha>` with `include-hidden-files: true`. It holds
+  no secrets, which is the point: building runs package code.
 - `deploy` downloads `release-<sha>` from the current run only (no `run-id`).
   Before the SSH key is written, it stops unless three things hold: `COMMIT` is
   this run's SHA, every listed file verifies, and nothing unlisted is present.
@@ -134,8 +151,10 @@ redirects went with it.
 ### Concurrency
 
 - **Checks**: job-level groups per ref, `cancel-in-progress: true`. A newer push
-  to the same pull request, or to `main`, cancels the older run's checks. A run
-  whose `ci` was cancelled never deploys; the newer run does.
+  to the same pull request, or to `main` when `ci` runs there, cancels the older
+  run's checks. A run whose `ci` was cancelled never deploys; the newer run
+  does. When `ci` is skipped, the deploy queue and the tip-of-`main` check below
+  do the same job.
 - **Deploy**: group `production-deploy`, `cancel-in-progress: false`. One
   deploy runs and at most one waits. A newer waiting deploy replaces an older
   one, so a burst of merges ships only the newest. Nothing interrupts a running
@@ -151,9 +170,11 @@ binary is pinned by version and sha256.
 
 ## Quality gates
 
-All five jobs in `ci.yml` run on every pull request and on every push to
-`main`, in parallel, and the deploy needs every one of them. Their job names
-are what branch protection matches, so they stay stable.
+All five jobs in `ci.yml` run on every pull request, in parallel, and again on
+a push to `main` unless [`pr-check`](#when-main-runs-the-checks-again) shows the
+pull request's run already covered that tree. The deploy needs every one of them
+green, in one run or the other. Their job names are what branch protection
+matches, so they stay stable.
 
 ### `agent-config-check` (5 min)
 
@@ -185,23 +206,26 @@ track the pin, so bump the version and checksum together.
 8. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
    packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
    `dependencies`). An unreachable advisory endpoint is a warning, not a failure
-9. On a push to `main` only, `release/` is staged and uploaded as
-   `release-<sha>`, kept a day, dotfiles included. It holds `dist/`, `COMMIT`
-   and `dist.sha256`; see
-   [How the release is bound to its commit](#how-the-release-is-bound-to-its-commit)
 
-### `backend-check` (15 min, Python 3.10 **and** 3.12)
+The release the deploy ships is not this job's `dist/`: `deploy.yml`'s `build`
+job makes it, so it exists whether or not `ci.yml` ran on `main`. See
+[How the release is bound to its commit](#how-the-release-is-bound-to-its-commit).
 
-`fail-fast: false`, so one interpreter failing still reports the other. Both
-versions are tested because the host's interpreter is not pinned by this
-repository, and the lock is resolved `--universal` precisely so one set of pins
-covers the range — this job is what proves it.
+### `backend-check` (15 min, Python 3.11)
+
+Python 3.11 because the production host runs 3.11.14: the suite tests the
+interpreter that ships. It used to run 3.10 and 3.12, the declared floor and a
+newer release, and neither was the host's. The job is a one-entry matrix, so
+the version appears once and in the check name — change it with the host, and
+update the branch protection's required check to match. The 3.10 floor is still
+declared (`ruff.toml`'s `py310`, the locks' `--python-version 3.10`), but only
+ruff's syntax target enforces it now.
 
 1. `pip install --require-hashes -r server/requirements-dev.txt` (a superset of
    the runtime lock resolved in one pass, so CI can never test against a
    different version of a shared package than production installs)
 2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip` —
-   **blocking**, on the 3.10 leg only (both legs install the same lock)
+   **blocking**
 3. `ruff check server tests`
 4. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
    The suite is CPU-bound (bcrypt at production cost in the auth tests), and
@@ -221,11 +245,10 @@ Environment: `TESTING=true`, `DATABASE_URL=sqlite+aiosqlite:///:memory:`,
 test-only `JWT_SECRET`.
 
 The chat persona evals in `tests/evals/` are part of this suite, because
-`pytest.ini`'s `testpaths` collects them. They run on both interpreters and gate
-the deploy. A separate `agent-evals.yml` used to run the same six tests a
+`pytest.ini`'s `testpaths` collects them, and they gate the deploy. A separate `agent-evals.yml` used to run the same six tests a
 second time, and it gated nothing.
 
-### `migration-check` (15 min, Python 3.10, `postgres:16` service)
+### `migration-check` (15 min, Python 3.11, `postgres:16` service)
 
 The pytest suite builds its schema with `Base.metadata.create_all` against
 SQLite, so **migrations are never executed by any test** and a model that had
@@ -246,15 +269,18 @@ against production. This job closes that gap:
 
 ## Deployment
 
-Runs only on a push to `main`, and only once every job in the same run's `ci`
-has succeeded. `needs: ci` is the gate the workflow engine enforces. There is no
-status lookup to get wrong, and no other run's result can satisfy it.
+Runs only on a push to `main`, and only once `build` has succeeded and the
+checks are green for this commit: either every job in the same run's `ci`
+succeeded, or `ci` was skipped because `pr-check` proved the pull request's run
+covered this exact tree. The workflow engine enforces both through `needs:` and
+the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
+`pr-check` never starts it.
 
 | Step | What it does | Why it exists |
 | :--- | :--- | :--- |
 | Checkout `github.sha` | Pins to the commit that triggered the run | Checking out the branch would deploy whatever `main` points at when the job starts, not what the gates passed |
 | **Refuse a superseded commit** | `git ls-remote` must report `github.sha` as the tip of `main`; a failed lookup also stops the job | A re-run keeps its original commit, so re-running an old run rebuilds and ships that old commit. GitHub also does not guarantee a concurrency queue's order. Without this check, an older commit could land over a newer one, and the smoke test would pass, because it compares against the run's own build. The newer commit's run deploys it |
-| Download the release | `release-<sha>`, which `ci.yml` built and checked in this run; no `run-id`, so no other run's artifact | This job used to run `npm ci` and `npm run build` itself, *after* writing a root-equivalent SSH key to disk. One compromised package's install script would have been root on the host. It now runs no package code at all |
+| Download the release | `release-<sha>`, which the `build` job made in this run; no `run-id`, so no other run's artifact | This job used to run `npm ci` and `npm run build` itself, *after* writing a root-equivalent SSH key to disk. One compromised package's install script would have been root on the host. It now runs no package code at all |
 | **Verify the release** | `COMMIT` equals `github.sha`; `sha256sum -c` over every listed file; the file count equals the manifest's | Runs before the SSH key exists. A file lost or altered between build and deploy fails here instead of on the site. The dotfile loss described [above](#how-the-release-is-bound-to-its-commit) is exactly what it catches |
 | Configure SSH | Writes the key from `env:` (never `${{ }}` inside `run:`); uses `EC2_HOST_KEY` if set, else `ssh-keyscan` with a warning | Pinned host key means the deploy refuses to talk to anything else |
 | **Snapshot** | `rsync` of `server/` and the web root into `deploy-backups/<UTC stamp>/`, records `alembic current`, repoints `current`, prunes to 10 | Everything after this is recoverable. A single `.prev` pair reached exactly one release back — two bad deploys and the last good one was gone |
@@ -271,7 +297,7 @@ status lookup to get wrong, and no other run's result can satisfy it.
 | Check | Why it belongs here |
 | :--- | :--- |
 | Tip-of-`main` check | `main` can move between the checks finishing and the deploy starting |
-| Release verification | Proves the bytes that arrived are the bytes CI hashed, across the upload/download hop |
+| Release verification | Proves the bytes that arrived are the bytes the `build` job hashed, across the upload/download hop |
 | Snapshot | Captures the state of the host, not of the repository |
 | `alembic upgrade head` | Changes the production schema. CI proves only that the chain applies to an empty database |
 | Units active + health probe | Import-time configuration (`JWT_SECRET`, `DATABASE_URL`) exists only on the host |
@@ -284,14 +310,16 @@ status lookup to get wrong, and no other run's result can satisfy it.
 
 | Situation | What happens |
 | :--- | :--- |
+| The pull request's run already covered this tree | `ci` is skipped; `deploy` starts once `build` succeeds |
 | Every check passes | `deploy` starts, then runs its tip check and release verification |
 | A check fails | `ci` fails, `deploy` never starts, and the host is untouched |
+| The build fails | `deploy` never starts, and the host is untouched |
 | The checks are cancelled (a newer push superseded them) | `deploy` never starts; the newer run deploys |
-| The checks are still running | `deploy` waits on `needs: ci` |
+| The checks or the build are still running | `deploy` waits on `needs:` |
 | No run at all (an invalid workflow, `[skip ci]`) | Nothing deploys; the next push to `main` carries the change |
 | The release is missing or expired | The download fails before the SSH key is written, so nothing on the host changes |
 | The release does not match the commit | Verification fails before the SSH key is written |
-| Two commits merge close together | The older run's checks are cancelled, so it never deploys. If they had already finished, its deploy is replaced while waiting, or refused once `main` has moved |
+| Two commits merge close together | If `ci` runs, the older run's checks are cancelled, so it never deploys. If they had already finished, or `ci` was skipped, its deploy is replaced while waiting, or refused once `main` has moved |
 | Two deploys are triggered close together | They run one at a time, and a newer waiting deploy replaces an older one. A running deploy is never cancelled by another |
 | The deploy fails after files are copied | Automatic [rollback](#rollback), then a health confirmation |
 | A migration succeeds, then the deploy fails | Code rolls back, the schema does not. Migrations must be backward-compatible (below), and the snapshot records the pre-deploy revision |
@@ -466,7 +494,7 @@ way.
 
 ### A deploy failed verifying the release
 
-The release that arrived is not what `ci.yml` built for this commit, and
+The release that arrived is not what the `build` job made for this commit, and
 nothing reached the host. The error names the file:
 
 | Error | Meaning |
