@@ -159,7 +159,8 @@
   margin-bottom: var(--space-md);
 }
 
-.admin-lede.section-lede {
+.admin-lede.section-lede,
+.admin-lede {
   max-width: 60ch;
   margin-bottom: 0;
   font-size: var(--text-base);

@@ -4345,11 +4345,13 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    lede then owns the gap to the content. `:has()` rather than a modifier class
    so adding a lede is a one-line markup change - same approach as the
    `body:has(#home.active)` rules in the router region. */
-.section-title:has(+ .section-lede) {
+.section-title:has(+ .section-lede),
+.section-title:has(+ p) {
   margin-bottom: var(--space-lg);
 }
 
-.section-lede {
+.section-lede,
+.section-title + p {
   max-width: 68ch;
   margin: 0 0 var(--space-2xl);
   color: var(--muted);

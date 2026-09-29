@@ -264,14 +264,13 @@ def build_skill_tags(data: dict) -> str:
 # and carries its own level-1 heading; the class is what styles it either way.
 # An optional comment between the <section> and its title is skipped, because
 # two sections now explain in one why their title is visually hidden.
-# The intro is matched on `class="section-lede"` specifically, not on a bare
-# <p>. #resume's first paragraph after the title is `.section-actions` - the
-# View/Download buttons - and a looser `<p[^>]*>` would index "View Resume
-# Download" as that section's summary.
+# The intro is matched on a bare `<p>` or `class="section-lede"`, excluding
+# other classes like `.section-actions` (the View/Download buttons) so a looser
+# `<p[^>]*>` won't index "View Resume Download" as that section's summary.
 SECTION_TITLE = re.compile(
     r'<section id="(?P<id>[\w-]+)"[^>]*>\s*(?:<!--.*?-->\s*)?'
     r'<h1 class="section-title">(?P<title>.*?)</h1>'
-    r'(?:\s*<p class="section-lede">(?P<intro>.*?)</p>)?',
+    r'(?:\s*<p(?: class="section-lede")?>(?P<intro>.*?)</p>)?',
     re.S,
 )
 
