@@ -106,6 +106,10 @@
      replaces main's padding entirely and still has to land its panel on the
      same line the document sections land theirs. */
   --page-pad-block-start: clamp(20px, 2.6vw, 34px);
+  /* main's side padding, hoisted for the same reason: #ai replaces main's
+     padding and still has to hold its panel to the width #contact's card
+     gets. */
+  --page-pad-inline: clamp(14px, 4vw, 56px);
   /* The extra step a section takes when it opens on an elevated card rather
      than a heading - #contact's .contact-section and #ai's .ai-container.
      A card carries its own border and shadow, so it needs more air under the
@@ -2272,7 +2276,7 @@ main {
   flex: 1;
   width: min(1280px, 100%);
   margin: 0 auto;
-  padding: var(--page-pad-block-start) clamp(14px, 4vw, 56px) 40px;
+  padding: var(--page-pad-block-start) var(--page-pad-inline) 40px;
   position: relative;
 }
 
@@ -6955,6 +6959,7 @@ body.dark-theme .skill-tag.primary {
        full-bleed column, and the extra air is what keeps the first card from
        reading as attached to it. */
     --page-pad-block-start: 48px;
+    --page-pad-inline: 14px;
     scroll-padding-top: calc(var(--header-height) + 28px);
     /* 0 while the bar is hidden - see MOBILE BOTTOM NAV. Every consumer of
        this token (main's bottom padding, #home's block padding,
@@ -7000,7 +7005,7 @@ body.dark-theme .skill-tag.primary {
   }
 
   main {
-    padding: var(--page-pad-block-start) 14px 88px;
+    padding: var(--page-pad-block-start) var(--page-pad-inline) 88px;
   }
 
   /* A view that OPENS WITH ITS OWN HEADING does not need the full
@@ -11211,8 +11216,9 @@ nav a:focus-visible .nav-shortcut {
 }
 
 .js-enabled main:has(> #ai.active) {
-  /* What is left between the panel and the side and bottom edges of the
-     viewport. */
+  /* What is left between the panel and the bottom edge of the viewport. The
+     sides are main's own --page-pad-inline, so the panel is exactly as wide
+     as #contact's card at every width. */
   --ai-gutter: 12px;
   /* The top is deliberately not the gutter. Both the header and the panel are
      elevated surfaces with their own shadow, and at the gutter's 12px the two
@@ -11231,11 +11237,10 @@ nav a:focus-visible .nav-shortcut {
      desktop, and 20 against 62 on a phone, where the panel's shadow ran into
      the pill's.
 
-     All of which holds on a DESKTOP only. Below 1150px --ai-header-gap is
-     overridden further down this region so the sum lands on --space-xl: on a
-     phone the pages worth matching are the title-led ones, which open that
-     tight, and 62px of air above a shell that is already fighting for
-     viewport height is the wrong trade there. */
+     That holds down to 641px, where --page-pad-block-start's own override
+     carries it. At 640px and below #contact drops its card offset and opens
+     on a flat 24px, so --ai-header-gap is overridden to match further down
+     this region. */
   --ai-header-gap: calc(var(--page-pad-block-start) + var(--page-card-offset) - var(--header-sticky-offset, 16px));
 
   display: flex;
@@ -11243,7 +11248,7 @@ nav a:focus-visible .nav-shortcut {
   min-height: 0;
   padding-block:
     calc(var(--header-sticky-offset, 16px) + var(--ai-header-gap)) calc(var(--ai-gutter) + var(--mobile-bottom-nav-height, 0px) + env(safe-area-inset-bottom, 0px));
-  padding-inline: var(--ai-gutter);
+  padding-inline: var(--page-pad-inline);
 }
 
 .js-enabled #ai.active {
@@ -12935,20 +12940,8 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 /* ── Below 1150px ──
-   The gutter tightens, and the top gap stops following #contact. On a phone
-   the shell rule's desktop reasoning produces 62px of visible air above the
-   panel, and the title-led views (#resume, #hobbies, #apps, #activity) now
-   open on --space-xl instead - see the rule beside `main`'s mobile padding in
-   RESPONSIVE. #ai follows them rather than #contact here.
-
-   The token, not the padding, is what moves: the shell composes its
-   padding-block start as --header-sticky-offset plus --ai-header-gap, so
-   subtracting the offset here has the padding add it straight back and the
-   sum lands on --space-xl exactly. Same var() spelling as the padding on
-   purpose - the two cancel whatever the offset is, so the header shrinking
-   again cannot reopen the gap. This has to live here rather than in that
-   RESPONSIVE block: media queries add no specificity, and the shell rule
-   that sets --ai-header-gap comes later in the file.
+   The bottom gutter tightens. The sides need nothing here: they read
+   --page-pad-inline, whose own override already drops it to #contact's 14px.
 
    The header is shorter here too and its sticky offset drops to 10px; flex
    measures the first for itself, so it is not restated. The mobile bar is in
@@ -12957,7 +12950,21 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 @media (width <=1150px) {
   .js-enabled main:has(> #ai.active) {
     --ai-gutter: 8px;
-    --ai-header-gap: calc(var(--space-xl) - var(--header-sticky-offset, 16px));
+  }
+}
+
+/* ── 640px and below ──
+   The top gap keeps following #contact, which opens on a flat 24px of main
+   padding here with no card offset (see `main:has(> #contact.active)` in
+   RESPONSIVE). The token, not the padding, is what moves: the shell composes
+   its padding-block start as --header-sticky-offset plus --ai-header-gap, so
+   subtracting the offset here has the padding add it straight back and the
+   sum lands on 24px exactly, whatever the offset is. This has to live here
+   rather than beside the #contact rule: media queries add no specificity,
+   and the shell rule that sets --ai-header-gap comes later in the file. */
+@media (width <=640px) {
+  .js-enabled main:has(> #ai.active) {
+    --ai-header-gap: calc(24px - var(--header-sticky-offset, 16px));
   }
 }
 
