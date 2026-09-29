@@ -4523,12 +4523,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 /* #endregion */
 
 /* #region EXPERIENCE --------------------------------------------------*/
-/* Experience */
-#resume {
-  max-width: min(100%, 960px);
-  margin-inline: auto;
-}
-
 /* Where the resume links land, so the file stays one tap away.
 
    This used to be `grid-auto-columns: 1fr` holding two buttons, which forced a
@@ -4589,15 +4583,20 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
    The .item primitive is shared with #contact's card, so the two leaks it
    sends here - a translateY(-4px) hover lift and an accent hover border - are
-   reset below rather than removed from the primitive. */
+   reset below rather than removed from the primitive.
+
+   Its width, padding and radius are #contact's card's, at every width: the
+   section spans main's full column, and the padding steps down at the same
+   two breakpoints .contact-section does (see the media rules at the end of
+   this region). */
 #resume .item {
-  --card-pad-block: clamp(24px, 3vw, 32px);
-  --card-pad-inline: clamp(24px, 3vw, 32px);
+  --card-pad-block: 48px;
+  --card-pad-inline: 48px;
   position: relative;
   overflow: hidden;
   margin: 0;
   padding: var(--card-pad-block) var(--card-pad-inline);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: var(--card-bg);
   box-shadow: var(--elev-2);
   transition:
@@ -4931,14 +4930,25 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   color: var(--accent-text);
 }
 
+/* #contact's card padding below the desktop: the shared .item's 22px through
+   1150px, then .contact-section's own 32px by 20px from 640px down. */
+@media (width <=1150px) {
+  #resume .item {
+    --card-pad-block: 22px;
+    --card-pad-inline: 22px;
+  }
+}
+
+@media (width <=640px) {
+  #resume .item {
+    --card-pad-block: 32px;
+    --card-pad-inline: 20px;
+  }
+}
+
 @media (width <=768px) {
   #resume .section-title {
     margin-bottom: var(--space-xl);
-  }
-
-  #resume .item {
-    --card-pad-block: var(--space-xl);
-    --card-pad-inline: var(--space-lg);
   }
 
   #resume .item+.item {
@@ -4995,11 +5005,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 }
 
 @media (width <=480px) {
-  #resume .item {
-    --card-pad-block: var(--space-lg);
-    --card-pad-inline: var(--space-lg);
-  }
-
   #resume .item::before {
     width: 3px;
   }
