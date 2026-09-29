@@ -76,7 +76,16 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
   let loadSeq = 0;
   let resultsHost = null;
 
+  function restoreRefresh() {
+    const refreshBtn = document.getElementById("admin-refresh");
+    const controls = document.getElementById("admin-controls") || document.querySelector(".admin-controls");
+    if (refreshBtn && controls && root.contains(refreshBtn)) {
+      controls.appendChild(refreshBtn);
+    }
+  }
+
   function clear() {
+    restoreRefresh();
     loadSeq += 1;
     root.replaceChildren();
     resultsHost = null;
@@ -92,23 +101,27 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
   }
 
   function build() {
+    restoreRefresh();
     root.replaceChildren();
     const toolbar = el("div", "admin-toolbar");
     const restart = () => {
       offset = 0;
       fetchPage();
     };
+    const searchForm = searchField({
+      id: "admin-users-search",
+      label: "Search email or username",
+      placeholder: "Email or username",
+      value: search,
+      onSubmit: (value) => {
+        search = value;
+        restart();
+      },
+    });
+    const refreshBtn = document.getElementById("admin-refresh");
     toolbar.append(
-      searchField({
-        id: "admin-users-search",
-        label: "Search email or username",
-        placeholder: "Email or username",
-        value: search,
-        onSubmit: (value) => {
-          search = value;
-          restart();
-        },
-      }),
+      searchForm,
+      ...(refreshBtn ? [refreshBtn] : []),
       selectField({
         id: "admin-users-role",
         label: "Role",

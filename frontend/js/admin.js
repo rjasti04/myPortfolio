@@ -35,10 +35,6 @@ const TABS = ["overview", "visitors", "users"];
 const ADMIN_ONLY_TABS = new Set(["visitors", "users"]);
 // Tabs whose figures depend on the reporting window.
 const WINDOWED_TABS = new Set(["overview", "visitors"]);
-const LEDES = {
-  admin: "Traffic, AI usage, visitor addresses and accounts on rjasti.com.",
-  superuser: "Traffic and AI usage across every visitor session. Visitor addresses and accounts stay with the site's admin.",
-};
 
 let booted = false;
 let gateSeq = 0;
@@ -86,6 +82,11 @@ function getTabs() {
 
 /** Everything a previous caller could have seen goes, before anything else. */
 function clearPrivateContent() {
+  const refreshBtn = $("admin-refresh");
+  const controls = $("admin-controls") || document.querySelector(".admin-controls");
+  if (refreshBtn && controls && !controls.contains(refreshBtn)) {
+    controls.appendChild(refreshBtn);
+  }
   for (const name of TABS) {
     getTabs()[name].clear();
     loadedFor[name] = null;
@@ -259,6 +260,18 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
   if (focus) $(`admin-tab-${name}`).focus();
   // The window picker only means something to the windowed tabs.
   $("admin-window").hidden = !WINDOWED_TABS.has(name);
+  const refreshBtn = $("admin-refresh");
+  const controls = $("admin-controls") || document.querySelector(".admin-controls");
+  if (name !== "users") {
+    if (refreshBtn && controls && !controls.contains(refreshBtn)) {
+      controls.appendChild(refreshBtn);
+    }
+  } else {
+    const userSearch = $("admin-panel-users")?.querySelector(".admin-search");
+    if (refreshBtn && userSearch && refreshBtn.previousElementSibling !== userSearch) {
+      userSearch.after(refreshBtn);
+    }
+  }
   showUpdated();
   if (updateHash && window.location.hash !== `#${name}`) {
     window.history.replaceState(null, "", name === "overview" ? window.location.pathname : `#${name}`);
@@ -332,7 +345,6 @@ function applyRole(user) {
     el("span", "", role === "admin" ? "Admin" : "Superuser")
   );
   $("admin-who").textContent = `Signed in as ${user.username || user.email}`;
-  $("admin-lede").textContent = LEDES[role];
   for (const name of TABS) {
     $(`admin-tab-${name}`).hidden = !allowedTabs().includes(name);
   }

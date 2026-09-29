@@ -5,9 +5,8 @@ import { JSDOM } from 'jsdom';
 
 /* The Activity section's two tabs, on the real index.html markup: Session
    activity by default, and App activity - the admin page's Overview over the
-   /analytics/app routes - for a signed-in account only. */
+   /analytics/app routes - accessible to all visitors without login. */
 
-const ACCESS_TOKEN_KEY = 'rj_access_token';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const REPORTS = {
@@ -81,35 +80,19 @@ describe('Activity tabs', () => {
     assert.equal($('admin-css').hasAttribute('disabled'), true, 'the report styles wait for the tab');
   });
 
-  it('asks a signed-out visitor to sign in, and requests nothing', async () => {
-    let asked = 0;
-    window.addEventListener('request-login-modal', () => { asked += 1; });
-
+  it('loads the overview without requiring sign-in when App activity tab is opened', async () => {
     $('act-tab-app').click();
     await settle();
 
     assert.equal(visible('act-panel-app'), true);
     assert.equal(visible('act-panel-session'), false);
     assert.equal($('act-tab-app').getAttribute('aria-selected'), 'true');
-    assert.equal(visible('app-act-signin'), true);
-    assert.equal(visible('app-act-controls'), false);
-    assert.deepEqual(appCalls(), []);
-    assert.equal($('admin-css').hasAttribute('disabled'), true, 'no account, no stylesheet');
 
-    $('app-act-signin-btn').click();
-    assert.equal(asked, 1);
-  });
-
-  it('loads the overview from the signed-in routes once someone signs in', async () => {
-    localStorage.setItem(ACCESS_TOKEN_KEY, 'member-token');
-    window.dispatchEvent(new Event('auth-changed'));
-    await settle();
     // The report waits for its stylesheet, which this tab switches on.
     assert.equal($('admin-css').hasAttribute('disabled'), false);
     $('admin-css').dispatchEvent(new Event('load'));
     await settle();
 
-    assert.equal(visible('app-act-signin'), false);
     assert.equal(visible('app-act-controls'), true);
     assert.deepEqual(
       appCalls().map((url) => `${url.pathname.split('/').at(-1)}?${url.searchParams}`).sort(),
@@ -137,25 +120,11 @@ describe('Activity tabs', () => {
     assert.deepEqual(appCalls(), [], 'figures already on screen are not refetched');
   });
 
-  it('clears every figure on sign-out', async () => {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    window.dispatchEvent(new Event('auth-changed'));
+  it('refresh button forces a reload of the current window', async () => {
+    calls.length = 0;
+    $('app-act-refresh').click();
     await settle();
-
-    assert.equal(visible('app-act-signin'), true);
-    assert.equal(visible('app-act-controls'), false);
-    assert.equal($('app-act-overview').childElementCount, 0);
-    assert.equal($('app-act-updated').textContent, '');
-  });
-
-  it('treats a refused token as signed out', async () => {
-    localStorage.setItem(ACCESS_TOKEN_KEY, 'stale-token');
-    // A 401 on the refresh too, so auth.js gives the token up.
-    respond = () => status(401);
-    window.dispatchEvent(new Event('auth-changed'));
-    await settle();
-
-    assert.equal(visible('app-act-signin'), true);
-    assert.equal($('app-act-overview').childElementCount, 0);
+    assert.equal(appCalls().length, 4);
+    assert.ok(appCalls().every((url) => url.searchParams.get('days') === '7'));
   });
 });

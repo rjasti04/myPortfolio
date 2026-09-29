@@ -10,25 +10,25 @@ export const CONTENT_INDEX = [
   {
     "section": "resume",
     "title": "Experience",
-    "text": "Eight years at one company, growing from Data Engineer to Principal across data engineering, database administration, backend and cloud.",
+    "text": "",
     "kind": "section"
   },
   {
     "section": "hobbies",
     "title": "Interests & Hobbies",
-    "text": "What I do when I am away from the keyboard.",
+    "text": "",
     "kind": "section"
   },
   {
     "section": "apps",
     "title": "Apps",
-    "text": "Side projects that live outside this page. Each one is built from scratch and runs entirely in your browser.",
+    "text": "",
     "kind": "section"
   },
   {
     "section": "activity",
     "title": "Activity",
-    "text": "What this page has recorded about your own visit, live, and once you sign in, how the whole site is used. What the site keeps, and for how long, is in the privacy note.",
+    "text": "",
     "kind": "section"
   },
   {

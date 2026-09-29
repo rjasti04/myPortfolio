@@ -144,12 +144,15 @@ describe('Admin page', () => {
     $('admin-tab-users').click();
     await settle();
     assert.equal(paths().filter((path) => path.endsWith('/admin/users')).length, 1);
-    // The users list does not depend on the reporting window.
+    // The users list does not depend on the reporting window; refresh sits in the toolbar.
     assert.equal(visible('admin-window'), false);
+    assert.equal($('admin-refresh').parentElement.classList.contains('admin-toolbar'), true);
+    assert.equal($('admin-refresh').previousElementSibling.classList.contains('admin-search'), true);
 
-    // Going back does not refetch what is already on screen.
+    // Going back does not refetch what is already on screen, and restores the refresh.
     $('admin-tab-overview').click();
     await settle();
+    assert.equal($('admin-refresh').parentElement.id, 'admin-controls');
     assert.equal(paths().filter((path) => path.includes('/admin/analytics/overview')).length, 1);
   });
 

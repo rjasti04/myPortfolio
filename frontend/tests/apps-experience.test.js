@@ -240,7 +240,6 @@ test("sections with a lede feed it to the Ctrl+K index", () => {
   );
 
   const ledes = [...d.querySelectorAll(".section-lede")];
-  assert.ok(ledes.length >= 4, `expected ledes on the content sections, found ${ledes.length}`);
 
   for (const lede of ledes) {
     const sectionId = lede.closest("section").id;
