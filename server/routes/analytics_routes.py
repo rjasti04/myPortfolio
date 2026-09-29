@@ -18,11 +18,10 @@ different things from the same table.
 
 The four aggregate reports - overview, funnel, commands, llm - are served twice.
 Under `/admin/analytics` they take `require_superuser`, as the admin page always
-has. Under `/analytics/app` they take any signed-in account, for the SPA's App
-activity tab: the same function and the same payload, so the two can never
-drift. Only the gate differs, and it is a route dependency rather than a
-parameter so one handler can carry either. `ip-activity` has no such twin: IP
-addresses stay with the admin.
+has. Under `/analytics/app` they are served without authentication, for the SPA's
+App activity tab: the same function and the same payload, so the two can never
+drift. Only the gate differs: the admin route requires superuser while the app
+route is public. `ip-activity` has no such twin: IP addresses stay with the admin.
 """
 
 import ipaddress
@@ -33,7 +32,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import get_current_user, require_admin, require_superuser
+from server.auth.dependencies import require_admin, require_superuser
 from server.db.database import get_db
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
@@ -42,12 +41,11 @@ from server.models.user import User
 from server.schemas.admin import IpActivityItem, IpActivityResponse
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
-# The same totals for any signed-in account. Kept off /admin on purpose:
+# The same totals without authentication. Kept off /admin on purpose:
 # test_admin_management.py holds every /admin route to a staff role.
 app_router = APIRouter(prefix="/analytics/app", tags=["App activity"])
 
 STAFF = [Depends(require_superuser)]
-SIGNED_IN = [Depends(get_current_user)]
 
 # A year is the longest window offered. `ix_events_created_type` and
 # `ix_user_sessions_started_at` let every panel skip what falls before the
@@ -66,7 +64,7 @@ def _window(days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS)) -> int:
 
 
 @router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=STAFF)
-@app_router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=SIGNED_IN)
+@app_router.get("/overview", summary="Sessions, visitors and event mix over a window")
 async def overview(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
@@ -127,7 +125,7 @@ async def overview(
 
 
 @router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=STAFF)
-@app_router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=SIGNED_IN)
+@app_router.get("/funnel", summary="Which paths visitors reach, and where they go next")
 async def funnel(
     days: int = Depends(_window),
     limit: int = Query(default=10, ge=1, le=25),
@@ -235,7 +233,7 @@ async def funnel(
 
 
 @router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=STAFF)
-@app_router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=SIGNED_IN)
+@app_router.get("/commands", summary="Which terminal commands visitors actually run")
 async def commands(
     days: int = Depends(_window),
     limit: int = Query(default=25, ge=1, le=100),
@@ -294,7 +292,7 @@ async def commands(
 
 
 @router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)
-@app_router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=SIGNED_IN)
+@app_router.get("/llm", summary="Bedrock token spend and cache efficiency")
 async def llm_usage(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),

@@ -1,4 +1,4 @@
-import { CONTACT_EMAIL } from "./config.js";
+import { CONTACT_EMAIL, CONTACT_PHONE } from "./config.js";
 import { copyText, showToast, isNetworkOnline } from "./utils.js";
 import { API_BASE, isApiConfigured, trackEvent } from "./analytics.js";
 import { triggerConfetti, confettiPresets } from "./confetti.js";
@@ -108,7 +108,8 @@ function setSubmitState(form, submitBtn, isSubmitting) {
     : submitBtn.dataset.defaultLabel || CONTACT_FORM_SUBMIT_LABEL;
 }
 
-let copyResetTimer = null;
+let copyEmailResetTimer = null;
+let copyPhoneResetTimer = null;
 
 function copyEmailToClipboard() {
   const copyEmailBtn = document.getElementById("copy-email-btn");
@@ -126,8 +127,8 @@ function copyEmailToClipboard() {
       if (statusText) {
         statusText.textContent = "Copied!";
         copyEmailBtn.dataset.copied = "true";
-        clearTimeout(copyResetTimer);
-        copyResetTimer = setTimeout(() => {
+        clearTimeout(copyEmailResetTimer);
+        copyEmailResetTimer = setTimeout(() => {
           statusText.textContent = statusText.dataset.defaultLabel;
           delete copyEmailBtn.dataset.copied;
         }, COPY_RESET_MS);
@@ -141,6 +142,37 @@ function copyEmailToClipboard() {
       if (liveRegion) liveRegion.textContent = "Copy failed. Please copy the address manually.";
       showToast("Clipboard copy failed. Please copy the email manually.", "error");
       trackEvent("copy_email", { success: false, reason: "exception" });
+    });
+}
+
+function copyPhoneToClipboard() {
+  const copyPhoneBtn = document.getElementById("copy-phone-btn");
+  const statusText = copyPhoneBtn?.querySelector(".contact-method-value");
+  const liveRegion = document.getElementById("copy-phone-live");
+
+  if (statusText && !statusText.dataset.defaultLabel) {
+    statusText.dataset.defaultLabel = statusText.textContent.trim() || "Copy";
+  }
+
+  copyText(CONTACT_PHONE)
+    .then(() => {
+      if (statusText) {
+        statusText.textContent = "Copied!";
+        copyPhoneBtn.dataset.copied = "true";
+        clearTimeout(copyPhoneResetTimer);
+        copyPhoneResetTimer = setTimeout(() => {
+          statusText.textContent = statusText.dataset.defaultLabel;
+          delete copyPhoneBtn.dataset.copied;
+        }, COPY_RESET_MS);
+      }
+      if (liveRegion) liveRegion.textContent = `${CONTACT_PHONE} copied to clipboard.`;
+      showToast("Phone number copied to clipboard.", "success");
+      trackEvent("copy_phone", { success: true });
+    })
+    .catch(() => {
+      if (liveRegion) liveRegion.textContent = "Copy failed. Please copy the phone number manually.";
+      showToast("Clipboard copy failed. Please copy the phone number manually.", "error");
+      trackEvent("copy_phone", { success: false, reason: "exception" });
     });
 }
 
@@ -229,8 +261,10 @@ export function initContactForm() {
   const contactForm = document.getElementById("contact-form");
   const contactStatus = document.getElementById("contact-status");
   const copyEmailBtn = document.getElementById("copy-email-btn");
+  const copyPhoneBtn = document.getElementById("copy-phone-btn");
 
   copyEmailBtn?.addEventListener("click", copyEmailToClipboard);
+  copyPhoneBtn?.addEventListener("click", copyPhoneToClipboard);
 
   if (!contactForm || !contactStatus) return;
 

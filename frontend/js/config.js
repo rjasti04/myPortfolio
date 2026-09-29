@@ -1,6 +1,7 @@
 // NOTE: These values are also hardcoded in index.html (mailto links,
 // structured data, connect menu). Keep them in sync when changing.
 export const CONTACT_EMAIL = "inboxtorj@gmail.com";
+export const CONTACT_PHONE = "+19802168513";
 
 export const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 export const prefersDarkScheme = window.matchMedia("(prefers-color-scheme: dark)");

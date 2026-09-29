@@ -43,8 +43,7 @@
   margin: 0 auto;
 }
 
-.privacy .section-lede,
-.privacy .section-title + p {
+.privacy .section-lede {
   margin-bottom: var(--space-sm);
 }
 

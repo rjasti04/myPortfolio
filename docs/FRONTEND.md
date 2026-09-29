@@ -549,7 +549,7 @@ Neither has an inline script, so each carries its own CSP with
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or
   the session cookie goes unlisted. It is linked from the contact form, the
-  registration form, the Activity lede, `/admin` and `sitemap.xml`.
+  registration form, `/admin` and `sitemap.xml`.
 
 Because `styles.css` hides `main > section` once `js-enabled` is set (the
 section router's rule), neither page puts a `<section>` directly in `<main>`.

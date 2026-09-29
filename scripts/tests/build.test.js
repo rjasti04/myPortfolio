@@ -268,7 +268,6 @@ describe("build: caching contract", () => {
       };
       assert.ok(linkIn(index, 'class="contact-form-privacy"'), "the contact form links the note");
       assert.ok(linkIn(index, 'id="register-submit-btn"'), "the registration form links the note");
-      assert.ok(linkIn(index, 'What this page has recorded'), "the Activity lede links the note");
       assert.match(readFileSync(join(DIST, "admin.html"), "utf8"), /href="\/privacy"/);
       assert.match(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /<loc>https:\/\/rjasti\.com\/privacy<\/loc>/);
     });

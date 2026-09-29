@@ -239,8 +239,7 @@ test("sections with a lede feed it to the Ctrl+K index", () => {
     entries.filter((e) => e.kind === "section").map((e) => [e.section, e.text])
   );
 
-  const ledes = [...d.querySelectorAll(".section-lede, .section-title + p")];
-  assert.ok(ledes.length >= 4, `expected ledes on the content sections, found ${ledes.length}`);
+  const ledes = [...d.querySelectorAll(".section-lede")];
 
   for (const lede of ledes) {
     const sectionId = lede.closest("section").id;

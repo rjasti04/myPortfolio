@@ -6,6 +6,8 @@ let dom;
 let window;
 let document;
 let initContactForm;
+let CONTACT_EMAIL;
+let CONTACT_PHONE;
 // Read by the matchMedia stub below; config.js captures the list at import,
 // so the flag is what a test flips, not the stub.
 let reduceMotion = false;
@@ -13,9 +15,14 @@ let reduceMotion = false;
 function createContactMarkup() {
   return `
     <div id="toast-container"></div>
-    <button type="button" class="contact-method-card copy-btn" id="copy-email-btn">
-      <span class="contact-method-value">Click to copy</span>
+    <button type="button" class="contact-copy-btn" id="copy-email-btn">
+      <span class="contact-method-value">Copy</span>
     </button>
+    <span class="sr-only" id="copy-email-live" role="status" aria-live="polite"></span>
+    <button type="button" class="contact-copy-btn" id="copy-phone-btn">
+      <span class="contact-method-value">Copy</span>
+    </button>
+    <span class="sr-only" id="copy-phone-live" role="status" aria-live="polite"></span>
     <form class="contact-form premium-form" id="contact-form">
       <input type="hidden" name="_subject" value="New portfolio message from rjasti.com" />
       <input type="text" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
@@ -104,6 +111,7 @@ test.before(async () => {
   });
 
   ({ initContactForm } = await import("../js/form.js"));
+  ({ CONTACT_EMAIL, CONTACT_PHONE } = await import("../js/config.js"));
 });
 
 test.after(() => {
@@ -419,4 +427,113 @@ test("a successful send throws no confetti when reduced motion is preferred", as
 
   assert.equal(document.getElementById("contact-status").dataset.state, "success");
   assert.equal(canvases(), before, "no confetti canvas was added");
+});
+
+test("copy-email-btn copies email address to clipboard with feedback", async () => {
+  resetContactDom();
+  initContactForm();
+
+  let copiedText = "";
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copiedText = text;
+        },
+      },
+    },
+  });
+  window.isSecureContext = true;
+
+  try {
+    const btn = document.getElementById("copy-email-btn");
+    const label = btn.querySelector(".contact-method-value");
+    const live = document.getElementById("copy-email-live");
+
+    btn.click();
+    await flushPromises();
+
+    assert.equal(copiedText, CONTACT_EMAIL);
+    assert.equal(label.textContent, "Copied!");
+    assert.equal(btn.dataset.copied, "true");
+    assert.equal(live.textContent, `${CONTACT_EMAIL} copied to clipboard.`);
+  } finally {
+    Object.defineProperty(global, "navigator", {
+      configurable: true,
+      value: window.navigator,
+    });
+  }
+});
+
+test("copy-phone-btn copies phone number to clipboard with feedback", async () => {
+  resetContactDom();
+  initContactForm();
+
+  let copiedText = "";
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copiedText = text;
+        },
+      },
+    },
+  });
+  window.isSecureContext = true;
+
+  try {
+    const btn = document.getElementById("copy-phone-btn");
+    const label = btn.querySelector(".contact-method-value");
+    const live = document.getElementById("copy-phone-live");
+
+    btn.click();
+    await flushPromises();
+
+    assert.equal(copiedText, CONTACT_PHONE);
+    assert.equal(label.textContent, "Copied!");
+    assert.equal(btn.dataset.copied, "true");
+    assert.equal(live.textContent, `${CONTACT_PHONE} copied to clipboard.`);
+  } finally {
+    Object.defineProperty(global, "navigator", {
+      configurable: true,
+      value: window.navigator,
+    });
+  }
+});
+
+test("copy button reports failure when copyText rejects", async () => {
+  resetContactDom();
+  initContactForm();
+
+  Object.defineProperty(global, "navigator", {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async () => {
+          throw new Error("clipboard denied");
+        },
+      },
+    },
+  });
+  window.isSecureContext = true;
+
+  try {
+    const btn = document.getElementById("copy-phone-btn");
+    const label = btn.querySelector(".contact-method-value");
+    const live = document.getElementById("copy-phone-live");
+
+    btn.click();
+    await flushPromises();
+
+    assert.notEqual(btn.dataset.copied, "true");
+    assert.equal(label.textContent, "Copy");
+    assert.equal(live.textContent, "Copy failed. Please copy the phone number manually.");
+  } finally {
+    Object.defineProperty(global, "navigator", {
+      configurable: true,
+      value: window.navigator,
+    });
+  }
 });

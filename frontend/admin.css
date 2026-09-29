@@ -153,17 +153,10 @@
   overflow-wrap: anywhere;
 }
 
-/* .section-title brings the gradient and the underline bar; the lede owns
-   the gap to the content, so the title's own margin shrinks. */
+/* .section-title brings the gradient and the underline bar; with no lede,
+   the gap to the content is owned by .admin-shell. */
 .admin-title.section-title {
-  margin-bottom: var(--space-md);
-}
-
-.admin-lede.section-lede,
-.admin-lede {
-  max-width: 60ch;
   margin-bottom: 0;
-  font-size: var(--text-base);
 }
 
 /* --- Tabs and the reporting window ------------------------------------------ */
@@ -1462,7 +1455,7 @@
   }
 }
 
-@media (width <= 760px) {
+@media (width <= 768px), (orientation: portrait) {
   .admin-main,
   .admin-embed {
     --admin-trend-height: 140px;
@@ -1491,11 +1484,17 @@
     margin-bottom: -1px;
   }
 
-  /* With the window hidden (Users) the refresh keeps to the right. */
+  /* With the window hidden (Users) the refresh moves to the users toolbar. */
   .admin-controls {
     justify-content: flex-end;
+    width: 100%;
+    gap: var(--space-sm);
     margin-left: 0;
     padding-bottom: 0;
+  }
+
+  .admin-controls:not(:has(#admin-refresh)):not(:has(#admin-window:not([hidden]))) {
+    display: none;
   }
 
   .admin-window {
@@ -1553,6 +1552,16 @@
 
   .admin-toolbar > * {
     flex: 1 1 100%;
+  }
+
+  #admin-panel-users .admin-toolbar > .admin-search,
+  .admin-toolbar:has(> .admin-refresh) > .admin-search {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .admin-toolbar > .admin-refresh {
+    flex: none;
   }
 
   .admin-toolbar > .admin-field {

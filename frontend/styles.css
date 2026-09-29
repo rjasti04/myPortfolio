@@ -1350,7 +1350,8 @@ body.dark-theme #nav-menu a:not(.active):hover {
 }
 
 .dropdown-panel-close,
-.nav-menu-close {
+.nav-menu-close,
+.auth-modal-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1375,7 +1376,9 @@ body.dark-theme #nav-menu a:not(.active):hover {
 .dropdown-panel-close:hover,
 .dropdown-panel-close:focus-visible,
 .nav-menu-close:hover,
-.nav-menu-close:focus-visible {
+.nav-menu-close:focus-visible,
+.auth-modal-close:hover,
+.auth-modal-close:focus-visible {
   color: var(--text);
   background: var(--accent-soft);
   border-color: var(--accent-mild);
@@ -1383,7 +1386,8 @@ body.dark-theme #nav-menu a:not(.active):hover {
 }
 
 .dropdown-panel-close:active,
-.nav-menu-close:active {
+.nav-menu-close:active,
+.auth-modal-close:active {
   transform: scale(0.92) rotate(90deg);
 }
 
@@ -1512,6 +1516,7 @@ body.dark-theme .header-dropdown-container {
   #ucl-link:focus-visible,
   .dropdown-panel-close:focus-visible,
   .nav-menu-close:focus-visible,
+  .auth-modal-close:focus-visible,
   .btn:focus-visible,
   .link-action:focus-visible,
   .contact-submit-btn:focus-visible,
@@ -4345,13 +4350,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    lede then owns the gap to the content. `:has()` rather than a modifier class
    so adding a lede is a one-line markup change - same approach as the
    `body:has(#home.active)` rules in the router region. */
-.section-title:has(+ .section-lede),
-.section-title:has(+ p) {
+.section-title:has(+ .section-lede) {
   margin-bottom: var(--space-lg);
 }
 
-.section-lede,
-.section-title + p {
+.section-lede {
   max-width: 68ch;
   margin: 0 0 var(--space-2xl);
   color: var(--muted);
@@ -5070,9 +5073,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    target, one small secondary control docked to its right.
    ---------------------------------------------------------------------- */
 /* Two columns, one per channel row: the link takes the flexible column and the
-   Copy button the fixed one. A flex row instead sized the phone link - which
-   has no Copy button beside it - to the full width, so the two channels ended
-   at different x positions and read as a misalignment rather than a stack. */
+   Copy button the fixed one. */
 .contact-primary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -7619,6 +7620,7 @@ body.dark-theme .skill-tag.primary {
      a tablet in landscape are covered too. */
   .dropdown-panel-close,
   .nav-menu-close,
+  .auth-modal-close,
   .theme-save-cancel,
   .color-popover-close,
   .pdf-modal-close {
@@ -9559,23 +9561,19 @@ nav a:focus-visible .nav-shortcut {
 }
 
 /* ── App activity ─────────────────────────────────────────────────────
-   The report itself is admin.css's; this is only its frame - the lede
-   beside the window and refresh, and the sign-in prompt a signed-out
-   visitor gets instead of any figures. */
+   The report itself is admin.css's; this is only its frame - the
+   reporting window and refresh. */
 .act-app-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-lg);
+  justify-content: flex-end;
   margin-bottom: var(--space-lg);
 }
 
-.act-app-lede {
-  flex: 1 1 20rem;
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--muted);
+@media (width <= 768px), (orientation: portrait) {
+  .act-app-head {
+    width: 100%;
+  }
 }
 
 .act-gate {

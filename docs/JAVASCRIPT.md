@@ -122,7 +122,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (415 lines)
+### `admin.js` (427 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -189,7 +189,7 @@ events and share, sign-ins and devices, with New, Live and Proxy badges, an
 IP-prefix search, four sort orders and 25-row pages. The caveats on reading the
 figures sit in a `<details>` above the table.
 
-### `admin-users.js` (341 lines)
+### `admin-users.js` (354 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
 `GET /admin/users`: role, status with the lock's end, 2FA, signed-in devices,
@@ -225,7 +225,7 @@ nothing resolved to read.
 
 ## Core services
 
-### `config.js` (52 lines)
+### `config.js` (53 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -491,20 +491,17 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (162 lines, lazy)
+### `app-activity.js` (120 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
-which take any signed-in account (`get_current_user`). The admin page's Visitors
-and Users tabs have no counterpart. Signed out, it shows a sign-in prompt that
-fires `request-login-modal` and makes no request; `auth-changed`, or the token
-leaving `localStorage` in another tab, re-runs that check, and a sign-out or a
-refused token clears every figure. It carries the admin page's reporting window
+accessible to all visitors without requiring authentication. The admin page's Visitors
+and Users tabs have no counterpart. It carries the admin page's reporting window
 (7, 30, 90 days or a year; figures on screen for the chosen window are not
 refetched) and a refresh with its "Updated" time. `admin.css` is linked from
 `index.html` `disabled`, so the browser does not fetch it until this module
-removes the attribute before the first paint - a visitor who never signs in and
-opens the tab never downloads it.
+removes the attribute before the first paint - a visitor who never opens the tab
+never downloads it.
 
 ### `activity-charts.js` (204 lines)
 
@@ -527,7 +524,7 @@ a filter control that needs to be a real focusable, labelled element. Colours
 come from CSS custom properties, so both themes and any accent change flow
 through without touching this file.
 
-### `form.js` (448 lines)
+### `form.js` (482 lines)
 
 `export function initContactForm()` — the contact section.
 

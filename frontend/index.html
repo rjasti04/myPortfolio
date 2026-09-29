@@ -1117,7 +1117,6 @@
 
       <section id="resume" tabindex="-1">
         <h1 class="section-title">Experience</h1>
-        <p>Eight years at one company, growing from Data Engineer to Principal across data engineering, database administration, backend and cloud.</p>
         <p class="section-actions">
           <a href="rjasti_resume.pdf" target="_blank" rel="noopener noreferrer" class="btn" id="resume-pdf-view"
             data-spring-hover>
@@ -1360,7 +1359,6 @@
 
       <section id="hobbies" tabindex="-1">
         <h1 class="section-title">Interests &amp; Hobbies</h1>
-        <p>What I do when I am away from the keyboard.</p>
         <div class="hobbies-grid">
           <article class="hobby-card tilt-card reveal hobby-card--wide">
             <span class="hobby-glyph" aria-hidden="true"><i class="fas fa-table-tennis-paddle-ball" aria-hidden="true"></i></span>
@@ -1436,7 +1434,6 @@
            costs no CSS. -->
       <section id="apps" tabindex="-1">
         <h1 class="section-title">Apps</h1>
-        <p>Side projects that live outside this page. Each one is built from scratch and runs entirely in your browser.</p>
         <div class="app-filter js-only" id="app-filter" role="group" aria-label="Filter apps by category">
           <button type="button" class="app-filter-chip" data-app-filter="all" aria-pressed="true">All<span class="app-filter-count">7</span></button>
           <button type="button" class="app-filter-chip" data-app-filter="dev-tools" aria-pressed="false">Dev Tools<span class="app-filter-count">3</span></button>
@@ -1630,14 +1627,11 @@
 
       <section id="activity" tabindex="-1">
         <h1 class="section-title">Activity</h1>
-        <p>What this page has recorded about your own visit, live, and once you sign in,
-          how the whole site is used. What the site keeps, and for how long, is in the
-          <a href="/privacy">privacy note</a>.</p>
 
         <!-- Two views of one table. Session activity is your visit alone and
              needs no account; App activity is the admin page's Overview - the
-             same report, drawn by the same module - open to every signed-in
-             account, and nothing else from that page comes with it. -->
+             same report, drawn by the same module - open to every visitor,
+             and nothing else from that page comes with it. -->
         <div class="act-tabs" id="act-tabs" role="tablist" aria-label="Activity views">
           <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
             aria-controls="act-panel-session" aria-selected="true">
@@ -1766,14 +1760,11 @@
           </div>
         </div>
 
-        <!-- Holds no figures in its markup: app-activity.js fetches them only
-             for a signed-in account and clears them again on sign-out. The
-             window and refresh reuse the admin page's controls, which
+        <!-- Holds no figures in its markup: app-activity.js fetches them on demand.
+             The window and refresh reuse the admin page's controls, which
              admin.css styles once the tab switches it on. -->
         <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app" hidden>
           <div class="act-app-head">
-            <p class="act-app-lede">Traffic and AI usage across every visitor session, as totals. No IP address
-              or account is ever shown here.</p>
             <div class="admin-controls" id="app-act-controls" hidden>
               <div class="admin-window" id="app-act-window" role="group" aria-label="Reporting window">
                 <button type="button" class="admin-window-btn" data-days="7" aria-pressed="false">7 days</button>
@@ -1787,13 +1778,6 @@
                 <i class="fas fa-rotate-right" aria-hidden="true"></i>
               </button>
             </div>
-          </div>
-
-          <div class="act-card act-gate" id="app-act-signin" hidden>
-            <span class="act-gate-icon"><i class="fas fa-lock" aria-hidden="true"></i></span>
-            <h2 class="act-card-title">Sign in to see App activity</h2>
-            <p class="act-gate-text">Any account can see it. Your own session activity needs no account.</p>
-            <button type="button" class="btn" id="app-act-signin-btn">Log in</button>
           </div>
 
           <div class="admin-panel" id="app-act-overview"></div>
@@ -1841,8 +1825,14 @@
                   </span>
                   <i class="fas fa-chevron-right contact-channel-go" aria-hidden="true"></i>
                 </a>
+                <button type="button" class="contact-copy-btn" id="copy-phone-btn"
+                  aria-label="Copy phone number to clipboard">
+                  <i class="fas fa-copy" aria-hidden="true"></i>
+                  <span class="contact-method-value">Copy</span>
+                </button>
               </div>
               <span class="sr-only" id="copy-email-live" role="status" aria-live="polite"></span>
+              <span class="sr-only" id="copy-phone-live" role="status" aria-live="polite"></span>
 
               <ul class="contact-links">
                 <li>
@@ -2181,7 +2171,7 @@
   <div class="auth-modal-overlay hidden" id="auth-modal" role="dialog" aria-modal="true"
     aria-labelledby="auth-modal-title">
     <div class="auth-modal-content">
-      <button type="button" class="auth-modal-close" id="auth-modal-close" aria-label="Close modal">
+      <button type="button" class="auth-modal-close dropdown-panel-close" id="auth-modal-close" aria-label="Close modal">
         <i class="fas fa-times" aria-hidden="true"></i>
       </button>
 
