@@ -430,12 +430,6 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
           ? `${(events / sessions).toFixed(1)} per session`
           : "Everything the sessions recorded",
       }),
-      statTile({
-        label: "AI turns",
-        iconName: "robot",
-        value: llm?.data ? formatNumber(llm.data.turns) : null,
-        hint: "Completed chat replies",
-      }),
     );
     root.appendChild(kpis);
 
@@ -531,10 +525,6 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
       const stats = el("div", "admin-stats");
       stats.append(
         statTile({ label: "Turns", value: formatNumber(data.turns) }),
-        statTile({
-          label: "Cache hit rate",
-          value: data.turns ? `${Math.round(data.cache_hit_rate * 100)}%` : null,
-        }),
         statTile({
           label: "Mean latency",
           // An em dash until a turn has been measured: 0 ms is a measurement,
