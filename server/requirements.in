@@ -47,7 +47,7 @@ bcrypt>=4.2.0
 # under us. 4.2 is the first release whose CapacityLimiter can be built at
 # import, before an event loop is running.
 anyio>=4.2.0
-pyjwt>=2.8.0
+pyjwt>=2.14.0
 pyotp>=2.9.0
 qrcode>=7.4.2
 pillow>=10.0.0
