@@ -2999,7 +2999,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
    Scoped to .js-enabled because #home keeps its `active` class in the markup:
    without JS every section renders stacked, and an unscoped :has() would
    match that one-page fallback too. */
-.js-enabled main:has(> #home.active) {
+.js-enabled main:has(> #home.active),
+.js-enabled main:has(> #contact.active) {
   display: flex;
   flex-direction: column;
   padding-block: 0;
@@ -3007,7 +3008,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 
 /* Also declared in the SECTION ROUTER region, which suppresses the entrance
    animation for this section - change both. */
-.js-enabled #home.active {
+.js-enabled #home.active,
+.js-enabled #contact.active {
   --home-shell-gap: clamp(16px, 3vh, 36px);
 
   display: flex;
@@ -3018,7 +3020,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 }
 
 @media (width <=1150px) {
-  .js-enabled #home.active {
+  .js-enabled #home.active,
+  .js-enabled #contact.active {
     padding-bottom: calc(var(--home-shell-gap) + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
   }
 }
@@ -3029,6 +3032,11 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   width: 100%;
   min-height: 0;
   padding-block: 0;
+}
+
+.js-enabled #contact.active .contact-section {
+  width: 100%;
+  margin: 0;
 }
 
 #home {
@@ -5044,19 +5052,12 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 44px;
-  align-items: start;
+  align-items: center;
 }
 
 .contact-text-content {
   display: flex;
   flex-direction: column;
-}
-
-@media (width >=641px) {
-  .contact-text-content {
-    height: 100%;
-    justify-content: flex-start;
-  }
 }
 
 .contact-title {
@@ -7415,8 +7416,14 @@ body.dark-theme .skill-tag.primary {
   /* 24px gap between header pill and contact card on mobile. The base
      --page-pad-block-start + --page-card-offset over-spaces it; drop the
      card's own offset and let main's padding carry the full 24px. */
-  main:has(> #contact.active) {
+  .js-enabled main:has(> #contact.active) {
+    display: block;
     padding-top: 24px;
+  }
+
+  .js-enabled #contact.active {
+    display: block;
+    padding-block: 0;
   }
 
   #contact .contact-section {
