@@ -8,38 +8,166 @@ on:
       - main
 
 # Least privilege for GITHUB_TOKEN. Nothing here writes to the repository: the
-# deploy reaches the host over SSH, the release hand-off from ci.yml uses the
-# Actions runtime token, and the one call this token makes is reading main's
-# tip. Actions are pinned to commit SHAs; see ci.yml for why.
+# deploy reaches the host over SSH, the release hand-off from the build job
+# uses the Actions runtime token, and the deploy's one call with this token is
+# reading main's tip. pr-check alone is granted more, to read the pull
+# request and its CI run. Actions are pinned to commit SHAs; see ci.yml for why.
 permissions:
   contents: read
 
 jobs:
-  # ─── 1. THE CHECKS, ON THE COMMIT THAT WAS PUSHED ─────────────────────
-  # These already passed on the pull request, but against refs/pull/N/merge:
-  # GitHub's trial merge of the branch into main as main stood then. What lands
-  # is a new commit, and if anything else merged in between, a tree nobody
-  # has tested. Only a merge queue tests the commit that actually lands, and
-  # merge queues exist for organization-owned repositories only. So the checks
-  # run again here, once, on what will ship - and not again in the deploy.
-  #
+  # ─── 1. DID THE PULL REQUEST ALREADY TEST THIS TREE? ──────────────────
+  # The pull request's CI ran against refs/pull/N/merge: GitHub's trial merge
+  # of the branch into main as main stood then. That is the tree being pushed
+  # now only if the branch already contained main's previous tip - then the
+  # trial merge, the pushed commit and the branch head all hold the same tree.
+  # This job proves that from the API and, if it holds, the checks are not run
+  # a second time. Anything it cannot prove - a direct push, a stale branch, a
+  # red or missing run, an API error - leaves `tested` false and ci.yml runs
+  # on this commit as before. It never fails the run on its own account.
+  pr-check:
+    name: Find the Pull Request's CI Result
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
+    steps:
+      - name: Match This Commit to a Green Pull Request Run
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          untested() {
+            echo "::notice::$1 - running the checks on $GITHUB_SHA"
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          # 1. The pull request this push merged. A direct push has none.
+          if ! pr="$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" \
+                --jq ".[] | select(.merge_commit_sha == \"$GITHUB_SHA\" and .base.ref == \"main\") | \"\(.number) \(.head.sha)\"" \
+                | head -1)"; then
+            untested "could not look up the pull request"
+          fi
+          [ -n "$pr" ] || untested "no merged pull request produced this commit"
+          number="${pr%% *}"
+          head="${pr##* }"
+
+          # 2. Its latest ci.yml run succeeded.
+          if ! run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=1" \
+                --jq '(.workflow_runs[0] // {}) | "\(.conclusion // .status // "missing") \(.html_url // "")"')"; then
+            untested "could not look up the CI run for #$number"
+          fi
+          [ "${run%% *}" = "success" ] || untested "#$number's latest CI run is not green (${run%% *})"
+
+          # 3. The branch already held main's previous tip, so the trial merge
+          #    CI tested is the branch head, and main only moves forward.
+          if ! status="$(gh api "repos/$REPO/compare/$BEFORE...$head" --jq .status)"; then
+            untested "could not compare #$number with the previous tip of main"
+          fi
+          case "$status" in
+            ahead|identical) ;;
+            *) untested "#$number was not up to date with main when it merged ($status)" ;;
+          esac
+
+          # 4. And the pushed tree is byte-for-byte the tested one.
+          if ! shipped="$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)" \
+             || ! tested="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)"; then
+            untested "could not read the trees to compare"
+          fi
+          [ "$shipped" = "$tested" ] || untested "this commit's tree differs from #$number's head"
+
+          echo "::notice::#$number's CI passed on $head, whose tree this commit ships - skipping the checks (${run#* })"
+          echo "tested=true" >> "$GITHUB_OUTPUT"
+
+  # ─── 2. THE CHECKS, ONLY WHEN THE PULL REQUEST DID NOT PROVE THEM ─────
   # `./` resolves to this same commit's ci.yml, and its jobs run inside this
-  # workflow run: the release they upload can only be this run's, built from
-  # this run's github.sha. No secrets are passed; the deploy job below is the
-  # only one that holds them.
+  # workflow run, on this run's github.sha. No secrets are passed; the deploy
+  # job below is the only one that holds them.
   ci:
     name: CI
+    needs: pr-check
+    if: needs.pr-check.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
 
-  # ─── 2. PRODUCTION DEPLOYMENT (gated on every check above) ────────────
-  # `needs: ci` is the gate: this job starts only if every job in ci.yml
-  # succeeded, in this run, for this commit. Failed, cancelled or still-running
-  # checks mean it never starts, and nothing reaches the host. The if: is
-  # belt and braces should this file ever gain another trigger.
+  # ─── 3. THE RELEASE ───────────────────────────────────────────────────
+  # dist/ as the deploy ships it, plus a manifest binding it to this commit -
+  # COMMIT holds the SHA it was built from, dist.sha256 a digest for every file.
+  # Built here, in a job that holds no secrets, because building means running
+  # package code (npm install scripts, then esbuild). The deploy job used to do
+  # this itself after writing a root-equivalent SSH key to disk; one
+  # compromised package in a weekly Dependabot group would have been root on
+  # the production host. Runs alongside pr-check and needs nothing from it.
+  build:
+    name: Build the Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the Pushed Commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      # --no-audit: ci.yml explains why the implicit audit is dead weight.
+      - name: Install Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Frontend
+        run: npm run build
+
+      - name: Stage the Release
+        run: |
+          release="$RUNNER_TEMP/release"
+          mkdir -p "$release"
+          cp -a dist "$release/dist"
+          (cd "$release/dist" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$release/dist.sha256"
+          printf '%s\n' "$GITHUB_SHA" > "$release/COMMIT"
+          echo "Staged $(wc -l < "$release/dist.sha256") files built from $GITHUB_SHA"
+
+      # include-hidden-files is not optional. upload-artifact skips dotfiles by
+      # default, and dist/.htaccess is one: from #260 until this was set, every
+      # deploy shipped dist/ without it, and rsync --delete removed the live
+      # copy - the security headers, the cache policy, compression and the
+      # redirects with it. The manifest above lists it, so losing it again
+      # fails the deploy's verification instead of the site.
+      - name: Upload the Release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ github.sha }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  # ─── 4. PRODUCTION DEPLOYMENT (gated on the checks and the build) ─────
+  # Starts only if the release built and the checks are proven green for this
+  # commit: either ci.yml succeeded in this run, or it was skipped because
+  # pr-check proved the pull request's run covered this exact tree. A failed,
+  # cancelled or still-running check or build means it never starts, and
+  # nothing reaches the host. `!cancelled()` rather than the default is what
+  # lets a skipped `ci` through; every other outcome still stops it. The
+  # ref/event test is belt and braces should this file gain another trigger.
   deploy:
     name: Deploy Frontend and Backend to EC2
-    needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [pr-check, ci, build]
+    if: >-
+      !cancelled()
+      && github.ref == 'refs/heads/main' && github.event_name == 'push'
+      && needs.pr-check.result == 'success' && needs.build.result == 'success'
+      && (needs.ci.result == 'success'
+          || (needs.ci.result == 'skipped' && needs.pr-check.outputs.tested == 'true'))
     runs-on: ubuntu-latest
     # Every step that can take more than seconds carries its own
     # `timeout-minutes`, sized to its worst case rather than its usual one
@@ -106,14 +234,9 @@ jobs:
           fi
           echo "$GITHUB_SHA is the tip of main"
 
-      # The release ci.yml built and checked in this run, from this commit - the
+      # The release the build job made in this run, from this commit - the
       # name carries the SHA, and without a run-id the download can only come
-      # from this run. This job used to run `npm ci` and `npm run build`
-      # itself - dependency install scripts, then esbuild - *after* the step
-      # below had written a root-equivalent SSH key to disk. One compromised
-      # package in a weekly Dependabot group would have been root on the
-      # production host. The build now happens in a job that holds no secrets,
-      # and this one runs no package code at all.
+      # from this run. This job runs no package code at all.
       - name: Download the Release
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         timeout-minutes: 3
@@ -122,7 +245,7 @@ jobs:
           path: release
 
       # Before the SSH key exists: the release must record this run's commit,
-      # every file it lists must be present with the digest ci.yml recorded,
+      # every file it lists must be present with the digest the build recorded,
       # and nothing may be present that it does not list. A file lost or
       # altered between the build and here fails the deploy, not the site.
       - name: Verify the Release Belongs to This Commit
@@ -254,7 +377,7 @@ jobs:
           # content-hashed. `frontend/` remains the source of truth and stays
           # runnable on its own for development.
           #
-          # The verified release from ci.yml; this job builds nothing.
+          # The verified release from the build job; this job builds nothing.
           rsync -avz --delete \
             --rsync-path="sudo rsync" \
             release/dist/ "$EC2_USER@$EC2_HOST:$WEB_ROOT/"

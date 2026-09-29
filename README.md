@@ -94,7 +94,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   └── tests/                   # Node suites for the build's caching contract
 ├── docs/                        # Documentation set (see index below)
 ├── assets/                      # Generator sources (icon, headshot, landing portrait, paint swipe) — deliberately outside the published web root
-├── .github/workflows/           # ci.yml runs every check; deploy.yml runs them on main, then deploys
+├── .github/workflows/           # ci.yml runs every check; deploy.yml re-runs them on main only if the PR's run didn't cover that tree, then deploys
 └── AGENTS.md                    # Single source of truth for AI-agent operating rules
 ```
 
@@ -147,7 +147,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 | :--- | :--- |
 | Node.js ≥ 22 | Declared in `package.json` `engines`; CI uses 22 |
 | npm | `npm ci` is used by CI; the deploy installs nothing |
-| Python 3.10+ | CI runs the backend suite on 3.10 **and** 3.12 |
+| Python 3.10+ | CI runs the backend suite on 3.11, the production host's version |
 | PostgreSQL | Required for the API; CI's migration job uses `postgres:16` |
 | AWS credentials | Only for chat/model endpoints; must permit `bedrock` and `bedrock-runtime` |
 | SMTP relay | Optional; only for password-reset and magic-link email |
@@ -314,11 +314,13 @@ and stays runnable on its own; the build only ever reads from it.
 - the agent configuration
 - `actionlint` over the workflows
 - frontend lint, test, build, CSP and the shipped-package audit
-- backend lint, `pip-audit` and pytest, on Python 3.10 and 3.12
+- backend lint, `pip-audit` and pytest, on Python 3.11
 - migrations and `alembic check` drift detection against a real PostgreSQL
 
-On a push to `main`, `.github/workflows/deploy.yml` runs the same checks on the
-pushed commit, then deploys the release that run built. It:
+On a push to `main`, `.github/workflows/deploy.yml` skips the checks when the
+merged pull request's run already passed on this exact tree, and otherwise runs
+them on the pushed commit. It builds the release in a job with no secrets, then
+deploys it. The deploy:
 
 1. refuses a commit that `main` has already moved past
 2. verifies the release against its manifest
