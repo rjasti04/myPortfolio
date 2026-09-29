@@ -95,11 +95,11 @@ describe('Admin overview tab', () => {
       ])
     );
     assert.deepEqual(kpis, {
-      Sessions: '12', 'Distinct IPs': '9', 'Live now': '1', Events: '52', 'AI turns': '20',
+      Sessions: '12', 'Distinct IPs': '9', 'Live now': '1', Events: '52',
     });
     assert.match(root.textContent, /\/#resume/);
     assert.match(root.textContent, /then \/#contact/);
-    assert.match(root.textContent, /75%/);
+    assert.doesNotMatch(root.textContent, /Cache hit rate/);
     assert.match(root.textContent, /812 ms/);
     assert.equal(denied, 0);
   });
@@ -198,8 +198,6 @@ describe('Admin overview tab', () => {
     const failed = root.querySelector('.admin-card--error');
     assert.ok(failed, 'a 500 must not be painted as a measurement');
     assert.equal(failed.querySelector('[role="alert"]').textContent, 'Could not load this panel.');
-    const aiTile = [...root.querySelectorAll('.admin-kpis .admin-kpi')].at(-1);
-    assert.equal(aiTile.querySelector('.admin-kpi-value').textContent, '—');
     assert.match(root.textContent, /Event mix/);
 
     respond = serveAll();
