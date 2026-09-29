@@ -4837,8 +4837,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   margin: var(--space-sm) 0 0;
 }
 
+/* No --measure cap: the bullets run the card's full width, matching the group
+   rules and headers above them rather than stopping short of the right edge. */
 #resume .item-bullets li {
-  max-width: var(--measure);
   padding-left: var(--space-xl);
   margin: 0;
   color: var(--text);
