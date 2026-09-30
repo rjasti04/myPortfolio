@@ -7413,12 +7413,17 @@ body.dark-theme .skill-tag.primary {
     padding: 32px 20px;
   }
 
-  /* 24px gap between header pill and contact card on mobile. The base
-     --page-pad-block-start + --page-card-offset over-spaces it; drop the
-     card's own offset and let main's padding carry the full 24px. */
+  /* 24px between the header pill and the contact card on mobile, and the same
+     24px under it. The base --page-pad-block-start + --page-card-offset
+     over-spaces the top; drop the card's own offset and let main's padding
+     carry both gaps. The pill PAINTS --header-sticky-offset below the flow box
+     main starts after, so the top adds it back - a flat 24px left 14px
+     showing. The bottom has to be restated because the shell rule's
+     `padding-block: 0` otherwise leaves the card flush with the page's end. */
   .js-enabled main:has(> #contact.active) {
     display: block;
-    padding-top: 24px;
+    padding-block:
+      calc(var(--header-sticky-offset, 16px) + 24px) calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
   }
 
   .js-enabled #contact.active {
@@ -12967,17 +12972,20 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 /* ── 640px and below ──
-   The top gap keeps following #contact, which opens on a flat 24px of main
-   padding here with no card offset (see `main:has(> #contact.active)` in
-   RESPONSIVE). The token, not the padding, is what moves: the shell composes
-   its padding-block start as --header-sticky-offset plus --ai-header-gap, so
-   subtracting the offset here has the padding add it straight back and the
-   sum lands on 24px exactly, whatever the offset is. This has to live here
-   rather than beside the #contact rule: media queries add no specificity,
-   and the shell rule that sets --ai-header-gap comes later in the file. */
+   Both gaps keep following #contact, which shows 24px between the pill and
+   its card here and the same 24px under it (see `main:has(> #contact.active)`
+   in RESPONSIVE). The tokens, not the padding, are what move: the shell
+   composes its padding-block start as --header-sticky-offset plus
+   --ai-header-gap, and the pill paints exactly that offset below main's flow
+   box, so the gap token IS the visible gap, whatever the offset is. The
+   bottom is the gutter, raised from the 8px it has from 641px to 1150px. This
+   has to live here rather than beside the #contact rule: media queries add no
+   specificity, and the shell rule that sets both tokens comes later in the
+   file. */
 @media (width <=640px) {
   .js-enabled main:has(> #ai.active) {
-    --ai-header-gap: calc(24px - var(--header-sticky-offset, 16px));
+    --ai-header-gap: 24px;
+    --ai-gutter: 24px;
   }
 }
 
