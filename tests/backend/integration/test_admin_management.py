@@ -23,6 +23,7 @@ SUPERUSER_ROUTES = {
     "/api/admin/analytics/funnel",
     "/api/admin/analytics/commands",
     "/api/admin/analytics/llm",
+    "/api/admin/analytics/ip-activity",
 }
 
 
@@ -135,7 +136,7 @@ async def _admin_headers(async_client):
 
 
 @pytest.mark.asyncio
-async def test_superuser_can_read_aggregates_but_not_admin_data(async_client, admin_configured):
+async def test_superuser_can_read_analytics_but_not_accounts(async_client, admin_configured):
     email = _unique("delegated")
     headers = await _login(async_client, email)
     await _grant_role(email)
@@ -143,8 +144,8 @@ async def test_superuser_can_read_aggregates_but_not_admin_data(async_client, ad
     me = await async_client.get("/api/auth/me", headers=headers)
     assert me.json()["role"] == "superuser"
     assert (await async_client.get("/api/admin/analytics/overview", headers=headers)).status_code == 200
+    assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 200
     assert (await async_client.get("/api/admin/users", headers=headers)).status_code == 403
-    assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -156,6 +157,7 @@ async def test_an_empty_admin_email_switches_superusers_off_too(async_client, mo
 
     assert (await async_client.get("/api/auth/me", headers=headers)).json()["role"] == "user"
     assert (await async_client.get("/api/admin/analytics/overview", headers=headers)).status_code == 403
+    assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 403
 
 
 # ---------------------------------------------------------------------------

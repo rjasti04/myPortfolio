@@ -32,7 +32,7 @@ import { createUsers } from "./admin-users.js";
 import { el, icon } from "./admin-ui.js";
 
 const TABS = ["overview", "visitors", "users"];
-const ADMIN_ONLY_TABS = new Set(["visitors", "users"]);
+const ADMIN_ONLY_TABS = new Set(["users"]);
 // Tabs whose figures depend on the reporting window.
 const WINDOWED_TABS = new Set(["overview", "visitors"]);
 
@@ -348,7 +348,7 @@ function applyRole(user) {
   for (const name of TABS) {
     $(`admin-tab-${name}`).hidden = !allowedTabs().includes(name);
   }
-  // A superuser has one tab, and a tab list of one is noise.
+  // A tab list of one is noise.
   $("admin-tabs").hidden = allowedTabs().length < 2;
 }
 

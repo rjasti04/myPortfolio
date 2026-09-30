@@ -182,7 +182,7 @@ async def test_app_activity_serves_what_the_admin_sees(async_client, owner_confi
 
 @pytest.mark.asyncio
 async def test_ip_activity_has_no_app_activity_twin(async_client):
-    """Addresses stay with the admin: only the four aggregates are shared."""
+    """Addresses stay on the admin page: only the four aggregates are shared."""
     response = await async_client.get(f"/api/analytics/app/ip-activity{WINDOW}")
     assert response.status_code == 404
 

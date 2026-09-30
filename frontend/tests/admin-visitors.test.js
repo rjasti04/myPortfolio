@@ -2,7 +2,7 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { JSDOM } from 'jsdom';
 
-/* The admin page's Visitors tab: one row per IP address, admin only. */
+/* The admin page's Visitors tab: one row per IP address, for the admin and superusers. */
 
 describe('Admin visitors tab', () => {
   let dom;

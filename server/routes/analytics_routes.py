@@ -21,7 +21,8 @@ Under `/admin/analytics` they take `require_superuser`, as the admin page always
 has. Under `/analytics/app` they are served without authentication, for the SPA's
 App activity tab: the same function and the same payload, so the two can never
 drift. Only the gate differs: the admin route requires superuser while the app
-route is public. `ip-activity` has no such twin: IP addresses stay with the admin.
+route is public. `ip-activity` takes `require_superuser` too, but has no such twin:
+IP addresses stay on the admin page.
 """
 
 import ipaddress
@@ -32,12 +33,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_admin, require_superuser
+from server.auth.dependencies import require_superuser
 from server.db.database import get_db
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
-from server.models.user import User
 from server.schemas.admin import IpActivityItem, IpActivityResponse
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
@@ -381,7 +381,7 @@ def _is_loopback(address: str) -> bool:
         return False
 
 
-@router.get("/ip-activity", response_model=IpActivityResponse)
+@router.get("/ip-activity", response_model=IpActivityResponse, dependencies=STAFF)
 async def ip_activity(
     days: int = Depends(_window),
     q: str | None = Query(default=None, max_length=64, pattern=r"^[0-9A-Fa-f:.]+$"),
@@ -389,7 +389,6 @@ async def ip_activity(
     offset: int = Query(default=0, ge=0, le=1_000_000),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
 ):
     """One row per address that opened a session in the window.
 

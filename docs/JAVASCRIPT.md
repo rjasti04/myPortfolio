@@ -143,8 +143,8 @@ keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry.
 
 Three ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
-reporting-window control and a refresh button: Overview for both roles, Visitors
-and Users for the admin alone. A superuser gets no tab list. Each tab loads when
+reporting-window control and a refresh button: Overview and Visitors for both
+roles, Users for the admin alone. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
 painted is shown beside that button. The open tab is kept in the hash with
@@ -183,11 +183,11 @@ with Retry, never zeroes - zeroes would report a measurement nobody took
 
 ### `admin-visitors.js` (246 lines)
 
-`createVisitors(root, {onDenied})` - the admin-only Visitors tab over
-`GET /admin/analytics/ip-activity`: per address, first and last seen, sessions,
-events and share, sign-ins and devices, with New, Live and Proxy badges, an
-IP-prefix search, four sort orders and 25-row pages. The caveats on reading the
-figures sit in a `<details>` above the table.
+`createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
+superusers, over `GET /admin/analytics/ip-activity`: per address, first and last
+seen, sessions, events and share, sign-ins and devices, with New, Live and Proxy
+badges, an IP-prefix search, four sort orders and 25-row pages. The caveats on
+reading the figures sit in a `<details>` above the table.
 
 ### `admin-users.js` (354 lines)
 
