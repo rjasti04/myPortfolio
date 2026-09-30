@@ -716,13 +716,13 @@ function eventRow(event, index) {
         <span class="act-ev-text">${text}</span>
         <span class="act-ev-side">
           ${aside ? `<span class="act-ev-aside">${escapeHTML(aside)}</span>` : ""}
-          <span class="act-ev-ago" data-at="${at}">${formatRelativeTime(at)}</span>
           ${
             hasData
               ? `<button type="button" class="act-ev-json" aria-expanded="${open}" aria-controls="${panelId}"
                    aria-label="Show the raw data for this event">{&nbsp;} data</button>`
               : ""
           }
+          <span class="act-ev-ago" data-at="${at}">${formatRelativeTime(at)}</span>
         </span>
       </span>
       ${
