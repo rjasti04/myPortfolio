@@ -1,7 +1,7 @@
 /**
  * The admin page's Visitors tab: one row per IP address that opened a
- * session in the reporting window. Admin only - the server refuses anyone
- * else (`require_admin`), and admin.js never mounts this tab for a superuser.
+ * session in the reporting window. For the admin and superusers - the
+ * server refuses anyone else (`require_superuser`).
  *
  * Addresses are shown in full; that is the owner's recorded decision, and the
  * privacy note says so. Nothing here links an address to an account.

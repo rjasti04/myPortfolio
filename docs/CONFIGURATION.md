@@ -235,9 +235,9 @@ its HTML part and builds `Reply-To` with `formataddr` rather than an f-string.
 | `ADMIN_EMAIL` | `inboxtorj@gmail.com` | The verified account that holds the admin role. Unset means the default; an explicitly empty value is the kill switch and disables the admin and every delegated superuser |
 | `OWNER_EMAIL` | *(legacy fallback)* | The pre-roles name, read only when `ADMIN_EMAIL` is not set at all; an explicitly empty value is also the kill switch |
 
-The configured admin and admin-granted superusers can read aggregate analytics.
-Only the configured admin can list users, change superuser grants, or view raw
-visitor IP activity. A delegated grant is stored on the user row and is ignored
+The configured admin and admin-granted superusers can read aggregate analytics
+and raw visitor IP activity. Only the configured admin can list users or change
+superuser grants. A delegated grant is stored on the user row and is ignored
 while `ADMIN_EMAIL` resolves to an empty value; no database role migration is
 required. The default is safe to ship because the match needs a *verified*
 account: registering the address without access to its inbox resolves to

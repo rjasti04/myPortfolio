@@ -770,8 +770,8 @@ Aggregate reads across **every** visitor session are gated by
 `require_superuser` (`server/auth/dependencies.py`): the configured admin and
 accounts with an admin-granted superuser flag may read the aggregates. An
 explicitly empty `ADMIN_EMAIL` denies both roles; unset, it defaults to
-`inboxtorj@gmail.com` (`docs/CONFIGURATION.md`). Raw IP analytics and account
-management remain configured-admin-only through `require_admin`.
+`inboxtorj@gmail.com` (`docs/CONFIGURATION.md`). Raw IP analytics takes the same
+gate; account management remains configured-admin-only through `require_admin`.
 `tests/backend/integration/test_admin_management.py` generates its auth matrix
 from every `/admin` route in the OpenAPI schema, so a new route without a gate
 fails CI.
@@ -788,7 +788,7 @@ query that eventually times out.
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
 | `GET /admin/analytics/commands` | `terminal_command` counts by name, with recognised vs. mistyped (`limit` 1–100, default 25) |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
-| `GET /admin/analytics/ip-activity` | **Admin only.** One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`. Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `GET /admin/analytics/ip-activity` | One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`. Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
 
 The four aggregates - overview, funnel, commands and llm - are also served at
 `GET /analytics/app/{overview,funnel,commands,llm}` **without authentication**
@@ -932,7 +932,7 @@ endpoint in the left column exists on the backend.
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
 | `GET /admin/analytics/{overview,funnel,commands,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
-| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin only |
+| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |

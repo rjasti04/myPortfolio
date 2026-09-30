@@ -533,13 +533,14 @@ grants kept but ignored until it is set again.
 The analytics window is capped at 365 days. The date columns are indexed, but
 a year-long window is still a year-long scan of a table that never shrinks.
 
-`GET /admin/analytics/ip-activity` is more sensitive than those aggregates and
-requires `require_admin`, not `require_superuser`. It reads only anonymous
+`GET /admin/analytics/ip-activity` is more sensitive than those aggregates. It
+takes `require_superuser` as well, so granting superuser grants sight of every
+visitor's full address, and `/privacy` says so; unlike the aggregates it has no
+`/analytics/app` twin, so it never leaves the staff roles. It reads only anonymous
 visitor sessions (`user_sessions.user_id IS NULL`, ADR-015) and returns full
 addresses with first and last seen, session and event counts, devices and
 sign-in counts from `audit_events`. It returns no user agent and no account
-identity, and never joins an account to its browsing. `admin.js` never mounts
-the tab for a superuser, and the server refuses it regardless.
+identity, and never joins an account to its browsing.
 
 `GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
 `require_admin`. The list serializes an explicit allowlist; password hashes,

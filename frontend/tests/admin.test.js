@@ -156,7 +156,7 @@ describe('Admin page', () => {
     assert.equal(paths().filter((path) => path.includes('/admin/analytics/overview')).length, 1);
   });
 
-  it('gives a superuser the overview alone, with no admin-only request', async () => {
+  it('gives a superuser the overview and visitors, with no admin-only request', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
     respond = staff('superuser');
     dom.window.history.replaceState(null, '', '/admin#users');
@@ -164,12 +164,19 @@ describe('Admin page', () => {
     await initAdminPage();
 
     assert.equal(visible('admin-state-content'), true);
-    assert.equal(visible('admin-tabs'), false, 'a tab list of one is noise');
-    assert.equal(visible('admin-tab-visitors'), false);
+    assert.equal(visible('admin-tabs'), true);
+    assert.equal(visible('admin-tab-overview'), true);
+    assert.equal(visible('admin-tab-visitors'), true);
     assert.equal(visible('admin-tab-users'), false);
     assert.equal(visible('admin-panel-overview'), true, 'an admin-only hash falls back to the overview');
     assert.match($('admin-role-badge').textContent, /Superuser/);
-    assert.equal(paths().some((path) => path.includes('/admin/users') || path.endsWith('/ip-activity')), false);
+    assert.equal(paths().some((path) => path.endsWith('/ip-activity')), false, 'visitors loads only when opened');
+
+    $('admin-tab-visitors').click();
+    await settle();
+    assert.equal(visible('admin-panel-visitors'), true);
+    assert.equal(paths().filter((path) => path.endsWith('/ip-activity')).length, 1);
+    assert.equal(paths().some((path) => path.includes('/admin/users')), false);
   });
 
   it('opens the tab named in the address', async () => {

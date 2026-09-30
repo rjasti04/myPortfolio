@@ -43,7 +43,7 @@ superseded` section, and cut the body back to a summary.
 | 023 | Server owns the chat persona and its cost ceilings | Accepted |
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
-| 026 | Roles for the admin panel | Accepted |
+| 026 | Roles for the admin panel | Amended |
 
 ---
 
@@ -676,7 +676,7 @@ ones. JS that animates alongside CSS reads the scale through
 
 ## ADR-026: Roles for the admin panel
 
-**Status**: Accepted
+**Status**: Amended
 
 ### Context
 One account could read the aggregate analytics: `require_owner` compared the
@@ -728,6 +728,14 @@ drifts from `index.html`.
   `/admin` instead, which keeps staff-only markup and styles out of
   `index.html` and the render-blocking stylesheet; the duplication that remains
   is the header, and a parity test holds it.
+
+### Amendments
+- ~~"`require_admin` for the user list, role changes and the per-IP view"~~ —
+  at the owner's request the per-IP view (`GET /admin/analytics/ip-activity`,
+  the Visitors tab) now takes `require_superuser`, so a superuser grant also
+  shows every visitor's full address, and `/privacy` says so. The user list
+  and role changes stay `require_admin`, and the per-IP view still has no
+  `/analytics/app` twin.
 
 ### Consequences
 - After a deploy with neither variable set, a verified `inboxtorj@gmail.com` is
