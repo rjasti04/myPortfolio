@@ -10575,6 +10575,7 @@ nav a:focus-visible .nav-shortcut {
 
 .act-ev-time {
   padding-top: var(--space-2xs);
+  white-space: nowrap;
   font-family: ui-monospace, sfmono-regular, consolas, "Liberation Mono", menlo, monospace;
   font-size: var(--text-xs);
   color: var(--muted);
@@ -11077,8 +11078,10 @@ nav a:focus-visible .nav-shortcut {
     padding: var(--space-md);
   }
 
+  /* 62px, as on desktop: "12:33 PM" needs 61px in the mono face, and at
+     52px every 12-hour time broke into "5:33" over "AM". */
   .act-ev {
-    grid-template-columns: 52px 18px minmax(0, 1fr);
+    grid-template-columns: 62px 18px minmax(0, 1fr);
     gap: var(--space-sm);
     padding: var(--space-sm) var(--space-md);
   }

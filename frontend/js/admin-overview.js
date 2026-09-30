@@ -63,6 +63,21 @@ const WEEKLY_AFTER_DAYS = 90;
 // Colour follows the device, never its rank: a window where mobile overtakes
 // desktop must not swap their colours.
 const DEVICE_SLOTS = { desktop: "accent", mobile: "secondary", tablet: "data" };
+// Event mix names what visitors did, not the column value: App activity
+// shows this card to anyone, and "scroll_depth" reads as a database dump. The
+// stored type stays on hover; one this map lacks is shown as stored.
+const EVENT_NAMES = {
+  page_view: "Page views",
+  click: "Clicks",
+  scroll_depth: "Scroll milestones",
+  terminal_command: "Terminal commands",
+  theme_change: "Theme changes",
+  copy_email: "Emails copied",
+  contact_submission: "Messages sent",
+  contact_prompt: "Contact prompts",
+  ai_llm_telemetry: "AI replies",
+  client_error: "Client errors",
+};
 
 function dayKey(time) {
   return new Date(time).toISOString().slice(0, 10);
@@ -134,7 +149,7 @@ function trendCard(data, days) {
   const weekly = days > WEEKLY_AFTER_DAYS;
   const unit = weekly ? "week" : "day";
   const { node, body } = card({
-    title: "Activity",
+    title: "Traffic",
     iconName: "chart-line",
     meta: weekly ? "Events per week" : "Events per day",
     className: "admin-card--trend",
@@ -313,7 +328,7 @@ function modelName(id) {
 function renderPaginatedBars(
   body,
   rows,
-  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null, mono = false }
+  { label, value, emptyText, detail = null, noun = "items", pageSize = CARD_PAGE_SIZE, extra = null, mono = false, title = null }
 ) {
   const list = rows || [];
   if (!list.length) {
@@ -334,6 +349,7 @@ function renderPaginatedBars(
         detail,
         peak,
         mono,
+        title,
       })
     );
     if (extra) {
@@ -439,7 +455,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
       traffic.append(trendCard(overview.data, requested), devicesCard(overview.data.devices));
     } else {
       traffic.append(
-        failureCard("Activity", "chart-line", retry),
+        failureCard("Traffic", "chart-line", retry),
         failureCard("Devices", "laptop", retry)
       );
     }
@@ -450,11 +466,11 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     if (overview?.data) {
       const { node, body } = card({ title: "Event mix", iconName: "layer-group" });
       renderPaginatedBars(body, overview.data.event_types, {
-        label: (row) => row.type,
+        label: (row) => EVENT_NAMES[row.type] || row.type,
+        title: (row) => row.type,
         value: (row) => row.count,
         emptyText: "No events in this window.",
         noun: "events",
-        mono: true,
       });
       behaviour.appendChild(node);
     } else {

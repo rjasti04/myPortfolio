@@ -1570,12 +1570,20 @@
     width: 100%;
   }
 
+  /* Three figures a row where 96px columns fit (a 390px phone), two below
+     that. Three drops a row from every card: a fifth of the Visitors page. */
   .admin-table tr {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-md) var(--space-lg);
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: var(--space-md);
     padding: var(--space-lg);
     border-bottom: 1px solid var(--border);
+  }
+
+  /* The one-line rule above is for a table column; a third of a phone
+     is narrower than "until Sep 30, 6:34 AM". */
+  .admin-table .admin-stack > .admin-small {
+    white-space: normal;
   }
 
   .admin-table tbody tr:last-child {

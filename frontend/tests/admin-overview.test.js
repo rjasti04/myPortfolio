@@ -87,7 +87,7 @@ describe('Admin overview tab', () => {
     await overview.load(30);
 
     const titles = [...root.querySelectorAll('.admin-card-title')].map((n) => n.textContent);
-    assert.deepEqual(titles, ['Activity', 'Devices', 'Event mix', 'Where visitors go', 'Terminal commands', 'AI usage']);
+    assert.deepEqual(titles, ['Traffic', 'Devices', 'Event mix', 'Where visitors go', 'Terminal commands', 'AI usage']);
     const kpis = Object.fromEntries(
       [...root.querySelectorAll('.admin-kpis .admin-kpi')].map((tile) => [
         tile.querySelector('.admin-kpi-label').textContent,
