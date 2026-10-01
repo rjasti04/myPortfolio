@@ -1070,6 +1070,7 @@
 
 .admin-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
 }
 
 .admin-btn--accent {

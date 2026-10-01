@@ -937,7 +937,7 @@ every visitor on a light OS. The glyph names the mode in effect (sun, moon,
 display), and the OS `change` listener re-syncs the label because the next
 mode depends on it.
 
-### `theme-customizer.js` (1,183 lines)
+### `theme-customizer.js` (1,191 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.

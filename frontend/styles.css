@@ -31,7 +31,7 @@
      property anyone can rely on. The variants stay in hsl(). */
   --accent-fill: #d88d31;
   --accent-text: hsl(33, 68%, 30%);
-  --accent-hover: hsl(33, 68%, 42%);
+  --accent-hover: hsl(33, 68%, 37.6%);
   --accent: var(--accent-fill);
   --accent-soft: hsla(33, 68%, 52%, 0.15);
 
@@ -57,6 +57,10 @@
      cannot sit on (3.6:1), and it appears only inside decorative gradients. */
   --on-accent: #14100a;
   --on-accent-inverse: #fff;
+  /* Ink on --accent-hover. White here: the hover is dark enough to clear
+     4.5:1 against --bg (4.52:1), and no fill that dark can also carry dark
+     ink (4.00:1) - white measures 4.73:1. The dark theme keeps --on-accent. */
+  --on-accent-hover: #fff;
   /* Aliases for names referenced in CSS/HTML but never defined. Without
      these the declarations were invalid and silently dropped. */
   --bg: #f8fafb;
@@ -499,6 +503,8 @@ body.dark-theme {
   --accent-fill: hsl(33, 68%, 55%);
   --accent-text: hsl(33, 68%, 65%);
   --accent-hover: hsl(33, 68%, 45%);
+  /* Dark ink on this hover: 5.50:1, where white is 3.44:1. */
+  --on-accent-hover: var(--on-accent);
   --accent-soft: hsla(33, 68%, 55%, 0.20);
   --accent-mild: hsla(33, 68%, 55%, 0.58);
   /* 7.63:1 on this ground - see the note on body's declaration. */
@@ -3728,13 +3734,13 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   color: var(--on-accent);
 }
 
-/* Dark ink on the accent face, matching `.btn.btn-outline:hover` and
-   `.home-social:hover`. White measured 3.29:1 light and 2.63:1 dark - the
-   last survivor of the failure --on-accent was introduced to fix. */
+/* --on-accent-hover on the hover face: white on the light theme (4.73:1,
+   where dark ink is 4.00:1), --on-accent on the dark one (5.50:1, where
+   white is 3.44:1). See the note on its declaration in :root. */
 .home-btn:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
-  color: var(--on-accent);
+  color: var(--on-accent-hover);
   box-shadow: var(--glow-md);
   transform: translateY(-2px);
 }
@@ -4571,9 +4577,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 }
 
 /* The underline IS the hover state; the colour deliberately does not move.
-   This used to reach for --accent-hover, which is a BACKGROUND token: correct
-   at 4.85:1 under --on-accent ink, but as a foreground on --bg it measures
-   3.73:1 - so hovering the resume Download link dropped it from an accessible
+   This used to reach for --accent-hover, which is a BACKGROUND token, tuned
+   for the ink on top of it rather than for use as ink - so hovering the
+   resume Download link dropped it from an accessible
    5.52:1 to a WCAG AA failure, in the light theme only.
 
    Holding --accent-text keeps 5.52:1 light and 13.08:1 dark, and - unlike a
@@ -5921,6 +5927,7 @@ body.dark-theme .stat-card:hover {
 
 .btn:hover {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
   box-shadow: var(--glow-lg);
   transform: translateY(-3px) scale(1.02);
 }
@@ -5936,6 +5943,7 @@ body.dark-theme .stat-card:hover {
 
 .btn.btn-accent:hover {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
 }
 
 .btn.btn-accent:disabled {
@@ -5996,7 +6004,7 @@ body.dark-theme .stat-card:hover {
   background: var(--accent-hover);
   box-shadow: var(--glow-lg);
   transform: translateY(-2px);
-  color: var(--on-accent);
+  color: var(--on-accent-hover);
 }
 
 /* Secondary - Ask AI. Same footprint and same target size, no fill. */
@@ -8515,6 +8523,7 @@ a.app-tile:active {
 a.app-tile:hover .app-tile-cta,
 a.app-tile:focus-visible .app-tile-cta {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
   box-shadow: var(--glow-md);
 }
 
@@ -8875,6 +8884,7 @@ section:focus {
   justify-content: center;
 }
 
+/* Keeps --on-accent: white fails this gradient's emerald end (2.62:1). */
 .chat-toggle-btn:hover {
   transform: scale(1.1);
   background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
@@ -9439,6 +9449,7 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
 
 .chat-send-btn:hover:not(:disabled) {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
   transform: scale(1.06);
 }
 
@@ -9772,6 +9783,7 @@ nav a:focus-visible .nav-shortcut {
 
 .act-refresh:hover:not(:disabled) {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
 }
 
 .act-refresh:disabled {
@@ -12675,6 +12687,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 .ai-send-btn:hover:not(:disabled) {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
   transform: scale(1.06);
 }
 
@@ -12783,6 +12796,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 .voice-send-btn:hover {
   background: var(--accent-hover);
+  color: var(--on-accent-hover);
 }
 
 /* The bars are built by chat.js, which counts them off this row's width and
@@ -13535,6 +13549,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   transform: scale(1);
 }
 
+/* Keeps --on-accent: white fails this gradient's emerald end (2.62:1). */
 .scroll-to-top:hover {
   background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
   transform: scale(1.1) translateY(-2px);
