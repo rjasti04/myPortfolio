@@ -24,7 +24,7 @@ When authoring or refactoring frontend code in `frontend/`:
 
 ## 2. Style & Design Token Contract
 - Modify `frontend/styles.css` using established CSS variables defined in `:root` (`docs/DESIGN.md`).
-- Avoid arbitrary hardcoded color hex values; use curated semantic tokens (`--color-accent`, `--bg-primary`, `--text-primary`, etc.).
+- Avoid arbitrary hardcoded color hex values; use curated semantic tokens (`--accent-text`, `--bg`, `--text`, etc.). `docs/design-system.md` lists every token and where it is used.
 - Maintain responsive fluid layouts across mobile (<480px), tablet (<768px), and desktop.
 
 ## 3. Large File Navigation Guidelines
