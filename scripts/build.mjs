@@ -253,7 +253,14 @@ const SKIP_DIRS = new Set(["tests"]);
    tabs and the sign-in prompt (+1.7 KB, 322.6 KiB in all) and admin.css only
    a shared selector - it is linked `disabled`, so the SPA never fetches it
    until the tab opens. Leaves 1.5 KiB of JS headroom. */
-const BUDGETS_KIB = { js: 424, css: 323 };
+/* CSS raised 323 -> 324 for the hover-ink token (2026-10-01). The light
+   --accent-hover moved from hsl(33, 68%, 42%) to 37.6% so a hover fill clears
+   4.5:1 against --bg; no fill that dark can still carry dark ink (4.00:1), so
+   the hover takes its own --on-accent-hover - white on light, --on-accent on
+   dark - in eight solid hover rules across styles.css and admin.css. +0.3 KiB
+   (323.2 KiB in all), and nothing smaller covers it: each rule paints its own
+   ink. Leaves 0.8 KiB of CSS headroom; JS stays inside 424. */
+const BUDGETS_KIB = { js: 424, css: 324 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);

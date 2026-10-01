@@ -145,6 +145,11 @@ function generateVariants(primaryHex, isDark) {
   // Use a gentler lightness boost in dark mode to retain color vibrancy and avoid making text/button backgrounds pale.
   let textL = isDark ? Math.min(l + 5, 80) : Math.max(l - 15, 10);
   let hoverL = isDark ? Math.max(l - 10, 10) : Math.max(l - 10, 10);
+
+  // The hover is darker than the fill, so its best ink can be the other one -
+  // judged against the hover itself, the way onColor is against the fill.
+  const hoverHex = hslToHex(h, s, hoverL);
+  const onHoverColor = getContrast(hoverHex, '#ffffff') > getContrast(hoverHex, '#000000') ? '#ffffff' : '#000000';
   
   return {
     fill: `hsl(${h}, ${s}%, ${fillL}%)`,
@@ -152,7 +157,8 @@ function generateVariants(primaryHex, isDark) {
     hover: `hsl(${h}, ${s}%, ${hoverL}%)`,
     soft: `hsla(${h}, ${s}%, ${fillL}%, 0.15)`,
     mild: `hsla(${h}, ${s}%, ${fillL}%, 0.58)`,
-    on: onColor
+    on: onColor,
+    onHover: onHoverColor
   };
 }
 
@@ -188,6 +194,7 @@ function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
       '--accent-soft': primary.soft,
       '--accent-mild': primary.mild,
       '--on-accent': primary.on,
+      '--on-accent-hover': primary.onHover,
       '--secondary-fill': secondary.fill,
       '--secondary-text': secondary.text,
       '--data-fill': accent.fill,
@@ -279,6 +286,7 @@ function applyPaletteVariables(palette, isDark) {
 function clearCustomPalette() {
   const vars = [
     '--accent-fill', '--accent-text', '--accent-hover', '--accent-soft', '--accent-mild', '--on-accent',
+    '--on-accent-hover',
     '--secondary-fill', '--secondary-text',
     '--data-fill', '--data-text', '--text',
     '--bg', '--surface', '--card-bg', '--skill-bg', '--border', '--bg-gradient'

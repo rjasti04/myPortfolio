@@ -16,7 +16,7 @@ vocabulary, not the plumbing.
 | Primitives, light theme | `styles.css` `:root` | The scales, and the light palette |
 | Dark theme | `styles.css` `body.dark-theme` | Redefines colour and elevation only |
 | Accent-derived aliases | `styles.css` `body` | Anything built from `var(--accent-*)` |
-| Runtime palettes | `js/theme-customizer.js` | Writes 17 colour tokens onto `body.style` |
+| Runtime palettes | `js/theme-customizer.js` | Writes 18 colour tokens onto `body.style` |
 
 The split between `:root` and `body` is not cosmetic. A `var()` inside a custom
 property substitutes where the property is **declared**, so an accent-derived
@@ -144,9 +144,13 @@ property anyone can rely on. The variants stay `hsl()` because their whole
 content is "the fill's hue and saturation, darker".
 
 `--on-accent` is dark ink (7.0:1 on amber, 8.9:1 on emerald) because `#fff`
-failed WCAG AA sitewide before the token existed. `--data-fill` is the one fill
-dark ink cannot sit on (3.6:1), which is why violet appears only inside
-decorative gradients.
+failed WCAG AA sitewide before the token existed. `--on-accent-hover` is the
+ink on `--accent-hover`: white on the light theme (4.73:1), whose hover is dark
+enough to clear 4.5:1 against `--bg` and therefore too dark for dark ink
+(4.00:1), and `--on-accent` on the dark theme (5.50:1). The two gradient icon
+buttons keep `--on-accent`, because white fails their emerald end (2.62:1).
+`--data-fill` is the one fill dark ink cannot sit on (3.6:1), which is why
+violet appears only inside decorative gradients.
 
 Beyond those: five **event-family** hues for the activity log — five rather than
 ten, because five are learnable at a glance and ten need a legend — and the
@@ -177,11 +181,12 @@ on `body` permanently.
 ## Accessibility obligations
 
 - Every `-text` variant clears **WCAG AA for normal text** on `--bg`. So does
-  every state built from one. `--accent-hover` is a *background* token — 7.98:1
-  under `--on-accent` ink, but 2.27:1 as a foreground on the light `--bg`, which
-  is how `.link-action:hover` once dropped the resume Download link below AA on
-  hover. A hover that needs more emphasis than `--accent-text` gets a non-colour
-  affordance (that rule now underlines), not a lighter fill used as ink.
+  every state built from one. `--accent-hover` is a *background* token, tuned
+  for the `--on-accent-hover` ink on top of it rather than for use as ink, and
+  reaching for it as a foreground is how `.link-action:hover` once dropped the
+  resume Download link below AA on hover. A hover that needs more emphasis
+  than `--accent-text` gets a non-colour affordance (that rule now underlines),
+  not a lighter fill used as ink.
 - `--min-touch-target` is 44px, and 48px under 640px. Controls are sized from
   the token under `@media (pointer: coarse)` rather than at a width breakpoint,
   so a touch laptop and a tablet in landscape are covered too.
