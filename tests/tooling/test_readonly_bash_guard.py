@@ -1,6 +1,6 @@
 """A read-only subagent stays read-only through Bash.
 
-The four agents in .claude/agents/ remove Write, Edit and NotebookEdit from
+The four read-only agents in .claude/agents/ remove Write, Edit and NotebookEdit from
 themselves and keep Bash, which can `sed -i`, redirect and `git commit`. In
 acceptEdits, auto or bypassPermissions mode the subagent inherits the main
 session's mode, so nothing else held them to the promise. readonly-bash.py does,

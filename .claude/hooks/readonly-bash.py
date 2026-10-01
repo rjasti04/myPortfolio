@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse guard that holds a read-only subagent to read-only commands.
 
-The four agents in .claude/agents/ call themselves read-only, and their
-`disallowedTools` remove Write, Edit and NotebookEdit. Bash stays, and Bash can
+The four read-only agents in .claude/agents/ - the three reviewers and the
+verifier - call themselves read-only, and their `disallowedTools` remove Write,
+Edit and NotebookEdit. Bash stays, and Bash can
 `sed -i`, redirect into a file and `git commit`. A subagent runs in the main
 session's permission mode whenever that is acceptEdits, auto or
 bypassPermissions, and its own `permissionMode` is then ignored, so nothing else

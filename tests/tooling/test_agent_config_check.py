@@ -70,7 +70,8 @@ def test_repository_passes_its_own_validator():
     errors = []
     module = load_checker()
     for name in ["check_entrypoint", "check_skills", "check_agents", "check_settings",
-                 "check_readonly_guard", "check_mirror_drift", "check_templates",
+                 "check_readonly_guard", "check_workflow_gate", "check_mirror_drift",
+                 "check_templates",
                  "check_rules", "check_prohibited_config", "check_vendored_ecc"]:
         getattr(module, name)(errors)
     assert errors == []
@@ -360,3 +361,113 @@ def test_agent_that_keeps_write_needs_no_guard(checker, tmp_path):
     errors = []
     checker.check_readonly_guard(errors)
     assert errors == []
+
+
+# --- agent roles and the verification loop -----------------------------------
+#
+# From .claude/specs/2026-10-01-task-orchestration.md. AGENTS.md §2 routes work
+# through three agent roles and a verifier whose verdict a hook records. Each of
+# these is a way that routing could quietly stop holding.
+
+
+GATE_COMMAND = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/workflow-gate.py'
+VERDICT_BODY = "## Contract\n\nFinal status: PASS\nFinal status: FAIL\n"
+
+
+def write_role_agent(tmp_path: Path, name: str, body: str = "## Contract\n", extra: str = "",
+                     read_only: bool = True) -> None:
+    d = tmp_path / ".claude" / "agents"
+    d.mkdir(parents=True, exist_ok=True)
+    # Read-only frontmatter by default, so the reviewer and verifier cases do not
+    # also trip check_agents' read-only rule unless that is what they test.
+    readonly = "disallowedTools:\n  - Write\n  - Edit\n" if read_only else ""
+    d.joinpath(f"{name}.md").write_text(
+        f"---\nname: {name}\ndescription: x\n{readonly}{extra}---\n\n{body}", encoding="utf-8")
+
+
+def gate_hooks(*, matcher: str = "verifier", events=("SessionStart", "SubagentStop", "Stop")) -> dict:
+    hooks = {}
+    for event in events:
+        group = {"hooks": [{"type": "command", "command": GATE_COMMAND}]}
+        if event == "SubagentStop":
+            group["matcher"] = matcher
+        hooks[event] = [group]
+    return {"hooks": hooks}
+
+
+def role_errors(checker) -> list[str]:
+    errors = []
+    checker.check_agents(errors)
+    # The expected-agent list is about the real roster; these cases shape their own.
+    return [e for e in errors if "Expected agent missing" not in e]
+
+
+def test_agent_with_unrecognised_role_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "planner")
+    errors = role_errors(checker)
+    assert len(errors) == 1 and "planner" in errors[0] and "recognised role" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["verifier", "api-reviewer", "data-implementer"])
+def test_each_role_with_a_contract_passes(checker, tmp_path, name):
+    write_role_agent(tmp_path, name)
+    assert role_errors(checker) == []
+
+
+def test_agent_without_contract_section_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer", body="# Protocol\n\nNo contract here.\n")
+    errors = role_errors(checker)
+    assert len(errors) == 1 and "## Contract" in errors[0]
+
+
+@pytest.mark.parametrize("name", ["verifier", "data-implementer"])
+def test_isolation_on_verifier_or_implementer_is_rejected(checker, tmp_path, name):
+    write_role_agent(tmp_path, name, extra="isolation: worktree\n")
+    errors = role_errors(checker)
+    assert len(errors) == 1 and "isolation" in errors[0]
+
+
+def test_any_reviewer_that_keeps_write_is_rejected(checker, tmp_path):
+    """Read-only follows the role, not the pinned roster of four."""
+    write_role_agent(tmp_path, "api-reviewer", read_only=False)
+    errors = role_errors(checker)
+    assert len(errors) == 1 and "api-reviewer" in errors[0] and "disallowedTools" in errors[0]
+
+
+def test_an_implementer_may_keep_write(checker, tmp_path):
+    write_role_agent(tmp_path, "data-implementer", read_only=False)
+    assert role_errors(checker) == []
+
+
+def test_workflow_gate_registered_for_all_three_events_passes(checker, tmp_path):
+    write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
+    write_settings(tmp_path, gate_hooks())
+    errors = []
+    checker.check_workflow_gate(errors)
+    assert errors == []
+
+
+@pytest.mark.parametrize("missing", ["SessionStart", "SubagentStop", "Stop"])
+def test_workflow_gate_missing_an_event_is_rejected(checker, tmp_path, missing):
+    write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
+    events = [e for e in ("SessionStart", "SubagentStop", "Stop") if e != missing]
+    write_settings(tmp_path, gate_hooks(events=events))
+    errors = []
+    checker.check_workflow_gate(errors)
+    assert len(errors) == 1 and missing in errors[0]
+
+
+def test_subagent_stop_matcher_must_cover_the_verifier(checker, tmp_path):
+    write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
+    write_settings(tmp_path, gate_hooks(matcher="security-reviewer"))
+    errors = []
+    checker.check_workflow_gate(errors)
+    assert len(errors) == 1 and "SubagentStop" in errors[0]
+
+
+def test_verifier_without_verdict_lines_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "verifier", body="## Contract\n\nVERIFICATION PASSED\n")
+    write_settings(tmp_path, gate_hooks())
+    errors = []
+    checker.check_workflow_gate(errors)
+    assert len(errors) == 2 and all("verdict line" in e for e in errors)

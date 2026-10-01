@@ -108,29 +108,32 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── CLAUDE.md                # Claude Code entry point (imports @../AGENTS.md)
 │   ├── REVIEW.md                # Multi-agent review protocol and structured findings criteria
 │   ├── settings.json            # Tool permissions (.env protection) & pre/post tool hooks
-│   ├── agents/                  # Specialist reviewer subagents
+│   ├── agents/                  # Implementer, reviewer and verifier subagents (AGENTS.md §2 roles)
+│   │   ├── backend-implementer.md  # Delegated backend/database step of a COMPLEX task
+│   │   ├── frontend-implementer.md # Delegated frontend step of a COMPLEX task
 │   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer
 │   │   ├── frontend-reviewer.md # Vanilla ES modules, CSS, and accessibility reviewer
 │   │   ├── security-reviewer.md # Auth, CSP, rate-limit, and data-integrity auditor
-│   │   └── verifier.md          # Non-mutating verification agent (tests & linters)
+│   │   └── verifier.md          # Independent PASS/FAIL verdict against the request, spec and gates
 │   ├── skills/                  # Domain-specific agent skills (loaded on-demand)
 │   │   ├── alembic-guard/       # Migration safety rules, downgrade invariance, and drift checks
 │   │   ├── frontend-module/     # Vanilla ES module rules & zero third-party asset constraints
-│   │   ├── intent-planner/      # User requirement capture and feature interview protocol
+│   │   ├── intent-planner/      # COMPLEX route: interview, intent + spec, plan review
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── testing/             # Canonical test-runner protocol across frontend/backend
-│   │   └── verify/              # Gatekeeping orchestration invoking verifier subagent
+│   │   └── verify/              # Verification loop: brief the verifier, fix → re-verify until PASS
 │   ├── templates/               # Standardized templates for feature development
 │   │   ├── intent.md            # Feature requirements capture template
 │   │   └── spec.md              # Technical specification template
 │   ├── intents/                 # Captured feature requirement records (YYYY-MM-DD-<slug>.md)
 │   ├── specs/                   # Technical architecture specifications (YYYY-MM-DD-<slug>.md)
-│   └── hooks/                   # PreToolUse/PostToolUse shell hooks
+│   └── hooks/                   # Session, tool and stop hooks
 │       ├── protect-migrations.sh # Blocks edits to existing Alembic revisions
 │       ├── protect-spa-egress.sh # Blocks third-party asset links/scripts in the SPA
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
-│       └── verify-docs.sh       # Verifies line counts and token metrics in docs
+│       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
+│       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
 ├── .agents/                     # Standard agent directory (skills symlink → .claude/skills)
 ├── .antigravity/                # Google Antigravity IDE setup (instructions & architecture stubs → AGENTS.md)
 ├── .amazonq/                    # Amazon Q developer configuration (rules/AMAZONQ.md → AGENTS.md)
