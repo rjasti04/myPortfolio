@@ -151,13 +151,35 @@ def check_skills(errors):
             )
 
 
+# AGENTS.md §2 sorts every agent into one of three roles, and the role is read
+# from the name so it cannot be declared one way and named another:
+#   `*-implementer` edits inside its area for a delegated step;
+#   `*-reviewer`    is read-only and returns findings;
+#   `verifier`      is read-only and returns the PASS/FAIL verdict.
+# An agent outside the three has no contract with the orchestrator, which is how
+# a second planner would arrive.
+EXPECTED_AGENTS = [
+    "verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer",
+    "backend-implementer", "frontend-implementer",
+]
+
+
+def agent_role(name):
+    if name == "verifier":
+        return "verifier"
+    for suffix in ("reviewer", "implementer"):
+        if name.endswith(f"-{suffix}"):
+            return suffix
+    return None
+
+
 def check_agents(errors):
     agents_dir = ROOT / ".claude" / "agents"
     if not agents_dir.is_dir():
         errors.append(".claude/agents directory missing.")
         return
 
-    expected_agents = ["verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer"]
+    expected_agents = EXPECTED_AGENTS
     for name in expected_agents:
         agent_file = agents_dir / f"{name}.md"
         if not agent_file.exists():
@@ -168,28 +190,50 @@ def check_agents(errors):
         if fm.get("name") != name:
             errors.append(f"Agent {agent_file} name in frontmatter '{fm.get('name')}' does not match expected '{name}'.")
 
-        disallowed = fm.get("disallowedTools", [])
-        if isinstance(disallowed, str):
-            disallowed = [disallowed]
-
-        if "reviewer" in name or name == "verifier":
-            tools = fm.get("tools", [])
-            if isinstance(tools, str):
-                tools = [tools]
-            if "Write" in tools or "Edit" in tools:
-                errors.append(f"Reviewer/verifier agent {name} must not allow Write or Edit tools.")
-            if "Write" not in disallowed or "Edit" not in disallowed:
-                errors.append(f"Reviewer/verifier agent {name} must declare Write and Edit in disallowedTools.")
-
-        if name == "verifier" and "isolation" in fm:
-            errors.append("Verifier agent must not specify an 'isolation' key (must inspect primary working tree).")
-
         skills = fm.get("skills", [])
         if isinstance(skills, str):
             skills = [skills]
         for s in skills:
             if not (ROOT / ".claude" / "skills" / s / "SKILL.md").exists():
                 errors.append(f"Agent {name} references non-existent skill '{s}'.")
+
+    for agent_file in sorted(agents_dir.glob("*.md")):
+        fm, body = parse_frontmatter(agent_file)
+        name = fm.get("name") or agent_file.stem
+        role = agent_role(name)
+        if role is None:
+            errors.append(
+                f"Agent {name} has no recognised role. Name it 'verifier', '*-reviewer' "
+                "or '*-implementer' (AGENTS.md §2), so the orchestrator knows whether "
+                "it may edit and what it returns."
+            )
+        if not re.search(r"^## Contract\b", body, re.MULTILINE):
+            errors.append(
+                f"Agent {name} has no '## Contract' section: purpose, invocation, scope, "
+                "inputs, output, required verification, whether it may modify code, "
+                "restrictions."
+            )
+        # Read-only by role, not by a pinned list: a new `*-reviewer` that kept
+        # Write would otherwise pass, against the contract its name declares.
+        if role in ("reviewer", "verifier"):
+            tools = fm.get("tools", [])
+            if isinstance(tools, str):
+                tools = [tools]
+            disallowed = fm.get("disallowedTools", [])
+            if isinstance(disallowed, str):
+                disallowed = [disallowed]
+            if "Write" in tools or "Edit" in tools:
+                errors.append(f"Reviewer/verifier agent {name} must not allow Write or Edit tools.")
+            if "Write" not in disallowed or "Edit" not in disallowed:
+                errors.append(f"Reviewer/verifier agent {name} must declare Write and Edit in disallowedTools.")
+        # The verifier and workflow-gate.py judge the primary working tree. An
+        # implementer in a worktree leaves its edits where neither can see them,
+        # and a verifier in one judges a tree nobody is going to ship.
+        if role in ("verifier", "implementer") and "isolation" in fm:
+            errors.append(
+                f"Agent {name} must not specify an 'isolation' key: the verifier and "
+                "the workflow gate inspect the primary working tree."
+            )
 
 
 def _pattern_covers(pattern, rel):
@@ -370,6 +414,52 @@ def check_readonly_guard(errors):
     )
 
 
+WORKFLOW_GATE = ".claude/hooks/workflow-gate.py"
+WORKFLOW_EVENTS = ("SessionStart", "SubagentStop", "Stop")
+VERDICT_LINES = ("Final status: PASS", "Final status: FAIL")
+
+
+def check_workflow_gate(errors):
+    """AGENTS.md §2's verification loop is enforced by a hook, not only stated.
+
+    workflow-gate.py needs all three registrations to work: SessionStart records
+    the base the session's changes are measured from, SubagentStop records the
+    verifier's verdict, and Stop refuses to end an unverified turn once. Losing
+    any one of them silently turns the loop back into prose. The verdict lines
+    are what the hook parses, so they have to stay in verifier.md verbatim.
+    """
+    verifier = ROOT / ".claude" / "agents" / "verifier.md"
+    if not verifier.exists():
+        return  # check_agents already reported the missing agent.
+    text = verifier.read_text(encoding="utf-8")
+    for line in VERDICT_LINES:
+        if line not in text:
+            errors.append(
+                f"verifier.md no longer contains the verdict line '{line}', which "
+                f"{WORKFLOW_GATE} parses to record the verdict."
+            )
+    try:
+        data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported the missing or invalid file.
+    hooks = data.get("hooks", {})
+    for event in WORKFLOW_EVENTS:
+        registered = False
+        for item in hooks.get(event, []):
+            matcher = item.get("matcher", "")
+            names = {t for t in re.split(r"[|,\s]+", matcher) if t}
+            if event == "SubagentStop" and matcher not in ("", "*") and "verifier" not in names:
+                continue
+            if any(WORKFLOW_GATE in h.get("command", "") for h in item.get("hooks", [])):
+                registered = True
+        if not registered:
+            where = " with a matcher that covers 'verifier'" if event == "SubagentStop" else ""
+            errors.append(
+                f"{WORKFLOW_GATE} is not registered under {event}{where}; the "
+                "verification loop in AGENTS.md §2 is unenforced without it."
+            )
+
+
 def check_mirror_drift(errors):
     claude_skills = ROOT / ".claude" / "skills"
     agents_skills = ROOT / ".agents" / "skills"
@@ -540,6 +630,7 @@ def main():
     check_agents(errors)
     check_settings(errors)
     check_readonly_guard(errors)
+    check_workflow_gate(errors)
     check_mirror_drift(errors)
     check_templates(errors)
     check_rules(errors)

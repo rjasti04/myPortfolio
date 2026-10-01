@@ -86,18 +86,70 @@ paint, mobile layout and accessibility outrank internal elegance. Skip toy examp
 and match the idiom of the code you are editing rather than importing a house style
 from elsewhere.
 
-## 2. "Plan-Before-Code" Loop & Gating
-*   **Major/Architectural Changes:** (Database schemas, API endpoints, new modules, multi-file refactoring) Require a concise plan covering:
-    *   **Scope:** Files affected and specific functions/lines.
-    *   **Logic:** Summary of the change logic.
-    *   **Side Effects:** Impact on performance, UI state, DB schemas, or API billing.
-    *   **Gatekeeping:** In an interactive session, wait for an explicit "Proceed" or
-        "Go" before execution. In a non-interactive one — Claude Code on the web, a
-        scheduled run, CI — nobody is there to answer: state the plan and the
-        assumptions you chose in your summary, then implement it. Never end such a
-        session having produced nothing but a question.
-*   **Minor/Trivial Edits:** (CSS tweaks, typo fixes, simple UI styling, single-line adjustments) May proceed directly with targeted diffs to maintain high interaction velocity and reduce token overhead.
-*   **Intent & Spec Documents:** When preparing feature requirements or technical specifications, never overwrite `.claude/templates/intent.md` or `spec.md`. Always save to a distinct file: `.claude/intents/YYYY-MM-DD-<feature-slug>.md` and `.claude/specs/YYYY-MM-DD-<feature-slug>.md`.
+## 2. Task Classification & Routing
+The main session is the **orchestrator**. Before its first edit it classifies the task,
+and that tier alone decides the workflow. It states the tier in one line, plus a reason
+when the tier is not obvious:
+
+> Task classification: TRIVIAL. Workflow: direct implementation → lightweight verification.
+>
+> Task classification: COMPLEX. Reason: schema, API and chat UI. Workflow: intent → spec → plan → implementation → tests → verification.
+
+| Tier | Typical work | Workflow |
+| :--- | :--- | :--- |
+| **TRIVIAL** | Typo, formatting, comment, simple doc edit, obvious isolated one-line fix, mechanical rename with no behaviour change, a CSS or markup fix that leaves JS, the API and the schema alone | Edit directly, then run §6's lightweight pass. No intent, no spec, no verifier. |
+| **SMALL** | Localised bug fix, one function or one UI component, a test addition, a low-risk refactor. One layer, and no change to a contract, schema or auth rule. A bug fix inside an existing auth or session flow that restores its intended behaviour is SMALL | Brief plan (scope + 1-5 numbered checks the result must meet) → implement → `testing` gates → `verify`. Intent/spec only if asked. |
+| **COMPLEX** | New feature; more than one subsystem; schema or data-model change; a change to who may do what, or to a token or session policy; public API; security-sensitive; CI/CD or infrastructure; cross-device sync; architectural refactor; coordinated frontend/backend/database work | `intent-planner` (intent + spec + plan review) → implement → `testing` gates → `security-reviewer` if auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed → `verify` → fix → verify until PASS. |
+
+*   **Default:** if the tier is ambiguous and the work could affect architecture,
+    security, data integrity, an API or more than one subsystem, it is COMPLEX. When the
+    work turns out larger than classified, raise the tier and pick up the missing steps.
+    Never lower a tier to skip a step.
+*   **The orchestrator owns the process.** It alone does the following:
+    *   classifies the task;
+    *   writes the one intent and spec;
+    *   picks agents and briefs them;
+    *   runs the tests;
+    *   triggers verification;
+    *   decides each round of the fix loop.
+
+    Subagents work to their brief and never write a competing plan, intent or spec. An
+    implementer that finds a spec gap reports it back. Roles and contracts are in
+    `.claude/agents/`:
+    *   `*-implementer` edits inside its area, for a delegated COMPLEX step;
+    *   `*-reviewer` is read-only and returns findings;
+    *   `verifier` is read-only and returns the verdict.
+
+    There is no database or devops agent. Models and migrations belong to
+    `backend-implementer`, and CI/deploy changes, which are always COMPLEX, are the
+    orchestrator's own.
+*   **Verification is independent and binary.** SMALL and COMPLEX work is done only when
+    the `verifier` subagent returns `Final status: PASS` for the current tree. The
+    orchestrator never grades its own work, and "looks good" is not a verdict.
+    *   **On FAIL:** fix exactly what the report names, re-run that gate, and verify
+        again. Any edit after a PASS voids it, `check_docs.py --fix` included, so
+        repairs belong to the tests step.
+    *   **When to stop looping:** stop and report the blocker after three FAIL rounds
+        on one requirement. Do the same for a failure the repo cannot fix, such as a
+        gate that needs a service this environment lacks, or a requirement that
+        contradicts an ADR.
+    *   **Enforcement:** `.claude/hooks/workflow-gate.py` backs this rule. It sends a
+        turn back once, for each state of the tree, when the current tree has no PASS
+        and the session's changes do any of these:
+        *   touch a high-risk area: schema, auth, CI, hooks or settings;
+        *   add an intent or spec;
+        *   change frontend and backend code together;
+        *   change more than a trivial amount of non-test code.
+*   **Gatekeeping (COMPLEX):** In an interactive session, wait for an explicit "Proceed"
+    or "Go" after the intent and spec. In a non-interactive one — Claude Code on the web,
+    a scheduled run, CI — nobody is there to answer: state the plan and the assumptions
+    you chose in your summary, then implement it. Never end such a session having
+    produced nothing but a question. SMALL and TRIVIAL work proceeds without waiting.
+*   **Intent & Spec Documents:** never overwrite `.claude/templates/intent.md` or
+    `spec.md`. Always save to a distinct file:
+    `.claude/intents/YYYY-MM-DD-<feature-slug>.md` and
+    `.claude/specs/YYYY-MM-DD-<feature-slug>.md`. A task that continues earlier work
+    updates that pair rather than starting a second one.
 
 ## 3. Technical Collaboration & Constraints
 *   **Environment Awareness:** Always prioritize best practices for modern static frontends and asynchronous Python backends.
@@ -126,11 +178,16 @@ is not a licence to pad — §4's "Zero Fluff" still governs. For every finding:
 | **The "Why"** | Impact on data integrity, cost, or performance. |
 | **The Fix** | Concise code snippet or architectural change. |
 
+A review finds problems; it does not decide whether a task is done. That is
+verification (§2): a PASS/FAIL against stated requirements in the verifier's own
+report format. A clean review is not a PASS, and this table is not a verdict.
+
 ## 6. Validation & Testing
-*   **Lightweight & Token-Efficient:** A minor edit — §2's list, including a CSS or markup fix
-    that leaves JS, the API and the schema alone — gets a minor verification pass by default;
-    the user should not have to ask for it. Going further needs an explicit request: if you
-    think it is warranted, say so in the summary instead of doing it.
+*   **Lightweight & Token-Efficient:** A TRIVIAL task (§2) — including a CSS or markup fix
+    that leaves JS, the API and the schema alone — gets this minor verification pass by
+    default and nothing more; the user should not have to ask for it. Going further needs
+    an explicit request: if you think it is warranted, say so in the summary instead of
+    doing it. SMALL and COMPLEX work runs the `testing` gates and then `verify` (§2).
     *   **Gates:** the lint and test commands below for each layer you touched, run **once,
         after the last edit**; if one fails, fix it and re-run that gate alone. For `frontend/`
         that is `npm run lint` and `npm test` — `npm test` already builds `dist/` and enforces

@@ -5,6 +5,20 @@ description: Code review orchestration skill that delegates to specialist subage
 
 # Code Review Protocol (/review)
 
+**Review ≠ verification.** A review finds problems and returns findings. Verification
+(the `verify` skill) decides PASS/FAIL against a task's stated requirements. A
+`REVIEW PASSED` is not a verification PASS, and findings are not a verdict.
+
+## When a Review Runs
+
+- **On request**: `/review`, a PR review, or an audit the user asks for. Audit reports
+  are saved under `docs/review/` only when the user asks for one.
+- **Inside a task**: only for COMPLEX work that touches auth, session tokens, rate
+  limits, the CSP, secrets or user-controlled output. The orchestrator runs
+  `security-reviewer` on the diff after the tests step and before `verify`, then fixes
+  Critical and High findings first. Routine SMALL and COMPLEX work does not produce a
+  review report.
+
 When `/review` is invoked:
 
 ## 1. Context & Scope Determination
