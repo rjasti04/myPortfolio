@@ -177,8 +177,8 @@ on `body` permanently.
 ## Accessibility obligations
 
 - Every `-text` variant clears **WCAG AA for normal text** on `--bg`. So does
-  every state built from one. `--accent-hover` is a *background* token — 7.98:1
-  under `--on-accent` ink, but 2.27:1 as a foreground on the light `--bg`, which
+  every state built from one. `--accent-hover` is a *background* token — 4.85:1
+  under `--on-accent` ink, but 3.73:1 as a foreground on the light `--bg`, which
   is how `.link-action:hover` once dropped the resume Download link below AA on
   hover. A hover that needs more emphasis than `--accent-text` gets a non-colour
   affordance (that rule now underlines), not a lighter fill used as ink.

@@ -4570,8 +4570,8 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
 /* The underline IS the hover state; the colour deliberately does not move.
    This used to reach for --accent-hover, which is a BACKGROUND token: correct
-   at 7.98:1 under --on-accent ink, but as a foreground on --bg it measures
-   2.27:1 - so hovering the resume Download link dropped it from an accessible
+   at 4.85:1 under --on-accent ink, but as a foreground on --bg it measures
+   3.73:1 - so hovering the resume Download link dropped it from an accessible
    5.52:1 to a WCAG AA failure, in the light theme only.
 
    Holding --accent-text keeps 5.52:1 light and 13.08:1 dark, and - unlike a
@@ -8253,11 +8253,14 @@ body:not(.dark-theme) .site-backdrop::before {
   outline-offset: 3px;
 }
 
-/* The selected state is carried by background AND weight, not colour alone. */
+/* Selected: the fill AND an edge. --accent-fill alone measures 2.58:1 against
+   the light --bg, under the 3:1 WCAG 1.4.11 asks of a state indicator, so the
+   edge takes --control-accent-border: --accent-text at 6.36:1 light (the edge
+   .act-fam's pressed state carries there), the fill itself at 7.63:1 dark. */
 .app-filter-chip[aria-pressed='true'] {
   color: var(--on-accent);
   background: var(--accent-fill);
-  border-color: var(--accent-fill);
+  border-color: var(--control-accent-border);
 }
 
 .app-filter-count {
