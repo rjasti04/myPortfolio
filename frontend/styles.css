@@ -485,7 +485,9 @@ body.dark-theme {
   --text: #f0f4f8;
   --muted: #cbd5e1;
   --border: hsl(210, 20%, 98%, 0.14);
-  --control-border: #71717a;
+  /* Zinc, lifted from #71717a (4.00:1) to the light theme's 4.55:1 on this
+     ground - 4.01:1 on --surface. Still the quietest control edge here. */
+  --control-border: #7a7a83;
   --surface: hsl(210, 30%, 12%, 0.90);
   --surface-soft: hsl(210, 30%, 12%, 0.68);
   --card-bg: var(--surface);
@@ -3854,7 +3856,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    row of four identically-shaped discs outlined at 5.52:1, the one drawn at
    1.31:1 stopped reading as "different" and started reading as "disabled".
    --control-border is the token this stylesheet already uses for a control's
-   own boundary and measures 4.55:1 light / 4.00:1 dark, so it clears SC
+   own boundary and measures 4.55:1 in both themes, so it clears SC
    1.4.11's 3:1 on the boundary itself rather than leaning on the glyph to
    carry the control, and it is still visibly a step down from the accent ring
    beside it. */
@@ -3914,7 +3916,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    be SEEN. The row's whole structure rested on two 1px x 24px marks at that
    ratio, so seven controls read as one undifferentiated run and the comment in
    index.html explained a grouping the eye could not find. --control-border
-   measures 4.55:1 light / 4.00:1 dark and is still the quietest thing in the
+   measures 4.55:1 in both themes and is still the quietest thing in the
    row: the accent rings beside it are 5.52:1 / 13.05:1, the shuffle's own ring
    4.89:1 / 6.12:1. */
 .home-socials-divider {
