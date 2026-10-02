@@ -740,15 +740,30 @@ test("Reset takes two presses and never raises a browser dialog", async () => {
   assert.doesNotMatch(code, /window\.confirm\(|[^.\w]confirm\(/, "the native dialog is back");
 
   const reset = doc.getElementById("reset-btn");
-  const firstTeam = doc.querySelector("#league-container .team-name")?.textContent;
+  // The standings are ol#standings-container with a span.lp-name per club.
+  // This used to read "#league-container .team-name", which matches nothing,
+  // so the closing assertion compared undefined with undefined (20260928-D3).
+  const standings = () =>
+    [...doc.querySelectorAll("#standings-container .lp-name")].map((e) => e.textContent);
+  const original = standings();
+  assert.equal(original.length, 36, "the standings rendered");
+
+  // Move a club first, so the reset has something to put back.
+  doc.querySelectorAll(".lp-row")[30].querySelector(".lp-rank")
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  const jump = doc.querySelector(".lp-jump");
+  jump.value = "1";
+  jump.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.notDeepEqual(standings(), original, "the club moved");
 
   reset.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   assert.ok(reset.classList.contains("is-confirming"), "the first press should arm, not fire");
   assert.match(reset.textContent, /Confirm/);
+  assert.notDeepEqual(standings(), original, "arming changes nothing");
 
   reset.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   assert.equal(reset.classList.contains("is-confirming"), false);
-  assert.equal(doc.querySelector("#league-container .team-name")?.textContent, firstTeam);
+  assert.deepEqual(standings(), original, "the confirmed reset restored the standings");
 });
 
 test("the page loads the shared chrome, so the shelf is reachable from inside", () => {
