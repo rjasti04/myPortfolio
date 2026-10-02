@@ -47,6 +47,8 @@ class EventCreate(BaseModel):
     event_type: EventTypeName
     page_path: Optional[str] = Field(default=None, max_length=256)
     event_data: Optional[dict[str, Any]] = None
+    # The client's own key for this event, so a replayed request stores it once.
+    client_event_id: Optional[UUID] = None
 
     @field_validator("event_data")
     @classmethod
@@ -76,6 +78,9 @@ class BulkEventItem(BaseModel):
     event_type: str = Field(..., min_length=1, max_length=100)
     page_path: Optional[str] = Field(default=None, max_length=256)
     event_data: Optional[dict[str, Any]] = None
+    # Set once when analytics.js queues the event and kept across retries; a
+    # batch sent again after its response was lost inserts nothing new.
+    client_event_id: Optional[UUID] = None
 
     @field_validator("event_data")
     @classmethod

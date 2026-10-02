@@ -126,6 +126,40 @@ test("a restored queue is filtered down to the owning session's events", async (
   );
 });
 
+test("each queued event carries a key that its retries resend unchanged", async () => {
+  // A batch the server committed but whose response was lost comes back on
+  // the retry; the key is what lets the API store it once (20261001-C5).
+  window.sessionStorage.setItem("rj_session_id", TAB_B_SESSION);
+  window.sessionStorage.setItem("rj_session_token", "token-b");
+  const batches = [];
+  global.fetch = async (url, options = {}) => {
+    if (String(url).includes("/events/bulk")) batches.push(JSON.parse(options.body).events);
+    return { ok: false, status: 503, headers: { get: () => null }, json: async () => ({}) };
+  };
+
+  const analytics = await import(`../js/analytics.js?client-key-${Date.now()}`);
+  analytics.initAnalytics();
+  for (let i = 0; i < 10; i += 1) analytics.trackEvent("click", { n: i });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The failed batch went back on the queue; one more event sends it again.
+  analytics.trackEvent("click", { n: 10 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.ok(batches.length >= 2, "the threshold flush and its retry");
+  const [first, retry] = batches;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assert.ok(first.every((event) => uuid.test(event.client_event_id)), "every event is keyed");
+  assert.equal(new Set(first.map((event) => event.client_event_id)).size, first.length, "keys are unique");
+  const resent = new Set(retry.map((event) => event.client_event_id));
+  assert.ok(
+    first.every((event) => resent.has(event.client_event_id)),
+    "a retried event keeps the key it was queued with"
+  );
+
+  const persisted = JSON.parse(window.localStorage.getItem(`${QUEUE_PREFIX}:${TAB_B_SESSION}`) || "[]");
+  assert.ok(persisted.every((event) => uuid.test(event.client_event_id)), "the key survives a reload");
+});
+
 test("a queue over the cap drops its oldest events, not its newest", async () => {
   // The retry path unshifts a failed batch back onto the head, so the queue is
   // ordered oldest-first. `eventQueue.length = MAX_QUEUE_SIZE` truncated the

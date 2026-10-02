@@ -509,7 +509,9 @@ Requires the session token for `payload.session_id`.
 ```
 → `{"event_id": 10432, "created_at": "…"}`. Broadcasts to live SSE listeners.
 **404** if the session row does not exist. **422** for an undeclared
-`event_type` — this endpoint types it as a strict `Literal`.
+`event_type` — this endpoint types it as a strict `Literal`. An optional
+`client_event_id` (UUID) makes a retry safe: sent again for the same session,
+it stores nothing and answers with the original row's `event_id`.
 
 ### `POST /events/bulk` → 201 `BulkEventResult`
 
@@ -523,6 +525,12 @@ Requires the session token for `payload.session_id`.
   Tallied per reason and reported by `GET /system/pipeline`; a high `unload`
   share means the timed flush is not keeping up and data is riding the
   unreliable path.
+- `client_event_id` (per item, optional UUID) — set by `analytics.js` when it
+  queues the event and kept across retries. The insert skips an event whose key
+  the session already stored, so a batch re-sent after its response was lost (a
+  proxy 502, a dropped connection after the commit) is a no-op: the replayed
+  events are neither written nor broadcast again, and `inserted` still counts
+  them, because they are saved. Keyless events are stored every time.
 
 ```json
 { "inserted": 9, "rejected": [ { "index": 4, "event_type": "wat", "reason": "unknown event_type" } ] }

@@ -357,6 +357,20 @@ function startHeartbeat() {
   setTimeout(ping, HEARTBEAT_INITIAL_DELAY_MS);
 }
 
+/**
+ * A key the API stores each event under once. A batch whose response never
+ * arrived - a proxy 502, a dropped connection after the server committed - is
+ * sent again, and without a key every replay was a second row. randomUUID
+ * needs a secure context; without one the event goes keyless, as before.
+ */
+function newClientEventId() {
+  try {
+    return globalThis.crypto?.randomUUID?.();
+  } catch {
+    return undefined;
+  }
+}
+
 export function trackEvent(eventType, eventData = {}) {
   // If session hasn't started yet, we queue the event for later
   // For simplicity, we just won't send it if sessionId is missing.
@@ -369,7 +383,10 @@ export function trackEvent(eventType, eventData = {}) {
     session_id: sessionId,
     event_type: eventType,
     page_path: window.location.pathname + window.location.hash,
-    event_data: eventData
+    event_data: eventData,
+    // Fixed before the event is queued, so every retry - and a restored queue
+    // after a reload - resends the same key.
+    client_event_id: newClientEventId()
   };
 
   eventQueue.push(event);

@@ -128,6 +128,7 @@ storage and cannot be derived from the id alone.
 | `page_path` | `VARCHAR(256)` | yes | |
 | `event_data` | `JSONB` | yes | ≤ 4096 bytes serialised (`JSON` under SQLite) |
 | `created_at` | `TIMESTAMPTZ` | no | `now()` |
+| `client_event_id` | `UUID` | yes | Set by `analytics.js` when it queues the event and resent unchanged on every retry; unique per session (`ux_events_session_client_id`), so a replayed batch stores nothing new. `NULL` for rows written before the key existed and for writers that send none |
 
 `JSONB` gives binary storage, GIN indexability and the containment operators
 payload filtering needs.
@@ -236,6 +237,7 @@ analytics session (ADR-015).
 | `ix_user_sessions_started_at` | `user_sessions` | `(started_at)` | The owner dashboard's date window (`/admin/analytics/overview`) |
 | `ix_events_session_created` | `user_activity_events` | `(session_id, created_at DESC, event_id DESC)` | Mirrors the list endpoint's `ORDER BY` exactly, so pagination is an index scan rather than a sort over the session's whole event set. Leading with `session_id`, it also serves the FK cascade, the summary and the per-session funnel |
 | `ix_events_created_type` | `user_activity_events` | `(created_at, event_type)` | Every `/admin/analytics` date window. The window leads because `/overview` and `/funnel` filter on it alone; the type then narrows `/commands` and `/llm` inside the index, and `/overview`'s per-type and per-day counts are index-only |
+| `ux_events_session_client_id` | `user_activity_events` | `(session_id, client_event_id)` unique | The target of the ingest endpoints' `ON CONFLICT DO NOTHING`: a batch sent again after its response was lost is a no-op. `NULL` keys never collide |
 | `ix_refresh_tokens_user_id` | `refresh_tokens` | `(user_id)` | Bulk revocation |
 | `ix_refresh_tokens_token_jti` | `refresh_tokens` | `(token_jti)` unique | Refresh validation |
 | `ix_one_time_tokens_jti` | `one_time_tokens` | `(jti)` unique | Redemption lookup |
@@ -259,7 +261,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Thirteen revisions, a single linear chain, one head. CI asserts exactly one head,
+Fifteen revisions, a single linear chain, one head. CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -278,7 +280,9 @@ head`).
 | 10 | `j3e4f5a6b7c8` | `users.email_verified_at`, backfilled from `created_at` |
 | 11 | `k4f5a6b7c8d9` | Device context on `refresh_tokens`: `ip_address`, `user_agent`, `device_type`, `last_used_at` |
 | 12 | `l5a6b7c8d9e0` | The code tally (`totp_failed_attempts`, `totp_locked_until`) and `totp_last_step` |
-| 13 | `m6b7c8d9e0f1` | Drops the GIN index and four single-column indexes a composite already led; adds `ix_events_created_type` and `ix_user_sessions_started_at` (head) |
+| 13 | `m6b7c8d9e0f1` | Drops the GIN index and four single-column indexes a composite already led; adds `ix_events_created_type` and `ix_user_sessions_started_at` |
+| 14 | `n7c8d9e0f1a2` | Roles: `users.superuser_granted_at`, the `audit_events` table and `ix_user_sessions_ip_started` |
+| 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once (head) |
 
 ---
 
