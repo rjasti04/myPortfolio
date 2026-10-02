@@ -21,11 +21,15 @@ Under `/admin/analytics` they take `require_superuser`, as the admin page always
 has. Under `/analytics/app` they are served without authentication, for the SPA's
 App activity tab: the same function and the same payload, so the two can never
 drift. Only the gate differs: the admin route requires superuser while the app
-route is public. `ip-activity` takes `require_superuser` too, but has no such twin:
-IP addresses stay on the admin page.
+route is public - and, being public, answers from a one-minute cache (see
+APP_CACHE_TTL_SECONDS). `ip-activity` takes `require_superuser` too, but has no
+such twin: IP addresses stay on the admin page.
 """
 
+import asyncio
+import functools
 import ipaddress
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -63,8 +67,68 @@ def _window(days: int = Query(default=30, ge=1, le=MAX_WINDOW_DAYS)) -> int:
     return days
 
 
+# The public twins answer every caller the same and their figures move slowly,
+# so each report is computed at most once a minute per (report, window, limit).
+# Uncached, every request to /analytics/app/* was a fresh aggregate over up to
+# a year of user_activity_events - anonymous, on the general 1,000-a-minute
+# budget, against the one instance and its database (20261001-PF1). The /admin
+# registrations stay live: the same handlers, without the cache. In process,
+# like the rate limiter (ADR-012), and bounded: past APP_CACHE_MAX_ENTRIES the
+# oldest answer goes.
+APP_CACHE_TTL_SECONDS = 60
+APP_CACHE_MAX_ENTRIES = 64
+_app_cache: dict[tuple, tuple[float, object]] = {}
+_app_pending: dict[tuple, asyncio.Lock] = {}
+
+
+def clear_app_cache() -> None:
+    """Forgets every cached public report."""
+    _app_cache.clear()
+
+
+def _cached_for_app(view):
+    """`view` as the public twin serves it: from the cache while fresh, and
+    computed once - not once per waiting request - when it is not. An error is
+    never cached; the next request tries again."""
+
+    @functools.wraps(view)
+    async def cached(**params):
+        key = (view.__name__, *sorted((name, value) for name, value in params.items() if name != "db"))
+        hit = _app_cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+        lock = _app_pending.setdefault(key, asyncio.Lock())
+        try:
+            async with lock:
+                hit = _app_cache.get(key)
+                if hit and hit[0] > time.monotonic():
+                    return hit[1]
+                payload = await view(**params)
+                _app_cache.pop(key, None)  # re-inserted last: eviction is oldest-first
+                _app_cache[key] = (time.monotonic() + APP_CACHE_TTL_SECONDS, payload)
+                while len(_app_cache) > APP_CACHE_MAX_ENTRIES:
+                    del _app_cache[next(iter(_app_cache))]
+                return payload
+        finally:
+            if _app_pending.get(key) is lock and not lock.locked():
+                del _app_pending[key]
+
+    return cached
+
+
+def _public(route):
+    """Registers a report on its anonymous twin through the cache, and hands the
+    report itself on to the /admin registration stacked above."""
+
+    def register(view):
+        route(_cached_for_app(view))
+        return view
+
+    return register
+
+
 @router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=STAFF)
-@app_router.get("/overview", summary="Sessions, visitors and event mix over a window")
+@_public(app_router.get("/overview", summary="Sessions, visitors and event mix over a window"))
 async def overview(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
@@ -125,7 +189,7 @@ async def overview(
 
 
 @router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=STAFF)
-@app_router.get("/funnel", summary="Which paths visitors reach, and where they go next")
+@_public(app_router.get("/funnel", summary="Which paths visitors reach, and where they go next"))
 async def funnel(
     days: int = Depends(_window),
     limit: int = Query(default=10, ge=1, le=25),
@@ -233,7 +297,7 @@ async def funnel(
 
 
 @router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=STAFF)
-@app_router.get("/commands", summary="Which terminal commands visitors actually run")
+@_public(app_router.get("/commands", summary="Which terminal commands visitors actually run"))
 async def commands(
     days: int = Depends(_window),
     limit: int = Query(default=25, ge=1, le=100),
@@ -292,7 +356,7 @@ async def commands(
 
 
 @router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)
-@app_router.get("/llm", summary="Bedrock token spend and cache efficiency")
+@_public(app_router.get("/llm", summary="Bedrock token spend and cache efficiency"))
 async def llm_usage(
     days: int = Depends(_window),
     db: AsyncSession = Depends(get_db),
