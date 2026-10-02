@@ -136,6 +136,9 @@ describe('Admin overview tab', () => {
     const plot = root.querySelector('.admin-trend-plot');
     assert.equal(plot.tabIndex, 0);
     assert.match(plot.getAttribute('aria-label'), /^Events per day, .+ in total/);
+    // An img's children are presentational; the chart's readout must not be (20261001-U1).
+    assert.equal(plot.getAttribute('role'), 'group');
+    assert.equal(plot.getAttribute('aria-roledescription'), 'chart');
     const columns = root.querySelectorAll('.admin-trend-col');
     assert.ok(columns.length === 30 || columns.length === 31, `${columns.length} columns`);
 

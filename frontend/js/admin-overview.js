@@ -187,7 +187,10 @@ function trendCard(data, days) {
   // cursor across it and a live region reads the value out.
   const plot = el("div", "admin-trend-plot");
   plot.tabIndex = 0;
-  plot.setAttribute("role", "img");
+  // Not role="img": an image's children are presentational, which would hide
+  // the live readout below from the arrow keys that drive it (20261001-U1).
+  plot.setAttribute("role", "group");
+  plot.setAttribute("aria-roledescription", "chart");
   plot.setAttribute("aria-label", `${summary} Use the arrow keys to read each ${unit}.`);
   ticks.forEach((tick) => {
     const line = el("span", "admin-trend-line");
