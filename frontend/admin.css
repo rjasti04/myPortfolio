@@ -71,8 +71,8 @@
 .admin-window,
 .admin-refresh,
 .admin-trend-tip {
-  backdrop-filter: blur(var(--blur-xl));
-  -webkit-backdrop-filter: blur(var(--blur-xl));
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
 }
 
 .admin-state-card {
@@ -83,10 +83,10 @@
   width: min(440px, 100%);
   padding: var(--space-2xl) var(--space-xl);
   text-align: center;
-  background: var(--card-bg);
+  background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-rim), var(--elev-2);
 }
 
 .admin-state-icon {
@@ -236,9 +236,10 @@
   display: inline-flex;
   gap: var(--space-3xs);
   padding: var(--space-3xs);
-  background: var(--surface-soft);
+  background: var(--glass-sheen), var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
 }
 
 .admin-window-btn {
@@ -253,11 +254,22 @@
   border: 0;
   border-radius: var(--radius-full);
   cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.admin-window-btn:hover {
+  color: var(--text);
+  background: var(--wash-raise);
+  box-shadow: var(--glass-rim), var(--elev-1);
 }
 
 .admin-window-btn[aria-pressed="true"] {
   color: var(--on-accent);
   background: var(--accent-fill);
+  box-shadow: var(--glass-rim), var(--elev-1);
 }
 
 .admin-updated {
@@ -281,10 +293,21 @@
   height: calc(var(--admin-compact-target) + var(--space-xs));
   color: var(--muted);
   font: inherit;
-  background: var(--surface-soft);
+  background: var(--glass-sheen), var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
   cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.admin-refresh:hover {
+  color: var(--text);
+  background: var(--wash-raise);
+  box-shadow: var(--glass-rim), var(--elev-1);
 }
 
 .admin-refresh[aria-busy="true"] {
@@ -326,10 +349,10 @@
 .admin-card,
 .admin-kpi {
   min-width: 0;
-  background: var(--card-bg);
+  background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--elev-1);
+  box-shadow: var(--glass-rim), var(--elev-1);
 }
 
 .admin-card {
@@ -442,7 +465,9 @@
   color: var(--accent-text);
   font-size: var(--text-sm);
   background: var(--accent-soft);
+  border: 1px solid var(--accent-mild);
   border-radius: var(--radius-sm);
+  box-shadow: var(--glass-rim);
 }
 
 .admin-kpi-label {
@@ -729,10 +754,10 @@
   padding: var(--space-xs) var(--space-md);
   white-space: nowrap;
   pointer-events: none;
-  background: var(--surface);
+  background: var(--glass-sheen), var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-rim), var(--elev-2);
   transform: translateX(-50%);
 }
 
@@ -1006,6 +1031,7 @@
   background: var(--select-bg);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
   cursor: pointer;
 }
 
@@ -1050,11 +1076,18 @@
   background: transparent;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
   cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .admin-btn:hover:not(:disabled) {
   background: var(--wash-raise);
+  box-shadow: var(--glass-rim), var(--elev-1);
 }
 
 .admin-btn:disabled {
@@ -1242,6 +1275,7 @@
   background: var(--wash-raise);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
 }
 
 .admin-account {
@@ -1299,6 +1333,7 @@
   background: color-mix(in srgb, var(--badge-ink) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--badge-ink) 38%, transparent);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
 }
 
 .admin-badge:empty {

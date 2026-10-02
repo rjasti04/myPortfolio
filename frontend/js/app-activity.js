@@ -44,7 +44,7 @@ function loadStyles() {
   if (stylesReady) return stylesReady;
   const link = $("admin-css");
   stylesReady = new Promise((resolve) => {
-    if (!link?.hasAttribute("disabled")) {
+    if (!link?.hasAttribute("disabled") && !link?.disabled) {
       resolve();
       return;
     }
@@ -53,12 +53,23 @@ function loadStyles() {
       clearTimeout(timer);
       resolve();
     };
-    link.addEventListener("load", done, { once: true });
+    link.addEventListener("load", () => {
+      try {
+        if (link.sheet) link.sheet.disabled = false;
+      } catch {}
+      done();
+    }, { once: true });
     link.addEventListener("error", done, { once: true });
     link.removeAttribute("disabled");
+    link.disabled = false;
     // A browser that fetched the sheet despite `disabled` only switches it on,
     // and fires no load event for that.
-    if (link.sheet) done();
+    if (link.sheet) {
+      try {
+        link.sheet.disabled = false;
+      } catch {}
+      done();
+    }
   });
   return stylesReady;
 }

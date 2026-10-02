@@ -98,9 +98,7 @@ The material of the floating layer, modelled on Apple's
 and used where Apple's HIG uses it: on the functional layer above content. That
 means the header, its menus and sheets, the account dropdown, the colour
 popover, the chat window, the three modal sheets and the two floating discs.
-Content cards (`.item`, `.stat-card`, `.skill-group`) borrow only the rim and
-keep their measured fills, because translucent content over the circuit
-backdrop is noise under type.
+Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`) borrow the rim, top glint and vibrancy filter while keeping their measured dense fills (`var(--card-bg)` / `var(--glass-light-bg)`), protecting text contrast over the circuit backdrop.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |

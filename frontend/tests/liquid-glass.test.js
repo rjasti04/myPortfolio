@@ -190,7 +190,7 @@ test("R6: content cards borrow the rim and keep their measured fills", () => {
   for (const sel of [".item", ".item:hover", ".stat-card", ".stat-card:hover", ".skill-group", ".skill-group:hover"]) {
     assert.match(value(sel, "box-shadow") ?? "", /^var\(--glass-rim\), /, `${sel} box-shadow`);
   }
-  assert.equal(value(".item", "background"), "var(--card-bg)");
+  assert.equal(value(".item", "background"), "var(--glass-sheen), var(--card-bg)");
   assert.equal(value(":root", "--glass-light-bg"), "rgba(255, 255, 255, 0.22)");
   assert.equal(value(DARK, "--glass-light-bg"), "rgba(30, 41, 59, 0.45)");
   // One hover height for both tiles, in both themes.
