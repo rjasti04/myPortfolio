@@ -574,11 +574,6 @@ async function main() {
     const before = text;
     text = rewriteReferences(text, rewrites);
     if (rel === "index.html") {
-      // The module entries are hashed, so the browser can hold them forever.
-      text = text.replace(
-        /<link rel="preload" href="(assets\/styles-[^"]+\.css)" as="style" \/>/,
-        '<link rel="preload" href="$1" as="style" />'
-      );
       if (text === before) throw new Error("index.html: no asset references were rewritten");
 
       // The loopback API origins are for serving frontend/ locally
