@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action https://formsubmit.co; script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI=' 'sha256-6XuTA/BFxDvJqIm0o2k13VOhDx9nZ5JDPwYSgDaaFdQ=' 'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA='; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000 https://formsubmit.co;" />
+    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action https://formsubmit.co; script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI=' 'sha256-yzYiY2txuGXfQhrhnwCfv0b87ZqbKtjm/Y+Ltl3Uze4=' 'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA='; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000 https://formsubmit.co;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="author" content="Rajeev Jasti" />
@@ -229,7 +229,17 @@
       // NOTE: this script is pinned by a sha256 hash in the CSP above. Any edit
       // here - including whitespace - needs that hash regenerated, or the
       // browser silently refuses to run it and the flash comes back.
-      var saved = localStorage.getItem('theme');
+      //
+      // Read inside a try: where storage is blocked (site data turned off,
+      // some embedded views) getItem throws, and the throw skipped everything
+      // below, so a dark-OS visitor got exactly the light flash this script
+      // exists to prevent. readStoredTheme() in theme.js catches it the same.
+      var saved = null;
+      try {
+        saved = localStorage.getItem('theme');
+      } catch (e) {
+        saved = null;
+      }
       var dark = saved
         ? saved === 'dark'
         : window.matchMedia('(prefers-color-scheme: dark)').matches;

@@ -22,6 +22,12 @@ class UserActivityEvent(Base):
     # harness on plain JSON.
     event_data = Column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Set by analytics.js when it queues an event, and kept in the persisted
+    # queue across retries. A batch the server committed but whose response
+    # never arrived - a proxy 502, a dropped connection - is sent again, and
+    # without a key every replay was a second row. Nullable: rows written
+    # before the key existed, and events from other writers, carry none.
+    client_event_id = Column(UUID(as_uuid=True), nullable=True)
 
     __table_args__ = (
         # Mirrors the list endpoint's ORDER BY exactly, so pagination is an
@@ -45,5 +51,9 @@ class UserActivityEvent(Base):
         # nothing filters with `@>` or `?`, and `->>` extraction is not what
         # GIN's `jsonb_ops` indexes.
         Index("ix_events_created_type", "created_at", "event_type"),
+        # What makes a replayed batch a no-op: the ingest endpoints insert with
+        # ON CONFLICT DO NOTHING against this index. NULLs never collide, so
+        # keyless rows are unaffected.
+        Index("ux_events_session_client_id", "session_id", "client_event_id", unique=True),
     )
 

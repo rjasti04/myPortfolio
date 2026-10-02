@@ -324,14 +324,20 @@ function startHeartbeat() {
   if (heartbeatInterval) clearInterval(heartbeatInterval);
   
   const ping = async () => {
-    if (!sessionId) return;
+    const pinged = sessionId;
+    if (!pinged) return;
     try {
-      const response = await apiFetch(`${API_BASE}/sessions/${sessionId}/heartbeat`, {
+      const response = await apiFetch(`${API_BASE}/sessions/${pinged}/heartbeat`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
       });
       
-      if (response.status === 404) {
+      // Only if `pinged` is still this tab's session. This ping and the
+      // visibility revive can both be in flight for the same dead id, and the
+      // second 404 used to land after the first had already started a
+      // replacement - wiping it and its queued events, and starting a third
+      // (20261001-C7).
+      if (response.status === 404 && sessionId === pinged) {
         // If session is not found, stop heartbeating on this stale ID
         clearInterval(heartbeatInterval);
         console.warn("Analytics: Session expired or not found. Clearing stale ID and restarting.");
@@ -357,6 +363,20 @@ function startHeartbeat() {
   setTimeout(ping, HEARTBEAT_INITIAL_DELAY_MS);
 }
 
+/**
+ * A key the API stores each event under once. A batch whose response never
+ * arrived - a proxy 502, a dropped connection after the server committed - is
+ * sent again, and without a key every replay was a second row. randomUUID
+ * needs a secure context; without one the event goes keyless, as before.
+ */
+function newClientEventId() {
+  try {
+    return globalThis.crypto?.randomUUID?.();
+  } catch {
+    return undefined;
+  }
+}
+
 export function trackEvent(eventType, eventData = {}) {
   // If session hasn't started yet, we queue the event for later
   // For simplicity, we just won't send it if sessionId is missing.
@@ -369,7 +389,10 @@ export function trackEvent(eventType, eventData = {}) {
     session_id: sessionId,
     event_type: eventType,
     page_path: window.location.pathname + window.location.hash,
-    event_data: eventData
+    event_data: eventData,
+    // Fixed before the event is queued, so every retry - and a restored queue
+    // after a reload - resends the same key.
+    client_event_id: newClientEventId()
   };
 
   eventQueue.push(event);
@@ -599,13 +622,15 @@ function attachGlobalListeners() {
     } else if (document.visibilityState === "visible") {
       clearTimeout(visibilityTimeout);
       visibilityTimeout = setTimeout(() => {
-        if (sessionId) {
+        const pinged = sessionId;
+        if (pinged) {
           // Immediately ping the heartbeat to revive the session in the backend
-          apiFetch(`${API_BASE}/sessions/${sessionId}/heartbeat`, {
+          apiFetch(`${API_BASE}/sessions/${pinged}/heartbeat`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" }
           }).then(res => {
-            if (res.status === 404) {
+            // Same guard as ping(): a replacement may already be running.
+            if (res.status === 404 && sessionId === pinged) {
                console.warn("Analytics: Session expired during revive. Restarting.");
                clearSessionId();
                startSession();

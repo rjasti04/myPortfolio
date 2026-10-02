@@ -464,6 +464,12 @@ from the body. **The token is issued exactly once, here.** Store it with the id.
 Requires the session token. Bumps `last_active_at`, re-marks the session active
 and clears `ended_at`/`end_reason`. Call roughly every 60s.
 `{"status": "ok", "last_active_at": "…"}`. **404** if the session does not exist.
+Also sets the `rj_session_token_<session_id>` cookie again, same token and
+attributes with a fresh `Max-Age`: a tab that stays open past a day keeps its
+session, and without this its `EventSource` - cookie only - was refused once
+the cookie expired. A cookie the browser no longer sends is set again only
+while it holds fewer than 20 session cookies, so renewal never undoes the cap
+that session creation enforces.
 
 ### `PATCH /sessions/{session_id}/end` → 200
 
@@ -492,6 +498,7 @@ Declared in `server/schemas/event.py` as `EVENT_TYPES`:
 | `terminal_command` | `js/terminal/index.js` |
 | `theme_change` | `js/theme.js` |
 | `copy_email` | `js/form.js` |
+| `copy_phone` | `js/form.js`, the Contact card's phone copy button |
 | `contact_submission` | `js/form.js` |
 | `contact_prompt` | `js/form.js` when a prompt chip is used |
 | `ai_llm_telemetry` | written **server-side** by `chat_routes` after a stream completes |
@@ -509,7 +516,9 @@ Requires the session token for `payload.session_id`.
 ```
 → `{"event_id": 10432, "created_at": "…"}`. Broadcasts to live SSE listeners.
 **404** if the session row does not exist. **422** for an undeclared
-`event_type` — this endpoint types it as a strict `Literal`.
+`event_type` — this endpoint types it as a strict `Literal`. An optional
+`client_event_id` (UUID) makes a retry safe: sent again for the same session,
+it stores nothing and answers with the original row's `event_id`.
 
 ### `POST /events/bulk` → 201 `BulkEventResult`
 
@@ -523,6 +532,12 @@ Requires the session token for `payload.session_id`.
   Tallied per reason and reported by `GET /system/pipeline`; a high `unload`
   share means the timed flush is not keeping up and data is riding the
   unreliable path.
+- `client_event_id` (per item, optional UUID) — set by `analytics.js` when it
+  queues the event and kept across retries. The insert skips an event whose key
+  the session already stored, so a batch re-sent after its response was lost (a
+  proxy 502, a dropped connection after the commit) is a no-op: the replayed
+  events are neither written nor broadcast again, and `inserted` still counts
+  them, because they are saved. Keyless events are stored every time.
 
 ```json
 { "inserted": 9, "rejected": [ { "index": 4, "event_type": "wat", "reason": "unknown event_type" } ] }

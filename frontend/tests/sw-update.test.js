@@ -112,6 +112,24 @@ describe('Update prompt', () => {
     }
     assert.equal(banners().length, 0);
   });
+
+  it('activates a worker that started waiting after the banner went up (20261001-C2)', async () => {
+    // A stale chunk can raise the banner before the load-time register()
+    // resolves, when there is no waiting worker to offer yet. The handler
+    // used to keep the registration it was built with, so Refresh reloaded
+    // under the old worker and the new one stayed waiting.
+    const missingChunk = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
+    await assert.rejects(main.loadLazyModule(missingChunk, () => {}));
+    assert.equal(banners().length, 1);
+
+    main.watchServiceWorkerUpdates(fakeRegistration({
+      waiting: { postMessage: (message) => posted.push(message) },
+    }));
+    assert.equal(banners().length, 1, 'the open banner serves the new worker too');
+
+    banners()[0].querySelector('.update-refresh-btn').click();
+    assert.deepEqual(posted, [{ type: 'SKIP_WAITING' }], 'Refresh activates the worker waiting now');
+  });
 });
 
 /* S14 (docs/review/codebase_review_20260924.md): the worker cached every

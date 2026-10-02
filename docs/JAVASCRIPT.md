@@ -44,7 +44,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (372 lines)
+### `main.js` (375 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -88,7 +88,10 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   One banner node for the life of the page, with a dismiss control and its
   listener bound to the element: every `updatefound` used to append another
   banner carrying the same `id`, so `getElementById` found the first and the
-  newest banner's Refresh did nothing.
+  newest banner's Refresh did nothing. Refresh looks the waiting worker up when
+  pressed, not when the banner was built: a stale chunk can raise the banner
+  before `register()` resolves, and a handler holding that `null` reloaded
+  under the old worker while the new one stayed waiting.
 
 ### `auth-ui.js` (1,711 lines)
 
@@ -240,7 +243,7 @@ into JS. **Does not** hold `API_BASE`.
 | `mobileDevice` | `(pointer: coarse) and (max-width: 768px)` — phones only; iPads are 768px+ in portrait and laptops always have a fine pointer |
 | `motionMs(name, fallbackMs)` | A `--motion-*` token as milliseconds, e.g. `motionMs("base", 180)`. Reads the computed value off the root element and caches per token; returns the fallback when the property is absent or unparseable, which is the case under jsdom and before the stylesheet applies. Exists so JS animating alongside CSS reads the scale rather than restating it — see ADR-025 |
 
-### `analytics.js` (689 lines)
+### `analytics.js` (714 lines)
 
 API base resolution, session lifecycle, the event queue, and request telemetry.
 
@@ -397,7 +400,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,527 lines, lazy)
+### `chat.js` (2,659 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -424,7 +427,7 @@ Internals worth knowing:
 | Metrics | The `{"type":"metrics"}` frame is kept **per turn** as well as on `window.lastStreamMetrics`. The per-turn copy is credited to the conversation once the turn produces text, so a later turn moving the global on cannot double-count it; the global stays for console debugging |
 | Usage totals | `session.usage` (`inputTokens`, `outputTokens`, `latencyMsTotal`, `timedTurns`) accumulates each turn's metrics frame and renders into the `#ai` top bar as `in / out` and a mean latency. The strip is `hidden` until a turn has actually been measured - on an empty conversation `0 / 0` beside an em dash is the loudest pair on the bar and reports nothing. It lives on the session, so it survives a reload, follows the sidebar's selection and starts at zero on a New Chat; turns that never report a latency (a stopped generation) are left out of the mean rather than counted as 0 ms. Sessions stored before this shipped get the key lazily, with no migration |
 | Summarisation | At `SUMMARIZE_TOKEN_THRESHOLD` estimated tokens, everything before the current message is sent to `/chat/summarize` and replaced by the summary |
-| Persistence and the cap | `saveSessions()` serialises through a replacer that drops `hydrating` and `loadError` - per-view state; a persisted `hydrating: true` was a spinner no request would clear - and `loadSessions()` strips both from rows an older build saved. Over `MAX_SESSIONS`, unhydrated server stubs are evicted first, oldest first and never the active one, because the next sync lists them straight back while a local conversation may exist nowhere else |
+| Persistence and the cap | `saveSessions()` serialises through a replacer that drops `hydrating` and `loadError` - per-view state; a persisted `hydrating: true` was a spinner no request would clear - and `loadSessions()` strips both from rows an older build saved. Over `MAX_SESSIONS`, unhydrated server stubs are evicted first, oldest first and never the active one, because the next sync lists them straight back while a local conversation may exist nowhere else. **Two tabs:** each tab holds the whole list and used to write it whole, so the last tab to save won and a conversation started in another tab vanished. A save now folds in anything another tab stored since this one last read or wrote the list - a three-way merge: a row one side changed takes that side, a row both changed keeps the later `updatedAt`, an added row stays, a deleted row goes unless the other side has changed it since - and a `storage` event folds what is stored now - not the event's own value, which can be older than a save made here since - in at once, repainting the rail without writing back, then runs `dropForeignSessions()`, so a tab that missed a sign-out cannot settle an account's rows into a signed-out browser |
 | Conversation identity | Each session carries a local `id` (the `localStorage` key, still `Date.now().toString()`) **and** a `conversationId` v4 UUID sent as `conversation_id` on every turn. Without it `save_or_update_conversation` took its create branch each turn and wrote a fresh `ai_conversations` row holding the whole transcript so far - ten turns, ten rows. Two fields rather than one because stored sessions predate UUID ids, and reusing `id` would mean migrating the active-session pointer with them. `backfillConversationIds()` gives old rows one on load |
 | Server history | For a signed-in visitor `syncServerHistory()` lists `GET /chat/history` on load and on `auth-changed`, merging server-only conversations into the rail as **stubs** (`remote: true`, `messages: []`). The listing carries summaries only, so `hydrateSession()` fetches `GET /chat/history/{id}` when a stub is opened, a 404 drops it (deleted from another device), and `deleteSession()` also issues `DELETE /chat/history/{id}` or the next sync brings it back. On a merge the local copy wins on title and transcript - it is the fuller one - and only `updatedAt` is reconciled. Anonymous visitors keep the pure-`localStorage` path; `POST /chat` stays deliberately anonymous |
 | One account's rows | A row is tagged `ownerId` (the token's `sub`) when `syncServerHistory()` lists it or matches it, and when a turn is sent signed in. `dropForeignSessions()` runs at load and first thing on `auth-changed`: signed out, it drops every tagged row and every untagged stub (a server row from before tagging); signed in, it drops rows tagged with another account. `rj_chat_sessions` used to keep every transcript fetched from an account, so the next person on the browser saw them, and another account inherited their conversation ids. Anonymous rows carry no owner and stay. A sign-out in another tab fires no `auth-changed` here, which is why an opened stub still says "Sign in to load this conversation." |
@@ -438,7 +441,7 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
-### `activity.js` (1,499 lines, lazy)
+### `activity.js` (1,504 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
@@ -463,11 +466,11 @@ failure as "No navigation recorded yet." and left the headline stats at `0` and
 an em dash — placeholders reading as measurements. `renderPaths` takes a
 `failed` option, and the stat grid marks unconfirmed figures.
 
-**Five families over ten event types**, because five hues are learnable at a
-glance and ten are a legend: `nav` (page_view, scroll_depth), `tap` (click,
+**Five families over eleven event types**, because five hues are learnable at
+a glance and eleven are a legend: `nav` (page_view, scroll_depth), `tap` (click,
 terminal_command), `pref` (theme_change and other preferences), `reach`
-(copy_email, contact_submission, contact_prompt) and `sys` (ai_llm_telemetry,
-client_error). The grouping carries the colour encoding across the strip, chips,
+(copy_email, copy_phone, contact_submission, contact_prompt) and `sys`
+(ai_llm_telemetry, client_error). The grouping carries the colour encoding across the strip, chips,
 dots and bars.
 
 `sys` is the odd one out deliberately: telemetry and crash reports are things

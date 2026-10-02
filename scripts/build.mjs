@@ -260,7 +260,17 @@ const SKIP_DIRS = new Set(["tests"]);
    dark - in eight solid hover rules across styles.css and admin.css. +0.3 KiB
    (323.2 KiB in all), and nothing smaller covers it: each rule paints its own
    ink. Leaves 0.8 KiB of CSS headroom; JS stays inside 424. */
-const BUDGETS_KIB = { js: 424, css: 324 };
+/* JS raised 424 -> 426 for two data-loss fixes (2026-10-02). chat.js gains
+   the cross-tab merge (20261001-C1): each tab wrote its whole conversation
+   list, so the last tab to save erased a conversation started in another;
+   a save now three-way merges what another tab stored, and a `storage`
+   listener keeps the rail current. +1.1 KB minified, all in the chat chunk,
+   which loads only when the chat opens. analytics.js, in the entry, gains the
+   per-event replay key (20261001-C5): +0.1 KB. 423.0 -> 424.2 KiB. Nothing
+   here trims without dropping a case the merge exists for; the dead
+   initMatrixDecode() (20260928-D2, ~1.7 KiB) is the next thing to take out.
+   Leaves 1.8 KiB of JS headroom. */
+const BUDGETS_KIB = { js: 426, css: 324 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -282,6 +292,28 @@ function hashedPath(rel, contents) {
   const extension = extname(rel);
   const withoutExtension = rel.slice(0, -extension.length);
   return `${withoutExtension}-${hash8(contents)}${extension}`;
+}
+
+/**
+ * The loopback API origins are for serving frontend/ locally
+ * (docs/FRONTEND.md, "Local development"). dist/ is what production serves,
+ * and a page there has no business talking to a developer's machine. Only the
+ * meta tag changes: a CSP hash covers an inline script's body, so no pin
+ * moves. staging-api stays - getApiBaseUrl() still routes a staging host there.
+ *
+ * Every shipped page whose policy names them, not index.html alone: admin.html
+ * - the signed-in page that shows visitor emails and IP addresses - shipped
+ * them until 20260928-S1. index.html must have them to strip, so a policy that
+ * has changed shape fails the build instead of shipping unexamined.
+ */
+const LOOPBACK_ORIGINS = /\s+http:\/\/localhost:8000\s+http:\/\/127\.0\.0\.1:8000/;
+
+function stripLoopbackOrigins(rel, text) {
+  const stripped = text.replace(LOOPBACK_ORIGINS, "");
+  if (rel === "index.html" && stripped === text) {
+    throw new Error("index.html: the loopback connect-src origins were not found to strip");
+  }
+  return stripped;
 }
 
 /**
@@ -580,19 +612,8 @@ async function main() {
         '<link rel="preload" href="$1" as="style" />'
       );
       if (text === before) throw new Error("index.html: no asset references were rewritten");
-
-      // The loopback API origins are for serving frontend/ locally
-      // (docs/FRONTEND.md, "Local development"). dist/ is what production
-      // serves, and a page there has no business talking to a developer's
-      // machine. Only the meta tag changes: a CSP hash covers an inline
-      // script's body, so no pin moves. staging-api stays - getApiBaseUrl()
-      // still routes a staging host there.
-      const withoutLoopback = text.replace(/\s+http:\/\/localhost:8000\s+http:\/\/127\.0\.0\.1:8000/, "");
-      if (withoutLoopback === text) {
-        throw new Error("index.html: the loopback connect-src origins were not found to strip");
-      }
-      text = withoutLoopback;
     }
+    if (rel.endsWith(".html")) text = stripLoopbackOrigins(rel, text);
     if (rel.endsWith(".html")) text = stripHtmlComments(text);
     await writeFile(join(OUT, rel), text);
   }
