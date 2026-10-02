@@ -41,7 +41,7 @@
    PART 1 - MIRROR OF THE LIVE TOKEN LAYER (styles.css)
    ========================================================================== */
 
-/* ---- Block 1 of 11: :root - styles.css:2-452 - 164 tokens + color-scheme ---- */
+/* ---- Block 1 of 13: :root - styles.css:2-452 - 164 tokens + color-scheme ---- */
 :root {
   /* Theme: the UA colour scheme - styles.css:13 */
   color-scheme: light;
@@ -183,7 +183,13 @@
   --blur-md: 12px; /* n=8 @styles.css:816 */
   --blur-lg: 16px; /* n=11 @styles.css:825 */
   --blur-xl: 24px; /* n=10 @styles.css:2278 */
-  --glass-saturate: 160%; /* n=2 @styles.css:4047 */
+  --glass-saturate: 180%; /* n=2 @styles.css:4075 via=--glass-filter (Liquid Glass, 2026-10-02) */
+  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate)); /* n=18 @styles.css:1170 */
+  --glass-fill: hsl(0, 0%, 100%, 0.65); /* n=2 @styles.css:1169 */
+  --glass-dense: var(--surface); /* n=5 @styles.css:1206 */
+  --glass-solid: #fff; /* via=--surface,--glass-fill,--glass-dense (fallbacks only) */
+  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.9), inset -1px -1px 0 hsl(220, 39%, 11%, 0.06); /* n=23 @styles.css:860 */
+  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=11 @styles.css:1169 */
   --glass-light-bg: rgba(255, 255, 255, 0.22); /* n=1 @styles.css:815 */
   --glass-light-border: rgba(255, 255, 255, 0.35); /* n=1 @styles.css:818 */
   --glass-light-blur: blur(var(--blur-md)) saturate(var(--glass-saturate)); /* n=2 @styles.css:816 */
@@ -251,7 +257,7 @@
   --scroll-to-top-size: 50px; /* n=3 @styles.css:13523 */
 }
 
-/* ---- Block 2 of 11: @media (width <=640px) :root - styles.css:465-468, inside the @media at 464 - 2 tokens ---- */
+/* ---- Block 2 of 13: @media (width <=640px) :root - styles.css:465-468, inside the @media at 464 - 2 tokens ---- */
 @media (width <=640px) {
   :root {
     /* Layout: header and page padding - styles.css:466 */
@@ -262,7 +268,7 @@
   }
 }
 
-/* ---- Block 3 of 11: body.dark-theme - styles.css:471-590 - 55 tokens + color-scheme ---- */
+/* ---- Block 3 of 13: body.dark-theme - styles.css:471-590 - 55 tokens + color-scheme ---- */
 body.dark-theme {
   /* Theme: the UA colour scheme - styles.css:474 */
   color-scheme: dark;
@@ -326,9 +332,14 @@ body.dark-theme {
   --code-action: #93c5fd;
   --code-action-hover: #fff;
 
-  /* Blur and glass - styles.css:534-535 */
+  /* Blur and glass - styles.css:534-535; Liquid Glass, dark (2026-10-02) */
   --glass-light-bg: rgba(30, 41, 59, 0.45);
   --glass-light-border: rgba(255, 255, 255, 0.14);
+  --glass-fill: rgba(15, 23, 42, 0.72);
+  --glass-dense: rgba(15, 23, 42, 0.92);
+  --glass-solid: #0f172a;
+  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05);
+  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
 
   /* Sheen and wash - styles.css:537-540 */
   --sheen-edge: rgba(255, 255, 255, 0.12);
@@ -357,7 +368,7 @@ body.dark-theme {
     0 0 110px -18px var(--accent-mild); /* n=1 @styles.css:4050 */
 }
 
-/* ---- Block 4 of 11: body - styles.css:599-790 - 19 tokens ---- */
+/* ---- Block 4 of 13: body - styles.css:599-790 - 19 tokens ---- */
 body {
   /* Focus ring and control edge - styles.css:609-620 */
   --focus-ring: var(--accent-text); /* n=33 @styles.css:1515 */
@@ -389,7 +400,7 @@ body {
   --hero-frame-sheen: radial-gradient(120% 128% at 16% -8%, var(--sheen-wash) 0%, transparent 62%); /* n=1 @styles.css:4046 */
 }
 
-/* ---- Block 5 of 11: @media (width <=1150px) :root - styles.css:6968-6995, inside the @media at 6967 - 8 tokens ---- */
+/* ---- Block 5 of 13: @media (width <=1150px) :root - styles.css:6968-6995, inside the @media at 6967 - 8 tokens ---- */
 @media (width <=1150px) {
   :root {
     /* Layout: header and page padding - styles.css:6969-6979 */
@@ -408,7 +419,7 @@ body {
   }
 }
 
-/* ---- Block 6 of 11: @media (prefers-reduced-motion: reduce) :root - styles.css:7586-7593, inside the @media at 7585 - 6 tokens ---- */
+/* ---- Block 6 of 13: @media (prefers-reduced-motion: reduce) :root - styles.css:7586-7593, inside the @media at 7585 - 6 tokens ---- */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-fast: 0ms;
@@ -420,14 +431,14 @@ body {
   }
 }
 
-/* ---- Block 7 of 11: @media (pointer: coarse) :root - styles.css:7667-7669, inside the @media at 7633 - 1 token ---- */
+/* ---- Block 7 of 13: @media (pointer: coarse) :root - styles.css:7667-7669, inside the @media at 7633 - 1 token ---- */
 @media (pointer: coarse) {
   :root {
     --scroll-to-top-size: var(--min-touch-target);
   }
 }
 
-/* ---- Block 8 of 11: @media (prefers-contrast: more), (prefers-contrast: high) :root - styles.css:7717-7721, inside the @media at 7716 - 3 tokens ---- */
+/* ---- Block 8 of 13: @media (prefers-contrast: more), (prefers-contrast: high) :root - styles.css:7717-7721, inside the @media at 7716 - 3 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   :root {
     /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:7718 */
@@ -439,7 +450,7 @@ body {
   }
 }
 
-/* ---- Block 9 of 11: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - styles.css:7723-7728, inside the @media at 7716 - 4 tokens ---- */
+/* ---- Block 9 of 13: @media (prefers-contrast: more), (prefers-contrast: high) body.dark-theme - styles.css:7723-7728, inside the @media at 7716 - 4 tokens ---- */
 @media (prefers-contrast: more), (prefers-contrast: high) {
   body.dark-theme {
     /* Colour: accent, secondary and data - fills, text variants, inks - styles.css:7724 */
@@ -452,7 +463,24 @@ body {
   }
 }
 
-/* ---- Block 10 of 11: @media (width <=900px) :root - styles.css:8169-8175, inside the @media at 8168 - 1 token ---- */
+/* ---- Block 10 of 13: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - styles.css:7780-7790, inside the @media at 7779 - 8 tokens ----
+   Less glass: the Liquid Glass material goes solid and loses its blur. One
+   rule names both selectors, so each resolves --glass-solid in its own theme. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
+  :root,
+  body.dark-theme {
+    --surface: var(--glass-solid);
+    --glass-fill: var(--glass-solid);
+    --glass-dense: var(--glass-solid);
+    --glass-light-bg: var(--glass-solid);
+    --glass-sheen: none;
+    --glass-filter: none;
+    --glass-light-blur: none;
+    --glass-dark-blur: none;
+  }
+}
+
+/* ---- Block 11 of 13: @media (width <=900px) :root - styles.css:8169-8175, inside the @media at 8168 - 1 token ---- */
 @media (width <=900px) {
   :root {
     --backdrop-scrim: radial-gradient(
@@ -463,7 +491,7 @@ body {
   }
 }
 
-/* ---- Block 11 of 11: @media (width <=900px) body.dark-theme - styles.css:8177-8183, inside the @media at 8168 - 1 token ---- */
+/* ---- Block 12 of 13: @media (width <=900px) body.dark-theme - styles.css:8177-8183, inside the @media at 8168 - 1 token ---- */
 @media (width <=900px) {
   body.dark-theme {
     --backdrop-scrim: radial-gradient(
@@ -471,6 +499,16 @@ body {
       color-mix(in srgb, var(--bg) 95%, transparent) 0%,
       color-mix(in srgb, var(--bg) 84%, transparent) 100%
     );
+  }
+}
+
+/* ---- Block 13 of 13: @supports not (backdrop-filter) :root, body.dark-theme - styles.css:14075-14080, inside the @supports at 14067 - 3 tokens ---- */
+@supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
+  :root,
+  body.dark-theme {
+    --glass-fill: var(--glass-solid);
+    --glass-light-bg: var(--surface);
+    --glass-light-border: var(--border);
   }
 }
 

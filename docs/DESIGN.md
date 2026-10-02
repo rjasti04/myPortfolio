@@ -91,6 +91,77 @@ move pixels to buy nothing. New CSS uses the ramp.
   surface behind it") holds in both themes but the sign flips; the two themes
   carry different values rather than one.
 
+### Liquid Glass
+
+The material of the floating layer, modelled on Apple's
+[Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass)
+and used where Apple's HIG uses it: on the functional layer above content. That
+means the header, its menus and sheets, the account dropdown, the colour
+popover, the chat window, the three modal sheets and the two floating discs.
+Content cards (`.item`, `.stat-card`, `.skill-group`) borrow only the rim and
+keep their measured fills, because translucent content over the circuit
+backdrop is noise under type.
+
+| Token | Light | Dark | For |
+| :--- | :--- | :--- | :--- |
+| `--glass-filter` | `blur(var(--blur-lg)) saturate(var(--glass-saturate))` | same | The one material filter. `--glass-saturate` is 180% |
+| `--glass-fill` | white 0.65 | slate-900 0.72 | Regular: the header at rest |
+| `--glass-dense` | `var(--surface)`, white 0.92 | slate-900 0.92 | Dense: menus, sheets, the header once content scrolls under it |
+| `--glass-solid` | `#fff` | `#0f172a` | The opaque stand-in every fallback reaches for |
+| `--glass-rim` | white inset top-left, slate inset bottom-right | white at both, steep falloff | The lit edge |
+| `--glass-sheen` | white 0.6 → transparent over `--space-lg` | white 0.1 → transparent | The specular glint along the top edge |
+
+A surface **names** the material and never restates it:
+`background: var(--glass-sheen), var(--glass-fill | --glass-dense)`, then
+`backdrop-filter` and `-webkit-backdrop-filter: var(--glass-filter)`, then
+`box-shadow: var(--glass-rim), var(--elev-N)`. That is what lets the fallbacks
+answer once (see [Accessibility obligations](#accessibility-obligations)), and
+`frontend/tests/liquid-glass.test.js` fails the build when a surface drifts back
+to a literal.
+
+- **Both fills are values that were already measured.** 0.65 is what the header
+  always wore at rest, and 0.92 is what holds its active label above AA over a
+  heading passing beneath. Moving either one is a contrast change, so re-measure
+  first.
+- **The rim is two inset shadows, not a masked pseudo-element.** It follows
+  `border-radius`, needs no free `::before` (most hosts use theirs), and costs
+  about 20 bytes a surface. On the light theme the bottom-right return is slate,
+  for the `--sheen-edge` reason: a white line on near-white paints nothing.
+- **The glint never sits under type.** It is gone within `--space-lg`, before any
+  surface's padding ends. The first draft was a 135° wash across the top-left
+  45% of each surface, and measured per pixel it cost the dark theme 10–22%
+  under the logo, the menu titles and the active pill. The dark fills stayed
+  on slate for the same reason: moving them onto `--surface`'s lighter hue cost
+  up to 5% for a tint shift nobody would see.
+- **Modal sheets carry no `backdrop-filter` of their own.** Their overlay
+  already blurs, and a second full-screen pass behind the sheet shows nothing.
+- **Motion adds no curve.** Controls spring on `--ease-press`, which overshoots,
+  and card lift decelerates on `--ease-enter`. The usual "Apple" curves,
+  `(0.25, 1, 0.5, 1)` and `(0.16, 1, 0.3, 1)`, are drift of `--ease-enter`.
+
+Contrast was measured per pixel, before and after on the same harness, in both
+themes at 1440×900 and 390×844, with the header scored at eight scroll
+positions. Each figure is the worst ratio between the ink and a pixel its glyphs
+cover:
+
+| Text | Light before → after | Dark before → after |
+| :--- | :--- | :--- |
+| Nav label, header at rest | 8.56 → 8.64 | 12.16 → 12.17 |
+| Active nav pill, header scrolled | 5.81 → 5.81 | 6.31 → 6.43 |
+| Logo, header scrolled | 6.66 → 6.66 | 8.72 → 8.78 |
+| Dropdown subtitle | 7.99 → 7.99 | 12.24 → 12.24 |
+| Nav sheet, active row (390px) | 5.30 → 5.30 | 6.51 → 6.51 |
+| Auth modal tab | 5.95 → 5.95 | 8.48 → 8.48 |
+| Stat label / skill label | 8.33 / 6.19 → 8.33 / 6.24 | 11.51 / 8.33 → 11.51 / 8.46 |
+| Résumé date (the floor) | 5.22 → 5.22 | 7.49 → 7.49 |
+
+No row moved more than 2%: the largest gain is +1.9% and the largest drop
+−1.1%. Scored the
+[hero-frame way](FRONTEND.md#the-hero-glass-frame), as the worst pixel in each
+line's box, one row moved further: the dark mobile logo, 8.62 → 8.06. Its 45px
+line box reaches 3px into the 52px header's lit edge, so that metric is scoring
+the rim. The glyphs themselves measure 8.68 → 8.71.
+
 ### Motion
 
 The general ramp is four rungs:
@@ -206,6 +277,18 @@ on `body` permanently.
 - The blanket `@media (prefers-reduced-motion: reduce)` rule in the
   ACCESSIBILITY region caps every animation and transition, and **overrides
   everything above**. Ten JS modules gate on the same query through `config.js`.
+  The same block also gives the glass controls and cards `transform: none`
+  on hover and press. An instant 4px jump is still motion. The rule is a
+  `:where()` so that the phone skills carousel's own `!important` translateX
+  (layout, not feedback) still wins.
+- **Less glass is a token change, not a rule per surface.** One block,
+  `prefers-reduced-transparency: reduce` or `prefers-contrast: more`, sets
+  `--surface`, `--glass-fill` and `--glass-dense` to `--glass-solid`, and
+  `--glass-filter` and the glint to `none`. Increase Contrast turns Liquid
+  Glass opaque on Apple's own platforms too. `@supports not (backdrop-filter)`
+  redefines `--glass-fill` the same way. A new glass surface that names the
+  tokens inherits all three for free, and one that restates a literal
+  inherits none of them.
 - `color-scheme` on the root element must track the theme, or the viewport
   scrollbars and form controls stay light on a dark page.
 
