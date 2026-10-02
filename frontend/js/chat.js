@@ -478,27 +478,15 @@ export function initChat() {
     } catch (e) {
       raw = null;
     }
+    lastStoredRaw = raw;
     if (raw) {
       try {
-        // Shape, not just parseability. `JSON.parse` succeeding says nothing
-        // about what came back: "null" gave `sessions = null` and the length
-        // check below threw, while an object left `.length` undefined and
-        // `sessions.some` threw instead. Either took initChat() down with it,
-        // leaving the AI page with no transcript, no rail and no error state -
-        // the failure the guard above was written to prevent, one layer up.
-        const parsed = JSON.parse(raw);
-        sessions = Array.isArray(parsed)
-          ? parsed.filter(entry => entry && typeof entry === 'object' && entry.id)
-          : [];
-        // Rows saved before saveSessions() dropped these still carry them, and
-        // a stored `hydrating: true` is a spinner that no request will clear.
-        sessions.forEach(session => {
-          TRANSIENT_SESSION_KEYS.forEach(key => delete session[key]);
-        });
+        sessions = parseStoredSessions(raw);
       } catch (e) {
         sessions = [];
       }
     }
+    rememberStored(sessions);
     if (sessions.length === 0) {
       createNewSession();
       return;
@@ -535,6 +523,78 @@ export function initChat() {
      this page view, not a fact about the conversation. */
   const TRANSIENT_SESSION_KEYS = new Set(['hydrating', 'loadError']);
   const dropTransientKeys = (key, value) => (TRANSIENT_SESSION_KEYS.has(key) ? undefined : value);
+  const serialiseSession = (session) => JSON.stringify(session, dropTransientKeys);
+
+  /* Shape, not just parseability. `JSON.parse` succeeding says nothing about
+     what came back: "null" gave `sessions = null` and the length check in
+     loadSessions() threw, while an object left `.length` undefined and
+     `sessions.some` threw instead. Either took initChat() down with it, leaving
+     the AI page with no transcript, no rail and no error state. Throws only
+     where JSON.parse does. */
+  function parseStoredSessions(raw) {
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed)
+      ? parsed.filter(entry => entry && typeof entry === 'object' && entry.id)
+      : [];
+    // Rows saved before saveSessions() dropped these still carry them, and a
+    // stored `hydrating: true` is a spinner that no request will clear.
+    list.forEach(session => {
+      TRANSIENT_SESSION_KEYS.forEach(key => delete session[key]);
+    });
+    return list;
+  }
+
+  /* ── Two tabs, one history (20261001-C1) ──
+     Every tab holds the whole list in memory and wrote it whole, so the last
+     tab to save won: a conversation started in one tab vanished the next time
+     an older tab saved a turn. A save, and another tab's `storage` event, is
+     now a three-way merge against the list as this tab last read or wrote it:
+     a row only one side changed takes that side; a row both changed keeps the
+     later `updatedAt`; a row one side added stays; a row one side deleted
+     goes, unless the other side has changed it since. */
+  let lastStoredRaw = null;
+  let storedSnapshot = new Map();
+
+  function rememberStored(list, rows = list.map(serialiseSession)) {
+    storedSnapshot = new Map(list.map((session, index) => [session.id, rows[index]]));
+  }
+
+  function mergeStoredSessions(stored) {
+    const storedById = new Map(stored.map(row => [row.id, row]));
+    const merged = [];
+    sessions.forEach(mine => {
+      const was = storedSnapshot.get(mine.id);
+      const mineChanged = serialiseSession(mine) !== was;
+      const theirs = storedById.get(mine.id);
+      if (!theirs) {
+        // Gone from storage: another tab deleted it. A row new here, or
+        // changed here since, stands.
+        if (was === undefined || mineChanged) merged.push(mine);
+        return;
+      }
+      if (serialiseSession(theirs) !== was
+        && (!mineChanged || sessionTime(theirs) > sessionTime(mine))) {
+        // Adopted in place, so a reference held across an await - a
+        // streaming turn's session - stays attached to the list.
+        Object.keys(mine).forEach(key => {
+          if (!TRANSIENT_SESSION_KEYS.has(key)) delete mine[key];
+        });
+        Object.assign(mine, theirs);
+      }
+      merged.push(mine);
+    });
+    const ours = new Set(sessions.map(session => session.id));
+    stored.forEach(theirs => {
+      // New in another tab - unless this tab had it and has deleted it since.
+      if (!ours.has(theirs.id) && !storedSnapshot.has(theirs.id)) merged.push(theirs);
+    });
+    // A server stub listed here for a conversation another tab holds in full
+    // is the same conversation twice; the full copy is the one to keep.
+    const held = new Set(merged.filter(s => !isUnhydratedStub(s)).map(s => s.conversationId));
+    return merged
+      .filter(session => !(isUnhydratedStub(session) && held.has(session.conversationId)))
+      .sort((a, b) => sessionTime(b) - sessionTime(a));
+  }
 
   function isUnhydratedStub(session) {
     return Boolean(session?.remote && !session.hydrated);
@@ -561,11 +621,32 @@ export function initChat() {
   }
 
   function saveSessions() {
+    // Another tab has saved since this one last read or wrote the list: fold
+    // its changes in first, or this write would discard them.
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      raw = null;
+    }
+    if (raw !== null && raw !== lastStoredRaw) {
+      try {
+        sessions = mergeStoredSessions(parseStoredSessions(raw));
+      } catch (e) {
+        // Unreadable: nothing to fold in, and this write replaces it.
+      }
+    }
     if (sessions.length > MAX_SESSIONS) {
       sessions = capSessions(sessions);
     }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions, dropTransientKeys));
+      // One serialisation serves the write and the merge baseline: an array's
+      // JSON is its rows' JSON, comma-joined.
+      const rows = sessions.map(serialiseSession);
+      const serialised = `[${rows.join(',')}]`;
+      localStorage.setItem(STORAGE_KEY, serialised);
+      lastStoredRaw = serialised;
+      rememberStored(sessions, rows);
     } catch (e) {
       // Quota or blocked storage. The conversation still works for this view;
       // throwing here would abort the turn that is mid-flight.
@@ -2508,6 +2589,41 @@ export function initChat() {
   window.addEventListener('auth-changed', () => {
     dropForeignSessions();
     refreshServerHistory();
+  });
+
+  // Another tab saved the history. Fold it in now, so this rail is current and
+  // this tab's next save starts from what is stored. Nothing here writes the
+  // list back - the other tab just did - so two open tabs cannot echo saves.
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY || event.newValue === null || event.newValue === lastStoredRaw) return;
+    let stored;
+    try {
+      stored = parseStoredSessions(event.newValue);
+    } catch (e) {
+      return;
+    }
+    const active = getActiveSession();
+    const activeBefore = active ? serialiseSession(active) : null;
+    sessions = mergeStoredSessions(stored);
+    lastStoredRaw = event.newValue;
+    rememberStored(stored);
+    if (sessions.length === 0) {
+      createNewSession();
+      return;
+    }
+    const current = sessions.find(session => session.id === activeSessionId);
+    if (!current) {
+      // The open conversation was deleted in the other tab. openSession()
+      // fetches the next one's transcript if it is only a server stub.
+      if (isGenerating) abortGeneration();
+      openSession(sessions[0]);
+      return;
+    }
+    if (!isGenerating && serialiseSession(current) !== activeBefore) {
+      // Continued or renamed over there: repaint what is on screen here.
+      restoreActiveSession();
+    }
+    renderSidebar();
   });
 }
 

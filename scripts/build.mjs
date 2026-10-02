@@ -260,7 +260,17 @@ const SKIP_DIRS = new Set(["tests"]);
    dark - in eight solid hover rules across styles.css and admin.css. +0.3 KiB
    (323.2 KiB in all), and nothing smaller covers it: each rule paints its own
    ink. Leaves 0.8 KiB of CSS headroom; JS stays inside 424. */
-const BUDGETS_KIB = { js: 424, css: 324 };
+/* JS raised 424 -> 426 for two data-loss fixes (2026-10-02). chat.js gains
+   the cross-tab merge (20261001-C1): each tab wrote its whole conversation
+   list, so the last tab to save erased a conversation started in another;
+   a save now three-way merges what another tab stored, and a `storage`
+   listener keeps the rail current. +1.1 KB minified, all in the chat chunk,
+   which loads only when the chat opens. analytics.js, in the entry, gains the
+   per-event replay key (20261001-C5): +0.1 KB. 423.0 -> 424.2 KiB. Nothing
+   here trims without dropping a case the merge exists for; the dead
+   initMatrixDecode() (20260928-D2, ~1.7 KiB) is the next thing to take out.
+   Leaves 1.8 KiB of JS headroom. */
+const BUDGETS_KIB = { js: 426, css: 324 };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);

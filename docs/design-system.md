@@ -615,7 +615,7 @@ it. Each row is a sentence in a doc that the code no longer matches.
 | `docs/DESIGN.md:128` | "Any JS animating alongside CSS goes through" `motionMs` | One caller, `js/animations.js:17` |
 | `docs/DESIGN.md:190-192` | controls are sized from the token under `(pointer: coarse)` "rather than at a width breakpoint" | The 48px value is set at a width breakpoint (`styles.css:464-468`) and most of the 64 uses apply at every width |
 | `docs/DESIGN.md:207` | "Ten JS modules gate on the same query through `config.js`" | 9 import it from `js/config.js:6`; 6 query it themselves |
-| `docs/DESIGN.md:222-223` | budgets of "300 KiB of JS and 240 KiB of CSS" | `BUDGETS_KIB = { js: 424, css: 324 }` `scripts/build.mjs:263` |
+| `docs/DESIGN.md:222-223` | budgets of "300 KiB of JS and 240 KiB of CSS" | `BUDGETS_KIB = { js: 426, css: 324 }` `scripts/build.mjs:273` |
 | `docs/FRONTEND.md:217-221` | `styles.css` "~8,850 lines", `auth-modal.css` "~615", `fonts.css` "~410"; "24 `#region` blocks" | 14,106, 860 and 454 lines; 27 regions |
 | `docs/FRONTEND.md:609-610` | the chrome rules name "**only**" the seven `--chrome-*` tokens | `app-chrome.css` also reads 15 other app tokens |
 | `docs/FRONTEND.md:634-635` | "`/diff` widens it to 1480px" (`--chrome-max-width`) | No app sets it; `diff.css` hard-codes `max-width: 1480px` |
