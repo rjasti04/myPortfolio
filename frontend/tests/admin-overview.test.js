@@ -136,6 +136,9 @@ describe('Admin overview tab', () => {
     const plot = root.querySelector('.admin-trend-plot');
     assert.equal(plot.tabIndex, 0);
     assert.match(plot.getAttribute('aria-label'), /^Events per day, .+ in total/);
+    // An img's children are presentational; the chart's readout must not be (20261001-U1).
+    assert.equal(plot.getAttribute('role'), 'group');
+    assert.equal(plot.getAttribute('aria-roledescription'), 'chart');
     const columns = root.querySelectorAll('.admin-trend-col');
     assert.ok(columns.length === 30 || columns.length === 31, `${columns.length} columns`);
 
@@ -240,6 +243,22 @@ describe('Admin overview tab', () => {
     assert.equal(root.dataset.busy, 'false');
   });
 
+  it('announces a repaint once it is whole, not the skeleton (20260928-U1)', async () => {
+    assert.equal(root.getAttribute('aria-live'), 'polite');
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    respond = async (url) => {
+      await held;
+      return serveAll()(url);
+    };
+    const pending = overview.load(30);
+    assert.equal(root.getAttribute('aria-busy'), 'true');
+    release();
+    assert.equal(await pending, true);
+    assert.equal(root.hasAttribute('aria-busy'), false);
+    assert.notEqual(root.querySelector('.admin-kpis'), null);
+  });
+
   it('clears itself and hands back when the API refuses', async () => {
     respond = serveAll();
     await overview.load(30);
@@ -263,6 +282,7 @@ describe('Admin overview tab', () => {
     release();
     assert.equal(await pending, false);
     assert.equal(root.textContent, '');
+    assert.equal(root.hasAttribute('aria-busy'), false, 'a cleared tab is not left busy');
   });
 
   it('does not paginate cards when items fit within the page size', async () => {

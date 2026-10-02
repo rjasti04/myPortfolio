@@ -95,6 +95,12 @@ REFUSED = [
     ("pytest --basetemp", "pytest --basetemp=server"),
     ("pytest html report", "pytest --cov=server --cov-report=html"),
     ("alembic revision", "cd server && alembic revision -m x"),
+    # They migrate whatever database the repo-root .env names (20260928-CS1).
+    ("alembic upgrade", "cd server && PYTHONPATH=.. alembic upgrade head"),
+    ("alembic downgrade", "cd server && PYTHONPATH=.. alembic downgrade -1"),
+    # A local tool is judged as the tool it names, so its writing modes still go.
+    ("venv python -c", "server/.venv/bin/python -c 'print(1)'"),
+    ("venv ruff --fix", "server/.venv/bin/ruff check --fix server"),
     ("sort -o", "sort -o notes.md docs/API.md"),
     ("uniq's second operand", "uniq docs/API.md notes.md"),
     ("awk printing into a file", "awk '{print > \"x\"}' docs/API.md"),
@@ -135,6 +141,11 @@ ALLOWED = [
     ("awk with a comparison", "awk '$1 > 5 {print $1}' docs/API.md"),
     ("npm test to a scratch log", "npm test > /tmp/npm-test.log 2>&1"),
     ("alembic check", "cd server && PYTHONPATH=.. alembic check"),
+    ("alembic upgrade --sql", "cd server && PYTHONPATH=.. alembic upgrade head --sql"),
+    # AGENTS.md §6's fallbacks when a tool is not on PATH (20260928-CS6).
+    ("venv pytest", "PYTHONPATH=. server/.venv/bin/pytest -q"),
+    ("venv ruff", "server/.venv/bin/ruff check server tests"),
+    ("home-dir pytest", "~/.local/bin/pytest -q"),
     ("targeted node test", "node --test frontend/tests/activity-charts.test.js"),
     ("command -v", "command -v jq"),
     ("resume check", "npm run check:resume"),
@@ -213,3 +224,41 @@ def test_malformed_payload_is_passed() -> None:
     result = subprocess.run([sys.executable, str(GUARD)], input="not json",
                             cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0
+
+
+@pytest.mark.parametrize("guard", ["readonly-bash.py", "protect-bash-writes.py"])
+def test_a_broken_parser_refuses_rather_than_passing(guard: str, tmp_path: Path) -> None:
+    """The shared parser is imported above the guard's own try, so a bad edit
+    to it used to exit 1 - non-blocking - and every command ran unchecked
+    (20260928-CS3). The guards put their own directory first on sys.path, so
+    a copy beside a broken _bash_targets.py is the only way to break it."""
+    hooks = tmp_path / ".claude" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / guard).write_text((ROOT / ".claude/hooks" / guard).read_text(encoding="utf-8"), encoding="utf-8")
+    (hooks / "_bash_targets.py").write_text("raise SyntaxError('broken on purpose')\n", encoding="utf-8")
+    agents = tmp_path / ".claude" / "agents"
+    agents.mkdir()
+    (agents / f"{AGENT}.md").write_text((ROOT / ".claude/agents" / f"{AGENT}.md").read_text(encoding="utf-8"),
+                                        encoding="utf-8")
+
+    def fire(agent: str | None) -> subprocess.CompletedProcess[str]:
+        payload: dict = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+        if agent:
+            payload["agent_type"] = agent
+        return subprocess.run([sys.executable, str(hooks / guard)], input=json.dumps(payload),
+                              cwd=tmp_path, capture_output=True, text=True,
+                              env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(tmp_path)})
+
+    assert fire(AGENT).returncode == 2
+    if guard == "readonly-bash.py":
+        assert fire(None).returncode == 0, "the main session is never judged"
+
+
+def test_a_read_only_agent_gets_no_powershell(tmp_path: Path) -> None:
+    """This guard lexes POSIX shell, so it refuses rather than vouch for a
+    PowerShell command (20260928-CS2); Bash covers everything a reviewer runs."""
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem"}, "agent_type": AGENT}
+    result = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(payload), cwd=ROOT,
+                            capture_output=True, text=True,
+                            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(ROOT)})
+    assert result.returncode == 2

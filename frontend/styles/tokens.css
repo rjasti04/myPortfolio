@@ -2,7 +2,7 @@
    frontend/styles/tokens.css - the design-token reference
 
    REFERENCE ONLY. No page links this file and the build neither bundles nor
-   copies it: scripts/build.mjs builds a fixed list of stylesheets (line 495)
+   copies it: scripts/build.mjs builds a fixed list of stylesheets (line 505)
    and .css is not in COPY_EXTENSIONS (line 35). Nothing here reaches a
    visitor and it costs nothing against the CSS budget. Stylelint does lint it.
    Do not @import it into styles.css: esbuild would inline it, Part 2 would go
@@ -102,8 +102,6 @@
   --terminal-muted: #bac2de; /* n=8 @styles.css:2692 */
   --terminal-green: #a6e3a1; /* n=9 @styles.css:2673 */
   --terminal-error: #f38ba8; /* n=2 @styles.css:2684 */
-  --terminal-cmd: #38bdf8; /* n=1 @styles.css:2735 */
-  --terminal-flag: #cba6f7; /* n=1 @styles.css:2740 */
   --code-action: #0f172a; /* n=1 @styles.css:13471 */
   --code-action-hover: #020617; /* n=1 @styles.css:13480 */
 
@@ -114,10 +112,6 @@
   --fam-reach: #4d7c0f; /* n=3 @styles.css:10255 */
   --fam-sys: #475569; /* n=3 @styles.css:10260 */
   --fam-nav-soft: hsla(32, 88%, 45%, 0.14); /* n=1 @styles.css:10303 */
-  --fam-tap-soft: rgba(15, 118, 110, 0.13); /* DEAD */
-  --fam-pref-soft: rgba(109, 40, 217, 0.12); /* DEAD */
-  --fam-reach-soft: rgba(77, 124, 15, 0.13); /* DEAD */
-  --fam-sys-soft: rgba(71, 85, 105, 0.12); /* DEAD */
 
   /* Colour: status - styles.css:155-163 */
   --color-success: #047857; /* n=25 @styles.css:5227 js=3 */
@@ -140,7 +134,6 @@
   --text-2xl: 1.424rem; /* n=11 @styles.css:5361 */
   --text-3xl: 1.602rem; /* n=5 @styles.css:925 */
   --text-4xl: 1.802rem; /* n=2 @admin.css:457 */
-  --text-5xl: 2.027rem; /* DEAD */
   --text-6xl: 2.281rem; /* n=1 @styles.css:931 */
   --text-fluid-lg: clamp(1.125rem, 1.03rem + 0.47vw, 1.266rem); /* n=1 @styles.css:3583 */
   --text-fluid-xl: clamp(1.266rem, 1.11rem + 0.78vw, 1.502rem); /* n=2 @styles.css:4005 */
@@ -151,7 +144,6 @@
   --text-fluid-section: clamp(1.802rem, 1.20rem + 1.50vw, 2.281rem); /* n=2 @styles.css:4347 */
 
   /* Type: legacy aliases onto the ramp - styles.css:214-219 */
-  --text-h2: var(--text-6xl); /* DEAD */
   --text-h3: var(--text-3xl); /* n=4 @styles.css:1215 */
   --text-body-lg: var(--text-lg); /* n=5 @styles.css:5673 */
   --text-body: var(--text-base); /* n=4 @styles.css:4720 */
@@ -329,10 +321,6 @@ body.dark-theme {
   --fam-reach: #a3e635;
   --fam-sys: #94a3b8;
   --fam-nav-soft: rgba(240, 162, 46, 0.18);
-  --fam-tap-soft: rgba(45, 212, 191, 0.18);
-  --fam-pref-soft: rgba(167, 139, 250, 0.2);
-  --fam-reach-soft: rgba(163, 230, 53, 0.18);
-  --fam-sys-soft: rgba(148, 163, 184, 0.18);
 
   /* Colour: terminal and code - styles.css:532-533 */
   --code-action: #93c5fd;
@@ -377,10 +365,7 @@ body {
 
   /* Aliases for older names - styles.css:627-637 */
   --primary-strong: var(--accent-text); /* n=1 @styles.css:4728 */
-  --color-accent: var(--accent-text); /* DEAD */
   --text-muted: var(--muted); /* n=4 @styles.css:5951 js=2 */
-  --text-primary: var(--text); /* DEAD */
-  --border-color: var(--border); /* DEAD */
 
   /* Sheen and wash - styles.css:643-644 */
   --sheen-wash: var(--accent-soft);

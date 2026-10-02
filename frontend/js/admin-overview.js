@@ -11,8 +11,9 @@
  * The four endpoints keep their own server-side gate (`require_superuser`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
  * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
- * mounts the same report over `panels` of its own, the `/analytics/app` twins
- * any signed-in account may read. Only the latest window change may paint: a
+ * mounts the same report over `panels` of its own, the `/analytics/app` twins,
+ * which need no sign-in at all - a deliberate widening, aggregates only
+ * (docs/SECURITY.md, "Owner analytics"). Only the latest window change may paint: a
  * 1-year query is slower than a 7-day one, and pressing one then the other
  * must not leave the older figures under the newer button (C14).
  */
@@ -73,6 +74,7 @@ const EVENT_NAMES = {
   terminal_command: "Terminal commands",
   theme_change: "Theme changes",
   copy_email: "Emails copied",
+  copy_phone: "Phone numbers copied",
   contact_submission: "Messages sent",
   contact_prompt: "Contact prompts",
   ai_llm_telemetry: "AI replies",
@@ -152,7 +154,6 @@ function trendCard(data, days) {
     title: "Traffic",
     iconName: "chart-line",
     meta: weekly ? "Events per week" : "Events per day",
-    className: "admin-card--trend",
   });
   const total = points.reduce((sum, point) => sum + point.count, 0);
   if (!total) {
@@ -181,13 +182,16 @@ function trendCard(data, days) {
   const axis = el("div", "admin-trend-y");
   axis.setAttribute("aria-hidden", "true");
   const ticks = [ceiling, ceiling / 2, 0].filter((tick) => Number.isInteger(tick));
-  ticks.forEach((tick) => axis.appendChild(el("span", "admin-trend-tick", formatNumber(tick))));
+  ticks.forEach((tick) => axis.appendChild(el("span", "", formatNumber(tick))));
 
   // One tab stop for the whole plot, not one per column: arrow keys move a
   // cursor across it and a live region reads the value out.
   const plot = el("div", "admin-trend-plot");
   plot.tabIndex = 0;
-  plot.setAttribute("role", "img");
+  // Not role="img": an image's children are presentational, which would hide
+  // the live readout below from the arrow keys that drive it (20261001-U1).
+  plot.setAttribute("role", "group");
+  plot.setAttribute("aria-roledescription", "chart");
   plot.setAttribute("aria-label", `${summary} Use the arrow keys to read each ${unit}.`);
   ticks.forEach((tick) => {
     const line = el("span", "admin-trend-line");
@@ -264,7 +268,8 @@ function trendCard(data, days) {
   x.append(el("span", "", tickDate(points[0].from)), el("span", "", tickDate(middle.from)), el("span", "", "Today"));
 
   const frame = el("div", "admin-trend-frame");
-  frame.append(axis, plot, el("span", "admin-trend-corner"), x);
+  // The empty span fills the grid cell under the axis, so the dates sit under the plot.
+  frame.append(axis, plot, el("span"), x);
   figure.append(frame, live);
   body.appendChild(figure);
   return node;
@@ -379,11 +384,16 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
   let requested = 30;
+  // A refresh replaces every figure in place. The region is polite-live so a
+  // screen reader hears the new figures, and aria-busy holds that back until
+  // the whole tab is painted rather than reading the skeleton (20260928-U1).
+  root.setAttribute("aria-live", "polite");
 
   function clear() {
     loadSeq += 1;
     root.replaceChildren();
     delete root.dataset.busy;
+    root.removeAttribute("aria-busy");
   }
 
   async function load(nextDays) {
@@ -395,7 +405,6 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextDays)));
     if (seq !== loadSeq) return false;
     root.dataset.busy = "false";
-    root.removeAttribute("aria-busy");
     // A rejected endpoint must not leave partial aggregate data visible.
     if (results.some((result) => result.error === 401 || result.error === 403)) {
       clear();
@@ -403,6 +412,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
       return false;
     }
     paint(Object.fromEntries(results.map((result) => [result.key, result])));
+    root.removeAttribute("aria-busy");
     return true;
   }
 
@@ -536,7 +546,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     // --- AI ----------------------------------------------------------------
     if (llm?.data) {
       const { data } = llm;
-      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock", className: "admin-card--ai" });
+      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock" });
       const layout = el("div", "admin-ai");
       const stats = el("div", "admin-stats");
       stats.append(

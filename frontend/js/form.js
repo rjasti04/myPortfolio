@@ -279,9 +279,6 @@ export function initContactForm() {
       // The guard here used to be `field.value &&`, so tabbing through the
       // form blank produced no inline error at all - the emptiest, most
       // common way to get it wrong was the one case with no feedback.
-      // `touched` keeps a field the visitor has never entered quiet until
-      // submit.
-      field.dataset.touched = "true";
       if (field.checkValidity()) clearFieldError(field, errorEl);
       else showFieldError(field, errorEl);
     });

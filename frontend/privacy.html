@@ -81,6 +81,8 @@
             <dd>Switching between the light and dark themes.</dd>
             <dt><code>copy_email</code></dt>
             <dd>That you copied the contact address, and whether the copy worked.</dd>
+            <dt><code>copy_phone</code></dt>
+            <dd>That you copied the contact phone number, and whether the copy worked.</dd>
             <dt><code>contact_prompt</code></dt>
             <dd>Which suggested topic you loaded into the contact form.</dd>
             <dt><code>contact_submission</code></dt>
@@ -105,7 +107,8 @@
           <ul>
             <li>One cookie per session, <code>rj_session_token_&lt;session id&gt;</code>, which proves the session is
               yours. Each tab starts its own session, so each has its own cookie. It is
-              <code>HttpOnly</code> and <code>SameSite=Strict</code>, and it lasts 24 hours.</li>
+              <code>HttpOnly</code> and <code>SameSite=Strict</code>, and it lasts 24 hours from the tab's last
+              activity.</li>
             <li>For the open tab only (<code>sessionStorage</code>): the session's id and token.</li>
             <li>On this device (<code>localStorage</code>): your theme and colour choices, events waiting to be sent,
               your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in, your

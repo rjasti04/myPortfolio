@@ -23,16 +23,16 @@ grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 105 headings, ~1,000 tokens
 sed -n '284,298p' docs/JAVASCRIPT.md      # just the module you are touching
 ```
 
-That turns a 26,500-token read into roughly 1,000. Use it by default; read a
+That turns a 27,000-token read into roughly 1,000. Use it by default; read a
 whole doc only when you genuinely need all of it.
 
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
 | `docs/ARCHITECTURE.md` | ~8,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (19 headings) |
-| `docs/API.md` | ~11,500 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (39 endpoint sections) |
+| `docs/API.md` | ~12,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (39 endpoint sections) |
 | `docs/BACKEND.md` | ~8,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (33 headings) |
-| `docs/DATABASE.md` | ~5,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (17 headings) |
-| `docs/JAVASCRIPT.md` | ~26,500 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (90 module sections) |
+| `docs/DATABASE.md` | ~5,500 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (17 headings) |
+| `docs/JAVASCRIPT.md` | ~27,000 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (90 module sections) |
 | `docs/FRONTEND.md` | ~17,000 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~3,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (12 headings) |
 | `docs/CONFIGURATION.md` | ~4,500 | adding or interpreting an environment variable | `grep -n '^## '` (16 headings), or just grep the variable name |

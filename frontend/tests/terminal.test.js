@@ -146,6 +146,17 @@ describe('Terminal', () => {
       assert.ok(registry.get('echo'));
     });
 
+    it('suggests only sections the page has (20260928-D12)', async () => {
+      // `cd`'s help suggested `cd portfolio`, and no section has that id.
+      const fs = await import('node:fs');
+      const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+      const sections = new Set([...html.matchAll(/<section id="([^"]+)"/g)].map((m) => m[1]));
+      const source = fs.readFileSync(new URL('../js/terminal/registry.js', import.meta.url), 'utf8');
+      const examples = [...source.matchAll(/'?cd ([a-z]+)/g)].map((m) => m[1]);
+      assert.ok(examples.length >= 4, 'the help names its examples');
+      for (const name of examples) assert.ok(sections.has(name), `cd ${name} names no section`);
+    });
+
   });
 
   describe('commands', () => {

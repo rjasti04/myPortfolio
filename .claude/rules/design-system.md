@@ -71,8 +71,8 @@ translating it (design-system.md#app-vocabularies). `ucl.html` and
 
 ## Dead tokens - do not build on them
 
-`--accent-hue`, `--accent-sat`, `--fam-tap-soft`, `--fam-pref-soft`,
-`--fam-reach-soft`, `--fam-sys-soft`, `--text-5xl`, `--text-h2`,
-`--color-accent`, `--text-primary`, `--border-color`.
+`--accent-hue`, `--accent-sat`. The rest of the old list (`--fam-*-soft` but
+nav, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`,
+`--border-color`) is deleted; do not bring the names back.
 
 Gates: `npm run lint` (it lints `tokens.css` too) and `npm test`.

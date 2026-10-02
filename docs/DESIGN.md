@@ -42,8 +42,9 @@ token declared on `:root` freezes at the light accent and ignores both
 
 ### Type — Major Second (1.125), anchored at 16px
 
-Eleven rungs, `--text-2xs` (0.703rem) through `--text-6xl` (2.281rem), plus six
-fluid `clamp()` steps that interpolate between adjacent rungs so a heading never
+Ten rungs, `--text-2xs` (0.703rem) through `--text-6xl` (2.281rem) - the
+2.027rem step had a token, `--text-5xl`, that nothing read, and it was removed -
+plus six fluid `clamp()` steps that interpolate between adjacent rungs so a heading never
 lands off-scale at any width. `rem` throughout, so the ramp respects the user's
 own font-size setting.
 
@@ -51,7 +52,7 @@ The ratio is a Major Second rather than a Minor Third because this UI needs five
 distinct tiers *below* 16px — badges, meta, tags, labels, secondary body — and a
 1.2 ratio only affords two.
 
-Six `--text-*` legacy aliases map older names onto the ramp; they are why 71
+Five `--text-*` legacy aliases map older names onto the ramp; they are why 71
 call sites moved onto the scale without being edited.
 
 ### Spacing — 4px base

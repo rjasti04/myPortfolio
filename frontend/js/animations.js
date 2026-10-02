@@ -1,13 +1,11 @@
 import { prefersReducedMotion, mobileDevice, supportsHover, motionMs } from "./config.js";
 import { animateSpring } from "./physics.js";
 
-// Animation timing constants. These four have no CSS counterpart - nothing in
-// the stylesheet stages the reveal, counts the stats or steps the matrix - so
-// they are constants here rather than tokens read back from the cascade.
+// Animation timing constants. These two have no CSS counterpart - nothing in
+// the stylesheet stages the reveal or counts the stats - so they are constants
+// here rather than tokens read back from the cascade.
 const REVEAL_STAGGER_MS = 80;
 const STAT_COUNT_DURATION_MS = 900;
-const MATRIX_FRAME_MS = 28;
-const MATRIX_ITERATION_STEP = 0.2;
 
 /* The terminal intro's start delay and per-line step were both a literal 180,
    which is --motion-base restated in JS: change the token and these silently
@@ -140,123 +138,6 @@ function initTerminalIntro() {
   });
 }
 
-function initMatrixDecode() {
-  // hero-title animation is now handled by hero-title.js — skip it here
-  const element = document.querySelector(".hero-title:not(#hero-title)");
-  if (!element || prefersReducedMotion.matches) return;
-
-  const originalText = element.textContent.trim();
-  const chars = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜｦﾝ";
-
-  // Pre-generate spans
-  const letters = originalText.split("");
-  element.textContent = "";
-  const spans = letters.map(letter => {
-    const s = document.createElement("span");
-    s.textContent = letter;
-    s.dataset.scrambled = "false";
-    element.appendChild(s);
-    return s;
-  });
-
-  // Ensure data-text is set immediately for pseudo-elements
-  element.setAttribute("data-text", originalText);
-
-  /** Enable CSS glitch animations after decode finishes to avoid repaint conflicts */
-  const enableGlitch = () => {
-    element.classList.add("glitch-active");
-    // Release GPU compositing layers after 30s to save memory
-    setTimeout(() => { element.style.willChange = "auto"; }, 30000);
-  };
-
-  // BUG FIX ROOT CAUSE: Hovering the title repeatedly or before the initial load animation finishes
-  // triggers multiple requestAnimationFrame ticks. These concurrent loops clash over span text and styles.
-  // We lock the execution using an isDecoding boolean state flag.
-  let isDecoding = false;
-
-  const animateText = (isInitial = false) => {
-    if (isDecoding) return;
-    isDecoding = true;
-
-    let iterations = 0;
-    let lastTime = 0;
-
-    const tick = (time) => {
-      if (!lastTime) lastTime = time;
-      const elapsed = time - lastTime;
-      if (elapsed >= MATRIX_FRAME_MS) {
-        let currentString = "";
-        for (let i = 0; i < letters.length; i++) {
-          if (letters[i] === " ") {
-            currentString += " ";
-            continue;
-          }
-          if (i < iterations) {
-            if (spans[i].dataset.scrambled === "true") {
-              spans[i].textContent = letters[i];
-              spans[i].style.color = "";
-              spans[i].dataset.scrambled = "false";
-            }
-          } else {
-            spans[i].textContent = chars[Math.floor(Math.random() * chars.length)];
-            spans[i].style.color = "var(--accent-text)";
-            spans[i].dataset.scrambled = "true";
-          }
-          currentString += spans[i].textContent;
-        }
-        element.setAttribute("data-text", currentString);
-        iterations += MATRIX_ITERATION_STEP;
-        lastTime = time;
-      }
-
-      if (iterations < originalText.length) {
-        requestAnimationFrame(tick);
-      } else {
-        spans.forEach((s, i) => {
-          s.textContent = letters[i];
-          s.style.color = "";
-          s.dataset.scrambled = "false";
-        });
-        element.setAttribute("data-text", originalText);
-        isDecoding = false;
-        if (isInitial) enableGlitch();
-      }
-    };
-    requestAnimationFrame(tick);
-  };
-
-  const startAnimation = () => {
-    // Only set fixed widths if fonts are loaded and we get non-zero widths
-    spans.forEach((s, i) => {
-      if (letters[i] === " ") {
-        s.dataset.scrambled = "false";
-        return;
-      }
-      // Reset width before measuring if this is a re-run
-      s.style.width = "";
-      const w = s.getBoundingClientRect().width;
-      if (w > 0) {
-        s.style.cssText = `display: inline-block; width: ${w}px; text-align: center;`;
-        s.dataset.scrambled = "false";
-      }
-    });
-    animateText(true);
-  };
-
-  // Use document.fonts if available to wait for Jakarta Sans
-  if (document.fonts) {
-    document.fonts.ready.then(() => {
-      setTimeout(startAnimation, 100);
-    });
-  } else {
-    setTimeout(startAnimation, 500);
-  }
-
-  element.addEventListener("mouseenter", () => {
-    if (element.getAttribute("data-text") === originalText) animateText(false);
-  });
-}
-
 function initSpringHovers() {
   if (prefersReducedMotion.matches || !supportsHover.matches) return;
 
@@ -280,30 +161,11 @@ function initSpringHovers() {
       });
     });
   });
-
-  document.querySelectorAll("[data-spring-card-hover]").forEach((card) => {
-    card.addEventListener("mouseenter", () => {
-      animateSpring({
-        from: 0, to: -8,
-        onUpdate: (y) => { card.style.transform = `translateY(${y}px) scale(1.01)`; },
-        config: springConfig
-      });
-    });
-    card.addEventListener("mouseleave", () => {
-      animateSpring({
-        from: -8, to: 0,
-        onUpdate: (y) => { card.style.transform = `translateY(${y}px)`; },
-        onComplete: () => { card.style.transform = ""; },
-        config: springConfig
-      });
-    });
-  });
 }
 
 export function initAnimations() {
   initReveals();
   initStats();
   initTerminalIntro();
-  initMatrixDecode();
   initSpringHovers();
 }

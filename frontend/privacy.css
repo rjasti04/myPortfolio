@@ -131,7 +131,11 @@
     display: none;
   }
 
+  /* With its label hidden the link is icon-only; keep it a full touch target
+     wide as well as tall (20260928-U3). */
   .privacy-back {
+    justify-content: center;
+    min-width: var(--min-touch-target);
     padding: 0 var(--space-md);
   }
 }

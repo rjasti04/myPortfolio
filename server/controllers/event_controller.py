@@ -10,6 +10,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import cast, desc, func, literal_column, null, union_all
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from server.db.database import get_db
 from server.models.session import UserSession
@@ -23,6 +25,47 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+_EVENTS = UserActivityEvent.__table__
+
+
+def _insert_new_events(db: AsyncSession, rows: list[dict]):
+    """An INSERT of `rows` that skips any whose `client_event_id` is already
+    stored for its session (`ux_events_session_client_id`).
+
+    analytics.js re-sends a batch whose response it never saw, and a proxy 502
+    or a dropped connection can follow a commit that succeeded, so a replay has
+    to be a no-op rather than a second copy of every event in it. ON CONFLICT is
+    dialect syntax, so the statement is built for the bound database:
+    PostgreSQL in production, SQLite under the test harness. RETURNING lists
+    only the rows actually inserted, and those are all that is broadcast.
+    """
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    return (
+        insert(_EVENTS)
+        .values(rows)
+        .on_conflict_do_nothing(index_elements=["session_id", "client_event_id"])
+        .returning(
+            _EVENTS.c.event_id,
+            _EVENTS.c.session_id,
+            _EVENTS.c.event_type,
+            _EVENTS.c.page_path,
+            _EVENTS.c.event_data,
+            _EVENTS.c.created_at,
+        )
+    )
+
+
+def _broadcast_payload(row) -> dict:
+    return {
+        "event_id": row.event_id,
+        "session_id": str(row.session_id),
+        "event_type": row.event_type,
+        "page_path": row.page_path,
+        "event_data": row.event_data,
+        "created_at": (row.created_at or _now()).isoformat(),
+    }
+
+
 async def create_event(payload: EventCreate, request: Request, db: AsyncSession = Depends(get_db)):
     """
     Inserts one row into user_activity_events.
@@ -34,29 +77,33 @@ async def create_event(payload: EventCreate, request: Request, db: AsyncSession 
     if not session_exists.scalars().first():
         raise HTTPException(404, f"session_id {payload.session_id} not found")
 
-    event = UserActivityEvent(
-        session_id=payload.session_id,
-        event_type=payload.event_type,
-        page_path=payload.page_path,
-        event_data=payload.event_data
-    )
-    db.add(event)
+    stored = (await db.execute(_insert_new_events(db, [{
+        "session_id": payload.session_id,
+        "event_type": payload.event_type,
+        "page_path": payload.page_path,
+        "event_data": payload.event_data,
+        "client_event_id": payload.client_event_id,
+    }]))).first()
     await db.commit()
-    await db.refresh(event)
+
+    if stored is None:
+        # A replay of an event this session already stored: answer with the
+        # original row, and broadcast nothing - the dashboard saw it the first
+        # time. Only a keyed event can conflict, so the key is never None here.
+        original = (await db.execute(
+            select(UserActivityEvent.event_id, UserActivityEvent.created_at).where(
+                UserActivityEvent.session_id == payload.session_id,
+                UserActivityEvent.client_event_id == payload.client_event_id,
+            )
+        )).one()
+        return {"event_id": original.event_id, "created_at": original.created_at}
 
     # Broadcast event to active SSE streams. `spawn_background` retains a
     # strong reference; a bare create_task can be collected mid-await.
     from server.services.kafka_stream import broadcast_event, spawn_background
-    spawn_background(broadcast_event(payload.session_id, {
-        "event_id": event.event_id,
-        "session_id": str(payload.session_id),
-        "event_type": payload.event_type,
-        "page_path": payload.page_path,
-        "event_data": payload.event_data,
-        "created_at": event.created_at.isoformat() if event.created_at else _now().isoformat()
-    }))
+    spawn_background(broadcast_event(payload.session_id, _broadcast_payload(stored)))
 
-    return {"event_id": event.event_id, "created_at": event.created_at}
+    return {"event_id": stored.event_id, "created_at": stored.created_at}
 
 
 async def create_events_bulk(payload: BulkEventCreate, request: Request, db: AsyncSession = Depends(get_db)):
@@ -93,14 +140,13 @@ async def create_events_bulk(payload: BulkEventCreate, request: Request, db: Asy
                 "reason": "unknown event_type",
             })
             continue
-        events.append(
-            UserActivityEvent(
-                session_id=e.session_id,
-                event_type=e.event_type,
-                page_path=e.page_path,
-                event_data=e.event_data,
-            )
-        )
+        events.append({
+            "session_id": e.session_id,
+            "event_type": e.event_type,
+            "page_path": e.page_path,
+            "event_data": e.event_data,
+            "client_event_id": e.client_event_id,
+        })
 
     if rejected:
         logger.warning(
@@ -119,7 +165,7 @@ async def create_events_bulk(payload: BulkEventCreate, request: Request, db: Asy
     # restart included - so a transient blip permanently lost every buffered
     # event in the batch. Only a constraint violation is the batch's own fault.
     try:
-        db.add_all(events)
+        stored = (await db.execute(_insert_new_events(db, events))).all()
         await db.commit()
     except IntegrityError as e:
         await db.rollback()
@@ -140,21 +186,21 @@ async def create_events_bulk(payload: BulkEventCreate, request: Request, db: Asy
     # already saved, and a 422 would report as rejected what was stored. The
     # flush metric and the live broadcast are best-effort beside that.
     try:
+        # Rows a replay delivered again were stored by the earlier attempt.
+        # They count as accepted in the response - the client's events are
+        # saved - but are neither written nor broadcast a second time.
+        replayed = len(events) - len(stored)
+        if replayed:
+            logger.info("bulk_events_replay_skipped", replayed=replayed, inserted=len(stored))
+
         if payload.flush_reason:
             from server.services.kafka_stream import record_flush_reason
             record_flush_reason(payload.flush_reason, len(events))
 
-        # Broadcast all inserted events to active streams
+        # Broadcast the newly inserted events to active streams, in insert order
         from server.services.kafka_stream import broadcast_event, spawn_background
-        for e in events:
-            spawn_background(broadcast_event(e.session_id, {
-                "event_id": e.event_id,
-                "session_id": str(e.session_id),
-                "event_type": e.event_type,
-                "page_path": e.page_path,
-                "event_data": e.event_data,
-                "created_at": (e.created_at or _now()).isoformat()
-            }))
+        for row in sorted(stored, key=lambda row: row.event_id):
+            spawn_background(broadcast_event(row.session_id, _broadcast_payload(row)))
     except Exception:
         logger.exception("bulk_event_post_commit_failed", count=len(events))
 

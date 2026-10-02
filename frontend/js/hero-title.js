@@ -57,7 +57,6 @@ export function initHeroTitle() {
       const charSpan = document.createElement("span");
       charSpan.className = "hero-char";
       charSpan.textContent = char;
-      charSpan.dataset.orig = char;
       charSpan.setAttribute("aria-hidden", "true");
 
       const delayMs = globalCharIndex * STAGGER_STEP_MS;

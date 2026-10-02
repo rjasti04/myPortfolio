@@ -358,3 +358,52 @@ def test_verifier_md_verdict_lines_parse():
     assert "Final status: PASS" in text and "Final status: FAIL" in text
     assert gate.parse_verdict("Final status: PASS") == "PASS"
     assert gate.parse_verdict("Final status: FAIL") == "FAIL"
+
+
+# --- a verdict belongs to the tree the verifier read (20261001-CS1) ---------
+
+
+def start_verifier(repo: Path, agent_id: str = "v1") -> subprocess.CompletedProcess:
+    return fire(repo, "SubagentStart", agent_type="verifier", agent_id=agent_id)
+
+
+def verdict_from(repo: Path, status: str, agent_id: str = "v1") -> subprocess.CompletedProcess:
+    report = f"## Verification Report\n...\n\nFinal status: {status}"
+    return fire(repo, "SubagentStop", agent_type="verifier", agent_id=agent_id,
+                last_assistant_message=report)
+
+
+def test_a_pass_for_an_unchanged_tree_is_recorded(repo):
+    fire(repo, "SessionStart")
+    write(repo, "server/models/user.py")
+    start_verifier(repo)
+    assert verdict_from(repo, "PASS").returncode == 0
+    assert stop(repo).returncode == 0
+
+
+def test_a_pass_is_not_filed_under_a_tree_edited_while_the_verifier_ran(repo):
+    fire(repo, "SessionStart")
+    write(repo, "server/models/user.py")
+    start_verifier(repo)
+    write(repo, "server/models/user.py", lines=2)  # the orchestrator kept editing
+    result = verdict_from(repo, "PASS")
+    assert result.returncode == 0 and "not recorded" in result.stderr
+    assert stop(repo).returncode == 2
+
+
+def test_other_agents_record_no_start(repo):
+    assert fire(repo, "SubagentStart", agent_type="frontend-reviewer", agent_id="r1").returncode == 0
+    state = Path(sh(repo, "rev-parse", "--git-common-dir").strip())
+    state = state if state.is_absolute() else repo / state
+    assert not list((state / "claude-workflow").glob("started-*"))
+
+
+# --- no recorded base (20261001-CS2) -----------------------------------------
+
+
+def test_without_a_recorded_base_committed_branch_work_is_still_judged(repo):
+    sh(repo, "branch", "-M", "main")
+    sh(repo, "switch", "-q", "-c", "feature")
+    write(repo, "server/models/user.py")
+    commit(repo, "high-risk work, committed before any base was recorded")
+    assert stop(repo).returncode == 2
