@@ -440,6 +440,18 @@ describe("build: shipped Content-Security-Policy", () => {
     assert.match(directive(source, "connect-src"), /http:\/\/localhost:8000 http:\/\/127\.0\.0\.1:8000/);
   });
 
+  it("drops them from every shipped page that has a policy, not index.html alone", () => {
+    // admin.html - the signed-in page that shows visitor emails and IP
+    // addresses - carries the same two origins in its source, and the strip
+    // used to run for index.html only (20260928-S1).
+    const pages = readdirSync(DIST).filter((name) => name.endsWith(".html"));
+    const withPolicy = pages.filter((name) => readFileSync(join(DIST, name), "utf8").includes("Content-Security-Policy"));
+    assert.ok(withPolicy.includes("admin.html"), "the admin page ships a policy");
+    for (const name of withPolicy) {
+      assert.doesNotMatch(directive(cspOf(join(DIST, name)), "connect-src"), /localhost|127\.0\.0\.1/, name);
+    }
+  });
+
   it("allows images from this origin and data: URIs only", () => {
     assert.equal(directive(shipped, "img-src"), "img-src 'self' data:");
   });

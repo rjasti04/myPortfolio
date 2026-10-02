@@ -117,6 +117,49 @@ describe('Reveal activation', () => {
   });
 });
 
+describe('Pre-paint theme script against blocked localStorage (20261001-C4)', () => {
+  // The inline script in index.html runs before first paint, pinned by a CSP
+  // hash. Its getItem was unguarded, so where storage throws it died before
+  // setting the dark class or color-scheme, and a dark-OS visitor got the
+  // light flash the script exists to prevent until initTheme() caught up.
+  function runPrePaint({ storage, osDark }) {
+    const html = fs.readFileSync(path.join(repoRoot, 'frontend', 'index.html'), 'utf8');
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map((match) => match[1])
+      .find((body) => body.includes('prefers-color-scheme'));
+    assert.ok(script, 'the pre-paint theme script is inline in index.html');
+    const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+      url: 'https://rjasti.com/',
+      runScripts: 'outside-only',
+    });
+    Object.defineProperty(dom.window, 'localStorage', { get: () => storage, configurable: true });
+    dom.window.matchMedia = (query) => ({ matches: osDark && query.includes('dark'), media: query });
+    dom.window.eval(script);
+    return dom;
+  }
+
+  it('follows a dark OS when getItem throws', () => {
+    const dom = runPrePaint({ storage: throwingStorage(), osDark: true });
+    try {
+      assert.ok(dom.window.document.body.classList.contains('dark-theme'));
+      assert.strictEqual(dom.window.document.documentElement.style.colorScheme, 'dark');
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('still lets a saved choice beat the OS when storage works', () => {
+    const storage = { getItem: (key) => (key === 'theme' ? 'light' : null) };
+    const dom = runPrePaint({ storage, osDark: true });
+    try {
+      assert.ok(!dom.window.document.body.classList.contains('dark-theme'));
+      assert.strictEqual(dom.window.document.documentElement.style.colorScheme, 'light');
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
 describe('Reveal visibility without JavaScript', () => {
   it('hides .reveal only under a class the reveal code sets itself', () => {
     const css = fs.readFileSync(path.join(repoRoot, 'frontend', 'styles.css'), 'utf8');

@@ -363,6 +363,29 @@ async def test_client_error_is_an_accepted_event_type():
     assert "client_error" in EVENT_TYPES
 
 
+@pytest.mark.asyncio
+async def test_a_phone_copy_is_stored_rather_than_rejected(async_client):
+    """form.js emitted copy_phone from the day the button shipped, and the
+    API dropped every one as an unknown type (20261001-C3)."""
+    session_id, headers = await _new_session(async_client)
+
+    response = await async_client.post(
+        "/api/events/bulk",
+        json={"events": [{
+            "session_id": session_id,
+            "event_type": "copy_phone",
+            "page_path": "/#contact",
+            "event_data": {"success": True},
+        }]},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"inserted": 1, "rejected": []}
+    stored = await async_client.get(f"/api/sessions/{session_id}/events", headers=headers)
+    assert [e["event_type"] for e in stored.json()] == ["copy_phone"]
+
+
 # --- bulk insert failure statuses (C8) ---------------------------------------
 # analytics.js re-queues a batch on 5xx and 429 and drops it on anything else.
 # Every failure used to answer 422 "possibly invalid session_id", so a dropped
@@ -417,6 +440,154 @@ async def test_a_failed_broadcast_after_the_commit_is_still_a_success(async_clie
     assert response.json()["inserted"] == 1
     stored = await async_client.get(f"/api/sessions/{session_id}/events", headers=headers)
     assert [e["event_type"] for e in stored.json()] == ["click"]
+
+
+# --- Replayed batches (20261001-C5) ------------------------------------------
+# analytics.js re-sends a batch whose response it never saw. A proxy 502 or a
+# dropped connection can follow a commit that succeeded, so the second copy is
+# recognised by the key each event carries, and stores nothing new.
+
+
+def _keyed_clicks(session_id, keys):
+    return {
+        "events": [
+            {"session_id": session_id, "event_type": "click", "page_path": "/#about", "client_event_id": key}
+            for key in keys
+        ]
+    }
+
+
+async def _stored_count(async_client, session_id, headers):
+    response = await async_client.get(f"/api/sessions/{session_id}/events", headers=headers)
+    assert response.status_code == 200
+    return len(response.json())
+
+
+@pytest.mark.asyncio
+async def test_a_replayed_batch_stores_each_event_once(async_client):
+    import uuid
+
+    session_id, headers = await _new_session(async_client)
+    batch = _keyed_clicks(session_id, [str(uuid.uuid4()) for _ in range(3)])
+
+    first = await async_client.post("/api/events/bulk", json=batch, headers=headers)
+    replay = await async_client.post("/api/events/bulk", json=batch, headers=headers)
+
+    assert first.status_code == replay.status_code == 201
+    # Not a failure to the client: its events are stored, by the first attempt.
+    assert replay.json() == {"inserted": 3, "rejected": []}
+    assert await _stored_count(async_client, session_id, headers) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_partly_replayed_batch_stores_only_its_new_events(async_client):
+    import uuid
+
+    session_id, headers = await _new_session(async_client)
+    seen, fresh = str(uuid.uuid4()), str(uuid.uuid4())
+    await async_client.post("/api/events/bulk", json=_keyed_clicks(session_id, [seen]), headers=headers)
+
+    response = await async_client.post(
+        "/api/events/bulk", json=_keyed_clicks(session_id, [seen, fresh]), headers=headers
+    )
+
+    assert response.status_code == 201
+    assert await _stored_count(async_client, session_id, headers) == 2
+
+
+@pytest.mark.asyncio
+async def test_events_without_a_key_are_never_merged(async_client):
+    """Queued before the client sent keys, or from another writer: NULLs never
+    collide in the unique index, so each one is stored as before."""
+    session_id, headers = await _new_session(async_client)
+
+    for _ in range(2):
+        response = await async_client.post("/api/events/bulk", json=_one_click(session_id), headers=headers)
+        assert response.status_code == 201
+
+    assert await _stored_count(async_client, session_id, headers) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_key_is_scoped_to_its_session(async_client):
+    import uuid
+
+    key = str(uuid.uuid4())
+    first_id, first_headers = await _new_session(async_client)
+    second_id, second_headers = await _new_session(async_client)
+
+    for session_id, headers in ((first_id, first_headers), (second_id, second_headers)):
+        response = await async_client.post(
+            "/api/events/bulk", json=_keyed_clicks(session_id, [key]), headers=headers
+        )
+        assert response.status_code == 201
+
+    assert await _stored_count(async_client, first_id, first_headers) == 1
+    assert await _stored_count(async_client, second_id, second_headers) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_replay_is_not_broadcast_again(async_client):
+    import asyncio
+    import uuid
+
+    from server.services import kafka_stream
+
+    session_id, headers = await _new_session(async_client)
+    queue = await kafka_stream.register_stream(uuid.UUID(session_id))
+    batch = _keyed_clicks(session_id, [str(uuid.uuid4())])
+
+    try:
+        await async_client.post("/api/events/bulk", json=batch, headers=headers)
+        first = await asyncio.wait_for(queue.get(), timeout=2)
+        await async_client.post("/api/events/bulk", json=batch, headers=headers)
+        # A spawned broadcast lands within a few loop turns; nothing may arrive.
+        await asyncio.sleep(0.05)
+        assert first["event_type"] == "click"
+        assert queue.empty()
+    finally:
+        kafka_stream.unregister_stream(uuid.UUID(session_id), queue)
+
+
+@pytest.mark.asyncio
+async def test_a_replayed_single_event_answers_with_the_original(async_client):
+    import uuid
+
+    session_id, headers = await _new_session(async_client)
+    event = {"session_id": session_id, "event_type": "click", "client_event_id": str(uuid.uuid4())}
+
+    first = await async_client.post("/api/events", json=event, headers=headers)
+    replay = await async_client.post("/api/events", json=event, headers=headers)
+
+    assert first.status_code == replay.status_code == 201
+    assert replay.json()["event_id"] == first.json()["event_id"]
+    assert await _stored_count(async_client, session_id, headers) == 1
+
+
+def test_the_production_insert_skips_replays_on_postgresql():
+    """The suite runs on SQLite and production on PostgreSQL, so the statement
+    production sends is held to its compiled SQL."""
+    import uuid
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.dialects import postgresql
+
+    from server.controllers.event_controller import _insert_new_events
+
+    db = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    row = {
+        "session_id": uuid.uuid4(),
+        "event_type": "click",
+        "page_path": None,
+        "event_data": None,
+        "client_event_id": uuid.uuid4(),
+    }
+
+    sql = str(_insert_new_events(db, [row]).compile(dialect=postgresql.dialect()))
+
+    assert "ON CONFLICT (session_id, client_event_id) DO NOTHING" in sql
+    assert "RETURNING user_activity_events.event_id" in sql
 
 
 # The order the funnel tests below write, one minute apart. Includes a revisit
