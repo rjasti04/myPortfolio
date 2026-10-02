@@ -141,7 +141,7 @@ base-uri 'self';
 object-src 'none';
 form-action https://formsubmit.co;
 script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI='
-                  'sha256-6XuTA/BFxDvJqIm0o2k13VOhDx9nZ5JDPwYSgDaaFdQ='
+                  'sha256-yzYiY2txuGXfQhrhnwCfv0b87ZqbKtjm/Y+Ltl3Uze4='
                   'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA=';
 style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline';
 font-src 'self';
@@ -152,7 +152,8 @@ connect-src 'self' https://rjasti.com https://staging-api.rjasti.com
 ```
 
 That is the **source** page. `build.mjs` removes the two loopback origins from
-`dist/index.html`, the page production serves: they exist for serving
+`dist/index.html`, the page production serves, and from every other shipped page
+whose policy names them - `dist/admin.html` too: they exist for serving
 `frontend/` on a developer's machine, and a shipped page has no business talking
 to one. Only the meta tag changes, so no script hash moves.
 `https://staging-api.rjasti.com` stays, because `getApiBaseUrl()` still sends a
@@ -479,7 +480,7 @@ the hashed copies esbuild emits.
 
 ## Vendored libraries
 
-`frontend/vendor/` holds `purify.min.js` (DOMPurify 3.4.14) and `marked.min.js`
+`frontend/vendor/` holds `purify.min.js` (DOMPurify 3.4.16) and `marked.min.js`
 (marked 15.0.12), copied verbatim from the npm packages pinned in
 `package.json`. They are vendored rather than CDN-loaded because they were the
 last third-party origin in the page; with them local, `script-src` is `'self'`

@@ -2,7 +2,7 @@
    frontend/styles/tokens.css - the design-token reference
 
    REFERENCE ONLY. No page links this file and the build neither bundles nor
-   copies it: scripts/build.mjs builds a fixed list of stylesheets (line 495)
+   copies it: scripts/build.mjs builds a fixed list of stylesheets (line 505)
    and .css is not in COPY_EXTENSIONS (line 35). Nothing here reaches a
    visitor and it costs nothing against the CSS budget. Stylelint does lint it.
    Do not @import it into styles.css: esbuild would inline it, Part 2 would go

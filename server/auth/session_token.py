@@ -68,6 +68,20 @@ def surplus_session_cookies(request: Request) -> list[str]:
     return names[: max(0, len(names) - MAX_SESSION_COOKIES + 1)]
 
 
+def session_cookie_renewable(request: Request, session_id: UUID | str) -> bool:
+    """Whether a heartbeat may set this session's cookie again.
+
+    Renewing keeps a live tab's cookie from expiring, but it must not undo the
+    cap above: a cookie that `surplus_session_cookies` retired is put back only
+    while the browser holds fewer than MAX_SESSION_COOKIES, so a jar that is
+    already full never grows past it however many tabs stay open. A cookie the
+    request still carries is always renewed - that replaces it, adding none.
+    """
+    prefix = f"{SESSION_TOKEN_COOKIE}_"
+    held = [name for name in request.cookies if name.startswith(prefix)]
+    return session_cookie_name(session_id) in held or len(held) < MAX_SESSION_COOKIES
+
+
 def sign_session(session_id: UUID | str) -> str:
     return hmac.new(
         JWT_SECRET.encode("utf-8"),

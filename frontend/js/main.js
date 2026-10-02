@@ -319,12 +319,10 @@ export function watchServiceWorkerUpdates(registration) {
 let updateBanner = null;
 
 function showUpdateNotification(registration) {
-  if (updateBanner) {
-    // Already offering the update; the newest waiting worker is the one to
-    // activate, so just re-point the handler at it.
-    updateBanner.dataset.registrationPending = "true";
-    return;
-  }
+  // Already offering the update. Refresh looks the waiting worker up when it
+  // is pressed, so a later worker - or a registration that resolved after the
+  // banner went up - needs nothing re-pointed here.
+  if (updateBanner) return;
 
   updateBanner = document.createElement('div');
   updateBanner.className = 'update-banner';
@@ -356,7 +354,12 @@ function showUpdateNotification(registration) {
     // used to call skipWaiting() during install, so it activated before this
     // banner was ever shown and a plain reload could still land on the old
     // asset set.
-    const waiting = registration?.waiting;
+    //
+    // Read now, not when the banner was built: a stale chunk can raise it
+    // before the load-time register() resolves, with no registration yet, and
+    // the handler then held null for good - Refresh reloaded under the old
+    // worker and the new one stayed waiting (20261001-C2).
+    const waiting = swRegistration?.waiting ?? registration?.waiting;
     if (waiting) {
       navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true });
       waiting.postMessage({ type: 'SKIP_WAITING' });
