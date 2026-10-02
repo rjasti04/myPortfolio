@@ -161,24 +161,6 @@ function initSpringHovers() {
       });
     });
   });
-
-  document.querySelectorAll("[data-spring-card-hover]").forEach((card) => {
-    card.addEventListener("mouseenter", () => {
-      animateSpring({
-        from: 0, to: -8,
-        onUpdate: (y) => { card.style.transform = `translateY(${y}px) scale(1.01)`; },
-        config: springConfig
-      });
-    });
-    card.addEventListener("mouseleave", () => {
-      animateSpring({
-        from: -8, to: 0,
-        onUpdate: (y) => { card.style.transform = `translateY(${y}px)`; },
-        onComplete: () => { card.style.transform = ""; },
-        config: springConfig
-      });
-    });
-  });
 }
 
 export function initAnimations() {

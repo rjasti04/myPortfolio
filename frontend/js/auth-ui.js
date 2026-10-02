@@ -205,10 +205,6 @@ export async function initAuthUI() {
         openAuthModal('delete-account');
     });
 
-    window.addEventListener('request-magic-link-modal', () => {
-        openAuthModal('magic-link');
-    });
-
     /**
      * Drops the enrolment secret out of the DOM.
      *
