@@ -22,10 +22,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _bash_targets import (  # noqa: E402
-    REDIRECTS, _operands, _utility, expand, normalize, parse, segments,
-    strip_heredocs, tokenize,
-)
+# A broken parser must refuse, not crash: a traceback exits 1, which Claude Code
+# treats as non-blocking and runs the command unchecked. The import sits above
+# main()'s guard, so its failure is kept here and acted on there (20260928-CS3).
+try:
+    from _bash_targets import (  # noqa: E402
+        REDIRECTS, _operands, _utility, expand, normalize, parse, segments,
+        strip_heredocs, tokenize,
+    )
+    PARSER_ERROR = None
+except Exception as exc:  # noqa: BLE001
+    PARSER_ERROR = exc
 
 
 def die(*lines: str) -> None:
@@ -183,6 +190,10 @@ def main() -> int:
     command = (payload.get("tool_input") or {}).get("command") or ""
     if not command.strip():
         return 0
+    if PARSER_ERROR is not None:
+        die(f"Error: {Path(__file__).name} could not load its shell parser "
+            f"({type(PARSER_ERROR).__name__}: {PARSER_ERROR}); refusing this command "
+            "rather than running it unchecked.")
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     targets_raw, mentioned_raw, opaque = parse(command)

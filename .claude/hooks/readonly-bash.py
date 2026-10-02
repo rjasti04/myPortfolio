@@ -41,9 +41,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from _bash_targets import (  # noqa: E402
-    SUBSTITUTION, normalize, segments, strip_heredocs, tokenize,
-)
+# A broken parser must refuse, not crash: a traceback exits 1, which Claude Code
+# treats as non-blocking and runs the command unchecked. The import sits above
+# main()'s guard, so its failure is kept here and acted on there, after the
+# agent check - the main session is never judged (20260928-CS3).
+try:
+    from _bash_targets import (  # noqa: E402
+        SUBSTITUTION, normalize, segments, strip_heredocs, tokenize,
+    )
+    PARSER_ERROR = None
+except Exception as exc:  # noqa: BLE001
+    PARSER_ERROR = exc
 
 # What an agent declares by removing both from itself.
 READ_ONLY_MARK = {"Write", "Edit"}
@@ -101,8 +109,15 @@ PY_SCRIPTS = {"scripts/check_agent_config.py", "scripts/check_backdrop_traces.py
               "scripts/check_csp_hashes.py", "scripts/check_docs.py",
               "scripts/verify_images.py", "scripts/generate_resume.py"}
 
-ALEMBIC_READERS = {"upgrade", "downgrade", "check", "current", "history", "heads",
-                   "branches", "show"}
+ALEMBIC_READERS = {"check", "current", "history", "heads", "branches", "show"}
+# These rewrite the version table and the schema of whatever database .env names,
+# so only their offline form, which prints the SQL, is read-only (20260928-CS1).
+ALEMBIC_OFFLINE_ONLY = {"upgrade", "downgrade"}
+
+# Tools installed into the repo rather than on PATH. AGENTS.md §6 names
+# server/.venv/bin as the place to look when pytest is not on PATH; a path to one
+# of these is judged as the tool it names (20260928-CS6).
+LOCAL_TOOL_DIRS = ("server/.venv/bin/", "node_modules/.bin/")
 
 # A sed `w`/`W` (write a file) or `e` (run a command) command, or an `s///` flag.
 SED_WRITE = re.compile(r"(?:^|[;{}\n!,$0-9])\s*[wWe](?:\s|$|[;}])|/[gpIiMm0-9]*[wWe](?:\s|$|[;}])")
@@ -425,7 +440,10 @@ def check_alembic(args: list[str], root: Path) -> None:
         i += 2 if args[i] in ("-c", "--config", "-n", "--name", "-x") else 1
     if i >= len(args) or args[i] in ALEMBIC_READERS:
         return
-    refuse(f"`alembic {args[i]}` writes a migration or rewrites the version table")
+    if args[i] in ALEMBIC_OFFLINE_ONLY and "--sql" in args[i + 1:]:
+        return
+    refuse(f"`alembic {args[i]}` writes a migration or rewrites the version table"
+           + (" (its `--sql` form only prints the SQL)" if args[i] in ALEMBIC_OFFLINE_ONLY else ""))
 
 
 CONDITIONAL = {
@@ -483,9 +501,30 @@ def unwrap(name: str, args: list[str]) -> list[str] | None:
 WRAPPERS = {"command", "env", "time", "nice", "nohup", "timeout", "xargs", "exec"}
 
 
+def local_tool(head: str, root: Path) -> str | None:
+    """The tool a path into LOCAL_TOOL_DIRS names, or None."""
+    rel = head.strip("'\"")
+    if rel.startswith("/"):
+        try:
+            rel = str(Path(rel).resolve().relative_to(root.resolve()))
+        except ValueError:
+            return None
+    rel = rel.removeprefix("./")
+    for prefix in LOCAL_TOOL_DIRS:
+        name = rel.removeprefix(prefix)
+        if name != rel and name and "/" not in name:
+            return name
+    return None
+
+
 def check_command(words: list[str], root: Path) -> None:
     head, args = words[0], words[1:]
-    if "/" in head and not outside_repo(head, root):
+    if head.startswith("~/"):
+        head = str(Path(head).expanduser())
+    tool = local_tool(head, root) if "/" in head else None
+    if tool:
+        head = tool
+    elif "/" in head and not outside_repo(head, root):
         refuse(f"`{head}` runs a file from the repository directly")
     name = Path(head).name or head
     if name in WRAPPERS:
@@ -617,6 +656,8 @@ def main() -> int:
     try:
         if agent not in read_only_agents(root):
             return 0
+        if PARSER_ERROR is not None:
+            raise PARSER_ERROR
         reason = refusal((payload.get("tool_input") or {}).get("command") or "", root)
     except Exception as exc:
         # Only exit 2 blocks, and a traceback exits 1. A subagent whose
