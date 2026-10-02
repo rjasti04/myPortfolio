@@ -415,16 +415,17 @@ def check_readonly_guard(errors):
 
 
 WORKFLOW_GATE = ".claude/hooks/workflow-gate.py"
-WORKFLOW_EVENTS = ("SessionStart", "SubagentStop", "Stop")
+WORKFLOW_EVENTS = ("SessionStart", "SubagentStart", "SubagentStop", "Stop")
 VERDICT_LINES = ("Final status: PASS", "Final status: FAIL")
 
 
 def check_workflow_gate(errors):
     """AGENTS.md §2's verification loop is enforced by a hook, not only stated.
 
-    workflow-gate.py needs all three registrations to work: SessionStart records
-    the base the session's changes are measured from, SubagentStop records the
-    verifier's verdict, and Stop refuses to end an unverified turn once. Losing
+    workflow-gate.py needs all four registrations to work: SessionStart records
+    the base the session's changes are measured from, SubagentStart the tree
+    the verifier starts on, SubagentStop the verifier's verdict for that tree,
+    and Stop refuses to end an unverified turn once. Losing
     any one of them silently turns the loop back into prose. The verdict lines
     are what the hook parses, so they have to stay in verifier.md verbatim.
     """
@@ -448,12 +449,12 @@ def check_workflow_gate(errors):
         for item in hooks.get(event, []):
             matcher = item.get("matcher", "")
             names = {t for t in re.split(r"[|,\s]+", matcher) if t}
-            if event == "SubagentStop" and matcher not in ("", "*") and "verifier" not in names:
+            if event.startswith("Subagent") and matcher not in ("", "*") and "verifier" not in names:
                 continue
             if any(WORKFLOW_GATE in h.get("command", "") for h in item.get("hooks", [])):
                 registered = True
         if not registered:
-            where = " with a matcher that covers 'verifier'" if event == "SubagentStop" else ""
+            where = " with a matcher that covers 'verifier'" if event.startswith("Subagent") else ""
             errors.append(
                 f"{WORKFLOW_GATE} is not registered under {event}{where}; the "
                 "verification loop in AGENTS.md §2 is unenforced without it."

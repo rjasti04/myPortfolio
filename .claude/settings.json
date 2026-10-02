@@ -99,6 +99,19 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "matcher": "verifier",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflow-gate.py",
+            "timeout": 30,
+            "statusMessage": "Recording the tree the verifier starts on"
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "verifier",
