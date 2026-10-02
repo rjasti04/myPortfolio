@@ -755,8 +755,11 @@ flatten the circuit to an even wash, and dropping the fill to zero under any of
 them changes nothing visible. So both moved together — the fill to 0.074 of
 white and 0.054 of the dark surface, and the blur to its own token,
 `--hero-frame-blur: 2px`, the largest radius that still leaves a trace legible
-as a trace. `--glass-saturate` is untouched: the saturation pass has none of the
-legibility problem and is half of what sells the refraction.
+as a trace. `--glass-saturate` was left alone at the time: the saturation pass
+has none of the legibility problem and is half of what sells the refraction. It
+has since moved from 160% to 180% with the Liquid Glass material
+([DESIGN.md](DESIGN.md#liquid-glass)). `saturate()` preserves luminance, so the
+ratios below hold.
 
 **What it costs the type, measured rather than assumed.** Now that the backdrop
 comes through, it comes through *under* the type. `--backdrop-scrim` still lays
@@ -814,8 +817,9 @@ comment.
 Four blocks elsewhere in the stylesheet owe the frame a fallback, and all four
 exist: `@supports not (backdrop-filter)` (an opaque `--surface`, with the media
 query nested so phones do not gain a card), `forced-colors: active` (the rim is
-dropped; the real border carries it), `prefers-contrast: more` (opaque surface,
-blur off) and `@media print`.
+dropped; the real border carries it), the Liquid Glass "less glass" block for
+`prefers-reduced-transparency: reduce` and `prefers-contrast: more` (an opaque
+`--glass-solid` surface, blur off) and `@media print`.
 
 ---
 

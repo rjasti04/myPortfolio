@@ -267,7 +267,50 @@
   --blur-md: 12px;
   --blur-lg: 16px;
   --blur-xl: 24px;
-  --glass-saturate: 160%;
+  /* 180%, the value seven surfaces already wrote as a literal while this
+     token said 160%. saturate() is a luminance-preserving matrix, so moving it
+     changes how vivid the backdrop reads through glass and not the contrast
+     under any type - the hero frame's measured ratios hold. */
+  --glass-saturate: 180%;
+
+  /* ---- Liquid Glass: the material of the floating layer ------------------
+     Modelled on Apple's Liquid Glass, and used the way its HIG uses it: on the
+     functional layer that floats above content - the header, its menus and
+     sheets, the chat window, the modal sheets, the floating discs - not on
+     the content cards, which only borrow the rim. One filter, two levels of
+     fill, a lit edge and a specular glint; elevation is the --elev-* ramp.
+     Every surface names these rather than restating them, which is what lets
+     the three preferences that ask for less glass (reduced transparency, more
+     contrast, no backdrop-filter) answer once, in the ACCESSIBILITY and
+     FALLBACKS regions, by redefining the tokens.
+
+     Fill: two levels, and both are the values the surfaces already wore and
+     every label on them was measured against - the material adopts them
+     rather than moving them. Regular (0.65) is the header at rest; dense
+     (0.92) is the menus, the sheets and the header once content scrolls
+     under it - the glass going denser over busy content, as Liquid Glass
+     adapts. --glass-solid is the opaque stand-in every fallback reaches for.
+
+     Rim: two inset shadows, lit at the top left with a return at the bottom
+     right, so the edge follows border-radius with no pseudo-element. White
+     is specular only on a darker ground (see --sheen-edge below), so on this
+     near-white theme the return goes dark: a white top-left line over a
+     slate bottom-right one reads as the thickness of the glass where a white
+     line alone paints nothing. The dark theme lights both ends.
+
+     Glint: a band of light along the top edge that is gone within
+     --space-lg. It hugs the rim, as Apple's highlight does, and it ends
+     before any surface's padding does, so it never sits under type. It
+     started as a 135deg wash across the top-left 45% of each surface, and
+     measured per pixel that cost the dark theme 10-22% of its contrast under
+     the logo, the menu titles and the active pill: white on a near-black
+     ground moves every ratio, and those labels all sit top-left. */
+  --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate));
+  --glass-fill: hsl(0, 0%, 100%, 0.65);
+  --glass-dense: var(--surface);
+  --glass-solid: #fff;
+  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.9), inset -1px -1px 0 hsl(220, 39%, 11%, 0.06);
+  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg));
 
   /* ---- Glass surfaces (built on the blur + elevation scales) ------------- */
   --glass-light-bg: rgba(255, 255, 255, 0.22);
@@ -520,6 +563,17 @@ body.dark-theme {
   --code-action-hover: #fff;
   --glass-light-bg: rgba(30, 41, 59, 0.45);
   --glass-light-border: rgba(255, 255, 255, 0.14);
+  /* Liquid Glass, dark. Slate-900 at the header's 0.72 and the menus' 0.92,
+     the values those surfaces already wore. Moving them onto --surface's
+     lighter hsl(210, 30%, 12%) to make one dark tint was tried and measured:
+     it cost up to 5% of the contrast under every label for a hue shift
+     nobody would see. The rim is white at both ends, steeply falling off,
+     because here white IS specular. */
+  --glass-fill: rgba(15, 23, 42, 0.72);
+  --glass-dense: rgba(15, 23, 42, 0.92);
+  --glass-solid: #0f172a;
+  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05);
+  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
   /* The values the hardcoded rules already painted - see the :root note. */
   --sheen-edge: rgba(255, 255, 255, 0.12);
   --sheen-edge-strong: rgba(255, 255, 255, 0.14);
@@ -794,22 +848,25 @@ body {
 }
 
 /* Base Glassmorphism Utility Classes */
+/* No var() fallbacks: every token is always declared, and the fallbacks
+   that were here contradicted their tokens (TOK-5) - one still carried the
+   0.7 terminal alpha its own token's note says failed contrast. */
 .glass-light {
-  background: var(--glass-light-bg, rgba(255, 255, 255, 0.22));
-  backdrop-filter: var(--glass-light-blur, blur(var(--blur-md)) saturate(160%));
-  -webkit-backdrop-filter: var(--glass-light-blur, blur(var(--blur-md)) saturate(160%));
-  border: 1px solid var(--glass-light-border, rgba(255, 255, 255, 0.35));
-  border-radius: var(--radius, 20px);
-  box-shadow: var(--glass-light-shadow, 0 8px 32px 0 rgba(0, 0, 0, 0.08));
+  background: var(--glass-light-bg);
+  backdrop-filter: var(--glass-light-blur);
+  -webkit-backdrop-filter: var(--glass-light-blur);
+  border: 1px solid var(--glass-light-border);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-rim), var(--glass-light-shadow);
 }
 
 .glass-dark {
-  background: var(--glass-dark-bg, rgba(15, 23, 42, 0.7));
-  backdrop-filter: var(--glass-dark-blur, blur(var(--blur-lg)));
-  -webkit-backdrop-filter: var(--glass-dark-blur, blur(var(--blur-lg)));
-  border: 1px solid var(--glass-dark-border, rgba(255, 255, 255, 0.12));
-  border-radius: var(--radius-md, 14px);
-  box-shadow: var(--glass-dark-shadow, 0 18px 38px rgba(0, 0, 0, 0.35));
+  background: var(--glass-dark-bg);
+  backdrop-filter: var(--glass-dark-blur);
+  -webkit-backdrop-filter: var(--glass-dark-blur);
+  border: 1px solid var(--glass-dark-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-dark-shadow);
 }
 
 /* Loading Skeleton Styles */
@@ -1108,11 +1165,12 @@ header {
   align-items: center;
   gap: 16px;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.65);
-  backdrop-filter: blur(var(--blur-md)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(180%);
+  /* Liquid Glass at its regular level - see the material's note in :root. */
+  background: var(--glass-sheen), var(--glass-fill);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--sheen-edge);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-rim), var(--elev-2);
   z-index: 1000;
   /* `height` is a layout property: transitioning it reflowed the document
      on every scroll-state toggle. The shrink is now instant and only the
@@ -1137,24 +1195,26 @@ header.scrolled {
   /* One rung deeper once content passes under the bar, as dark already does
      (--elev-3 -> --elev-4). This restated the rest value, so the box-shadow
      transition above animated nothing in light. */
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-rim), var(--elev-3);
   /* --surface is white at 0.92, the alpha the nav's own pill face had. That
      face was also shielding the labels from whatever scrolls under the bar:
      with the pill gone and the bar at 0.85, the active label measured 4.18:1
-     over a heading passing beneath it. At 0.92 it measures 4.60:1. */
-  background: var(--surface);
+     over a heading passing beneath it. At 0.92 it measures 4.60:1. This is
+     the glass going denser as content passes under it - the adaptive step
+     Liquid Glass takes - and in dark it is now the menus' 0.92 slate too,
+     up from 0.88. */
+  background: var(--glass-sheen), var(--glass-dense);
   border-color: var(--sheen-edge-strong);
 }
 
+/* The fill and the edge follow the tokens; only the extra elevation rung the
+   dark ground needs is left to say. */
 body.dark-theme header {
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-rim), var(--elev-3);
 }
 
 body.dark-theme header.scrolled {
-  background: rgba(15, 23, 42, 0.88);
-  box-shadow: var(--elev-4);
+  box-shadow: var(--glass-rim), var(--elev-4);
 }
 
 .header-left {
@@ -1279,7 +1339,7 @@ body.dark-theme header.scrolled {
     background-color var(--motion-base) var(--ease-standard),
     border-color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-press);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
@@ -1447,28 +1507,26 @@ body.dark-theme #nav-menu a:not(.active):hover {
     visibility 0s;
 }
 
+/* Liquid Glass at the dense level: a menu holds labels over whatever the page
+   is showing, so it takes --glass-dense rather than the header's resting fill.
+   Every value is a token that already flips with the theme, which is what
+   retired the dark-theme copy of this rule and its literal 0.52 shadow. */
 .header-dropdown-container {
   width: 100%;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(var(--blur-lg)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(180%);
-  border-radius: 20px;
+  background: var(--glass-sheen), var(--glass-dense);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border-radius: var(--radius);
   border: 1px solid var(--sheen-edge-strong);
   display: flex;
   flex-direction: column;
   padding: 18px;
   text-align: left;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border);
+  box-shadow: var(--glass-rim), var(--elev-4);
   max-height: calc(100vh - var(--header-height) - 28px);
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
-}
-
-body.dark-theme .header-dropdown-container {
-  background: rgba(15, 23, 42, 0.92);
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border);
 }
 
 #nav-menu a:focus-visible,
@@ -2112,12 +2170,15 @@ body:not(.dark-theme) .token-number {
   display: grid;
   gap: 12px;
   padding: 16px;
-  background: var(--bg);
-  backdrop-filter: blur(var(--blur-lg)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(180%);
-  border: 1px solid var(--border);
+  /* Was opaque --bg under a blur with nothing to show through it, and
+     --shadow-xl, which stays light in the dark theme (TOK-1). Now the same
+     dense glass as the dropdown it opens from. */
+  background: var(--glass-sheen), var(--glass-dense);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--sheen-edge-strong);
   border-radius: 16px;
-  box-shadow: var(--shadow-xl);
+  box-shadow: var(--glass-rim), var(--elev-4);
 }
 
 .custom-color-popover[hidden] {
@@ -2258,8 +2319,8 @@ body:not(.dark-theme) .token-number {
 .item,
 .skill-group,
 .act-card {
-  backdrop-filter: blur(var(--blur-xl));
-  -webkit-backdrop-filter: blur(var(--blur-xl));
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
 }
 
 /* Main Content */
@@ -3671,7 +3732,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     color var(--motion-base) var(--ease-standard),
     border-color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-press);
 }
 
 /* Matches `.btn.btn-outline`. */
@@ -3735,7 +3796,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 }
 
 .home-btn:active {
-  transform: translateY(0);
+  transform: scale(0.97);
 }
 
 .home-btn:focus-visible {
@@ -3776,7 +3837,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     background-color var(--motion-base) var(--ease-standard),
     color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-press);
 }
 
 .home-social:hover {
@@ -4416,7 +4477,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard),
     transform var(--motion-medium) var(--ease-enter);
-  box-shadow: var(--elev-1);
+  /* Content, not chrome: the card borrows the material's lit edge and keeps
+     its measured fill (see the Liquid Glass note in :root). */
+  box-shadow: var(--glass-rim), var(--elev-1);
   position: relative;
   overflow: hidden;
 }
@@ -4437,7 +4500,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
 .item:hover {
   border-color: var(--accent-fill);
-  box-shadow: 0 12px 40px var(--accent-soft), 0 0 0 1px var(--accent-mild);
+  box-shadow: var(--glass-rim), 0 12px 40px var(--accent-soft), 0 0 0 1px var(--accent-mild);
   transform: translateY(-4px);
 }
 
@@ -4581,7 +4644,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding: var(--card-pad-block) var(--card-pad-inline);
   border-radius: var(--radius);
   background: var(--card-bg);
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-rim), var(--elev-2);
   transition:
     border-color var(--motion-medium) var(--ease-standard),
     box-shadow var(--motion-medium) var(--ease-standard);
@@ -4616,7 +4679,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    hovered to --elev-4. */
 #resume .item:hover {
   border-color: color-mix(in srgb, var(--accent-fill) 44%, var(--border));
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-rim), var(--elev-3);
 }
 
 #resume .item:hover::before {
@@ -5725,9 +5788,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
      you can press. */
   padding: var(--space-xl);
   text-align: center;
-  box-shadow: var(--elev-1);
+  box-shadow: var(--glass-rim), var(--elev-1);
   transition:
-    transform var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard);
@@ -5764,16 +5827,18 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   pointer-events: none;
 }
 
+/* Hover height is --elev-3, which already deepens on the dark ground, so the
+   two themes no longer carry their own literal shadow - nor do .stat-card and
+   .skill-group drift from each other (they were 40px/0.12 and 36px/0.10). */
 .stat-card:hover {
   transform: translateY(-4px);
   border-color: var(--accent-mild);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12), 0 0 24px var(--accent-soft);
+  box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
   background: var(--sheen-wash);
 }
 
 body.dark-theme .stat-card:hover {
   border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4), 0 0 24px var(--accent-soft);
   background: rgba(30, 41, 59, 0.65);
 }
 
@@ -5831,7 +5896,7 @@ body.dark-theme .stat-card:hover {
     border-color var(--motion-base) var(--ease-standard),
     color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-press);
   border: 2px solid transparent;
   cursor: pointer;
   font-family: inherit;
@@ -6083,9 +6148,9 @@ header.scrolled .logo-text:hover {
   height: 100%;
   display: flex;
   flex-direction: column;
-  box-shadow: var(--elev-1);
+  box-shadow: var(--glass-rim), var(--elev-1);
   transition:
-    transform var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard);
@@ -6111,7 +6176,7 @@ header.scrolled .logo-text:hover {
 
 .skill-group:hover {
   transform: translateY(-4px);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.10), 0 0 20px var(--accent-soft);
+  box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
   border-color: var(--accent-fill);
   background: var(--sheen-wash);
 }
@@ -6119,7 +6184,6 @@ header.scrolled .logo-text:hover {
 body.dark-theme .skill-group:hover {
   border-color: rgba(255, 255, 255, 0.28);
   background: rgba(30, 41, 59, 0.65);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), 0 0 20px var(--accent-soft);
 }
 
 .skill-group:hover::before {
@@ -6606,6 +6670,7 @@ body.dark-theme .skill-group:hover {
   padding: clamp(16px, 4vw, 40px);
   background: hsl(0, 0%, 0%, 0.7);
   backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -6620,13 +6685,18 @@ body.dark-theme .skill-group:hover {
   pointer-events: auto;
 }
 
+/* A modal sheet is Liquid Glass with its own overlay doing the blurring, so
+   it takes the wash and the rim but no backdrop-filter of its own: a second
+   pass over a backdrop the overlay already blurred costs a full-screen
+   filter and shows nothing. The same holds for .pdf-modal-panel and
+   .auth-modal-content. */
 .confirm-modal-panel {
   width: min(420px, 100%);
   padding: 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--elev-3);
+  background: var(--glass-sheen), var(--surface);
+  box-shadow: var(--glass-rim), var(--elev-4);
 }
 
 .confirm-modal-title {
@@ -6673,6 +6743,7 @@ body.dark-theme .skill-group:hover {
   padding: clamp(16px, 3vw, 40px);
   background: hsl(0, 0%, 0%, 0.85);
   backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
   z-index: 2000;
   opacity: 0;
   visibility: hidden;
@@ -6696,8 +6767,8 @@ body.dark-theme .skill-group:hover {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--card-bg);
-  box-shadow: 0 10px 40px hsl(0, 0%, 0%, 0.30);
+  background: var(--glass-sheen), var(--card-bg);
+  box-shadow: var(--glass-rim), var(--elev-4);
   transform: scale(0.96);
   transition: transform var(--motion-medium) var(--ease-enter);
 }
@@ -7109,11 +7180,12 @@ body.dark-theme .skill-group:hover {
     max-width: 440px;
     margin-left: auto;
     margin-right: auto;
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(var(--blur-lg)) saturate(180%);
-    -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(180%);
+    /* The same dense glass as .header-dropdown-container - one sheet. */
+    background: var(--glass-sheen), var(--glass-dense);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
     border: 1px solid var(--sheen-edge-strong);
-    border-radius: 20px;
+    border-radius: var(--radius);
     padding: 18px;
     display: flex;
     flex-direction: column;
@@ -7122,7 +7194,7 @@ body.dark-theme .skill-group:hover {
        tiles at 390px, the rule under it 200px over a 314px column. */
     align-items: stretch;
     z-index: 1300;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--border);
+    box-shadow: var(--glass-rim), var(--elev-4);
     max-height: calc(100vh - var(--header-height) - 28px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -7136,11 +7208,6 @@ body.dark-theme .skill-group:hover {
       visibility var(--motion-medium) var(--ease-standard);
   }
 
-  body.dark-theme #nav-menu {
-    background: rgba(15, 23, 42, 0.92);
-    border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--border);
-  }
 
   #nav-menu.show-menu {
     display: flex !important;
@@ -7563,6 +7630,18 @@ body.dark-theme .skill-group:hover {
     opacity: 1 !important;
     filter: none !important;
   }
+
+  /* The spring physics on the glass controls and cards - lifts, swells,
+     presses - are flattened, not merely made instant by the rule above: an
+     instant 4px jump or 1.08 scale is still motion the pointer set off
+     (WCAG 2.3.3). Each state stays legible through its colour, border and
+     shadow. `:where()` holds this at the specificity of its pseudo-classes,
+     so `!important` beats every hover transform but still loses to the
+     phone skills carousel's own `!important` translateX, which is layout,
+     not feedback. */
+  :where(.item, .stat-card, .skill-group, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top):is(:hover, :active, :focus-visible) {
+    transform: none !important;
+  }
 }
 
 /* iOS zoom-on-focus floor
@@ -7687,12 +7766,33 @@ body.dark-theme .skill-group:hover {
   #nav-menu a.active {
     border-color: var(--on-accent);
   }
+}
 
-  /* The landing frame is glass over a technical drawing, and glass is exactly
-     what someone asking for more contrast is asking to be rid of: everything
-     in #home sits on it. An opaque --surface puts the whole ground back under
-     the type. Deliberately not width-scoped - below 901px `.home-hero` has no
-     frame background for this to override, so it costs the phone nothing. */
+/* Less glass. Reduce Transparency asks for it outright, and Increase Contrast
+   is the same request on Apple's own platforms, where it turns Liquid Glass
+   opaque too - glass over a technical drawing is exactly what someone asking
+   for either is asking to be rid of. Redefining the material is the whole
+   answer: every glass surface, every --surface/--card-bg panel and the stat
+   and skill tiles go solid and lose their blur, with no per-surface rule.
+   `prefers-reduced-transparency` is Chromium-only today; the contrast query
+   reaches Safari and Firefox, and the @supports fallbacks reach the rest. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
+  :root,
+  body.dark-theme {
+    --surface: var(--glass-solid);
+    --glass-fill: var(--glass-solid);
+    --glass-dense: var(--glass-solid);
+    --glass-light-bg: var(--glass-solid);
+    --glass-sheen: none;
+    --glass-filter: none;
+    --glass-light-blur: none;
+    --glass-dark-blur: none;
+  }
+
+  /* The landing frame carries its own signature tokens rather than the
+     material's, so it is answered by name. Deliberately not width-scoped -
+     below 901px `.home-hero` has no frame background for this to override,
+     so it costs the phone nothing. */
   .home-hero {
     background: var(--surface);
     backdrop-filter: none;
@@ -8573,8 +8673,10 @@ a.app-tile:focus-visible .app-tile-cta i {
   flex-shrink: 0;
   line-height: 1;
   box-sizing: border-box;
+  /* --ease-press is the spring: the disc swells past 1.08 and settles, and
+     compresses under a press - the tactile flex of a glass control. */
   transition:
-    transform var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-press),
     color var(--motion-base) var(--ease-standard),
     background-color var(--motion-base) var(--ease-standard),
     border-color var(--motion-base) var(--ease-standard),
@@ -8585,6 +8687,10 @@ a.app-tile:focus-visible .app-tile-cta i {
   transform: scale(1.08);
   background: var(--accent-soft);
   border-color: var(--accent-mild);
+}
+
+.header-icon-btn:active {
+  transform: scale(0.94);
 }
 
 /* Reset anchor decorations for the bracket-predictor icon button links.
@@ -8817,9 +8923,10 @@ section:focus {
   border: none;
   font-size: var(--text-h3);
   cursor: pointer;
-  box-shadow: var(--glow-md);
+  /* A floating disc is tinted glass: the lit rim over the accent glow. */
+  box-shadow: var(--glass-rim), var(--glow-md);
   transition:
-    transform var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-press),
     background var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard);
   display: flex;
@@ -8832,7 +8939,10 @@ section:focus {
   transform: scale(1.1);
   background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
   color: var(--on-accent);
-  box-shadow: var(--glow-md);
+}
+
+.chat-toggle-btn:active {
+  transform: scale(0.94);
 }
 
 .chat-dialog {
@@ -8842,12 +8952,12 @@ section:focus {
      two sizes, and flat --bg made this the one floating panel on the site with
      no glass. --surface is 92%/90% opaque, so the no-backdrop-filter fallback
      is the fill itself and needs no entry in the fallbacks region. */
-  background: var(--card-bg);
-  backdrop-filter: blur(var(--blur-xl)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-xl)) saturate(180%);
+  background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-rim), var(--elev-3);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -11225,8 +11335,8 @@ nav a:focus-visible .nav-shortcut {
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  backdrop-filter: blur(var(--blur-xl)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-xl)) saturate(180%);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   overflow: hidden;
   box-shadow: var(--elev-3);
 }
@@ -13444,7 +13554,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   align-items: center;
   justify-content: center;
   font-size: var(--text-lg);
-  box-shadow: var(--glow-lg);
+  box-shadow: var(--glass-rim), var(--glow-lg);
   opacity: 0;
   visibility: hidden;
   transform: scale(0.8);
@@ -13466,7 +13576,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 .scroll-to-top:hover {
   background: linear-gradient(135deg, var(--accent-hover), color-mix(in srgb, var(--secondary-fill) 90%, #000));
   transform: scale(1.1) translateY(-2px);
-  box-shadow: var(--glow-lg);
 }
 
 .scroll-to-top:active {
@@ -13491,9 +13600,11 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   left: 0;
   right: 0;
   height: var(--mobile-bottom-nav-height, 56px);
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(var(--blur-md)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(180%);
+  /* Dormant, but on the material like the rest of the floating layer, so it
+     comes back already matching the header and every fallback reaches it. */
+  background: var(--glass-sheen), var(--glass-fill);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border-top: 1px solid var(--sheen-edge);
   z-index: 1000;
   padding: 6px 0;
@@ -13508,7 +13619,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 body.dark-theme .mobile-bottom-nav {
   --bottom-nav-active: #fff;
 
-  background: rgba(15, 23, 42, 0.78);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 -8px 32px 0 rgba(0, 0, 0, 0.4);
 }
@@ -13956,18 +14066,17 @@ body.cmd-palette-open {
    ========================================================================== */
 @supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
 
-  .glass-light,
-  .stat-card,
-  .skill-group {
-    background: var(--surface);
-    border-color: var(--border);
-  }
-
-  body.dark-theme .glass-light,
-  body.dark-theme .stat-card,
-  body.dark-theme .skill-group {
-    background: var(--surface);
-    border-color: var(--border);
+  /* Without the blur, translucent glass is only a see-through card. The
+     floating layer and the stat and skill tiles go solid by redefining the
+     material once - every surface that names these tokens follows with no
+     rule of its own, which is what retired the per-surface header and bottom
+     bar hex values that used to live here. --surface itself stays 0.92/0.90:
+     near enough opaque that it never needed a fallback. */
+  :root,
+  body.dark-theme {
+    --glass-fill: var(--glass-solid);
+    --glass-light-bg: var(--surface);
+    --glass-light-border: var(--border);
   }
 
   .glass-dark,
@@ -13985,34 +14094,6 @@ body.cmd-palette-open {
     .home-hero {
       background: var(--surface);
     }
-  }
-
-  header {
-    background: #ffffff;
-    border-color: var(--border);
-  }
-
-  header.scrolled {
-    background: #f8fafc;
-  }
-
-  body.dark-theme header {
-    background: #0a0e14;
-    border-color: var(--border);
-  }
-
-  body.dark-theme header.scrolled {
-    background: #0f1419;
-  }
-
-  .mobile-bottom-nav {
-    background: #ffffff;
-    border-color: var(--border);
-  }
-
-  body.dark-theme .mobile-bottom-nav {
-    background: #0a0e14;
-    border-color: var(--border);
   }
 }
 

@@ -8,6 +8,7 @@
   inset: 0;
   background-color: rgb(0 0 0 / 65%);
   backdrop-filter: blur(var(--blur-lg));
+  -webkit-backdrop-filter: blur(var(--blur-lg));
   z-index: 10000;
   display: flex;
   justify-content: center;
@@ -27,13 +28,15 @@
   animation: slide-fade-in var(--motion-medium) var(--ease-enter);
 }
 
+/* Liquid Glass sheet - see .confirm-modal-panel in styles.css for why it
+   carries no backdrop-filter of its own over a blurring overlay. */
 .auth-modal-content {
-  background: var(--surface);
+  background: var(--glass-sheen), var(--surface);
   border-radius: var(--radius);
   width: min(420px, 100%);
   padding: 2rem;
   position: relative;
-  box-shadow: var(--elev-3);
+  box-shadow: var(--glass-rim), var(--elev-4);
   border: 1px solid var(--border);
   color: var(--text);
 }
@@ -271,12 +274,16 @@
      menu's top 8.2px inside the 72px bar. */
   top: calc(50% + var(--header-height) / 2 + var(--space-md));
   right: 0;
-  background-color: var(--bg, rgb(255 255 255 / 80%));
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border, rgb(255 255 255 / 20%));
-  border-radius: var(--radius-lg, 16px);
+  /* The same dense Liquid Glass as .header-dropdown-container (NAV-1): it was
+     an opaque --bg under a 12px blur with nothing to show, and --shadow-xl,
+     which keeps its light value in the dark theme (TOK-1). */
+  background: var(--glass-sheen), var(--glass-dense);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--sheen-edge-strong);
+  border-radius: var(--radius-lg);
   min-width: 200px;
-  box-shadow: var(--shadow-xl, 0 24px 64px rgb(0 0 0 / 10%));
+  box-shadow: var(--glass-rim), var(--elev-4);
   padding: 12px;
   opacity: 0;
   visibility: hidden;
@@ -284,7 +291,7 @@
   transition:
     opacity var(--motion-base) var(--ease-standard),
     visibility var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard);
+    transform var(--motion-base) var(--ease-enter);
   z-index: 1300;
 }
 
