@@ -98,7 +98,10 @@ The material of the floating layer, modelled on Apple's
 and used where Apple's HIG uses it: on the functional layer above content. That
 means the header, its menus and sheets, the account dropdown, the colour
 popover, the chat window, the three modal sheets and the two floating discs.
-Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`) borrow the rim, top glint and vibrancy filter while keeping their measured dense fills (`var(--card-bg)` / `var(--glass-light-bg)`), protecting text contrast over the circuit backdrop.
+Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`,
+`.app-tile`, the activity and admin cards) borrow the rim, the top glint and the
+vibrancy filter. They keep the measured dense fill (`var(--card-bg)`) that
+protects their text over the circuit backdrop, and the `--border` hairline.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |
@@ -108,6 +111,7 @@ Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`
 | `--glass-solid` | `#fff` | `#0f172a` | The opaque stand-in every fallback reaches for |
 | `--glass-rim` | white inset top-left, slate inset bottom-right | white at both, steep falloff | The lit edge |
 | `--glass-sheen` | white 0.6 → transparent over `--space-lg` | white 0.1 → transparent | The specular glint along the top edge |
+| `--glass-rim-dark`, `--glass-sheen-dark` | the dark values | same; the dark theme aliases `--glass-rim` and `--glass-sheen` to them | Surfaces that are dark in both themes: the terminal, its chips and the command palette |
 
 A surface **names** the material and never restates it:
 `background: var(--glass-sheen), var(--glass-fill | --glass-dense)`, then
@@ -131,8 +135,39 @@ to a literal.
   under the logo, the menu titles and the active pill. The dark fills stayed
   on slate for the same reason: moving them onto `--surface`'s lighter hue cost
   up to 5% for a tint shift nobody would see.
-- **Modal sheets carry no `backdrop-filter` of their own.** Their overlay
-  already blurs, and a second full-screen pass behind the sheet shows nothing.
+- **No glass on glass.** Modal sheets carry no `backdrop-filter`, because their
+  overlay already blurs and a second pass behind the sheet shows nothing. The
+  same goes one level down: a pill inside a card that blurs (`.act-fam`,
+  `.act-session`, `.act-chain`) only re-blurs that card's dense fill. Pills that
+  sit on the page itself (`.app-filter-chip`, `.exp-toggle-all`, the admin
+  window and refresh capsules) keep the filter, and so does `.ai-jump-btn`,
+  which floats over the transcript.
+- **Pills: fill, hairline, full radius, rim, and no glint.** A pill is
+  `--radius-full`, a `--wash-raise` fill (`--surface-soft` for the admin
+  capsules), `1px solid var(--border)` and `--glass-rim`, with `--elev-1` added on
+  hover. It never takes the glint: its padding is shorter than `--space-lg`, so
+  the band would sit under its label. The same holds for any other single-line
+  floating capsule, such as the jump button or the trend tooltip. Text fields
+  keep their field fills and only take the rim.
+- **Ghosts get a rim only when they paint.** A control that is transparent at
+  rest (the header icons, the desktop nav links, the avatar, tabs) has no rim at
+  rest. Every state that paints a fill wears one: hover, active, the active nav
+  pill. A state that paints no fill, like the selected underline tab, does not,
+  because a lit edge belongs to a surface.
+- **A hover never drops the fill.** The hover wash is layered over the resting
+  fill (`linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)`), never set as
+  the whole background. As the whole background it left a 0.92 tile at a 10% wash.
+  On the dark theme the stat and skill tiles take no wash at all, because any lift
+  of the slate ground costs the amber skill label.
+- **Dark-in-both-themes surfaces name the `-dark` pair**, and take terminal ink
+  (`--terminal-*`), never `--accent-text`. Through the theme's tokens they
+  painted the light theme's 0.6-white glint across a dark title bar, and a dark
+  amber hover label on a dark chip (1.42:1). Two theme-following tokens stay on
+  purpose. The resting `--wash-raise` on the title bar and chips follows the
+  theme: white in dark, black in light. Making it theme-invariant either
+  lightens the light theme's panel under its light ink or recolours the tuned
+  dark one. The hover edge and fill are the visitor's own accent
+  (`--accent-fill`, `--accent-soft`), which reads on dark in both themes.
 - **Motion adds no curve.** Controls spring on `--ease-press`, which overshoots,
   and card lift decelerates on `--ease-enter`. The usual "Apple" curves,
   `(0.25, 1, 0.5, 1)` and `(0.16, 1, 0.3, 1)`, are drift of `--ease-enter`.
@@ -159,6 +194,31 @@ No row moved more than 2%: the largest gain is +1.9% and the largest drop
 line's box, one row moved further: the dark mobile logo, 8.62 → 8.06. Its 45px
 line box reaches 3px into the 52px header's lit edge, so that metric is scoring
 the rim. The glyphs themselves measure 8.68 → 8.71.
+
+The consistency audit (2026-10-02) was measured on the same kind of harness:
+1440×900, both themes, at rest and under emulated
+`prefers-reduced-transparency` ("RT"), glyph-mask worst, before → after:
+
+| Text | Light | Dark | Light, RT | Dark, RT |
+| :--- | :--- | :--- | :--- | :--- |
+| Terminal title | 8.37 → 8.37 | 10.87 → 10.87 | **1.33 → 12.47** | 10.69 → 10.69 |
+| Terminal chip | 8.37 → 8.37 | 10.86 → 10.86 | **1.33 → 12.47** | 10.69 → 10.69 |
+| Terminal chip, hovered | **1.42 → 6.35** | 6.45 → 8.81 | 5.81 → 9.78 | 6.35 → 8.67 |
+| Palette input | 10.69 → 10.69 | 12.57 → 12.57 | **1.45 → 12.34** | 12.34 → 12.34 |
+| Palette row | 8.14 → 8.14 | 9.01 → 9.01 | **1.33 → 9.63** | 9.63 → 9.63 |
+| Stat label, hovered | 6.49 → 7.31 | 9.53 → 10.69 | 6.09 → 7.31 | 9.16 → 10.49 |
+| Skill label, hovered | 4.73 → 4.97 | 5.08 → 5.64 | 4.61 → 4.93 | 5.07 → 5.56 |
+| Nav label, hovered | 15.78 → 16.06 | 12.83 → 14.39 | 16.09 → 16.38 | 12.44 → 13.99 |
+| Toast | 17.05 → 17.70 | 17.50 → 16.11 | 17.05 → 17.85 | 17.50 → 16.15 |
+| Activity session label | 8.36 → 8.36 | 11.14 → 11.09 | 8.43 → 8.43 | 11.08 → 11.08 |
+| Activity family chip | 15.59 → 15.59 | 11.71 → 11.84 | 15.59 → 15.59 | 11.67 → 11.67 |
+| Admin window button | 8.71 → 8.71 | 11.94 → 12.37 | 8.73 → 8.73 | 12.39 → 12.39 |
+
+The toast is the one deliberate drop: it moved from opaque `--bg` onto the
+dense material, and it stays far above AAA. Every other row held within 2%
+(the largest drop is −0.4%) or rose, and the lowest figure is 4.93. The pills
+that lost their blur (the family chip and session label) and their glint (the
+admin window) did not move, because what was behind them was a dense fill.
 
 ### Motion
 
@@ -276,13 +336,16 @@ on `body` permanently.
   ACCESSIBILITY region caps every animation and transition, and **overrides
   everything above**. Ten JS modules gate on the same query through `config.js`.
   The same block also gives the glass controls and cards `transform: none`
-  on hover and press. An instant 4px jump is still motion. The rule is a
+  on hover and press, and does the same for the icons those hovers nudge. An
+  instant 4px jump is still motion. The rule is a
   `:where()` so that the phone skills carousel's own `!important` translateX
   (layout, not feedback) still wins.
 - **Less glass is a token change, not a rule per surface.** One block,
   `prefers-reduced-transparency: reduce` or `prefers-contrast: more`, sets
   `--surface`, `--glass-fill` and `--glass-dense` to `--glass-solid`, and
-  `--glass-filter` and the glint to `none`. Increase Contrast turns Liquid
+  `--glass-filter` and both glints to `none`. `--glass-dark-bg` goes to `#0f172a`,
+  not `--glass-solid`: that one follows the page theme, and as white under the
+  terminal's light ink it measured 1.33:1. Increase Contrast turns Liquid
   Glass opaque on Apple's own platforms too. `@supports not (backdrop-filter)`
   redefines `--glass-fill` the same way. A new glass surface that names the
   tokens inherits all three for free, and one that restates a literal

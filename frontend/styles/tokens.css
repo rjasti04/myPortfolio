@@ -41,7 +41,7 @@
    PART 1 - MIRROR OF THE LIVE TOKEN LAYER (styles.css)
    ========================================================================== */
 
-/* ---- Block 1 of 13: :root - styles.css:2-452 - 164 tokens + color-scheme ---- */
+/* ---- Block 1 of 13: :root - styles.css:2-452 - 162 tokens + color-scheme ---- */
 :root {
   /* Theme: the UA colour scheme - styles.css:13 */
   color-scheme: light;
@@ -190,13 +190,16 @@
   --glass-solid: #fff; /* via=--surface,--glass-fill,--glass-dense (fallbacks only) */
   --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.9), inset -1px -1px 0 hsl(220, 39%, 11%, 0.06); /* n=23 @styles.css:860 */
   --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=11 @styles.css:1169 */
-  --glass-light-bg: rgba(255, 255, 255, 0.22); /* n=1 @styles.css:815 */
-  --glass-light-border: rgba(255, 255, 255, 0.35); /* n=1 @styles.css:818 */
-  --glass-light-blur: blur(var(--blur-md)) saturate(var(--glass-saturate)); /* n=2 @styles.css:816 */
+  /* The dark rim and glint, theme-invariant, for the surfaces that are dark in
+     both themes; the dark theme aliases --glass-rim and --glass-sheen to them
+     (glass consistency audit, 2026-10-02). The translucent light-tile fill,
+     edge and blur and the dark panel blur were retired the same day: no
+     consumer was left. */
+  --glass-rim-dark: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
+  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 @styles.css:872 */
   --glass-light-shadow: var(--elev-2); /* n=1 @styles.css:820 ON-ROOT */
   --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=3 @styles.css:824 */
   --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=6 @styles.css:827 */
-  --glass-dark-blur: blur(var(--blur-lg)) saturate(var(--glass-saturate)); /* n=4 @styles.css:825 */
   --glass-dark-shadow: var(--elev-3); /* n=3 @styles.css:829 ON-ROOT */
 
   /* Sheen and wash - styles.css:316-330 */
@@ -268,7 +271,7 @@
   }
 }
 
-/* ---- Block 3 of 13: body.dark-theme - styles.css:471-590 - 55 tokens + color-scheme ---- */
+/* ---- Block 3 of 13: body.dark-theme - styles.css:471-590 - 53 tokens + color-scheme ---- */
 body.dark-theme {
   /* Theme: the UA colour scheme - styles.css:474 */
   color-scheme: dark;
@@ -332,14 +335,12 @@ body.dark-theme {
   --code-action: #93c5fd;
   --code-action-hover: #fff;
 
-  /* Blur and glass - styles.css:534-535; Liquid Glass, dark (2026-10-02) */
-  --glass-light-bg: rgba(30, 41, 59, 0.45);
-  --glass-light-border: rgba(255, 255, 255, 0.14);
+  /* Liquid Glass, dark (2026-10-02) */
   --glass-fill: rgba(15, 23, 42, 0.72);
   --glass-dense: rgba(15, 23, 42, 0.92);
   --glass-solid: #0f172a;
-  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05);
-  --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
+  --glass-rim: var(--glass-rim-dark);
+  --glass-sheen: var(--glass-sheen-dark);
 
   /* Sheen and wash - styles.css:537-540 */
   --sheen-edge: rgba(255, 255, 255, 0.12);
@@ -463,20 +464,21 @@ body {
   }
 }
 
-/* ---- Block 10 of 13: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - styles.css:7780-7790, inside the @media at 7779 - 8 tokens ----
+/* ---- Block 10 of 13: @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) :root, body.dark-theme - styles.css:7780-7790, inside the @media at 7779 - 7 tokens ----
    Less glass: the Liquid Glass material goes solid and loses its blur. One
-   rule names both selectors, so each resolves --glass-solid in its own theme. */
+   rule names both selectors, so each resolves --glass-solid in its own theme.
+   --glass-dark-bg is the exception: its surfaces are dark in both themes, so it
+   goes to the dark solid rather than to the theme's --glass-solid. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
   :root,
   body.dark-theme {
     --surface: var(--glass-solid);
     --glass-fill: var(--glass-solid);
     --glass-dense: var(--glass-solid);
-    --glass-light-bg: var(--glass-solid);
+    --glass-dark-bg: #0f172a;
     --glass-sheen: none;
+    --glass-sheen-dark: none;
     --glass-filter: none;
-    --glass-light-blur: none;
-    --glass-dark-blur: none;
   }
 }
 
@@ -502,13 +504,11 @@ body {
   }
 }
 
-/* ---- Block 13 of 13: @supports not (backdrop-filter) :root, body.dark-theme - styles.css:14075-14080, inside the @supports at 14067 - 3 tokens ---- */
+/* ---- Block 13 of 13: @supports not (backdrop-filter) :root, body.dark-theme - styles.css:14075-14080, inside the @supports at 14067 - 1 token ---- */
 @supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
   :root,
   body.dark-theme {
     --glass-fill: var(--glass-solid);
-    --glass-light-bg: var(--surface);
-    --glass-light-border: var(--border);
   }
 }
 

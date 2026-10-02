@@ -169,14 +169,17 @@
   transition:
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+/* Each of these hovers paints a fill, so each wears the rim. */
 .admin-tab:hover,
 .admin-window-btn:hover,
 .admin-refresh:hover {
   color: var(--text);
   background: var(--wash-raise);
+  box-shadow: var(--glass-rim);
 }
 
 /* One row: the sections on the left, the filters that scope them on the
@@ -236,7 +239,9 @@
   display: inline-flex;
   gap: var(--space-3xs);
   padding: var(--space-3xs);
-  background: var(--glass-sheen), var(--surface-soft);
+  /* A pill: no glint. Its padding is a few px, so the band would sit under
+     every label in it (docs/DESIGN.md#liquid-glass). */
+  background: var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim);
@@ -254,15 +259,9 @@
   border: 0;
   border-radius: var(--radius-full);
   cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .admin-window-btn:hover {
-  color: var(--text);
-  background: var(--wash-raise);
   box-shadow: var(--glass-rim), var(--elev-1);
 }
 
@@ -293,20 +292,17 @@
   height: calc(var(--admin-compact-target) + var(--space-xs));
   color: var(--muted);
   font: inherit;
-  background: var(--glass-sheen), var(--surface-soft);
+  background: var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim);
   cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+/* The wash goes over the disc's fill, not instead of it: as the whole
+   background it left a 0.70 disc at a 4-6% wash on hover. */
 .admin-refresh:hover {
-  color: var(--text);
-  background: var(--wash-raise);
+  background: linear-gradient(var(--wash-raise) 0 0), var(--surface-soft);
   box-shadow: var(--glass-rim), var(--elev-1);
 }
 
@@ -754,7 +750,8 @@
   padding: var(--space-xs) var(--space-md);
   white-space: nowrap;
   pointer-events: none;
-  background: var(--glass-sheen), var(--surface);
+  /* One line of text in 4px of padding: no glint (see .admin-window). */
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   box-shadow: var(--glass-rim), var(--elev-2);
@@ -1018,6 +1015,7 @@
   background: var(--select-bg);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
 }
 
 /* A labelled select as one pill: the label reads inside it, so the toolbar
@@ -1078,11 +1076,6 @@
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim);
   cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    background-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .admin-btn:hover:not(:disabled) {
