@@ -259,7 +259,6 @@ export function renderDiff(container, result, options = {}) {
       `Show ${count} unchanged line${count === 1 ? "" : "s"}`
     );
     button.type = "button";
-    button.dataset.gap = String(index);
     if (options.onExpand) {
       button.addEventListener("click", () => options.onExpand(index));
     }

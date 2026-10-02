@@ -154,7 +154,6 @@ function trendCard(data, days) {
     title: "Traffic",
     iconName: "chart-line",
     meta: weekly ? "Events per week" : "Events per day",
-    className: "admin-card--trend",
   });
   const total = points.reduce((sum, point) => sum + point.count, 0);
   if (!total) {
@@ -183,7 +182,7 @@ function trendCard(data, days) {
   const axis = el("div", "admin-trend-y");
   axis.setAttribute("aria-hidden", "true");
   const ticks = [ceiling, ceiling / 2, 0].filter((tick) => Number.isInteger(tick));
-  ticks.forEach((tick) => axis.appendChild(el("span", "admin-trend-tick", formatNumber(tick))));
+  ticks.forEach((tick) => axis.appendChild(el("span", "", formatNumber(tick))));
 
   // One tab stop for the whole plot, not one per column: arrow keys move a
   // cursor across it and a live region reads the value out.
@@ -266,7 +265,8 @@ function trendCard(data, days) {
   x.append(el("span", "", tickDate(points[0].from)), el("span", "", tickDate(middle.from)), el("span", "", "Today"));
 
   const frame = el("div", "admin-trend-frame");
-  frame.append(axis, plot, el("span", "admin-trend-corner"), x);
+  // The empty span fills the grid cell under the axis, so the dates sit under the plot.
+  frame.append(axis, plot, el("span"), x);
   figure.append(frame, live);
   body.appendChild(figure);
   return node;
@@ -538,7 +538,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     // --- AI ----------------------------------------------------------------
     if (llm?.data) {
       const { data } = llm;
-      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock", className: "admin-card--ai" });
+      const { node, body } = card({ title: "AI usage", iconName: "robot", meta: "Amazon Bedrock" });
       const layout = el("div", "admin-ai");
       const stats = el("div", "admin-stats");
       stats.append(

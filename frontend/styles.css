@@ -127,8 +127,6 @@
   --terminal-muted: #bac2de;
   --terminal-green: #a6e3a1;
   --terminal-error: #f38ba8;
-  --terminal-cmd: #38bdf8;
-  --terminal-flag: #cba6f7;
   --code-action: #0f172a;
   --code-action-hover: #020617;
 
@@ -146,10 +144,6 @@
   --fam-reach: #4d7c0f;
   --fam-sys: #475569;
   --fam-nav-soft: hsla(32, 88%, 45%, 0.14);
-  --fam-tap-soft: rgba(15, 118, 110, 0.13);
-  --fam-pref-soft: rgba(109, 40, 217, 0.12);
-  --fam-reach-soft: rgba(77, 124, 15, 0.13);
-  --fam-sys-soft: rgba(71, 85, 105, 0.12);
 
   /* Status Colors */
   --color-success: #047857;
@@ -184,8 +178,6 @@
   /* 25.63px - h3 */
   --text-4xl: 1.802rem;
   /* 28.83px - h2 small */
-  --text-5xl: 2.027rem;
-  /* 32.44px - h2 */
   --text-6xl: 2.281rem;
   /* 36.50px - h1 static */
 
@@ -208,10 +200,9 @@
   --text-fluid-section: clamp(1.802rem, 1.20rem + 1.50vw, 2.281rem);
   /* 28.8 -> 36.5 */
 
-  /* Legacy aliases. 71 declarations still reference these names; mapping
+  /* Legacy aliases. Declarations still reference these names; mapping
      them onto the ramp moves those rules onto the scale without touching
      each call site. --text-body rises 15px -> 16px (body floor). */
-  --text-h2: var(--text-6xl);
   --text-h3: var(--text-3xl);
   --text-body-lg: var(--text-lg);
   --text-body: var(--text-base);
@@ -525,10 +516,6 @@ body.dark-theme {
   --fam-reach: #a3e635;
   --fam-sys: #94a3b8;
   --fam-nav-soft: rgba(240, 162, 46, 0.18);
-  --fam-tap-soft: rgba(45, 212, 191, 0.18);
-  --fam-pref-soft: rgba(167, 139, 250, 0.2);
-  --fam-reach-soft: rgba(163, 230, 53, 0.18);
-  --fam-sys-soft: rgba(148, 163, 184, 0.18);
   --code-action: #93c5fd;
   --code-action-hover: #fff;
   --glass-light-bg: rgba(30, 41, 59, 0.45);
@@ -625,16 +612,12 @@ body {
      auth modal stayed dark amber on the dark ground and ignored a recoloured
      palette entirely. */
   --primary-strong: var(--accent-text);
-  --color-accent: var(--accent-text);
 
-  /* Referenced by auth-modal.css and inline styles; previously undefined, so
-     their Catppuccin fallbacks (#a6adc8, #cdd6f4, #89b4fa) rendered instead
-     of this palette. Here rather than on :root for the same substitution
-     reason: aliased there they froze at the light values, and the auth modal
-     drew dark-slate muted text and a near-black rule on its dark surface. */
+  /* Referenced by auth-modal.css; previously undefined, so its Catppuccin
+     fallback rendered instead of this palette. Here rather than on :root for
+     the same substitution reason: aliased there it froze at the light value,
+     and the auth modal drew dark-slate muted text on its dark surface. */
   --text-muted: var(--muted);
-  --text-primary: var(--text);
-  --border-color: var(--border);
 
   /* The wash of light laid across a face on hover. Accent-tinted on the
      light theme rather than white: over a 92%-white card a white wash is
@@ -2729,22 +2712,6 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   position: absolute;
   left: -14px;
   color: var(--terminal-muted);
-}
-
-.terminal-line .cmd {
-  color: var(--terminal-cmd);
-  font-weight: var(--weight-semibold);
-}
-
-.terminal-line .flag {
-  color: var(--terminal-flag);
-  font-weight: var(--weight-semibold);
-}
-
-.terminal-list .output-ok {
-  color: var(--terminal-green);
-  font-weight: var(--weight-semibold);
-  margin-right: var(--space-2xs);
 }
 
 .terminal-tags {
@@ -6214,30 +6181,6 @@ body.dark-theme .skill-group:hover {
   overflow: hidden;
 }
 
-.skill-tag i,
-.skill-tag .fab,
-.skill-tag .fas {
-  font-size: var(--text-xs);
-  opacity: 0.85;
-}
-
-.skill-tag.primary {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.skill-tag.primary i,
-.skill-tag.primary .fab,
-.skill-tag.primary .fas {
-  opacity: 1;
-  color: var(--accent-text);
-}
-
-body.dark-theme .skill-tag.primary {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 /* The chip's highlight layer, parked off its left edge. It only moves under
    the :hover animation below, so a chip at rest paints one extra transparent
    box and nothing else. */
@@ -9634,32 +9577,6 @@ nav a:focus-visible .nav-shortcut {
   }
 }
 
-.act-gate {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-2xl) var(--space-xl);
-  text-align: center;
-}
-
-.act-gate-icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  font-size: var(--text-xl);
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  border-radius: var(--radius-full);
-}
-
-.act-gate-text {
-  max-width: 40ch;
-  margin: 0;
-  color: var(--muted);
-}
-
 /* ── Zone 1: session bar ─────────────────────────────────────────────── */
 
 /* One line, and it never wraps: Refresh keeps the identity's row at every
@@ -11048,10 +10965,6 @@ nav a:focus-visible .nav-shortcut {
     flex: 1 1 0;
     justify-content: center;
     padding-inline: var(--space-sm);
-  }
-
-  .act-gate {
-    padding: var(--space-xl) var(--space-md);
   }
 
   .act-bar {

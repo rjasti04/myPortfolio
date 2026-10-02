@@ -168,10 +168,10 @@ function applyRouteMeta(target) {
 /**
  * Move focus into the new view and name it for a screen reader.
  *
- * Neither happened before: the router toggled classes and fired a
- * `section-changed` event nothing listened to, so activating a nav link
- * produced no announcement, no focus move and - with the title frozen - no
- * signal at all beyond `aria-current` on the link itself.
+ * Neither happened before: the router toggled classes and fired an event
+ * nothing listened to, so activating a nav link produced no announcement, no
+ * focus move and - with the title frozen - no signal at all beyond
+ * `aria-current` on the link itself.
  *
  * Skipped on the first sync. That one runs during boot to render whatever the
  * hash asked for, and stealing focus there would drop the visitor past the
@@ -200,7 +200,6 @@ export function setActiveSection(target) {
   updateMobileNavActive(target);
   applyRouteMeta(target);
   announceRoute(target);
-  window.dispatchEvent(new CustomEvent("section-changed", { detail: { target } }));
 }
 
 export function navigateToSection(target, { updateHash = true } = {}) {

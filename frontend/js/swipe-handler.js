@@ -38,7 +38,7 @@ export class SwipeHandler {
   }
 
   static IGNORE_SELECTOR =
-    'input, textarea, select, button, a, .no-swipe, [data-scroll-x], pre, table, .act-table';
+    'input, textarea, select, button, a, .no-swipe, pre, table';
 
   handleTouchStart(e) {
     // Interactive and horizontally scrollable regions are not swipe surfaces:
@@ -367,6 +367,10 @@ export class PullToRefresh {
  * Swipe-down gesture handler to dismiss modals on touch devices
  */
 export class ModalSwipeDismiss {
+  // The panel that moves under the finger: the sign-in dialog's card and the
+  // résumé viewer's. Any other modal moves as a whole.
+  static CONTENT_SELECTOR = '.auth-modal-content, .pdf-modal-panel';
+
   constructor(modalSelector, closeCallback) {
     this.modal = typeof modalSelector === 'string' ? document.querySelector(modalSelector) : modalSelector;
     this.closeCallback = closeCallback;
@@ -391,7 +395,7 @@ export class ModalSwipeDismiss {
   }
 
   handleTouchStart(e) {
-    const content = this.modal.querySelector('.modal-inner, .auth-modal-content, .modal-content') || this.modal;
+    const content = this.modal.querySelector(ModalSwipeDismiss.CONTENT_SELECTOR) || this.modal;
     if (content.scrollTop && content.scrollTop > 0) return;
 
     const touch = e.touches[0];
@@ -406,7 +410,7 @@ export class ModalSwipeDismiss {
     const distY = this.currentY - this.startY;
 
     if (distY > 0) {
-      const content = this.modal.querySelector('.modal-inner, .auth-modal-content, .modal-content') || this.modal;
+      const content = this.modal.querySelector(ModalSwipeDismiss.CONTENT_SELECTOR) || this.modal;
       content.style.transform = `translateY(${Math.min(distY, 200)}px)`;
       content.style.transition = 'none';
     }
@@ -416,7 +420,7 @@ export class ModalSwipeDismiss {
     if (!this.isDragging) return;
     this.isDragging = false;
     const distY = this.currentY - this.startY;
-    const content = this.modal.querySelector('.modal-inner, .auth-modal-content, .modal-content') || this.modal;
+    const content = this.modal.querySelector(ModalSwipeDismiss.CONTENT_SELECTOR) || this.modal;
 
     content.style.transition = 'transform var(--motion-medium) var(--ease-standard)';
 

@@ -115,47 +115,12 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
 
-  // 1. External dependencies (CDNs): Cache-First strategy
-  // We want to lock down external scripts/fonts and serve from cache instantly.
+  // Cross-origin requests go to the network untouched. ALLOWED_ORIGINS (empty,
+  // see its comment) is where an origin this worker may cache would be named,
+  // with a strategy written for it here. The Cache-First branch that sat
+  // behind this check could never run with the set empty, and is gone.
   if (url.origin !== location.origin) {
-    if (event.request.method !== 'GET') return;
     if (!ALLOWED_ORIGINS.has(url.origin)) return;
-
-    event.respondWith(
-      caches.match(event.request).then(cachedResponse => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        // Guard: only fetch URLs with http/https scheme to prevent SSRF via extension/internal URLs
-        if (!event.request.url.startsWith('https://') && !event.request.url.startsWith('http://')) {
-          return new Response('', { status: 400, statusText: 'Bad Request' });
-        }
-        // If not in cache, fetch it AND cache it for next time
-        return fetch(event.request).then(networkResponse => {
-          // Only cache valid CORS responses from allowlisted origins
-          if (!networkResponse || networkResponse.status !== 200 ||
-            networkResponse.type !== 'cors') {
-            return networkResponse;
-          }
-
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => {
-            const headers = new Headers(responseToCache.headers);
-            headers.set('sw-cached-time', Date.now().toString());
-            const modifiedResponse = new Response(responseToCache.body, {
-              status: responseToCache.status,
-              statusText: responseToCache.statusText,
-              headers: headers
-            });
-            cache.put(event.request, modifiedResponse);
-          });
-          return networkResponse;
-        }).catch(() => {
-          // Failure to fetch cross-origin resource while offline
-          return new Response('', { status: 408, statusText: 'Offline' });
-        });
-      })
-    );
     return;
   }
 
