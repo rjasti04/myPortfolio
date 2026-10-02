@@ -44,7 +44,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (372 lines)
+### `main.js` (375 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -88,7 +88,10 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   One banner node for the life of the page, with a dismiss control and its
   listener bound to the element: every `updatefound` used to append another
   banner carrying the same `id`, so `getElementById` found the first and the
-  newest banner's Refresh did nothing.
+  newest banner's Refresh did nothing. Refresh looks the waiting worker up when
+  pressed, not when the banner was built: a stale chunk can raise the banner
+  before `register()` resolves, and a handler holding that `null` reloaded
+  under the old worker while the new one stayed waiting.
 
 ### `auth-ui.js` (1,711 lines)
 
