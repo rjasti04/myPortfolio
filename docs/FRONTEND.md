@@ -152,7 +152,8 @@ connect-src 'self' https://rjasti.com https://staging-api.rjasti.com
 ```
 
 That is the **source** page. `build.mjs` removes the two loopback origins from
-`dist/index.html`, the page production serves: they exist for serving
+`dist/index.html`, the page production serves, and from every other shipped page
+whose policy names them - `dist/admin.html` too: they exist for serving
 `frontend/` on a developer's machine, and a shipped page has no business talking
 to one. Only the meta tag changes, so no script hash moves.
 `https://staging-api.rjasti.com` stays, because `getApiBaseUrl()` still sends a
