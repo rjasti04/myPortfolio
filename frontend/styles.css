@@ -7611,17 +7611,6 @@ body.dark-theme .skill-group:hover {
     scroll-behavior: auto !important;
   }
 
-  /* ── `body` is here to win, not to select ──
-   The overlay is unhidden by `.js-enabled <sel>.js-only { display: block
-   !important }` in the SECTION ROUTER region, which is an exact specificity
-   tie with the bare form of this rule AND several thousand lines further down,
-   so source order handed the unhide the win and this rule did nothing on any
-   view. The extra element selector takes this to (0,3,1) and settles it on
-   specificity. */
-  .js-enabled body .noise-overlay.js-only {
-    display: none !important;
-  }
-
   .js-enabled section.active,
   .pdf-modal.active .pdf-modal-panel,
   .hero-char {
@@ -7803,7 +7792,6 @@ body.dark-theme .skill-group:hover {
 /* Print Styles */
 @media print {
 
-  .noise-overlay,
   .toast-container,
   .header-actions,
   .hamburger-btn,
@@ -8252,17 +8240,9 @@ body:not(.dark-theme) .site-backdrop::before {
   }
 }
 
-/* CRT Film Grain Noise Overlay */
+/* CRT Film Grain Noise Overlay (disabled) */
 .noise-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-  z-index: 9998;
-  opacity: 0.08;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  display: none !important;
 }
 
 /* #endregion */
@@ -8609,7 +8589,6 @@ a.app-tile:focus-visible .app-tile-cta i {
   display: none;
 }
 
-.js-enabled .noise-overlay.js-only,
 .js-enabled .toast-container.js-only,
 .js-enabled .contact-prompts.js-only,
 .js-enabled .header-dropdown.js-only {
@@ -8857,10 +8836,6 @@ section:focus {
        header cannot follow it: five 48px icons plus the logo need 266px and a
        375px pill only offers 246px. Pinned to the floor, not to the token. */
     --header-action-size: 44px;
-  }
-
-  .js-enabled .noise-overlay.js-only {
-    display: none !important;
   }
 
   .header-actions {
