@@ -207,3 +207,51 @@ test("a queue over the cap drops its oldest events, not its newest", async () =>
     "the newest event must survive the trim"
   );
 });
+
+test("two overlapping 404 heartbeats replace a dead session once (20261001-C7)", async () => {
+  // The interval ping and the visibility revive can both be in flight for the
+  // same dead id. The second 404 used to land after the first had started a
+  // replacement, and wiped it - id, token and queued events - for a third.
+  const DEAD = "33333333-3333-3333-3333-333333333333";
+  const REPLACEMENT = "44444444-4444-4444-4444-444444444444";
+  window.sessionStorage.setItem("rj_session_id", DEAD);
+  window.sessionStorage.setItem("rj_session_token", "token-dead");
+  Object.defineProperty(window.document, "visibilityState", { value: "visible", configurable: true });
+
+  const answers = [];
+  let created = 0;
+  global.fetch = async (url, options = {}) => {
+    const href = String(url);
+    if (href.includes(`/sessions/${DEAD}/heartbeat`)) {
+      // Held until the test answers, so the two pings overlap.
+      return new Promise((resolve) => {
+        answers.push(() => resolve({ ok: false, status: 404, headers: { get: () => null }, json: async () => ({}) }));
+      });
+    }
+    if (href.endsWith("/sessions") && options.method === "POST") {
+      created += 1;
+      const id = created === 1 ? REPLACEMENT : `55555555-5555-5555-5555-55555555555${created}`;
+      return { ok: true, status: 201, headers: { get: () => null }, json: async () => ({ session_id: id, session_token: `token-${created}` }) };
+    }
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ inserted: 0, rejected: [] }) };
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const analytics = await import(`../js/analytics.js?overlapping-404-${Date.now()}`);
+  analytics.initAnalytics();
+  // Two revives, the second sent while the first is still unanswered.
+  window.dispatchEvent(new window.Event("visibilitychange"));
+  await wait(300);
+  window.dispatchEvent(new window.Event("visibilitychange"));
+  await wait(300);
+  assert.equal(answers.length, 2, "both heartbeats for the dead session are in flight");
+
+  answers[0]();
+  await wait(20);
+  assert.equal(window.sessionStorage.getItem("rj_session_id"), REPLACEMENT, "the first 404 replaces the session");
+
+  answers[1]();
+  await wait(20);
+  assert.equal(created, 1, "the late 404 must not start a second replacement");
+  assert.equal(window.sessionStorage.getItem("rj_session_id"), REPLACEMENT, "nor discard the first");
+});

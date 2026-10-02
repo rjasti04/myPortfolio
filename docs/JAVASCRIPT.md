@@ -243,7 +243,7 @@ into JS. **Does not** hold `API_BASE`.
 | `mobileDevice` | `(pointer: coarse) and (max-width: 768px)` — phones only; iPads are 768px+ in portrait and laptops always have a fine pointer |
 | `motionMs(name, fallbackMs)` | A `--motion-*` token as milliseconds, e.g. `motionMs("base", 180)`. Reads the computed value off the root element and caches per token; returns the fallback when the property is absent or unparseable, which is the case under jsdom and before the stylesheet applies. Exists so JS animating alongside CSS reads the scale rather than restating it — see ADR-025 |
 
-### `analytics.js` (706 lines)
+### `analytics.js` (714 lines)
 
 API base resolution, session lifecycle, the event queue, and request telemetry.
 
