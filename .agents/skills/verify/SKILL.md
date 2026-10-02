@@ -54,7 +54,8 @@ verdict weakens the check.
   - the failure is outside what the repo can fix, such as a gate that needs a service
     this environment lacks, or a requirement that contradicts an ADR.
 
-`.claude/hooks/workflow-gate.py` records every verdict against the working tree. A turn
+`.claude/hooks/workflow-gate.py` records every verdict against the working tree the
+verifier started on, and drops it if the tree changed while the verifier ran. A turn
 that ends with unverified high-risk or non-trivial code changes is sent back once.
 
 ## 4. Reporting

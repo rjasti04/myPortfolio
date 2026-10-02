@@ -52,7 +52,7 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
@@ -88,13 +88,26 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/verify-bash-edits.py",
             "timeout": 60,
             "statusMessage": "Verifying CSP hashes and documented counts after shell edits"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "verifier",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflow-gate.py",
+            "timeout": 30,
+            "statusMessage": "Recording the tree the verifier starts on"
           }
         ]
       }

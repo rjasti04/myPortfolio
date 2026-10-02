@@ -309,3 +309,30 @@ def test_verify_sees_a_write_on_a_second_line(tmp_path: Path) -> None:
     (tmp_path / "scripts" / "check_csp_hashes.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
     result = run(VERIFY, "cd /tmp\nsed -i 's/a/a/' frontend/index.html", root=tmp_path)
     assert result.returncode == 2
+
+
+# --- the PowerShell tool (20260928-CS2) ---------------------------------------
+
+
+def run_powershell(command: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(GUARD)],
+        input=json.dumps({"tool_name": "PowerShell", "tool_input": {"command": command}}),
+        cwd=ROOT, capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(ROOT)},
+    )
+
+
+def test_a_powershell_write_to_a_tracked_migration_is_refused():
+    """The lexer reads POSIX shell, so for PowerShell every path the command
+    mentions counts as written to - a cmdlet's target is not missed."""
+    result = run_powershell(f"Set-Content -Path {tracked_migration()} -Value x")
+    assert result.returncode == 2
+
+
+def test_a_powershell_secret_read_is_refused():
+    assert run_powershell(f"Get-Content {SECRET}").returncode == 2
+
+
+def test_a_harmless_powershell_command_runs():
+    assert run_powershell("Get-ChildItem docs").returncode == 0

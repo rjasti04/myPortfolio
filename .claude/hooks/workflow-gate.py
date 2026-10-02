@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Holds AGENTS.md §2's verification loop to recorded state, not only to prose.
 
-One script, registered under three events, dispatching on `hook_event_name`:
+One script, registered under four events, dispatching on `hook_event_name`:
 
 SessionStart  Records HEAD as this session's base, once per session id, so "what
               this session changed" still includes work it has since committed.
+SubagentStart (matcher `verifier`) Records the working tree's fingerprint as the
+              verifier starts, so its verdict can be held to the tree it read.
 SubagentStop  (matcher `verifier`) Reads the verifier's final message, or the
               report it handed back. A report with no `Final status: PASS|FAIL`
               line is sent back once; a verdict is stored against the working
-              tree's fingerprint.
+              tree's fingerprint - unless the tree changed while it ran.
 Stop          When the session's changes touch a high-risk area, add an intent or
               spec, span frontend and backend code, or change more than a trivial
               amount of non-test code - and the current tree has no PASS - sends
@@ -193,12 +195,26 @@ def transcript_verdict(transcript: object) -> str | None:
 
 def prune(state: Path) -> None:
     cutoff = time.time() - PRUNE_AFTER_SECONDS
-    for path in [*state.glob("base-*"), *state.glob("raised-*"), *(state / "verdicts").iterdir()]:
+    for path in [*state.glob("base-*"), *state.glob("raised-*"), *state.glob("started-*"),
+                 *(state / "verdicts").iterdir()]:
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
         except OSError:
             pass
+
+
+def fallback_base(root: Path) -> str:
+    """The base when SessionStart recorded none (the hook did not run, or the
+    session id changed after /clear). HEAD made work this session had already
+    committed count as no change at all (20261001-CS2); where the branch left
+    the default branch is the conservative stand-in."""
+    for ref in ("origin/HEAD", "origin/main", "main"):
+        try:
+            return git(root, "merge-base", "HEAD", ref).strip()
+        except subprocess.CalledProcessError:
+            continue
+    return "HEAD"
 
 
 def on_session_start(payload: dict, root: Path) -> int:
@@ -211,6 +227,14 @@ def on_session_start(payload: dict, root: Path) -> int:
             return 0  # no commit yet: Stop falls back to HEAD and finds none either
         base.write_text(head + "\n", encoding="utf-8")
     prune(state)
+    return 0
+
+
+def on_subagent_start(payload: dict, root: Path) -> int:
+    if payload.get("agent_type") != VERIFIER or not payload.get("agent_id"):
+        return 0
+    state = state_dir(root)
+    (state / f"started-{safe(payload['agent_id'])}").write_text(fingerprint(root) + "\n", encoding="utf-8")
     return 0
 
 
@@ -228,7 +252,19 @@ def on_subagent_stop(payload: dict, root: Path) -> int:
             "`Final status: PASS` or `Final status: FAIL`.\n")
         return 2
     state = state_dir(root)
-    (state / "verdicts" / fingerprint(root)).write_text(status + "\n", encoding="utf-8")
+    tree = fingerprint(root)
+    # A verifier runs in the background by default, and the tree can change
+    # under it. Its verdict is about the tree it started on: filed under a
+    # later one, a PASS would clear work no verifier read (20261001-CS1).
+    started = state / f"started-{safe(payload.get('agent_id'))}"
+    if payload.get("agent_id") and started.exists():
+        began = started.read_text(encoding="utf-8").strip()
+        started.unlink()
+        if began != tree:
+            sys.stderr.write("workflow-gate: the working tree changed while the verifier ran, "
+                             "so its verdict is not recorded. Verify the current tree again.\n")
+            return 0
+    (state / "verdicts" / tree).write_text(status + "\n", encoding="utf-8")
     return 0
 
 
@@ -238,7 +274,7 @@ def on_stop(payload: dict, root: Path) -> int:
     state = state_dir(root)
     session = safe(payload.get("session_id"))
     base_file = state / f"base-{session}"
-    base = base_file.read_text(encoding="utf-8").strip() if base_file.exists() else "HEAD"
+    base = base_file.read_text(encoding="utf-8").strip() if base_file.exists() else fallback_base(root)
     try:
         git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
     except subprocess.CalledProcessError:
@@ -291,6 +327,7 @@ def on_stop(payload: dict, root: Path) -> int:
 
 HANDLERS = {
     "SessionStart": on_session_start,
+    "SubagentStart": on_subagent_start,
     "SubagentStop": on_subagent_stop,
     "Stop": on_stop,
 }

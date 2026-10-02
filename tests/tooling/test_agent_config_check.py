@@ -385,11 +385,14 @@ def write_role_agent(tmp_path: Path, name: str, body: str = "## Contract\n", ext
         f"---\nname: {name}\ndescription: x\n{readonly}{extra}---\n\n{body}", encoding="utf-8")
 
 
-def gate_hooks(*, matcher: str = "verifier", events=("SessionStart", "SubagentStop", "Stop")) -> dict:
+GATE_EVENTS = ("SessionStart", "SubagentStart", "SubagentStop", "Stop")
+
+
+def gate_hooks(*, matcher: str = "verifier", events=GATE_EVENTS) -> dict:
     hooks = {}
     for event in events:
         group = {"hooks": [{"type": "command", "command": GATE_COMMAND}]}
-        if event == "SubagentStop":
+        if event.startswith("Subagent"):
             group["matcher"] = matcher
         hooks[event] = [group]
     return {"hooks": hooks}
@@ -439,7 +442,7 @@ def test_an_implementer_may_keep_write(checker, tmp_path):
     assert role_errors(checker) == []
 
 
-def test_workflow_gate_registered_for_all_three_events_passes(checker, tmp_path):
+def test_workflow_gate_registered_for_all_four_events_passes(checker, tmp_path):
     write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
     write_settings(tmp_path, gate_hooks())
     errors = []
@@ -447,22 +450,23 @@ def test_workflow_gate_registered_for_all_three_events_passes(checker, tmp_path)
     assert errors == []
 
 
-@pytest.mark.parametrize("missing", ["SessionStart", "SubagentStop", "Stop"])
+@pytest.mark.parametrize("missing", GATE_EVENTS)
 def test_workflow_gate_missing_an_event_is_rejected(checker, tmp_path, missing):
     write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
-    events = [e for e in ("SessionStart", "SubagentStop", "Stop") if e != missing]
+    events = [e for e in GATE_EVENTS if e != missing]
     write_settings(tmp_path, gate_hooks(events=events))
     errors = []
     checker.check_workflow_gate(errors)
     assert len(errors) == 1 and missing in errors[0]
 
 
-def test_subagent_stop_matcher_must_cover_the_verifier(checker, tmp_path):
+def test_subagent_matchers_must_cover_the_verifier(checker, tmp_path):
     write_role_agent(tmp_path, "verifier", body=VERDICT_BODY)
     write_settings(tmp_path, gate_hooks(matcher="security-reviewer"))
     errors = []
     checker.check_workflow_gate(errors)
-    assert len(errors) == 1 and "SubagentStop" in errors[0]
+    assert len(errors) == 2
+    assert "SubagentStart" in errors[0] and "SubagentStop" in errors[1]
 
 
 def test_verifier_without_verdict_lines_is_rejected(checker, tmp_path):
@@ -471,3 +475,25 @@ def test_verifier_without_verdict_lines_is_rejected(checker, tmp_path):
     errors = []
     checker.check_workflow_gate(errors)
     assert len(errors) == 2 and all("verdict line" in e for e in errors)
+
+
+def test_a_shell_guard_matched_on_bash_alone_is_rejected(checker, tmp_path):
+    """The PowerShell tool fills tool_input.command like Bash; a guard matched
+    on Bash alone never sees it (20260928-CS2)."""
+    write_settings(tmp_path, {"hooks": {"PreToolUse": [{
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-bash-writes.py'}],
+    }]}})
+    errors = []
+    checker.check_shell_guards_cover_powershell(errors)
+    assert len(errors) == 1 and "PowerShell" in errors[0]
+
+
+def test_a_shell_guard_matched_on_both_passes(checker, tmp_path):
+    write_settings(tmp_path, {"hooks": {"PreToolUse": [{
+        "matcher": "Bash|PowerShell",
+        "hooks": [{"type": "command", "command": '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-bash-writes.py'}],
+    }]}})
+    errors = []
+    checker.check_shell_guards_cover_powershell(errors)
+    assert errors == []
