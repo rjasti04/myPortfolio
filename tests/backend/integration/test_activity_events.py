@@ -363,6 +363,29 @@ async def test_client_error_is_an_accepted_event_type():
     assert "client_error" in EVENT_TYPES
 
 
+@pytest.mark.asyncio
+async def test_a_phone_copy_is_stored_rather_than_rejected(async_client):
+    """form.js emitted copy_phone from the day the button shipped, and the
+    API dropped every one as an unknown type (20261001-C3)."""
+    session_id, headers = await _new_session(async_client)
+
+    response = await async_client.post(
+        "/api/events/bulk",
+        json={"events": [{
+            "session_id": session_id,
+            "event_type": "copy_phone",
+            "page_path": "/#contact",
+            "event_data": {"success": True},
+        }]},
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"inserted": 1, "rejected": []}
+    stored = await async_client.get(f"/api/sessions/{session_id}/events", headers=headers)
+    assert [e["event_type"] for e in stored.json()] == ["copy_phone"]
+
+
 # --- bulk insert failure statuses (C8) ---------------------------------------
 # analytics.js re-queues a batch on 5xx and 429 and drops it on anything else.
 # Every failure used to answer 422 "possibly invalid session_id", so a dropped

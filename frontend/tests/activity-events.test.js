@@ -74,4 +74,12 @@ describe('describeEvent escaping', () => {
     });
     assert.ok(!text.includes('<script>'), 'page_path is visitor-controlled and persisted');
   });
+
+  it('describes a phone copy in words, as it does an email copy (20261001-C3)', () => {
+    const copied = describeEvent({ event_type: 'copy_phone', page_path: '/#contact', event_data: { success: true } });
+    const blocked = describeEvent({ event_type: 'copy_phone', page_path: '/#contact', event_data: { success: false } });
+    assert.equal(copied.text, 'Copied the phone number');
+    assert.equal(blocked.text, 'Tried to copy the phone number');
+    assert.equal(blocked.aside, 'copy blocked');
+  });
 });

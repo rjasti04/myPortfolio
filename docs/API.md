@@ -496,6 +496,7 @@ Declared in `server/schemas/event.py` as `EVENT_TYPES`:
 | `terminal_command` | `js/terminal/index.js` |
 | `theme_change` | `js/theme.js` |
 | `copy_email` | `js/form.js` |
+| `copy_phone` | `js/form.js`, the Contact card's phone copy button |
 | `contact_submission` | `js/form.js` |
 | `contact_prompt` | `js/form.js` when a prompt chip is used |
 | `ai_llm_telemetry` | written **server-side** by `chat_routes` after a stream completes |

@@ -76,6 +76,7 @@ const EVENT_FAMILY = {
   terminal_command: "tap",
   theme_change: "pref",
   copy_email: "reach",
+  copy_phone: "reach",
   contact_submission: "reach",
   contact_prompt: "reach",
   ai_llm_telemetry: "sys",
@@ -268,6 +269,10 @@ export function describeEvent(event) {
       return data.success === false
         ? { text: "Tried to copy the email address", aside: "copy blocked" }
         : { text: "Copied the email address" };
+    case "copy_phone":
+      return data.success === false
+        ? { text: "Tried to copy the phone number", aside: "copy blocked" }
+        : { text: "Copied the phone number" };
     case "contact_submission":
       if (data.success === false) {
         return { text: "Started the contact form", aside: data.native_fallback ? "opened mail app" : "not sent" };

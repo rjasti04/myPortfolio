@@ -11,6 +11,9 @@ EventTypeName = Literal[
     "terminal_command",
     "theme_change",
     "copy_email",
+    # The Contact card's phone copy button (form.js), added beside the email
+    # one without a line here, so every one was dropped as an unknown type.
+    "copy_phone",
     "contact_submission",
     # Emitted by form.js when a visitor loads a contact prompt chip. It was
     # never declared here, so every batch carrying one was rejected whole -

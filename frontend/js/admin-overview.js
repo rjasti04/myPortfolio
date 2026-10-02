@@ -73,6 +73,7 @@ const EVENT_NAMES = {
   terminal_command: "Terminal commands",
   theme_change: "Theme changes",
   copy_email: "Emails copied",
+  copy_phone: "Phone numbers copied",
   contact_submission: "Messages sent",
   contact_prompt: "Contact prompts",
   ai_llm_telemetry: "AI replies",

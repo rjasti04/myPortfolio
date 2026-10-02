@@ -124,7 +124,7 @@ storage and cannot be derived from the id alone.
 | :--- | :--- | :--- | :--- |
 | `event_id` | `BIGINT` | no | PK, autoincrement (`Integer` under SQLite) |
 | `session_id` | `UUID` | no | FK → `user_sessions.session_id`, `ON DELETE CASCADE`, indexed |
-| `event_type` | `VARCHAR(100)` | no | One of the ten declared types |
+| `event_type` | `VARCHAR(100)` | no | One of the eleven declared types |
 | `page_path` | `VARCHAR(256)` | yes | |
 | `event_data` | `JSONB` | yes | ≤ 4096 bytes serialised (`JSON` under SQLite) |
 | `created_at` | `TIMESTAMPTZ` | no | `now()` |

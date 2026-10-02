@@ -164,7 +164,7 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `admin-overview.js` (578 lines)
+### `admin-overview.js` (579 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -441,7 +441,7 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
-### `activity.js` (1,499 lines, lazy)
+### `activity.js` (1,504 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
@@ -466,11 +466,11 @@ failure as "No navigation recorded yet." and left the headline stats at `0` and
 an em dash — placeholders reading as measurements. `renderPaths` takes a
 `failed` option, and the stat grid marks unconfirmed figures.
 
-**Five families over ten event types**, because five hues are learnable at a
-glance and ten are a legend: `nav` (page_view, scroll_depth), `tap` (click,
+**Five families over eleven event types**, because five hues are learnable at
+a glance and eleven are a legend: `nav` (page_view, scroll_depth), `tap` (click,
 terminal_command), `pref` (theme_change and other preferences), `reach`
-(copy_email, contact_submission, contact_prompt) and `sys` (ai_llm_telemetry,
-client_error). The grouping carries the colour encoding across the strip, chips,
+(copy_email, copy_phone, contact_submission, contact_prompt) and `sys`
+(ai_llm_telemetry, client_error). The grouping carries the colour encoding across the strip, chips,
 dots and bars.
 
 `sys` is the odd one out deliberately: telemetry and crash reports are things
