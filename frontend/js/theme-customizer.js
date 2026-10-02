@@ -396,6 +396,8 @@ function writeThemeLibrary(entries) {
  * @returns {{ok: true, entries: object[], replaced: boolean, id: string}
  *   | {ok: false, reason: string}}
  */
+let themeIdSequence = 0;
+
 export function saveTheme(name, raw) {
   const trimmed = String(name || '').trim().slice(0, THEME_NAME_MAX);
   if (!trimmed) return { ok: false, reason: 'empty' };
@@ -404,7 +406,7 @@ export function saveTheme(name, raw) {
   const at = entries.findIndex((entry) => entry.name.toLowerCase() === trimmed.toLowerCase());
   if (at === -1 && entries.length >= THEME_LIBRARY_LIMIT) return { ok: false, reason: 'full' };
 
-  const entry = { id: `t${Date.now().toString(36)}`, name: trimmed, raw: { ...raw } };
+  const entry = { id: `t${Date.now().toString(36)}${(++themeIdSequence).toString(36)}`, name: trimmed, raw: { ...raw } };
   if (at === -1) entries.push(entry);
   else entries[at] = { ...entry, id: entries[at].id };
   const stored = at === -1 ? entry : entries[at];

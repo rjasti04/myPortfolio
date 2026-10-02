@@ -494,7 +494,7 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (120 lines, lazy)
+### `app-activity.js` (131 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
@@ -940,7 +940,7 @@ every visitor on a light OS. The glyph names the mode in effect (sun, moon,
 display), and the OS `change` listener re-syncs the label because the next
 mode depends on it.
 
-### `theme-customizer.js` (1,191 lines)
+### `theme-customizer.js` (1,193 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
