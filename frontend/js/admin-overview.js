@@ -11,8 +11,9 @@
  * The four endpoints keep their own server-side gate (`require_superuser`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
  * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
- * mounts the same report over `panels` of its own, the `/analytics/app` twins
- * any signed-in account may read. Only the latest window change may paint: a
+ * mounts the same report over `panels` of its own, the `/analytics/app` twins,
+ * which need no sign-in at all - a deliberate widening, aggregates only
+ * (docs/SECURITY.md, "Owner analytics"). Only the latest window change may paint: a
  * 1-year query is slower than a 7-day one, and pressing one then the other
  * must not leave the older figures under the newer button (C14).
  */
