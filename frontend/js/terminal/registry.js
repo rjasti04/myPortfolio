@@ -119,13 +119,13 @@ export const commands = [
   },
   {
     name: "cd",
-    summary: "Navigate sections (e.g. cd portfolio)",
+    summary: "Navigate sections (e.g. cd apps)",
     usage: "cd <section>",
     navigates: true,
     complete: (ctx, partial) => ctx.sections().filter((id) => id.startsWith(partial.toLowerCase())),
     async run(ctx, args) {
       if (!args.length) {
-        return out.text("cd: missing operand. Try 'cd portfolio', 'cd resume', 'cd contact'");
+        return out.text("cd: missing operand. Try 'cd apps', 'cd resume', 'cd contact'");
       }
       const target = args[0].toLowerCase();
       if (target === ".." || target === "~" || target === "/") {

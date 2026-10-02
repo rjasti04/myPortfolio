@@ -160,7 +160,6 @@ export function initRegexUI({ container, onStateChange, initialPattern = "", ini
       const mark = document.createElement("mark");
       mark.className = `regex-match match-alt-${i % 2}`;
       mark.textContent = text.slice(start, end);
-      mark.setAttribute("data-match-idx", String(i + 1));
       fragment.appendChild(mark);
 
       lastIdx = end;

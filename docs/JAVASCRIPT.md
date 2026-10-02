@@ -93,7 +93,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,711 lines)
+### `auth-ui.js` (1,707 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -527,7 +527,7 @@ a filter control that needs to be a real focusable, labelled element. Colours
 come from CSS custom properties, so both themes and any accent change flow
 through without touching this file.
 
-### `form.js` (482 lines)
+### `form.js` (479 lines)
 
 `export function initContactForm()` — the contact section.
 
@@ -691,7 +691,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (728 lines)
+### `navigation.js` (727 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -780,7 +780,7 @@ single conversation and revoking a device session asked nothing at all.
 Callers: `chat.js` (delete one chat, clear all history) and `auth-ui.js`
 (revoke one session, log out all other devices).
 
-### `swipe-handler.js` (448 lines)
+### `swipe-handler.js` (452 lines)
 
 `SwipeHandler`, `PullToRefresh`, `ModalSwipeDismiss`. `SwipeHandler` records
 whether `touchstart` accepted the gesture, because `touchstart` and `touchend`
@@ -1031,21 +1031,20 @@ is pressed.
 
 ## Visual effects
 
-### `animations.js` (309 lines)
+### `animations.js` (171 lines)
 
 `initAnimations()` — scroll reveals via `IntersectionObserver` (all revealed
 immediately under reduced motion or without the API), animated stat counters,
-the terminal intro sequence, a matrix-style text decode effect, spring-driven
-hover states, and page transitions.
+the terminal intro sequence, spring-driven hover states, and page transitions.
 
 The terminal intro's start delay and per-line step come from `--motion-base`
 through `config.js`'s `motionMs()`, not from a constant here — they were a
 literal 180 twice, which is a CSS token restated in JS and free to drift from
-it (ADR-025). The four constants that remain (`REVEAL_STAGGER_MS`,
-`STAT_COUNT_DURATION_MS`, `MATRIX_FRAME_MS`, `MATRIX_ITERATION_STEP`) have no
-counterpart in the stylesheet, so they stay constants.
+it (ADR-025). The two constants that remain (`REVEAL_STAGGER_MS` and
+`STAT_COUNT_DURATION_MS`) have no counterpart in the stylesheet, so they stay
+constants.
 
-### `hero-title.js` (194 lines)
+### `hero-title.js` (193 lines)
 
 `initHeroTitle()` — tokenises the hero title into words and characters
 (preserving wrapping), plays a staggered 3D roll-up entrance, and adds a
@@ -1350,7 +1349,7 @@ DOM controller for the Cron Visualizer view. Renders quick-select preset chips, 
 
 Browser RegExp tokenizer and safe execution engine. Breaks regular expressions into semantic tokens (character classes, quantifiers, capturing groups, anchors, alternations, escapes, literals) for syntax highlighting. Evaluates matches with boundary indices and extracts numbered and named capture groups with zero-length match guards to prevent infinite loops and ReDoS.
 
-### `regex-ui.js` (418 lines)
+### `regex-ui.js` (417 lines)
 
 DOM controller for the Regex Visualizer view. Binds pattern input and flag toggles (`gimsuy`), renders a color-coded syntax token breakdown bar, manages mirrored backdrop match highlighting in the sample textarea, and displays match summary cards and capture group tables.
 
@@ -1552,7 +1551,7 @@ reads well everywhere and is knowingly wrong about `#` where that is not a
 comment. Block-comment state is threaded between lines; an unterminated string
 stops at its own line end rather than repainting the rest of the document.
 
-### `diff-render.js` (383 lines)
+### `diff-render.js` (382 lines)
 
 Hunks to DOM, in split or unified layout. Syntax spans and refinement spans both
 want to wrap parts of the same line, so the two lists are merged into one set of
