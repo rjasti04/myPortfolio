@@ -243,6 +243,38 @@ async def test_creating_a_session_retires_the_oldest_cookies_past_the_cap(async_
 
 
 @pytest.mark.asyncio
+async def test_a_heartbeat_sets_the_session_cookie_again(async_client):
+    """The cookie was issued once, at creation, for a day, while a tab that
+    stays open keeps its session as long as it heartbeats. After that day
+    EventSource - cookie only - was refused and the live stream died
+    (20261001-C6). The heartbeat, which needs the token, now renews it."""
+    session_id, headers = await _new_session(async_client)
+    _drop_credentials(async_client)
+
+    response = await async_client.patch(f"/api/sessions/{session_id}/heartbeat", headers=headers)
+    renewed = async_client.cookies.get(session_cookie_name(session_id))
+    set_cookie = " ".join(response.headers.get_list("set-cookie"))
+    _drop_credentials(async_client)
+
+    assert response.status_code == 200
+    assert renewed == headers["X-Session-Token"]
+    assert "Max-Age=86400" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=strict" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_without_the_token_sets_no_cookie(async_client):
+    session_id, _ = await _new_session(async_client)
+    _drop_credentials(async_client)
+
+    response = await async_client.patch(f"/api/sessions/{session_id}/heartbeat")
+
+    assert response.status_code == 403
+    assert not response.headers.get_list("set-cookie")
+
+
+@pytest.mark.asyncio
 async def test_the_unsuffixed_cookie_still_unlocks_only_its_own_session(async_client):
     """A session created before cookies were named per session holds its token
     under the bare name, and a tab keeps its session across reloads."""

@@ -23,6 +23,31 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# The cookie lives a day; the session lives as long as its tab keeps
+# heartbeating, which is why the heartbeat sets it again.
+SESSION_COOKIE_MAX_AGE = 60 * 60 * 24
+
+
+def _set_session_cookie(response: Response, request: Request, session_id: UUID) -> None:
+    """Sets the cookie that carries `session_id`'s token.
+
+    The cookie is what lets EventSource - which cannot send headers - stop
+    carrying the token in the query string, where it ended up in the access log
+    and in browser history. HttpOnly keeps it out of reach of any script on the
+    page, including a compromised third-party bundle. Secure only over TLS:
+    plain-HTTP local development would otherwise drop it.
+    """
+    response.set_cookie(
+        key=session_cookie_name(session_id),
+        value=sign_session(session_id),
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+        path="/",
+        max_age=SESSION_COOKIE_MAX_AGE,
+    )
+
+
 async def create_session(
     payload: SessionCreate,
     request: Request,
@@ -57,24 +82,11 @@ async def create_session(
     # this session requires it from now on.
     token = sign_session(session_db.session_id)
 
-    # Also set as a cookie so EventSource - which cannot send headers - stops
-    # having to carry it in the query string, where it ended up in the access
-    # log and in browser history. HttpOnly keeps it out of reach of any script
-    # on the page, including a compromised third-party bundle.
-    # Set only over TLS in production. Left off for plain-HTTP local
-    # development, where the browser would otherwise drop the cookie.
+    # Also set as a cookie, for EventSource (see _set_session_cookie).
     secure = request.url.scheme == "https"
     for name in surplus_session_cookies(request):
         response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="strict")
-    response.set_cookie(
-        key=session_cookie_name(session_db.session_id),
-        value=token,
-        httponly=True,
-        samesite="strict",
-        secure=secure,
-        path="/",
-        max_age=60 * 60 * 24,
-    )
+    _set_session_cookie(response, request, session_db.session_id)
 
     # Still in the body: the client keeps it in sessionStorage for the
     # X-Session-Token header on fetch calls, which is the stricter check of the
@@ -89,10 +101,19 @@ async def create_session(
 async def session_heartbeat(
     session_id: UUID,
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     _: UUID = Depends(require_session_access),
 ):
-    """Call periodically (e.g. every 60 s) to keep the session alive."""
+    """Call periodically (e.g. every 60 s) to keep the session alive.
+
+    Also sets the session's cookie again. It was issued once, at creation,
+    with a one-day lifetime, while a tab - or an installed app - that stays
+    open or reloads keeps its session for as long as it heartbeats. After a
+    day the header-authenticated calls kept working but EventSource, which
+    has only the cookie, was refused and the live stream died
+    (20261001-C6). Only a caller that already holds the token gets here.
+    """
     result = await db.execute(
         update(UserSession)
         .where(UserSession.session_id == session_id)
@@ -108,6 +129,7 @@ async def session_heartbeat(
     if result.rowcount == 0:
         raise HTTPException(404, "Session not found")
 
+    _set_session_cookie(response, request, session_id)
     return {"status": "ok", "last_active_at": _now()}
 
 

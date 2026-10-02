@@ -256,7 +256,8 @@ resolves the client IP server-side via `client_ip_from_request` (honouring
 characters, signs the capability token, and sets the `rj_session_token_<session_id>` cookie
 (`HttpOnly`, `SameSite=Strict`, `Secure` only over HTTPS so plain-HTTP local
 development still works, `Max-Age` 24h). The three other handlers depend on
-`require_session_access`.
+`require_session_access`, and `session_heartbeat` sets the cookie again, so it
+outlives its day for a tab that keeps heartbeating.
 
 ### `event_controller.py` (479 lines)
 
