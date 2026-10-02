@@ -1028,19 +1028,18 @@ is pressed.
 
 ## Visual effects
 
-### `animations.js` (309 lines)
+### `animations.js` (189 lines)
 
 `initAnimations()` — scroll reveals via `IntersectionObserver` (all revealed
 immediately under reduced motion or without the API), animated stat counters,
-the terminal intro sequence, a matrix-style text decode effect, spring-driven
-hover states, and page transitions.
+the terminal intro sequence, spring-driven hover states, and page transitions.
 
 The terminal intro's start delay and per-line step come from `--motion-base`
 through `config.js`'s `motionMs()`, not from a constant here — they were a
 literal 180 twice, which is a CSS token restated in JS and free to drift from
-it (ADR-025). The four constants that remain (`REVEAL_STAGGER_MS`,
-`STAT_COUNT_DURATION_MS`, `MATRIX_FRAME_MS`, `MATRIX_ITERATION_STEP`) have no
-counterpart in the stylesheet, so they stay constants.
+it (ADR-025). The two constants that remain (`REVEAL_STAGGER_MS` and
+`STAT_COUNT_DURATION_MS`) have no counterpart in the stylesheet, so they stay
+constants.
 
 ### `hero-title.js` (194 lines)
 
