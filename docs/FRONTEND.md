@@ -141,7 +141,7 @@ base-uri 'self';
 object-src 'none';
 form-action https://formsubmit.co;
 script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI='
-                  'sha256-6XuTA/BFxDvJqIm0o2k13VOhDx9nZ5JDPwYSgDaaFdQ='
+                  'sha256-yzYiY2txuGXfQhrhnwCfv0b87ZqbKtjm/Y+Ltl3Uze4='
                   'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA=';
 style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline';
 font-src 'self';
