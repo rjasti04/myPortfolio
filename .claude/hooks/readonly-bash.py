@@ -658,6 +658,10 @@ def main() -> int:
             return 0
         if PARSER_ERROR is not None:
             raise PARSER_ERROR
+        if payload.get("tool_name") == "PowerShell":
+            # This guard lexes POSIX shell and cannot vouch for a PowerShell
+            # command; a read-only agent has Bash for anything it needs to run.
+            die(agent, "PowerShell commands are not checked by this guard; use Bash")
         reason = refusal((payload.get("tool_input") or {}).get("command") or "", root)
     except Exception as exc:
         # Only exit 2 blocks, and a traceback exits 1. A subagent whose

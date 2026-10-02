@@ -475,3 +475,25 @@ def test_verifier_without_verdict_lines_is_rejected(checker, tmp_path):
     errors = []
     checker.check_workflow_gate(errors)
     assert len(errors) == 2 and all("verdict line" in e for e in errors)
+
+
+def test_a_shell_guard_matched_on_bash_alone_is_rejected(checker, tmp_path):
+    """The PowerShell tool fills tool_input.command like Bash; a guard matched
+    on Bash alone never sees it (20260928-CS2)."""
+    write_settings(tmp_path, {"hooks": {"PreToolUse": [{
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-bash-writes.py'}],
+    }]}})
+    errors = []
+    checker.check_shell_guards_cover_powershell(errors)
+    assert len(errors) == 1 and "PowerShell" in errors[0]
+
+
+def test_a_shell_guard_matched_on_both_passes(checker, tmp_path):
+    write_settings(tmp_path, {"hooks": {"PreToolUse": [{
+        "matcher": "Bash|PowerShell",
+        "hooks": [{"type": "command", "command": '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-bash-writes.py'}],
+    }]}})
+    errors = []
+    checker.check_shell_guards_cover_powershell(errors)
+    assert errors == []

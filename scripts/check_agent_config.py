@@ -419,6 +419,32 @@ WORKFLOW_EVENTS = ("SessionStart", "SubagentStart", "SubagentStop", "Stop")
 VERDICT_LINES = ("Final status: PASS", "Final status: FAIL")
 
 
+SHELL_GUARDS = (".claude/hooks/protect-bash-writes.py", READONLY_GUARD)
+
+
+def check_shell_guards_cover_powershell(errors):
+    """The shell guards see the PowerShell tool as well as Bash.
+
+    On Windows the PowerShell tool runs shell commands for claude.ai accounts,
+    and a hook matched on `Bash` alone never sees them, so the migration,
+    secret, egress and read-only rules would not apply (20260928-CS2).
+    """
+    try:
+        data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported the missing or invalid file.
+    for item in data.get("hooks", {}).get("PreToolUse", []):
+        matcher = item.get("matcher", "")
+        tools = {t for t in re.split(r"[|,\s]+", matcher) if t}
+        guards = [g for g in SHELL_GUARDS if any(g in h.get("command", "") for h in item.get("hooks", []))]
+        if guards and matcher not in ("", "*") and not {"Bash", "PowerShell"} <= tools:
+            errors.append(
+                f"PreToolUse matcher '{matcher}' runs {', '.join(guards)} but does not cover "
+                "both Bash and PowerShell; match 'Bash|PowerShell' so commands run through "
+                "the PowerShell tool are checked too."
+            )
+
+
 def check_workflow_gate(errors):
     """AGENTS.md §2's verification loop is enforced by a hook, not only stated.
 
@@ -631,6 +657,7 @@ def main():
     check_agents(errors)
     check_settings(errors)
     check_readonly_guard(errors)
+    check_shell_guards_cover_powershell(errors)
     check_workflow_gate(errors)
     check_mirror_drift(errors)
     check_templates(errors)

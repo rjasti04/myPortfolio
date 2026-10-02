@@ -252,3 +252,13 @@ def test_a_broken_parser_refuses_rather_than_passing(guard: str, tmp_path: Path)
     assert fire(AGENT).returncode == 2
     if guard == "readonly-bash.py":
         assert fire(None).returncode == 0, "the main session is never judged"
+
+
+def test_a_read_only_agent_gets_no_powershell(tmp_path: Path) -> None:
+    """This guard lexes POSIX shell, so it refuses rather than vouch for a
+    PowerShell command (20260928-CS2); Bash covers everything a reviewer runs."""
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem"}, "agent_type": AGENT}
+    result = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(payload), cwd=ROOT,
+                            capture_output=True, text=True,
+                            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "CLAUDE_PROJECT_DIR": str(ROOT)})
+    assert result.returncode == 2

@@ -196,7 +196,18 @@ def main() -> int:
             "rather than running it unchecked.")
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    targets_raw, mentioned_raw, opaque = parse(command)
+    if payload.get("tool_name") == "PowerShell":
+        # The PowerShell tool fills tool_input.command like Bash, but this
+        # parser lexes POSIX shell. Nothing it finds is trusted as the whole
+        # set of targets: every path the command mentions is treated as
+        # written to, so the path rules still hold (20260928-CS2).
+        try:
+            _, mentioned_raw, _ = parse(command)
+        except Exception:  # noqa: BLE001 - PowerShell syntax the lexer cannot follow
+            mentioned_raw = set(re.findall(r"[\w./\\-]+", command))
+        targets_raw, opaque = set(), True
+    else:
+        targets_raw, mentioned_raw, opaque = parse(command)
     targets = resolve_all(targets_raw, root)
     mentioned = resolve_all(mentioned_raw, root)
 
