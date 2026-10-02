@@ -9634,32 +9634,6 @@ nav a:focus-visible .nav-shortcut {
   }
 }
 
-.act-gate {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-2xl) var(--space-xl);
-  text-align: center;
-}
-
-.act-gate-icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  font-size: var(--text-xl);
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  border-radius: var(--radius-full);
-}
-
-.act-gate-text {
-  max-width: 40ch;
-  margin: 0;
-  color: var(--muted);
-}
-
 /* ── Zone 1: session bar ─────────────────────────────────────────────── */
 
 /* One line, and it never wraps: Refresh keeps the identity's row at every
@@ -11048,10 +11022,6 @@ nav a:focus-visible .nav-shortcut {
     flex: 1 1 0;
     justify-content: center;
     padding-inline: var(--space-sm);
-  }
-
-  .act-gate {
-    padding: var(--space-xl) var(--space-md);
   }
 
   .act-bar {
