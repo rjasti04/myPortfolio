@@ -12,6 +12,7 @@ from server.config.settings import TRUSTED_PROXY_NETWORKS
 from server.auth.session_token import (
     require_session_access,
     session_cookie_name,
+    session_cookie_renewable,
     sign_session,
     surplus_session_cookies,
 )
@@ -112,7 +113,9 @@ async def session_heartbeat(
     open or reloads keeps its session for as long as it heartbeats. After a
     day the header-authenticated calls kept working but EventSource, which
     has only the cookie, was refused and the live stream died
-    (20261001-C6). Only a caller that already holds the token gets here.
+    (20261001-C6). Only a caller that already holds the token gets here, and
+    a cookie the per-browser cap retired stays retired while the jar is full
+    (`session_cookie_renewable`).
     """
     result = await db.execute(
         update(UserSession)
@@ -129,7 +132,8 @@ async def session_heartbeat(
     if result.rowcount == 0:
         raise HTTPException(404, "Session not found")
 
-    _set_session_cookie(response, request, session_id)
+    if session_cookie_renewable(request, session_id):
+        _set_session_cookie(response, request, session_id)
     return {"status": "ok", "last_active_at": _now()}
 
 

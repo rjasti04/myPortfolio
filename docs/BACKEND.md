@@ -257,7 +257,8 @@ characters, signs the capability token, and sets the `rj_session_token_<session_
 (`HttpOnly`, `SameSite=Strict`, `Secure` only over HTTPS so plain-HTTP local
 development still works, `Max-Age` 24h). The three other handlers depend on
 `require_session_access`, and `session_heartbeat` sets the cookie again, so it
-outlives its day for a tab that keeps heartbeating.
+outlives its day for a tab that keeps heartbeating - but not one the cap
+retired while the browser still holds 20 (`session_cookie_renewable`).
 
 ### `event_controller.py` (479 lines)
 

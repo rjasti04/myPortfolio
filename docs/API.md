@@ -467,7 +467,9 @@ and clears `ended_at`/`end_reason`. Call roughly every 60s.
 Also sets the `rj_session_token_<session_id>` cookie again, same token and
 attributes with a fresh `Max-Age`: a tab that stays open past a day keeps its
 session, and without this its `EventSource` - cookie only - was refused once
-the cookie expired.
+the cookie expired. A cookie the browser no longer sends is set again only
+while it holds fewer than 20 session cookies, so renewal never undoes the cap
+that session creation enforces.
 
 ### `PATCH /sessions/{session_id}/end` → 200
 

@@ -248,8 +248,8 @@ async def test_a_heartbeat_sets_the_session_cookie_again(async_client):
     stays open keeps its session as long as it heartbeats. After that day
     EventSource - cookie only - was refused and the live stream died
     (20261001-C6). The heartbeat, which needs the token, now renews it."""
-    session_id, headers = await _new_session(async_client)
     _drop_credentials(async_client)
+    session_id, headers = await _new_session(async_client)
 
     response = await async_client.patch(f"/api/sessions/{session_id}/heartbeat", headers=headers)
     renewed = async_client.cookies.get(session_cookie_name(session_id))
@@ -261,6 +261,41 @@ async def test_a_heartbeat_sets_the_session_cookie_again(async_client):
     assert "Max-Age=86400" in set_cookie
     assert "HttpOnly" in set_cookie
     assert "SameSite=strict" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_restores_an_expired_cookie_while_the_jar_has_room(async_client):
+    """An expired cookie is simply not sent. With room under the cap the
+    heartbeat sets it again, so a tab that slept past the day gets its
+    live stream back."""
+    session_id, headers = await _new_session(async_client)
+    _drop_credentials(async_client)
+
+    response = await async_client.patch(f"/api/sessions/{session_id}/heartbeat", headers=headers)
+    restored = async_client.cookies.get(session_cookie_name(session_id))
+    _drop_credentials(async_client)
+
+    assert response.status_code == 200
+    assert restored == headers["X-Session-Token"]
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_does_not_bring_back_a_cookie_the_cap_retired(async_client):
+    """Creating a session retires the oldest cookies past MAX_SESSION_COOKIES.
+    Renewing on every heartbeat must not undo that, or the jar would grow with
+    every open tab until the Cookie header broke every request to the site."""
+    session_id, headers = await _new_session(async_client)
+    _drop_credentials(async_client)
+    for _ in range(MAX_SESSION_COOKIES):
+        async_client.cookies.set(session_cookie_name(uuid.uuid4()), "held-by-another-tab")
+
+    response = await async_client.patch(f"/api/sessions/{session_id}/heartbeat", headers=headers)
+    names = [name for name in async_client.cookies if name.startswith(f"{SESSION_TOKEN_COOKIE}_")]
+    _drop_credentials(async_client)
+
+    assert response.status_code == 200
+    assert not response.headers.get_list("set-cookie")
+    assert len(names) == MAX_SESSION_COOKIES
 
 
 @pytest.mark.asyncio
