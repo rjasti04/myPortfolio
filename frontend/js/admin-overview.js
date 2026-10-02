@@ -379,11 +379,16 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
   let requested = 30;
+  // A refresh replaces every figure in place. The region is polite-live so a
+  // screen reader hears the new figures, and aria-busy holds that back until
+  // the whole tab is painted rather than reading the skeleton (20260928-U1).
+  root.setAttribute("aria-live", "polite");
 
   function clear() {
     loadSeq += 1;
     root.replaceChildren();
     delete root.dataset.busy;
+    root.removeAttribute("aria-busy");
   }
 
   async function load(nextDays) {
@@ -395,7 +400,6 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextDays)));
     if (seq !== loadSeq) return false;
     root.dataset.busy = "false";
-    root.removeAttribute("aria-busy");
     // A rejected endpoint must not leave partial aggregate data visible.
     if (results.some((result) => result.error === 401 || result.error === 403)) {
       clear();
@@ -403,6 +407,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
       return false;
     }
     paint(Object.fromEntries(results.map((result) => [result.key, result])));
+    root.removeAttribute("aria-busy");
     return true;
   }
 
