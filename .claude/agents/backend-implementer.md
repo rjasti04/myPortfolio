@@ -1,7 +1,12 @@
 ---
 name: backend-implementer
 description: Implementation subagent for one delegated backend step of a COMPLEX task - FastAPI routes and controllers, services, Pydantic schemas, auth dependencies, SQLAlchemy models and their new Alembic revision, with the backend tests that prove them. Works to the orchestrator's spec and plan step; never plans, classifies or verifies.
-model: inherit
+# Pinned rather than `inherit`, so the agent never runs on whatever the session
+# happens to be on, and to the session's own Opus 5.5, so no tier switches model.
+# `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
+# (AGENTS.md §2). scripts/check_agent_config.py holds both.
+model: claude-opus-5-5
+effort: high
 # A runaway guard, as on the reviewers, not a tuning knob. Implementation runs
 # edit -> test -> fix cycles, so the ceiling sits above the auditors' 40. Lower
 # it only against a measured run.

@@ -1,7 +1,12 @@
 ---
 name: frontend-implementer
 description: Implementation subagent for one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and the frontend tests that prove them, under the ADR-001 and ADR-016 constraints. Works to the orchestrator's spec and plan step; never plans, classifies or verifies.
-model: inherit
+# Pinned rather than `inherit`, so the agent never runs on whatever the session
+# happens to be on, and to the session's own Opus 5.5, so no tier switches model.
+# `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
+# (AGENTS.md §2). scripts/check_agent_config.py holds both.
+model: claude-opus-5-5
+effort: high
 # A runaway guard, as on the reviewers, not a tuning knob. Implementation runs
 # edit -> test -> fix cycles, so the ceiling sits above the auditors' 40. Lower
 # it only against a measured run.

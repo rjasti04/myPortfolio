@@ -70,7 +70,8 @@ def test_repository_passes_its_own_validator():
     errors = []
     module = load_checker()
     for name in ["check_entrypoint", "check_skills", "check_agents", "check_settings",
-                 "check_readonly_guard", "check_workflow_gate", "check_mirror_drift",
+                 "check_readonly_guard", "check_workflow_gate", "check_model_pin",
+                 "check_tier_skills", "check_mirror_drift",
                  "check_templates",
                  "check_rules", "check_prohibited_config", "check_vendored_ecc"]:
         getattr(module, name)(errors)
@@ -497,3 +498,114 @@ def test_a_shell_guard_matched_on_both_passes(checker, tmp_path):
     errors = []
     checker.check_shell_guards_cover_powershell(errors)
     assert errors == []
+
+
+# --- tier effort on a pinned model -------------------------------------------
+#
+# From .claude/specs/2026-10-02-tier-effort.md. A tier skill's `effort` is how the
+# orchestrator changes its own effort, and a `model` key beside it would turn
+# every tier change into an uncached re-read of the conversation. Agents pin the
+# same model and their own effort, so neither follows the turn's tier.
+
+
+PIN = "model: claude-opus-5-5\n"
+CARRY_COMMAND = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/tier-carry.py'
+
+
+def write_tier_skill(tmp_path: Path, name: str, extra: str) -> None:
+    d = tmp_path / ".claude" / "skills" / name
+    d.mkdir(parents=True, exist_ok=True)
+    d.joinpath("SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: x\n{extra}---\n\n# body\n", encoding="utf-8")
+
+
+def write_tier_tree(tmp_path: Path, efforts: dict[str, str] | None = None,
+                    hooks: dict | None = None) -> None:
+    """All three tier skills, an AGENTS.md naming them, and the carry hook."""
+    efforts = efforts or {"tier-trivial": "low", "tier-small": "medium", "tier-complex": "xhigh"}
+    for name, effort in efforts.items():
+        write_tier_skill(tmp_path, name, f"effort: {effort}\n")
+    tmp_path.joinpath("AGENTS.md").write_text(
+        "".join(f"`{name}`\n" for name in efforts), encoding="utf-8")
+    if hooks is None:
+        hooks = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": CARRY_COMMAND}]}]}
+    write_settings(tmp_path, {"model": "claude-opus-5-5", "hooks": hooks})
+
+
+def tier_errors(checker) -> list[str]:
+    errors = []
+    checker.check_tier_skills(errors)
+    return errors
+
+
+def pin_errors(checker) -> list[str]:
+    errors = []
+    checker.check_model_pin(errors)
+    return errors
+
+
+def test_tier_skills_with_their_efforts_pass(checker, tmp_path):
+    write_tier_tree(tmp_path)
+    assert tier_errors(checker) == []
+
+
+def test_a_tier_skill_with_the_wrong_effort_is_rejected(checker, tmp_path):
+    write_tier_tree(tmp_path, efforts={"tier-trivial": "low", "tier-small": "medium",
+                                       "tier-complex": "high"})
+    errors = tier_errors(checker)
+    assert len(errors) == 1 and "tier-complex" in errors[0] and "'xhigh'" in errors[0]
+
+
+def test_a_tier_skill_that_switches_model_is_rejected(checker, tmp_path):
+    write_tier_tree(tmp_path)
+    write_tier_skill(tmp_path, "tier-trivial", "effort: low\nmodel: sonnet\n")
+    errors = tier_errors(checker)
+    assert len(errors) == 1 and "tier-trivial" in errors[0] and "'model'" in errors[0]
+
+
+def test_agents_md_must_name_each_tier_skill(checker, tmp_path):
+    write_tier_tree(tmp_path)
+    tmp_path.joinpath("AGENTS.md").write_text("`tier-trivial`\n`tier-small`\n", encoding="utf-8")
+    errors = tier_errors(checker)
+    assert len(errors) == 1 and "tier-complex" in errors[0]
+
+
+def test_tier_carry_must_be_registered_under_user_prompt_submit(checker, tmp_path):
+    """Registered under another event, it never runs before a prompt."""
+    write_tier_tree(tmp_path, hooks={"Stop": [{"hooks": [
+        {"type": "command", "command": CARRY_COMMAND}]}]})
+    errors = tier_errors(checker)
+    assert len(errors) == 1 and "UserPromptSubmit" in errors[0]
+
+
+def test_pinned_session_and_agents_pass(checker, tmp_path):
+    write_settings(tmp_path, {"model": "claude-opus-5-5"})
+    write_role_agent(tmp_path, "verifier", extra=PIN + "effort: high\n")
+    write_role_agent(tmp_path, "api-reviewer", extra=PIN + "effort: medium\n")
+    assert pin_errors(checker) == []
+
+
+@pytest.mark.parametrize("model", [None, "opus", "sonnet"])
+def test_a_session_off_the_pinned_model_is_rejected(checker, tmp_path, model):
+    """`opus` is an alias that moves with each release; the pin is the ID."""
+    write_settings(tmp_path, {} if model is None else {"model": model})
+    errors = pin_errors(checker)
+    assert len(errors) == 1 and "settings.json" in errors[0]
+
+
+@pytest.mark.parametrize("model", ["sonnet", "inherit"])
+def test_an_agent_off_the_pinned_model_is_rejected(checker, tmp_path, model):
+    write_settings(tmp_path, {"model": "claude-opus-5-5"})
+    write_role_agent(tmp_path, "api-reviewer", extra=f"model: {model}\neffort: medium\n")
+    errors = pin_errors(checker)
+    assert len(errors) == 1 and "api-reviewer" in errors[0] and repr(model) in errors[0]
+
+
+@pytest.mark.parametrize("effort", [None, "extreme"])
+def test_an_agent_without_a_valid_effort_is_rejected(checker, tmp_path, effort):
+    """No effort means the agent inherits the turn's tier level, `low` included."""
+    write_settings(tmp_path, {"model": "claude-opus-5-5"})
+    extra = PIN + ("" if effort is None else f"effort: {effort}\n")
+    write_role_agent(tmp_path, "verifier", extra=extra)
+    errors = pin_errors(checker)
+    assert len(errors) == 1 and "verifier" in errors[0] and "effort" in errors[0]
