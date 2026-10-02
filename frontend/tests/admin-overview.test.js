@@ -25,7 +25,10 @@ describe('Admin overview tab', () => {
       window_days: 30, sessions: 12, distinct_ips: 9, active_sessions: 1,
       devices: [{ device: 'desktop', count: 8 }, { device: 'mobile', count: 4 }],
       event_types: [{ type: 'page_view', count: 40 }, { type: 'click', count: 12 }],
-      daily_events: [{ day: '2026-09-01', count: 20 }],
+      // Today, as the UTC day the chart buckets by. The trend card windows back
+      // from the real clock, so a fixed date (2026-09-01) aged out of the
+      // 30-day window and the card drew its empty state instead of the plot.
+      daily_events: [{ day: new Date().toISOString().slice(0, 10), count: 20 }],
     },
     funnel: {
       window_days: 30, total_hits: 40,
