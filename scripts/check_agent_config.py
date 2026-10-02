@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT_SKILLS = [
     "alembic-guard", "frontend-module", "intent-planner",
     "security-audit", "testing", "review", "verify",
+    "tier-trivial", "tier-small", "tier-complex",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill
@@ -487,6 +488,93 @@ def check_workflow_gate(errors):
             )
 
 
+# AGENTS.md §2: a task's tier sets the effort it runs at, and nothing switches the
+# model. Each model keeps its own prompt cache, so a mid-turn switch re-reads the
+# whole conversation uncached, while an effort change on Opus 5.5 keeps it. The
+# session pins the model in settings.json, every agent pins the same one rather
+# than `inherit`, and a tier skill carries `effort` and no `model` - a `model` key
+# there would be exactly the switch this rules out. Moving to a new model is a
+# deliberate edit of PINNED_MODEL, not drift in one file.
+PINNED_MODEL = "claude-opus-5-5"
+TIER_EFFORT = {"tier-trivial": "low", "tier-small": "medium", "tier-complex": "xhigh"}
+VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+TIER_CARRY = ".claude/hooks/tier-carry.py"
+
+
+def check_model_pin(errors):
+    """The session and every agent run on PINNED_MODEL, at an explicit effort.
+
+    An agent with no `effort` inherits the session's level for the turn, so a
+    verifier briefed from a TRIVIAL turn would run at `low`.
+    """
+    try:
+        data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except Exception:
+        data = None  # check_settings already reported the missing or invalid file.
+    if isinstance(data, dict) and data.get("model") != PINNED_MODEL:
+        errors.append(
+            f".claude/settings.json sets model {data.get('model')!r}, not {PINNED_MODEL!r}. "
+            "AGENTS.md §2 pins the session so a tier changes effort, never the model."
+        )
+
+    agents_dir = ROOT / ".claude" / "agents"
+    for agent_file in sorted(agents_dir.glob("*.md")) if agents_dir.is_dir() else []:
+        fm, _body = parse_frontmatter(agent_file)
+        name = fm.get("name") or agent_file.stem
+        if fm.get("model") != PINNED_MODEL:
+            errors.append(
+                f"Agent {name} sets model {fm.get('model')!r}, not {PINNED_MODEL!r}. Pin it "
+                "rather than `inherit`, so it never runs on whatever the session is on."
+            )
+        if fm.get("effort") not in VALID_EFFORTS:
+            errors.append(
+                f"Agent {name} sets effort {fm.get('effort')!r}; give it one of "
+                f"{', '.join(sorted(VALID_EFFORTS))}, or it inherits the turn's tier level."
+            )
+
+
+def check_tier_skills(errors):
+    """Each tier skill sets its effort and no model, and the tier carries over.
+
+    A skill's `effort` lasts the turn that invoked it, so tier-carry.py has to run
+    on every prompt to remind the orchestrator to invoke it again.
+    """
+    for name, effort in TIER_EFFORT.items():
+        skill_file = ROOT / ".claude" / "skills" / name / "SKILL.md"
+        if not skill_file.exists():
+            continue  # check_skills already reported the missing skill.
+        fm, _body = parse_frontmatter(skill_file)
+        if fm.get("effort") != effort:
+            errors.append(
+                f"Skill {name} sets effort {fm.get('effort')!r}; AGENTS.md §2 gives "
+                f"its tier {effort!r}."
+            )
+        if "model" in fm:
+            errors.append(
+                f"Skill {name} declares 'model'. A tier changes effort only: a model "
+                "switch re-reads the whole conversation uncached, every turn."
+            )
+
+    agents_md = ROOT / "AGENTS.md"
+    if agents_md.exists():
+        text = agents_md.read_text(encoding="utf-8")
+        for name in TIER_EFFORT:
+            if f"`{name}`" not in text:
+                errors.append(f"AGENTS.md does not name the tier skill `{name}`.")
+
+    try:
+        data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported the missing or invalid file.
+    for item in data.get("hooks", {}).get("UserPromptSubmit", []):
+        if any(TIER_CARRY in h.get("command", "") for h in item.get("hooks", [])):
+            return
+    errors.append(
+        f"{TIER_CARRY} is not registered under UserPromptSubmit; a tier skill's effort "
+        "lasts one turn, and nothing reminds the orchestrator to invoke it again."
+    )
+
+
 def check_mirror_drift(errors):
     claude_skills = ROOT / ".claude" / "skills"
     agents_skills = ROOT / ".agents" / "skills"
@@ -659,6 +747,8 @@ def main():
     check_readonly_guard(errors)
     check_shell_guards_cover_powershell(errors)
     check_workflow_gate(errors)
+    check_model_pin(errors)
+    check_tier_skills(errors)
     check_mirror_drift(errors)
     check_templates(errors)
     check_rules(errors)

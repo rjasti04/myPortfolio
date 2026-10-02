@@ -1,7 +1,12 @@
 ---
 name: frontend-reviewer
 description: Read-only frontend specialist subagent auditing vanilla ES modules, CSP compliance, DOM sanitization, CSS tokens, and performance.
-model: sonnet
+# Pinned rather than `inherit`, so the agent never runs on whatever the session
+# happens to be on, and to the session's own Opus 5.5, so no tier switches model.
+# `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
+# (AGENTS.md §2). scripts/check_agent_config.py holds both.
+model: claude-opus-5-5
+effort: medium
 # A read-only auditor over server/ or frontend/ with Bash, Grep and Glob had
 # no turn ceiling at all. This is a runaway guard, not a tuning knob: it is set
 # well above the widest scope table in docs/review/, so a normal audit never

@@ -95,12 +95,31 @@ when the tier is not obvious:
 >
 > Task classification: COMPLEX. Reason: schema, API and chat UI. Workflow: intent → spec → plan → implementation → tests → verification.
 
-| Tier | Typical work | Workflow |
-| :--- | :--- | :--- |
-| **TRIVIAL** | Typo, formatting, comment, simple doc edit, obvious isolated one-line fix, mechanical rename with no behaviour change, a CSS or markup fix that leaves JS, the API and the schema alone | Edit directly, then run §6's lightweight pass. No intent, no spec, no verifier. |
-| **SMALL** | Localised bug fix, one function or one UI component, a test addition, a low-risk refactor. One layer, and no change to a contract, schema or auth rule. A bug fix inside an existing auth or session flow that restores its intended behaviour is SMALL | Brief plan (scope + 1-5 numbered checks the result must meet) → implement → `testing` gates → `verify`. Intent/spec only if asked. |
-| **COMPLEX** | New feature; more than one subsystem; schema or data-model change; a change to who may do what, or to a token or session policy; public API; security-sensitive; CI/CD or infrastructure; cross-device sync; architectural refactor; coordinated frontend/backend/database work | `intent-planner` (intent + spec + plan review) → implement → `testing` gates → `security-reviewer` if auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed → `verify` → fix → verify until PASS. |
+| Tier | Typical work | Workflow | Effort |
+| :--- | :--- | :--- | :--- |
+| **TRIVIAL** | Typo, formatting, comment, simple doc edit, obvious isolated one-line fix, mechanical rename with no behaviour change, a CSS or markup fix that leaves JS, the API and the schema alone | Edit directly, then run §6's lightweight pass. No intent, no spec, no verifier. | `low` (`tier-trivial`) |
+| **SMALL** | Localised bug fix, one function or one UI component, a test addition, a low-risk refactor. One layer, and no change to a contract, schema or auth rule. A bug fix inside an existing auth or session flow that restores its intended behaviour is SMALL | Brief plan (scope + 1-5 numbered checks the result must meet) → implement → `testing` gates → `verify`. Intent/spec only if asked. | `medium` (`tier-small`) |
+| **COMPLEX** | New feature; more than one subsystem; schema or data-model change; a change to who may do what, or to a token or session policy; public API; security-sensitive; CI/CD or infrastructure; cross-device sync; architectural refactor; coordinated frontend/backend/database work | `intent-planner` (intent + spec + plan review) → implement → `testing` gates → `security-reviewer` if auth, session tokens, rate limits, the CSP, secrets or user-controlled output changed → `verify` → fix → verify until PASS. | `xhigh` (`tier-complex`) |
 
+*   **Effort follows the tier; the model never changes.** Straight after the
+    classification line, before any other tool call, invoke the tier's skill:
+    `tier-trivial`, `tier-small` or `tier-complex`. Its `effort` frontmatter sets this
+    turn's level, and only this turn's. On each later turn that continues the task,
+    invoke it again first; `.claude/hooks/tier-carry.py` reminds you. Raising a tier
+    means invoking the higher tier's skill.
+    *   **Everything runs on Opus 5.5.** `.claude/settings.json` pins the session to
+        `claude-opus-5-5` at `medium` effort, the level the classifying turn runs at.
+        Every agent pins the same model and its own `effort`. A tier never switches
+        model: each model keeps its own prompt cache, so a switch re-reads the whole
+        conversation uncached, while an effort change on Opus 5.5 keeps the cache.
+    *   **Ultracode is the owner's opt-in.** Nothing here turns it on. A workflow
+        started by typing `ultracode` runs inside the COMPLEX route, and the
+        verifier's PASS still decides when the work is done.
+    *   **Limits:** an explicit `/model` or model-picker choice overrides the pin, and
+        a `CLAUDE_CODE_EFFORT_LEVEL` environment variable may override the tier. The
+        pin is the Anthropic API's model ID; a provider with its own IDs, such as
+        Bedrock, needs `PINNED_MODEL` in `scripts/check_agent_config.py` and the pins
+        changed together.
 *   **Default:** if the tier is ambiguous and the work could affect architecture,
     security, data integrity, an API or more than one subsystem, it is COMPLEX. When the
     work turns out larger than classified, raise the tier and pick up the missing steps.

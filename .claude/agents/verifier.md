@@ -1,7 +1,12 @@
 ---
 name: verifier
 description: Independent, read-only verification subagent. Re-runs the quality gates itself and returns a requirement-by-requirement PASS/FAIL verdict on the current working tree against the user's request, the intent/spec or brief, and repo rules. Invoked by the orchestrator through the verify skill after SMALL or COMPLEX work.
-model: sonnet
+# Pinned rather than `inherit`, so the agent never runs on whatever the session
+# happens to be on, and to the session's own Opus 5.5, so no tier switches model.
+# `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
+# (AGENTS.md §2). scripts/check_agent_config.py holds both.
+model: claude-opus-5-5
+effort: high
 # Verification has to run in a clean context, and loading .claude/CLAUDE.md
 # (which imports AGENTS.md) broke that promise: the counts in
 # .claude/rules/navigation.md are exactly what this agent exists to re-derive
