@@ -164,6 +164,36 @@ describe('Chat history across tabs', () => {
     assert.equal(localStorage.getItem(STORAGE_KEY), written, 'listening must not echo a save back');
   });
 
+  it('does not undo a save this tab made after the other tab\'s write', async () => {
+    // A storage event can arrive after this tab has written something newer:
+    // merging the event's older value reverted this tab's rename.
+    await start([conversation('1', 'Keep', 2000), conversation('2', 'Delete me', 1000)]);
+    const stale = otherTabSaves(stored().filter((s) => s.id !== '2'));
+    await renameInRail('Keep', 'Keep, renamed');
+
+    window.dispatchEvent(new window.StorageEvent('storage', { key: STORAGE_KEY, newValue: stale }));
+    await settle();
+
+    assert.deepEqual(railTitles(), ['Keep, renamed']);
+    assert.deepEqual(storedTitles(), ['Keep, renamed']);
+  });
+
+  it('does not take in an account\'s rows while this browser is signed out', async () => {
+    // A tab that has not seen a sign-out yet still holds the account's
+    // conversations and can write them back; the merge must not let them
+    // settle here, which is what dropForeignSessions() exists to prevent.
+    await start([conversation('1', 'Anonymous chat', 1000)]);
+
+    otherTabSaves(
+      [{ ...conversation('2', 'Account chat', 5000), ownerId: 'user-x' }, ...stored()],
+      { announce: true },
+    );
+    await settle();
+
+    assert.deepEqual(railTitles(), ['Anonymous chat']);
+    assert.deepEqual(storedTitles(), ['Anonymous chat'], 'and it is cleaned out of storage');
+  });
+
   it('moves off a conversation the other tab deleted while it was open here', async () => {
     await start([conversation('1', 'Open here', 2000), conversation('2', 'Still here', 1000)]);
     assert.equal(document.querySelector('.history-item.active .history-item-open')?.textContent, 'Open here');

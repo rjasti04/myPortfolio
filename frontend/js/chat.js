@@ -2595,18 +2595,34 @@ export function initChat() {
   // this tab's next save starts from what is stored. Nothing here writes the
   // list back - the other tab just did - so two open tabs cannot echo saves.
   window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY || event.newValue === null || event.newValue === lastStoredRaw) return;
+    if (event.key !== STORAGE_KEY) return;
+    // What is stored now, not the event's newValue: an event can arrive after
+    // this tab has written something newer, and merging the older value would
+    // undo that write.
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      return;
+    }
+    if (raw === null || raw === lastStoredRaw) return;
     let stored;
     try {
-      stored = parseStoredSessions(event.newValue);
+      stored = parseStoredSessions(raw);
     } catch (e) {
       return;
     }
     const active = getActiveSession();
     const activeBefore = active ? serialiseSession(active) : null;
     sessions = mergeStoredSessions(stored);
-    lastStoredRaw = event.newValue;
+    lastStoredRaw = raw;
     rememberStored(stored);
+    // The merge brings in whatever the other tab held, and that tab may not
+    // have seen a sign-out yet. dropForeignSessions() reads the sign-in state
+    // as stored now, so an account's rows never settle into a signed-out
+    // browser through this path; when it drops anything it has saved and
+    // repainted already.
+    if (dropForeignSessions()) return;
     if (sessions.length === 0) {
       createNewSession();
       return;
