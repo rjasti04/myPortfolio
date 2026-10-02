@@ -520,7 +520,11 @@ still holds every `/admin` route to a staff role and the `ADMIN_EMAIL` kill
 switch, which is about roles, does not reach them. `page_path` is
 visitor-supplied (≤ 256 characters) and the report sets it with `textContent`,
 so it can put arbitrary words in front of readers but never markup.
-Each request is a windowed scan of up to a year, on the general per-IP budget.
+A report not already cached is a windowed scan of up to a year, so the public
+twins answer from an in-process cache: each report is computed at most once a
+minute per window and `limit`, concurrent misses compute once, and at most 64
+answers are held. Repeating a request costs nothing; cycling windows still
+costs one scan per new window, on the general per-IP budget.
 
 The admin is identified by a **verified** email matching `ADMIN_EMAIL`
 (ADR-026). Unset, it defaults to `inboxtorj@gmail.com` - already public as the

@@ -811,7 +811,10 @@ The four aggregates - overview, funnel, commands and llm - are also served at
 handler registered on both routers with a different gate, so the parameters and
 payload are identical and cannot drift. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
-has no such twin.
+has no such twin. Being public, the twins answer from an in-process cache: each
+report is computed at most once a minute per window and `limit` (at most 64
+answers held), so their figures can be up to 60 s old; errors are never cached.
+The `/admin` routes are not cached.
 
 The IP endpoint counts only anonymous sessions (`user_sessions.user_id IS
 NULL`, ADR-015) started in the window, the same definition as the overview's

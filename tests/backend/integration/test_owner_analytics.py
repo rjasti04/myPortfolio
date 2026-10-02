@@ -16,6 +16,7 @@ from server.db.database import get_db
 from server.main import app
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
+from server.routes.analytics_routes import clear_app_cache
 from tests.backend.helpers import register_verified_account
 
 OWNER_EMAIL = "owner-analytics@example.com"
@@ -25,6 +26,15 @@ WINDOW = "?days=30"
 @pytest.fixture
 def owner_configured(monkeypatch):
     monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", OWNER_EMAIL)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_app_cache():
+    """The public twins answer from a one-minute cache, and the database here
+    outlives each test, so one test's cached report must not answer the next."""
+    clear_app_cache()
+    yield
+    clear_app_cache()
 
 
 # The database is session-scoped, so the owner account outlives the test that
@@ -178,6 +188,25 @@ async def test_app_activity_serves_what_the_admin_sees(async_client, owner_confi
 
     assert shared.status_code == 200, shared.text
     assert shared.json() == staff.json()
+
+
+@pytest.mark.asyncio
+async def test_the_public_report_is_cached_and_the_admin_one_is_not(async_client, owner_configured):
+    """Anonymous, and up to a year of events per request: the public twin now
+    computes a report at most once a minute per window (20261001-PF1). The
+    admin route, the same handler registered without the cache, stays live."""
+    owner = await _headers(async_client, OWNER_EMAIL)
+    await _seed()
+    first = (await async_client.get(f"/api/analytics/app/overview{WINDOW}")).json()
+
+    await _seed()
+    again = (await async_client.get(f"/api/analytics/app/overview{WINDOW}")).json()
+    live = (await async_client.get(f"/api/admin/analytics/overview{WINDOW}", headers=owner)).json()
+
+    assert again == first, "within the minute the public report is the cached one"
+    assert live["sessions"] == first["sessions"] + 2, "the admin route is never cached"
+    clear_app_cache()
+    assert (await async_client.get(f"/api/analytics/app/overview{WINDOW}")).json() == live
 
 
 @pytest.mark.asyncio
