@@ -27,10 +27,11 @@
     color var(--motion-fast) var(--ease-standard);
 }
 
-/* It rests on the 4% wash, so hovering moves it onto the material - the
-   same wash here left the shadow as the only change. */
+/* It rests on the 4% wash, so the hover lays that wash over the soft fill,
+   as .admin-refresh:hover does - the same wash alone left the shadow as the
+   only change. No glint: it would sit under a single-line label. */
 .privacy-back:hover {
-  background: var(--glass-sheen), var(--surface);
+  background: linear-gradient(var(--wash-raise) 0 0), var(--surface-soft);
   box-shadow: var(--glass-rim), var(--elev-1);
 }
 
@@ -63,6 +64,9 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-rim), var(--elev-1);
+  /* No blur, like every content card (see the Liquid Glass note in
+     styles.css :root); this keeps the stacking context it used to give. */
+  isolation: isolate;
 }
 
 .privacy-card--summary {

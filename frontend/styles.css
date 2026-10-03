@@ -303,38 +303,36 @@
      bottom one reads as the thickness of the glass where a white line alone
      paints nothing. The dark theme lights both ends.
 
-     The rim is the mark of something that floats or can be pressed. Badges,
-     counts and tab strips do neither, and when they wore it too the header
-     and menus stopped reading as a layer apart.
-
      Glint: a band of light along the top edge that is gone within
      --space-lg. It hugs the rim, as Apple's highlight does, and it ends
      before any surface's padding does, so it never sits under type. It
      started as a 135deg wash across the top-left 45% of each surface, and
      measured per pixel that cost the dark theme 10-22% of its contrast under
      the logo, the menu titles and the active pill: white on a near-black
-     ground moves every ratio, and those labels all sit top-left. */
+     ground moves every ratio, and those labels all sit top-left.
+
+     The -dark pair is the dark theme's rim and glint, declared once here so
+     the surfaces that are dark in both themes - the terminal, its chips and
+     the command palette - can name them. Through --glass-rim they took the
+     light theme's 0.6-white glint, a grey haze across a dark title bar
+     (5.09:1 under the terminal title, against 10.16:1 in dark). The dark
+     theme aliases --glass-rim and --glass-sheen to them. */
   --glass-filter: blur(var(--blur-lg)) saturate(var(--glass-saturate));
   --glass-fill: hsl(0, 0%, 100%, 0.65);
   --glass-dense: var(--surface);
   --glass-solid: #fff;
   --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06);
   --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg));
+  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05);
+  --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
 
   /* ---- Glass surfaces (built on the blur + elevation scales) ------------- */
-  --glass-light-border: rgba(255, 255, 255, 0.35);
   --glass-light-shadow: var(--elev-2);
   /* 0.7 let the light page bleed through enough to drop terminal text to
      4.36:1. A terminal should read as a solid surface anyway. */
   --glass-dark-bg: rgba(15, 23, 42, 0.86);
   --glass-dark-border: rgba(255, 255, 255, 0.12);
   --glass-dark-shadow: var(--elev-3);
-  /* The rim and glint for slate glass. The dark theme takes them as its
-     material's, and the surfaces that stay slate in the light theme too take
-     them by name (see .glass-dark) - white at 0.9 and 0.6 is tuned for white
-     glass, and on slate it drew hard white crescents and a grey haze. */
-  --glass-dark-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05);
-  --glass-dark-sheen: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
 
   /* ---- Sheen: the specular layer on glass ------------------------------
      What makes a floating surface read as glass is its lit edge. That edge
@@ -573,18 +571,17 @@ body.dark-theme {
   --fam-nav-soft: rgba(240, 162, 46, 0.18);
   --code-action: #93c5fd;
   --code-action-hover: #fff;
-  --glass-light-border: rgba(255, 255, 255, 0.14);
   /* Liquid Glass, dark. Slate-900 at the header's 0.72 and the menus' 0.92,
      the values those surfaces already wore. Moving them onto --surface's
      lighter hsl(210, 30%, 12%) to make one dark tint was tried and measured:
      it cost up to 5% of the contrast under every label for a hue shift
      nobody would see. The rim is white at both ends, steeply falling off,
-     because here white IS specular. */
+     because here white IS specular - the -dark pair on :root. */
   --glass-fill: rgba(15, 23, 42, 0.72);
   --glass-dense: rgba(15, 23, 42, 0.92);
   --glass-solid: #0f172a;
-  --glass-rim: var(--glass-dark-rim);
-  --glass-sheen: var(--glass-dark-sheen);
+  --glass-rim: var(--glass-rim-dark);
+  --glass-sheen: var(--glass-sheen-dark);
   /* The values the hardcoded rules already painted - see the :root note. */
   --sheen-edge: rgba(255, 255, 255, 0.12);
   --sheen-edge-strong: rgba(255, 255, 255, 0.14);
@@ -861,30 +858,26 @@ body {
 /* Base Glassmorphism Utility Classes */
 /* No var() fallbacks: every token is always declared, and the fallbacks
    that were here contradicted their tokens (TOK-5) - one still carried the
-   0.7 terminal alpha its own token's note says failed contrast. */
+   0.7 terminal alpha its own token's note says failed contrast.
+   The light tile edges in --border like every other card: its own white
+   0.35 hairline was tuned for a 0.22-white tile, and on the 0.92 fill it
+   now wears it painted nothing. */
 .glass-light {
   background: var(--glass-sheen), var(--card-bg);
-  border: 1px solid var(--glass-light-border);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--glass-rim), var(--glass-light-shadow);
 }
 
+/* Dark in both themes, so it names the dark rim and glint rather than the
+   theme's (see the -dark pair in :root). */
 .glass-dark {
-  background: var(--glass-sheen), var(--glass-dark-bg);
+  background: var(--glass-sheen-dark), var(--glass-dark-bg);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-dark-border);
   border-radius: var(--radius-md);
-  box-shadow: var(--glass-rim), var(--glass-dark-shadow);
-}
-
-/* Slate in both themes, so slate's rim and glint in both. Custom properties
-   inherit, which carries them to the terminal chips too. */
-.glass-dark,
-.terminal-panel,
-.cmd-palette-box {
-  --glass-rim: var(--glass-dark-rim);
-  --glass-sheen: var(--glass-dark-sheen);
+  box-shadow: var(--glass-rim-dark), var(--glass-dark-shadow);
 }
 
 /* Loading Skeleton Styles */
@@ -1344,7 +1337,7 @@ body.dark-theme header.scrolled {
   min-height: 36px;
   box-sizing: border-box;
   text-decoration: none;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 
   /* The active pill is the only nav state with a visible border. Adding that
      border only on .active grew the link by 2px - these are auto-width
@@ -1364,22 +1357,24 @@ body.dark-theme header.scrolled {
   position: relative;
 }
 
+/* A ghost at rest; every state that paints a fill wears the material's lit
+   edge (see the pill rules in docs/DESIGN.md#liquid-glass). */
 #nav-menu a.active {
   background: var(--accent-soft);
   color: var(--accent-text);
   border-color: var(--accent-mild);
-  box-shadow: 0 0 14px var(--accent-soft), inset 0 0 8px var(--accent-soft);
+  box-shadow: var(--glass-rim), 0 0 14px var(--accent-soft), inset 0 0 8px var(--accent-soft);
   font-weight: 700;
 }
 
+/* --wash-raise is the hover fill every pill uses, in both themes - it
+   replaces two literals, the light one a near-black that the dark theme had
+   to override. */
 #nav-menu a:not(.active):hover {
   color: var(--text);
-  background: hsl(0, 0%, 11%, 0.05);
+  background: var(--wash-raise);
+  box-shadow: var(--glass-rim);
   transform: translateY(-1px);
-}
-
-body.dark-theme #nav-menu a:not(.active):hover {
-  background: hsl(0, 0%, 98%, 0.10);
 }
 
 /* Shared Dropdown / Slide-out Panel Header & Controls */
@@ -1435,6 +1430,7 @@ body.dark-theme #nav-menu a:not(.active):hover {
   border-radius: 50%;
   background: var(--skill-bg);
   border: 1px solid var(--border);
+  box-shadow: var(--glass-rim);
   color: var(--muted);
   cursor: pointer;
   font-size: var(--text-xs);
@@ -2195,7 +2191,7 @@ body:not(.dark-theme) .token-number {
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--sheen-edge-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--glass-rim), var(--elev-4);
 }
 
@@ -2329,23 +2325,14 @@ body:not(.dark-theme) .token-number {
 /* #endregion */
 
 /* #region LAYOUT & PAGE SHELL -----------------------------------------*/
-/* Utility Classes */
-/* Content cards are not glass, so they carry no backdrop-filter (see the
-   Liquid Glass note in :root). This list blurred them once, behind fills
-   at 0.92 that let 8% of it through. The blur was also giving each card a
-   stacking context, which the z-indexed media and sheen layers inside them
-   are positioned against, so `isolation` keeps that part at no GPU cost.
-   Unlike the blur, it is not a containing block for fixed descendants. */
-.item,
-.stat-card,
-.skill-group,
-.hobby-card,
-.app-tile,
-.contact-section,
-.act-card,
-.act-bar {
-  isolation: isolate;
-}
+/* The shared blur list that sat here (.item, .skill-group, .act-card,
+   .act-bar) is gone. Content cards are not glass, so none of them blurs
+   (see the Liquid Glass note in :root): behind a 0.92 fill only 8% of the
+   blur showed, and with the backdrop fixed it was redone every scrolled
+   frame. Each card names `isolation: isolate` in its own rule instead. That
+   keeps the stacking context the blur used to give it, which the z-indexed
+   media and sheen layers inside are positioned against, without the GPU
+   pass or a containing block for fixed descendants. */
 
 /* Main Content */
 main {
@@ -2672,14 +2659,10 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   /* BUG FIX ROOT CAUSE: the mobile `.hero` rule set `text-align: center`, and
      the panel inherited it - command output, list rows and the padEnd()
      columns all rendered centre-ragged. A shell is always flush left, so the
-     panel states it explicitly instead of depending on its ancestor. */
+     panel states it explicitly instead of depending on its ancestor.
+     Surface, edge, radius and shadow come from .glass-dark, which the markup
+     puts on the same element; restating them here was CRD-2. */
   text-align: left;
-  border: 1px solid var(--glass-dark-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-sheen), var(--glass-dark-bg);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
-  box-shadow: var(--glass-rim), var(--glass-dark-shadow);
   overflow: hidden;
   width: 100%;
   max-width: 100%;
@@ -2812,7 +2795,7 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   color: var(--terminal-text);
   border: 1px solid rgb(142 161 201 / 25%);
   background: rgb(142 161 201 / 8%);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 4px 10px;
   /* Inert labels: the old `cursor: pointer` advertised a click that no
      handler ever implemented. */
@@ -2825,9 +2808,11 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
     color var(--motion-base) var(--ease-standard);
 }
 
+/* Terminal ink, not --accent-text: the panel is dark in both themes, and the
+   light theme's accent text is a dark amber - 1.42:1 on a hovered chip. */
 .terminal-tags span:hover {
   border-color: var(--accent-fill);
-  color: var(--accent-text);
+  color: var(--terminal-green);
   background: var(--accent-soft);
 }
 
@@ -2851,7 +2836,7 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   padding: var(--space-xs) var(--space-md);
   min-height: var(--min-touch-target);
   cursor: pointer;
-  box-shadow: var(--glass-rim);
+  box-shadow: var(--glass-rim-dark);
   transition:
     transform var(--motion-base) var(--ease-press),
     border-color var(--motion-base) var(--ease-standard),
@@ -2869,9 +2854,9 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
 .terminal-chip:focus-visible {
   transform: translateY(-1px);
   border-color: var(--accent-fill);
-  color: var(--accent-text);
+  color: var(--terminal-green);
   background: var(--accent-soft);
-  box-shadow: var(--glass-rim), var(--elev-1);
+  box-shadow: var(--glass-rim-dark), var(--elev-1);
 }
 
 .terminal-block {
@@ -4382,18 +4367,8 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-  .home-btn,
-  .home-social {
-    transition: none;
-  }
-
-  .home-btn:hover,
-  .home-social:hover {
-    transform: none;
-  }
-}
+/* Reduced motion for these two lives with the other glass controls in the
+   ACCESSIBILITY region's :where() rule, which already flattened both. */
 
 /* #endregion */
 
@@ -4496,6 +4471,16 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
+/* The blur belongs to the two that sit on the page, over the backdrop their
+   4% wash lets through. .act-fam sits inside the filter card: a pass behind
+   a pill there only blurs that card's own 0.92 fill, so it paints nothing
+   and costs a compositing layer per pill. */
+.app-filter-chip,
+.exp-toggle-all {
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+}
+
 /* Items / Cards */
 .item {
   background: var(--glass-sheen), var(--card-bg);
@@ -4513,6 +4498,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   box-shadow: var(--glass-rim), var(--elev-1);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* Glassmorphism effect on hover */
@@ -4681,7 +4667,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   margin: 0;
   padding: var(--card-pad-block) var(--card-pad-inline);
   border-radius: var(--radius);
-  background: var(--glass-sheen), var(--card-bg);
+  /* Fill and blur are .item's material; only the height differs. */
   box-shadow: var(--glass-rim), var(--elev-2);
   transition:
     border-color var(--motion-medium) var(--ease-standard),
@@ -4895,17 +4881,12 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding-bottom: var(--space-lg);
 }
 
-/* Shape comes from the shared pill rule above; the ink, the edge and the
-   placement are this one's. It is an outlined accent pill, as "Ask my AI" is:
-   in the base's --muted on a 4% wash it read as a disabled control. The
-   margin covers the fallback placement in js/experience-groups.js, where the
-   button lands on its own line above the list because the document has no
-   controls row. */
+/* Shape and states come from the shared pill rule in the APPS region; only the
+   placement is specific to this one. The margin covers the fallback placement
+   in js/experience-groups.js, where the button lands on its own line above the
+   list because the document has no controls row. */
 .exp-toggle-all {
   margin-bottom: var(--space-sm);
-  color: var(--accent-text);
-  background: transparent;
-  border-color: var(--control-accent-border);
 }
 
 /* In the controls row, which is where it normally lands. `auto` on the inline
@@ -5113,6 +5094,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   margin-top: var(--page-card-offset);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .contact-section::before {
@@ -5835,10 +5817,10 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   transition:
     transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard),
-    border-color var(--motion-medium) var(--ease-standard),
-    background-color var(--motion-medium) var(--ease-standard);
+    border-color var(--motion-medium) var(--ease-standard);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* The hover treatment is two pseudo-elements that cost nothing at rest: a
@@ -5877,16 +5859,26 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   transform: translateY(-4px);
   border-color: var(--accent-mild);
   box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
-  /* Tint the fill, never replace it. This was `background: var(--sheen-wash)`,
-     set when .glass-light rested at 0.22: resting at --card-bg's 0.92, that
-     swap turned the tile see-through mid-lift and dropped its glint. Moving
-     only the colour keeps the glint, keeps the fill and lets it animate. */
-  background-color: color-mix(in srgb, var(--accent-fill) 15%, var(--card-bg));
 }
 
-body.dark-theme .stat-card:hover {
+/* The hover wash layers over the tile's dense fill instead of replacing it.
+   As the whole background it left a 0.92 tile at a 10% wash - see-through on
+   hover, and the light skill label fell to 4.73:1 over the backdrop. A
+   one-colour gradient is how one translucent colour stacks on another in a
+   single background, and the fill is the same in both states, so nothing
+   here needs a background transition. The dark theme takes no wash at all:
+   any lift of the slate ground costs the amber skill label (10% white
+   measured 4.26:1, the old slate-800 4.90), and the lighter edge, the lift
+   and the glow already carry the hover there. */
+.stat-card:hover,
+.skill-group:hover {
+  background: var(--glass-sheen), linear-gradient(var(--sheen-wash) 0 0), var(--card-bg);
+}
+
+body.dark-theme .stat-card:hover,
+body.dark-theme .skill-group:hover {
   border-color: rgba(255, 255, 255, 0.28);
-  background-color: color-mix(in srgb, #fff 10%, var(--card-bg));
+  background: var(--glass-sheen), var(--card-bg);
 }
 
 .stat-card:hover::before {
@@ -6200,10 +6192,10 @@ header.scrolled .logo-text:hover {
   transition:
     transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard),
-    border-color var(--motion-medium) var(--ease-standard),
-    background-color var(--motion-medium) var(--ease-standard);
+    border-color var(--motion-medium) var(--ease-standard);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* A single amber wash that fades in on hover - same idea as .stat-card's
@@ -6226,13 +6218,6 @@ header.scrolled .logo-text:hover {
   transform: translateY(-4px);
   box-shadow: var(--glass-rim), var(--elev-3), 0 0 24px var(--accent-soft);
   border-color: var(--accent-fill);
-  /* A tint over the fill, as .stat-card:hover explains. */
-  background-color: color-mix(in srgb, var(--accent-fill) 15%, var(--card-bg));
-}
-
-body.dark-theme .skill-group:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background-color: color-mix(in srgb, #fff 10%, var(--card-bg));
 }
 
 .skill-group:hover::before {
@@ -6585,15 +6570,20 @@ body.dark-theme .skill-group:hover {
   pointer-events: none;
 }
 
+/* A toast floats over whatever the page is showing, so it is the floating
+   layer's dense material, not an opaque --bg slab with its own shadow. The
+   14px top padding clears the glint (gone by 16px) before the glyphs start. */
 .toast {
-  background: var(--bg);
+  background: var(--glass-sheen), var(--surface);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 14px 20px;
   font-size: var(--text-body-sm);
   font-weight: 600;
   color: var(--text);
-  box-shadow: 0 12px 32px hsl(0, 0%, 0%, 0.18), 0 0 0 1px var(--border);
+  box-shadow: var(--glass-rim), var(--elev-3);
   opacity: 0;
   transform: translateX(30px) scale(0.95);
   transition:
@@ -7321,7 +7311,7 @@ body.dark-theme .skill-group:hover {
     background: var(--accent-soft);
     color: var(--accent-text);
     border-color: var(--accent-mild);
-    box-shadow: 0 0 14px var(--accent-soft);
+    box-shadow: var(--glass-rim), 0 0 14px var(--accent-soft);
     font-weight: 700;
   }
 
@@ -7677,7 +7667,15 @@ body.dark-theme .skill-group:hover {
      so `!important` beats every hover transform but still loses to the
      phone skills carousel's own `!important` translateX, which is layout,
      not feedback. */
-  :where(.item, .stat-card, .skill-group, .hobby-card, .app-tile, a.app-tile, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top):is(:hover, :active, :focus-visible) {
+  :where(.item, .stat-card, .skill-group, .hobby-card, .app-tile, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top, .terminal-chip, .contact-prompt, .theme-save-confirm, .theme-save-cancel):is(:hover, :active, :focus-visible) {
+    transform: none !important;
+  }
+
+  /* The icons those hovers nudge - the hobby watermark and glyph, the nav
+     sheet's icon and arrow, a CTA's arrow. None of them has a resting
+     transform, so `none` cannot move one at rest; the active sheet row's
+     arrow does (2px), which is why that row is left out. */
+  :where(.hobby-card, .app-tile, .btn, .contact-submit-btn, #nav-menu a:not(.active)):is(:hover, :focus-visible) :where(i, .hobby-watermark, .hobby-glyph, .nav-icon, .nav-arrow) {
     transform: none !important;
   }
 }
@@ -7815,15 +7813,18 @@ body.dark-theme .skill-group:hover {
    `prefers-reduced-transparency` is Chromium-only today; the contrast query
    reaches Safari and Firefox, and the @supports fallbacks reach the rest. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-contrast: high) {
+  /* --glass-dark-bg goes to the dark solid, not --glass-solid: that follows
+     the page theme and is white in light, and the terminal and the command
+     palette keep their light terminal ink in both themes - mapped to
+     --glass-solid they measured 1.33:1. */
   :root,
   body.dark-theme {
     --surface: var(--glass-solid);
     --glass-fill: var(--glass-solid);
     --glass-dense: var(--glass-solid);
-    --glass-dark-bg: var(--glass-solid);
+    --glass-dark-bg: #0f172a;
     --glass-sheen: none;
-    /* The slate surfaces name this one, not --glass-sheen (see .glass-dark). */
-    --glass-dark-sheen: none;
+    --glass-sheen-dark: none;
     --glass-filter: none;
   }
 
@@ -7944,6 +7945,7 @@ body.dark-theme .skill-group:hover {
     box-shadow var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard),
     transform var(--motion-medium) var(--ease-enter);
+  isolation: isolate;
 }
 
 .hobby-card--wide {
@@ -8323,15 +8325,10 @@ body:not(.dark-theme) .site-backdrop::before {
   margin-bottom: var(--space-xl);
 }
 
-.app-filter-chip:hover {
+.app-filter-chip:hover,
+.exp-toggle-all:hover {
   color: var(--text);
   border-color: var(--control-accent-border);
-  box-shadow: var(--glass-rim), var(--elev-1);
-}
-
-/* The outline button's hover: it fills with the accent wash, keeping its ink. */
-.exp-toggle-all:hover {
-  background: var(--accent-soft);
   box-shadow: var(--glass-rim), var(--elev-1);
 }
 
@@ -8386,6 +8383,7 @@ body:not(.dark-theme) .site-backdrop::before {
   transition:
     transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard);
+  isolation: isolate;
 }
 
 /* Scoped to `a.app-tile` rather than `.app-tile`: the shell is also usable by
@@ -8573,6 +8571,7 @@ a.app-tile:active {
   background: var(--wash-raise);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
 }
 
 /* The primary action, and now the only filled element in the tile - it was
@@ -8592,6 +8591,7 @@ a.app-tile:active {
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-full);
   background: var(--accent-fill);
+  box-shadow: var(--glass-rim);
   color: var(--on-accent);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
@@ -8604,7 +8604,7 @@ a.app-tile:hover .app-tile-cta,
 a.app-tile:focus-visible .app-tile-cta {
   background: var(--accent-hover);
   color: var(--on-accent-hover);
-  box-shadow: var(--glow-md);
+  box-shadow: var(--glass-rim), var(--glow-md);
 }
 
 .app-tile-cta i {
@@ -8723,6 +8723,7 @@ a.app-tile:focus-visible .app-tile-cta i {
   transform: scale(1.08);
   background: var(--accent-soft);
   border-color: var(--accent-mild);
+  box-shadow: var(--glass-rim);
 }
 
 .header-icon-btn:active {
@@ -9622,6 +9623,7 @@ nav a:focus-visible .nav-shortcut {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-rim), var(--elev-1);
+  isolation: isolate;
 }
 
 /* Card titles were --text-2xs uppercase --muted - 11px of grey, quieter than
@@ -9677,14 +9679,18 @@ nav a:focus-visible .nav-shortcut {
   transition:
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard);
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .act-tab:hover {
   color: var(--text);
   background: var(--wash-raise);
+  box-shadow: var(--glass-rim);
 }
 
+/* No rim: the selected tab has no fill, only its underline, and a lit edge
+   belongs to a surface. The hover above paints a wash, so it carries one. */
 .act-tab[aria-selected="true"] {
   color: var(--text);
   border-bottom-color: var(--accent-fill);
@@ -9832,6 +9838,7 @@ nav a:focus-visible .nav-shortcut {
   background: var(--accent-fill);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
   cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-standard),
@@ -9942,6 +9949,9 @@ nav a:focus-visible .nav-shortcut {
   background: var(--wash-raise);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  /* No blur of its own: it sits on .act-bar's 0.92 fill, where a blur
+     shows nothing (see .app-filter-chip). */
+  box-shadow: var(--glass-rim);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -12532,7 +12542,9 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   gap: var(--space-sm);
   margin-bottom: var(--space-xs);
   padding: var(--space-sm) 14px;
-  background: var(--glass-sheen), var(--card-bg);
+  /* Floats over the transcript, so it keeps the blur; a single line, so no
+     glint - its 8px padding would put the band under the label. */
+  background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim), var(--elev-2);
@@ -12553,6 +12565,8 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 .ai-jump-btn:hover {
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
   box-shadow: var(--glass-rim), var(--elev-3);
 }
 
@@ -12560,11 +12574,6 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
    so the resting state has to be stated. */
 .ai-jump-btn[hidden] {
   display: none;
-}
-
-.ai-jump-btn:hover {
-  border-color: var(--accent-mild);
-  color: var(--accent-text);
 }
 
 .ai-jump-btn i {
@@ -13369,10 +13378,13 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   height: 32px;
   display: grid;
   place-items: center;
-  background: var(--card-bg);
+  /* A disc floating over the page top while it is pulled: the material. */
+  background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
   border-radius: 50%;
-  box-shadow: var(--elev-2);
+  box-shadow: var(--glass-rim), var(--elev-2);
 }
 
 /* The ring winds up with the pull and is already upright at the threshold, so
@@ -13965,8 +13977,9 @@ body.dark-theme .mobile-bottom-nav {
   overflow: hidden;
   border: 1px solid var(--glass-dark-border);
   border-radius: var(--radius-lg);
-  background: var(--glass-sheen), var(--glass-dark-bg);
-  box-shadow: var(--glass-rim), var(--glass-dark-shadow);
+  /* Dark in both themes, like the terminal: the dark rim and glint. */
+  background: var(--glass-sheen-dark), var(--glass-dark-bg);
+  box-shadow: var(--glass-rim-dark), var(--glass-dark-shadow);
   transform: translateY(0) scale(1);
   transition: transform var(--motion-medium) var(--ease-standard);
 }
@@ -14114,20 +14127,17 @@ body.cmd-palette-open {
 @supports not ((backdrop-filter: blur(var(--blur-sm))) or (-webkit-backdrop-filter: blur(var(--blur-sm)))) {
 
   /* Without the blur, translucent glass is only a see-through card. The
-     floating layer goes solid by redefining the material once - every
-     surface that names these tokens follows with no rule of its own, which
-     is what retired the per-surface header and bottom bar hex values that
-     used to live here. --surface itself, which every content card paints
-     through --card-bg, stays 0.92: near enough opaque that it never needed
-     a fallback. */
+     floating layer's regular fill goes solid by redefining the material once -
+     every surface that names it follows with no rule of its own, which is
+     what retired the per-surface header and bottom bar hex values that used
+     to live here. --surface, and the cards, tiles and menus built on it, stay
+     0.92: near enough opaque that they never needed a fallback. */
   :root,
   body.dark-theme {
     --glass-fill: var(--glass-solid);
-    --glass-light-border: var(--border);
   }
 
-  .glass-dark,
-  .terminal-panel {
+  .glass-dark {
     background: #0f172a;
     border-color: #334155;
   }
