@@ -214,7 +214,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-text, var(--text));
+  color: var(--accent-text);
   transition:
     transform var(--motion-base) var(--ease-standard),
     color var(--motion-base) var(--ease-standard),
@@ -245,8 +245,9 @@
 }
 
 .nav-user-profile:hover {
-  border-color: var(--accent-mild, rgb(225 38 77 / 30%));
-  background-color: var(--accent-soft, rgb(225 38 77 / 20%));
+  border-color: var(--accent-mild);
+  background-color: var(--accent-soft);
+  box-shadow: var(--glass-rim);
 }
 
 .nav-user-profile:focus-visible {
@@ -258,7 +259,7 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background-color: var(--accent-fill, var(--accent));
+  background-color: var(--accent-fill);
   color: var(--on-accent);
   display: flex;
   align-items: center;
@@ -353,8 +354,8 @@
   width: 100%;
   min-height: 52px;
   padding: 24px 40px 8px 14px;
-  background-color: var(--bg, rgb(0 0 0 / 25%));
-  border: 1px solid var(--control-border, rgb(255 255 255 / 15%));
+  background-color: var(--bg);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   color: var(--text);
   /* 16px, not 0.95rem. Mobile Safari zooms the viewport when a focused text
@@ -365,7 +366,7 @@
      still shrinks on focus - that rule is separate and unaffected. */
   font-size: 1rem;
   font-family: inherit;
-  transition: border-color var(--motion-base, 180ms) var(--ease-standard), box-shadow var(--motion-base, 180ms) var(--ease-standard);
+  transition: border-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard);
 }
 
 /* One 2px ring in --accent-text (border + 1px shadow), which clears WCAG
@@ -384,13 +385,13 @@
   left: 14px;
   transform: translateY(-50%);
   transition:
-    top var(--motion-base, 180ms) var(--ease-enter),
-    font-size var(--motion-base, 180ms) var(--ease-standard),
-    color var(--motion-base, 180ms) var(--ease-standard),
-    transform var(--motion-base, 180ms) var(--ease-enter);
+    top var(--motion-base) var(--ease-enter),
+    font-size var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-enter);
   pointer-events: none;
   color: var(--muted);
-  font-size: var(--text-body-sm, 14px);
+  font-size: var(--text-body-sm);
   margin: 0;
   max-width: calc(100% - 56px);
   overflow: hidden;
@@ -417,7 +418,7 @@
   font-size: 0.8rem;
   color: var(--muted);
   text-decoration: none;
-  transition: color var(--motion-base, 180ms) var(--ease-standard);
+  transition: color var(--motion-base) var(--ease-standard);
   font-weight: 500;
   /* Buttons, not <a href="#">: they act, they do not navigate. The reset keeps
      them looking like the links they were. */
@@ -451,7 +452,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transition: color var(--motion-base, 180ms) var(--ease-standard);
+  transition: color var(--motion-base) var(--ease-standard);
   padding: 4px 8px;
   border-radius: 4px;
 }
@@ -477,7 +478,7 @@
   height: 100%;
   width: 0;
   border-radius: 999px;
-  transition: width var(--motion-medium, 240ms) var(--ease-standard), background-color var(--motion-medium, 240ms) var(--ease-standard);
+  transition: width var(--motion-medium) var(--ease-standard), background-color var(--motion-medium) var(--ease-standard);
 }
 
 .password-strength-meter.weak {
@@ -519,14 +520,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: color var(--motion-base, 180ms) var(--ease-standard);
+  transition: color var(--motion-base) var(--ease-standard);
 }
 
 .checklist-item i {
   font-size: 0.8rem;
   width: 14px;
   text-align: center;
-  transition: transform var(--motion-base, 180ms) var(--ease-press);
+  transition: transform var(--motion-base) var(--ease-press);
 }
 
 /* fonts.css maps .far onto the solid face, so fa-circle painted a filled
@@ -598,7 +599,7 @@
   align-items: center;
   justify-content: center;
   z-index: 10;
-  transition: color var(--motion-base, 180ms) var(--ease-standard), transform var(--motion-fast, 120ms) var(--ease-standard);
+  transition: color var(--motion-base) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
 }
 
 .auth-form .floating-label-group .input-wrapper:has(> .password-toggle-btn) input {
@@ -838,8 +839,8 @@
   font-weight: 600;
   cursor: pointer;
   transition:
-    background-color var(--motion-base, 180ms) var(--ease-standard),
-    color var(--motion-base, 180ms) var(--ease-standard);
+    background-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
 }
 
 .btn-revoke-session:hover:not(:disabled) {
