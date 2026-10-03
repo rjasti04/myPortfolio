@@ -21,6 +21,7 @@ const read = (file) =>
 const STYLES = read("styles.css");
 const AUTH = read("auth-modal.css");
 const ADMIN = read("admin.css");
+const PRIVACY = read("privacy.css");
 
 /** Split on `sep` outside parentheses and quotes. */
 function splitTop(text, sep) {
@@ -423,4 +424,61 @@ test("A12: no surface restates what its own class already paints", () => {
     assert.equal(value(".terminal-panel", prop), undefined, `.terminal-panel restates .glass-dark's ${prop}`);
   }
   assert.equal(rulesFor(".ai-jump-btn:hover").length, 1);
+});
+
+// Content, not chrome: these sit in the page, so they wear no blur. Behind a
+// 0.92 fill it showed 8% of the backdrop, and with the backdrop fixed it was
+// redone every scrolled frame under every card on screen. The pills inside
+// them are A4's; the page-level chips keep theirs.
+const CONTENT = [
+  ".item",
+  "#resume .item",
+  ".glass-light",
+  ".stat-card",
+  ".skill-group",
+  ".hobby-card",
+  ".app-tile",
+  ".contact-section",
+  ".act-card",
+  ".act-bar",
+  ".ai-container",
+  ".admin-state-card",
+  ".admin-card",
+  ".admin-kpi",
+];
+
+test("R15: content cards carry no backdrop-filter, and keep their stacking context", () => {
+  for (const r of RULES) {
+    const hit = r.selectors.find((s) => CONTENT.includes(s));
+    if (!hit) continue;
+    for (const prop of ["backdrop-filter", "-webkit-backdrop-filter"]) {
+      assert.ok(!r.decls.has(prop), `${hit} (${r.at || "top level"}) sets ${prop}`);
+    }
+  }
+  const privacyCard = parse(PRIVACY).filter((r) => r.selectors.includes(".privacy-card"));
+  assert.ok(privacyCard.length, "no .privacy-card rule");
+  for (const r of privacyCard) assert.ok(!r.decls.has("backdrop-filter"), ".privacy-card sets backdrop-filter");
+  assert.ok(privacyCard.some((r) => r.decls.get("isolation") === "isolate"), ".privacy-card lost its stacking context");
+  // The blur was also their stacking context; isolation keeps that part.
+  for (const sel of CONTENT.filter((s) => !["#resume .item", ".glass-light"].includes(s))) {
+    assert.equal(value(sel, "isolation"), "isolate", `${sel} lost its stacking context`);
+  }
+});
+
+test("R16: the rim lights the top edge, with a return along the bottom", () => {
+  // Offset 1px 1px, it drew a diagonal crescent on every capsule.
+  for (const token of ["--glass-rim", "--glass-rim-dark"]) {
+    assert.match(value(":root", token) ?? "", /^inset 0 1px 0 .+, inset 0 -1px 0 .+$/, `:root ${token}`);
+  }
+});
+
+test("R17: the privacy back link goes denser on hover, and the résumé action is a capsule", () => {
+  let hover;
+  for (const r of parse(PRIVACY)) {
+    if (r.at === "" && r.selectors.includes(".privacy-back:hover") && r.decls.has("background")) hover = r.decls.get("background");
+  }
+  // Its rest is the 4% wash, so the same wash on hover changed nothing but the
+  // shadow. A3's pattern: the wash over a denser fill, and no glint under the label.
+  assert.equal(hover, "linear-gradient(var(--wash-raise) 0 0), var(--surface-soft)");
+  assert.equal(value(".section-actions .btn", "border-radius"), "var(--radius-full)");
 });

@@ -277,7 +277,10 @@
      Modelled on Apple's Liquid Glass, and used the way its HIG uses it: on the
      functional layer that floats above content - the header, its menus and
      sheets, the chat window, the modal sheets, the floating discs - not on
-     the content cards, which only borrow the rim. One filter, two levels of
+     the content cards, which borrow the rim and glint but never the blur:
+     behind a 0.92 fill only 8% of a blurred backdrop reaches the eye, and
+     with the backdrop fixed that blur is redone every scrolled frame, under
+     every card on screen. One filter, two levels of
      fill, a lit edge and a specular glint; elevation is the --elev-* ramp.
      Every surface names these rather than restating them, which is what lets
      the three preferences that ask for less glass (reduced transparency, more
@@ -291,12 +294,14 @@
      under it - the glass going denser over busy content, as Liquid Glass
      adapts. --glass-solid is the opaque stand-in every fallback reaches for.
 
-     Rim: two inset shadows, lit at the top left with a return at the bottom
-     right, so the edge follows border-radius with no pseudo-element. White
+     Rim: two inset shadows, lit along the top edge with a return along the
+     bottom, so the edge follows border-radius with no pseudo-element. It was
+     offset 1px 1px, lit top-left: on a capsule that draws a diagonal
+     crescent, which reads as a bevel rather than light from above. White
      is specular only on a darker ground (see --sheen-edge below), so on this
-     near-white theme the return goes dark: a white top-left line over a
-     slate bottom-right one reads as the thickness of the glass where a white
-     line alone paints nothing. The dark theme lights both ends.
+     near-white theme the return goes dark: a white top line over a slate
+     bottom one reads as the thickness of the glass where a white line alone
+     paints nothing. The dark theme lights both ends.
 
      Glint: a band of light along the top edge that is gone within
      --space-lg. It hugs the rim, as Apple's highlight does, and it ends
@@ -316,9 +321,9 @@
   --glass-fill: hsl(0, 0%, 100%, 0.65);
   --glass-dense: var(--surface);
   --glass-solid: #fff;
-  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.9), inset -1px -1px 0 hsl(220, 39%, 11%, 0.06);
+  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06);
   --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg));
-  --glass-rim-dark: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05);
+  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05);
   --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
 
   /* ---- Glass surfaces (built on the blur + elevation scales) ------------- */
@@ -859,8 +864,6 @@ body {
    now wears it painted nothing. */
 .glass-light {
   background: var(--glass-sheen), var(--card-bg);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--glass-rim), var(--glass-light-shadow);
@@ -2323,8 +2326,13 @@ body:not(.dark-theme) .token-number {
 
 /* #region LAYOUT & PAGE SHELL -----------------------------------------*/
 /* The shared blur list that sat here (.item, .skill-group, .act-card,
-   .act-bar) is gone: every member names the material in its own rule, or
-   through .glass-light, so the list only restated it. */
+   .act-bar) is gone. Content cards are not glass, so none of them blurs
+   (see the Liquid Glass note in :root): behind a 0.92 fill only 8% of the
+   blur showed, and with the backdrop fixed it was redone every scrolled
+   frame. Each card names `isolation: isolate` in its own rule instead. That
+   keeps the stacking context the blur used to give it, which the z-indexed
+   media and sheen layers inside are positioned against, without the GPU
+   pass or a containing block for fixed descendants. */
 
 /* Main Content */
 main {
@@ -4463,10 +4471,10 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-fast) var(--ease-standard);
 }
 
-/* The blur belongs to the two that sit on the page. .act-fam sits inside the
-   filter card, which already blurs: a second pass behind a pill only
-   re-blurs that card's own dense fill, so it paints nothing and costs a
-   compositing layer per pill - the modal sheets' rule, one level down. */
+/* The blur belongs to the two that sit on the page, over the backdrop their
+   4% wash lets through. .act-fam sits inside the filter card: a pass behind
+   a pill there only blurs that card's own 0.92 fill, so it paints nothing
+   and costs a compositing layer per pill. */
 .app-filter-chip,
 .exp-toggle-all {
   backdrop-filter: var(--glass-filter);
@@ -4476,8 +4484,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 /* Items / Cards */
 .item {
   background: var(--glass-sheen), var(--card-bg);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--border);
   padding: var(--space-2xl);
   border-radius: var(--radius);
@@ -4487,10 +4493,12 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     box-shadow var(--motion-medium) var(--ease-standard),
     background-color var(--motion-medium) var(--ease-standard),
     transform var(--motion-medium) var(--ease-enter);
-  /* Dense Liquid Glass: top glint, vibrancy filter and specular rim on measured fill */
+  /* Content, not chrome: the material's glint and rim on the measured fill,
+     with no blur (see the Liquid Glass note in :root). */
   box-shadow: var(--glass-rim), var(--elev-1);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* Glassmorphism effect on hover */
@@ -4594,6 +4602,13 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   align-items: center;
   gap: var(--space-lg);
   margin: 0 0 var(--space-2xl);
+}
+
+/* A capsule, as every other page-level action is - the hero's Resume and
+   Ask my AI, the home buttons, "Expand all" beside it. .btn keeps
+   --radius-md for the sheets and forms it also serves. */
+.section-actions .btn {
+  border-radius: var(--radius-full);
 }
 
 /* The secondary action. A button beside a button reads as a choice between
@@ -5075,12 +5090,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background: var(--glass-sheen), var(--card-bg);
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-rim), var(--elev-2);
   margin-top: var(--page-card-offset);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .contact-section::before {
@@ -5806,6 +5820,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     border-color var(--motion-medium) var(--ease-standard);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* The hover treatment is two pseudo-elements that cost nothing at rest: a
@@ -6180,6 +6195,7 @@ header.scrolled .logo-text:hover {
     border-color var(--motion-medium) var(--ease-standard);
   position: relative;
   overflow: hidden;
+  isolation: isolate;
 }
 
 /* A single amber wash that fades in on hover - same idea as .stat-card's
@@ -7923,14 +7939,13 @@ header.scrolled .logo-text:hover {
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-rim), var(--elev-1);
   transform-style: preserve-3d;
   transition:
     box-shadow var(--motion-medium) var(--ease-standard),
     border-color var(--motion-medium) var(--ease-standard),
     transform var(--motion-medium) var(--ease-enter);
+  isolation: isolate;
 }
 
 .hobby-card--wide {
@@ -8362,14 +8377,13 @@ body:not(.dark-theme) .site-backdrop::before {
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-rim), var(--elev-1);
   color: inherit;
   text-decoration: none;
   transition:
     transform var(--motion-medium) var(--ease-enter),
     box-shadow var(--motion-medium) var(--ease-standard);
+  isolation: isolate;
 }
 
 /* Scoped to `a.app-tile` rather than `.app-tile`: the shell is also usable by
@@ -9608,9 +9622,8 @@ nav a:focus-visible .nav-shortcut {
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-rim), var(--elev-1);
+  isolation: isolate;
 }
 
 /* Card titles were --text-2xs uppercase --muted - 11px of grey, quieter than
@@ -9936,7 +9949,8 @@ nav a:focus-visible .nav-shortcut {
   background: var(--wash-raise);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
-  /* No blur of its own: .act-bar behind it already blurs (see .app-filter-chip). */
+  /* No blur of its own: it sits on .act-bar's 0.92 fill, where a blur
+     shows nothing (see .app-filter-chip). */
   box-shadow: var(--glass-rim);
   overflow-x: auto;
   scrollbar-width: none;
@@ -11369,8 +11383,10 @@ nav a:focus-visible .nav-shortcut {
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
+  /* The page's shell, not chrome over it: --card-bg's 0.92 and no blur (see
+     the Liquid Glass note in :root). The rail, its scrim and the session
+     menu are z-indexed against this box, so it keeps a stacking context. */
+  isolation: isolate;
   overflow: hidden;
   box-shadow: var(--glass-rim), var(--elev-3);
 }

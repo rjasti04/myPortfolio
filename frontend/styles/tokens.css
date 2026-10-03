@@ -188,14 +188,14 @@
   --glass-fill: hsl(0, 0%, 100%, 0.65); /* n=2 @styles.css:1169 */
   --glass-dense: var(--surface); /* n=5 @styles.css:1206 */
   --glass-solid: #fff; /* via=--surface,--glass-fill,--glass-dense (fallbacks only) */
-  --glass-rim: inset 1px 1px 0 hsl(0, 0%, 100%, 0.9), inset -1px -1px 0 hsl(220, 39%, 11%, 0.06); /* n=23 @styles.css:860 */
+  --glass-rim: inset 0 1px 0 hsl(0, 0%, 100%, 0.9), inset 0 -1px 0 hsl(220, 39%, 11%, 0.06); /* n=23 @styles.css:860 */
   --glass-sheen: linear-gradient(hsl(0, 0%, 100%, 0.6), transparent var(--space-lg)); /* n=11 @styles.css:1169 */
   /* The dark rim and glint, theme-invariant, for the surfaces that are dark in
      both themes; the dark theme aliases --glass-rim and --glass-sheen to them
      (glass consistency audit, 2026-10-02). The translucent light-tile fill,
      edge and blur and the dark panel blur were retired the same day: no
      consumer was left. */
-  --glass-rim-dark: inset 1px 1px 0 hsl(0, 0%, 100%, 0.16), inset -1px -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
+  --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
   --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 @styles.css:872 */
   --glass-light-shadow: var(--elev-2); /* n=1 @styles.css:820 ON-ROOT */
   --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=3 @styles.css:824 */

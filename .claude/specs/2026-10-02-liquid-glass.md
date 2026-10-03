@@ -19,14 +19,17 @@ sits in the file.
 | R3 | The functional surfaces `header`, `.header-dropdown-container`, `#nav-menu` (≤1150px sheet), `.nav-user-dropdown`, `.custom-color-popover` and `.chat-dialog` each set `backdrop-filter` and `-webkit-backdrop-filter` to `var(--glass-filter)`, and put `var(--glass-rim)` first in `box-shadow` | Test |
 | R4 | The header's fill is `var(--glass-sheen), var(--glass-fill)` at rest and `var(--glass-sheen), var(--glass-dense)` when `.scrolled`, in both themes. `.header-dropdown-container`, the `#nav-menu` sheet, `.custom-color-popover` and `.nav-user-dropdown` take `var(--glass-dense)`. No `rgba(15, 23, 42, …)` literal remains in those rules, only in the token declarations | Test |
 | R5 | The modal sheets `.auth-modal-content`, `.confirm-modal-panel` and `.pdf-modal-panel` carry `var(--glass-sheen)` in `background` and `var(--glass-rim)` in `box-shadow`. The overlays `.confirm-modal`, `.pdf-modal` and `.auth-modal-overlay` declare `-webkit-backdrop-filter` | Test |
-| R6 | The content cards `.item`, `.stat-card` and `.skill-group` include `var(--glass-rim)` in their resting and hover `box-shadow`. Their fills are unchanged: `.item` keeps `var(--card-bg)`, and `--glass-light-bg` keeps `rgba(255, 255, 255, 0.22)` and `rgba(30, 41, 59, 0.45)` | Test |
+| R6 | The content cards `.item`, `.stat-card` and `.skill-group` include `var(--glass-rim)` in their resting and hover `box-shadow`. `.item` and `.glass-light` paint `var(--glass-sheen), var(--card-bg)`. *(2026-10-03: this pinned `--glass-light-bg`, which kept passing after `.glass-light` stopped painting it. The hovers are now the consistency audit's A3, and the retired tokens its A8.)* | Test |
 | R7 | The controls `.header-icon-btn`, `.home-btn`, `.btn` and the desktop `#nav-menu a` ease `transform` on `--ease-press`, and `.header-icon-btn:active` and `.home-btn:active` press with `scale()` below 1 | Test |
 | R8 | One `@media` block covering `prefers-reduced-transparency: reduce` and `prefers-contrast: more` sets `--glass-filter: none` and `--surface`, `--glass-fill` and `--glass-dense` to `var(--glass-solid)` on `:root, body.dark-theme`, and makes `.home-hero` opaque | Test |
 | R9 | The `prefers-reduced-motion: reduce` block gives `transform: none` to the hover and active states of the R6 cards and the R7 controls | Test |
 | R10 | `@supports not (backdrop-filter …)` answers through token overrides. The per-surface `header` / `.mobile-bottom-nav` hex fallbacks are gone | Test |
 | R11 | No contrast regression. Measured per pixel in both themes at 1440×900 and 390×844, before and after on the same harness, over the nav labels at rest and at eight scroll positions, the active nav pill, the logo, the dropdown, nav-sheet and auth labels, the stat and skill labels, and the résumé text. Two metrics are used. The **glyph-mask worst** scores only the pixels the ink covers, by diffing the render with and without type; it must stay within 2% of baseline everywhere. The **line-box worst**, the `docs/FRONTEND.md#the-hero-glass-frame` method, must stay within 2% except where a line box reaches into the glass edge, and any such row is recorded with its cause. Every figure under either metric clears 4.5:1 | Measurement table in the delivery summary and in `docs/DESIGN.md` |
-| R12 | The CSS bundle stays within `BUDGETS_KIB.css` (324) | `npm test` (`scripts/tests/build.test.js`) |
+| R12 | The CSS bundle stays within `BUDGETS_KIB.css` (324 at the time; 326 since, per `scripts/build.mjs`) | `npm test` (`scripts/tests/build.test.js`) |
 | R13 | Lint, docs and CSP gates stay green | `npm run lint`, `python3 scripts/check_docs.py`, `python3 scripts/check_csp_hashes.py` |
+| R15 | *(2026-10-03 review.)* No content card sets `backdrop-filter`: `.item`, `#resume .item`, `.glass-light`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`, `.contact-section`, `.act-card`, `.act-bar`, `.ai-container`, `.admin-state-card`, `.admin-card`, `.admin-kpi` and `.privacy-card`, and each card names `isolation: isolate` to keep its stacking context. The pills inside them are the audit's A4, and the page-level chips keep their blur | Test |
+| R16 | *(2026-10-03 review.)* `--glass-rim` and `--glass-rim-dark` are lit `inset 0 1px 0` with an `inset 0 -1px 0` return, not offset `1px 1px`. Which surfaces take the dark pair is the audit's A2 | Test |
+| R17 | *(2026-10-03 review.)* `.privacy-back:hover` paints `linear-gradient(var(--wash-raise) 0 0), var(--surface-soft)`, denser than its 4% resting wash and with no glint under the label, and `.section-actions .btn` names `border-radius: var(--radius-full)`. *(The review also took the rim off pills and badges; the audit's A6 and A9 keep it on every filled pill and state, and they won the merge.)* | Test |
 | R14 | The docs match. `docs/DESIGN.md` describes the material and the three fallbacks. Part 1 of `frontend/styles/tokens.css` mirrors the new and changed tokens. The glass row in `docs/design-system.md` no longer claims seven literal `saturate(180%)` rules | `grep` for `--glass-rim` in all three, and `grep -c 'saturate(180%)'` on `docs/design-system.md` is 0 |
 
 ---
@@ -81,7 +84,7 @@ None.
 
 | R-ID | Proven by |
 | :--- | :--- |
-| R1–R10 | `frontend/tests/liquid-glass.test.js` under `npm test` |
+| R1–R10, R15–R17 | `frontend/tests/liquid-glass.test.js` under `npm test` |
 | R11 | Per-pixel measurement (Playwright + system Chromium, scratch script, both themes, before/after), with the table recorded in `docs/DESIGN.md` |
 | R12 | `npm test` → `scripts/tests/build.test.js` budget assertion |
 | R13 | `npm run lint`; `python3 scripts/check_docs.py`; `python3 scripts/check_csp_hashes.py` |

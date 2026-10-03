@@ -64,15 +64,22 @@
   min-height: 60vh;
 }
 
-/* Every glass surface on the page, blurred once. */
-.admin-state-card,
-.admin-card,
-.admin-kpi,
+/* The glass on the page, blurred once: the two controls, whose 0.70 fill
+   lets the blur show, and the floating tooltip. */
 .admin-window,
 .admin-refresh,
 .admin-trend-tip {
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
+}
+
+/* The cards are content behind --card-bg's 0.92, so they take no blur (see
+   the Liquid Glass note in styles.css :root) - only the stacking context it
+   used to give them, which the chart tooltip inside is layered against. */
+.admin-state-card,
+.admin-card,
+.admin-kpi {
+  isolation: isolate;
 }
 
 .admin-state-card {

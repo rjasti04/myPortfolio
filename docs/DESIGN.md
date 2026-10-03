@@ -99,9 +99,14 @@ and used where Apple's HIG uses it: on the functional layer above content. That
 means the header, its menus and sheets, the account dropdown, the colour
 popover, the chat window, the three modal sheets and the two floating discs.
 Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`,
-`.app-tile`, the activity and admin cards) borrow the rim, the top glint and the
-vibrancy filter. They keep the measured dense fill (`var(--card-bg)`) that
+`.app-tile`, `.contact-section`, the activity and admin cards, the AI page's
+`.ai-container` and the privacy card) borrow the rim and the top glint, but
+never the blur. They keep the measured dense fill (`var(--card-bg)`) that
 protects their text over the circuit backdrop, and the `--border` hairline.
+Behind 0.92 only 8% of a blurred backdrop reaches the eye, and with the
+backdrop fixed that blur is redone on every scrolled frame, under every card
+on screen. `isolation: isolate` keeps the stacking context the blur used to
+give them.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |
@@ -109,7 +114,7 @@ protects their text over the circuit backdrop, and the `--border` hairline.
 | `--glass-fill` | white 0.65 | slate-900 0.72 | Regular: the header at rest |
 | `--glass-dense` | `var(--surface)`, white 0.92 | slate-900 0.92 | Dense: menus, sheets, the header once content scrolls under it |
 | `--glass-solid` | `#fff` | `#0f172a` | The opaque stand-in every fallback reaches for |
-| `--glass-rim` | white inset top-left, slate inset bottom-right | white at both, steep falloff | The lit edge |
+| `--glass-rim` | white inset along the top, slate inset along the bottom | white at both, steep falloff | The lit edge |
 | `--glass-sheen` | white 0.6 → transparent over `--space-lg` | white 0.1 → transparent | The specular glint along the top edge |
 | `--glass-rim-dark`, `--glass-sheen-dark` | the dark values | same; the dark theme aliases `--glass-rim` and `--glass-sheen` to them | Surfaces that are dark in both themes: the terminal, its chips and the command palette |
 
@@ -127,8 +132,10 @@ to a literal.
   first.
 - **The rim is two inset shadows, not a masked pseudo-element.** It follows
   `border-radius`, needs no free `::before` (most hosts use theirs), and costs
-  about 20 bytes a surface. On the light theme the bottom-right return is slate,
-  for the `--sheen-edge` reason: a white line on near-white paints nothing.
+  about 20 bytes a surface. It lights the top edge rather than the top-left
+  corner: offset `1px 1px`, it drew a diagonal crescent on every capsule that
+  read as a bevel. On the light theme the bottom return is slate, for the
+  `--sheen-edge` reason: a white line on near-white paints nothing.
 - **The glint never sits under type.** It is gone within `--space-lg`, before any
   surface's padding ends. The first draft was a 135° wash across the top-left
   45% of each surface, and measured per pixel it cost the dark theme 10–22%
@@ -137,8 +144,8 @@ to a literal.
   up to 5% for a tint shift nobody would see.
 - **No glass on glass.** Modal sheets carry no `backdrop-filter`, because their
   overlay already blurs and a second pass behind the sheet shows nothing. The
-  same goes one level down: a pill inside a card that blurs (`.act-fam`,
-  `.act-session`, `.act-chain`) only re-blurs that card's dense fill. Pills that
+  same goes one level down: a pill inside a card (`.act-fam`, `.act-session`,
+  `.act-chain`) would only blur that card's 0.92 fill. Pills that
   sit on the page itself (`.app-filter-chip`, `.exp-toggle-all`, the admin
   window and refresh capsules) keep the filter, and so does `.ai-jump-btn`,
   which floats over the transcript.
