@@ -19,6 +19,8 @@ const read = (file) =>
   fs.readFileSync(path.join(__dirname, "..", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const STYLES = read("styles.css");
 const AUTH = read("auth-modal.css");
+const ADMIN = read("admin.css");
+const PRIVACY = read("privacy.css");
 
 /** Split on `sep` outside parentheses and quotes. */
 function splitTop(text, sep) {
@@ -190,12 +192,24 @@ test("R6: content cards borrow the rim and keep their measured fills", () => {
   for (const sel of [".item", ".item:hover", ".stat-card", ".stat-card:hover", ".skill-group", ".skill-group:hover"]) {
     assert.match(value(sel, "box-shadow") ?? "", /^var\(--glass-rim\), /, `${sel} box-shadow`);
   }
+  // Assert on what the surfaces paint, not on a token: R6 once pinned
+  // --glass-light-bg and kept passing after .glass-light stopped using it.
   assert.equal(value(".item", "background"), "var(--glass-sheen), var(--card-bg)");
-  assert.equal(value(":root", "--glass-light-bg"), "rgba(255, 255, 255, 0.22)");
-  assert.equal(value(DARK, "--glass-light-bg"), "rgba(30, 41, 59, 0.45)");
+  assert.equal(value(".glass-light", "background"), "var(--glass-sheen), var(--card-bg)");
+  // Hover tints the fill and keeps the glint: a `background` shorthand here
+  // replaces both, which once left the tile see-through mid-lift.
+  for (const sel of [".stat-card:hover", ".skill-group:hover", `${DARK} .stat-card:hover`, `${DARK} .skill-group:hover`]) {
+    assert.equal(value(sel, "background"), undefined, `${sel} replaces the fill and glint`);
+    assert.match(value(sel, "background-color") ?? "", /^color-mix\(in srgb, .+ \d+%, var\(--card-bg\)\)$/, `${sel} background-color`);
+  }
   // One hover height for both tiles, in both themes.
   for (const sel of [`${DARK} .stat-card:hover`, `${DARK} .skill-group:hover`]) {
     assert.equal(value(sel, "box-shadow"), undefined, `${sel} restates a literal shadow`);
+  }
+  // Tokens nothing paints with are not kept alive by the fallbacks.
+  for (const token of ["--glass-light-bg", "--glass-light-blur", "--glass-dark-blur"]) {
+    assert.ok(!RULES.some((r) => r.decls.has(token)), `${token} is declared but unused`);
+    assert.doesNotMatch(STYLES, new RegExp(`var\\(${token}\\)`), `${token} is still read`);
   }
 });
 
@@ -245,9 +259,92 @@ test("R10: no backdrop-filter is answered by the tokens, not per surface", () =>
   const NO_BLUR = /^@supports not/;
   for (const sel of [":root", DARK]) {
     assert.equal(value(sel, "--glass-fill", NO_BLUR), "var(--glass-solid)", `${sel} --glass-fill`);
-    assert.equal(value(sel, "--glass-light-bg", NO_BLUR), "var(--surface)", `${sel} --glass-light-bg`);
   }
   for (const sel of ["header", "header.scrolled", `${DARK} header`, ".mobile-bottom-nav"]) {
     assert.equal(rulesFor(sel, NO_BLUR).length, 0, `${sel} still has its own fallback`);
   }
+});
+
+// Content, not chrome: these sit in the page, so they wear no blur. Behind a
+// 0.92 fill it showed 8% of the backdrop, and with the backdrop fixed it was
+// redone every scrolled frame under every card on screen.
+const CONTENT = [
+  ".item",
+  "#resume .item",
+  ".glass-light",
+  ".stat-card",
+  ".skill-group",
+  ".hobby-card",
+  ".app-tile",
+  ".contact-section",
+  ".act-card",
+  ".act-bar",
+  ".act-fam",
+  ".app-filter-chip",
+  ".exp-toggle-all",
+  // Inside .act-bar: glass on glass, sampling only the bar's own fill.
+  ".act-session",
+  ".act-chain",
+  // The AI page's shell is the page, not chrome over it.
+  ".ai-container",
+];
+
+test("R15: content cards and the controls inside them carry no backdrop-filter", () => {
+  for (const r of RULES) {
+    const hit = r.selectors.find((s) => CONTENT.includes(s));
+    if (!hit) continue;
+    for (const prop of ["backdrop-filter", "-webkit-backdrop-filter"]) {
+      assert.ok(!r.decls.has(prop), `${hit} (${r.at || "top level"}) sets ${prop}`);
+    }
+  }
+  const privacyCard = parse(PRIVACY).filter((r) => r.selectors.includes(".privacy-card"));
+  assert.ok(privacyCard.length, "no .privacy-card rule");
+  for (const r of privacyCard) assert.ok(!r.decls.has("backdrop-filter"), ".privacy-card sets backdrop-filter");
+  const admin = parse(ADMIN);
+  const ADMIN_CARDS = [".admin-state-card", ".admin-card", ".admin-kpi"];
+  for (const r of admin) {
+    const hit = r.selectors.find((s) => ADMIN_CARDS.includes(s));
+    if (hit) assert.ok(!r.decls.has("backdrop-filter"), `${hit} sets backdrop-filter`);
+  }
+  // The blur was also their stacking context; isolation keeps that part.
+  for (const sel of [".item", ".stat-card", ".skill-group", ".hobby-card", ".app-tile", ".contact-section", ".act-card", ".act-bar", ".ai-container"]) {
+    assert.equal(value(sel, "isolation"), "isolate", `${sel} lost its stacking context`);
+  }
+  for (const sel of ADMIN_CARDS) {
+    assert.ok(admin.some((r) => r.selectors.includes(sel) && r.decls.get("isolation") === "isolate"), `${sel} lost its stacking context`);
+  }
+});
+
+test("R16: the rim lights the top edge, and slate surfaces wear slate's rim in both themes", () => {
+  for (const [sel, token] of [[":root", "--glass-rim"], [":root", "--glass-dark-rim"]]) {
+    assert.match(value(sel, token) ?? "", /^inset 0 1px 0 .+, inset 0 -1px 0 .+$/, `${sel} ${token}`);
+  }
+  assert.equal(value(DARK, "--glass-rim"), "var(--glass-dark-rim)");
+  assert.equal(value(DARK, "--glass-sheen"), "var(--glass-dark-sheen)");
+  for (const sel of [".glass-dark", ".terminal-panel", ".cmd-palette-box"]) {
+    assert.equal(value(sel, "--glass-rim"), "var(--glass-dark-rim)", `${sel} takes the white-glass rim in light`);
+    assert.equal(value(sel, "--glass-sheen"), "var(--glass-dark-sheen)", `${sel} takes the white-glass glint in light`);
+  }
+  // Less glass still reaches them: they read --glass-dark-sheen, not --glass-sheen.
+  assert.equal(value(":root", "--glass-dark-sheen", LESS_GLASS), "none");
+});
+
+test("R17: the rim marks what floats or presses - not tabs, badges or readouts", () => {
+  for (const sel of [".act-tab:hover", '.act-tab[aria-selected="true"]', ".app-tile-trait", ".act-chain"]) {
+    assert.doesNotMatch(value(sel, "box-shadow") ?? "", /--glass-rim/, `${sel} wears the rim`);
+  }
+  const admin = parse(ADMIN);
+  for (const sel of [".admin-kpi-icon", ".admin-chip", ".admin-badge"]) {
+    for (const r of admin.filter((x) => x.selectors.includes(sel))) {
+      assert.doesNotMatch(r.decls.get("box-shadow") ?? "", /--glass-rim/, `${sel} wears the rim`);
+    }
+  }
+  // Hover goes denser, never emptier.
+  const hover = (rules, sel) => {
+    let found;
+    for (const r of rules) if (r.at === "" && r.selectors.includes(sel) && r.decls.has("background")) found = r.decls.get("background");
+    return found;
+  };
+  assert.equal(hover(admin, ".admin-refresh:hover"), "var(--glass-sheen), var(--surface)");
+  assert.equal(hover(parse(PRIVACY), ".privacy-back:hover"), "var(--glass-sheen), var(--surface)");
 });

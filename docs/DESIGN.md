@@ -98,7 +98,19 @@ The material of the floating layer, modelled on Apple's
 and used where Apple's HIG uses it: on the functional layer above content. That
 means the header, its menus and sheets, the account dropdown, the colour
 popover, the chat window, the three modal sheets and the two floating discs.
-Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`) borrow the rim, top glint and vibrancy filter while keeping their measured dense fills (`var(--card-bg)` / `var(--glass-light-bg)`), protecting text contrast over the circuit backdrop.
+Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`,
+`.app-tile`, `.contact-section`, `.act-card`, the AI page's `.ai-container`,
+and the privacy and admin cards) borrow the rim and the glint over
+their measured `--card-bg` fill, but never the blur. Behind 0.92 only 8% of a
+blurred backdrop reaches the eye, and with the backdrop fixed that blur is
+redone on every scrolled frame, under every card on screen. `isolation:
+isolate` keeps the stacking context the blur used to give them. A card's hover
+tints its fill (`background-color: color-mix(…, var(--card-bg))`) and never
+replaces it, so it stays opaque and keeps its glint.
+
+The rim marks what floats or can be pressed. Badges, counts, tab strips and
+readouts go without it, otherwise the header and menus stop reading as a layer
+of their own.
 
 | Token | Light | Dark | For |
 | :--- | :--- | :--- | :--- |
@@ -106,8 +118,15 @@ Content cards (`.item`, `.stat-card`, `.skill-group`, `.hobby-card`, `.app-tile`
 | `--glass-fill` | white 0.65 | slate-900 0.72 | Regular: the header at rest |
 | `--glass-dense` | `var(--surface)`, white 0.92 | slate-900 0.92 | Dense: menus, sheets, the header once content scrolls under it |
 | `--glass-solid` | `#fff` | `#0f172a` | The opaque stand-in every fallback reaches for |
-| `--glass-rim` | white inset top-left, slate inset bottom-right | white at both, steep falloff | The lit edge |
-| `--glass-sheen` | white 0.6 → transparent over `--space-lg` | white 0.1 → transparent | The specular glint along the top edge |
+| `--glass-rim` | white inset along the top, slate inset along the bottom | `var(--glass-dark-rim)`: white at both, steep falloff | The lit edge |
+| `--glass-sheen` | white 0.6 → transparent over `--space-lg` | `var(--glass-dark-sheen)`: white 0.1 → transparent | The specular glint along the top edge |
+
+`.glass-dark`, `.terminal-panel` and `.cmd-palette-box` are slate in both
+themes, so they set `--glass-rim` and `--glass-sheen` to the slate values in
+both. In the light theme they used to inherit the white-glass rim and glint,
+which drew hard white crescents on the terminal chips and a grey haze across
+the title bar. Less glass sets `--glass-dark-sheen: none`, so it still reaches
+them.
 
 A surface **names** the material and never restates it:
 `background: var(--glass-sheen), var(--glass-fill | --glass-dense)`, then
@@ -123,8 +142,10 @@ to a literal.
   first.
 - **The rim is two inset shadows, not a masked pseudo-element.** It follows
   `border-radius`, needs no free `::before` (most hosts use theirs), and costs
-  about 20 bytes a surface. On the light theme the bottom-right return is slate,
-  for the `--sheen-edge` reason: a white line on near-white paints nothing.
+  about 20 bytes a surface. It lights the top edge rather than the top-left
+  corner: offset `1px 1px`, it drew a diagonal crescent on every capsule that
+  read as a bevel. On the light theme the bottom return is slate, for the
+  `--sheen-edge` reason: a white line on near-white paints nothing.
 - **The glint never sits under type.** It is gone within `--space-lg`, before any
   surface's padding ends. The first draft was a 135° wash across the top-left
   45% of each surface, and measured per pixel it cost the dark theme 10–22%
