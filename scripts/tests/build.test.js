@@ -354,9 +354,13 @@ describe("build: size budget", () => {
     readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8")
       .match(/const BUDGETS_KIB = (\{[^}]*\});/)[1];
 
+  const readPageBudgets = () =>
+    readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8")
+      .match(/const PAGE_BUDGETS_KIB = (\{[\s\S]*?\});/)[1];
+
   const shippedKib = (extension) =>
     walk(join(DIST, "assets"))
-      .filter((rel) => rel.endsWith(extension) && !rel.endsWith(".map"))
+      .filter((rel) => rel.endsWith(extension) && !rel.endsWith(".map") && !rel.startsWith("hunter/") && !rel.startsWith("hunter\\"))
       .reduce((total, rel) => total + statSync(join(DIST, "assets", rel)).size, 0) / 1024;
 
   before(() => {
@@ -374,6 +378,26 @@ describe("build: size budget", () => {
       assert.ok(
         used <= ceiling,
         `${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`,
+      );
+    }
+  });
+
+  it("measures hunter assets against PAGE_BUDGETS_KIB.hunter", () => {
+    const pageBudgets = JSON.parse(
+      readPageBudgets().replace(/(\w+):/g, '"$1":')
+    );
+    const hunterBudgets = pageBudgets.hunter;
+    for (const [kind, ceiling] of Object.entries(hunterBudgets)) {
+      const hunterDir = join(DIST, "assets", "hunter");
+      const used = existsSync(hunterDir)
+        ? walk(hunterDir)
+            .filter((rel) => rel.endsWith(`.${kind}`) && !rel.endsWith(".map"))
+            .reduce((total, rel) => total + statSync(join(hunterDir, rel)).size, 0) / 1024
+        : 0;
+      assert.ok(used > 0, `no shipped hunter .${kind} found under dist/assets/hunter`);
+      assert.ok(
+        used <= ceiling,
+        `hunter ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`,
       );
     }
   });

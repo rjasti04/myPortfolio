@@ -1510,6 +1510,9 @@ async function setupNavUI() {
                 const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
+                        </a>
+                        <a href="/hunter" class="nav-dropdown-item" id="nav-hunter-btn">
+                            <i class="fas fa-crosshairs" aria-hidden="true"></i> Hunter
                         </a>`
                     : '';
                 authContainer.innerHTML = `

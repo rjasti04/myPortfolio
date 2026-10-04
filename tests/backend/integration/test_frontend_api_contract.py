@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js"))
+FRONTEND_JS = sorted((REPO / "frontend" / "js").rglob("*.js"))
 
 # The frontend pins this prefix in analytics.js; every call is built from it.
 API_PREFIX = "/api"

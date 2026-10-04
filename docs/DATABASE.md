@@ -147,6 +147,7 @@ payload filtering needs.
 | `user_agent` | `VARCHAR(512)` | yes | Raw header at sign-in, truncated |
 | `device_type` | `VARCHAR(50)` | yes | `desktop` / `mobile` / `tablet`, derived from the header |
 | `last_used_at` | `TIMESTAMPTZ` | yes | Bumped on rotation |
+| `step_up_at` | `TIMESTAMPTZ` | yes | Timestamp of last successful step-up re-authentication (valid for 15 minutes) |
 
 Refresh tokens are **rotated**: a successful `/auth/refresh` revokes the
 presented `jti` and issues a new row. The claim and the revocation are one
@@ -228,6 +229,39 @@ analytics session (ADR-015).
 
 ---
 
+## Hunter Schema (`hunter`) (ADR-027)
+
+Hunter isolates personal job application copilot data inside a dedicated PostgreSQL
+`hunter` schema. All user-scoped tables carry `user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE`.
+Every inter-table foreign key within `hunter` is composite `(parent_id, user_id) REFERENCES hunter.parent(id, user_id)`,
+preventing cross-tenant foreign key references at the database engine level (R3).
+
+### Tables
+
+| Table | Purpose | Key / Cascade Rules |
+| :--- | :--- | :--- |
+| `hunter.catalog_questions` | Canonical global question catalog (102 questions across 6 categories) | Read-only reference table, PK `key VARCHAR(64)` |
+| `hunter.user_profiles` | Per-user copilot profile, mode, pace, rewrite level, and target regions | PK `user_id`, FK → `public.users.id` CASCADE |
+| `hunter.user_answers` | User answers to catalog questions with source and encrypted special answers | PK `(user_id, question_key)`, FK → `public.users.id` CASCADE, FK → `catalog_questions.key` |
+| `hunter.user_documents` | Master resumes and documents (PDF, DOCX, text) with encrypted storage | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.verified_claims` | Ground-truth extracted resume facts and claims for verification | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.saved_searches` | Saved job searches and query filters | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.job_postings` | Normalized job requisitions ingested via API, HTML, or ATS connectors | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.applications` | Job applications tracked through state lifecycle (discovered → offer) | PK `id`, `UNIQUE(id, user_id)`, composite FK → `postings` |
+| `hunter.application_answers` | Answers populated specifically for an application form | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
+| `hunter.application_events` | Append-only event history for status transitions and audits | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
+| `hunter.tailored_resumes` | Tailored resumes linked to an application, with unverified claims list | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
+| `hunter.portal_accounts` | Candidate accounts created on employer ATS portals (Workday, etc.) | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.portal_secrets` | Envelope-encrypted portal credentials (KMS), rotated with 30d retirement | PK `id`, composite FK → `portal_accounts(id, user_id)` CASCADE |
+| `hunter.portal_submissions` | Historical log of portal submissions and confirmation numbers | PK `id`, composite FK → `applications(id, user_id)` |
+| `hunter.mail_connections` | Mailbox ingest grants (Google OAuth, IMAP, inbound forward) | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.mail_messages` | Ingested job alert and status update emails with redacted excerpts | PK `id`, `UNIQUE(id, user_id)`, composite FKs NO ACTION |
+| `hunter.mail_sender_rules` | Rules for handling mail from specific senders or domains | PK `id`, `UNIQUE(user_id, pattern)` |
+| `hunter.status_suggestions` | Status transitions suggested by mail classifier, pending manual review | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
+| `hunter.mail_codes` | Ephemeral mailbox verification codes, deleted after consumption or ≤900s | PK `id`, `UNIQUE(id, user_id)` |
+
+---
+
 ## Indexes
 
 | Index | Table | Definition | Why |
@@ -282,7 +316,8 @@ head`).
 | 12 | `l5a6b7c8d9e0` | The code tally (`totp_failed_attempts`, `totp_locked_until`) and `totp_last_step` |
 | 13 | `m6b7c8d9e0f1` | Drops the GIN index and four single-column indexes a composite already led; adds `ix_events_created_type` and `ix_user_sessions_started_at` |
 | 14 | `n7c8d9e0f1a2` | Roles: `users.superuser_granted_at`, the `audit_events` table and `ix_user_sessions_ip_started` |
-| 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once (head) |
+| 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once |
+| 16 | `p9e0f1a2b3c4` | Hunter schema: 17 tables under `hunter`, composite `(id, user_id)` keys, and `refresh_tokens.step_up_at` (head) |
 
 ---
 
@@ -354,8 +389,12 @@ PostgreSQL exists to close.
 
 ## Retention and lifecycle
 
-One scheduled job: `account-purger` (`auth_service.run_account_purger`), at
-start and every 24 hours. Growth and lifecycle today:
+Scheduled jobs:
+- `account-purger` (`auth_service.run_account_purger`), at start and every 24 hours.
+- `hunter-retention` (`hunter.retention.run_periodic_retention`), hourly.
+- `hunter-mail-sync` (`hunter.mail_sync.run_periodic_mail_sync`), every 2 minutes.
+
+Growth and lifecycle today:
 
 | Data | Lifecycle |
 | :--- | :--- |
@@ -366,7 +405,10 @@ start and every 24 hours. Growth and lifecycle today:
 | `password_history` | Pruned to the most recent 5 per user on every password change |
 | `ai_conversations` | Retained until the owner deletes the conversation or the account |
 | `audit_events` | Retained; a purged account's rows as subject cascade with it, and its rows as actor keep a `NULL` actor |
-| Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations. Before the purge existed they were kept for good unless the address registered again |
+| `hunter.mail_messages.excerpt_redacted` | Nulled after 30 days by hourly `hunter-retention` sweep |
+| `hunter.mail_codes` | Deleted after single consumption or ≤ 900 s from creation |
+| `hunter.portal_secrets` | Purged 30 days after retirement by hourly `hunter-retention` sweep |
+| Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations, and all Hunter data (with external Google OAuth tokens revoked). Before the purge existed they were kept for good unless the address registered again |
 
 If event volume becomes a problem, partitioning `user_activity_events` by
 `created_at` or adding a retention sweep is the natural next step — neither is

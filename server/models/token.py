@@ -29,3 +29,6 @@ class RefreshToken(Base):
     device_type = Column(String(50), nullable=True)
     # Bumped on rotation, so recency reflects use rather than first sign-in.
     last_used_at = Column(DateTime(timezone=True), nullable=True)
+    # Timestamp of most recent step-up authentication on this session (R20)
+    step_up_at = Column(DateTime(timezone=True), nullable=True)
+

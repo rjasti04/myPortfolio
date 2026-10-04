@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**026** — append the record at the end of the file and add its row above. The
+**027** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -44,6 +44,7 @@ superseded` section, and cut the body back to a summary.
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
 | 026 | Roles for the admin panel | Amended |
+| 027 | Hunter Copilot Architecture | Accepted |
 
 ---
 
@@ -747,4 +748,40 @@ drifts from `index.html`.
 - `test_admin_management.py` generates its auth matrix from the OpenAPI schema,
   so a new `/admin` route is held to admin-only until it is listed as
   superuser-readable.
+
+---
+
+## ADR-027: Hunter Copilot Architecture
+
+**Status**: Accepted
+
+### Context
+A job applicant faces high operational overhead tracking job requisitions across multiple employer portals, managing bespoke resumes tailored to job descriptions, remembering ATS credentials, answering repetitive application form questions, and tracking rejection/interview updates across personal email accounts. This workflow requires automation, yet demands strict security, factual integrity, and cost controls:
+- Portals store real candidate credentials and personal identifiable information (PII).
+- AI resume tailoring risks fabricating work experience or skills.
+- Public web scrapers and email ingest can encounter SSRF attacks or untrusted content.
+- Automated bulk applications risk spamming employer portals or violating terms of service.
+
+### Decision
+Implement **Hunter** as an automated personal job-application copilot inside `rjWebApp` with the following architectural commitments:
+1. **Schema & Tenant Isolation:** Isolate all copilot data inside a dedicated PostgreSQL `hunter` schema with 17 relational models. Enforce composite foreign keys `(parent_id, user_id) REFERENCES hunter.parent(id, user_id)` on all inter-table relationships to ensure database-enforced multi-tenant isolation.
+2. **KMS Envelope Encryption:** Store candidate portal passwords, mailbox tokens, and sensitive answers (tax IDs, national identity numbers) using AWS KMS envelope encryption (AES-256-GCM). Data keys are generated per record and never stored unencrypted.
+3. **Step-Up Authentication:** Enforce a 15-minute re-authentication window on high-risk operations (credential reveals, vault exports, special answers, data deletion). Plaintext credentials in the frontend automatically re-mask after 30 seconds.
+4. **Factual Grounding & Review Gate:** Tailored resumes must only draw upon ground-truth claims extracted from master resumes (`hunter.verified_claims`). Any claim introduced by LLM tailoring that is not strictly verified is highlighted as an unverified claim diff that requires explicit human review and approval before an application can advance.
+5. **Execution Mode Constraints:** Support 5 execution modes (`observe`, `stage`, `assist`, `auto_batch`, `autonomous`). Restrict Phase 1 strictly to human-in-the-loop modes (`observe`, `stage`, `assist`), keeping automated batch submission options disabled until Phase 2.
+6. **Egress & Ingest Protections:** Allow IMAP connections only to an allowlisted set of trusted providers (`HUNTER_IMAP_ALLOWED_HOSTS`). Scrape job postings with a dedicated safe scraper enforcing rate limits and SSRF sanitization. Null email excerpts after 30 days and delete verification codes after single use or 900 seconds.
+7. **Frontend Budgets & Zero Third-Party Assets:** Implement `/hunter` frontend using modular Vanilla ES modules adhering to ADR-001 and ADR-016 (zero third-party scripts/assets). Enforce strict bundle size budgets (`PAGE_BUDGETS_KIB.hunter`: JS ≤ 28 KiB, CSS ≤ 10 KiB).
+
+### Rationale
+- Composite FKs prevent cross-tenant leakage even if an application bug omits a `WHERE user_id = ...` clause.
+- Envelope encryption with AWS KMS ensures that database compromises or backups do not reveal candidate portal passwords or identity numbers in plaintext.
+- The human-in-the-loop verification gate prevents LLM hallucination in job applications.
+- Standalone `/hunter.html` with its own CSP and budget ensures that staff/superuser tools do not bloat or compromise the public portfolio SPA.
+
+### Consequences
+- Requires PostgreSQL `hunter` schema creation and Alembic migration `p9e0f1a2b3c4`.
+- All Hunter routes require `Role.SUPERUSER` (except OAuth callback).
+- Frontend tests must ensure budget limits are respected in CI.
+- Operating the email classifier requires Bedrock token budget monitoring.
+
 

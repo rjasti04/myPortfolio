@@ -182,6 +182,9 @@
 .fa-circle-exclamation::before {
   content: "\f06a";
 }
+.fa-circle-half-stroke::before {
+  content: "\f042";
+}
 .fa-circle-info::before {
   content: "\f05a";
 }
@@ -205,6 +208,9 @@
 }
 .fa-copy::before {
   content: "\f0c5";
+}
+.fa-crosshairs::before {
+  content: "\f05b";
 }
 .fa-crown::before {
   content: "\f521";
@@ -451,4 +457,7 @@
 }
 .fa-wifi::before {
   content: "\f1eb";
+}
+.fa-xmark::before {
+  content: "\f00d";
 }

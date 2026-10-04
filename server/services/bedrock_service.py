@@ -317,6 +317,128 @@ class BedrockService:
             logger.error(f"Error in stream_chat_response for model {target_model}: {e}")
             yield {"type": "error", "error": str(e)}
 
+    async def converse_json(
+        self,
+        messages: List[Dict[str, Any]] | str,
+        *,
+        max_tokens: int = 4096,
+        documents: Optional[List[Dict[str, Any]]] = None,
+        system_prompt: Optional[str] = None,
+        model_id: Optional[str] = None,
+    ) -> Any:
+        """Call Bedrock Converse non-streaming and return parsed JSON output (R9, ADR-023).
+
+        Supports text messages and Converse document content blocks.
+        Executes synchronous boto3 calls in a worker thread.
+        """
+        target_model = model_id or self.default_model_id
+        if isinstance(messages, str):
+            sanitized_messages = [{"role": "user", "content": messages}]
+        else:
+            sanitized_messages = ensure_alternating_roles(messages)
+
+        converse_messages = []
+        for i, msg in enumerate(sanitized_messages):
+            role = msg.get("role", "user")
+            content = msg.get("content", "")
+            content_blocks = []
+
+            # If documents are provided, attach to the first user message
+            if documents and role == "user" and i == 0:
+                for doc in documents:
+                    if "document" in doc:
+                        content_blocks.append(doc)
+                    else:
+                        doc_format = doc.get("format", "pdf")
+                        doc_name = doc.get("name", "document")
+                        safe_name = (
+                            "".join(c for c in doc_name if c.isalnum() or c in "-_")
+                            or "document"
+                        )
+                        raw_bytes = doc.get("bytes") or doc.get("source", {}).get("bytes")
+                        content_blocks.append(
+                            {
+                                "document": {
+                                    "format": doc_format,
+                                    "name": safe_name,
+                                    "source": {"bytes": raw_bytes},
+                                }
+                            }
+                        )
+
+            if isinstance(content, str):
+                if content:
+                    content_blocks.append({"text": content})
+            elif isinstance(content, list):
+                for item in content:
+                    if isinstance(item, str):
+                        content_blocks.append({"text": item})
+                    elif isinstance(item, dict):
+                        content_blocks.append(item)
+            else:
+                content_blocks.append({"text": str(content)})
+
+            converse_messages.append({"role": role, "content": content_blocks})
+
+        system_blocks = [{"text": system_prompt}] if system_prompt else []
+        loop = asyncio.get_running_loop()
+
+        def _call_converse():
+            return self.client.converse(
+                modelId=target_model,
+                messages=converse_messages,
+                system=system_blocks,
+                inferenceConfig={"maxTokens": max_tokens, "temperature": 0.0},
+            )
+
+        response = await loop.run_in_executor(None, _call_converse)
+        output_msg = response.get("output", {}).get("message", {})
+        output_blocks = output_msg.get("content", [])
+        raw_text = "".join(b.get("text", "") for b in output_blocks if "text" in b)
+
+        clean_text = raw_text.strip()
+        if clean_text.startswith("```"):
+            lines = clean_text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].startswith("```"):
+                lines = lines[:-1]
+            clean_text = "\n".join(lines).strip()
+
+        try:
+            return json.loads(clean_text)
+        except json.JSONDecodeError:
+            start_brace = clean_text.find("{")
+            start_bracket = clean_text.find("[")
+            if start_brace != -1 and (start_bracket == -1 or start_brace < start_bracket):
+                end_brace = clean_text.rfind("}")
+                if end_brace != -1:
+                    return json.loads(clean_text[start_brace : end_brace + 1])
+            elif start_bracket != -1:
+                end_bracket = clean_text.rfind("]")
+                if end_bracket != -1:
+                    return json.loads(clean_text[start_bracket : end_bracket + 1])
+            raise
+
+
 bedrock_service = BedrockService()
+
+
+async def converse_json(
+    messages: List[Dict[str, Any]] | str,
+    *,
+    max_tokens: int = 4096,
+    documents: Optional[List[Dict[str, Any]]] = None,
+    system_prompt: Optional[str] = None,
+    model_id: Optional[str] = None,
+) -> Any:
+    """Non-streaming Bedrock Converse call returning structured JSON (R9, ADR-023)."""
+    return await bedrock_service.converse_json(
+        messages,
+        max_tokens=max_tokens,
+        documents=documents,
+        system_prompt=system_prompt,
+        model_id=model_id,
+    )
 
 

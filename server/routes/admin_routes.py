@@ -204,6 +204,10 @@ async def set_superuser(
                 details={"previous_role": previous_role, "new_role": next_role},
             )
         )
+        if not payload.enabled:
+            from server.services.hunter.lifecycle import handle_user_inactivated
+            await handle_user_inactivated(db, target.id, reason="superuser_revoked")
+
         try:
             await db.commit()
         except SQLAlchemyError:

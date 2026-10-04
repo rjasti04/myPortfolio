@@ -195,11 +195,22 @@ describe('Header session handling', () => {
         assert.equal(link.tagName, 'A');
         assert.equal(link.getAttribute('href'), '/admin');
         assert.equal(link.textContent.trim(), 'Admin Panel');
+
+        const hunterLink = document.getElementById('nav-hunter-btn');
+        assert.ok(hunterLink, `${role} must see the hunter link`);
+        assert.equal(hunterLink.tagName, 'A');
+        assert.equal(hunterLink.getAttribute('href'), '/hunter');
+        assert.equal(hunterLink.textContent.trim(), 'Hunter');
+        const hunterIcon = hunterLink.querySelector('i');
+        assert.ok(hunterIcon, 'hunter link must have an icon');
+        assert.ok(hunterIcon.classList.contains('fa-crosshairs'), 'hunter link must have fa-crosshairs icon');
+        assert.equal(hunterIcon.getAttribute('aria-hidden'), 'true');
       }
 
       role = 'user';
       await renderHeader();
       assert.equal(document.getElementById('nav-admin-btn'), null, 'a user must not see the link');
+      assert.equal(document.getElementById('nav-hunter-btn'), null, 'a user must not see the hunter link');
     });
 
     it('takes the username as text, never as markup', async () => {

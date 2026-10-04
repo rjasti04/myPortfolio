@@ -26,13 +26,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from dotenv import load_dotenv
 
-from server.models import Base
-target_metadata = Base.metadata
-
 # Safely load environment from .env files without shell sourcing
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 load_dotenv(os.path.join(_repo_root, ".env"))
 load_dotenv(os.path.join(_repo_root, "server", ".env"))
+
+from server.models import Base
+target_metadata = Base.metadata
 
 # Set database URL dynamically from env
 # No fallback: a migration run against a placeholder DSN is worse than one that
@@ -46,6 +46,9 @@ config.set_main_option("sqlalchemy.url", _database_url)
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
+
+
+from server.db.schemas import include_name
 
 
 def run_migrations_offline() -> None:
@@ -66,6 +69,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_schemas=True,
+        include_name=include_name,
     )
 
     with context.begin_transaction():
@@ -73,7 +78,12 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_schemas=True,
+        include_name=include_name,
+    )
 
     with context.begin_transaction():
         context.run_migrations()

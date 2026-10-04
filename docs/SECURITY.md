@@ -18,6 +18,7 @@ each one is defending against.
 - [Secrets handling](#secrets-handling)
 - [Supply chain](#supply-chain)
 - [Logging and privacy](#logging-and-privacy)
+- [Hunter copilot controls](#hunter-copilot-controls)
 - [Known limitations](#known-limitations)
 - [Checklist for changes](#checklist-for-changes)
 
@@ -565,6 +566,35 @@ fails if an event type or the session cookie is missing from it.
 
 ---
 
+## Hunter copilot controls
+
+Hunter (ADR-027) operates as an automated personal job-application copilot isolated under the `hunter` PostgreSQL schema. Due to the high sensitivity of stored candidate credentials, portal accounts, emails, and tailored documents, Hunter implements defence-in-depth controls:
+
+### Authorization & Scope Isolation
+- **Role requirement:** All `/api/hunter/*` endpoints (except the Google OAuth callback redirect) strictly enforce `require_superuser` (`Role.SUPERUSER`). Regular users and unauthenticated callers receive 403 Forbidden.
+- **Tenant & Foreign Key isolation:** Every inter-table foreign key within `hunter` is composite `(parent_id, user_id) REFERENCES hunter.parent(id, user_id)` (R3), guaranteeing cross-tenant data references cannot occur at the database level.
+- **Operator-access disclosure:** In a multi-tenant deployment, database administrators and superusers have physical access to the DB. A prominent disclosure card in `frontend/privacy.html` informs users of operator-access boundaries.
+
+### Envelope Encryption & Vault Security
+- **KMS Envelope Encryption:** Portal secrets (`hunter.portal_secrets`) and special catalog answers (e.g. SSN/tax ID, national identity numbers, target compensation) are envelope-encrypted using AWS KMS AES-256-GCM (falling back to a local key derivation mechanism in development/testing when `AWS_REGION` is unset). The plaintext data key is never stored; only the KMS-encrypted data key ciphertext and AES-GCM ciphertext + IV + tag are persisted.
+- **Credential retirement & rotation:** Portal credentials support rotation; retired secrets are flagged and purged after 30 days.
+
+### Step-Up Authentication
+- **15-Minute Re-authentication window:** Reading plaintext secrets (`POST /hunter/vault/accounts/{id}/reveal`), exporting the credential vault (`POST /hunter/vault/export`), setting sensitive special answers, or deleting account data requires step-up authentication (`verify_step_up_dependency`).
+- **Mechanism:** The user re-enters their current account password (or complete 2FA TOTP step). On success, `refresh_tokens.step_up_at` is stamped. Actions requiring step-up verify `now() - step_up_at <= 15 minutes` (900 seconds).
+
+### Mailbox Integration & Egress Controls
+- **IMAP host allowlisting:** Direct IMAP connections only allow connections to hosts specified in the `HUNTER_IMAP_ALLOWED_HOSTS` allowlist (defaults to `imap.gmail.com`, `outlook.office365.com`, `imap-mail.outlook.com`, `imap.mail.yahoo.com`). Private, internal, or unexpected hosts are rejected with 400 Bad Request to prevent SSRF.
+- **OAuth grants:** Google OAuth flows request only the narrowest possible `gmail.readonly` scope.
+- **Ephemeral verification codes:** Mail connection confirmation codes in `hunter.mail_codes` are deleted immediately upon consumption or expire after ≤900 seconds.
+- **Excerpt redaction & retention:** Mail message snippets are stripped of personal identifying details, and `hunter.mail_messages.excerpt_redacted` is permanently set to `NULL` after 30 days by the hourly retention worker.
+
+### Per-User Rate Limits
+- Link generation & posting fetch: limited to 60 requests/hour per user.
+- Vault credential reveal: limited to 10 requests/hour per user to mitigate brute force exposure.
+
+---
+
 ## Known limitations
 
 | Limitation | Impact | Path forward |
@@ -616,5 +646,10 @@ Before merging anything that touches these areas:
       `uv pip compile --universal --generate-hashes`.
 - [ ] **Model or schema change?** Ship the Alembic migration; `alembic check`
       gates the deploy.
+- [ ] **New Hunter endpoint or model?** Enforce `require_superuser`, composite
+      `(id, user_id)` FKs, and verify whether step-up authentication is
+      required.
+- [ ] **Touches portal secrets or special answers?** Verify KMS envelope
+      encryption and that plaintext is never logged.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.

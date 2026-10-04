@@ -955,3 +955,61 @@ endpoint in the left column exists on the backend.
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |
 | `GET/DELETE /chat/history*` | `chat.js` — `syncServerHistory()` lists on load and on `auth-changed`, `hydrateSession()` fetches one transcript when its rail row is opened, `deleteRemoteConversation()` removes one server copy and `deleteAllRemoteConversations()` empties the account behind **Delete all** |
+| All `/hunter/*` routes | `hunter.js` and submodules (`hunter-pipeline.js`, `hunter-review.js`, `hunter-profile.js`, `hunter-resumes.js`, `hunter-answers.js`, `hunter-vault.js`, `hunter-mail.js`, `hunter-dashboard.js`) on `/hunter`; staff/superusers only |
+
+---
+
+## Hunter Copilot (`/api/hunter/*`) (ADR-027)
+
+Personal job application copilot for staff/superusers.
+**Guard tier:** Every route enforces `require_superuser` (`require_staff`),
+denying anonymous and regular authenticated users with 403 Forbidden.
+The sole documented exception is `GET /hunter/mail/oauth/google/callback` which validates a transient HttpOnly cookie, state nonce, and email match.
+Sensitive credential and export operations additionally require step-up re-authentication within the past 15 minutes (`require_step_up`).
+
+### Profile & Mode
+- `GET /hunter/profile` → 200 `HunterProfileResponse`
+- `PUT /hunter/profile` → 200 (update mode, pace, rewrite level, regions)
+- `POST /hunter/profile/forget` → 200 (GDPR/wipe all user Hunter data, requires step-up)
+
+### Question Catalog & Answers
+- `GET /hunter/answers/catalog` → 200 (read global question catalog)
+- `GET /hunter/answers` → 200 (read user stored answers)
+- `PUT /hunter/answers/{key}` → 200 (upsert catalog question answer)
+
+### Documents & Master Resumes
+- `GET /hunter/documents/resumes` → 200 (list master resumes)
+- `POST /hunter/documents/resumes` → 201 (register master resume)
+- `POST /hunter/documents/resumes/{id}/activate` → 200 (set as active master resume)
+
+### Ingest Links & Postings
+- `POST /hunter/links` → 201 (intake job posting URL; rate limited 60/hr/user)
+- `GET /hunter/postings/{id}` → 200 (fetch normalized posting)
+
+### Applications Pipeline & Review
+- `GET /hunter/pipeline` → 200 (list tracked applications across lifecycle stages)
+- `GET /hunter/pipeline/{id}` → 200 (get application details)
+- `GET /hunter/pipeline/{id}/resume-diff` → 200 (get tailored resume diff vs master)
+- `GET /hunter/pipeline/{id}/answers` → 200 (get answers for application)
+- `POST /hunter/pipeline/{id}/review` → 200 (approve reviewed application package)
+
+### Credential Vault & Step-Up
+- `POST /hunter/step-up` → 200 (re-authenticate password/TOTP, sets 15m step-up window; rate limited)
+- `GET /hunter/vault` → 200 (list stored portal accounts with masked secrets)
+- `POST /hunter/vault/{id}/reveal` → 200 (reveal plaintext secret, requires step-up, rate limited 10/hr/user)
+- `GET /hunter/vault/export` → 200 (export vault to CSV, requires step-up)
+
+### Mailbox Integration & Status Suggestions
+- `GET /hunter/mail` → 200 (get mailbox connection status)
+- `DELETE /hunter/mail` → 200 (disconnect mailbox and revoke tokens)
+- `POST /hunter/mail/google/start` → 200 (start Google OAuth, returns authorization_url)
+- `GET /hunter/mail/oauth/google/callback` → 302 Redirect to `/hunter` (OAuth code exchange)
+- `POST /hunter/mail/imap` → 200 (connect IMAP with allowed host verification)
+- `POST /hunter/mail/forward` → 200 (generate dedicated inbound email address)
+- `GET /hunter/mail/messages` → 200 (list ingested messages)
+- `GET /hunter/suggestions` → 200 (list pending status change suggestions)
+- `POST /hunter/suggestions/{id}/approve` → 200 (approve suggestion with CAS transition)
+- `POST /hunter/suggestions/{id}/decline` → 200 (decline suggestion)
+
+### Analytics & Metrics
+- `GET /hunter/metrics` → 200 (application conversion funnel & AI budget metrics)

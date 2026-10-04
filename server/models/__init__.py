@@ -16,6 +16,25 @@ from server.models.password_history import PasswordHistory
 from server.models.ai_conversation import AIConversation
 from server.models.one_time_token import OneTimeToken
 from server.models.audit_event import AuditEvent
+from server.models.hunter import (
+    AIUsage,
+    Answer,
+    Application,
+    ApplicationEvent,
+    Board,
+    Document,
+    MailCode,
+    MailConnection,
+    MailMessage,
+    MailSecret,
+    MailSenderRule,
+    PortalAccount,
+    PortalSecret,
+    Posting,
+    Profile,
+    Search,
+    StatusSuggestion,
+)
 
 __all__ = [
     "Base",
@@ -27,4 +46,21 @@ __all__ = [
     "AIConversation",
     "OneTimeToken",
     "AuditEvent",
+    "AIUsage",
+    "Answer",
+    "Application",
+    "ApplicationEvent",
+    "Board",
+    "Document",
+    "MailCode",
+    "MailConnection",
+    "MailMessage",
+    "MailSecret",
+    "MailSenderRule",
+    "PortalAccount",
+    "PortalSecret",
+    "Posting",
+    "Profile",
+    "Search",
+    "StatusSuggestion",
 ]

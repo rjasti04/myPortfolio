@@ -380,6 +380,22 @@ jobs:
         working-directory: server
         run: PYTHONPATH=.. alembic check
 
+      - name: Assert Hunter Schema Isolation
+        run: |
+          python -c "
+          import os, asyncio, asyncpg
+          async def check():
+              url = os.environ['DATABASE_URL'].replace('postgresql+asyncpg://', 'postgresql://')
+              conn = await asyncpg.connect(url)
+              count = await conn.fetchval(\"SELECT count(*) FROM information_schema.tables WHERE table_schema='hunter';\")
+              print(f'hunter schema table count: {count}')
+              assert count == 17, f'expected 17 tables in hunter schema, got {count}'
+              collisions = await conn.fetchval(\"SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('profiles','answers','documents','searches','boards','postings','applications','application_events','ai_usage','portal_accounts','portal_secrets','mail_connections','mail_secrets','mail_codes','mail_messages','mail_sender_rules','status_suggestions');\")
+              assert collisions == 0, f'found {collisions} hunter tables in public'
+              await conn.close()
+          asyncio.run(check())
+          "
+
       # The second `alembic check` is what makes the round trip a comparison.
       # A downgrade that leaves something behind - a table, an index, a column
       # no later upgrade recreates - does not make the re-upgrade fail; it only

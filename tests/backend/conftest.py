@@ -22,7 +22,8 @@ if DATABASE_URL.startswith("sqlite"):
         DATABASE_URL,
         echo=False,
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool
+        poolclass=StaticPool,
+        execution_options={"schema_translate_map": {"hunter": None}},
     )
 else:
     engine = create_async_engine(DATABASE_URL, echo=False, poolclass=NullPool)

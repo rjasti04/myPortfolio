@@ -13,6 +13,7 @@ syntax; `frontend/` runs directly in a browser.
 - [Visual effects](#visual-effects)
 - [Logic Inspector (`/cron` and `/regex`)](#logic-inspector-cron-and-regex)
 - [Crypto & Encoders (`/crypto` and `/encode`)](#crypto--encoders-crypto-and-encode)
+- [Hunter Copilot (`/hunter`)](#hunter-copilot-hunter)
 - [Browser storage keys](#browser-storage-keys)
 - [Conventions](#conventions)
 
@@ -93,7 +94,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,707 lines)
+### `auth-ui.js` (1,710 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -125,7 +126,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (427 lines)
+### `admin.js` (431 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -1561,6 +1562,64 @@ of CSS rather than nesting order. Only hunks are drawn; the unchanged stretches
 between them collapse to an expander that renders on demand, so a one-line change
 in a ten-thousand-line file costs a handful of rows. `MAX_RENDER_ROWS` caps a
 pathological pair and says what was left out.
+
+---
+
+## Hunter Copilot (`/hunter`)
+
+The Hunter personal job-application copilot frontend under `frontend/js/hunter/`, isolated from the main SPA bundle.
+
+### `hunter.js` (166 lines)
+
+Main entry point for `/hunter.html`. Handles tab navigation, session verification via `isAllowedRole`, share target parameter processing via `parseShareParams`, and coordinates lifecycle across all Hunter submodules.
+
+### `hunter-header.js` (136 lines)
+
+Header and navigation lifecycle for `/hunter.html`. Initialises shared chrome controls (`initTheme`, `initHeaderControls`, `initThemeCustomizer`), mounts the dynamic account menu to `#nav-auth-container`, and manages the user profile dropdown linking Admin Panel, Hunter copilot, portfolio sections, and sign out.
+
+### `hunter-gate.js` (40 lines)
+
+Role verification gate. Exports `isAllowedRole(role)` (`admin` and `superuser`), redirection to `/` for unauthorized users, and the `setSafeText(element, text)` utility to safely update text content without XSS risks.
+
+### `hunter-share.js` (69 lines)
+
+Share target and bookmarklet handler. Exports `extractFirstHttpsUrl` to extract valid web addresses from plain text, `parseShareParams` to read incoming share targets from `URLSearchParams` or `FormData`, and `handleBookmarkletMessage` to process incoming `postMessage` calls.
+
+### `hunter-pipeline.js` (118 lines)
+
+Application tracking pipeline board. Manages kanban/status board transitions, lists tracked applications by status column, and handles job URL intake submissions.
+
+### `hunter-review.js` (229 lines)
+
+Application review card. Renders tailored resume diffs, highlights unverified claims that require mandatory manual confirmation checkboxes before approving, displays answered form questions with source badges, and masks special/sensitive answers.
+
+### `hunter-resumes.js` (102 lines)
+
+Master resume and documents management. Handles document uploads, lists verified facts extracted from master resumes, and manages active master resume selection.
+
+### `hunter-answers.js` (85 lines)
+
+Canonical answer bank manager. Renders standard answers organized by question catalog categories, with sensitive special values masked until clicked.
+
+### `hunter-vault.js` (171 lines)
+
+ATS credential vault manager. Handles step-up authentication password verification, credentials listing, plaintext reveal with automatic 30-second re-masking timer, and secure CSV export.
+
+### `hunter-mail.js` (201 lines)
+
+Mailbox integration interface. Manages Google OAuth connection initiation, IMAP server connection forms with host validation, inbound forwarding address generation, and pending status transition suggestions inbox with approve/decline actions.
+
+### `hunter-profile.js` (61 lines)
+
+Copilot user profile settings. Controls execution modes (`observe`, `stage`, `assist`), pacing, rewrite aggression levels, and target work locations.
+
+### `hunter-dashboard.js` (101 lines)
+
+Metrics and conversion analytics. Renders pure DOM conversion funnels and Bedrock token budget progress bars following the `activity-charts.js` idiom.
+
+### `hunter-searches.js` (9 lines)
+
+Saved job search queries manager. Provides helper functions for managing recurring query filters.
 
 ---
 

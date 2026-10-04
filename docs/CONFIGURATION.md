@@ -14,6 +14,7 @@ this is the exhaustive list.
 - [Multi-instance fan-out](#multi-instance-fan-out)
 - [Outbound email](#outbound-email)
 - [Logging and test mode](#logging-and-test-mode)
+- [Hunter copilot](#hunter-copilot)
 - [AWS credentials](#aws-credentials)
 - [CI/CD secrets and variables](#cicd-secrets-and-variables)
 - [Frontend configuration](#frontend-configuration)
@@ -272,6 +273,25 @@ entirely.
 
 Logs are structlog → JSON, so every line carries `request_id`, `event`,
 `timestamp` and `level` and is aggregator-ready.
+
+---
+
+## Hunter copilot
+
+Hunter (ADR-027) reads several configuration values for KMS envelope encryption, mailbox connectors, OAuth integrations, and background task schedules.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of portal accounts and passwords. Falls back to `LocalTestSealer` if unset. |
+| `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of mailbox OAuth tokens, passwords, and sensitive settings. Falls back to `LocalTestSealer` if unset. |
+| `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of special/sensitive user catalog answers (tax ID, compensation, SSN). Falls back to `LocalTestSealer` if unset. |
+| `HUNTER_IMAP_ALLOWED_HOSTS` | `imap.gmail.com,outlook.office365.com,imap-mail.outlook.com,imap.mail.me.com` | Comma-separated list of allowed IMAP server hostnames. Prevents SSRF attacks by rejecting connection attempts to unlisted or private IP ranges. |
+| `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `120` | Interval in seconds between background mailbox sync sweeps. |
+| `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Interval in seconds between background data retention and secret purge sweeps. |
+| `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Maximum daily Bedrock LLM calls allowed for classifying unstructured email messages. |
+| `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | Google OAuth 2.0 Web Application client ID for Gmail mailbox connection. |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | Google OAuth 2.0 Web Application client secret. |
+| `GOOGLE_OAUTH_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/google/callback` | OAuth 2.0 redirect callback endpoint for Google OAuth authorization exchange. |
 
 ---
 

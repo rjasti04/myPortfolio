@@ -66,3 +66,23 @@ async def acquire_bedrock_slot(
     except asyncio.TimeoutError:
         raise HTTPException(429, busy_message) from None
     return BedrockSlot()
+
+
+async def try_acquire_background_slot(min_free: int = 2) -> BedrockSlot | None:
+    """Acquires a concurrency slot for background work only if at least `min_free` slots remain free.
+
+    Never raises HTTP errors; returns None if a slot cannot be reserved or if holding it
+    would breach the minimum free slots requirement (R18).
+    """
+    if bedrock_semaphore._value <= min_free:
+        return None
+    try:
+        await asyncio.wait_for(bedrock_semaphore.acquire(), timeout=0.01)
+    except (asyncio.TimeoutError, Exception):
+        return None
+
+    if bedrock_semaphore._value < min_free:
+        bedrock_semaphore.release()
+        return None
+    return BedrockSlot()
+

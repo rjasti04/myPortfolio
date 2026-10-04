@@ -167,3 +167,21 @@ TRUSTED_PROXY_NETWORKS = parse_proxy_networks(
     os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
 )
 
+# --- Hunter copilot settings (ADR-027) ---
+HUNTER_VAULT_KMS_KEY_ID = os.getenv("HUNTER_VAULT_KMS_KEY_ID", "")
+HUNTER_MAIL_KMS_KEY_ID = os.getenv("HUNTER_MAIL_KMS_KEY_ID", "")
+HUNTER_ANSWERS_KMS_KEY_ID = os.getenv("HUNTER_ANSWERS_KMS_KEY_ID", "")
+HUNTER_STEP_UP_MAX_AGE_SECONDS = _env_int("HUNTER_STEP_UP_MAX_AGE_SECONDS", 300)
+HUNTER_IMAP_ALLOWED_HOSTS = [
+    h.strip()
+    for h in os.getenv(
+        "HUNTER_IMAP_ALLOWED_HOSTS",
+        "imap.gmail.com,imap.mail.me.com,outlook.office365.com,imap.fastmail.com",
+    ).split(",")
+    if h.strip()
+]
+HUNTER_INBOUND_MAIL_DOMAIN = os.getenv("HUNTER_INBOUND_MAIL_DOMAIN", "mail.rjasti.com")
+HUNTER_MAIL_LLM_DAILY_LIMIT = _env_int("HUNTER_MAIL_LLM_DAILY_LIMIT", 50)
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "")
+

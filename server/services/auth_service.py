@@ -1086,6 +1086,10 @@ async def delete_user_account(
     # Invalidate active sessions & refresh tokens
     await revoke_user_tokens(db, user.id)
 
+    # Hunter lifecycle hook: pause profile and unschedule applications (R7)
+    from server.services.hunter.lifecycle import handle_user_inactivated
+    await handle_user_inactivated(db, user.id, reason="account_deleted")
+
     await db.commit()
     logger.info("user_account_soft_deleted", user_id=str(user.id))
 

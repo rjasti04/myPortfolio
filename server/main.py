@@ -13,6 +13,7 @@ from server.routes import (
     session_routes,
     event_routes,
     auth_routes,
+    hunter_routes,
     system_routes,
 )
 from server.config.settings import origins
@@ -57,6 +58,11 @@ async def lifespan(app: FastAPI):
         # Soft-deleted accounts past their reactivation window. Nothing ran this
         # before, so "scheduled for deletion" deleted nothing.
         background.append(asyncio.create_task(run_account_purger(), name="account-purger"))
+        # Hunter background workers: mail synchronization and retention sweeps (R22-R24)
+        from server.services.hunter.mail_sync import run_periodic_mail_sync
+        from server.services.hunter.retention import run_periodic_retention
+        background.append(asyncio.create_task(run_periodic_mail_sync(), name="hunter-mail-sync"))
+        background.append(asyncio.create_task(run_periodic_retention(), name="hunter-retention"))
         logger.info("Pipeline workers started: %s", [t.get_name() for t in background])
 
     try:
@@ -118,6 +124,7 @@ routers = [
     session_routes.router,
     event_routes.router,
     auth_routes.router,
+    hunter_routes.router,
     system_routes.router,
 ]
 

@@ -163,17 +163,24 @@ simulated mode and browser events still reach PostgreSQL through
 
 ## Quick start
 
-### 1. Install dependencies
+### 1. Install dependencies and set up virtual environment
 
 ```bash
+# Install frontend dev/build dependencies:
 npm install
 
-# Runtime only (what the production host installs):
-python -m pip install --require-hashes -r server/requirements.txt
+# Create isolated Python virtual environment:
+python3 -m venv server/.venv
 
-# Runtime + test/lint tooling (what CI installs):
-python -m pip install --require-hashes -r server/requirements-dev.txt
+# Activate the virtual environment:
+source server/.venv/bin/activate
+
+# Install hash-pinned dependencies (runtime + test/lint tooling):
+pip install --require-hashes -r server/requirements.txt -r server/requirements-dev.txt
 ```
+
+> **Tip**: You can also run commands directly without activating the virtual
+> environment by prefixing with `server/.venv/bin/` (e.g., `server/.venv/bin/uvicorn ...`).
 
 `requirements.txt` and `requirements-dev.txt` are **generated** locks: every
 package is pinned to an exact version with hashes, so CI, your machine and the
@@ -204,6 +211,7 @@ cp .env.example .env
 ```
 
 ```dotenv
+# Local PostgreSQL or remote provider (e.g. Supabase connection pooler):
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/rjwebapp
 AWS_REGION=us-east-1
 DEFAULT_MODEL_ID=us.anthropic.claude-3-5-sonnet-20241022-v2:0
@@ -214,35 +222,51 @@ JWT_SECRET=<openssl rand -hex 32>
 shorter than 32 characters, or set to the placeholder that once shipped in this
 repository. See `docs/CONFIGURATION.md` for the complete variable reference.
 
-### 3. Apply database migrations
+### 3. Apply database migrations (Alembic)
+
+Alembic brings your database schema up to date with all models (including the
+`hunter` schema and core user tables):
 
 ```bash
-cd server && PYTHONPATH=.. alembic upgrade head
+# Run from repository root:
+server/.venv/bin/alembic -c server/alembic.ini upgrade head
+
+# Or with virtual environment activated:
+alembic -c server/alembic.ini upgrade head
 ```
 
 `server/alembic/env.py` loads `.env` itself via python-dotenv and reads only
 `DATABASE_URL`, so migrations run without Bedrock or JWT configuration.
 
-### 4. Run the API
+### 4. Run the FastAPI API service
+
+Start Uvicorn with `--env-file .env` so configuration is loaded:
 
 ```bash
-python -m uvicorn server.main:app --reload      # http://localhost:8000
+# Run directly:
+server/.venv/bin/uvicorn server.main:app --env-file .env --port 8000 --reload
+
+# Or with virtual environment activated:
+uvicorn server.main:app --env-file .env --port 8000 --reload
 ```
 
-Interactive OpenAPI docs are at `http://localhost:8000/docs`.
+- API Base: `http://localhost:8000`
+- Health check: `http://localhost:8000/health` (`{"status":"ok","db":"connected"}`)
+- Interactive OpenAPI docs: `http://localhost:8000/docs`
 
-### 5. Run the frontend
+### 5. Run the frontend web app
 
-Serve `frontend/` as the document root so absolute paths (`/sw.js`,
-`start_url: "/"`) and normal browser security rules apply:
+Use the project's local development server to serve `frontend/` with extensionless
+routing support (resolving `/ucl`, `/worldcup`, `/hunter` without `.html`, mirroring
+Apache `.htaccess` rewrite rules):
 
 ```bash
-python -m http.server 8080 --directory frontend   # http://localhost:8080
+python3 scripts/serve.py 8888
 ```
 
-On `localhost` / `127.0.0.1` the frontend targets `http://localhost:8000`
-automatically and falls back to the production API if the local health check
-fails (`frontend/js/analytics.js`). No edit is required to develop locally.
+Visit `http://localhost:8888/` in your browser. On `localhost` / `127.0.0.1` the
+frontend targets `http://localhost:8000` automatically and falls back to the
+production API if the local health check fails (`frontend/js/analytics.js`).
 
 ---
 

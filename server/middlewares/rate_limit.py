@@ -46,6 +46,8 @@ AUTH_RATE_LIMITED_PATHS = frozenset({
     "/auth/change-password",
     "/auth/delete-account",
     "/auth/account",
+    # Hunter step-up re-authentication (R20). Checks password and optional TOTP.
+    "/hunter/step-up",
 })
 
 # Bedrock inference. These sat on the general 60/min budget, which is far too

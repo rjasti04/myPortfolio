@@ -276,6 +276,10 @@ const SKIP_DIRS = new Set(["tests"]);
    containers, cards, pills, modals, and control surfaces. Measured 324.6 KiB,
    leaving 1.4 KiB of CSS headroom; JS stays inside 426. */
 const BUDGETS_KIB = { js: 426, css: 326 };
+/* Hunter page budget: measured 51.0 KiB JS (including shared header controls,
+   theme, theme customizer, and account menu) and 7.7 KiB CSS; ceiling set at
+   measured + 10% rounded up per ADR-027 / R28. */
+const PAGE_BUDGETS_KIB = { hunter: { js: 58, css: 10 } };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -566,6 +570,45 @@ async function main() {
     }
   }
 
+  // --- Hunter JS & CSS (R28) -----------------------------------------------
+  const hunterJsResult = await esbuild.build({
+    entryPoints: [join(SRC, "js/hunter/hunter.js")],
+    bundle: true,
+    format: "esm",
+    minify: true,
+    sourcemap: true,
+    target: ["es2022"],
+    outdir: join(OUT, "assets/hunter"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
+  });
+  for (const [outPath, meta] of Object.entries(hunterJsResult.metafile.outputs)) {
+    if (outPath.endsWith(".map")) continue;
+    if (!meta.entryPoint) continue;
+    rewrites.set(
+      relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/"),
+      relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"),
+    );
+  }
+
+  const hunterCssResult = await esbuild.build({
+    entryPoints: [join(SRC, "hunter.css")],
+    bundle: true,
+    minify: true,
+    sourcemap: true,
+    outdir: join(OUT, "assets/hunter"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
+  });
+  for (const [outPath, meta] of Object.entries(hunterCssResult.metafile.outputs)) {
+    if (outPath.endsWith(".map")) continue;
+    if (meta.entryPoint) {
+      rewrites.set("hunter.css", relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
+    }
+  }
+
   // --- Static assets -------------------------------------------------------
   const copied = [];
   for (const rel of await walk(SRC)) {
@@ -713,7 +756,19 @@ async function main() {
     let total = 0;
     for (const rel of await walk(assets)) {
       if (rel.endsWith(".map") || !rel.endsWith(extension)) continue;
+      if (rel.startsWith("hunter/") || rel.startsWith("hunter\\")) continue;
       total += (await stat(join(assets, rel))).size;
+    }
+    return total / 1024;
+  };
+
+  const hunterAssets = join(OUT, "assets/hunter");
+  const hunterByExtension = async (extension) => {
+    let total = 0;
+    if (!existsSync(hunterAssets)) return 0;
+    for (const rel of await walk(hunterAssets)) {
+      if (rel.endsWith(".map") || !rel.endsWith(extension)) continue;
+      total += (await stat(join(hunterAssets, rel))).size;
     }
     return total / 1024;
   };
@@ -728,6 +783,19 @@ async function main() {
     );
     if (used > ceiling) overspent.push(`${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
   }
+
+  for (const [page, budgets] of Object.entries(PAGE_BUDGETS_KIB)) {
+    for (const [kind, ceiling] of Object.entries(budgets)) {
+      const used = page === "hunter" ? await hunterByExtension(`.${kind}`) : 0;
+      const share = ((used / ceiling) * 100).toFixed(0);
+      console.log(
+        `  ${page}/${kind.toUpperCase().padEnd(4)} ${used.toFixed(1).padStart(7)} KiB` +
+        ` of ${ceiling} KiB budget (${share}%)`
+      );
+      if (used > ceiling) overspent.push(`${page} ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+    }
+  }
+
   if (overspent.length > 0) {
     throw new Error(
       `Size budget exceeded:\n  ${overspent.join("\n  ")}\n` +

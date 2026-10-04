@@ -173,6 +173,17 @@
             conversations. Visit records were never linked to the account, so they are not affected.</p>
         </div>
 
+        <!-- Hunter Copilot (ADR-027): server/services/hunter/* -->
+        <div class="privacy-card">
+          <h2 id="hunter">If you use Hunter (staff and superusers)</h2>
+          <p>Hunter is a personal job application copilot accessible only to administrators and superusers. If you use it:</p>
+          <ul>
+            <li><strong>Job applications and resumes:</strong> Master and tailored resumes, job postings, and questionnaire responses are stored encrypted in the database.</li>
+            <li><strong>Credentials:</strong> Portal accounts and passwords created during job applications are encrypted at rest using envelope encryption (KMS) and revealed only after step-up authentication.</li>
+            <li><strong>Mailbox integration:</strong> If you connect Gmail or IMAP, job status update emails are scanned to suggest application status changes. Email excerpts are redacted and purged after 30 days. Verification codes are deleted within 15 minutes of use or expiry.</li>
+          </ul>
+        </div>
+
         <div class="privacy-card">
           <h2 id="contact">Questions, or a request to delete</h2>
           <p>Use the <a href="/#contact">contact form</a> or email

@@ -12,6 +12,7 @@ Build, continuous integration, deployment, rollback and day-two operations.
 - [Monitoring](#monitoring)
 - [Runbook](#runbook)
 - [Manual procedures](#manual-procedures)
+- [Hunter copilot operations](#hunter-copilot-operations)
 
 ---
 
@@ -626,3 +627,83 @@ python scripts/vendor_fonts.py     # needs network; output is committed
 ```
 
 Run after adding an icon that is not already used anywhere on the site.
+
+---
+
+## Hunter copilot operations
+
+Operational procedures and infrastructure prerequisites for Hunter (ADR-027):
+
+### Database Schema Privileges
+Hunter models reside in the `hunter` PostgreSQL schema. Migration 16 (`p9e0f1a2b3c4`) creates the schema and all 17 tables automatically.
+When connecting with a dedicated non-superuser database user, ensure the role has schema usage and table creation permissions:
+```sql
+CREATE SCHEMA IF NOT EXISTS hunter;
+GRANT ALL ON SCHEMA hunter TO app_user;
+ALTER DEFAULT PRIVILEGES IN SCHEMA hunter GRANT ALL ON TABLES TO app_user;
+```
+
+### AWS KMS Keys & IAM Scoping
+Hunter uses envelope encryption with AWS KMS Customer Managed Keys (CMKs) for portal credentials, mailbox OAuth tokens, and sensitive answers.
+Three CMKs should be provisioned in AWS KMS:
+- `HUNTER_PORTAL_KMS_KEY_ID`: Key for candidate portal credentials (`hunter.portal_secrets`).
+- `HUNTER_MAIL_KMS_KEY_ID`: Key for mailbox OAuth tokens and IMAP passwords (`hunter.mail_connections`).
+- `HUNTER_ANSWERS_KMS_KEY_ID`: Key for sensitive candidate answers (`hunter.user_answers`).
+
+The application EC2 instance profile requires the following IAM permissions scoped with encryption context conditions:
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "HunterKmsEnvelopeAccess",
+      "Effect": "Allow",
+      "Action": [
+        "kms:GenerateDataKey",
+        "kms:Decrypt"
+      ],
+      "Resource": [
+        "arn:aws:kms:region:account-id:key/portal-key-id",
+        "arn:aws:kms:region:account-id:key/mail-key-id",
+        "arn:aws:kms:region:account-id:key/answers-key-id"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "kms:CallerAccount": "account-id"
+        }
+      }
+    }
+  ]
+}
+```
+
+### EC2 IMDSv2 Enforcement
+To prevent SSRF attacks against AWS instance metadata when scraping job postings or external ATS portals, EC2 instances hosting the FastAPI service must enforce IMDSv2:
+```bash
+aws ec2 modify-instance-metadata-options \
+  --instance-id <instance-id> \
+  --http-tokens required \
+  --http-endpoint enabled \
+  --http-put-response-hop-limit 1
+```
+Setting `--http-put-response-hop-limit 1` ensures metadata credentials cannot be forwarded or accessed across network proxies or container bridges.
+
+### Google OAuth App Configuration
+For Gmail mailbox connection:
+1. In Google Cloud Console, create or select a project.
+2. Configure the OAuth Consent Screen with User Type **External** (or Internal for Workspace) and request the `https://www.googleapis.com/auth/gmail.readonly` scope.
+3. Under **Credentials**, create an **OAuth 2.0 Client ID** (Web application).
+4. Add Authorized Redirect URI: `https://rjasti.com/api/hunter/mail/oauth/google/callback` (or `http://localhost:8000/api/hunter/mail/oauth/google/callback` for development).
+5. Set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in the host `.env`.
+
+### Amazon SES Inbound Forwarding
+For candidate email accounts forwarding job updates:
+1. Set up a domain or subdomain (e.g. `jobs.rjasti.com`) in Amazon Simple Email Service (SES).
+2. Configure SES Receipt Rules to store incoming emails or deliver them via SNS/Lambda to the inbound ingestion endpoint (`POST /hunter/mail/forward`).
+3. Messages received populate `hunter.mail_messages` with an auto-assigned dedicated inbound forwarding address.
+
+### Background Tasks
+Two periodic background tasks run inside the FastAPI process lifecycle:
+- `hunter-mail-sync` (`run_periodic_mail_sync`): runs every `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` (default: 120s) to poll connected IMAP and Gmail mailboxes for job updates and status changes.
+- `hunter-retention` (`run_periodic_retention`): runs every `HUNTER_RETENTION_INTERVAL_SECONDS` (default: 3600s) to null email excerpts older than 30 days, purge retired secrets older than 30 days, and delete consumed or expired verification codes.
+
