@@ -7,6 +7,15 @@
   "background_color": "#0a0e14",
   "theme_color": "#D88D31",
   "orientation": "any",
+  "share_target": {
+    "action": "/hunter.html",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "android-chrome-192x192.png",

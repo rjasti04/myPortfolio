@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**026** — append the record at the end of the file and add its row above. The
+**028** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -44,6 +44,7 @@ superseded` section, and cut the body back to a summary.
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
 | 026 | Roles for the admin panel | Amended |
+| 027 | Hunter, a job-application copilot for staff users | Accepted |
 
 ---
 
@@ -748,3 +749,88 @@ drifts from `index.html`.
   so a new `/admin` route is held to admin-only until it is listed as
   superuser-readable.
 
+---
+
+## ADR-027: Hunter, a job-application copilot for staff users
+
+**Status**: Accepted (Phase 1 implemented; Phases 2 and 3 planned)
+
+### Context
+The owner asked for a tool that does the repeatable work of a job search for
+him and the superusers he delegates: tailoring a resume to each posting,
+answering the same screening questions on every form, keeping the logins that
+employer portals make you create, and tracking what happened to each
+application. Commercial auto-apply tools do this with volume and with
+LinkedIn and Indeed bots their terms forbid, and they lock users out of the
+portal accounts they create. Hunter is also the first feature here that stores
+credentials for other services, and the first Bedrock workload besides chat, so
+it had to fit the existing boundaries: staff roles (ADR-026), the server-owned
+model (ADR-023), no third-party assets (ADR-016), Alembic (ADR-014) and a single
+API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
+`.claude/specs/2026-10-03-hunter.md`.
+
+### Decision
+- **A standalone staff page over its own routes and schema.** `/hunter.html`
+  and `frontend/js/hunter/*` are vanilla modules with their own CSP and build
+  budget. `server/routes/hunter_routes.py` sets `require_superuser` on the
+  router. Seventeen tables live in a dedicated `hunter` Postgres schema,
+  created by one Alembic revision, with composite `(id, user_id)` foreign keys.
+- **Human-gated and phased.** Phase 1 prepares, tracks and connects: link
+  intake, tailoring, an approval card, "I applied", outcomes and metrics. The
+  modes that submit on their own (`auto_strong`, `auto_all`) answer 409
+  `phase_unavailable` until Phase 2 builds a separate worker unit. No code path
+  signs in to, scrapes or submits on LinkedIn or Indeed, and nothing evades
+  detection.
+- **Rewrite levels 0-3, held by a deterministic verifier.** L0 sends the master
+  byte for byte. L1 only selects and reorders its sentences, with no model
+  call. L2 rewrites, with every bullet citing its source. L3 may add claims,
+  each flagged until the user ticks it. Employers, dates, degrees,
+  certifications and titles form an immutable fingerprint at every level, and
+  approval is bound to the sha256 of the package the user reviewed.
+- **KMS envelope encryption, one key per purpose.** Portal passwords, mailbox
+  secrets and special-category answers are sealed with per-value data keys
+  under three customer-managed keys. The encryption context binds each
+  ciphertext to its user, owning row, secret, version and tenant.
+- **Step-up for the vault.** Reveal, export, forget and saving a typed
+  password need the password, and the TOTP code, re-entered within
+  `HUNTER_STEP_UP_MAX_AGE_SECONDS` (five minutes) on the same session. One
+  grant buys one action.
+- **Read-only mail, rules first.** Gmail OAuth with `gmail.readonly`, an IMAP
+  app password, or a forwarding alias - never the mailbox password.
+  Deterministic rules classify; only a DMARC-aligned DKIM pass, read from the
+  mailbox provider's own topmost verdict, may change state; Bedrock sees only
+  unmatched, non-sensitive job mail, capped per day.
+- **A per-user AI budget ledger.** Every Bedrock call first reserves its
+  estimated cost in `hunter.ai_usage`, and background calls never take the
+  last two of the shared chat slots.
+
+### Rationale
+- **A schema of its own** is a boundary a later least-privilege worker role can
+  be granted, and one that can be backed up or purged on its own. The cost is
+  `include_schemas` with an `include_name` filter in Alembic, and a
+  `schema_translate_map` for the SQLite tests.
+- **KMS over a key in an environment variable** puts every decrypt in
+  CloudTrail with its context, and lets an IAM condition hold the API to its
+  own app's ciphertexts. Over Secrets Manager it costs one key per purpose
+  rather than one secret per credential.
+- **Human-gated by default**, because LinkedIn's and Indeed's terms forbid
+  bots, Workday's restrict automation, and a submitted application cannot be
+  taken back. The user stays the one making every claim.
+- **The superuser gate rather than a new grant** keeps one role model
+  (ADR-026). Whether the vault and the mailbox deserve a grant of their own is
+  an open question for the owner.
+
+### Consequences
+- The operator can technically decrypt the vault, mailbox tokens and sealed
+  answers. The vault and mail screens and `/privacy` say so.
+- Three KMS keys, a Google Cloud OAuth client and, optionally, SES inbound with
+  SQS and S3 are manual setup (`docs/OPERATIONS.md`). Until each exists, its
+  feature answers 503.
+- The migration runs `CREATE SCHEMA`, so the app's database user needs
+  `CREATE` on the database, or a DBA creates the `hunter` schema first.
+- Phase 1's mail-sync and retention loops run inside the API process on the
+  instance role. Browser automation is deliberately absent from Phase 1:
+  Phase 2 puts it in `hunter-worker.service`, with no AWS access, before any is
+  built.
+- New dependencies: `cryptography`, `python-docx` (which brings `lxml`) and
+  `tzdata` in Phase 1; `playwright` in Phase 2.

@@ -1,0 +1,80 @@
+"""Is this message really from the domain it claims? (R23)
+
+Mail that would change an application's status, or carries a login code, is
+acted on only with a DMARC-aligned DKIM pass: a `dkim=pass` whose signing
+domain (`header.d`) shares the organizational domain of the From address
+(relaxed alignment, RFC 7489 §3.1.1). Anyone can type "From: offers@acme.com";
+only Acme's mail servers can sign for it.
+
+Hunter does not verify signatures itself. It reads the verdict the receiving
+provider wrote into `Authentication-Results` (RFC 8601). A sender can write
+that header too, claiming any provider's id, so two things make the one read
+the provider's own:
+
+- **Only the topmost header counts.** The receiving provider prepends its
+  verdict, so a header the sender wrote is always below it.
+- **Only the id this mailbox's provider writes counts, matched exactly**
+  (`HUNTER_MAIL_AUTHSERV_IDS`, per source). Otherwise a provider that writes no
+  header, or one without an id, would leave the sender's forgery on top. A
+  source with no known id fails closed.
+"""
+
+import re
+from email.message import Message
+from typing import Mapping, Optional
+
+# The source name `HUNTER_MAIL_AUTHSERV_IDS` uses for each connection type; an
+# IMAP connection is named by its host.
+SOURCE_FOR_PROVIDER = {"gmail_oauth": "gmail", "forward_inbound": "forward"}
+
+# Second-level labels under which registrations sit one level deeper
+# (acme.co.uk). Enough for the domains employers mail from; not the full PSL.
+_TWO_LEVEL_SUFFIXES = frozenset({
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.in", "co.jp",
+    "com.br", "com.mx", "com.sg", "com.hk", "co.za", "com.cn", "co.kr", "com.tr", "com.ar", "co.il",
+})
+
+
+def organizational_domain(domain: Optional[str]) -> str:
+    labels = (domain or "").strip().lower().rstrip(".").split(".")
+    if len(labels) >= 3 and ".".join(labels[-2:]) in _TWO_LEVEL_SUFFIXES:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def _authserv_id(header: str) -> str:
+    first = header.split(";", 1)[0].strip()
+    return first.split()[0].lower() if first else ""
+
+
+def trusted_authserv_id(provider: str, imap_host: Optional[str], configured: Mapping[str, str]) -> Optional[str]:
+    """The one authserv-id this mailbox's provider writes, or None."""
+    source = SOURCE_FOR_PROVIDER.get(provider) or (imap_host or "").strip().lower().rstrip(".")
+    return configured.get(source) if source else None
+
+
+def dkim_pass_domains(results: str) -> set[str]:
+    """Signing domains of every `dkim=pass` in one Authentication-Results value."""
+    domains = set()
+    for clause in results.split(";")[1:]:
+        clause = clause.strip()
+        if not re.match(r"dkim\s*=\s*pass\b", clause, re.I):
+            continue
+        match = re.search(r"header\.d\s*=\s*([A-Za-z0-9.-]+)", clause) or re.search(
+            r"header\.i\s*=\s*[^@\s;]*@([A-Za-z0-9.-]+)", clause
+        )
+        if match:
+            domains.add(match.group(1).lower().rstrip("."))
+    return domains
+
+
+def dkim_aligned(message: Message, from_domain: Optional[str], trusted_authserv_id: Optional[str]) -> bool:
+    """True when the mailbox's own provider recorded a DKIM pass aligned with From."""
+    headers = message.get_all("Authentication-Results") or []
+    if not from_domain or not trusted_authserv_id or not headers:
+        return False
+    topmost = str(headers[0])
+    if _authserv_id(topmost) != trusted_authserv_id.lower():
+        return False
+    wanted = organizational_domain(from_domain)
+    return any(organizational_domain(domain) == wanted for domain in dkim_pass_domains(topmost))

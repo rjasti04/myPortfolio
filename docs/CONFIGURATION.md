@@ -13,6 +13,7 @@ this is the exhaustive list.
 - [Server-sent events](#server-sent-events)
 - [Multi-instance fan-out](#multi-instance-fan-out)
 - [Outbound email](#outbound-email)
+- [Hunter](#hunter)
 - [Logging and test mode](#logging-and-test-mode)
 - [AWS credentials](#aws-credentials)
 - [CI/CD secrets and variables](#cicd-secrets-and-variables)
@@ -259,12 +260,50 @@ separates them; the general 60/min budget would have allowed 3,600 an hour.
 
 ---
 
+## Hunter
+
+Hunter (ADR-027) reads the variables below at import, and none is required for
+the API to start. A feature whose key or provider is unset answers **503** with
+a stable code until it is configured, and the rest of Hunter works without it.
+The keys, the Google client and SES inbound are provisioned by hand;
+`docs/OPERATIONS.md` has the steps and the IAM policy, and
+`docs/SECURITY.md#hunter` the threat model.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant authorises one vault reveal, export or forget |
+| `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | KMS key (id, ARN or alias) that wraps job-portal passwords. Unset → the vault's sealing routes answer 503 `vault_not_configured` |
+| `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
+| `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
+| `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
+| `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |
+| `HUNTER_AI_INPUT_MICRO_USD_PER_1K` | `3000` | What the budget ledger charges per 1,000 input tokens, in micro-dollars |
+| `HUNTER_AI_OUTPUT_MICRO_USD_PER_1K` | `15000` | The same for output tokens. Both defaults price high, so the ledger over-counts rather than under-counts |
+| `HUNTER_LINKS_PER_HOUR` | `60` | Links one user may submit an hour; over it → 429 |
+| `HUNTER_REVEALS_PER_HOUR` | `10` | Vault reveals one user may make an hour; over it → 429 |
+| `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Unmatched job mails per user per day that may be sent to Bedrock for classification |
+| `HUNTER_IMAP_ALLOWED_HOSTS` | the Gmail, Office 365, Yahoo, Fastmail, iCloud, Zoho and AOL IMAP hosts | Comma-separated. The only hosts an app password may be used against, on port 993 |
+| `HUNTER_MAIL_AUTHSERV_IDS` | `gmail=mx.google.com,imap.gmail.com=mx.google.com,forward=amazonses.com` | Comma-separated `source=authserv-id` pairs, one per mail source: `gmail` (OAuth), `forward` (SES inbound) or an IMAP host. For the DMARC-aligned DKIM check, Hunter believes only a message's topmost `Authentication-Results` header, and only when it carries exactly its source's id. A source with no entry fails closed, so its status-changing mail and login codes are ignored; add an IMAP host only with the id its provider is known to write on every message |
+| `HUNTER_INBOUND_MAIL_DOMAIN` | *(unset)* | The domain forward-only aliases live on (SES inbound). Unset → forward-only answers 503 `forwarding_not_configured` |
+| `HUNTER_INBOUND_SQS_QUEUE_URL` | *(unset)* | The SQS queue SES notifies for that domain. Unset → nothing is polled |
+| `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | The Google Cloud OAuth client for Gmail. Unset, or without its secret → 503 `gmail_not_configured` |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | **Secret.** That client's secret. Never logged |
+| `HUNTER_GOOGLE_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/google/callback` | Must be registered on the OAuth client exactly as written. Its path also scopes the transaction cookie |
+| `HUNTER_APP_URL` | `https://rjasti.com/hunter.html` | Where the OAuth callback sends the browser back to |
+| `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `300` | Period of the `hunter-mail-sync` loop: Gmail and IMAP polling, and the SES queue |
+| `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Period of the `hunter-retention` loop: excerpts, used or expired codes, and retired secrets |
+
+Both loops start from the lifespan and are skipped under `TESTING`, which also
+swaps the KMS sealer for a throwaway local key so the suite needs no AWS.
+
+---
+
 ## Logging and test mode
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`. Applied by `setup_logging()`, called from `main.py`. `DEBUG` adds a line per ingested event (`broadcasting_event`, `kafka_message_received`, `simulated_event_generated`); at `INFO` the pipeline counters in `GET /system/pipeline` carry those figures |
-| `TESTING` | *(unset)* | `true` disables rate limiting **and** stops the three background pipeline tasks from starting |
+| `TESTING` | *(unset)* | `true` disables rate limiting, stops the three background pipeline tasks and Hunter's two loops from starting, and lets Hunter seal with a local test key instead of KMS |
 | `TEST_DATABASE_URL` | `sqlite+aiosqlite:///:memory:?cache=shared` | Read by `tests/backend/conftest.py` only |
 
 **Never set `TESTING=true` in production.** It disables the rate limiter
@@ -287,6 +326,9 @@ Required permissions:
 | :--- | :--- |
 | `bedrock:InvokeModelWithResponseStream` | Anthropic models on `/chat/stream` |
 | `bedrock:InvokeModel` / Converse stream | Non-Anthropic models on `/chat/stream` |
+| `bedrock:InvokeModel` (Converse) | Hunter's resume parse, tailoring and mail fallback, on `HUNTER_MODEL_ID` |
+| `kms:GenerateDataKey`, `kms:Decrypt` | Hunter's vault, mailbox secrets and sealed answers - on the three Hunter keys only, conditioned on the encryption context (`docs/OPERATIONS.md`) |
+| `sqs:ReceiveMessage`, `sqs:DeleteMessage`; `s3:GetObject`, `s3:DeleteObject` | Hunter's forward-only inbound mail, on its queue and bucket only |
 
 ---
 
@@ -340,7 +382,8 @@ JSON-LD structured data, the connect menu and the FormSubmit `action`. Changing
 it means changing both.
 
 Adding a new API origin also requires adding it to the `connect-src` directive
-of the CSP in `index.html`.
+of the CSP in `index.html`, and in each standalone page that calls the API
+(`admin.html` and `hunter.html` among them).
 
 ---
 

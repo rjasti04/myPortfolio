@@ -1,4 +1,6 @@
 import asyncio
+from typing import Optional
+
 import boto3
 from botocore.config import Config
 from fastapi import HTTPException
@@ -66,3 +68,24 @@ async def acquire_bedrock_slot(
     except asyncio.TimeoutError:
         raise HTTPException(429, busy_message) from None
     return BedrockSlot()
+
+
+async def try_acquire_background_slot(min_free: int = 2) -> Optional[BedrockSlot]:
+    """A slot for background inference (Hunter), or None. Never waits, never
+    raises an HTTP error.
+
+    Visitor chat comes first: a background call never takes one of the last
+    `min_free` of the CHAT_MAX_CONCURRENCY slots, so however much Hunter has in
+    flight, chat still has room. With the default of four slots, background
+    work holds at most two. None tells the caller to retry later (a background
+    loop) or to answer `ai_busy` (a user's request).
+    """
+    try:
+        # `_value` is the number of free slots; asyncio exposes no public reader.
+        if bedrock_semaphore.locked() or bedrock_semaphore._value - 1 < min_free:
+            return None
+        # With a free slot and no waiter, acquire() returns without suspending.
+        await bedrock_semaphore.acquire()
+        return BedrockSlot()
+    except Exception:  # noqa: BLE001 - background work must not fail on a slot
+        return None

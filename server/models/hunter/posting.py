@@ -1,0 +1,184 @@
+"""`hunter.searches`, `hunter.boards` and `hunter.postings`: where jobs come from."""
+
+import sqlalchemy as sa
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+)
+
+from server.db.database import Base
+from server.db.schemas import HUNTER_SCHEMA
+from server.models.hunter._base import (
+    APPLY_MODES,
+    JSONType,
+    TARGETS,
+    TimestampMixin,
+    hunter_table,
+    in_list,
+    owned_fk,
+    owner_key,
+    user_fk,
+    uuid_pk,
+)
+
+
+class HunterSearch(TimestampMixin, Base):
+    """A saved search. Phase 1 stores the criteria and uses them for fit
+    scoring; polling boards against them is Phase 2."""
+
+    __tablename__ = "searches"
+
+    id = uuid_pk()
+    user_id = user_fk()
+    name = Column(String(80), nullable=False)
+    criteria = Column(JSONType, nullable=False)
+    criteria_version = Column(SmallInteger, nullable=False, default=1, server_default=sa.text("1"))
+    auto_queue = Column(Boolean, nullable=False, default=False, server_default=sa.false())
+    master_document_id = Column(sa.UUID(as_uuid=True), nullable=True)
+    rewrite_level_override = Column(SmallInteger, nullable=True)
+    apply_mode_override = Column(String(24), nullable=True)
+    poll_interval_minutes = Column(Integer, nullable=False, default=360, server_default=sa.text("360"))
+    last_matched_at = Column(DateTime(timezone=True), nullable=True)
+    paused_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "name", name="uq_hunter_searches_user_name"),
+        owner_key("searches"),
+        owned_fk("searches", "master_document_id", "documents", required=False),
+        CheckConstraint(
+            "poll_interval_minutes BETWEEN 60 AND 1440", name="ck_hunter_searches_poll_interval"
+        ),
+        CheckConstraint(
+            "rewrite_level_override IS NULL OR rewrite_level_override BETWEEN 0 AND 3",
+            name="ck_hunter_searches_rewrite_level",
+        ),
+        CheckConstraint(
+            "apply_mode_override IS NULL OR " + in_list("apply_mode_override", APPLY_MODES),
+            name="ck_hunter_searches_apply_mode",
+        ),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterBoard(TimestampMixin, Base):
+    """A public Greenhouse, Lever or Ashby job board. Shared by every user, so
+    it is the one Hunter table with no `user_id`: polling a board once serves
+    everybody whose searches name it."""
+
+    __tablename__ = "boards"
+
+    id = uuid_pk()
+    ats = Column(String(16), nullable=False)
+    region = Column(String(8), nullable=False, default="global", server_default="global")
+    board_token = Column(String(200), nullable=False)
+    company_name = Column(String(200), nullable=True)
+    company_key = Column(String(200), nullable=True)
+    etag = Column(String(255), nullable=True)
+    last_modified = Column(String(64), nullable=True)
+    next_poll_at = Column(DateTime(timezone=True), nullable=True)
+    last_polled_at = Column(DateTime(timezone=True), nullable=True)
+    last_http_status = Column(SmallInteger, nullable=True)
+    consecutive_failures = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    disabled_at = Column(DateTime(timezone=True), nullable=True)
+    lease_until = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        sa.UniqueConstraint("ats", "region", "board_token", name="uq_hunter_boards_ats_region_token"),
+        Index(
+            "ix_hunter_boards_next_poll",
+            "next_poll_at",
+            postgresql_where=sa.text("disabled_at IS NULL"),
+            sqlite_where=sa.text("disabled_at IS NULL"),
+        ),
+        CheckConstraint(in_list("ats", ("greenhouse", "lever", "ashby")), name="ck_hunter_boards_ats"),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterPosting(TimestampMixin, Base):
+    """One job, as this user found it. `canonical_key` is what makes a second
+    share of the same job land on the existing row (`services/hunter/links.py`).
+    """
+
+    __tablename__ = "postings"
+
+    id = uuid_pk()
+    user_id = user_fk()
+    canonical_key = Column(String(300), nullable=False)
+    duplicate_of_id = Column(sa.UUID(as_uuid=True), nullable=True)
+    # link | board | search | mail_alert
+    source = Column(String(24), nullable=False)
+    # paste | share_target | bookmarklet | board_poll | job_alert
+    source_kind = Column(String(24), nullable=True)
+    search_id = Column(sa.UUID(as_uuid=True), nullable=True)
+    board_id = Column(
+        sa.UUID(as_uuid=True),
+        ForeignKey(f"{hunter_table('boards')}.id", ondelete="SET NULL", name="fk_hunter_postings_board_id"),
+        nullable=True,
+    )
+    target = Column(String(16), nullable=False)
+    external_id = Column(String(200), nullable=True)
+    shared_url = Column(String(2048), nullable=True)
+    canonical_url = Column(String(2048), nullable=True)
+    apply_url = Column(String(2048), nullable=True)
+    resolved_ats_url = Column(String(2048), nullable=True)
+    # unresolved | resolved | unresolvable | not_fetched
+    resolution_state = Column(String(24), nullable=False, default="unresolved", server_default="unresolved")
+    title = Column(String(300), nullable=True)
+    company = Column(String(200), nullable=True)
+    company_key = Column(String(200), nullable=True)
+    locations = Column(JSONType, nullable=True)
+    # remote | hybrid | onsite | unknown
+    workplace_type = Column(String(16), nullable=True)
+    employment_type = Column(String(24), nullable=True)
+    salary_min = Column(Numeric(12, 2), nullable=True)
+    salary_max = Column(Numeric(12, 2), nullable=True)
+    salary_currency = Column(String(3), nullable=True)
+    posted_at = Column(DateTime(timezone=True), nullable=True)
+    first_seen_at = Column(DateTime(timezone=True), nullable=True)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    jd_text = Column(Text, nullable=True)
+    jd_sha256 = Column(String(64), nullable=True)
+    # user_text | ats_api | page | mail
+    jd_source = Column(String(16), nullable=True)
+    jd_fetched_at = Column(DateTime(timezone=True), nullable=True)
+    extracted = Column(JSONType, nullable=True)
+    form_schema = Column(JSONType, nullable=True)
+    form_schema_sha256 = Column(String(64), nullable=True)
+    fit_score = Column(SmallInteger, nullable=True)
+    fit_detail = Column(JSONType, nullable=True)
+    source_message_id = Column(sa.UUID(as_uuid=True), nullable=True)
+
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "canonical_key", name="uq_hunter_postings_user_key"),
+        owner_key("postings"),
+        owned_fk("postings", "duplicate_of_id", "postings", required=False),
+        owned_fk("postings", "search_id", "searches", required=False),
+        # postings -> mail_messages -> applications -> postings is a cycle, so
+        # this one is added after both tables exist.
+        sa.ForeignKeyConstraint(
+            ["source_message_id", "user_id"],
+            [f"{hunter_table('mail_messages')}.id", f"{hunter_table('mail_messages')}.user_id"],
+            name="fk_hunter_postings_source_message_id",
+            use_alter=True,
+        ),
+        Index("ix_hunter_postings_board_external", "board_id", "external_id"),
+        CheckConstraint(in_list("target", TARGETS), name="ck_hunter_postings_target"),
+        CheckConstraint(
+            "fit_score IS NULL OR fit_score BETWEEN 0 AND 100", name="ck_hunter_postings_fit_score"
+        ),
+        CheckConstraint(
+            "jd_text IS NULL OR length(jd_text) <= 200000", name="ck_hunter_postings_jd_length"
+        ),
+        {"schema": HUNTER_SCHEMA},
+    )

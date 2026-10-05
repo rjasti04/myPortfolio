@@ -85,7 +85,7 @@ for the whole site rather than one per client.
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
 | Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **12/min**) | yes |
-| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email` | **5/min** | no (hardcoded) |
+| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/hunter/step-up` | **5/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
 | General | everything else | `RATE_LIMIT_PER_MINUTE` (default **1000/min**) | yes |
 
@@ -864,6 +864,96 @@ the target's next request.
 
 ---
 
+## Hunter 🔒
+
+Hunter is the staff job-application copilot (ADR-027): a separate page,
+`/hunter.html`, over the routes in `server/routes/hunter_routes.py`. Its tables
+live in their own `hunter` schema (`docs/DATABASE.md`), and its threat model is
+the "Hunter" section of `docs/SECURITY.md`.
+
+**Gate.** `require_superuser` is set once on the router, so a route added later
+inherits it: anonymous → 401, a regular user → 403, the configured admin and
+delegated superusers → 2xx. The role is read from the live user row on every
+request (ADR-026), and revoking the grant or deleting the account pauses
+Hunter and disconnects its mailbox at once. Every query is scoped to the
+caller's `user_id`, so another user's id is **404, never 403**.
+`tests/backend/integration/test_hunter_access.py` enumerates every
+`/api/hunter` path from the OpenAPI schema, so a route without the gate fails
+CI.
+
+| Tier | What it takes |
+| :--- | :--- |
+| **Staff** | `require_superuser` — every route below that is not marked otherwise |
+| **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, an export, a forget, or saving a password the user typed - and is spent by it; without one → 403 `step_up_required` |
+| **Cookie-bound** | No bearer token. Only the Gmail OAuth callback, bound to the browser that started the flow |
+
+The per-user limits are counted in the database rather than by the per-IP
+middleware, because they bound a signed-in user, not an address: link intake
+`HUNTER_LINKS_PER_HOUR` (60/hour), reveals `HUNTER_REVEALS_PER_HOUR`
+(10/hour), and each user's daily AI budget under
+`HUNTER_AI_DAILY_CEILING_CENTS`. `POST /hunter/step-up` is on the per-IP auth
+budget as well. Error `detail`s are stable codes, not prose, so the page can
+branch on them.
+
+### Step-up and vault
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
+| `GET /hunter/vault/accounts` | Staff | Portal accounts without any secret material, plus `operator_access_notice` |
+| `POST /hunter/vault/accounts` → 201 | Staff; **step-up** for `mode: "import"` | `mode: "import"` seals the password given; `"generate"` makes a 20-character one and returns it once as `generated_password`. LinkedIn and Indeed → 422 `unsupported_portal`; a duplicate → 409 `portal_account_exists`, both checked before the grant is spent; then the caller's own rjasti.com password → 422 `password_reuse_refused`. The step-up comes first so that refusal cannot be used to test guesses at the password. A breached import sets `rotation_recommended` |
+| `POST /hunter/vault/accounts/{id}/rotate` | Staff; **step-up** for `mode: "import"` | Seals a new version and retires the old one, which is purged after 30 days. Rotating to a typed password is held to the same rules as an import |
+| `POST /hunter/vault/accounts/{id}/reveal` | **Step-up** · 10/hour | `login_url`, `login_email`, `username`, `password`, with `Cache-Control: no-store`. Audited, and emailed to the account. Over the limit → 429 `reveal_rate_limited` |
+| `POST /hunter/vault/export` | **Step-up** | A Bitwarden-format CSV attachment, `no-store`, with formula-leading cells neutralised. Audited and emailed |
+| `DELETE /hunter/vault/accounts/{id}` → 204 | **Step-up** | Forget: deletes every sealed secret of the account and keeps an emptied tombstone, because applications still point at it |
+
+Anything that seals or opens a portal password answers 503
+`vault_not_configured` until `HUNTER_PORTAL_KMS_KEY_ID` is set.
+
+### Profile, catalog, answers and resumes
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/profile` · `PUT /hunter/profile` | Staff | `no-store`. The profile, created on first read: identity and contact fields, `apply_mode`, default rewrite level (0–3), pace, regions, skills inventory and daily AI budget. `auto_strong` / `auto_all` → 409 `phase_unavailable` until Phase 2; a budget above the ceiling → 422 `ai_budget_above_ceiling`; an empty active-hours window → 422 `pace_window_empty` |
+| `GET /hunter/catalog?regions=` | Staff | The question catalog for comma-separated region codes; without the parameter, the profile's own regions; with neither, every question |
+| `GET /hunter/answers` · `PUT /hunter/answers/{question_key}` | Staff | `no-store`. The answer bank. Modes `saved`, `ask` and `decline`; scope `global` or `company:<key>`; a `custom:<slug>` key needs `question_text`. A special-category value is stored only as ciphertext under the answers key and is returned only to its owner (503 `answers_vault_not_configured` without the key) |
+| `POST /hunter/documents` → 201 | Staff | Multipart `file`, optional `label` and `activate`. PDF or DOCX up to 900 KB, checked by magic bytes: 415 `unsupported_file_type`, 413 `file_too_large`, 422 for a DOCX with over 1,000 entries or 20 MB uncompressed. Parsed once by Bedrock when the AI budget allows, otherwise at the first tailoring |
+| `GET /hunter/documents` · `GET /hunter/documents/{id}/file` | Staff | The list; one file as an attachment, `private, no-store`, `nosniff` |
+| `POST /hunter/documents/{id}/activate` | Staff | Makes a master the one active master, in one transaction |
+| `DELETE /hunter/documents/{id}` → 204 | Staff | Takes its unlocked tailored copies with it and clears references from searches and unapproved applications. 409 `document_in_use` for a locked (sent) document, or one an approved or submitted application uses |
+| `GET /hunter/searches` · `POST /hunter/searches` → 201 · `PATCH` / `DELETE /hunter/searches/{id}` | Staff | Saved search criteria. Phase 1 stores them; polling is Phase 2. 409 `search_name_taken` |
+
+### Intake and applications
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `POST /hunter/links` → 201 | Staff · 60/hour | `{url, title?, text?, apply_href?, via}` from a paste, the share target or the bookmarklet. Normalises and classifies the link to a canonical key; a link Hunter already has → **200** with the existing application's status. An `apply_href` is kept as the posting's apply link only when it leads to a known ATS or stays on the shared link's host. The job description is fetched only from the allowlisted ATS hosts (`docs/SECURITY.md`); LinkedIn gets one guest GET, Indeed is never fetched, and either can land in `needs_input` for pasted text. Over the limit → 429 `link_rate_limited` |
+| `GET /hunter/postings` | Staff | Postings with their fit score and its reasons |
+| `GET /hunter/applications?status=` · `GET /hunter/applications/{id}` | Staff | The list (an unknown `status` → 422); one application with its posting, package, diff, answers plan, events and `allowed_actions` |
+| `POST /hunter/applications/{id}/tailor` | Staff · AI budget | `{rewrite_level?, master_document_id?, jd_text?, version?}`. Builds the package: the tailored resume, verified for its level, plus the answers plan. Output the verifier rejects builds nothing and parks the application in `needs_input` (`tailoring_rejected`). 409 `no_master_resume`; 429 `ai_budget_exhausted`, or `ai_busy` when the Bedrock slots are taken; 502 `tailoring_failed` when the model call or its output's shape fails |
+| `POST /hunter/applications/{id}/approve` | Staff | `{package_sha256, accepted_claims[], version?}`: the hash of the package as reviewed, and a tick for every unverified L3 claim. 409 `snapshot_mismatch` or `l3_claims_unacknowledged` |
+| `POST /hunter/applications/{id}/applied` | Staff | "I applied" → `submitted`: pins the exact locked document and seals the answers sent (503 `answers_vault_not_configured` without the answers key) |
+| `POST /hunter/applications/{id}/outcome` · `POST /hunter/applications/{id}/skip` | Staff | Records an outcome, or skips |
+
+Every transition is a compare-and-set on `(status, version)` that writes one
+`application_events` row: a stale `version` → 409 `version_conflict`, a move
+the state machine does not allow → 409 `invalid_transition`.
+
+### Mail and suggestions
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/mail` · `DELETE /hunter/mail` → 204 | Staff | Connection status, the providers this deployment offers, the IMAP host allowlist and `operator_access_notice`; disconnect revokes the Google grant at Google and deletes the sealed secret |
+| `POST /hunter/mail/google/start` | Staff | `{auth_url}` for Google's consent screen with a single-use state (10 minutes) and PKCE, plus the `hunter_oauth_txn` transaction cookie (HttpOnly, Secure, SameSite=Lax, scoped to the callback path). 503 `gmail_not_configured` |
+| `GET /hunter/mail/oauth/google/callback` | **Cookie-bound** | Google's redirect. Needs the cookie and the unused state, and the id_token's verified email must be the account's or the profile's address; the granted scopes must be exactly `openid email gmail.readonly`. Always answers 303 to `HUNTER_APP_URL` with `?mail=connected` or `?mail=error&reason=…` |
+| `POST /hunter/mail/imap` | Staff | `{host, port, username, app_password}`: a host in `HUNTER_IMAP_ALLOWED_HOSTS` on port 993 only (422 `imap_host_not_allowed` / `imap_port_not_allowed`), probed read-only; 400 `imap_login_failed` |
+| `POST /hunter/mail/forward` → 201 | Staff | A random forwarding alias on `HUNTER_INBOUND_MAIL_DOMAIN`; 503 `forwarding_not_configured` |
+| `GET /hunter/mail/messages` | Staff | The redacted rows kept for matched job mail |
+| `GET /hunter/suggestions` · `POST /hunter/suggestions/{id}/approve` · `…/decline` | Staff | Status changes proposed from fuzzy mail matches; approving applies the transition. 409 `suggestion_decided` |
+| `GET /hunter/metrics?days=` | Staff | The caller's own funnel and response rates by apply mode, rewrite level, source and master variant, from the events ledger; `days` 1–365, default 30 |
+
+---
+
 ## Contact endpoint
 
 ### `POST /contact` · `POST /contact/` → 200
@@ -924,13 +1014,15 @@ Validation errors carry the standard array form:
 | :--- | :--- |
 | 400 | Bad request state — a locked tally on a re-authenticated or 2FA route, spent token, wrong current password on a re-authenticated route, empty or oversized bulk list |
 | 401 | Missing/invalid/expired bearer token, wrong credentials, anonymous free-message limit |
-| 403 | Missing or wrong analytics session token (identical body whether or not the session exists) |
-| 404 | Unknown session, user, or conversation |
-| 413 | Body above `MAX_BODY_BYTES` |
+| 403 | Missing or wrong analytics session token (identical body whether or not the session exists); a staff-only route for a regular user; `step_up_required` on a Hunter vault action |
+| 404 | Unknown session, user, or conversation; another user's Hunter resource |
+| 409 | A state conflict: a superuser grant that cannot apply, or a Hunter compare-and-set, transition or approval refused (`version_conflict`, `invalid_transition`, `snapshot_mismatch`, `l3_claims_unacknowledged`, `phase_unavailable`) |
+| 413 | Body above `MAX_BODY_BYTES`, or a Hunter resume above 900 KB |
+| 415 | A Hunter resume that is neither PDF nor DOCX by its magic bytes |
 | 422 | Pydantic validation failure, unknown `event_type` on the single-event route, a bulk insert refused by a constraint |
-| 429 | Rate budget exceeded, Bedrock slots saturated, or too many SSE streams for the session |
+| 429 | Rate budget exceeded, Bedrock slots saturated, or too many SSE streams for the session; a Hunter per-user limit or `ai_budget_exhausted` |
 | 500 | Unhandled server error |
-| 503 | Database unreachable — `/health`, and `POST /events/bulk` so the client re-queues the batch |
+| 503 | Database unreachable — `/health`, and `POST /events/bulk` so the client re-queues the batch; a Hunter feature whose KMS key or provider is not configured |
 
 ---
 
@@ -952,6 +1044,8 @@ endpoint in the left column exists on the backend.
 | `GET /admin/analytics/{overview,funnel,commands,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
+| `/hunter/*` except `GET /hunter/postings` and the OAuth callback | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
+| `GET /hunter/mail/oauth/google/callback` | — Google's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |
 | `GET/DELETE /chat/history*` | `chat.js` — `syncServerHistory()` lists on load and on `auth-changed`, `hydrateSession()` fetches one transcript when its rail row is opened, `deleteRemoteConversation()` removes one server copy and `deleteAllRemoteConversations()` empties the account behind **Delete all** |

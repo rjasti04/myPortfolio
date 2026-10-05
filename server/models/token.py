@@ -29,3 +29,7 @@ class RefreshToken(Base):
     device_type = Column(String(50), nullable=True)
     # Bumped on rotation, so recency reflects use rather than first sign-in.
     last_used_at = Column(DateTime(timezone=True), nullable=True)
+    # When this session last re-entered its password (and TOTP) for a Hunter
+    # vault action. A grant is spent by the first action that uses it
+    # (`services/hunter/step_up.py`), so it is cleared rather than kept.
+    step_up_at = Column(DateTime(timezone=True), nullable=True)

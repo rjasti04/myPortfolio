@@ -1,0 +1,653 @@
+"""Request and response bodies for `/api/hunter/*` (spec §2).
+
+Every string and list is bounded: these are the only shapes the routes accept,
+and the frontend (`frontend/js/hunter/`) is written against them. Error bodies
+are FastAPI's `{"detail": ...}`; the coded refusals the UI branches on
+(`step_up_required`, `phase_unavailable`, `snapshot_mismatch`,
+`l3_claims_unacknowledged`, `ai_budget_exhausted`, ...) carry the code itself
+as `detail`.
+"""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal, Optional
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_validator, model_validator
+
+ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused"]
+RewriteLevel = Annotated[int, Field(ge=0, le=3)]
+AnswerMode = Literal["saved", "ask", "decline"]
+Outcome = Literal["responded", "interviewing", "offer", "rejected", "withdrawn"]
+Workplace = Literal["remote", "hybrid", "onsite"]
+EmploymentType = Literal["full_time", "part_time", "contract", "internship", "temporary"]
+Seniority = Literal["intern", "junior", "mid", "senior", "staff", "principal", "lead", "manager", "director"]
+PortalVendor = Literal[
+    "workday", "greenhouse", "lever", "ashby", "icims", "taleo", "smartrecruiters",
+    "successfactors", "other",
+]
+
+Short = Annotated[str, Field(min_length=1, max_length=100)]
+Name = Annotated[str, Field(max_length=100)]
+# `global`, or `company:<key>` for an answer that only applies to one employer.
+Scope = Annotated[str, Field(max_length=140, pattern=r"^(global|company:[a-z0-9][a-z0-9._-]{0,130})$")]
+QuestionKey = Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[a-z0-9][a-z0-9_:.-]{0,119}$")]
+
+
+# --- profile ------------------------------------------------------------------
+
+
+class SkillItem(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    years: Optional[Annotated[float, Field(ge=0, le=60)]] = None
+    level: Optional[Literal["familiar", "proficient", "expert"]] = None
+
+
+class LinkItem(BaseModel):
+    label: Annotated[str, Field(min_length=1, max_length=40)]
+    url: HttpUrl
+
+
+def _check_timezone(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return value
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("not a known IANA time zone") from None
+    return value
+
+
+class ProfileFields(BaseModel):
+    """The editable profile, every field optional so PUT can send a subset."""
+
+    legal_first_name: Optional[Name] = None
+    legal_middle_name: Optional[Name] = None
+    legal_last_name: Optional[Name] = None
+    preferred_name: Optional[Name] = None
+    contact_email: Optional[EmailStr] = None
+    phone_e164: Optional[Annotated[str, Field(pattern=r"^\+[1-9][0-9]{6,14}$")]] = None
+    city: Optional[Name] = None
+    region: Optional[Name] = None
+    postal_code: Optional[Annotated[str, Field(max_length=20)]] = None
+    country: Optional[Annotated[str, Field(pattern=r"^[A-Z]{2}$")]] = None
+    links: Optional[Annotated[list[LinkItem], Field(max_length=10)]] = None
+    current_employer: Optional[Annotated[str, Field(max_length=200)]] = None
+    current_title: Optional[Annotated[str, Field(max_length=200)]] = None
+    apply_mode: Optional[ApplyMode] = None
+    auto_min_fit_score: Optional[Annotated[int, Field(ge=0, le=100)]] = None
+    default_rewrite_level: Optional[RewriteLevel] = None
+    cover_letter_mode: Optional[Literal["off", "when_required", "always"]] = None
+    pace_max_per_day: Optional[Annotated[int, Field(ge=1, le=25)]] = None
+    pace_min_interval_minutes: Optional[Annotated[int, Field(ge=15, le=1440)]] = None
+    pace_active_start_min: Optional[Annotated[int, Field(ge=0, le=1380)]] = None
+    pace_active_end_min: Optional[Annotated[int, Field(ge=60, le=1440)]] = None
+    pace_timezone: Optional[Annotated[str, Field(max_length=64)]] = None
+    pace_active_days: Optional[Annotated[int, Field(ge=1, le=127)]] = None
+    per_company_cap_30d: Optional[Annotated[int, Field(ge=1, le=5)]] = None
+    max_open_per_company: Optional[Annotated[int, Field(ge=1, le=10)]] = None
+    max_ready_backlog: Optional[Annotated[int, Field(ge=1, le=100)]] = None
+    ai_daily_budget_usd: Optional[Annotated[Decimal, Field(ge=0, le=100, max_digits=6, decimal_places=2)]] = None
+    ghost_after_days: Optional[Annotated[int, Field(ge=7, le=180)]] = None
+    regions: Optional[Annotated[list[Annotated[str, Field(min_length=2, max_length=8)]], Field(max_length=20)]] = None
+    skills_inventory: Optional[Annotated[list[SkillItem], Field(max_length=200)]] = None
+    use_plus_alias: Optional[bool] = None
+
+    _tz = field_validator("pace_timezone")(lambda cls, v: _check_timezone(v))
+
+    @model_validator(mode="after")
+    def _window(self):
+        start, end = self.pace_active_start_min, self.pace_active_end_min
+        if start is not None and end is not None and start >= end:
+            raise ValueError("pace_active_start_min must be before pace_active_end_min")
+        return self
+
+
+class ProfileIn(ProfileFields):
+    pass
+
+
+class ProfileOut(BaseModel):
+    legal_first_name: Optional[str]
+    legal_middle_name: Optional[str]
+    legal_last_name: Optional[str]
+    preferred_name: Optional[str]
+    contact_email: str
+    phone_e164: Optional[str]
+    city: Optional[str]
+    region: Optional[str]
+    postal_code: Optional[str]
+    country: Optional[str]
+    links: list[LinkItem]
+    current_employer: Optional[str]
+    current_title: Optional[str]
+    apply_mode: ApplyMode
+    auto_min_fit_score: int
+    default_rewrite_level: int
+    cover_letter_mode: str
+    pace_max_per_day: int
+    pace_min_interval_minutes: int
+    pace_active_start_min: int
+    pace_active_end_min: int
+    pace_timezone: str
+    pace_active_days: int
+    per_company_cap_30d: int
+    max_open_per_company: int
+    max_ready_backlog: int
+    ai_daily_budget_usd: Decimal
+    ai_daily_budget_ceiling_usd: Decimal
+    ghost_after_days: int
+    regions: list[str]
+    skills_inventory: list[SkillItem]
+    use_plus_alias: bool
+    paused_at: Optional[datetime]
+    paused_reason: Optional[str]
+    # The modes Phase 1 can actually run. The auto modes are refused with 409
+    # `phase_unavailable` and shown disabled.
+    available_modes: list[ApplyMode]
+
+
+# --- catalog and answers ----------------------------------------------------------
+
+
+class CatalogQuestion(BaseModel):
+    key: str
+    category: str
+    typical_phrasings: list[str]
+    answer_type: str
+    sensitivity: Literal["standard", "personal", "special_category"]
+    voluntary: bool
+    truth_critical: bool
+    ai_may_draft: bool
+    default_mode: AnswerMode
+    options: Optional[list[str]] = None
+    regions: list[str]
+    notes: Optional[str] = None
+
+
+class CatalogOut(BaseModel):
+    version: str
+    count: int
+    regions: list[str]
+    questions: list[CatalogQuestion]
+
+
+class AnswerIn(BaseModel):
+    scope: Scope = "global"
+    answer_mode: AnswerMode
+    value: Any = None
+    value_kind: Literal["text", "boolean", "select", "multi_select", "number", "date", "json"] = "text"
+    # For a question that is not in the catalog (key `custom:<slug>`).
+    question_text: Optional[Annotated[str, Field(max_length=1000)]] = None
+    question_options: Optional[Annotated[list[Annotated[str, Field(max_length=200)]], Field(max_length=100)]] = None
+    # A custom answer can be marked special (sealed); a catalog special-category
+    # question is always special whatever this says.
+    special: bool = False
+
+    @model_validator(mode="after")
+    def _value_rules(self):
+        import json
+
+        if self.answer_mode == "saved" and self.value is None:
+            raise ValueError("a saved answer needs a value")
+        if len(json.dumps(self.value, default=str)) > 10_000:
+            raise ValueError("value is too large")
+        return self
+
+
+class AnswerOut(BaseModel):
+    question_key: str
+    scope: str
+    answer_mode: AnswerMode
+    sensitivity: Literal["normal", "special"]
+    value_kind: str
+    # Special values are returned to their owner only; the UI masks them.
+    value: Any = None
+    question_text: Optional[str]
+    source: str
+    use_count: int
+    last_used_at: Optional[datetime]
+    updated_at: Optional[datetime]
+
+
+class AnswersOut(BaseModel):
+    items: list[AnswerOut]
+
+
+# --- documents ----------------------------------------------------------------
+
+
+class DocumentOut(BaseModel):
+    id: UUID
+    kind: str
+    label: Optional[str]
+    parent_id: Optional[UUID]
+    mime: str
+    filename: str
+    size_bytes: int
+    sha256: str
+    rewrite_level: Optional[int]
+    active: bool
+    active_since: Optional[datetime]
+    archived_at: Optional[datetime]
+    locked_at: Optional[datetime]
+    parsed: bool
+    created_at: Optional[datetime]
+
+
+class DocumentsOut(BaseModel):
+    items: list[DocumentOut]
+
+
+# --- searches -----------------------------------------------------------------
+
+
+class SearchCriteria(BaseModel):
+    roles: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=20)] = []
+    keywords: Annotated[list[Annotated[str, Field(min_length=1, max_length=60)]], Field(max_length=30)] = []
+    exclude_keywords: Annotated[list[Annotated[str, Field(min_length=1, max_length=60)]], Field(max_length=30)] = []
+    locations: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=20)] = []
+    workplace_types: Annotated[list[Workplace], Field(max_length=3)] = []
+    employment_types: Annotated[list[EmploymentType], Field(max_length=5)] = []
+    seniority: Annotated[list[Seniority], Field(max_length=9)] = []
+    min_salary: Optional[Annotated[int, Field(ge=0, le=10_000_000)]] = None
+    salary_currency: Optional[Annotated[str, Field(pattern=r"^[A-Z]{3}$")]] = None
+
+
+class SearchIn(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    criteria: SearchCriteria
+    auto_queue: bool = False
+    master_document_id: Optional[UUID] = None
+    rewrite_level_override: Optional[RewriteLevel] = None
+    apply_mode_override: Optional[ApplyMode] = None
+    poll_interval_minutes: Annotated[int, Field(ge=60, le=1440)] = 360
+
+
+class SearchPatch(BaseModel):
+    name: Optional[Annotated[str, Field(min_length=1, max_length=80)]] = None
+    criteria: Optional[SearchCriteria] = None
+    auto_queue: Optional[bool] = None
+    master_document_id: Optional[UUID] = None
+    rewrite_level_override: Optional[RewriteLevel] = None
+    apply_mode_override: Optional[ApplyMode] = None
+    poll_interval_minutes: Optional[Annotated[int, Field(ge=60, le=1440)]] = None
+    paused: Optional[bool] = None
+
+
+class SearchOut(BaseModel):
+    id: UUID
+    name: str
+    criteria: SearchCriteria
+    auto_queue: bool
+    master_document_id: Optional[UUID]
+    rewrite_level_override: Optional[int]
+    apply_mode_override: Optional[str]
+    poll_interval_minutes: int
+    last_matched_at: Optional[datetime]
+    paused_at: Optional[datetime]
+    created_at: Optional[datetime]
+
+
+class SearchesOut(BaseModel):
+    items: list[SearchOut]
+
+
+# --- intake, postings, applications -----------------------------------------------
+
+
+class LinkIn(BaseModel):
+    url: HttpUrl
+    title: Optional[Annotated[str, Field(max_length=300)]] = None
+    text: Optional[Annotated[str, Field(max_length=200_000)]] = None
+    apply_href: Optional[HttpUrl] = None
+    via: Literal["paste", "share_target", "bookmarklet"]
+
+    @field_validator("url", "apply_href")
+    @classmethod
+    def _web_only(cls, value):
+        if value is not None and value.scheme not in ("http", "https"):
+            raise ValueError("only http(s) links")
+        return value
+
+
+class LinkOut(BaseModel):
+    created: bool
+    application_id: UUID
+    posting_id: UUID
+    status: str
+    block_reason: Optional[str]
+    canonical_key: str
+    target: str
+
+
+class PostingOut(BaseModel):
+    id: UUID
+    canonical_key: str
+    target: str
+    source: str
+    source_kind: Optional[str]
+    title: Optional[str]
+    company: Optional[str]
+    locations: list[str]
+    workplace_type: Optional[str]
+    employment_type: Optional[str]
+    salary_min: Optional[Decimal]
+    salary_max: Optional[Decimal]
+    salary_currency: Optional[str]
+    shared_url: Optional[str]
+    canonical_url: Optional[str]
+    apply_url: Optional[str]
+    resolution_state: str
+    jd_source: Optional[str]
+    has_jd: bool
+    fit_score: Optional[int]
+    fit_detail: Optional[dict[str, Any]]
+    first_seen_at: Optional[datetime]
+
+
+class PostingsOut(BaseModel):
+    items: list[PostingOut]
+
+
+class ApplicationSummary(BaseModel):
+    id: UUID
+    posting_id: UUID
+    status: str
+    status_changed_at: Optional[datetime]
+    block_reason: Optional[str]
+    target: str
+    title: Optional[str]
+    company: Optional[str]
+    apply_url: Optional[str]
+    fit_score: Optional[int]
+    rewrite_level: Optional[int]
+    apply_mode_at_decision: Optional[str]
+    submitted_at: Optional[datetime]
+    # Derived at read time: submitted, no response, older than ghost_after_days.
+    ghosted: bool
+    version: int
+
+
+class ApplicationsOut(BaseModel):
+    items: list[ApplicationSummary]
+    counts: dict[str, int]
+
+
+class DiffItem(BaseModel):
+    section: str
+    bullet_id: Optional[str]
+    kind: Literal["kept", "reworded", "added", "removed"]
+    text: str
+    master_text: Optional[str] = None
+    sources: list[str] = []
+    flags: list[str] = []
+
+
+class UnverifiedClaim(BaseModel):
+    id: str
+    bullet_id: Optional[str]
+    text: str
+    reason: str
+
+
+class PackageOut(BaseModel):
+    document_id: UUID
+    filename: str
+    sha256: str
+    rewrite_level: int
+    package_sha256: str
+    diff: list[DiffItem]
+    unverified_claims: list[UnverifiedClaim]
+    verification: dict[str, Any]
+
+
+class PlannedAnswer(BaseModel):
+    question_key: str
+    question_text: str
+    # saved | company | catalog_default | ask | ai_draft
+    source: str
+    answer_mode: AnswerMode
+    sensitivity: Literal["normal", "special"]
+    # Never filled for a special answer: the UI fetches it from GET /answers
+    # when the user clicks to unmask.
+    value: Any = None
+    masked: bool
+    required: bool
+
+
+class ApplicationEventOut(BaseModel):
+    id: int
+    event_type: str
+    from_status: Optional[str]
+    to_status: Optional[str]
+    actor: str
+    reason_code: Optional[str]
+    created_at: Optional[datetime]
+
+
+class ApplicationDetailOut(BaseModel):
+    application: ApplicationSummary
+    posting: PostingOut
+    notes: Optional[str]
+    approved_at: Optional[datetime]
+    submitted_document_id: Optional[UUID]
+    package: Optional[PackageOut]
+    answers_plan: list[PlannedAnswer]
+    events: list[ApplicationEventOut]
+    # What the UI may offer next: tailor, approve, applied, outcome, skip.
+    allowed_actions: list[str]
+
+
+class TailorIn(BaseModel):
+    rewrite_level: Optional[RewriteLevel] = None
+    master_document_id: Optional[UUID] = None
+    # Pasted job description, for a posting Hunter could not fetch.
+    jd_text: Optional[Annotated[str, Field(min_length=50, max_length=200_000)]] = None
+    version: Optional[int] = None
+
+
+class ApproveIn(BaseModel):
+    package_sha256: Annotated[str, Field(min_length=64, max_length=64)]
+    accepted_claims: Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=200)] = Field(
+        default_factory=list
+    )
+    version: Optional[int] = None
+
+
+class AppliedIn(BaseModel):
+    version: Optional[int] = None
+    note: Optional[Annotated[str, Field(max_length=500)]] = None
+
+
+class OutcomeIn(BaseModel):
+    outcome: Outcome
+    version: Optional[int] = None
+    note: Optional[Annotated[str, Field(max_length=500)]] = None
+
+
+class SkipIn(BaseModel):
+    reason: Optional[Annotated[str, Field(max_length=200)]] = None
+    version: Optional[int] = None
+
+
+# --- step-up and vault ---------------------------------------------------------------
+
+
+class StepUpIn(BaseModel):
+    password: Annotated[str, Field(min_length=1, max_length=256)]
+    code: Optional[Annotated[str, Field(pattern=r"^\d{6}$")]] = None
+
+
+class StepUpOut(BaseModel):
+    step_up_expires_at: datetime
+    max_age_seconds: int
+
+
+class PortalAccountIn(BaseModel):
+    mode: Literal["import", "generate"]
+    vendor: PortalVendor
+    login_url: HttpUrl
+    login_email: EmailStr
+    username: Optional[Annotated[str, Field(max_length=255)]] = None
+    company_name: Optional[Annotated[str, Field(max_length=200)]] = None
+    password: Optional[Annotated[str, Field(min_length=1, max_length=256)]] = None
+
+    @model_validator(mode="after")
+    def _password_matches_mode(self):
+        if self.login_url.scheme != "https":
+            raise ValueError("login_url must be https")
+        if self.mode == "import" and not self.password:
+            raise ValueError("an imported account needs its password")
+        if self.mode == "generate" and self.password:
+            raise ValueError("a generated account must not carry a password")
+        return self
+
+
+class RotateIn(BaseModel):
+    mode: Literal["import", "generate"]
+    password: Optional[Annotated[str, Field(min_length=1, max_length=256)]] = None
+
+    @model_validator(mode="after")
+    def _password_matches_mode(self):
+        if (self.mode == "import") != bool(self.password):
+            raise ValueError("import needs a password; generate must not carry one")
+        return self
+
+
+class PortalAccountOut(BaseModel):
+    id: UUID
+    vendor: str
+    company_name: Optional[str]
+    tenant_host: Optional[str]
+    login_url: Optional[str]
+    login_email: str
+    username: Optional[str]
+    origin: str
+    state: str
+    auth_kind: str
+    rotation_recommended: bool
+    has_password: bool
+    secret_version: Optional[int]
+    created_at: Optional[datetime]
+    last_login_at: Optional[datetime]
+    purged_at: Optional[datetime]
+
+
+class PortalAccountsOut(BaseModel):
+    items: list[PortalAccountOut]
+    # Stated on the vault screen before anything is stored (spec §5).
+    operator_access_notice: str
+
+
+class PortalAccountCreatedOut(BaseModel):
+    account: PortalAccountOut
+    # Returned once, for `generate`, so the user can set it on the portal.
+    generated_password: Optional[str] = None
+
+
+class RevealOut(BaseModel):
+    login_url: str
+    login_email: str
+    username: Optional[str]
+    password: str
+
+
+# --- mail -------------------------------------------------------------------------
+
+
+class MailStatusOut(BaseModel):
+    connected: bool
+    provider: Optional[str]
+    address: Optional[str]
+    state: Optional[str]
+    inbound_address: Optional[str]
+    scopes_granted: Optional[str]
+    last_sync_at: Optional[datetime]
+    last_success_at: Optional[datetime]
+    last_error_code: Optional[str]
+    providers_available: dict[str, bool]
+    imap_allowed_hosts: list[str]
+    operator_access_notice: str
+
+
+class GoogleStartOut(BaseModel):
+    auth_url: str
+
+
+class ImapIn(BaseModel):
+    host: Annotated[str, Field(min_length=3, max_length=255)]
+    port: Annotated[int, Field(ge=1, le=65535)] = 993
+    username: Annotated[str, Field(min_length=1, max_length=255)]
+    app_password: Annotated[str, Field(min_length=1, max_length=256)]
+
+
+class ForwardOut(BaseModel):
+    inbound_address: str
+
+
+class MailMessageOut(BaseModel):
+    id: UUID
+    received_at: Optional[datetime]
+    from_domain: Optional[str]
+    subject_redacted: Optional[str]
+    message_class: str
+    class_source: str
+    confidence: Optional[Decimal]
+    application_id: Optional[UUID]
+    dkim_aligned: bool
+    excerpt_redacted: Optional[str]
+
+
+class MailMessagesOut(BaseModel):
+    items: list[MailMessageOut]
+
+
+class SuggestionOut(BaseModel):
+    id: UUID
+    application_id: UUID
+    title: Optional[str]
+    company: Optional[str]
+    source: str
+    from_state: Optional[str]
+    to_state: str
+    confidence: Optional[Decimal]
+    rule_id: Optional[str]
+    status: str
+    created_at: Optional[datetime]
+    decided_at: Optional[datetime]
+
+
+class SuggestionsOut(BaseModel):
+    items: list[SuggestionOut]
+
+
+# --- metrics -----------------------------------------------------------------------
+
+
+class FunnelOut(BaseModel):
+    tailored: int
+    submitted: int
+    responded: int
+    interviewing: int
+    offer: int
+    rejected: int
+    ghosted: int
+
+
+class RateRow(BaseModel):
+    key: str
+    submitted: int
+    responded: int
+    response_rate: float
+
+
+class MetricsOut(BaseModel):
+    days: int
+    funnel: FunnelOut
+    response_rate: float
+    by_apply_mode: list[RateRow]
+    by_rewrite_level: list[RateRow]
+    by_source: list[RateRow]
+    by_master_variant: list[RateRow]

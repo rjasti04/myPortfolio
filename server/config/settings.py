@@ -167,3 +167,93 @@ TRUSTED_PROXY_NETWORKS = parse_proxy_networks(
     os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1")
 )
 
+
+
+# --- Hunter (ADR-027) ---------------------------------------------------------
+# The job-application copilot for staff users. None of these is required: the
+# API starts without every one of them, and each Hunter feature that needs one
+# answers 503 until it is set. docs/CONFIGURATION.md describes each variable.
+
+
+def _env_text(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _env_list(name: str, default: str) -> tuple[str, ...]:
+    raw = os.getenv(name, default)
+    return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+
+
+def _env_pairs(name: str, default: str) -> dict[str, str]:
+    """`key=value,key=value`, lower-cased; an entry without both halves is skipped."""
+    pairs = {}
+    for item in os.getenv(name, default).split(","):
+        key, _, value = item.partition("=")
+        if key.strip() and value.strip():
+            pairs[key.strip().lower()] = value.strip().lower()
+    return pairs
+
+
+# How long a password-and-TOTP re-entry authorises one vault action.
+HUNTER_STEP_UP_MAX_AGE_SECONDS = _env_int("HUNTER_STEP_UP_MAX_AGE_SECONDS", 300)
+
+# One customer-managed KMS key per purpose, so a policy or an audit can tell a
+# portal-password decrypt from a mailbox-token one. Unset: the vault, the mail
+# connector and special-category answers answer 503 (TESTING uses a local
+# sealer instead - services/hunter/vault_crypto.py).
+HUNTER_PORTAL_KMS_KEY_ID = _env_text("HUNTER_PORTAL_KMS_KEY_ID")
+HUNTER_MAIL_KMS_KEY_ID = _env_text("HUNTER_MAIL_KMS_KEY_ID")
+HUNTER_ANSWERS_KMS_KEY_ID = _env_text("HUNTER_ANSWERS_KMS_KEY_ID")
+
+# The model Hunter's parsing, tailoring and mail fallback run on. Server-owned
+# like the chat model (ADR-023); the client never names one.
+HUNTER_MODEL_ID = _env_text("HUNTER_MODEL_ID") or DEFAULT_MODEL_ID
+
+# The ceiling above every user's own daily AI budget, in whole cents, and the
+# prices the budget ledger estimates with, in micro-dollars per 1,000 tokens.
+# The defaults price conservatively high, so the ledger overestimates spend.
+HUNTER_AI_DAILY_CEILING_CENTS = _env_int("HUNTER_AI_DAILY_CEILING_CENTS", 500)
+HUNTER_AI_INPUT_MICRO_USD_PER_1K = _env_int("HUNTER_AI_INPUT_MICRO_USD_PER_1K", 3000)
+HUNTER_AI_OUTPUT_MICRO_USD_PER_1K = _env_int("HUNTER_AI_OUTPUT_MICRO_USD_PER_1K", 15000)
+
+# Per-user limits, enforced in the services against the database rather than by
+# the per-IP middleware - they bound a signed-in user, not an address.
+HUNTER_LINKS_PER_HOUR = _env_int("HUNTER_LINKS_PER_HOUR", 60)
+HUNTER_REVEALS_PER_HOUR = _env_int("HUNTER_REVEALS_PER_HOUR", 10)
+HUNTER_MAIL_LLM_DAILY_LIMIT = _env_int("HUNTER_MAIL_LLM_DAILY_LIMIT", 50)
+
+# IMAP servers an app password may be used against. Allowlisted so the connect
+# route cannot be pointed at an arbitrary host.
+HUNTER_IMAP_ALLOWED_HOSTS = _env_list(
+    "HUNTER_IMAP_ALLOWED_HOSTS",
+    "imap.gmail.com,outlook.office365.com,imap.mail.yahoo.com,imap.fastmail.com,"
+    "imap.mail.me.com,imap.zoho.com,imap.aol.com",
+)
+# Forward-only mail: the domain the per-user aliases live on (SES inbound), and
+# the SQS queue SES notifies. Unset: the forward-only option is unavailable.
+HUNTER_INBOUND_MAIL_DOMAIN = _env_text("HUNTER_INBOUND_MAIL_DOMAIN").lower()
+HUNTER_INBOUND_SQS_QUEUE_URL = _env_text("HUNTER_INBOUND_SQS_QUEUE_URL")
+# Whose Authentication-Results header is believed when deciding whether a
+# message passed DMARC-aligned DKIM, per mail source: `source=authserv-id`
+# pairs, the source being `gmail`, `forward` (SES inbound) or an IMAP host.
+# Only the topmost header counts, and only with exactly the id its source's
+# provider writes, so a header a sender added is never the one read. A source
+# with no entry fails closed: its state-changing mail is ignored.
+HUNTER_MAIL_AUTHSERV_IDS = _env_pairs(
+    "HUNTER_MAIL_AUTHSERV_IDS",
+    "gmail=mx.google.com,imap.gmail.com=mx.google.com,forward=amazonses.com",
+)
+
+# Gmail OAuth (read-only scope). The redirect URI must be registered on the
+# Google Cloud OAuth client exactly as written here.
+GOOGLE_OAUTH_CLIENT_ID = _env_text("GOOGLE_OAUTH_CLIENT_ID")
+GOOGLE_OAUTH_CLIENT_SECRET = _env_text("GOOGLE_OAUTH_CLIENT_SECRET")
+HUNTER_GOOGLE_REDIRECT_URI = _env_text(
+    "HUNTER_GOOGLE_REDIRECT_URI", "https://rjasti.com/api/hunter/mail/oauth/google/callback"
+)
+# Where the OAuth callback sends the browser back to.
+HUNTER_APP_URL = _env_text("HUNTER_APP_URL", "https://rjasti.com/hunter.html")
+
+# Background loops started from the lifespan (skipped under TESTING).
+HUNTER_MAIL_SYNC_INTERVAL_SECONDS = _env_int("HUNTER_MAIL_SYNC_INTERVAL_SECONDS", 300)
+HUNTER_RETENTION_INTERVAL_SECONDS = _env_int("HUNTER_RETENTION_INTERVAL_SECONDS", 3600)

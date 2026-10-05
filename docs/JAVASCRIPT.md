@@ -93,7 +93,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,707 lines)
+### `auth-ui.js` (1,711 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -1563,6 +1563,136 @@ in a ten-thousand-line file costs a handful of rows. `MAX_RENDER_ROWS` caps a
 pathological pair and says what was left out.
 
 ---
+
+## Hunter (`/hunter.html`, `js/hunter/`)
+
+The staff-only job-application copilot (`.claude/specs/2026-10-03-hunter.md`,
+R26-R28). Its own esbuild entry, built apart from the SPA's splitting group so
+its bytes carry the `hunter-*` prefix and count against `HUNTER_BUDGETS_KIB`,
+never the SPA's budget. Every module draws with `admin-ui.js`'s helpers and
+`textContent` only - `frontend/tests/hunter-gate.test.js` fails on any
+`innerHTML` - and keeps its state in its own closure: nothing Hunter shows is
+written to `localStorage` or `sessionStorage`. Every API URL is written at the
+call site as `${API_BASE}/hunter/...`, the form
+`test_frontend_api_contract.py` greps for.
+
+### `hunter.js` (392 lines)
+
+The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
+first, `admin` or `superuser` admitted, anyone else shown the denied state with
+no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
+(`refusedByApi`) and lands on denied rather than looping. It renders the
+account menu (Hunter current, Admin Panel beside it), the eight ARIA tabs -
+Pipeline, Profile, Answers, Resumes, Searches, Vault, Email, Dashboard - each
+loading when first opened and on the refresh button, with the open tab in the
+hash. After admission it consumes `?mail=` from the OAuth callback (opening
+Email) and then lets `hunter-share.js` post any link that arrived early.
+
+### `hunter-api.js` (268 lines)
+
+Shared plumbing, so the tab modules never import each other. `send(url,
+{json, as})` wraps `authenticatedFetch`, never throws (a network failure is
+`status: 0`) and returns `{ok, status, data, code, message}`, where `message`
+is `describeError()`'s sentence for the coded refusals (`step_up_required`,
+`phase_unavailable`, `snapshot_mismatch`, `l3_claims_unacknowledged`,
+`ai_budget_exhausted`, `ai_busy`, version conflicts) and the status classes.
+`isDenied()` separates a lost role from a step-up prompt. DOM helpers: labelled
+`field()`, `input()`, `select()`, `button()`, an inline `message()`, the page's
+`announce()` live region, `armedButton()` (a destructive press asks twice),
+`downloadBlob()`, and `safeHref()`, which refuses any non-http(s) link a
+server value could carry.
+
+### `hunter-pipeline.js` (247 lines)
+
+`createPipeline(root, ctx)` - the Pipeline tab: the intake card (drawn by
+`hunter-share.js`), the needs-input inbox, the suggestions inbox
+(`GET /hunter/suggestions`, Apply/Decline through
+`POST /hunter/suggestions/{id}/approve|decline`) and the status board -
+`GET /hunter/applications` grouped by `status` in `STATUS_ORDER`, each column
+headed by the server's `counts`. A tile opens the approval card above the board.
+
+### `hunter-review.js` (391 lines)
+
+`createReview(root, ctx)` - the approval card over
+`GET /hunter/applications/{id}`: the resume diff (kept; reworded with the
+master wording struck through; added; removed), one checkbox per unverified
+claim with Approve disabled until every one is ticked, the planned answers with
+a source badge each and special answers masked until a click fetches
+`GET /hunter/answers`, and only the buttons `allowed_actions` lists - approve
+(`package_sha256`, `accepted_claims`, `version`), tailor (rewrite level, and a
+pasted job description when `block_reason` is `jd_text_required`), I applied,
+outcome and skip. Every write carries `version`; a 409 conflict or
+`snapshot_mismatch` reloads the card with the reason.
+
+### `hunter-profile.js` (209 lines)
+
+`createProfile(root, ctx)` - `GET`/`PUT /hunter/profile`. `modePicker()` enables
+the modes in `available_modes` and always draws `auto_strong`/`auto_all`
+disabled with a "Phase 2" badge; a 409 `phase_unavailable` is shown as a
+message. Also the rewrite level, cover letters, pace (per day, interval, active
+window, time zone), the daily AI budget, ghosting days, identity fields and
+regions, which `hunter.js` hands to the Answers tab.
+
+### `hunter-answers.js` (221 lines)
+
+`createAnswers(root, ctx)` - a one-question-at-a-time wizard over
+`GET /hunter/catalog?regions=` (the profile's regions), saving with
+`PUT /hunter/answers/{question_key}` and starting at the first unanswered
+question. `special_category` questions are password inputs with a Show toggle
+and default to "Decline to answer".
+
+### `hunter-resumes.js` (163 lines)
+
+`createResumes(root, ctx)` - `GET /hunter/documents` as a table, Activate
+(`POST .../activate`) on an inactive master, Download through the authenticated
+file route as a Blob, and a multipart upload form (`file`, `label`,
+`activate`).
+
+### `hunter-searches.js` (181 lines)
+
+`createSearches(root, ctx)` - saved searches: create (`POST`), pause/resume
+(`PATCH {paused}`) and delete (`DELETE`, armed). Says that polling with them is
+Phase 2.
+
+### `hunter-vault.js` (497 lines)
+
+`createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, with the
+server's `operator_access_notice` above the add form. Reveal, export, forget,
+rotate and adding an account go through `withStepUp()`, since the server asks
+for a step-up whenever a typed password is saved: a 403 `step_up_required` opens a
+`<dialog>` for the password (and the 6-digit code when `/auth/me` reports
+`is_totp_enabled`), posts `POST /hunter/step-up`, and retries once. A revealed
+password is removed from the DOM after `REMASK_MS` (30 s); a generated one is
+shown once, masked, with a Show toggle. Export downloads the CSV as a Blob.
+
+### `hunter-mail.js` (249 lines)
+
+`createMail(root, ctx, {navigate})` - `GET /hunter/mail` with its
+`operator_access_notice`, then Gmail (`POST /hunter/mail/google/start` with
+`credentials: 'include'` so the OAuth transaction cookie is set, then a
+navigation to `auth_url`), IMAP to an `imap_allowed_hosts` server, or a
+forwarding address; any provider `providers_available` marks false is disabled.
+Disconnect is `DELETE /hunter/mail`; recent mail is `GET /hunter/mail/messages`.
+`consumeMailReturn()` reads and strips the callback's `?mail=connected` or
+`?mail=error&reason=`.
+
+### `hunter-share.js` (249 lines)
+
+`createShare(ctx)` - every way a link gets in, all ending at
+`POST /hunter/links`: the paste form (`via: "paste"`), the PWA share target
+(`firstHttpsUrl()` takes the first https URL from `url`, then `text`, then
+`title`; the params are stripped after posting) and the bookmarklet
+(`bookmarkletSource()`), whose `postMessage` `linkFromMessage()` accepts only
+when `event.source === window.opener` and the sender's host equals the posted
+URL's. `capture()` runs at boot, `admit()` once the gate passes; links that
+arrive before then wait, and are dropped on a refusal. `created: false` reads
+as "Already tracked".
+
+### `hunter-dashboard.js` (118 lines)
+
+`createDashboard(root, ctx)` - `GET /hunter/metrics?days=30|90|365`: headline
+tiles, the funnel, and the response rate by apply mode, rewrite level, source
+and resume variant, as `barList` DOM bars.
 
 ## Browser storage keys
 

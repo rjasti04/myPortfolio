@@ -18,6 +18,7 @@ each one is defending against.
 - [Secrets handling](#secrets-handling)
 - [Supply chain](#supply-chain)
 - [Logging and privacy](#logging-and-privacy)
+- [Hunter](#hunter)
 - [Known limitations](#known-limitations)
 - [Checklist for changes](#checklist-for-changes)
 
@@ -33,6 +34,9 @@ order:
    device metadata and IP.
 3. **User accounts.** Small in number, but they hold email addresses, password
    hashes and saved conversations.
+   Hunter's staff users also keep job-portal passwords, a mailbox token and
+   special-category answers here, each one a credential or a disclosure
+   elsewhere (see [Hunter](#hunter)).
 4. **Site integrity.** A compromised script or a stored injection reaches every
    visitor.
 
@@ -440,6 +444,10 @@ still works while production always gets it.
   would be evaluated.
 - **AWS credentials** come from the instance profile in production; none are in
   the repository.
+- **Hunter's keys have no fallback either.** An unset `HUNTER_*_KMS_KEY_ID`
+  makes that purpose answer 503 rather than seal under anything else, and an
+  unset `GOOGLE_OAUTH_CLIENT_SECRET` leaves Gmail unavailable. Sealed values
+  and the client secret are never logged (see [Hunter](#hunter)).
 - **Reset and magic-link tokens are never logged in full** — only a 12-character
   SHA-256 prefix, enough to correlate log lines without putting a working
   account-takeover credential into the log stream.
@@ -565,6 +573,148 @@ fails if an event type or the session cookie is missing from it.
 
 ---
 
+## Hunter
+
+Hunter (ADR-027) is the one part of this service that holds a credential for
+somewhere else: staff users' job-portal passwords, a read-only mailbox token or
+app password, and the special-category answers (EEO, veteran, disability) that
+application forms ask for. It is staff-only, and each control below is sized
+to that.
+
+**Access.** Every `/hunter` route takes `require_superuser`, set on the router
+so a new route inherits it, and every query is scoped to the caller's
+`user_id`; another user's id answers 404. The `hunter` tables reference their
+parents through composite `(id, user_id)` foreign keys, so even background code
+cannot attach one user's row to another user's parent. Revoking a superuser
+grant or deleting the account runs `services/hunter/lifecycle.py` at once: the
+profile is paused, nothing stays scheduled, and the Gmail grant is revoked at
+Google before its sealed copy is deleted. `test_hunter_access.py` enumerates
+every `/api/hunter` route from the OpenAPI schema, so an ungated one fails CI.
+
+**Sealing.** `services/hunter/vault_crypto.py` is KMS envelope encryption with
+one customer-managed key per purpose - portal, mail and answers - so a key
+policy or a CloudTrail query can tell a portal-password decrypt from a mailbox
+one. Each value gets its own data key from `GenerateDataKey` and is sealed with
+AES-256-GCM; only the wrapped key is stored. The encryption context
+`{app, purpose, user_id, owner_id, secret_id, version, tenant_hash}` is also
+the AES-GCM associated data, so a sealed value copied onto another user's,
+account's, version's or tenant's row fails to open twice over: KMS will not
+unwrap the key and GCM will not authenticate. On open the context is rebuilt
+from the row's own columns, never read back from storage. A purpose without a
+key answers 503 instead of falling back, and `LocalTestSealer` refuses to
+construct unless `TESTING=true`.
+
+**Step-up.** A bearer token alone never reads a stored password, and never
+learns the account's. Reveal, export, forget and saving a password the user
+typed (an import, or a rotation to one) need `POST /hunter/step-up` first: the account password, and
+the TOTP code when 2FA is on, checked under the same lockout tallies as login
+and on the 5/min per-IP auth budget, so the step-up is no cheaper a place to
+guess either. The grant is written to the caller's own `refresh_tokens` row,
+found through the access token's `sid`, so it cannot travel to another device
+and dies with the session. It lasts `HUNTER_STEP_UP_MAX_AGE_SECONDS` (300) and
+authorises **one** action: the first that uses it clears it with a
+compare-and-set, so two racing requests cannot both spend it.
+
+**Vault.**
+
+- Reveal is capped at 10 an hour per user, counted from `audit_events`. It is
+  served `Cache-Control: no-store`, writes a `hunter.vault.secret_revealed`
+  row and emails the account through `send_security_notification_email`, so a
+  thief holding both a session and the password is still noticed. Export is
+  audited and emailed the same way.
+- The CSV export uses Bitwarden's columns, and any non-password cell a
+  spreadsheet would read as a formula (`=`, `+`, `-`, `@`, tab, CR) is prefixed
+  with `'`.
+- A generated password is 20 characters from `secrets`. An imported one is
+  screened against HIBP (breached → `rotation_recommended`), and the account's
+  own rjasti.com password is refused outright, so a portal breach cannot become
+  a takeover here. That refusal is itself an answer to "is this the account
+  password?", which is why a typed password needs a step-up first: without
+  one, the account's own password and any other get the same 403, and a
+  stolen bearer token has no bcrypt oracle outside the lockout tallies.
+  LinkedIn and Indeed logins are never stored.
+- Forget deletes every sealed version and keeps an emptied tombstone, because
+  applications still point at the account. A rotated-out version is purged 30
+  days after it is retired.
+
+**Mail.** Hunter never takes a mailbox password.
+
+- **Gmail OAuth** asks for exactly `openid email gmail.readonly`; a wider grant
+  is revoked and refused. The callback is the one Hunter route without a bearer
+  token, because Google's redirect cannot carry one, so it is bound three ways:
+  an HttpOnly, Secure, SameSite=Lax transaction cookie scoped to the callback
+  path; a single-use state that expires in 10 minutes and is burned with a
+  compare-and-set; and the verified email in Google's id_token, which must be
+  the account's or the profile's own address. PKCE (S256) binds the code
+  exchange to the same pair. The id_token's signature is not checked - it comes
+  straight from Google's token endpoint over TLS, which OpenID Connect Core
+  §3.1.3.7 accepts - but its issuer, audience, expiry and `email_verified` are.
+- **IMAP** takes an app password only for a host in
+  `HUNTER_IMAP_ALLOWED_HOSTS`, on 993 with certificate verification, and opens
+  the inbox with `EXAMINE`, read-only.
+- **Forward-only** issues a random `u-<10 base32>` alias. SES stores each
+  message in S3, and the API reads it through SQS and deletes the object
+  whatever it matched.
+- Mail that would change an application's state - a recruiter's reply
+  included - or carries a verification code, counts only with a
+  **DMARC-aligned DKIM pass**. Hunter reads the verdict from
+  `Authentication-Results`, which a sender can also write, claiming any
+  provider's id. So only the **topmost** header counts, since the receiving
+  provider prepends its own, and only with exactly the authserv-id that this
+  mailbox's provider writes (`HUNTER_MAIL_AUTHSERV_IDS`, per source: Gmail,
+  SES, or an IMAP host). A provider with no known id fails closed: its
+  state-changing mail is ignored, and forwarding to the SES alias is the
+  authenticated route for it. A forged rejection is ignored. Only exact
+  matches (an ATS id, a known thread) move an application; fuzzy ones become
+  suggestions the user approves.
+- **Minimisation.** Mail that matches nothing stores nothing. A kept row has a
+  redacted subject and excerpt (addresses, phone numbers, links and long
+  numbers removed), and the excerpt is nulled after 30 days. Verification codes
+  are sealed, their rows keep no subject or excerpt, and they are deleted once
+  used or after 900 seconds. Credential and sensitive mail (background checks,
+  drug screens, medical, immigration) never reaches Bedrock; other job mail
+  reaches it only when the rules find nothing, at most
+  `HUNTER_MAIL_LLM_DAILY_LIMIT` messages a day.
+
+**Egress.** Hunter adds server-side destinations only. The browser still talks
+to nothing but the API: `hunter.html`'s CSP is `connect-src 'self'` plus the
+API origins, with `form-action 'none'`, `object-src 'none'` and no inline
+script.
+
+| Destination | Why | Guard |
+| :--- | :--- | :--- |
+| `boards-api.greenhouse.io`, `api.lever.co`, `api.eu.lever.co`, `api.ashbyhq.com`, `api.smartrecruiters.com`, `*.myworkdayjobs.com`, `*.myworkdaysite.com`, `*.icims.com`, `*.taleo.net` | The job description behind a shared link | `services/hunter/fetch.py`: https on 443 only and no credentials in the URL; every resolved address must be public (private, loopback, link-local - `169.254.169.254` among them - multicast, reserved and CGNAT refused; a mapped or NAT64 address is judged by the IPv4 address it reaches, and 6to4 and Teredo are refused); the connection is pinned to the checked address, so DNS rebinding cannot redirect it; at most 3 redirects, each re-checked; 2 MB on the wire and again once decoded, so a compressed body cannot inflate past the cap; 10 s |
+| `www.linkedin.com/jobs-guest/jobs/api/jobPosting/*` | One public guest GET per link | The same guard. A 999, 429, 403 or sign-in wall ends it with no retry. `indeed.com` is never fetched |
+| AWS KMS | Seal and open | The instance role, scoped by key and encryption context (`docs/OPERATIONS.md`) |
+| `oauth2.googleapis.com`, `gmail.googleapis.com` | Token exchange, refresh and revoke; read-only Gmail | Fixed URLs |
+| The hosts in `HUNTER_IMAP_ALLOWED_HOSTS` | App-password mailboxes | The allowlist and port 993 |
+| SQS and S3 | Forward-only inbound mail | The configured queue, and the bucket its notifications name |
+| Bedrock | Resume parse, tailoring, the mail fallback | `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots |
+
+**AI.** A job description is untrusted text. The tailoring prompt quotes it
+between markers as data, the model's output is schema-validated, and the
+deterministic verifier (`services/hunter/verify.py`) holds every rewrite level
+to the master: employers, dates, degrees, certifications and titles never
+change, and an L3 claim the source does not support blocks approval until the
+user ticks it. Tailoring prompts carry no contact details - only the one-time
+parse sends the resume file itself - and special-category answers never reach
+Bedrock or a log. Every call first reserves its estimated cost in
+`ai_usage` against the user's daily budget, which `HUNTER_AI_DAILY_CEILING_CENTS`
+bounds, and a background call takes a Bedrock slot only while 2 remain for
+visitor chat.
+
+**Logging.** Each secret Hunter handles is passed to
+`logging_config.register_secret` as soon as it is read or generated, and the
+`redact_registered_secrets` processor replaces it in every later log line.
+Fetched URLs are logged without their query strings.
+
+**Operator access.** The operator runs the service and its KMS keys, so they
+can technically decrypt what is stored. Hunter does not pretend otherwise: the
+vault and mail screens show `operator_access_notice` before anything is saved,
+and `/privacy` says the same.
+
+---
+
 ## Known limitations
 
 | Limitation | Impact | Path forward |
@@ -580,6 +730,9 @@ fails if an event type or the session cookie is missing from it.
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | HIBP fails open | An HIBP outage lets a breached password through | Deliberate; failing closed would block all password changes |
 | Deploy host key is TOFU without `EC2_HOST_KEY` | A first-run MITM on the deploy channel | Set the `EC2_HOST_KEY` secret |
+| Hunter's secrets are open to the operator | Whoever runs the host and its KMS keys can decrypt the vault, mailbox tokens and special-category answers | Disclosed on the vault and mail screens and on `/privacy`; every decrypt is a CloudTrail event carrying its encryption context |
+| Any site can hand Hunter a link | The share target and the bookmarklet ingest what they are given once the staff gate passes, so a page the user visits can add a posting - fetched only from an allowlisted host, or kept as pasted text - and spend some of the daily AI budget. Its apply link is kept only on a known ATS or the posting's own host, and nothing is submitted without the user | Confirm before ingesting, if junk postings appear |
+| Hunter's background work runs in the API process | The mail sync and retention loops share the API's instance role, so a compromise of either reaches KMS | Phase 2 moves browser automation into `hunter-worker.service`, with no AWS access, before any is built (ADR-027) |
 
 ---
 
@@ -616,5 +769,18 @@ Before merging anything that touches these areas:
       `uv pip compile --universal --generate-hashes`.
 - [ ] **Model or schema change?** Ship the Alembic migration; `alembic check`
       gates the deploy.
+- [ ] **New `/hunter` route?** It inherits `require_superuser` from the router;
+      if it reveals, exports or destroys a secret it also needs
+      `require_step_up`. A route the page calls goes in `HUNTER_PATHS` in
+      `test_frontend_api_contract.py`.
+- [ ] **New Hunter secret or sealed field?** Seal it under its purpose's key
+      with the full encryption context, `register_secret` it, and never return
+      it outside a step-up route served `no-store`.
+- [ ] **New outbound host for Hunter?** Add it to the allowlist in
+      `services/hunter/fetch.py` (or `HUNTER_IMAP_ALLOWED_HOSTS`) and to the
+      egress table above; the browser stays on `connect-src 'self'`.
+- [ ] **New Hunter mail rule?** Anything that changes state or reads a code
+      must require a DMARC-aligned DKIM pass, and credential or sensitive mail
+      must never reach Bedrock.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.

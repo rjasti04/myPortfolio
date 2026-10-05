@@ -9,21 +9,28 @@ os.environ.setdefault("JWT_SECRET", "test-only-jwt-secret-not-for-any-real-deplo
 
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy import text
 from sqlalchemy.pool import NullPool, StaticPool
 
 from server.main import app
 import os
 from server.db.database import Base, get_db
+from server.db.schemas import HUNTER_SCHEMA
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:?cache=shared")
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
-if DATABASE_URL.startswith("sqlite"):
+if IS_SQLITE:
+    # SQLite has no schemas, so Hunter's `hunter.*` tables are mapped onto the
+    # main database - DDL and queries alike. Table and index names are unique
+    # across both schemas for exactly this reason (test_hunter_schema.py). The
+    # PostgreSQL path below keeps the real schema.
     engine = create_async_engine(
         DATABASE_URL,
         echo=False,
         connect_args={"check_same_thread": False},
         poolclass=StaticPool
-    )
+    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None})
 else:
     engine = create_async_engine(DATABASE_URL, echo=False, poolclass=NullPool)
 
@@ -47,6 +54,8 @@ import pytest_asyncio
 @pytest_asyncio.fixture(scope="session")
 async def setup_db():
     async with engine.begin() as conn:
+        if not IS_SQLITE:
+            await conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {HUNTER_SCHEMA}"))
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield

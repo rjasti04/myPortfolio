@@ -61,3 +61,13 @@ aiosmtplib>=3.0.0
 
 # --- Logging ---
 structlog>=23.2.0
+
+# --- Hunter (ADR-027) ---
+# AES-256-GCM for the KMS envelope vault (services/hunter/vault_crypto.py).
+# Nothing here pulled it in before, so it is declared directly.
+cryptography>=43.0.0
+# Renders tailored resumes as DOCX and reads uploaded ones back.
+python-docx>=1.1.0
+# The IANA time-zone database for zoneinfo, so a user's pace time zone
+# validates the same on a host whose OS ships no tz data.
+tzdata>=2024.1

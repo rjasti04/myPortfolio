@@ -50,7 +50,7 @@ DIV_PROSE = 4.0
 ROUND_TO = 500
 
 # Where JAVASCRIPT.md's `### `name.js`` headings resolve to on disk.
-JS_ROOTS = ["frontend/js/", "frontend/js/app-shared/", "frontend/js/terminal/", "frontend/js/arcade/", "frontend/js/cron/", "frontend/js/crypto/", "frontend/js/diff/", "frontend/js/json/", "frontend/"]
+JS_ROOTS = ["frontend/js/", "frontend/js/app-shared/", "frontend/js/terminal/", "frontend/js/arcade/", "frontend/js/cron/", "frontend/js/crypto/", "frontend/js/diff/", "frontend/js/json/", "frontend/js/hunter/", "frontend/"]
 TEST_ROOTS = ["frontend/tests/", "scripts/tests/"]
 
 # Modules JAVASCRIPT.md deliberately does not cover as ES modules of the SPA.
@@ -164,42 +164,66 @@ def check_grep_recipes(text: str, rep: Report, src: Path) -> None:
             rep.edit(src, m.group(0), m.group(0).replace(m.group(1), str(actual), 1))
 
 
+def recipe_count(recipe: str, body: str) -> int | None:
+    """What a row's `grep -n` heading recipe prints for `body`, or None for a
+    recipe this script does not model."""
+    if recipe.startswith("^#\\{2,3\\}"):
+        return len(re.findall(r"^#{2,3} ", body, re.M))
+    if recipe.startswith("^###"):
+        return len(re.findall(r"^### ", body, re.M))
+    if recipe.startswith("^##"):
+        return len(re.findall(r"^## ", body, re.M))
+    return None
+
+
 def check_reference_table(text: str, rep: Report, src: Path) -> None:
-    """Per-doc token estimates and heading counts in the reference table."""
+    """Per-doc token estimates and heading counts in the reference table.
+
+    A drifted row is rewritten whole, as one edit anchored on the row as it
+    reads now - the doc's name makes it unique. A count alone is no anchor: two
+    rows can share one, and when DATABASE.md moved from 17 headings to 18 in the
+    same run as SECURITY.md moved from 18 to 19, the second edit's "(18
+    headings)" found DATABASE's freshly written figure first. DATABASE ended at
+    19 and SECURITY stayed at 18, and a second run would then have rewritten
+    the first row reading "(19 headings)" - a third, correct one.
+    """
     where = src.relative_to(ROOT).as_posix()
-    for name, claimed in re.findall(r"^\| `((?:docs/)?[A-Z]+\.md)` \| ~([\d,]+) \|", text, re.M):
+    for line in text.splitlines():
+        row = re.match(r"^\| `((?:docs/)?[A-Z]+\.md)` \| ~([\d,]+) \|", line)
+        if not row:
+            continue
+        name, claimed_tokens = row.groups()
         path = ROOT / name
         if not path.exists():
             rep.missing(where, f"reference table lists missing doc {name}")
             continue
-        actual = tokens(path, DIV_PROSE)
-        if int(claimed.replace(",", "")) != actual:
-            rep.drift(where, f"{name} tokens", f"~{claimed}", f"~{actual:,}")
-            rep.edit(src,
-                     f"| `{name}` | ~{claimed} |", f"| `{name}` | ~{actual:,} |")
+        fixed = line
 
-    # The count must match whatever the row's own recipe would return: some rows
-    # advertise `grep -n '^## '`, others `^### `, others both levels. Counting a
-    # different set than the command prints is its own kind of wrong number.
-    for name, recipe, claimed, kind in re.findall(
-        r"^\| `(docs/[A-Z]+\.md)` \|.*?\| `grep -n '(\^[^']+)'[^|]*?\((\d+) "
-        r"(headings|module sections|endpoint sections)\)", text, re.M
-    ):
-        path = ROOT / name
-        if not path.exists():
-            continue
-        body = path.read_text(encoding="utf-8")
-        if recipe.startswith("^#\\{2,3\\}"):
-            actual = len(re.findall(r"^#{2,3} ", body, re.M))
-        elif recipe.startswith("^###"):
-            actual = len(re.findall(r"^### ", body, re.M))
-        elif recipe.startswith("^##"):
-            actual = len(re.findall(r"^## ", body, re.M))
-        else:
-            continue
-        if int(claimed) != actual:
-            rep.drift(where, f"{name} {kind}", claimed, str(actual))
-            rep.edit(src, f"({claimed} {kind})", f"({actual} {kind})")
+        actual_tokens = tokens(path, DIV_PROSE)
+        tokens_drifted = int(claimed_tokens.replace(",", "")) != actual_tokens
+        if tokens_drifted:
+            rep.drift(where, f"{name} tokens", f"~{claimed_tokens}", f"~{actual_tokens:,}")
+
+        # The count must match whatever the row's own recipe would return: some
+        # rows advertise `grep -n '^## '`, others `^### `, others both levels.
+        # Counting a different set than the command prints is its own kind of
+        # wrong number. It is rewritten by position, before the token figure
+        # changes the row's length.
+        count = re.search(
+            r"\| `grep -n '(\^[^']+)'[^|]*?\((\d+) (headings|module sections|endpoint sections)\)", line
+        )
+        if count and name.startswith("docs/"):
+            recipe, claimed, kind = count.groups()
+            actual = recipe_count(recipe, path.read_text(encoding="utf-8"))
+            if actual is not None and int(claimed) != actual:
+                rep.drift(where, f"{name} {kind}", claimed, str(actual))
+                start, end = count.span(2)
+                fixed = fixed[:start] + str(actual) + fixed[end:]
+
+        if tokens_drifted:
+            fixed = fixed.replace(f"| `{name}` | ~{claimed_tokens} |", f"| `{name}` | ~{actual_tokens:,} |", 1)
+        if fixed != line:
+            rep.edit(src, line, fixed)
 
 
 def check_derived_prose(text: str, rep: Report, src: Path) -> None:
@@ -367,6 +391,34 @@ def display_token_usage() -> None:
     print()
 
 
+def apply_edits(rep: Report) -> tuple[int, list[str]]:
+    """Write every queued edit. Returns (applied, edits left unapplied).
+
+    Counted as they land, not as they were queued. An edit whose anchor an
+    earlier one already rewrote matches nothing, and reporting that as a
+    rewrite is how a drifted number reaches CI believing it was fixed. An
+    anchor that matches more than once is not applied either: rewriting the
+    first match is a guess, and guessing is how one row's figure once landed
+    in another's.
+    """
+    applied = 0
+    stuck: list[str] = []
+    for path, pairs in rep.edits.items():
+        body = path.read_text(encoding="utf-8")
+        for old, new in pairs:
+            matches = body.count(old)
+            if matches == 0:
+                stuck.append(f"{path.name}: nothing matching `{old}` left to rewrite")
+                continue
+            if matches > 1:
+                stuck.append(f"{path.name}: `{old}` matches {matches} places; not rewritten")
+                continue
+            body = body.replace(old, new, 1)
+            applied += 1
+        path.write_text(body, encoding="utf-8")
+    return applied, stuck
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fix", action="store_true",
@@ -395,21 +447,7 @@ def main() -> int:
         return 0
 
     if args.fix and rep.edits:
-        # Counted as they land, not as they were queued. An edit whose anchor
-        # has already been rewritten by an earlier one matches nothing, and
-        # reporting that as a rewrite is how a drifted number reaches CI
-        # believing it was fixed.
-        applied = 0
-        stuck: list[str] = []
-        for path, pairs in rep.edits.items():
-            body = path.read_text(encoding="utf-8")
-            for old, new in pairs:
-                if old not in body:
-                    stuck.append(f"{path.name}: nothing matching `{old}` left to rewrite")
-                    continue
-                body = body.replace(old, new, 1)
-                applied += 1
-            path.write_text(body, encoding="utf-8")
+        applied, stuck = apply_edits(rep)
         print(f"check_docs: rewrote {applied} figure(s); re-run to confirm")
         unfixable = [p for p in rep.problems if " says " not in p] + stuck
         for problem in unfixable:

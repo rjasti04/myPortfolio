@@ -1,0 +1,676 @@
+/*
+ * /hunter - the job-application copilot (hunter.html, js/hunter/*).
+ *
+ * Layered on admin.css, which hunter.html also links: the access states, the
+ * tabs, cards, badges, buttons, tables and bars are the admin page's, so the
+ * two staff pages read as one product. This file adds only what Hunter has
+ * and the dashboard does not - forms, the status board, the resume diff, the
+ * vault's secrets and the step-up dialog. Never linked from the SPA, so none
+ * of it is on a visitor's critical path.
+ *
+ * Tokens only (docs/DESIGN.md): no new colour, size or duration literal
+ * beyond the layout widths a grid needs.
+ */
+
+.hunter-main,
+.hunter-dialog {
+  --hunter-gap: var(--space-md);
+  --admin-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  --admin-compact-target: var(--min-touch-target);
+}
+
+.hunter-shell [hidden],
+.hunter-dialog [hidden] {
+  display: none !important;
+}
+
+.hunter-lede {
+  margin: var(--space-sm) 0 0;
+  color: var(--muted);
+  line-height: var(--leading-relaxed);
+}
+
+/* The page's one live region. Empty, it takes no room. */
+.hunter-status {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-mild);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-status:empty {
+  display: none;
+}
+
+.hunter-status[data-tone="error"] {
+  border-color: var(--color-error);
+}
+
+.hunter-status[data-tone="ok"] {
+  border-color: var(--color-success);
+}
+
+.hunter-status[data-tone="warn"] {
+  border-color: var(--color-warning);
+}
+
+.hunter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.hunter-main .admin-badge--info {
+  --badge-ink: var(--accent-text);
+}
+
+.hunter-main .admin-badge--muted {
+  --badge-ink: var(--muted);
+}
+
+/* --- Messages --------------------------------------------------------------- */
+
+.hunter-msg {
+  margin: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  border-left: 3px solid var(--accent-fill);
+  border-radius: var(--radius-xs);
+  background: var(--wash-sink);
+}
+
+.hunter-msg--ok {
+  border-left-color: var(--color-success);
+}
+
+.hunter-msg--warn {
+  border-left-color: var(--color-warning);
+}
+
+.hunter-msg--error {
+  color: var(--color-error);
+  border-left-color: var(--color-error);
+}
+
+.hunter-msg-slot:empty {
+  display: none;
+}
+
+/* The operator-access disclosure: before the form, never behind a toggle. */
+.hunter-notice {
+  padding: var(--space-md) var(--space-lg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  background: var(--wash-sink);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+/* --- Forms ------------------------------------------------------------------ */
+
+.hunter-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hunter-gap);
+}
+
+.hunter-form--inline {
+  flex-flow: row wrap;
+  align-items: flex-end;
+}
+
+.hunter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--hunter-gap);
+  align-items: end;
+}
+
+.hunter-fieldset {
+  margin: 0;
+  padding: var(--space-md) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.hunter-fieldset > legend {
+  padding: 0 var(--space-sm) 0 0;
+}
+
+.hunter-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.hunter-field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.hunter-input {
+  width: 100%;
+  min-height: var(--min-touch-target);
+  padding: var(--space-xs) var(--space-md);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-input[type="checkbox"],
+.hunter-input[type="radio"] {
+  width: auto;
+  min-height: 0;
+}
+
+.hunter-textarea {
+  min-height: calc(var(--min-touch-target) * 3);
+  resize: vertical;
+}
+
+.hunter-input:focus-visible,
+.hunter-check input:focus-visible,
+.hunter-mode input:focus-visible,
+.hunter-tile-btn:focus-visible,
+.hunter-details summary:focus-visible,
+.hunter-link:focus-visible,
+.hunter-bookmarklet:focus-visible,
+.hunter-review-title:focus-visible,
+.hunter-wizard-question:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.hunter-input:disabled,
+.hunter-mode input:disabled + label {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hunter-subtitle {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+}
+
+.hunter-check input,
+.hunter-mode input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: var(--space-2xs) 0 0;
+  accent-color: var(--accent-fill);
+}
+
+.hunter-check-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+}
+
+.hunter-inline-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.hunter-details summary {
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) 0;
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.hunter-details[open] > :not(summary) {
+  margin-top: var(--space-sm);
+}
+
+.hunter-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* --- Lists and the status board --------------------------------------------- */
+
+.hunter-inboxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.hunter-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-list-item:last-child {
+  border-bottom: 0;
+}
+
+.hunter-list-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.hunter-list-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hunter-board {
+  display: grid;
+  grid-auto-columns: minmax(220px, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-md);
+  overflow-x: auto;
+  padding-bottom: var(--space-sm);
+}
+
+.hunter-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-column-title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-count {
+  color: var(--muted);
+}
+
+.hunter-column-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-tile-btn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  width: 100%;
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.hunter-tile-btn:hover {
+  border-color: var(--control-accent-border);
+}
+
+.hunter-tile-title {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hunter-tile-meta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.hunter-tile-tags,
+.hunter-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+}
+
+/* --- Approval card ---------------------------------------------------------- */
+
+.hunter-review-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--min-touch-target);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-diff,
+.hunter-answers,
+.hunter-events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-diff-item {
+  padding: var(--space-sm) var(--space-md);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--wash-sink);
+}
+
+.hunter-diff-item--reworded {
+  border-left-color: var(--color-warning);
+}
+
+.hunter-diff-item--added {
+  border-left-color: var(--color-success);
+}
+
+.hunter-diff-item--removed {
+  border-left-color: var(--color-error);
+}
+
+.hunter-diff-head,
+.hunter-answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-diff-section {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.hunter-diff-was,
+.hunter-diff-text {
+  margin: var(--space-xs) 0 0;
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-diff-was {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.hunter-diff ins {
+  text-decoration: none;
+}
+
+.hunter-claims {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-claim-text {
+  color: var(--text);
+}
+
+.hunter-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-answer-question {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-answer-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-masked {
+  color: var(--muted);
+  letter-spacing: var(--tracking-caps);
+}
+
+.hunter-events li {
+  font-size: var(--text-sm);
+}
+
+/* --- Profile and wizard ----------------------------------------------------- */
+
+.hunter-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-sm) var(--hunter-gap);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hunter-modes > legend {
+  margin-bottom: var(--space-sm);
+}
+
+.hunter-mode {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-mode:has(input:checked) {
+  border-color: var(--control-accent-border);
+  background: var(--accent-soft);
+}
+
+.hunter-mode-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+}
+
+.hunter-mode-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-wizard {
+  max-width: 640px;
+}
+
+/* --- Resumes, vault, mail ----------------------------------------------------- */
+
+.hunter-doc {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.hunter-secret,
+.hunter-secret-slot {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.hunter-secret-value,
+.hunter-forward-address code {
+  padding: var(--space-3xs) var(--space-xs);
+  font-family: var(--admin-mono);
+  font-size: var(--text-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.hunter-once {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--wash-sink);
+}
+
+.hunter-once p {
+  margin: 0;
+}
+
+.hunter-rotate-host:empty {
+  display: none;
+}
+
+.hunter-rotate-host {
+  flex-basis: 100%;
+}
+
+.hunter-providers,
+.hunter-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.hunter-provider-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.hunter-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.hunter-window {
+  align-self: flex-start;
+}
+
+/* --- Step-up dialog --------------------------------------------------------- */
+
+.hunter-dialog {
+  width: min(420px, calc(100vw - 2 * var(--space-lg)));
+  padding: var(--space-xl);
+  color: var(--text);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-2);
+}
+
+.hunter-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.hunter-dialog-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+@media (width <= 640px) {
+  .hunter-form--inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hunter-board {
+    grid-auto-columns: minmax(200px, 85%);
+  }
+}
+
+@media (forced-colors: active) {
+  .hunter-status,
+  .hunter-notice,
+  .hunter-msg,
+  .hunter-diff-item,
+  .hunter-claims,
+  .hunter-once,
+  .hunter-mode {
+    border: 1px solid CanvasText;
+  }
+}

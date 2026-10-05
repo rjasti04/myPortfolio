@@ -130,6 +130,34 @@
           </ul>
         </div>
 
+        <!-- server/routes/hunter_routes.py (require_superuser), server/models/hunter/,
+             server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
+             mail_sync.py, mail_rules.py, retention.py, tailor.py, fetch.py) -->
+        <div class="privacy-card">
+          <h2 id="hunter">If you use Hunter</h2>
+          <p>Hunter is a job-search tool open only to the site owner and the people he makes superusers. It collects
+            nothing from visitors. For the people who use it, it keeps what they give it to apply for jobs:</p>
+          <ul>
+            <li>their profile, resumes and saved searches, the answers they save for application forms, and each
+              application with the exact resume and answers sent and every change of status;</li>
+            <li>passwords for job-site accounts they choose to save, encrypted with keys held in AWS KMS and shown back
+              only after they re-enter their own password;</li>
+            <li>answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
+              and kept only when they choose to answer rather than decline;</li>
+            <li>if they connect a mailbox, read-only access to it, never its password. Mail about nothing they applied
+              for is not kept. For mail that is, Hunter keeps the sender's address, a redacted subject and a short
+              redacted excerpt, and erases the excerpt after 30 days. Verification codes are encrypted and erased once
+              used, or after 15 minutes.</li>
+          </ul>
+          <p>To do its work, Hunter sends <strong>Amazon Bedrock</strong> each resume once, to read its structure; then,
+            without contact details, the resume and job description it is tailoring; and occasionally a job-related
+            email its own rules could not sort. Sensitive answers are never sent. It fetches job descriptions from the job site a link points to, and reads a connected
+            mailbox through <strong>Google</strong> or the mail provider its user chose.</p>
+          <p>The site owner runs the server and its encryption keys, so he can technically read what Hunter stores, and
+            Hunter says so before anything is saved. Hunter's records belong to the account and are deleted with
+            it.</p>
+        </div>
+
         <!-- server/services/bedrock_service.py, hibp_service.py (range API,
              first 5 characters), notification_service.py (SMTP),
              js/form.js (FormSubmit fallback) -->
@@ -142,8 +170,8 @@
             <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
               reached. Otherwise the site's server emails your message straight to me.</li>
           </ul>
-          <p>That is the whole list. Fonts, icons and scripts are served by this site itself, and no other service is
-            contacted while you browse.</p>
+          <p>That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts, icons
+            and scripts are served by this site itself, and no other service is contacted while you browse.</p>
         </div>
 
         <!-- server/auth/dependencies.py (require_admin, require_superuser,
@@ -164,13 +192,15 @@
         </div>
 
         <!-- server/services/auth_service.py (ACCOUNT_REACTIVATION_WINDOW,
-             purge_deleted_accounts, ON DELETE CASCADE foreign keys) -->
+             purge_deleted_accounts, ON DELETE CASCADE foreign keys),
+             server/services/hunter/lifecycle.py (on_account_inactive) -->
         <div class="privacy-card">
           <h2 id="retention">How long it is kept</h2>
           <p>IP addresses are stored in full, and visit records do not expire.</p>
           <p>If you delete your account, you have 30 days to change your mind: signing in again restores it. After
-            that the account is deleted, together with its sign-in history, devices, password history and saved
-            conversations. Visit records were never linked to the account, so they are not affected.</p>
+            that the account is deleted, together with its sign-in history, devices, password history, saved
+            conversations and any Hunter records. Deleting the account also stops Hunter at once and disconnects its
+            mailbox. Visit records were never linked to the account, so they are not affected.</p>
         </div>
 
         <div class="privacy-card">

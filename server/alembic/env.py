@@ -27,7 +27,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from dotenv import load_dotenv
 
 from server.models import Base
+from server.db.schemas import include_name
 target_metadata = Base.metadata
+
+# Hunter's tables live in their own `hunter` schema (ADR-027). Without
+# include_schemas autogenerate compares the default schema only and would never
+# see them; with it alone it would compare every schema in the database.
+# include_name narrows that to the two this project owns, offline and online.
+SCHEMA_OPTIONS = {"include_schemas": True, "include_name": include_name}
 
 # Safely load environment from .env files without shell sourcing
 _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,6 +73,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        **SCHEMA_OPTIONS,
     )
 
     with context.begin_transaction():
@@ -73,7 +81,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, **SCHEMA_OPTIONS)
 
     with context.begin_transaction():
         context.run_migrations()

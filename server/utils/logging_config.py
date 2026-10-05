@@ -1,6 +1,49 @@
 import os
 import logging
+from collections import OrderedDict
+
 import structlog
+
+# Secret values a request is handling right now - a revealed or imported portal
+# password, an IMAP app password, an OAuth refresh token (Hunter, ADR-027). Code
+# never logs one on purpose; this is the net under an exception message or a
+# library's repr that might. Bounded, so it cannot grow with traffic.
+_REGISTERED_SECRETS: "OrderedDict[str, None]" = OrderedDict()
+_MAX_REGISTERED_SECRETS = 256
+# Short values would redact ordinary words.
+_MIN_SECRET_LENGTH = 8
+REDACTED = "[redacted]"
+
+
+def register_secret(value) -> None:
+    """Redact `value` from every log line written after this call."""
+    if not isinstance(value, str) or len(value) < _MIN_SECRET_LENGTH:
+        return
+    _REGISTERED_SECRETS[value] = None
+    _REGISTERED_SECRETS.move_to_end(value)
+    while len(_REGISTERED_SECRETS) > _MAX_REGISTERED_SECRETS:
+        _REGISTERED_SECRETS.popitem(last=False)
+
+
+def _scrub(value):
+    if isinstance(value, str):
+        for secret in _REGISTERED_SECRETS:
+            if secret in value:
+                value = value.replace(secret, REDACTED)
+        return value
+    if isinstance(value, dict):
+        return {key: _scrub(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_scrub(item) for item in value)
+    return value
+
+
+def redact_registered_secrets(logger, method_name, event_dict):
+    """structlog processor: replaces every registered secret with `[redacted]`."""
+    if not _REGISTERED_SECRETS:
+        return event_dict
+    return {key: _scrub(value) for key, value in event_dict.items()}
+
 
 def setup_logging():
     structlog.configure(
@@ -13,6 +56,8 @@ def setup_logging():
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
             structlog.processors.UnicodeDecoder(),
+            # After format_exc_info, so a secret inside a traceback is caught too.
+            redact_registered_secrets,
             structlog.processors.JSONRenderer()
         ],
         context_class=dict,

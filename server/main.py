@@ -13,6 +13,7 @@ from server.routes import (
     session_routes,
     event_routes,
     auth_routes,
+    hunter_routes,
     system_routes,
 )
 from server.config.settings import origins
@@ -23,6 +24,8 @@ from server.middlewares.request_id import RequestIDMiddleware
 from server.middlewares.server_timing import ServerTimingMiddleware
 from server.services import kafka_stream
 from server.services.auth_service import run_account_purger
+from server.services.hunter import mail_sync as hunter_mail_sync
+from server.services.hunter import retention as hunter_retention
 from server.utils.logging_config import setup_logging
 
 # Every module logs through structlog, but nothing ever called this, so the
@@ -57,6 +60,10 @@ async def lifespan(app: FastAPI):
         # Soft-deleted accounts past their reactivation window. Nothing ran this
         # before, so "scheduled for deletion" deleted nothing.
         background.append(asyncio.create_task(run_account_purger(), name="account-purger"))
+        # Hunter (ADR-027): mailbox polling for connected staff users, and the
+        # retention sweeps that null mail excerpts and delete spent codes.
+        background.append(asyncio.create_task(hunter_mail_sync.run_mail_sync(), name="hunter-mail-sync"))
+        background.append(asyncio.create_task(hunter_retention.run_retention(), name="hunter-retention"))
         logger.info("Pipeline workers started: %s", [t.get_name() for t in background])
 
     try:
@@ -118,6 +125,8 @@ routers = [
     session_routes.router,
     event_routes.router,
     auth_routes.router,
+    hunter_routes.router,
+    hunter_routes.callback_router,
     system_routes.router,
 ]
 

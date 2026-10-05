@@ -202,6 +202,21 @@ describe('Header session handling', () => {
       assert.equal(document.getElementById('nav-admin-btn'), null, 'a user must not see the link');
     });
 
+    it('shows the Hunter link beside Admin Panel to both staff roles only', async () => {
+      for (role of ['admin', 'superuser']) {
+        await renderHeader();
+        const link = document.getElementById('nav-hunter-btn');
+        assert.ok(link, `${role} must see the link`);
+        assert.equal(link.getAttribute('href'), '/hunter.html');
+        assert.equal(link.textContent.trim(), 'Hunter');
+        assert.equal(link.previousElementSibling.id, 'nav-admin-btn');
+      }
+
+      role = 'user';
+      await renderHeader();
+      assert.equal(document.getElementById('nav-hunter-btn'), null, 'a user must not see the link');
+    });
+
     it('takes the username as text, never as markup', async () => {
       username = '"><img src=x onerror=alert(1)>';
       await renderHeader();

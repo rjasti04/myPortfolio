@@ -151,40 +151,75 @@ async def send_contact_email(name: str, email: str, message: str) -> bool:
         return False
 
 
-async def send_security_notification_email(email: str, user_id: str) -> None:
-    """Tells the account owner their password just changed.
+# What `send_security_notification_email` can report. Each has its own copy:
+# a mail naming the wrong credential sends the owner chasing it.
+_SECURITY_NOTICES = {
+    "password_changed": (
+        "Security alert: your password was changed - rjasti.com",
+        "Your password was changed",
+        "The password for your rjasti.com account was just changed.",
+        "reset your password immediately at https://rjasti.com/ and review your active sessions.",
+        "password_change_notification",
+    ),
+    # Hunter's credential vault (ADR-027): a stored job-portal password was
+    # shown, or the whole vault was exported.
+    "hunter_vault_revealed": (
+        "Security alert: a saved job-portal password was viewed - rjasti.com",
+        "A saved password was viewed",
+        "A job-portal password saved in Hunter was just revealed on your rjasti.com account.",
+        "change your rjasti.com password immediately at https://rjasti.com/, "
+        "review your active sessions, and rotate the revealed portal password.",
+        "hunter_vault_reveal_notification",
+    ),
+    "hunter_vault_exported": (
+        "Security alert: your saved job-portal passwords were exported - rjasti.com",
+        "Your saved passwords were exported",
+        "Every job-portal password saved in Hunter was just exported from your rjasti.com account.",
+        "change your rjasti.com password immediately at https://rjasti.com/, "
+        "review your active sessions, and rotate every portal password.",
+        "hunter_vault_export_notification",
+    ),
+}
+
+
+async def send_security_notification_email(
+    email: str, user_id: str, event: str = "password_changed"
+) -> None:
+    """Tells the account owner a credential event just happened on their account.
 
     This function used to log a line and return - no message was ever built or
     sent. change_user_password schedules it as a background task, so the flow
     reported success and the owner was never told, which is precisely the
     notification that surfaces an account takeover in progress.
+
+    `event` picks the copy; the default is the password change every existing
+    caller reports. Hunter's vault reveal and export use the other two.
     """
+    subject, heading, what, if_not, log_event = _SECURITY_NOTICES[event]
     logger.info(
-        "sending_password_change_notification",
+        f"sending_{log_event}",
         recipient_email=email,
         user_id=user_id,
     )
 
     plain = (
-        "The password for your rjasti.com account was just changed.\n\n"
+        f"{what}\n\n"
         "If this was you, no action is needed.\n\n"
-        "If it was not, your account may be compromised: reset your password "
-        "immediately at https://rjasti.com/ and review your active sessions."
+        f"If it was not, your account may be compromised: {if_not}"
     )
     html = _wrap_html(
-        "Your password was changed",
-        "<p>The password for your rjasti.com account was just changed.</p>"
+        heading,
+        f"<p>{html_escape.escape(what)}</p>"
         "<p>If this was you, no action is needed.</p>"
         "<p><strong>If it was not</strong>, your account may be compromised: "
-        '<a href="https://rjasti.com/">reset your password</a> immediately and '
-        "review your active sessions.</p>",
+        f"{html_escape.escape(if_not)}</p>",
     )
     await _send(
-        subject="Security alert: your password was changed - rjasti.com",
+        subject=subject,
         recipient=email,
         plain=plain,
         html=html,
-        log_event="password_change_notification",
+        log_event=log_event,
     )
 
 

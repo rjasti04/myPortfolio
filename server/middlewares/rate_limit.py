@@ -46,6 +46,9 @@ AUTH_RATE_LIMITED_PATHS = frozenset({
     "/auth/change-password",
     "/auth/delete-account",
     "/auth/account",
+    # Hunter's step-up re-checks the password and TOTP before a vault reveal,
+    # export or forget - the same guessing surface as the routes above.
+    "/hunter/step-up",
 })
 
 # Bedrock inference. These sat on the general 60/min budget, which is far too

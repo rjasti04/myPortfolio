@@ -276,6 +276,18 @@ const SKIP_DIRS = new Set(["tests"]);
    containers, cards, pills, modals, and control surfaces. Measured 324.6 KiB,
    leaving 1.4 KiB of CSS headroom; JS stays inside 426. */
 const BUDGETS_KIB = { js: 426, css: 326 };
+/* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
+   /hunter.html is a staff-only page that no visitor loads, so its bytes are
+   measured apart and never spend the SPA's headroom above: every asset named
+   `hunter-*` - the entry, built on its own with no shared chunk, and
+   hunter.css - counts here and only here. The entry bundles its own copies of
+   auth.js, analytics.js, the theme modules and admin-ui.js rather than sharing
+   the SPA's chunks, which is what keeps the two budgets independent. First
+   measured at 95.7 KiB JS (about two thirds of it the shared header, theme
+   and auth modules) and 10.1 KiB CSS; the ceilings sit roughly 20% above,
+   the same margin as the SPA's. */
+const HUNTER_BUDGETS_KIB = { js: 115, css: 12 };
+const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);
@@ -527,9 +539,33 @@ async function main() {
     );
   }
 
+  // Hunter (/hunter.html), a staff-only page, built apart from both groups
+  // above: sharing the SPA's splitting group would re-cut its chunks and move
+  // Hunter's weight into the SPA's budget, and it shares nothing with the
+  // apps. One file, no splitting, so every byte it ships is named hunter-*.
+  const hunterResult = await esbuild.build({
+    entryPoints: { hunter: join(SRC, "js/hunter/hunter.js") },
+    bundle: true,
+    format: "esm",
+    minify: true,
+    sourcemap: true,
+    target: ["es2022"],
+    outdir: join(OUT, "assets"),
+    entryNames: "[name]-[hash]",
+    metafile: true,
+    logLevel: "warning",
+  });
+  for (const [outPath, meta] of Object.entries(hunterResult.metafile.outputs)) {
+    if (outPath.endsWith(".map") || !meta.entryPoint) continue;
+    const src = relative(SRC, join(ROOT, meta.entryPoint)).replace(/\\/g, "/");
+    if (src === "js/hunter/hunter.js") {
+      rewrites.set(src, relative(OUT, join(ROOT, outPath)).replace(/\\/g, "/"));
+    }
+  }
+
   // --- CSS -----------------------------------------------------------------
   const cssAssets = new Set();
-  for (const css of ["styles.css", "auth-modal.css", "fonts.css", "admin.css", "privacy.css", "app-chrome.css", "app-shared.css", "arcade.css", "cron.css", "crypto.css", "json.css", "diff.css"]) {
+  for (const css of ["styles.css", "auth-modal.css", "fonts.css", "admin.css", "privacy.css", "app-chrome.css", "app-shared.css", "arcade.css", "cron.css", "crypto.css", "json.css", "diff.css", "hunter.css"]) {
     const result = await esbuild.build({
       entryPoints: [join(SRC, css)],
       bundle: true, minify: true, sourcemap: true,
@@ -612,6 +648,10 @@ async function main() {
     text = rewriteReferences(text, rewrites);
     if (rel === "index.html") {
       if (text === before) throw new Error("index.html: no asset references were rewritten");
+    }
+    // Like admin.html's entry: an unrewritten module path would 404 in dist/.
+    if (rel === "hunter.html" && (text.includes("js/hunter/hunter.js") || !text.includes("assets/hunter-"))) {
+      throw new Error("hunter.html: its entry point or stylesheet was not rewritten to the hashed build");
     }
     if (rel.endsWith(".html")) text = stripLoopbackOrigins(rel, text);
     if (rel.endsWith(".html")) text = stripHtmlComments(text);
@@ -709,24 +749,30 @@ async function main() {
 
   // --- Budget --------------------------------------------------------------
   const assets = join(OUT, "assets");
-  const byExtension = async (extension) => {
+  const byExtension = async (extension, include) => {
     let total = 0;
     for (const rel of await walk(assets)) {
-      if (rel.endsWith(".map") || !rel.endsWith(extension)) continue;
+      if (rel.endsWith(".map") || !rel.endsWith(extension) || !include(rel)) continue;
       total += (await stat(join(assets, rel))).size;
     }
     return total / 1024;
   };
 
   const overspent = [];
-  for (const [kind, ceiling] of Object.entries(BUDGETS_KIB)) {
-    const used = await byExtension(`.${kind}`);
-    const share = ((used / ceiling) * 100).toFixed(0);
-    console.log(
-      `  ${kind.toUpperCase().padEnd(4)} ${used.toFixed(1).padStart(7)} KiB` +
-      ` of ${ceiling} KiB budget (${share}%)`
-    );
-    if (used > ceiling) overspent.push(`${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+  const groups = [
+    ["", BUDGETS_KIB, (rel) => !isHunterAsset(rel)],
+    ["hunter ", HUNTER_BUDGETS_KIB, isHunterAsset],
+  ];
+  for (const [group, budgets, include] of groups) {
+    for (const [kind, ceiling] of Object.entries(budgets)) {
+      const used = await byExtension(`.${kind}`, include);
+      const share = ((used / ceiling) * 100).toFixed(0);
+      console.log(
+        `  ${`${group}${kind}`.toUpperCase().padEnd(10)} ${used.toFixed(1).padStart(7)} KiB` +
+        ` of ${ceiling} KiB budget (${share}%)`
+      );
+      if (used > ceiling) overspent.push(`${group}${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+    }
   }
   if (overspent.length > 0) {
     throw new Error(

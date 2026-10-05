@@ -1,0 +1,195 @@
+"""Hunter's 17 tables, held to the shape the spec fixes (R1, R3, R5).
+
+Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
+schema in CI, so these guard the real tables without a database.
+"""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from server.db.schemas import HUNTER_SCHEMA, include_name
+from server.models import Base
+
+REPO = Path(__file__).resolve().parents[3]
+
+HUNTER_TABLES = {
+    "profiles", "answers", "documents", "searches", "boards", "postings",
+    "applications", "application_events", "ai_usage", "portal_accounts",
+    "portal_secrets", "mail_connections", "mail_secrets", "mail_codes",
+    "mail_messages", "mail_sender_rules", "status_suggestions",
+}
+
+# (child table, child column, parent table, ON DELETE) - spec §3. Required
+# parents cascade; optional ones are NO ACTION and the owning service nulls
+# the reference first.
+USER_COMPOSITE_FKS = [
+    ("documents", "parent_id", "documents", None),
+    ("searches", "master_document_id", "documents", None),
+    ("postings", "duplicate_of_id", "postings", None),
+    ("postings", "search_id", "searches", None),
+    ("postings", "source_message_id", "mail_messages", None),
+    ("applications", "posting_id", "postings", "CASCADE"),
+    ("applications", "search_id", "searches", None),
+    ("applications", "document_id", "documents", None),
+    ("applications", "cover_letter_document_id", "documents", None),
+    ("applications", "submitted_document_id", "documents", None),
+    ("applications", "portal_account_id", "portal_accounts", None),
+    ("application_events", "application_id", "applications", "CASCADE"),
+    ("portal_secrets", "account_id", "portal_accounts", "CASCADE"),
+    ("mail_secrets", "connection_id", "mail_connections", "CASCADE"),
+    ("mail_codes", "portal_account_id", "portal_accounts", None),
+    ("mail_codes", "application_id", "applications", None),
+    ("mail_messages", "connection_id", "mail_connections", None),
+    ("mail_messages", "application_id", "applications", None),
+    ("mail_messages", "portal_account_id", "portal_accounts", None),
+    ("status_suggestions", "application_id", "applications", "CASCADE"),
+]
+
+
+def _hunter_tables():
+    return {t.name: t for t in Base.metadata.tables.values() if t.schema == HUNTER_SCHEMA}
+
+
+def _public_tables():
+    return {t.name: t for t in Base.metadata.tables.values() if t.schema is None}
+
+
+def test_every_hunter_table_is_in_hunter_schema():
+    tables = _hunter_tables()
+    assert set(tables) == HUNTER_TABLES
+    assert len(tables) == 17
+    for name in HUNTER_TABLES:
+        assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
+
+
+def test_no_name_collision_with_public():
+    """The SQLite suite maps `hunter` onto the main database, so a shared name
+    would be one table there. PostgreSQL would accept it and hide the bug."""
+    assert set(_hunter_tables()).isdisjoint(_public_tables())
+
+
+def test_index_and_constraint_names_are_unique_across_both_schemas():
+    """Index names are per-schema in PostgreSQL but global in SQLite."""
+    names = []
+    for table in Base.metadata.tables.values():
+        names += [index.name for index in table.indexes]
+        names += [
+            constraint.name
+            for constraint in table.constraints
+            if constraint.name and not constraint.__class__.__name__.startswith("PrimaryKey")
+        ]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    assert duplicates == []
+
+
+def test_every_hunter_table_but_boards_belongs_to_a_user():
+    for name, table in _hunter_tables().items():
+        if name == "boards":
+            assert "user_id" not in table.c
+            continue
+        column = table.c.user_id
+        assert column.nullable is False, name
+        targets = {(fk.column.table.name, fk.column.name, fk.ondelete) for fk in column.foreign_keys}
+        assert ("users", "id", "CASCADE") in targets, name
+
+
+def test_include_name_filter():
+    assert include_name("hunter", "schema", {}) is True
+    assert include_name(None, "schema", {}) is True
+    assert include_name("other", "schema", {}) is False
+    # Only schemas are filtered; everything inside a managed one is compared.
+    assert include_name("anything", "table", {"schema_name": "hunter"}) is True
+
+
+def test_alembic_env_uses_the_filter_offline_and_online():
+    source = (REPO / "server" / "alembic" / "env.py").read_text(encoding="utf-8")
+    assert "from server.db.schemas import include_name" in source
+    assert '"include_schemas": True' in source and '"include_name": include_name' in source
+    # Both context.configure calls - offline and online - carry the options.
+    assert len(re.findall(r"context\.configure\([^)]*\*\*SCHEMA_OPTIONS", source, re.S)) == 2
+
+
+def test_parents_have_user_composite_keys():
+    tables = _hunter_tables()
+    for parent in {parent for _, _, parent, _ in USER_COMPOSITE_FKS}:
+        uniques = {
+            tuple(column.name for column in constraint.columns)
+            for constraint in tables[parent].constraints
+            if constraint.__class__.__name__ == "UniqueConstraint"
+        }
+        assert ("id", "user_id") in uniques, f"{parent} has no UNIQUE(id, user_id)"
+
+
+@pytest.mark.parametrize("child, column, parent, ondelete", USER_COMPOSITE_FKS)
+def test_child_fks_are_user_composite(child, column, parent, ondelete):
+    table = _hunter_tables()[child]
+    matches = [
+        constraint
+        for constraint in table.foreign_key_constraints
+        if [c.name for c in constraint.columns] == [column, "user_id"]
+    ]
+    assert len(matches) == 1, f"{child}.{column} has no (col, user_id) composite FK"
+    constraint = matches[0]
+    assert [(e.column.table.name, e.column.name) for e in constraint.elements] == [
+        (parent, "id"),
+        (parent, "user_id"),
+    ]
+    assert constraint.elements[0].column.table.schema == HUNTER_SCHEMA
+    assert constraint.ondelete == ondelete
+
+
+def test_no_hunter_child_references_a_user_owned_parent_by_id_alone():
+    """A single-column FK to a user-owned table would let a background job
+    attach a row to another user's parent; only `boards` is shared."""
+    for name, table in _hunter_tables().items():
+        for constraint in table.foreign_key_constraints:
+            referred = constraint.referred_table
+            if referred.schema != HUNTER_SCHEMA or referred.name == "boards":
+                continue
+            assert "user_id" in [c.name for c in constraint.columns], (
+                f"{name}.{[c.name for c in constraint.columns]} -> {referred.name} omits user_id"
+            )
+    declared = {(child, column) for child, column, _, _ in USER_COMPOSITE_FKS}
+    found = {
+        (name, constraint.column_keys[0])
+        for name, table in _hunter_tables().items()
+        for constraint in table.foreign_key_constraints
+        if constraint.referred_table.schema == HUNTER_SCHEMA
+        and constraint.referred_table.name != "boards"
+    }
+    assert found == declared
+
+
+def test_partial_unique_indexes_hold_on_both_dialects():
+    """One active master, one submitting application, one current secret per
+    account+kind+label - each a partial index that SQLite must enforce too."""
+    tables = _hunter_tables()
+    for table, index_name in (
+        ("documents", "uq_hunter_documents_one_active"),
+        ("applications", "uq_hunter_applications_one_submitting"),
+        ("portal_secrets", "uq_hunter_portal_secrets_one_current"),
+    ):
+        index = next(i for i in tables[table].indexes if i.name == index_name)
+        assert index.unique
+        assert index.dialect_options["postgresql"]["where"] is not None
+        assert index.dialect_options["sqlite"]["where"] is not None
+
+
+def test_answers_cannot_hold_special_plaintext():
+    """R11's storage rule is a CHECK, so a code path that forgot to seal fails
+    at the database rather than writing plaintext."""
+    checks = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in _hunter_tables()["answers"].constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+    rule = checks["ck_hunter_answers_sealed_iff_special"]
+    assert "sensitivity = 'special' AND ciphertext IS NOT NULL AND value_json IS NULL" in rule
+    assert "sensitivity = 'normal' AND value_json IS NOT NULL AND ciphertext IS NULL" in rule
+
+
+def test_step_up_column_lives_on_refresh_tokens():
+    column = Base.metadata.tables["refresh_tokens"].c.step_up_at
+    assert column.nullable is True

@@ -54,9 +54,10 @@ Two conventions are worth internalising:
 
 134 lines. Constructs the app, the middleware stack and the lifespan.
 
-**Startup/shutdown** — `lifespan` schedules four background tasks unless
-`TESTING=true`: `kafka-consumer`, `batch-flusher`, `pg-fanout` and
-`account-purger` (`auth_service.run_account_purger`). On shutdown it
+**Startup/shutdown** — `lifespan` schedules six background tasks unless
+`TESTING=true`: `kafka-consumer`, `batch-flusher`, `pg-fanout`,
+`account-purger` (`auth_service.run_account_purger`), and Hunter's
+`hunter-mail-sync` and `hunter-retention`. On shutdown it
 cancels them, flushes the remaining write buffer via `save_batch()`, awaits
 in-flight fire-and-forget tasks via `drain_background_tasks()`, and disposes the
 engine.
@@ -117,6 +118,10 @@ Exports: `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID`, `JWT_SECRET`,
 `origins` always contains the two production domains. There is no model
 allowlist: every chat turn runs on `DEFAULT_MODEL_ID` (ADR-023).
 
+A final section holds Hunter's settings (`HUNTER_*`, `GOOGLE_OAUTH_*`). None is
+required: each feature whose key or provider is unset answers 503 instead
+(`CONFIGURATION.md`).
+
 ### `bedrock.py` (68 lines)
 
 One boto3 client, `bedrock_runtime`, built once with a `Config` (10s connect
@@ -138,6 +143,10 @@ the guard makes the second one a no-op instead of over-releasing the semaphore.
 It is `async` so Starlette awaits it on the event loop — `asyncio.Semaphore` is
 not thread-safe.
 
+`try_acquire_background_slot(min_free=2)` is Hunter's way in: it never waits
+and never raises, and returns `None` rather than take one of the last
+`min_free` slots, so background inference cannot crowd out visitor chat.
+
 ---
 
 ## `db/`
@@ -150,6 +159,10 @@ FastAPI dependency.
 No fallback DSN, and `DATABASE_URL` is read from `config.env` rather than
 `config.settings` so importing the ORM does not also demand Bedrock and JWT
 configuration.
+
+`schemas.py` names the Postgres schemas Alembic manages - the default one and
+`HUNTER_SCHEMA` (`hunter`) - and `include_name`, the filter `alembic/env.py`
+passes so autogenerate compares those two and ignores any other.
 
 ---
 
@@ -169,6 +182,10 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `PasswordHistory` | `password_history` | Archived hashes for reuse prevention |
 | `AIConversation` | `ai_conversations` | zlib-compressed transcript in `LargeBinary` |
 | `OneTimeToken` | `one_time_tokens` | Single-use tokens with a `purpose` discriminator |
+
+Hunter's 17 models are a package of their own, `models/hunter/`, every table
+in the `hunter` Postgres schema with composite `(id, user_id)` keys;
+`models/__init__.py` imports `HUNTER_MODELS` for the same reason as the rest.
 
 **→ Columns, indexes and rationale: [`DATABASE.md`](DATABASE.md)**
 
@@ -235,6 +252,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `session_routes.py` | `/sessions` | `Sessions` | 4, via `add_api_route` |
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
+| `hunter_routes.py` | `/hunter` | `Hunter` | 35 paths: `router` carries `require_superuser` for all but one, and `callback_router` holds the Gmail OAuth callback, which has no bearer token |
 
 **Route ordering matters twice.** `POST /auth/sessions/revoke-others` is
 declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
@@ -427,6 +445,30 @@ so an outage there does not block password changes.
   identically whether or not an address exists, and surfacing "your mail server
   is down" through that channel would leak which addresses are real.
 
+### `hunter/` (package)
+
+Hunter, the staff job-application copilot (ADR-027). Every function takes the
+caller's `User` and scopes each query to its `user_id`.
+
+| Modules | Responsibility |
+| :--- | :--- |
+| `common.py` | Stable error codes and helpers, `utcnow`, `write_audit` |
+| `vault_crypto.py` | The `Sealer` protocol: `KmsSealer` (envelope encryption, one key per purpose, the encryption context as AES-GCM AAD) and `LocalTestSealer` (`TESTING` only) |
+| `step_up.py` | `grant_step_up` and the `require_step_up(action)` dependency, whose grant one action spends |
+| `vault.py` | Portal accounts: import or generate, HIBP screening, rotate, reveal (rate-limited, audited, notified), Bitwarden CSV export, forget |
+| `catalog.py`, `question_catalog.json` | The 375-question catalog, validated at load, with the region filter |
+| `profile.py`, `answers.py`, `searches.py` | Profile bounds and modes; the answer bank, sealing special-category values; saved searches |
+| `documents.py`, `render.py` | Resume upload and sniffing, the one-time Bedrock parse, activation and locking; DOCX rendering |
+| `verify.py`, `tailor.py` | The L0-L3 verifier and immutable fingerprint; server-owned prompts, deterministic L1, package hash and diff |
+| `budget.py`, `fit.py` | The `ai_usage` reservation ledger and metered calls; the deterministic fit score |
+| `links.py`, `fetch.py`, `postings.py` | Link normalisation and canonical keys; the allowlisted, SSRF-guarded fetch; job-description extraction and intake |
+| `pipeline.py`, `applications.py`, `metrics.py` | The state machine with compare-and-set transitions and the events ledger; the application actions; the funnel |
+| `mail_connect.py`, `mail_sync.py`, `mail_auth.py`, `mail_rules.py`, `mail_classify.py`, `suggestions.py` | Gmail OAuth, IMAP and forwarding; polling and the SES queue; DMARC-aligned DKIM; the rules, matching and redaction; the capped Bedrock fallback; status suggestions |
+| `retention.py`, `lifecycle.py` | The retention sweep; pausing and disconnecting when an account is deleted or loses its grant |
+
+`bedrock_service.converse_json` is their one way to the model: non-streaming,
+on the server-owned `HUNTER_MODEL_ID`, returning parsed JSON and token counts.
+
 ---
 
 ## `auth/`
@@ -510,7 +552,7 @@ hot event-ingest path.
 | :--- | :--- |
 | `ip_utils.py` | `parse_proxy_networks` (CIDR list from `TRUSTED_PROXY_IPS`, invalid entries logged and skipped), `is_trusted_proxy`, `client_ip_from_request` (walks `X-Forwarded-For` right-to-left for the first non-proxy address, only when the direct peer is itself trusted) |
 | `role_utils.py` | `ensure_alternating_roles` — drops empty messages, merges consecutive same-role turns, prepends a synthetic user turn if the conversation starts with an assistant, and preserves the Converse `[{"text": …}]` shape when the input used it. `_extract_text` normalises string / list / dict content |
-| `logging_config.py` | `setup_logging()` — structlog with ISO timestamps, exception formatting and a JSON renderer, plus stdlib `basicConfig` at `LOG_LEVEL`. Called once from `main.py`; without it the library ran on its defaults and `LOG_LEVEL` did nothing |
+| `logging_config.py` | `setup_logging()` — structlog with ISO timestamps, exception formatting and a JSON renderer, plus stdlib `basicConfig` at `LOG_LEVEL`. Called once from `main.py`; without it the library ran on its defaults and `LOG_LEVEL` did nothing. `register_secret(value)` adds a value the `redact_registered_secrets` processor then replaces in every later line; Hunter registers each secret it handles |
 
 ---
 
@@ -542,6 +584,7 @@ Direct runtime dependencies (`server/requirements.in`):
 | Ingest | `aiokafka` |
 | Outbound | `httpx`, `aiosmtplib` |
 | Logging | `structlog` |
+| Hunter | `cryptography` (AES-GCM for the vault), `python-docx` (DOCX rendering; brings `lxml`), `tzdata` (pace time zones on any host) |
 
 Dev additions (`server/requirements-dev.in`): `pytest`, `pytest-asyncio`,
 `pytest-cov`, `aiosqlite`, `ruff`, plus the whole runtime set via

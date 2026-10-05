@@ -1,0 +1,256 @@
+"""R15: the job-description fetch is an SSRF guard first.
+
+Driven through httpx.MockTransport with a stubbed resolver, so every case is
+checked without touching the network.
+"""
+
+import asyncio
+import gzip
+
+import httpx
+import pytest
+
+from server.services.hunter import fetch, links, postings
+from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get
+
+PUBLIC = "93.184.216.34"
+
+
+def resolver_for(table: dict):
+    async def resolve(host: str):
+        return table.get(host, [PUBLIC])
+
+    return resolve
+
+
+def transport(handler, calls):
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return handler(request)
+
+    return httpx.MockTransport(wrapped)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/jobs/1",
+        "http://boards-api.greenhouse.io/v1/boards/acme/jobs/1",
+        "https://boards-api.greenhouse.io:8443/v1/boards/acme/jobs/1",
+        "https://user:pass@boards-api.greenhouse.io/v1/boards/acme/jobs/1",
+        "https://www.linkedin.com/jobs/view/3912345678",
+        "https://myworkdayjobs.com/x",
+        "https://www.indeed.com/viewjob?jk=0123456789abcdef",
+        "https://169.254.169.254/latest/meta-data/",
+    ],
+)
+async def test_a_host_off_the_allowlist_is_refused_before_any_request(url):
+    calls = []
+    with pytest.raises(FetchRefused):
+        await guarded_get(url, transport=transport(lambda r: httpx.Response(200), calls), resolver=resolver_for({}))
+    assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "address",
+    ["10.0.0.5", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "::1",
+     "fd00:ec2::254", "fe80::1", "::ffff:127.0.0.1", "0.0.0.0", "224.0.0.1",
+     "64:ff9b::a9fe:a9fe", "64:ff9b::10.0.0.1", "64:ff9b:1::1", "2002:a00:1::1", "2001:0:4136:e378::1"],
+)
+async def test_private_loopback_link_local_and_metadata_resolution_is_refused(address):
+    calls = []
+    resolver = resolver_for({"boards-api.greenhouse.io": [PUBLIC, address]})
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get(
+            "https://boards-api.greenhouse.io/v1/boards/acme/jobs/1",
+            transport=transport(lambda r: httpx.Response(200), calls), resolver=resolver,
+        )
+    assert refused.value.reason == "private_address"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_every_redirect_hop_is_rechecked():
+    calls = []
+
+    def handler(request):
+        if request.url.host == "acme.wd1.myworkdayjobs.com":
+            return httpx.Response(302, headers={"location": "https://internal.wd1.myworkdayjobs.com/x"})
+        return httpx.Response(200, text="should not be reached")
+
+    resolver = resolver_for({"internal.wd1.myworkdayjobs.com": ["10.1.2.3"]})
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get("https://acme.wd1.myworkdayjobs.com/start", transport=transport(handler, calls), resolver=resolver)
+    assert refused.value.reason == "private_address"
+    assert calls == ["https://acme.wd1.myworkdayjobs.com/start"]
+
+
+@pytest.mark.asyncio
+async def test_a_redirect_off_the_allowlist_is_refused():
+    calls = []
+
+    def handler(request):
+        return httpx.Response(301, headers={"location": "https://evil.example.com/"})
+
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get("https://api.lever.co/v0/postings/acme/x", transport=transport(handler, calls),
+                          resolver=resolver_for({}))
+    assert refused.value.reason == "host_not_allowed"
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_at_most_three_redirects():
+    calls = []
+
+    def handler(request):
+        hop = int(request.url.params.get("hop", "0"))
+        return httpx.Response(302, headers={"location": f"https://api.lever.co/v0/postings/acme/x?hop={hop + 1}"})
+
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get("https://api.lever.co/v0/postings/acme/x?hop=0", transport=transport(handler, calls),
+                          resolver=resolver_for({}))
+    assert refused.value.reason == "too_many_redirects"
+    assert len(calls) == 4  # the request and three followed hops
+
+
+@pytest.mark.asyncio
+async def test_the_body_is_capped_at_2_mb():
+    calls = []
+
+    def handler(request):
+        return httpx.Response(200, content=b"x" * (fetch.MAX_BODY_BYTES + 1))
+
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get("https://api.ashbyhq.com/posting-api/job-board/acme", transport=transport(handler, calls),
+                          resolver=resolver_for({}))
+    assert refused.value.reason == "body_too_large"
+
+
+@pytest.mark.asyncio
+async def test_a_compressed_body_is_inflated_under_the_same_cap():
+    """A server that compresses although asked for identity: a small gzip body
+    that inflates past 2 MB is refused, and one that stays under is decoded."""
+    calls = []
+    bomb = gzip.compress(b"x" * (fetch.MAX_BODY_BYTES + 1))
+    small = gzip.compress(b'{"jobs": []}')
+
+    async def streamed(payload):
+        yield payload  # a real stream: httpx pre-reads (and decodes) a bytes body
+
+    def handler(request):
+        assert request.headers["accept-encoding"] == "identity"
+        payload = bomb if "bomb" in request.url.path else small
+        return httpx.Response(200, content=streamed(payload), headers={"Content-Encoding": "gzip"})
+
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get("https://api.ashbyhq.com/posting-api/job-board/bomb", transport=transport(handler, calls),
+                          resolver=resolver_for({}))
+    assert refused.value.reason == "body_too_large"
+    assert len(bomb) < fetch.MAX_BODY_BYTES, "the wire size alone would have passed"
+    result = await guarded_get("https://api.ashbyhq.com/posting-api/job-board/acme", transport=transport(handler, calls),
+                               resolver=resolver_for({}))
+    assert result.body == b'{"jobs": []}'
+
+
+@pytest.mark.asyncio
+async def test_the_request_is_capped_in_time(monkeypatch):
+    monkeypatch.setattr(fetch, "TIMEOUT_SECONDS", 0.05)
+
+    async def slow(request):
+        await asyncio.sleep(1)
+        return httpx.Response(200)
+
+    with pytest.raises(FetchFailed) as failed:
+        await guarded_get("https://api.ashbyhq.com/posting-api/job-board/acme", transport=httpx.MockTransport(slow),
+                          resolver=resolver_for({}))
+    assert failed.value.reason == "timeout"
+
+
+def test_ten_seconds_and_two_megabytes_are_the_limits():
+    assert fetch.TIMEOUT_SECONDS == 10.0
+    assert fetch.MAX_BODY_BYTES == 2 * 1024 * 1024
+    assert fetch.MAX_REDIRECTS == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [999, 429, 403])
+async def test_linkedin_gets_one_guest_get_and_no_retry(status):
+    calls = []
+    link = links.classify("https://www.linkedin.com/jobs/view/3912345678")
+    outcome = await postings.fetch_description(
+        link, transport=transport(lambda r: httpx.Response(status), calls), resolver=resolver_for({})
+    )
+    assert outcome.block_reason == "jd_text_required"
+    assert calls == ["https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/3912345678"]
+
+
+@pytest.mark.asyncio
+async def test_a_linkedin_authwall_redirect_ends_without_a_second_request():
+    calls = []
+
+    def handler(request):
+        return httpx.Response(302, headers={"location": "https://www.linkedin.com/authwall?trk=x"})
+
+    link = links.classify("https://www.linkedin.com/jobs/view/3912345678")
+    outcome = await postings.fetch_description(link, transport=transport(handler, calls), resolver=resolver_for({}))
+    assert outcome.block_reason == "jd_text_required"
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_indeed_url_is_never_fetched():
+    calls = []
+    link = links.classify("https://www.indeed.com/viewjob?jk=0123456789abcdef")
+    outcome = await postings.fetch_description(
+        link, transport=transport(lambda r: httpx.Response(200, text="x" * 500), calls), resolver=resolver_for({})
+    )
+    assert outcome.block_reason == "jd_text_required"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_greenhouse_api_gives_the_description_and_its_questions():
+    calls = []
+    payload = {
+        "title": "Senior Backend Engineer",
+        "company_name": "Acme",
+        "location": {"name": "Remote - US"},
+        "content": "&lt;p&gt;" + "Build payment systems with Kafka and PostgreSQL. " * 5 + "&lt;/p&gt;",
+        "questions": [
+            {"label": "LinkedIn Profile", "required": False, "fields": [{"name": "q1", "type": "input_text"}]},
+            {"label": "Will you now or in the future require sponsorship?", "required": True,
+             "fields": [{"name": "q2", "type": "multi_value_single_select",
+                         "values": [{"label": "Yes", "value": 1}, {"label": "No", "value": 0}]}]},
+        ],
+    }
+    link = links.classify("https://boards.greenhouse.io/acme/jobs/4012345")
+    outcome = await postings.fetch_description(
+        link, transport=transport(lambda r: httpx.Response(200, json=payload), calls), resolver=resolver_for({})
+    )
+    assert calls == ["https://boards-api.greenhouse.io/v1/boards/acme/jobs/4012345?questions=true"]
+    assert outcome.block_reason is None and outcome.jd_source == "ats_api"
+    assert "Kafka" in outcome.jd_text and "<p>" not in outcome.jd_text
+    assert outcome.title == "Senior Backend Engineer" and outcome.company == "Acme"
+    assert [q["label"] for q in outcome.form_schema] == [q["label"] for q in payload["questions"]]
+    assert outcome.form_schema[1]["options"] == ["Yes", "No"]
+
+
+def test_urls_are_logged_without_their_query_string():
+    assert fetch.loggable("https://api.lever.co/v0/postings/acme/x?token=secret#frag") == (
+        "https://api.lever.co/v0/postings/acme/x"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_connection_is_pinned_to_a_rechecked_address():
+    """DNS rebinding: an answer that turns private between the check and the
+    connect is refused at the connect."""
+    import httpcore
+
+    backend = fetch._PinnedBackend(resolver_for({"api.lever.co": ["10.0.0.9"]}))
+    with pytest.raises(httpcore.ConnectError):
+        await backend.connect_tcp("api.lever.co", 443)
+    assert isinstance(fetch.pinned_transport(resolver_for({})), httpx.AsyncHTTPTransport)

@@ -1,0 +1,82 @@
+"""R25: the user's own funnel and response rates, from the events ledger."""
+
+from datetime import timedelta
+
+import pytest
+
+from server.models.hunter import HunterApplicationEvent
+from server.services.hunter.common import utcnow
+from tests.backend.hunter_helpers import db_session, make_account, make_application
+
+
+async def _ledger(user_id, application_id, transitions):
+    """(to_status, days_ago, details) rows straight into the ledger."""
+    async with db_session() as db:
+        for to_status, days_ago, details in transitions:
+            db.add(HunterApplicationEvent(
+                application_id=application_id, user_id=user_id, event_type="transition",
+                to_status=to_status, actor="user", details=details, created_at=utcnow() - timedelta(days=days_ago),
+            ))
+        await db.commit()
+
+
+SUBMITTED = {"apply_mode": "copilot", "rewrite_level": "1", "source": "link"}
+
+
+@pytest.mark.asyncio
+async def test_funnel_and_response_rates(async_client):
+    account = await make_account(async_client, "metrics")
+    user = account.user_id
+    responded = await make_application(user, status="interviewing", submitted_at=utcnow())
+    rejected = await make_application(user, status="rejected", submitted_at=utcnow())
+    ghost = await make_application(user, status="submitted", submitted_at=utcnow() - timedelta(days=40))
+    waiting = await make_application(user, status="submitted", submitted_at=utcnow())
+    tailored_only = await make_application(user, status="ready_for_review")
+    old = await make_application(user, status="submitted", submitted_at=utcnow() - timedelta(days=200))
+
+    await _ledger(user, responded, [("ready_for_review", 10, None), ("submitted", 9, SUBMITTED),
+                                    ("interviewing", 2, None)])
+    await _ledger(user, rejected, [("ready_for_review", 10, None),
+                                   ("submitted", 8, {**SUBMITTED, "rewrite_level": "2"}), ("rejected", 1, None)])
+    await _ledger(user, ghost, [("submitted", 40, {**SUBMITTED, "apply_mode": "review_each"})])
+    await _ledger(user, waiting, [("submitted", 3, SUBMITTED)])
+    await _ledger(user, tailored_only, [("ready_for_review", 1, None)])
+    await _ledger(user, old, [("submitted", 200, SUBMITTED)])
+
+    response = await async_client.get("/api/hunter/metrics?days=60", headers=account.headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["days"] == 60
+    assert body["funnel"] == {
+        "tailored": 3, "submitted": 4, "responded": 2, "interviewing": 1, "offer": 0, "rejected": 1, "ghosted": 1,
+    }
+    assert body["response_rate"] == 0.5
+    by_mode = {row["key"]: row for row in body["by_apply_mode"]}
+    assert by_mode["copilot"] == {"key": "copilot", "submitted": 3, "responded": 2, "response_rate": 0.6667}
+    assert by_mode["review_each"]["responded"] == 0
+    by_level = {row["key"]: row["submitted"] for row in body["by_rewrite_level"]}
+    assert by_level == {"1": 3, "2": 1}
+    assert [row["key"] for row in body["by_source"]] == ["link"]
+
+    # A wider window reaches the 200-day-old submission.
+    wide = (await async_client.get("/api/hunter/metrics?days=365", headers=account.headers)).json()
+    assert wide["funnel"]["submitted"] == 5
+
+
+@pytest.mark.asyncio
+async def test_metrics_count_only_the_callers_own_events(async_client):
+    owner = await make_account(async_client, "metrics-owner")
+    other = await make_account(async_client, "metrics-other")
+    application = await make_application(owner.user_id, status="submitted", submitted_at=utcnow())
+    await _ledger(owner.user_id, application, [("submitted", 1, SUBMITTED)])
+    body = (await async_client.get("/api/hunter/metrics", headers=other.headers)).json()
+    assert body["funnel"]["submitted"] == 0
+    assert body["by_apply_mode"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("days", [0, 366, -1])
+async def test_the_window_is_one_to_365_days(async_client, days):
+    account = await make_account(async_client, "metrics-window")
+    response = await async_client.get(f"/api/hunter/metrics?days={days}", headers=account.headers)
+    assert response.status_code == 422

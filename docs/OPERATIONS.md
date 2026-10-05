@@ -42,6 +42,7 @@ What it produces:
 | `dist/assets/theme-bootstrap-<hash>.js` | IIFE build of the pre-paint script |
 | `dist/assets/styles-<hash>.css` etc. | Minified CSS with hashed font assets and rewritten `url()` |
 | `dist/index.html` | Asset references rewritten to hashed paths |
+| `dist/assets/hunter-<hash>.js`, `hunter-<hash>.css` | `/hunter.html`'s entry, built on its own with no shared chunk, and its stylesheet. Measured against their own budget, so the staff page never spends the SPA's headroom |
 | `dist/sw.js` | `CACHE_NAME` and `PRECACHE_URLS` regenerated from what was built |
 | `dist/**` | Static files copied by extension allowlist, plus vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html`, `arcade.html` |
 
@@ -259,7 +260,11 @@ against production. This job closes that gap:
 2. `alembic upgrade head` against real PostgreSQL
 3. **`alembic check`** — compares the models against the schema the migrations
    just built and fails if they disagree
-4. `alembic downgrade base && alembic upgrade head && alembic check`, which
+4. **Assert the Hunter schema** — exactly 17 tables in `hunter`, and no
+   `public` table sharing a name with one. `alembic check` cannot see where a
+   table landed: a model and a migration that both lost `schema="hunter"`
+   would still agree
+5. `alembic downgrade base && alembic upgrade head && alembic check`, which
    proves reversibility.
    - The second `check` is what makes the round trip a comparison. A downgrade
      that leaves something behind (a table, an index, a column no later upgrade
@@ -426,6 +431,17 @@ Almost always import-time configuration. `journalctl -u fastapi.service -n 60`.
 Look for a `RuntimeError` naming a missing variable, or `JWT_SECRET` being unset,
 too short, or the placeholder. The automatic rollback should already have
 restored the previous release.
+
+### A Hunter feature answers 503
+
+Its key or provider is not configured, and the `detail` code says which:
+`vault_not_configured`, `mail_vault_not_configured` and
+`answers_vault_not_configured` are the three KMS keys; `gmail_not_configured`
+the Google client; `forwarding_not_configured` the inbound domain. See
+[Set up Hunter](#set-up-hunter). A KMS key that is set but unusable - a wrong
+ARN, a policy that refuses the encryption context - is a 500 instead, and the
+traceback in `journalctl -u fastapi.service` names the AWS error or a
+`SealError`.
 
 ### Visitors are signed out, or the API returns 429 after a few refreshes
 
@@ -594,6 +610,105 @@ line it prints; there is no account-level audit log.
 
 Afterwards the account signs in with email and password alone, and **Manage 2FA**
 will hand out a fresh QR code and secret key for the new authenticator.
+
+### Set up Hunter
+
+Hunter (ADR-027) ships with the API, and nothing in it needs to exist before
+a deploy: each feature answers 503 with a stable code until its piece below is
+in place. Do them in this order. The variables are in `docs/CONFIGURATION.md`,
+and the reasons in `docs/SECURITY.md`, "Hunter".
+
+**1. The `hunter` schema.** The migration runs `CREATE SCHEMA IF NOT EXISTS
+hunter`, which needs `CREATE` on the database. If the app's database user lacks
+it, a DBA runs this once, before the deploy that brings the migration:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS hunter AUTHORIZATION <app_user>;
+```
+
+The migration then finds the schema in place and creates the 17 tables in it.
+Downgrading drops the tables and then the schema, without `CASCADE`, so an
+object someone added by hand makes the downgrade fail instead of vanishing.
+
+**2. Three KMS keys.** Create three symmetric customer-managed keys, one per
+purpose - for example `alias/rjwebapp-hunter-portal`, `-mail` and `-answers` -
+and set `HUNTER_PORTAL_KMS_KEY_ID`, `HUNTER_MAIL_KMS_KEY_ID` and
+`HUNTER_ANSWERS_KMS_KEY_ID` to their ARNs. Grant the instance role only the two
+operations the API performs, one statement per key, each held to its own
+purpose by the encryption context:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+  "Resource": "arn:aws:kms:<region>:<account>:key/<portal-key-id>",
+  "Condition": {
+    "StringEquals": {
+      "kms:EncryptionContext:app": "rjwebapp-hunter",
+      "kms:EncryptionContext:purpose": "portal"
+    }
+  }
+}
+```
+
+Repeat with `mail` and `answers` for the other two keys. Leave each key policy
+to the account root and the key administrators, and grant no `kms:Encrypt`,
+`kms:ReEncrypt*` or `kms:CreateGrant`. Every unwrap is then a CloudTrail
+`Decrypt` event that names the user, row and version it opened, which is the
+trail to search after a suspected leak. Deleting a key makes everything sealed
+under it unrecoverable, so schedule a deletion only after a vault has been
+forgotten or exported.
+
+**3. IMDSv2.** The job-description fetch refuses `169.254.169.254` and every
+other link-local address, and requiring session tokens on the metadata service
+closes the same door for anything that fetch does not cover:
+
+```bash
+aws ec2 modify-instance-metadata-options --instance-id <id> \
+  --http-tokens required --http-put-response-hop-limit 1
+```
+
+boto3 already uses IMDSv2, so the API needs no change.
+
+**4. Gmail (optional).** In Google Cloud, create an OAuth client of type *Web
+application* whose only authorised redirect URI is exactly
+`HUNTER_GOOGLE_REDIRECT_URI`, and put it on a consent screen that requests
+`openid`, `email` and `https://www.googleapis.com/auth/gmail.readonly` - Hunter
+refuses a grant with any other scope. Set `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET`. `gmail.readonly` is a restricted scope: the
+consent screen's publishing status and Google's verification requirements
+decide who may connect and how long a grant lasts, so check both in the
+console before inviting anyone.
+
+**5. Microsoft (Entra).** Phase 1 registers no Entra app: the Microsoft Graph
+mail provider is Phase 2 (P2-6). Until then an Outlook or Microsoft 365
+mailbox connects by forwarding, or over IMAP where its tenant still allows an
+app password.
+
+**6. Forward-only inbound mail (optional, SES).**
+
+1. Verify `HUNTER_INBOUND_MAIL_DOMAIN` in SES, in a region that receives
+   mail, and point its MX record at that region's SES inbound endpoint.
+2. Add a receipt rule for the domain with **one S3 action**: a private,
+   encrypted bucket with a lifecycle rule that expires objects after a day as a
+   backstop (the API deletes each object once read). Have the action notify an
+   SNS topic, and subscribe an SQS queue to the topic.
+3. Set `HUNTER_INBOUND_SQS_QUEUE_URL` to that queue, and grant the instance
+   role `sqs:ReceiveMessage` and `sqs:DeleteMessage` on it, plus
+   `s3:GetObject` and `s3:DeleteObject` on the bucket.
+
+The `hunter-mail-sync` loop polls the queue every
+`HUNTER_MAIL_SYNC_INTERVAL_SECONDS`. A message to an alias that is not an
+active, unpaused staff user's connection is read, matched to nothing and
+deleted. Forwarding is also the authenticated route for a mailbox whose
+provider has no entry in `HUNTER_MAIL_AUTHSERV_IDS`: SES writes its own
+`Authentication-Results` verdict on arrival, so status mail forwarded from any
+provider can move an application.
+
+**7. Restart and check.** Settings are read at import, so restart
+`fastapi.service` after changing any of them. `GET /api/hunter/mail` then
+reports `providers_available` as this deployment sees it, and saving a vault
+password stops answering `vault_not_configured`.
 
 ### Add or upgrade a Python dependency
 

@@ -1506,10 +1506,14 @@ async function setupNavUI() {
                    that cannot take it. */
                 // Both staff roles reach /admin: a superuser sees the traffic
                 // and AI tabs there, the admin sees all of it. The page asks
-                // the API again before it shows anything.
+                // the API again before it shows anything. Hunter, the job
+                // copilot, is for the same two roles and gates the same way.
                 const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
+                        </a>
+                        <a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
+                            <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
                         </a>`
                     : '';
                 authContainer.innerHTML = `

@@ -380,6 +380,46 @@ jobs:
         working-directory: server
         run: PYTHONPATH=.. alembic check
 
+      # Hunter's tables live in a schema of their own (ADR-027). `alembic check`
+      # proves the models and the migrations agree; it does not prove where the
+      # tables landed, and a model that lost its `schema="hunter"` would agree
+      # with a migration that lost it too. All 17 must be in `hunter`, and no
+      # `public` table may share a name with one - SQLite tests map both
+      # schemas onto one database, where a shared name would collide.
+      - name: Assert the Hunter Schema
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+
+          import asyncpg
+
+          EXPECTED = 17
+
+
+          async def main() -> None:
+              url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
+              conn = await asyncpg.connect(url)
+              try:
+                  hunter = await conn.fetchval(
+                      "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'hunter'"
+                  )
+                  shared = await conn.fetchval(
+                      "SELECT count(*) FROM information_schema.tables p"
+                      " JOIN information_schema.tables h ON h.table_name = p.table_name"
+                      " WHERE p.table_schema = 'public' AND h.table_schema = 'hunter'"
+                  )
+              finally:
+                  await conn.close()
+              print(f"hunter tables: {hunter}; public tables sharing a hunter name: {shared}")
+              if hunter != EXPECTED or shared != 0:
+                  print(f"::error::expected {EXPECTED} tables in hunter and none shared with public")
+                  raise SystemExit(1)
+
+
+          asyncio.run(main())
+          PY
+
       # The second `alembic check` is what makes the round trip a comparison.
       # A downgrade that leaves something behind - a table, an index, a column
       # no later upgrade recreates - does not make the re-upgrade fail; it only
