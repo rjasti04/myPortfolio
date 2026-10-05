@@ -140,7 +140,7 @@ run against a real build.
 
 ## Backend tests
 
-`tests/backend/` — 41 files, 517 test functions (182 unit, 335 integration).
+`tests/backend/` — 42 files, 522 test functions (187 unit, 335 integration).
 
 ### `unit/`
 
@@ -163,6 +163,7 @@ run against a real build.
 | `test_hunter_render.py` | 3 | A tailored DOCX reads back in reading order as a single column of paragraphs, and a locked document is never updated (R13) |
 | `test_hunter_fetch.py` | 15 | **The SSRF guard (R15).** A host off the allowlist is refused before any request; private, loopback, link-local and metadata resolution is refused - NAT64 forms of private addresses, 6to4 and Teredo included - and the connection is pinned to the re-checked address; every redirect hop is re-checked, at most three; 2 MB and 10 s caps, and a gzip body that would inflate past 2 MB is refused while a small one is decoded; LinkedIn gets one guest GET and an authwall ends it; an Indeed URL is never fetched; Greenhouse's API yields the description and its questions; URLs are logged without their query string |
 | `test_hunter_fit.py` | 6 | The fit score: a perfect match scores 100 with reasons, missing skills are named and cost points, unrelated titles and seniority or location mismatches score down, no preferences are neutral rather than zero, and the score is bounded |
+| `test_database_url.py` | 5 | **A hosted console's URL works as pasted.** `postgres://` and `postgresql://` gain the `+asyncpg` driver and libpq's `sslmode=` becomes asyncpg's `ssl=`, while `+asyncpg`, other drivers and sqlite pass through and a percent-encoded password is kept byte for byte; and `alembic current` runs with a `%` in the URL, which used to fail in the config parser with "invalid interpolation syntax" |
 
 ### `integration/`
 

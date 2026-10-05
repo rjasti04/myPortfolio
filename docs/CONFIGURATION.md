@@ -44,7 +44,7 @@ The service refuses to start without all four.
 
 | Variable | Example | Notes |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/db` | The `+asyncpg` driver marker is required. Also read by Alembic and (with the marker stripped) by the `LISTEN/NOTIFY` fan-out |
+| `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/db` | A hosted console's `postgres://` or `postgresql://` URL is accepted as pasted: the app and Alembic rewrite it to the `+asyncpg` driver, and libpq's `sslmode=` to asyncpg's `ssl=` (`config/env.py::normalise_database_url`). Percent-encode special characters in the password. The `LISTEN/NOTIFY` fan-out reads the variable as written, with `+asyncpg` stripped |
 | `AWS_REGION` | `us-east-1` | Region for both Bedrock clients |
 | `DEFAULT_MODEL_ID` | `us.anthropic.claude-3-5-sonnet-20241022-v2:0` | Default chat model; always added to the allowlist |
 | `JWT_SECRET` | `openssl rand -hex 32` | Signs **every** token: access, refresh, password reset, magic link, 2FA pre-auth — **and** the HMAC analytics session tokens |
@@ -57,6 +57,21 @@ with that value must be treated as forgeable), contains `replace-me`,
 its old placeholder was 35 characters and passed every check. **Rotating it invalidates every
 outstanding token, logs everyone out, and invalidates every live analytics
 session token.**
+
+**A hosted Postgres for local development (Supabase).** Use the **Session
+pooler** connection string (Dashboard → Connect → Session pooler, port 5432).
+The transaction pooler on port 6543 cannot keep asyncpg's prepared statements,
+and the direct `db.<ref>.supabase.co` host is IPv6-only unless the project has
+the IPv4 add-on. Three traps:
+
+- The API never reads `.env` itself: start it with `--env-file .env`
+  (`README.md`). Alembic does read `.env`, but a `DATABASE_URL` already
+  exported in the shell wins over it, for both.
+- Never point `TEST_DATABASE_URL` at it: the test harness drops and recreates
+  every table.
+- Supabase serves new `public` tables through its Data API. Run the lock-down
+  in `docs/OPERATIONS.md` ("Use Supabase as a development database") after
+  migrating.
 
 ---
 

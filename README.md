@@ -210,6 +210,10 @@ DEFAULT_MODEL_ID=us.anthropic.claude-3-5-sonnet-20241022-v2:0
 JWT_SECRET=<openssl rand -hex 32>
 ```
 
+A hosted database works too. Supabase's Session pooler URL is accepted as
+pasted - `postgresql://` and all - and `docs/OPERATIONS.md` ("Use Supabase as
+a development database") has the steps.
+
 `JWT_SECRET` has **no fallback**. The app refuses to start if it is unset,
 shorter than 32 characters, or set to the placeholder that once shipped in this
 repository. See `docs/CONFIGURATION.md` for the complete variable reference.
@@ -226,8 +230,11 @@ cd server && PYTHONPATH=.. alembic upgrade head
 ### 4. Run the API
 
 ```bash
-python -m uvicorn server.main:app --reload      # http://localhost:8000
+python -m uvicorn server.main:app --reload --env-file .env      # http://localhost:8000
 ```
+
+The API does not read `.env` by itself; `--env-file` hands it the same file
+Alembic reads.
 
 Interactive OpenAPI docs are at `http://localhost:8000/docs`.
 

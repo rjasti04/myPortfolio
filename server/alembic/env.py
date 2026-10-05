@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from dotenv import load_dotenv
 
+from server.config.env import normalise_database_url
 from server.models import Base
 from server.db.schemas import include_name
 target_metadata = Base.metadata
@@ -47,7 +48,11 @@ load_dotenv(os.path.join(_repo_root, "server", ".env"))
 _database_url = os.environ.get("DATABASE_URL", "").strip()
 if not _database_url:
     raise RuntimeError("DATABASE_URL must be set to run migrations")
-config.set_main_option("sqlalchemy.url", _database_url)
+# The same normalisation as the app's engine, so a hosted console's
+# `postgresql://` URL migrates as pasted. The config parser treats `%` as
+# interpolation, so a percent-encoded password is escaped to reach the engine
+# intact rather than failing with "invalid interpolation syntax".
+config.set_main_option("sqlalchemy.url", normalise_database_url(_database_url).replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

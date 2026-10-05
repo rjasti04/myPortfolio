@@ -710,6 +710,86 @@ provider can move an application.
 reports `providers_available` as this deployment sees it, and saving a vault
 password stops answering `vault_not_configured`.
 
+### Use Supabase as a development database
+
+To run the app locally against a Supabase project instead of a local Postgres.
+Every step runs on the developer's machine: a cloud Claude Code session cannot
+open a raw TCP connection to a database.
+
+**1. Point `.env` at it.** In Supabase, open Connect, choose **Session
+pooler** and copy the URI into the root `.env`. It is accepted as pasted, with
+its `postgresql://` scheme (`docs/CONFIGURATION.md`):
+
+```dotenv
+DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+Percent-encode any special character in the password: `@` is `%40`, `:` is
+`%3A`, `/` is `%2F` and `%` is `%25`. A `DATABASE_URL` exported in the shell
+would win over `.env`, so clear it first: `unset DATABASE_URL`, or in
+PowerShell `Remove-Item Env:DATABASE_URL`.
+
+**2. Check it is empty.** A fresh project has no migration history:
+
+```bash
+cd server
+PYTHONPATH=.. alembic current        # prints nothing on a fresh database
+```
+
+In PowerShell, set `$env:PYTHONPATH='..'` once and drop the prefix. If
+`public` already holds a table this app creates, stop: the first two
+migrations adopt an existing `users` table instead of creating it.
+
+**3. Migrate.**
+
+```bash
+PYTHONPATH=.. alembic upgrade head   # applies all 16 revisions
+PYTHONPATH=.. alembic current        # p9e0f1a2b3c4 (head)
+PYTHONPATH=.. alembic check          # No new upgrade operations detected.
+```
+
+In the SQL editor, `select count(*) from information_schema.tables where
+table_schema = 'hunter';` returns 17.
+
+**4. Lock down the Data API.** Supabase grants its `anon` and `authenticated`
+roles every new table in `public` and serves them over HTTP to anyone holding
+the project's anon key, with row-level security off. That would include
+`users`, with its password hashes and TOTP secrets. This app talks to Postgres
+directly and uses none of that API, so in the SQL editor run:
+
+```sql
+revoke all on all tables    in schema public, hunter from anon, authenticated;
+revoke all on all sequences in schema public, hunter from anon, authenticated;
+revoke all on schema hunter from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on tables    from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+do $$ declare t record; begin
+  for t in select schemaname, tablename from pg_tables where schemaname in ('public', 'hunter') loop
+    execute format('alter table %I.%I enable row level security', t.schemaname, t.tablename);
+  end loop;
+end $$;
+-- expect no rows:
+select table_schema, table_name, grantee from information_schema.role_table_grants
+where table_schema in ('public', 'hunter') and grantee in ('anon', 'authenticated');
+```
+
+The app is unaffected: it connects as `postgres`, which owns every table, and
+row-level security without `FORCE` does not apply to a table's owner. Run the
+block again after any migration that adds a table. The default-privilege
+revoke stops new `public` tables being granted, but row-level security is set
+per table.
+
+**5. Run the app** from the repository root:
+
+```bash
+python -m uvicorn server.main:app --reload --env-file .env
+```
+
+`GET http://localhost:8000/health` should report the database `ok`.
+
+Never run `alembic downgrade` against it, and never set `TEST_DATABASE_URL` to
+it: the test harness drops and recreates every table.
+
 ### Add or upgrade a Python dependency
 
 ```bash

@@ -89,7 +89,7 @@ execute.
 
 ## `config/`
 
-### `env.py` (30 lines)
+### `env.py` (53 lines)
 
 Environment readers with **no import side effects**, kept separate so a module
 needing one variable does not import the whole configuration surface.
@@ -101,6 +101,11 @@ over SSH, without the service's environment.
 
 - `required_env(name)` — raises `RuntimeError` if unset or blank.
 - `env_int(name, default)` — raises on non-integer or non-positive values.
+- `normalise_database_url(url)` / `database_url()` — rewrite a hosted console's
+  `postgres://` or `postgresql://` URL to `postgresql+asyncpg://`, and libpq's
+  `sslmode=` to asyncpg's `ssl=`; anything else, percent-encoding included,
+  passes through. The engine and Alembic both use it, so a Supabase URL works
+  as pasted.
 
 ### `settings.py` (132 lines)
 
@@ -151,7 +156,7 @@ and never raises, and returns `None` rather than take one of the last
 
 ## `db/`
 
-`database.py` (25 lines): `create_async_engine(DATABASE_URL)`,
+`database.py` (26 lines): `create_async_engine(DATABASE_URL)` with the URL from `config.env.database_url()`,
 `AsyncSessionLocal = async_sessionmaker(..., expire_on_commit=False)`,
 `Base = declarative_base()`, and the `get_db()` async generator used as a
 FastAPI dependency.
@@ -561,7 +566,9 @@ hot event-ingest path.
 `env.py` puts the repository root on `sys.path`, loads `.env` and `server/.env`
 with python-dotenv (no shell sourcing, so unquoted values cannot break it),
 reads `Base.metadata` from `server.models`, and refuses to run without
-`DATABASE_URL`. Online migrations run through an async engine with `NullPool`.
+`DATABASE_URL`. It normalises the URL like the engine does and escapes `%` for
+the config parser, so a percent-encoded password reaches the engine intact.
+Online migrations run through an async engine with `NullPool`.
 
 `alembic.ini` sets `script_location = %(here)s/alembic`, `prepend_sys_path = .`
 and a placeholder `sqlalchemy.url` that `env.py` always overwrites.

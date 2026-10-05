@@ -10,6 +10,7 @@ alembic over SSH, without the service's environment.
 
 
 import os
+import re
 
 
 def required_env(name: str) -> str:
@@ -17,6 +18,28 @@ def required_env(name: str) -> str:
     if not value:
         raise RuntimeError(f"{name} must be set")
     return value
+
+
+def normalise_database_url(url: str) -> str:
+    """A Postgres URL in the form the async engine needs.
+
+    Hosted consoles - Supabase's among them - hand out `postgres://` or
+    `postgresql://`, which SQLAlchemy maps to a sync driver this project does
+    not install, and libpq's `sslmode`, which asyncpg rejects in favour of
+    `ssl`. Both are rewritten; anything else - an explicit `+asyncpg` or other
+    driver, sqlite, a percent-encoded password - passes through untouched.
+    """
+    scheme, sep, rest = url.partition("://")
+    if sep and scheme in ("postgres", "postgresql"):
+        url = f"postgresql+asyncpg://{rest}"
+    if url.startswith("postgresql+asyncpg://"):
+        url = re.sub(r"([?&])sslmode=", r"\1ssl=", url)
+    return url
+
+
+def database_url() -> str:
+    """DATABASE_URL, required and normalised for the async engine."""
+    return normalise_database_url(required_env("DATABASE_URL"))
 
 
 def env_int(name: str, default: int) -> int:
