@@ -240,25 +240,23 @@ preventing cross-tenant foreign key references at the database engine level (R3)
 
 | Table | Purpose | Key / Cascade Rules |
 | :--- | :--- | :--- |
-| `hunter.catalog_questions` | Canonical global question catalog (102 questions across 6 categories) | Read-only reference table, PK `key VARCHAR(64)` |
-| `hunter.user_profiles` | Per-user copilot profile, mode, pace, rewrite level, and target regions | PK `user_id`, FK → `public.users.id` CASCADE |
-| `hunter.user_answers` | User answers to catalog questions with source and encrypted special answers | PK `(user_id, question_key)`, FK → `public.users.id` CASCADE, FK → `catalog_questions.key` |
-| `hunter.user_documents` | Master resumes and documents (PDF, DOCX, text) with encrypted storage | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.verified_claims` | Ground-truth extracted resume facts and claims for verification | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.saved_searches` | Saved job searches and query filters | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.job_postings` | Normalized job requisitions ingested via API, HTML, or ATS connectors | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.applications` | Job applications tracked through state lifecycle (discovered → offer) | PK `id`, `UNIQUE(id, user_id)`, composite FK → `postings` |
-| `hunter.application_answers` | Answers populated specifically for an application form | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
-| `hunter.application_events` | Append-only event history for status transitions and audits | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
-| `hunter.tailored_resumes` | Tailored resumes linked to an application, with unverified claims list | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
-| `hunter.portal_accounts` | Candidate accounts created on employer ATS portals (Workday, etc.) | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.portal_secrets` | Envelope-encrypted portal credentials (KMS), rotated with 30d retirement | PK `id`, composite FK → `portal_accounts(id, user_id)` CASCADE |
-| `hunter.portal_submissions` | Historical log of portal submissions and confirmation numbers | PK `id`, composite FK → `applications(id, user_id)` |
-| `hunter.mail_connections` | Mailbox ingest grants (Google OAuth, IMAP, inbound forward) | PK `id`, `UNIQUE(id, user_id)` |
-| `hunter.mail_messages` | Ingested job alert and status update emails with redacted excerpts | PK `id`, `UNIQUE(id, user_id)`, composite FKs NO ACTION |
-| `hunter.mail_sender_rules` | Rules for handling mail from specific senders or domains | PK `id`, `UNIQUE(user_id, pattern)` |
-| `hunter.status_suggestions` | Status transitions suggested by mail classifier, pending manual review | PK `id`, composite FK → `applications(id, user_id)` CASCADE |
-| `hunter.mail_codes` | Ephemeral mailbox verification codes, deleted after consumption or ≤900s | PK `id`, `UNIQUE(id, user_id)` |
+| `hunter.profiles` | Per-user copilot profile, apply mode, rewrite level, pace, skills inventory, target regions | PK `id`, `UNIQUE(user_id)`, FK → `public.users.id` CASCADE |
+| `hunter.answers` | User answers to catalog questions with source and envelope-encrypted special answers | PK `id`, `UNIQUE(user_id, question_key, scope)`, index `(user_id, match_hash)`, FK → `public.users.id` CASCADE |
+| `hunter.documents` | Master and tailored resumes and cover letters with sha256 and structured JSON | PK `id`, `UNIQUE(id, user_id)`, composite FK `(parent_id, user_id)` NO ACTION, partial `UNIQUE(user_id) WHERE active_since IS NOT NULL` |
+| `hunter.searches` | Saved job searches, query criteria, and preferences | PK `id`, `UNIQUE(user_id, name)`, `UNIQUE(id, user_id)`, composite FK `(master_document_id, user_id)` NO ACTION |
+| `hunter.boards` | Monitored ATS job boards (Greenhouse, Lever, Ashby) with poll leases (no `user_id`) | PK `id`, `UNIQUE(ats, region, board_token)`, partial index `(next_poll_at) WHERE disabled_at IS NULL` |
+| `hunter.postings` | Normalized job requisitions ingested via API, share target, or bookmarklet | PK `id`, `UNIQUE(user_id, canonical_key)`, `UNIQUE(id, user_id)`, composite FKs NO ACTION, board FK SET NULL |
+| `hunter.applications` | Job applications tracked through state lifecycle (discovered → offer) | PK `id`, `UNIQUE(posting_id)`, `UNIQUE(id, user_id)`, composite FKs to postings (CASCADE), searches/documents/portal_accounts (NO ACTION) |
+| `hunter.application_events` | Append-only event history for status transitions and audits | PK `id`, composite FK `(application_id, user_id)` CASCADE |
+| `hunter.ai_usage` | Per-user daily Bedrock AI usage and spend ledger | PK `id`, `UNIQUE(user_id, usage_date)`, FK → `public.users.id` CASCADE |
+| `hunter.portal_accounts` | Candidate accounts on employer ATS portals (Workday, etc.) | PK `id`, `UNIQUE(user_id, portal_key)`, `UNIQUE(id, user_id)`, FK → `public.users.id` CASCADE |
+| `hunter.portal_secrets` | Envelope-encrypted portal credentials (KMS), rotated with 30d retirement | PK `id`, composite FK `(account_id, user_id)` CASCADE, partial `UNIQUE(account_id, kind, label) WHERE status='current'` |
+| `hunter.mail_connections` | Mailbox ingest grants (Google OAuth, IMAP, inbound forward) | PK `id`, `UNIQUE(user_id)`, `UNIQUE(id, user_id)`, FK → `public.users.id` CASCADE |
+| `hunter.mail_secrets` | Envelope-encrypted mailbox OAuth refresh tokens and app passwords (KMS) | PK `id`, composite FK `(connection_id, user_id)` CASCADE |
+| `hunter.mail_codes` | Ephemeral mailbox verification codes, deleted after consumption or ≤900s | PK `id`, composite FKs to portal_accounts and applications NO ACTION + service nulling |
+| `hunter.mail_messages` | Ingested job alert and status update emails with redacted excerpts | PK `id`, `UNIQUE(user_id, internet_message_id)`, `UNIQUE(id, user_id)`, composite FKs NO ACTION |
+| `hunter.mail_sender_rules` | Rules for handling mail from specific senders or domains | PK `id`, `UNIQUE(user_id, pattern)`, FK → `public.users.id` CASCADE |
+| `hunter.status_suggestions` | Status transitions suggested by mail classifier, pending manual review | PK `id`, composite FK `(application_id, user_id)` CASCADE |
 
 ---
 

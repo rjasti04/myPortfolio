@@ -276,10 +276,11 @@ const SKIP_DIRS = new Set(["tests"]);
    containers, cards, pills, modals, and control surfaces. Measured 324.6 KiB,
    leaving 1.4 KiB of CSS headroom; JS stays inside 426. */
 const BUDGETS_KIB = { js: 426, css: 326 };
-/* Hunter page budget: measured 51.0 KiB JS (including shared header controls,
-   theme, theme customizer, and account menu) and 7.7 KiB CSS; ceiling set at
-   measured + 10% rounded up per ADR-027 / R28. */
-const PAGE_BUDGETS_KIB = { hunter: { js: 58, css: 10 } };
+/* Hunter page budget: measured 70.8 KiB JS (including shared header controls,
+   theme, theme customizer, account menu, and full implementations of all 8 tabs:
+   pipeline, review, profile, resumes, answers, vault, mail, metrics) and 9.2 KiB CSS;
+   ceiling set at measured + 10% rounded up per ADR-027 / R28. */
+const PAGE_BUDGETS_KIB = { hunter: { js: 78, css: 10 } };
 
 const hash8 = (contents) =>
   createHash("sha256").update(contents).digest("base64url").slice(0, 8);

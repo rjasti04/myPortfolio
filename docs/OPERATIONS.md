@@ -646,9 +646,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA hunter GRANT ALL ON TABLES TO app_user;
 ### AWS KMS Keys & IAM Scoping
 Hunter uses envelope encryption with AWS KMS Customer Managed Keys (CMKs) for portal credentials, mailbox OAuth tokens, and sensitive answers.
 Three CMKs should be provisioned in AWS KMS:
-- `HUNTER_PORTAL_KMS_KEY_ID`: Key for candidate portal credentials (`hunter.portal_secrets`).
-- `HUNTER_MAIL_KMS_KEY_ID`: Key for mailbox OAuth tokens and IMAP passwords (`hunter.mail_connections`).
-- `HUNTER_ANSWERS_KMS_KEY_ID`: Key for sensitive candidate answers (`hunter.user_answers`).
+- `HUNTER_VAULT_KMS_KEY_ID` (or `HUNTER_PORTAL_KMS_KEY_ID`): Key for candidate portal credentials (`hunter.portal_secrets`).
+- `HUNTER_MAIL_KMS_KEY_ID`: Key for mailbox OAuth tokens and IMAP passwords (`hunter.mail_secrets`).
+- `HUNTER_ANSWERS_KMS_KEY_ID`: Key for sensitive candidate answers (`hunter.answers`).
 
 The application EC2 instance profile requires the following IAM permissions scoped with encryption context conditions:
 ```json

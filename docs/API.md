@@ -963,53 +963,58 @@ endpoint in the left column exists on the backend.
 
 Personal job application copilot for staff/superusers.
 **Guard tier:** Every route enforces `require_superuser` (`require_staff`),
-denying anonymous and regular authenticated users with 403 Forbidden.
-The sole documented exception is `GET /hunter/mail/oauth/google/callback` which validates a transient HttpOnly cookie, state nonce, and email match.
-Sensitive credential and export operations additionally require step-up re-authentication within the past 15 minutes (`require_step_up`).
+denying anonymous and regular authenticated users with 401 Unauthorized or 403 Forbidden.
+The sole documented exception is `GET /api/hunter/mail/oauth/google/callback` which validates a transient HttpOnly cookie, state nonce, and email match.
+Sensitive credential and export operations additionally require step-up re-authentication within the past 5 minutes (300 seconds) (`require_step_up`).
 
 ### Profile & Mode
-- `GET /hunter/profile` → 200 `HunterProfileResponse`
-- `PUT /hunter/profile` → 200 (update mode, pace, rewrite level, regions)
-- `POST /hunter/profile/forget` → 200 (GDPR/wipe all user Hunter data, requires step-up)
+- `GET /api/hunter/profile` → 200 `ProfileOut`
+- `PUT /api/hunter/profile` → 200 `ProfileOut` (update mode, pace, rewrite level, skills inventory, regions)
 
 ### Question Catalog & Answers
-- `GET /hunter/answers/catalog` → 200 (read global question catalog)
-- `GET /hunter/answers` → 200 (read user stored answers)
-- `PUT /hunter/answers/{key}` → 200 (upsert catalog question answer)
+- `GET /api/hunter/catalog` → 200 (read global question catalog filtered by regions)
+- `GET /api/hunter/answers` → 200 `list[AnswerOut]` (read user stored answers)
+- `PUT /api/hunter/answers/{question_key}` → 200 `AnswerOut` (upsert catalog question answer; special values envelope-encrypted)
 
 ### Documents & Master Resumes
-- `GET /hunter/documents/resumes` → 200 (list master resumes)
-- `POST /hunter/documents/resumes` → 201 (register master resume)
-- `POST /hunter/documents/resumes/{id}/activate` → 200 (set as active master resume)
+- `POST /api/hunter/documents` → 201 `DocumentOut` (multipart upload PDF/DOCX ≤ 900 KB)
+- `GET /api/hunter/documents` → 200 `list[DocumentOut]` (list resumes and cover letters)
+- `GET /api/hunter/documents/{id}/file` → 200 (download document file content)
+- `POST /api/hunter/documents/{id}/activate` → 200 `DocumentOut` (activate master resume)
+- `DELETE /api/hunter/documents/{id}` → 204 (delete document; locked documents referenced by applications cannot be deleted)
 
 ### Ingest Links & Postings
-- `POST /hunter/links` → 201 (intake job posting URL; rate limited 60/hr/user)
-- `GET /hunter/postings/{id}` → 200 (fetch normalized posting)
+- `POST /api/hunter/links` → 200 `LinkOut` (intake job posting URL; rate limited 60/hr/user)
+- `GET /api/hunter/postings` → 200 `list[PostingOut]` (fetch normalized postings)
 
 ### Applications Pipeline & Review
-- `GET /hunter/pipeline` → 200 (list tracked applications across lifecycle stages)
-- `GET /hunter/pipeline/{id}` → 200 (get application details)
-- `GET /hunter/pipeline/{id}/resume-diff` → 200 (get tailored resume diff vs master)
-- `GET /hunter/pipeline/{id}/answers` → 200 (get answers for application)
-- `POST /hunter/pipeline/{id}/review` → 200 (approve reviewed application package)
+- `GET /api/hunter/applications` → 200 `list[ApplicationOut]` (list tracked applications by status)
+- `GET /api/hunter/applications/{id}` → 200 `ApplicationDetailOut` (get application details, package, diff, answers plan, events)
+- `POST /api/hunter/applications/{id}/tailor` → 200 `ApplicationDetailOut` (tailor resume and package under AI daily budget)
+- `POST /api/hunter/applications/{id}/approve` → 200 `ApplicationOut` (approve reviewed application package with accepted L3 claims)
+- `POST /api/hunter/applications/{id}/applied` → 200 `ApplicationOut` ("I applied" transition to submitted with encrypted answers snapshot)
+- `POST /api/hunter/applications/{id}/outcome` → 200 `ApplicationOut` (manual outcome transition)
+- `POST /api/hunter/applications/{id}/skip` → 200 `ApplicationOut` (skip application)
 
 ### Credential Vault & Step-Up
-- `POST /hunter/step-up` → 200 (re-authenticate password/TOTP, sets 15m step-up window; rate limited)
-- `GET /hunter/vault` → 200 (list stored portal accounts with masked secrets)
-- `POST /hunter/vault/{id}/reveal` → 200 (reveal plaintext secret, requires step-up, rate limited 10/hr/user)
-- `GET /hunter/vault/export` → 200 (export vault to CSV, requires step-up)
+- `POST /api/hunter/step-up` → 200 `StepUpOut` (re-authenticate password/TOTP, sets 5m step-up window; auth rate limited 5/min)
+- `GET /api/hunter/vault/accounts` → 200 `list[PortalAccountOut]` (list stored portal accounts)
+- `POST /api/hunter/vault/accounts` → 201 `PortalAccountOut` (import or helper-generate portal account with sealed secret)
+- `POST /api/hunter/vault/accounts/{id}/reveal` → 200 `RevealOut` (reveal plaintext secret, requires step-up, rate limited 10/hr/user, `Cache-Control: no-store`)
+- `POST /api/hunter/vault/export` → 200 (export vault to Bitwarden CSV with formula escaping, requires step-up)
+- `DELETE /api/hunter/vault/accounts/{id}` → 204 (forget/tombstone account and purge secrets, requires step-up)
 
 ### Mailbox Integration & Status Suggestions
-- `GET /hunter/mail` → 200 (get mailbox connection status)
-- `DELETE /hunter/mail` → 200 (disconnect mailbox and revoke tokens)
-- `POST /hunter/mail/google/start` → 200 (start Google OAuth, returns authorization_url)
-- `GET /hunter/mail/oauth/google/callback` → 302 Redirect to `/hunter` (OAuth code exchange)
-- `POST /hunter/mail/imap` → 200 (connect IMAP with allowed host verification)
-- `POST /hunter/mail/forward` → 200 (generate dedicated inbound email address)
-- `GET /hunter/mail/messages` → 200 (list ingested messages)
-- `GET /hunter/suggestions` → 200 (list pending status change suggestions)
-- `POST /hunter/suggestions/{id}/approve` → 200 (approve suggestion with CAS transition)
-- `POST /hunter/suggestions/{id}/decline` → 200 (decline suggestion)
+- `GET /api/hunter/mail` → 200 `MailConnectionOut` (get mailbox connection status)
+- `DELETE /api/hunter/mail` → 204 (disconnect mailbox and revoke provider tokens)
+- `POST /api/hunter/mail/google/start` → 200 `MailGoogleStartOut` (start Google OAuth, returns authorization_url with state)
+- `GET /api/hunter/mail/oauth/google/callback` → 302 Redirect to `/hunter` (OAuth code exchange; cookie + state verification, no bearer)
+- `POST /api/hunter/mail/imap` → 200 `MailConnectionOut` (connect IMAP with allowed host verification)
+- `POST /api/hunter/mail/forward` → 200 `MailConnectionOut` (generate dedicated inbound email address)
+- `GET /api/hunter/mail/messages` → 200 `list[MailMessageOut]` (list ingested messages with redacted excerpts)
+- `GET /api/hunter/suggestions` → 200 `list[StatusSuggestionOut]` (list pending status change suggestions)
+- `POST /api/hunter/suggestions/{id}/approve` → 200 (approve suggestion with CAS transition)
+- `POST /api/hunter/suggestions/{id}/decline` → 200 (decline suggestion)
 
 ### Analytics & Metrics
-- `GET /hunter/metrics` → 200 (application conversion funnel & AI budget metrics)
+- `GET /api/hunter/metrics` → 200 `MetricsOut` (application conversion funnel & AI budget metrics)

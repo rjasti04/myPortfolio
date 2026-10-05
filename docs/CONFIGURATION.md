@@ -282,10 +282,12 @@ Hunter (ADR-027) reads several configuration values for KMS envelope encryption,
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of portal accounts and passwords. Falls back to `LocalTestSealer` if unset. |
+| `HUNTER_VAULT_KMS_KEY_ID` / `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of portal accounts and passwords. Falls back to `LocalTestSealer` if unset. |
 | `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of mailbox OAuth tokens, passwords, and sensitive settings. Falls back to `LocalTestSealer` if unset. |
 | `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | AWS KMS Key ID or ARN for envelope encryption of special/sensitive user catalog answers (tax ID, compensation, SSN). Falls back to `LocalTestSealer` if unset. |
+| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | Maximum lifetime in seconds for a valid step-up authorization grant (default: 5 minutes). |
 | `HUNTER_IMAP_ALLOWED_HOSTS` | `imap.gmail.com,outlook.office365.com,imap-mail.outlook.com,imap.mail.me.com` | Comma-separated list of allowed IMAP server hostnames. Prevents SSRF attacks by rejecting connection attempts to unlisted or private IP ranges. |
+| `HUNTER_INBOUND_MAIL_DOMAIN` | `mail.rjasti.com` | Host domain for dedicated candidate inbound forwarding email addresses (`u-<token>@{domain}`). |
 | `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `120` | Interval in seconds between background mailbox sync sweeps. |
 | `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Interval in seconds between background data retention and secret purge sweeps. |
 | `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Maximum daily Bedrock LLM calls allowed for classifying unstructured email messages. |

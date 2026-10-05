@@ -2,19 +2,78 @@
  * Hunter Review Card Component (R27).
  *
  * Approval card, resume diff, unverified flags (tick to approve),
- * answers with source badges, special answers masked until clicked.
+ * answers with source badges, special answers masked until clicked,
+ * and review queue navigation.
  */
 
 import { authenticatedFetch } from "../auth.js";
 import { API_BASE } from "../analytics.js";
 import { setSafeText } from "./hunter-gate.js";
 
-export function initReview({ onApproved }) {
+export function initReview({ onApproved } = {}) {
   const container = document.getElementById("hunter-review-container");
+  const navContainer = document.getElementById("hunter-review-nav");
+  const statusEl = document.getElementById("hunter-review-status");
+
+  function setStatus(text, isError = false) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.style.color = isError ? "var(--color-error, #f38ba8)" : "var(--color-success, #a6e3a1)";
+  }
+
+  async function loadReviewQueue() {
+    if (!navContainer) return;
+    navContainer.innerHTML = "";
+    try {
+      const res = await authenticatedFetch(`${API_BASE}/hunter/applications?status_filter=needs_review`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const apps = Array.isArray(data) ? data : (data.applications || data.items || []);
+      if (apps.length === 0) {
+        if (!container.querySelector(".hunter-review-card")) {
+          container.innerHTML = "";
+          const p = document.createElement("p");
+          p.className = "text-secondary";
+          p.textContent = "No applications currently awaiting review. You're all caught up!";
+          container.appendChild(p);
+        }
+        return;
+      }
+
+      const select = document.createElement("select");
+      select.className = "hunter-review-select";
+      select.setAttribute("aria-label", "Select application to review");
+
+      apps.forEach((a) => {
+        const opt = document.createElement("option");
+        opt.value = a.id;
+        const posting = a.posting || {};
+        opt.textContent = `${posting.title || a.posting_title || "Role"} @ ${posting.company || a.posting_company || "Company"}`;
+        select.appendChild(opt);
+      });
+
+      select.addEventListener("change", () => {
+        loadReview(select.value);
+      });
+
+      navContainer.appendChild(select);
+      if (!container.querySelector(".hunter-review-card")) {
+        loadReview(apps[0].id);
+      }
+    } catch {
+      // Ignored in queue background load
+    }
+  }
 
   async function loadReview(applicationId) {
     if (!container) return;
+    if (!applicationId) {
+      await loadReviewQueue();
+      return;
+    }
+
     container.innerHTML = "";
+    setStatus("");
     const loading = document.createElement("p");
     loading.className = "text-secondary";
     loading.textContent = "Loading application review package...";
@@ -50,10 +109,11 @@ export function initReview({ onApproved }) {
     header.className = "hunter-review-header";
 
     const title = document.createElement("h3");
-    setSafeText(title, app.posting_title || "Application Package");
+    const posting = app.posting || {};
+    setSafeText(title, app.posting_title || posting.title || "Application Package");
     const meta = document.createElement("p");
     meta.className = "text-secondary";
-    setSafeText(meta, `${app.posting_company || "Company"} • Fit Score: ${app.fit_score ?? "N/A"}`);
+    setSafeText(meta, `${app.posting_company || posting.company || "Company"} • Fit Score: ${app.fit_score ?? "N/A"}`);
 
     header.appendChild(title);
     header.appendChild(meta);
@@ -147,8 +207,7 @@ export function initReview({ onApproved }) {
         const val = document.createElement("div");
         val.className = "hunter-answer-value";
 
-        if (a.is_special || a.special_category) {
-          // Special category masked until clicked (R27)
+        if (a.is_special || a.special_category || a.sensitivity === "special") {
           const maskedSpan = document.createElement("span");
           maskedSpan.className = "hunter-masked-val";
           maskedSpan.textContent = "••••••••";
@@ -184,46 +243,78 @@ export function initReview({ onApproved }) {
     // Approval action bar
     const actions = document.createElement("div");
     actions.className = "hunter-review-actions";
+    actions.style.display = "flex";
+    actions.style.gap = "var(--space-sm)";
+    actions.style.marginTop = "var(--space-md)";
 
     const approveBtn = document.createElement("button");
     approveBtn.type = "button";
     approveBtn.className = "hunter-btn hunter-btn-primary";
     approveBtn.textContent = "Approve for Queue";
     approveBtn.addEventListener("click", async () => {
-      // Check if all unverified claims are checked
       const unchecked = claimCheckboxes.filter((cb) => !cb.checked);
       if (unchecked.length > 0) {
-        alert("Please review and tick all unverified claims before approving.");
+        setStatus("Please review and tick all unverified claims before approving.", true);
         return;
       }
 
       approveBtn.disabled = true;
+      setStatus("Submitting approval...");
+
+      const payload = {
+        package_sha256: app.package_sha256 || "0000000000000000000000000000000000000000000000000000000000000000",
+        accepted_claims: claimCheckboxes.map((cb) => cb.dataset.claim),
+      };
+
       try {
         const res = await authenticatedFetch(`${API_BASE}/hunter/applications/${app.id}/approve`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ verified_claims: claimCheckboxes.map((cb) => cb.dataset.claim) }),
+          body: JSON.stringify(payload),
         });
         if (res.ok) {
+          setStatus("Application approved and queued for submission.");
           if (typeof onApproved === "function") {
             onApproved(app.id);
           }
         } else {
           const err = await res.json().catch(() => ({ detail: "Failed to approve" }));
-          alert(err.detail || "Approval failed.");
+          setStatus(err.detail || "Approval failed.", true);
         }
       } catch {
-        alert("Network error approving application.");
+        setStatus("Network error approving application.", true);
       } finally {
         approveBtn.disabled = false;
       }
     });
 
+    const skipBtn = document.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.className = "hunter-btn hunter-btn-secondary";
+    skipBtn.textContent = "Skip Application";
+    skipBtn.addEventListener("click", async () => {
+      skipBtn.disabled = true;
+      try {
+        const res = await authenticatedFetch(`${API_BASE}/hunter/applications/${app.id}/skip`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: "Skipped in review" }),
+        });
+        if (res.ok) {
+          setStatus("Application skipped.");
+          await loadReviewQueue();
+        }
+      } finally {
+        skipBtn.disabled = false;
+      }
+    });
+
     actions.appendChild(approveBtn);
+    actions.appendChild(skipBtn);
     card.appendChild(actions);
 
     container.appendChild(card);
   }
 
-  return { loadReview };
+  return { loadReview, loadReviewQueue };
 }

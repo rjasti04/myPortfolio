@@ -295,7 +295,11 @@
             </div>
             <div class="hunter-intake-bar">
               <input type="url" id="hunter-link-input" class="hunter-input" placeholder="Paste job URL (LinkedIn, Greenhouse, Lever, Workday...)" />
+              <button type="button" id="hunter-link-submit-btn" class="hunter-btn hunter-btn-primary hunter-btn-sm">
+                <i class="fas fa-plus" aria-hidden="true"></i> Ingest Job
+              </button>
             </div>
+            <div id="hunter-link-status" class="hunter-status-msg" aria-live="polite"></div>
           </div>
 
           <nav class="hunter-tabs-nav" role="tablist" aria-label="Hunter Sections">
@@ -312,7 +316,17 @@
           <!-- Pipeline Tab -->
           <section id="tab-pipeline" class="hunter-tab-panel" role="tabpanel">
             <div class="hunter-card">
-              <h3>Active Applications</h3>
+              <div class="hunter-card-header-bar">
+                <h3>Active Applications</h3>
+                <div id="hunter-pipeline-filters" class="hunter-filter-chips" role="group" aria-label="Status filter">
+                  <button type="button" class="hunter-chip active" data-filter="all">All</button>
+                  <button type="button" class="hunter-chip" data-filter="needs_review">Needs Review</button>
+                  <button type="button" class="hunter-chip" data-filter="ready_to_apply">Ready</button>
+                  <button type="button" class="hunter-chip" data-filter="applied">Applied</button>
+                  <button type="button" class="hunter-chip" data-filter="interviewing">Interviewing</button>
+                </div>
+              </div>
+              <div id="hunter-pipeline-status" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-pipeline-list">
                 <p class="text-secondary">No applications discovered yet. Paste a job link above or share from mobile.</p>
               </div>
@@ -322,7 +336,11 @@
           <!-- Review Tab -->
           <section id="tab-review" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
-              <h3>Application Review Card</h3>
+              <div class="hunter-card-header-bar">
+                <h3>Application Review Card</h3>
+                <div id="hunter-review-nav" class="hunter-review-nav"></div>
+              </div>
+              <div id="hunter-review-status" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-review-container">
                 <p class="text-secondary">Select an application in 'Ready for Review' to inspect tailored resume diff and verify claims.</p>
               </div>
@@ -333,16 +351,39 @@
           <section id="tab-profile" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
               <h3>Application Mode & Pace</h3>
-              <div class="hunter-form-group">
-                <label for="hunter-mode-select">Execution Mode</label>
-                <select id="hunter-mode-select" class="hunter-select">
-                  <option value="copilot">Copilot (Prepare package, you submit manually)</option>
-                  <option value="review_each">Review Each (Approve diff & answers before queue)</option>
-                  <option value="review_documents" disabled>Review Documents (Phase 2 - Disabled)</option>
-                  <option value="auto_strong" disabled>Auto Strong (Phase 2 - Disabled)</option>
-                  <option value="auto_all" disabled>Auto All (Phase 2 - Disabled)</option>
-                  <option value="paused">Paused (Intake only, no processing)</option>
-                </select>
+              <div class="hunter-form-grid">
+                <div class="hunter-form-group">
+                  <label for="hunter-mode-select">Execution Mode</label>
+                  <select id="hunter-mode-select" class="hunter-select">
+                    <option value="copilot">Copilot (Prepare package, submit manually)</option>
+                    <option value="review_each">Review Each (Approve diff & answers before queue)</option>
+                    <option value="review_documents" disabled>Review Documents (Phase 2 - Disabled)</option>
+                    <option value="auto_strong" disabled>Auto Strong (Phase 2 - Disabled)</option>
+                    <option value="auto_all" disabled>Auto All (Phase 2 - Disabled)</option>
+                    <option value="paused">Paused (Intake only, no processing)</option>
+                  </select>
+                </div>
+                <div class="hunter-form-group">
+                  <label for="hunter-pace-max">Daily Pace Limit (Max applications / day)</label>
+                  <input type="number" id="hunter-pace-max" class="hunter-input" min="1" max="25" value="10" />
+                </div>
+                <div class="hunter-form-group">
+                  <label for="hunter-rewrite-level">Tailoring Rewrite Level</label>
+                  <select id="hunter-rewrite-level" class="hunter-select">
+                    <option value="0">Level 0: Use master bullets directly (No rewrite)</option>
+                    <option value="1" selected>Level 1: Reorder & select relevant bullets</option>
+                    <option value="2">Level 2: Light emphasis on job keywords</option>
+                    <option value="3">Level 3: Full bullet rewrite to posting requirements</option>
+                  </select>
+                </div>
+                <div class="hunter-form-group">
+                  <label for="hunter-current-title">Current / Target Title</label>
+                  <input type="text" id="hunter-current-title" class="hunter-input" placeholder="e.g. Staff Software Engineer" />
+                </div>
+                <div class="hunter-form-group">
+                  <label for="hunter-current-employer">Current Employer</label>
+                  <input type="text" id="hunter-current-employer" class="hunter-input" placeholder="e.g. Acme Corp" />
+                </div>
               </div>
               <div class="hunter-form-actions">
                 <button type="button" id="hunter-profile-save-btn" class="hunter-btn hunter-btn-primary">Save Settings</button>
@@ -354,7 +395,17 @@
           <!-- Resumes Tab -->
           <section id="tab-resumes" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
-              <h3>Master Resumes</h3>
+              <div class="hunter-card-header-bar">
+                <h3>Master Resumes</h3>
+                <div class="hunter-resumes-actions-bar">
+                  <input type="file" id="hunter-resume-file-input" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                  <button type="button" id="hunter-resume-upload-btn" class="hunter-btn hunter-btn-primary hunter-btn-sm">
+                    <i class="fas fa-plus" aria-hidden="true"></i> Upload Master Resume
+                  </button>
+                </div>
+              </div>
+              <p class="text-secondary text-sm">Upload master resumes (PDF or DOCX ≤ 900 KB) to anchor tailoring and claims verification.</p>
+              <div id="hunter-resume-upload-status" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-resumes-list"></div>
             </div>
           </section>
@@ -362,7 +413,20 @@
           <!-- Answers Tab -->
           <section id="tab-answers" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
-              <h3>Answer Bank</h3>
+              <div class="hunter-card-header-bar">
+                <h3>Answer Bank</h3>
+                <div class="hunter-resumes-actions-bar">
+                  <button type="button" id="hunter-answer-add-btn" class="hunter-btn hunter-btn-secondary hunter-btn-sm">
+                    <i class="fas fa-plus" aria-hidden="true"></i> Add Custom Answer
+                  </button>
+                  <button type="button" id="hunter-catalog-sync-btn" class="hunter-btn hunter-btn-primary hunter-btn-sm">
+                    Load Catalog
+                  </button>
+                </div>
+              </div>
+              <p class="text-secondary text-sm">Store verified responses to standard portal application questions.</p>
+              <div id="hunter-answer-form-container" style="display: none;"></div>
+              <div id="hunter-answers-status" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-answers-list"></div>
             </div>
           </section>
@@ -370,7 +434,20 @@
           <!-- Vault Tab -->
           <section id="tab-vault" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
-              <h3>Credential Vault</h3>
+              <div class="hunter-card-header-bar">
+                <h3>Credential Vault</h3>
+                <div class="hunter-resumes-actions-bar">
+                  <button type="button" id="hunter-vault-add-btn" class="hunter-btn hunter-btn-primary hunter-btn-sm">
+                    <i class="fas fa-plus" aria-hidden="true"></i> Add Account
+                  </button>
+                  <button type="button" id="hunter-vault-export-btn" class="hunter-btn hunter-btn-secondary hunter-btn-sm">
+                    Export CSV
+                  </button>
+                </div>
+              </div>
+              <p class="text-secondary text-sm">Encrypted credentials for job application portals (Workday, Greenhouse, Lever, etc.).</p>
+              <div id="hunter-vault-form-container" style="display: none;"></div>
+              <div id="hunter-vault-status" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-vault-list"></div>
             </div>
           </section>
@@ -379,6 +456,8 @@
           <section id="tab-mail" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
               <h3>Mailbox Connection & Suggestions</h3>
+              <p class="text-secondary text-sm">Connect your email to parse recruiter responses and suggest status updates automatically.</p>
+              <div id="hunter-mail-status-msg" class="hunter-status-msg" aria-live="polite"></div>
               <div id="hunter-mail-status"></div>
             </div>
           </section>
@@ -386,7 +465,8 @@
           <!-- Metrics Tab -->
           <section id="tab-metrics" class="hunter-tab-panel" role="tabpanel" style="display: none;">
             <div class="hunter-card">
-              <h3>Funnel Analytics</h3>
+              <h3>Funnel Analytics & Performance</h3>
+              <div id="hunter-metrics-stats" class="hunter-metrics-summary-grid"></div>
               <div id="hunter-metrics-container"></div>
             </div>
           </section>

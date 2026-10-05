@@ -2,7 +2,7 @@
  * Hunter Credential Vault Component (R27).
  *
  * Portal account vault list, step-up modal verification,
- * reveal with 30-second automatic re-masking, and CSV export.
+ * reveal with 30-second automatic re-masking, account creation, and CSV export.
  */
 
 import { authenticatedFetch } from "../auth.js";
@@ -11,6 +11,16 @@ import { setSafeText } from "./hunter-gate.js";
 
 export function initVault() {
   const container = document.getElementById("hunter-vault-list");
+  const formContainer = document.getElementById("hunter-vault-form-container");
+  const addBtn = document.getElementById("hunter-vault-add-btn");
+  const exportBtn = document.getElementById("hunter-vault-export-btn");
+  const statusEl = document.getElementById("hunter-vault-status");
+
+  function setStatus(text, isError = false) {
+    if (!statusEl) return;
+    setSafeText(statusEl, text);
+    statusEl.style.color = isError ? "var(--color-error, #f38ba8)" : "var(--color-success, #a6e3a1)";
+  }
 
   async function loadVault() {
     if (!container) return;
@@ -21,7 +31,8 @@ export function initVault() {
         return;
       }
       const data = await res.json();
-      renderVault(data.accounts || data.items || []);
+      const accounts = Array.isArray(data) ? data : (data.accounts || data.items || []);
+      renderVault(accounts);
     } catch {
       setSafeText(container, "Error loading vault.");
     }
@@ -43,23 +54,144 @@ export function initVault() {
     }
   }
 
-  function renderVault(accounts) {
-    if (!container) return;
-    container.innerHTML = "";
+  function showAddAccountForm() {
+    if (!formContainer) return;
+    formContainer.innerHTML = "";
+    formContainer.style.display = "block";
 
-    const headerBar = document.createElement("div");
-    headerBar.className = "hunter-vault-actions-bar";
+    const card = document.createElement("div");
+    card.className = "hunter-card";
+    card.style.background = "rgba(0, 0, 0, 0.35)";
 
-    const exportBtn = document.createElement("button");
-    exportBtn.type = "button";
-    exportBtn.className = "hunter-btn hunter-btn-secondary hunter-btn-sm";
-    exportBtn.textContent = "Export CSV";
+    const h4 = document.createElement("h4");
+    h4.textContent = "Add Portal Account Credentials";
+    card.appendChild(h4);
+
+    const companyGroup = document.createElement("div");
+    companyGroup.className = "hunter-form-group";
+    const compLabel = document.createElement("label");
+    compLabel.textContent = "Company / Portal Name";
+    const compInput = document.createElement("input");
+    compInput.type = "text";
+    compInput.className = "hunter-input";
+    compInput.placeholder = "e.g. Workday (Apple) or Greenhouse";
+    companyGroup.appendChild(compLabel);
+    companyGroup.appendChild(compInput);
+    card.appendChild(companyGroup);
+
+    const urlGroup = document.createElement("div");
+    urlGroup.className = "hunter-form-group";
+    const urlLabel = document.createElement("label");
+    urlLabel.textContent = "Login URL";
+    const urlInput = document.createElement("input");
+    urlInput.type = "url";
+    urlInput.className = "hunter-input";
+    urlInput.placeholder = "https://jobs.apple.com/login";
+    urlGroup.appendChild(urlLabel);
+    urlGroup.appendChild(urlInput);
+    card.appendChild(urlGroup);
+
+    const emailGroup = document.createElement("div");
+    emailGroup.className = "hunter-form-group";
+    const emailLabel = document.createElement("label");
+    emailLabel.textContent = "Login Email";
+    const emailInput = document.createElement("input");
+    emailInput.type = "email";
+    emailInput.className = "hunter-input";
+    emailInput.placeholder = "applicant@example.com";
+    emailGroup.appendChild(emailLabel);
+    emailGroup.appendChild(emailInput);
+    card.appendChild(emailGroup);
+
+    const passGroup = document.createElement("div");
+    passGroup.className = "hunter-form-group";
+    const passLabel = document.createElement("label");
+    passLabel.textContent = "Portal Password";
+    const passInput = document.createElement("input");
+    passInput.type = "password";
+    passInput.className = "hunter-input";
+    passGroup.appendChild(passLabel);
+    passGroup.appendChild(passInput);
+    card.appendChild(passGroup);
+
+    const actions = document.createElement("div");
+    actions.style.display = "flex";
+    actions.style.gap = "var(--space-sm)";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "hunter-btn hunter-btn-primary hunter-btn-sm";
+    saveBtn.textContent = "Save Credentials";
+    saveBtn.addEventListener("click", async () => {
+      const company = compInput.value.trim();
+      const loginUrl = urlInput.value.trim();
+      const email = emailInput.value.trim();
+      const pass = passInput.value;
+
+      if (!company || !loginUrl || !email || !pass) {
+        setStatus("Company name, login URL, email, and password are required.", true);
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setStatus("Saving encrypted credentials to vault...");
+
+      try {
+        const payload = {
+          company_name: company,
+          login_url: loginUrl,
+          login_email: email,
+          password: pass,
+          vendor: "other",
+          origin: "user_imported",
+        };
+        const res = await authenticatedFetch(`${API_BASE}/hunter/vault/accounts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          setStatus("Portal account saved securely.");
+          formContainer.style.display = "none";
+          await loadVault();
+        } else {
+          const err = await res.json().catch(() => ({}));
+          setStatus(err.detail || "Failed to save account.", true);
+        }
+      } catch {
+        setStatus("Network error saving account.", true);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "hunter-btn hunter-btn-secondary hunter-btn-sm";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.addEventListener("click", () => {
+      formContainer.style.display = "none";
+    });
+
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+    card.appendChild(actions);
+
+    formContainer.appendChild(card);
+  }
+
+  if (addBtn) {
+    addBtn.addEventListener("click", showAddAccountForm);
+  }
+
+  if (exportBtn) {
     exportBtn.addEventListener("click", async () => {
       const steppedUp = await promptStepUp();
       if (!steppedUp) {
-        alert("Step-up authentication required for export.");
+        setStatus("Step-up authentication required for export.", true);
         return;
       }
+      setStatus("Exporting vault accounts...");
       try {
         const res = await authenticatedFetch(`${API_BASE}/hunter/vault/export`, {
           method: "POST",
@@ -74,21 +206,24 @@ export function initVault() {
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
+          setStatus("Vault CSV exported successfully.");
         } else {
-          alert("Export failed.");
+          setStatus("Export failed.", true);
         }
       } catch {
-        alert("Network error exporting vault.");
+        setStatus("Network error exporting vault.", true);
       }
     });
+  }
 
-    headerBar.appendChild(exportBtn);
-    container.appendChild(headerBar);
+  function renderVault(accounts) {
+    if (!container) return;
+    container.innerHTML = "";
 
     if (!accounts || accounts.length === 0) {
       const empty = document.createElement("p");
       empty.className = "text-secondary";
-      empty.textContent = "No stored portal accounts yet. Accounts created during applications will appear here.";
+      empty.textContent = "No stored portal accounts yet. Add accounts manually or let Hunter capture them during application runs.";
       container.appendChild(empty);
       return;
     }
@@ -101,11 +236,11 @@ export function initVault() {
       card.className = "hunter-vault-card";
 
       const title = document.createElement("h4");
-      setSafeText(title, acc.portal_name || acc.portal_domain || "Portal Account");
+      setSafeText(title, acc.company_name || acc.portal_name || acc.portal_domain || "Portal Account");
 
       const userRow = document.createElement("p");
       userRow.className = "text-secondary text-sm";
-      setSafeText(userRow, `Username / Email: ${acc.username || "N/A"}`);
+      setSafeText(userRow, `Login: ${acc.login_email || acc.username || "N/A"}`);
 
       const secretRow = document.createElement("div");
       secretRow.className = "hunter-secret-row";
@@ -122,7 +257,7 @@ export function initVault() {
       revealBtn.addEventListener("click", async () => {
         const steppedUp = await promptStepUp();
         if (!steppedUp) {
-          alert("Step-up authentication required.");
+          setStatus("Step-up authentication required to reveal password.", true);
           return;
         }
 
@@ -146,11 +281,11 @@ export function initVault() {
               remaskTimer.unref();
             }
           } else {
-            alert("Failed to reveal secret.");
+            setStatus("Failed to reveal secret.", true);
             revealBtn.disabled = false;
           }
         } catch {
-          alert("Error connecting to server.");
+          setStatus("Error connecting to server.", true);
           revealBtn.disabled = false;
         }
       });
@@ -158,9 +293,42 @@ export function initVault() {
       secretRow.appendChild(maskedVal);
       secretRow.appendChild(revealBtn);
 
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "hunter-btn hunter-btn-secondary hunter-btn-sm";
+      delBtn.style.color = "var(--color-error, #f38ba8)";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        if (!confirm(`Delete credentials for ${acc.company_name || acc.portal_name || 'this portal'}?`)) return;
+        delBtn.disabled = true;
+        try {
+          const res = await authenticatedFetch(`${API_BASE}/hunter/vault/accounts/${acc.id}`, {
+            method: "DELETE",
+          });
+          if (res.ok) {
+            setStatus("Account removed from vault.");
+            await loadVault();
+          } else {
+            setStatus("Failed to delete account.", true);
+          }
+        } catch {
+          setStatus("Error deleting account.", true);
+        } finally {
+          delBtn.disabled = false;
+        }
+      });
+
+      const footer = document.createElement("div");
+      footer.style.display = "flex";
+      footer.style.justifyContent = "flex-end";
+      footer.style.marginTop = "auto";
+      footer.style.paddingTop = "8px";
+      footer.appendChild(delBtn);
+
       card.appendChild(title);
       card.appendChild(userRow);
       card.appendChild(secretRow);
+      card.appendChild(footer);
       grid.appendChild(card);
     });
 

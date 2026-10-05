@@ -117,7 +117,7 @@ Jest, no bundler.
 | `hunter-gate.test.js` | 120 | Gate logic for staff access (/hunter): checks `admin`/`superuser` role authorization, redirect on missing/unauthorized auth, and `setSafeText` DOM utility |
 | `hunter-header.test.js` | 153 | Hunter application header parity and account dropdown: verifies full control-for-control matching with main SPA header and `/admin`, section link ordering, theme customizer integration, and dynamic account menu rendering for signed-in and signed-out states |
 | `hunter-share.test.js` | 107 | Share Target API and Web Share integration: parses share queries/POST payloads, extracts first HTTPS URL, and handles bookmarklet postMessage calls |
-| `hunter-ui.test.js` | 361 | Hunter copilot interface components: tabs routing, pipeline cards and intakes, review card with claim diffs, answer bank masking, credential vault reveal/remask timer, and dashboard funnel rendering |
+| `hunter-ui.test.js` | 545 | Hunter copilot interface components: tabs routing, pipeline cards and intakes, review card with claim diffs, answer bank masking, credential vault reveal/remask timer, and dashboard funnel rendering |
 
 The two regression files exist because both bugs were silent and expensive: one
 lost analytics batches to a 403 whenever a second tab was open, the other signed

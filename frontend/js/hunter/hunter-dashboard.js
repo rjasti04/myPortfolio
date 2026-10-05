@@ -2,7 +2,7 @@
  * Hunter Metrics & Analytics Dashboard (R25, R27).
  *
  * Funnel analytics and application metrics rendered with pure DOM bars
- * matching the activity-charts.js idiom.
+ * and KPI summary cards matching the activity-charts.js idiom.
  */
 
 import { authenticatedFetch } from "../auth.js";
@@ -11,6 +11,7 @@ import { setSafeText } from "./hunter-gate.js";
 
 export function initDashboard() {
   const container = document.getElementById("hunter-metrics-container");
+  const statsContainer = document.getElementById("hunter-metrics-stats");
 
   async function loadMetrics() {
     if (!container) return;
@@ -41,6 +42,43 @@ export function initDashboard() {
       offer: 0,
     };
 
+    // 1. KPI Stats Summary Cards
+    if (statsContainer) {
+      statsContainer.innerHTML = "";
+
+      const totalApps = funnel.discovered || funnel.intake || 0;
+      const respRate = metrics.overall_response_rate != null
+        ? `${Math.round(metrics.overall_response_rate * 100)}%`
+        : "N/A";
+      const interviews = funnel.interviewing || 0;
+      const offers = funnel.offer || 0;
+
+      const kpis = [
+        { label: "Total Applications", value: totalApps },
+        { label: "Response Rate", value: respRate },
+        { label: "Active Interviews", value: interviews },
+        { label: "Offers Received", value: offers },
+      ];
+
+      kpis.forEach((kpi) => {
+        const card = document.createElement("div");
+        card.className = "hunter-kpi-card";
+
+        const val = document.createElement("div");
+        val.className = "hunter-kpi-val";
+        setSafeText(val, String(kpi.value));
+
+        const lbl = document.createElement("div");
+        lbl.className = "hunter-kpi-label";
+        setSafeText(lbl, kpi.label);
+
+        card.appendChild(val);
+        card.appendChild(lbl);
+        statsContainer.appendChild(card);
+      });
+    }
+
+    // 2. Conversion Funnel Chart
     const maxCount = Math.max(1, ...Object.values(funnel).filter((v) => typeof v === "number"));
 
     const card = document.createElement("div");
@@ -95,6 +133,46 @@ export function initDashboard() {
 
     card.appendChild(chart);
     container.appendChild(card);
+
+    // 3. Breakdowns (if provided)
+    if (metrics.breakdowns && typeof metrics.breakdowns === "object" && Object.keys(metrics.breakdowns).length > 0) {
+      const breakdownsGrid = document.createElement("div");
+      breakdownsGrid.className = "hunter-breakdowns-grid";
+
+      Object.entries(metrics.breakdowns).forEach(([category, dataObj]) => {
+        if (!dataObj || typeof dataObj !== "object") return;
+        const bCard = document.createElement("div");
+        bCard.className = "hunter-breakdown-card";
+
+        const bTitle = document.createElement("h5");
+        setSafeText(bTitle, category.replace(/_/g, " ").toUpperCase());
+        bCard.appendChild(bTitle);
+
+        Object.entries(dataObj).forEach(([k, v]) => {
+          const bRow = document.createElement("div");
+          bRow.className = "hunter-answer-row";
+          bRow.style.padding = "4px 8px";
+          bRow.style.fontSize = "0.8125rem";
+
+          const kSpan = document.createElement("span");
+          kSpan.className = "text-secondary";
+          setSafeText(kSpan, k);
+
+          const vSpan = document.createElement("strong");
+          setSafeText(vSpan, String(v));
+
+          bRow.appendChild(kSpan);
+          bRow.appendChild(vSpan);
+          bCard.appendChild(bRow);
+        });
+
+        breakdownsGrid.appendChild(bCard);
+      });
+
+      if (breakdownsGrid.children.length > 0) {
+        container.appendChild(breakdownsGrid);
+      }
+    }
   }
 
   return { loadMetrics };

@@ -1585,35 +1585,35 @@ Role verification gate. Exports `isAllowedRole(role)` (`admin` and `superuser`),
 
 Share target and bookmarklet handler. Exports `extractFirstHttpsUrl` to extract valid web addresses from plain text, `parseShareParams` to read incoming share targets from `URLSearchParams` or `FormData`, and `handleBookmarkletMessage` to process incoming `postMessage` calls.
 
-### `hunter-pipeline.js` (118 lines)
+### `hunter-pipeline.js` (223 lines)
 
 Application tracking pipeline board. Manages kanban/status board transitions, lists tracked applications by status column, and handles job URL intake submissions.
 
-### `hunter-review.js` (229 lines)
+### `hunter-review.js` (320 lines)
 
 Application review card. Renders tailored resume diffs, highlights unverified claims that require mandatory manual confirmation checkboxes before approving, displays answered form questions with source badges, and masks special/sensitive answers.
 
-### `hunter-resumes.js` (102 lines)
+### `hunter-resumes.js` (220 lines)
 
 Master resume and documents management. Handles document uploads, lists verified facts extracted from master resumes, and manages active master resume selection.
 
-### `hunter-answers.js` (85 lines)
+### `hunter-answers.js` (312 lines)
 
 Canonical answer bank manager. Renders standard answers organized by question catalog categories, with sensitive special values masked until clicked.
 
-### `hunter-vault.js` (171 lines)
+### `hunter-vault.js` (339 lines)
 
 ATS credential vault manager. Handles step-up authentication password verification, credentials listing, plaintext reveal with automatic 30-second re-masking timer, and secure CSV export.
 
-### `hunter-mail.js` (201 lines)
+### `hunter-mail.js` (319 lines)
 
 Mailbox integration interface. Manages Google OAuth connection initiation, IMAP server connection forms with host validation, inbound forwarding address generation, and pending status transition suggestions inbox with approve/decline actions.
 
-### `hunter-profile.js` (61 lines)
+### `hunter-profile.js` (104 lines)
 
 Copilot user profile settings. Controls execution modes (`observe`, `stage`, `assist`), pacing, rewrite aggression levels, and target work locations.
 
-### `hunter-dashboard.js` (101 lines)
+### `hunter-dashboard.js` (179 lines)
 
 Metrics and conversion analytics. Renders pure DOM conversion funnels and Bedrock token budget progress bars following the `activity-charts.js` idiom.
 

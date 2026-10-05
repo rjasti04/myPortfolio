@@ -580,8 +580,8 @@ Hunter (ADR-027) operates as an automated personal job-application copilot isola
 - **Credential retirement & rotation:** Portal credentials support rotation; retired secrets are flagged and purged after 30 days.
 
 ### Step-Up Authentication
-- **15-Minute Re-authentication window:** Reading plaintext secrets (`POST /hunter/vault/accounts/{id}/reveal`), exporting the credential vault (`POST /hunter/vault/export`), setting sensitive special answers, or deleting account data requires step-up authentication (`verify_step_up_dependency`).
-- **Mechanism:** The user re-enters their current account password (or complete 2FA TOTP step). On success, `refresh_tokens.step_up_at` is stamped. Actions requiring step-up verify `now() - step_up_at <= 15 minutes` (900 seconds).
+- **5-Minute Re-authentication window:** Reading plaintext secrets (`POST /api/hunter/vault/accounts/{id}/reveal`), exporting the credential vault (`POST /api/hunter/vault/export`), or deleting account data (`DELETE /api/hunter/vault/accounts/{id}`) requires step-up authentication (`require_step_up`).
+- **Mechanism:** The user re-enters their current account password (plus 2FA TOTP code if enabled) at `POST /api/hunter/step-up`. On success, `refresh_tokens.step_up_at` is stamped. Actions requiring step-up verify `now() - step_up_at <= 5 minutes` (300 seconds per `HUNTER_STEP_UP_MAX_AGE_SECONDS`) on an active, non-revoked session. Each step-up grant is single-use per sensitive action.
 
 ### Mailbox Integration & Egress Controls
 - **IMAP host allowlisting:** Direct IMAP connections only allow connections to hosts specified in the `HUNTER_IMAP_ALLOWED_HOSTS` allowlist (defaults to `imap.gmail.com`, `outlook.office365.com`, `imap-mail.outlook.com`, `imap.mail.yahoo.com`). Private, internal, or unexpected hosts are rejected with 400 Bad Request to prevent SSRF.
