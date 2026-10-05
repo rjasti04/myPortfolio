@@ -238,3 +238,48 @@ async def test_delete_document_constraints(monkeypatch, async_client):
 
         docs_remaining = await list_documents(db, user.id)
         assert len(docs_remaining) == 0
+
+
+@pytest.mark.asyncio
+async def test_upload_resume_uses_hunter_resume_model_id(monkeypatch, async_client):
+    """upload_resume defaults to HUNTER_RESUME_MODEL_ID when model_id is omitted."""
+    recorded_model_id = None
+
+    async def mock_converse_json(messages, *, max_tokens=4096, documents=None, model_id=None):
+        nonlocal recorded_model_id
+        recorded_model_id = model_id
+        return {"name": "Test User"}
+
+    monkeypatch.setattr(documents, "converse_json", mock_converse_json)
+
+    async with _test_db() as db:
+        user = await _create_user(db)
+        await upload_resume(
+            session=db,
+            user_id=user.id,
+            filename="resume.pdf",
+            content=b"%PDF-1.4 test",
+        )
+    assert recorded_model_id == documents.HUNTER_RESUME_MODEL_ID
+
+
+@pytest.mark.asyncio
+async def test_upload_resume_bedrock_failure_raises_502(monkeypatch, async_client):
+    """Bedrock errors during converse_json raise 502 with descriptive detail."""
+    async def mock_converse_json_fail(*args, **kwargs):
+        raise RuntimeError("Unable to locate credentials")
+
+    monkeypatch.setattr(documents, "converse_json", mock_converse_json_fail)
+
+    async with _test_db() as db:
+        user = await _create_user(db)
+        with pytest.raises(HTTPException) as exc_info:
+            await upload_resume(
+                session=db,
+                user_id=user.id,
+                filename="resume.pdf",
+                content=b"%PDF-1.4 test",
+            )
+        assert exc_info.value.status_code == 502
+        assert "Bedrock resume parsing failed" in exc_info.value.detail
+        assert "Unable to locate credentials" in exc_info.value.detail

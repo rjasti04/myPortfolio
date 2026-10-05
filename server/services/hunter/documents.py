@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from server.config.settings import HUNTER_RESUME_MODEL_ID
 from server.models.hunter.document import Document
 from server.services.bedrock_service import converse_json
 from server.services.hunter.verify import compute_immutable_fingerprint
@@ -83,18 +84,30 @@ async def upload_resume(
     mime, doc_format = validate_document_content(content, filename)
     content_sha256 = hashlib.sha256(content).hexdigest()
 
+    target_model = model_id or HUNTER_RESUME_MODEL_ID
+
     # Parse resume into structured JSON via Bedrock Converse document block
     document_block = {
         "format": doc_format,
         "name": "resume",
         "bytes": content,
     }
-    parsed = await converse_json(
-        messages=RESUME_PARSE_PROMPT,
-        documents=[document_block],
-        max_tokens=4096,
-        model_id=model_id,
-    )
+    try:
+        parsed = await converse_json(
+            messages=RESUME_PARSE_PROMPT,
+            documents=[document_block],
+            max_tokens=8192,
+            model_id=target_model,
+        )
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise exc
+        err_msg = str(exc)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Bedrock resume parsing failed ({target_model}): {err_msg}",
+        ) from exc
+
     if not isinstance(parsed, dict):
         parsed = {"raw": str(parsed)}
 
@@ -127,6 +140,7 @@ async def upload_resume(
     )
     session.add(doc)
     await session.flush()
+    await session.commit()
     return doc
 
 
@@ -156,6 +170,7 @@ async def activate_master(
     )
     target.active_since = datetime.now(timezone.utc)
     await session.flush()
+    await session.commit()
     return target
 
 
@@ -216,6 +231,7 @@ async def delete_document(
 
     await session.delete(doc)
     await session.flush()
+    await session.commit()
     return True
 
 

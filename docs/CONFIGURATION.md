@@ -291,6 +291,7 @@ Hunter (ADR-027) reads several configuration values for KMS envelope encryption,
 | `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `120` | Interval in seconds between background mailbox sync sweeps. |
 | `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Interval in seconds between background data retention and secret purge sweeps. |
 | `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Maximum daily Bedrock LLM calls allowed for classifying unstructured email messages. |
+| `HUNTER_RESUME_MODEL_ID` | `us.anthropic.claude-opus-5-5` | Bedrock model ID for master resume document parsing in Hunter. |
 | `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | Google OAuth 2.0 Web Application client ID for Gmail mailbox connection. |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | Google OAuth 2.0 Web Application client secret. |
 | `GOOGLE_OAUTH_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/google/callback` | OAuth 2.0 redirect callback endpoint for Google OAuth authorization exchange. |
@@ -301,14 +302,15 @@ Hunter (ADR-027) reads several configuration values for KMS envelope encryption,
 
 Not read directly by application code — boto3 resolves them through its standard
 chain (environment variables, shared credentials file, or the EC2 instance
-profile, which is what production uses).
+profile, which is what production uses). Alternatively, a Bedrock API key can be
+supplied via `AWS_BEARER_TOKEN_BEDROCK` for bearer token authentication.
 
 Required permissions:
 
 | Action | Used by |
 | :--- | :--- |
 | `bedrock:InvokeModelWithResponseStream` | Anthropic models on `/chat/stream` |
-| `bedrock:InvokeModel` / Converse stream | Non-Anthropic models on `/chat/stream` |
+| `bedrock:InvokeModel` / Converse stream | Non-Anthropic models on `/chat/stream`, Hunter resume parsing |
 
 ---
 
