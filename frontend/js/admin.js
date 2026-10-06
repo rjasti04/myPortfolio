@@ -144,6 +144,10 @@ function renderAccountMenu(user) {
   adminLink.href = "/admin";
   adminLink.setAttribute("aria-current", "page");
   adminLink.append(icon("chart-line"), " Admin Panel");
+  const hunterLink = el("a", "nav-dropdown-item");
+  hunterLink.id = "nav-hunter-btn";
+  hunterLink.href = "/hunter.html";
+  hunterLink.append(icon("briefcase"), " Hunter");
   const home = el("a", "nav-dropdown-item");
   home.href = "/";
   home.append(icon("home"), " Back to portfolio");
@@ -151,7 +155,7 @@ function renderAccountMenu(user) {
   logout.type = "button";
   logout.id = "nav-logout-btn";
   logout.append(icon("right-from-bracket"), " Logout");
-  dropdown.append(adminLink, home, logout);
+  dropdown.append(adminLink, hunterLink, home, logout);
   container.replaceChildren(button, dropdown);
 
   // The same disclosure pattern as the SPA's menu in auth-ui.js.

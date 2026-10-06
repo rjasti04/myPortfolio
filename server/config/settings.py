@@ -83,6 +83,12 @@ for domain in ["https://rjasti.com", "https://www.rjasti.com"]:
     if domain not in origins:
         origins.append(domain)
 
+# Regex matching all ports on localhost / 127.0.0.1 for local development
+CORS_ORIGIN_REGEX = os.getenv(
+    "CORS_ORIGIN_REGEX",
+    r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+)
+
 MAX_BODY_BYTES = _env_int("MAX_BODY_BYTES", 1_048_576)  # 1 MB
 CHAT_MAX_CONCURRENCY = _env_int("CHAT_MAX_CONCURRENCY", 4)
 CHAT_STREAM_QUEUE_SIZE = _env_int("CHAT_STREAM_QUEUE_SIZE", 128)  # bedrock_service stream queue
@@ -214,7 +220,7 @@ HUNTER_ANSWERS_KMS_KEY_ID = _env_text("HUNTER_ANSWERS_KMS_KEY_ID")
 
 # The model Hunter's parsing, tailoring and mail fallback run on. Server-owned
 # like the chat model (ADR-023); the client never names one.
-HUNTER_MODEL_ID = _env_text("HUNTER_MODEL_ID") or DEFAULT_MODEL_ID
+HUNTER_MODEL_ID = _env_text("HUNTER_MODEL_ID") or _env_text("HUNTER_RESUME_MODEL_ID") or DEFAULT_MODEL_ID
 
 # The ceiling above every user's own daily AI budget, in whole cents, and the
 # prices the budget ledger estimates with, in micro-dollars per 1,000 tokens.

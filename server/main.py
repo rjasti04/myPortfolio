@@ -16,7 +16,7 @@ from server.routes import (
     hunter_routes,
     system_routes,
 )
-from server.config.settings import origins
+from server.config.settings import origins, CORS_ORIGIN_REGEX
 from server.db.database import engine
 from server.middlewares.body_size import BodySizeLimitMiddleware
 from server.middlewares.rate_limit import RateLimitMiddleware
@@ -103,6 +103,7 @@ app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    allow_origin_regex=CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
