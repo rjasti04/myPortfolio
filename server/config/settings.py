@@ -70,24 +70,20 @@ if not origins:
         "http://localhost:5500",
         "http://127.0.0.1:5500",
     ]
-
-# Ensure common local dev server ports (e.g. scripts/serve.py) are always allowed locally
-for dev_port in [8080, 8888, 8889]:
-    for host in ["localhost", "127.0.0.1"]:
-        dev_origin = f"http://{host}:{dev_port}"
-        if dev_origin not in origins:
-            origins.append(dev_origin)
+    # Ensure common local dev server ports (e.g. scripts/serve.py) are allowed locally
+    for dev_port in [8080, 8888, 8889]:
+        for host in ["localhost", "127.0.0.1"]:
+            dev_origin = f"http://{host}:{dev_port}"
+            if dev_origin not in origins:
+                origins.append(dev_origin)
 
 # Ensure production domains are always allowed to prevent browser CORS block issues
 for domain in ["https://rjasti.com", "https://www.rjasti.com"]:
     if domain not in origins:
         origins.append(domain)
 
-# Regex matching all ports on localhost / 127.0.0.1 for local development
-CORS_ORIGIN_REGEX = os.getenv(
-    "CORS_ORIGIN_REGEX",
-    r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
-)
+# Optional regex for local development only; defaults to empty so production is strict
+CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", "")
 
 MAX_BODY_BYTES = _env_int("MAX_BODY_BYTES", 1_048_576)  # 1 MB
 CHAT_MAX_CONCURRENCY = _env_int("CHAT_MAX_CONCURRENCY", 4)

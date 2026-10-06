@@ -178,6 +178,9 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
             for event in events
         ],
         allowed_actions=allowed_actions(application),
+        allowed_outcomes=[
+            o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(application.status, frozenset())
+        ],
     )
 
 

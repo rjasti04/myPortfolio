@@ -339,38 +339,51 @@
         <p class="hunter-status" id="hunter-status" role="status" aria-live="polite"></p>
 
         <div class="admin-nav">
+          <div class="hunter-tab-select-wrap js-only" id="hunter-tab-select-wrap">
+            <label for="hunter-tab-select" class="sr-only">Choose section</label>
+            <select id="hunter-tab-select" class="hunter-tab-select hunter-input">
+              <option value="pipeline" selected>Home</option>
+              <option value="resumes">Resumes</option>
+              <option value="answers">Answers</option>
+              <option value="profile">Profile</option>
+              <option value="mail">Email</option>
+              <option value="vault">Vault</option>
+              <option value="searches">Searches</option>
+              <option value="dashboard">Insights</option>
+            </select>
+          </div>
           <div class="admin-tabs" id="hunter-tabs" role="tablist" aria-label="Hunter sections">
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-pipeline" data-tab="pipeline"
               aria-controls="hunter-panel-pipeline" aria-selected="true">
-              <i class="fas fa-table-list" aria-hidden="true"></i><span>Pipeline</span>
-            </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-profile" data-tab="profile"
-              aria-controls="hunter-panel-profile" aria-selected="false" tabindex="-1">
-              <i class="fas fa-sliders" aria-hidden="true"></i><span>Profile</span>
-            </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-answers" data-tab="answers"
-              aria-controls="hunter-panel-answers" aria-selected="false" tabindex="-1">
-              <i class="fas fa-pen" aria-hidden="true"></i><span>Answers</span>
+              <i class="fas fa-table-list" aria-hidden="true"></i><span>Home</span>
             </button>
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-resumes" data-tab="resumes"
               aria-controls="hunter-panel-resumes" aria-selected="false" tabindex="-1">
               <i class="fas fa-file-lines" aria-hidden="true"></i><span>Resumes</span>
             </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-searches" data-tab="searches"
-              aria-controls="hunter-panel-searches" aria-selected="false" tabindex="-1">
-              <i class="fas fa-magnifying-glass" aria-hidden="true"></i><span>Searches</span>
+            <button type="button" class="admin-tab" role="tab" id="hunter-tab-answers" data-tab="answers"
+              aria-controls="hunter-panel-answers" aria-selected="false" tabindex="-1">
+              <i class="fas fa-pen" aria-hidden="true"></i><span>Answers</span>
             </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-vault" data-tab="vault"
-              aria-controls="hunter-panel-vault" aria-selected="false" tabindex="-1">
-              <i class="fas fa-key" aria-hidden="true"></i><span>Vault</span>
+            <button type="button" class="admin-tab" role="tab" id="hunter-tab-profile" data-tab="profile"
+              aria-controls="hunter-panel-profile" aria-selected="false" tabindex="-1">
+              <i class="fas fa-sliders" aria-hidden="true"></i><span>Profile</span>
             </button>
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-mail" data-tab="mail"
               aria-controls="hunter-panel-mail" aria-selected="false" tabindex="-1">
               <i class="fas fa-envelope" aria-hidden="true"></i><span>Email</span>
             </button>
+            <button type="button" class="admin-tab" role="tab" id="hunter-tab-vault" data-tab="vault"
+              aria-controls="hunter-panel-vault" aria-selected="false" tabindex="-1">
+              <i class="fas fa-key" aria-hidden="true"></i><span>Vault</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="hunter-tab-searches" data-tab="searches"
+              aria-controls="hunter-panel-searches" aria-selected="false" tabindex="-1">
+              <i class="fas fa-magnifying-glass" aria-hidden="true"></i><span>Searches</span>
+            </button>
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-dashboard" data-tab="dashboard"
               aria-controls="hunter-panel-dashboard" aria-selected="false" tabindex="-1">
-              <i class="fas fa-chart-line" aria-hidden="true"></i><span>Dashboard</span>
+              <i class="fas fa-chart-line" aria-hidden="true"></i><span>Insights</span>
             </button>
           </div>
           <div class="admin-controls" id="hunter-controls">
@@ -383,18 +396,18 @@
 
         <div class="admin-panel hunter-panel" id="hunter-panel-pipeline" role="tabpanel"
           aria-labelledby="hunter-tab-pipeline" tabindex="0"></div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-profile" role="tabpanel"
-          aria-labelledby="hunter-tab-profile" tabindex="0" hidden></div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-answers" role="tabpanel"
-          aria-labelledby="hunter-tab-answers" tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-resumes" role="tabpanel"
           aria-labelledby="hunter-tab-resumes" tabindex="0" hidden></div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-searches" role="tabpanel"
-          aria-labelledby="hunter-tab-searches" tabindex="0" hidden></div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-vault" role="tabpanel"
-          aria-labelledby="hunter-tab-vault" tabindex="0" hidden></div>
+        <div class="admin-panel hunter-panel" id="hunter-panel-answers" role="tabpanel"
+          aria-labelledby="hunter-tab-answers" tabindex="0" hidden></div>
+        <div class="admin-panel hunter-panel" id="hunter-panel-profile" role="tabpanel"
+          aria-labelledby="hunter-tab-profile" tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-mail" role="tabpanel"
           aria-labelledby="hunter-tab-mail" tabindex="0" hidden></div>
+        <div class="admin-panel hunter-panel" id="hunter-panel-vault" role="tabpanel"
+          aria-labelledby="hunter-tab-vault" tabindex="0" hidden></div>
+        <div class="admin-panel hunter-panel" id="hunter-panel-searches" role="tabpanel"
+          aria-labelledby="hunter-tab-searches" tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-dashboard" role="tabpanel"
           aria-labelledby="hunter-tab-dashboard" tabindex="0" hidden></div>
 

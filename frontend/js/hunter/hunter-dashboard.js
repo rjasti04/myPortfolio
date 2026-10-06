@@ -1,15 +1,15 @@
 /**
- * The Dashboard tab (`GET /hunter/metrics?days=`): the funnel from tailored to
+ * The Dashboard / Insights tab (`GET /hunter/metrics?days=`): the funnel from tailored to
  * offer, and the response rate split four ways - by apply mode, rewrite level,
- * source and master variant - so the user can see which choices get answers.
- *
- * Drawn as DOM bars (`barList` from admin-ui.js, the idiom
- * `activity-charts.js` set): text a screen reader reads in order, no canvas.
+ * source and master variant. Features an empty state when no submissions exist,
+ * displays "—" for undefined response rates, suppresses single-bucket breakdowns,
+ * and shows loading indicators during window changes (R42).
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, barList, card, failureCard, formatPercent, skeleton, statTile } from "../admin-ui.js";
+import { el, barList, card, emptyState, failureCard, formatPercent, skeleton, statTile } from "../admin-ui.js";
 import { humanize, isDenied, send } from "./hunter-api.js";
+import { applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
 
 export const WINDOWS = [30, 90, 365];
 
@@ -24,8 +24,8 @@ const FUNNEL = [
 ];
 
 const SPLITS = [
-  ["by_apply_mode", "By apply mode", (key) => humanize(key)],
-  ["by_rewrite_level", "By rewrite level", (key) => `L${key}`],
+  ["by_apply_mode", "By apply mode", (key) => applyModeLabel(key)],
+  ["by_rewrite_level", "By rewrite level", (key) => rewriteLevelLabel(key)],
   ["by_source", "By source", (key) => humanize(key)],
   ["by_master_variant", "By resume variant", (key) => key || "Default"],
 ];
@@ -34,6 +34,7 @@ const SPLITS = [
 export function createDashboard(root, ctx) {
   let seq = 0;
   let days = 30;
+
   const picker = el("div", "admin-window hunter-window");
   picker.setAttribute("role", "group");
   picker.setAttribute("aria-label", "Reporting window");
@@ -48,40 +49,74 @@ export function createDashboard(root, ctx) {
       for (const node of picker.querySelectorAll("button")) {
         node.setAttribute("aria-pressed", String(Number(node.dataset.days) === days));
       }
+      content.replaceChildren(skeleton(4));
       load();
     });
     picker.appendChild(option);
   }
+
   const content = el("div", "hunter-dashboard");
 
   function render(data) {
-    const tiles = el("div", "admin-kpis hunter-kpis");
-    tiles.appendChild(statTile({ label: "Response rate", value: formatPercent(data.response_rate), iconName: "chart-line" }));
-    for (const [key, label] of FUNNEL) tiles.appendChild(statTile({ label, value: String(data.funnel?.[key] ?? 0) }));
+    const submittedCount = Number(data.funnel?.submitted || 0);
 
-    const funnel = card({ title: "Funnel", iconName: "filter" });
-    funnel.body.appendChild(
+    // Empty state if no applications submitted in this window
+    if (submittedCount === 0) {
+      const emptyCard = card({ title: "Insights", iconName: "chart-line" });
+      emptyCard.body.appendChild(
+        emptyState(
+          `No applications submitted in the last ${days} days. Tailor and submit your first application to see conversion metrics.`,
+          "chart-line"
+        )
+      );
+      content.replaceChildren(emptyCard.node);
+      return;
+    }
+
+    const rateText =
+      data.response_rate !== null && data.response_rate !== undefined
+        ? formatPercent(data.response_rate)
+        : "—";
+
+    const tiles = el("div", "admin-kpis hunter-kpis");
+    tiles.appendChild(statTile({ label: "Response rate", value: rateText, iconName: "chart-line" }));
+    for (const [key, label] of FUNNEL) {
+      tiles.appendChild(statTile({ label, value: String(data.funnel?.[key] ?? 0) }));
+    }
+
+    const funnelCard = card({ title: "Funnel", iconName: "filter" });
+    funnelCard.body.appendChild(
       barList(
         FUNNEL.map(([key, label]) => ({ label, value: data.funnel?.[key] ?? 0 })),
         { label: (row) => row.label, value: (row) => row.value, emptyText: "Nothing yet." }
       )
     );
+
     const grid = el("div", "hunter-dashboard-grid");
-    grid.appendChild(funnel.node);
+    grid.appendChild(funnelCard.node);
+
+    // Only render multi-bucket breakdowns (hide single-bucket splits)
     for (const [key, title, name] of SPLITS) {
-      const split = card({ title, iconName: "chart-line" });
-      split.body.appendChild(
-        barList(data[key] || [], {
-          label: (row) => name(row.key),
-          value: (row) => row.submitted,
-          detail: (row) => `${row.responded} responded · ${formatPercent(row.response_rate)}`,
-          emptyText: "No submissions in this window.",
-        })
-      );
-      grid.appendChild(split.node);
+      const items = data[key] || [];
+      if (items.length > 1) {
+        const splitCard = card({ title, iconName: "chart-line" });
+        splitCard.body.appendChild(
+          barList(items, {
+            label: (row) => name(row.key),
+            value: (row) => row.submitted,
+            detail: (row) =>
+              `${row.responded} responded · ${
+                row.response_rate !== null && row.response_rate !== undefined ? formatPercent(row.response_rate) : "—"
+              }`,
+            emptyText: "No submissions in this window.",
+          })
+        );
+        grid.appendChild(splitCard.node);
+      }
     }
+
     content.replaceChildren(
-      el("p", "hunter-hint", `Bars count submissions in the last ${days} days; the line under each is the response rate.`),
+      el("p", "hunter-hint", `Bars count submissions in the last ${days} days; detail shows response rates.`),
       tiles,
       grid
     );

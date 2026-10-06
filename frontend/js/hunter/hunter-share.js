@@ -18,7 +18,8 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, icon, card } from "../admin-ui.js";
-import { button, field, input, send, isDenied, showMessage, humanize } from "./hunter-api.js";
+import { button, field, input, send, isDenied, showMessage } from "./hunter-api.js";
+import { statusNextStep } from "./hunter-labels.js";
 
 const SHARE_PARAMS = ["url", "text", "title"];
 // `\/{2}` rather than two escaped slashes: the egress hook reads a doubled
@@ -113,9 +114,10 @@ export function bookmarkletSource(origin = window.location.origin) {
 
 /** What a LinkOut means, in a sentence. */
 export function describeLink(data) {
-  const where = data.target ? ` (${data.target})` : "";
-  if (data.created) return `Added${where}. Status: ${humanize(data.status)}.`;
-  return `Already tracked${where}. Status: ${humanize(data.status)}.`;
+  const next = statusNextStep(data.status);
+  const nextCopy = next ? ` Next step: ${next}` : "";
+  if (data.created) return `Added job.${nextCopy}`;
+  return `Already tracked.${nextCopy}`;
 }
 
 /**
@@ -219,7 +221,18 @@ export function createShare(ctx) {
         const result = await postLink({ url: target.href, via: "paste" });
         if (result.ok) {
           urlInput.value = "";
-          showMessage(status, describeLink(result.data), "ok");
+          status.replaceChildren();
+          status.appendChild(el("span", "", describeLink(result.data)));
+          if (result.data?.application_id && ctx.openReview) {
+            const openBtn = button("Open it", {
+              variant: "secondary",
+              iconName: "arrow-right",
+              label: "Open added job",
+            });
+            openBtn.classList.add("admin-btn--sm");
+            openBtn.addEventListener("click", () => ctx.openReview(result.data.application_id));
+            status.appendChild(openBtn);
+          }
         } else if (!isDenied(result)) {
           showMessage(status, result.message, "error");
         }

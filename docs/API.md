@@ -913,12 +913,13 @@ Anything that seals or opens a portal password answers 503
 ### Profile, catalog, answers and resumes
 
 | Route | Tier | Returns or changes |
-| :--- | :--- | :--- |
+| `GET /hunter/setup` | Staff | Returns `{profile_ready, active_resume, resumes, core_answers, mail, applications}` aggregating setup status for the Home tab checklist |
 | `GET /hunter/profile` · `PUT /hunter/profile` | Staff | `no-store`. The profile, created on first read: identity and contact fields, `apply_mode`, default rewrite level (0–3), pace, regions, skills inventory and daily AI budget. `auto_strong` / `auto_all` → 409 `phase_unavailable` until Phase 2; a budget above the ceiling → 422 `ai_budget_above_ceiling`; an empty active-hours window → 422 `pace_window_empty` |
-| `GET /hunter/catalog?regions=` | Staff | The question catalog for comma-separated region codes; without the parameter, the profile's own regions; with neither, every question |
+| `GET /hunter/catalog?regions=` | Staff | The question catalog for comma-separated region codes; includes `core: bool` indicating key setup questions; without the parameter, the profile's own regions; with neither, every question |
 | `GET /hunter/answers` · `PUT /hunter/answers/{question_key}` | Staff | `no-store`. The answer bank. Modes `saved`, `ask` and `decline`; scope `global` or `company:<key>`; a `custom:<slug>` key needs `question_text`. A special-category value is stored only as ciphertext under the answers key and is returned only to its owner (503 `answers_vault_not_configured` without the key) |
 | `POST /hunter/documents` → 201 | Staff | Multipart `file`, optional `label` and `activate`. PDF or DOCX up to 900 KB, checked by magic bytes: 415 `unsupported_file_type`, 413 `file_too_large`, 422 for a DOCX with over 1,000 entries or 20 MB uncompressed. Parsed once by Bedrock when the AI budget allows, otherwise at the first tailoring |
-| `GET /hunter/documents` · `GET /hunter/documents/{id}/file` | Staff | The list; one file as an attachment, `private, no-store`, `nosniff` |
+| `GET /hunter/documents` · `GET /hunter/documents/{id}/file` | Staff | The list (includes `application`, `state`, `tailored_count`, `deletable`, and `delete_blocked`); one file as an attachment, `private, no-store`, `nosniff` |
+| `PATCH /hunter/documents/{id}` | Staff | `{label: str}` (1–120 chars) to rename an unlocked resume; 409 `document_locked` if locked |
 | `POST /hunter/documents/{id}/activate` | Staff | Makes a master the one active master, in one transaction |
 | `DELETE /hunter/documents/{id}` → 204 | Staff | Takes its unlocked tailored copies with it and clears references from searches and unapproved applications. 409 `document_in_use` for a locked (sent) document, or one an approved or submitted application uses |
 | `GET /hunter/searches` · `POST /hunter/searches` → 201 · `PATCH` / `DELETE /hunter/searches/{id}` | Staff | Saved search criteria. Phase 1 stores them; polling is Phase 2. 409 `search_name_taken` |

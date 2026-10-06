@@ -19,6 +19,7 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, emptyState, failureCard, skeleton } from "../admin-ui.js";
+import { confirmAction } from "../confirm-dialog.js";
 import {
   armedButton,
   button,
@@ -31,6 +32,7 @@ import {
   send,
   showMessage,
 } from "./hunter-api.js";
+import { vendorLabel } from "./hunter-labels.js";
 
 /** How long a revealed password stays in the page. */
 export const REMASK_MS = 30_000;
@@ -289,6 +291,13 @@ export function createVault(root, ctx) {
   // --- the screens ---------------------------------------------------------------
 
   async function exportCsv() {
+    const confirmed = await confirmAction({
+      title: "Export decrypted credentials?",
+      body: "This downloads a plaintext CSV file of your saved portal credentials. Keep this file secure and delete it when done.",
+      confirmLabel: "Export plaintext",
+      destructive: true,
+    });
+    if (!confirmed) return;
     const result = await withStepUp(() => send(`${API_BASE}/hunter/vault/export`, { method: "POST", as: "text" }));
     if (handled(result)) return;
     downloadBlob(new Blob([result.data || ""], { type: "text/csv" }), "hunter-portal-accounts.csv");
@@ -343,7 +352,8 @@ export function createVault(root, ctx) {
   }
 
   function addForm() {
-    const { node, body } = card({ title: "Add a portal account", iconName: "plus" });
+    const details = el("details", "hunter-details hunter-vault-add-details");
+    details.appendChild(el("summary", "", "Add a portal account"));
     const form = el("form", "hunter-form hunter-grid");
     form.noValidate = true;
     form.id = "hunter-vault-add";
@@ -406,22 +416,23 @@ export function createVault(root, ctx) {
       if (result.data?.generated_password) showOnce(result.data.generated_password, "Generated password");
       ctx.announce?.("Portal account saved.", "ok");
     });
-    body.appendChild(form);
-    return node;
+    details.appendChild(form);
+    return details;
   }
 
   function accountRow(account) {
     const row = el("li", "hunter-list-item hunter-account");
     row.dataset.id = account.id;
     const text = el("div", "hunter-list-text");
-    const title = el("span", "hunter-list-title", account.company_name || account.tenant_host || humanize(account.vendor));
-    title.appendChild(badge(humanize(account.vendor), "info"));
+    const title = el("span", "hunter-list-title", account.company_name || account.tenant_host || vendorLabel(account.vendor));
+    title.appendChild(badge(vendorLabel(account.vendor), "info"));
     if (account.rotation_recommended) title.appendChild(badge("Rotate soon", "warn"));
     if (account.state && account.state !== "active") title.appendChild(badge(humanize(account.state), "muted"));
     text.append(title, el("span", "hunter-hint", account.username ? `${account.login_email} · ${account.username}` : account.login_email));
     const slot = el("span", "hunter-secret-slot");
     slot.appendChild(el("span", "hunter-masked", account.has_password ? "••••••" : "No password stored"));
     text.appendChild(slot);
+    const rowStatus = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
     const name = account.company_name || account.login_email;
     if (account.has_password) {
@@ -437,7 +448,7 @@ export function createVault(root, ctx) {
     const del = armedButton("Forget", "Confirm forget", () => forget(account), { label: `Forget ${name}` });
     del.classList.add("admin-btn--sm");
     actions.append(rotate, del);
-    row.append(text, actions, rotateHost);
+    row.append(text, actions, rowStatus, rotateHost);
     return row;
   }
 
@@ -459,7 +470,7 @@ export function createVault(root, ctx) {
       for (const account of live) list.appendChild(accountRow(account));
       body.appendChild(list);
     }
-    root.replaceChildren(notice, addForm(), status, secretHost, node);
+    root.replaceChildren(notice, status, secretHost, node, addForm());
   }
 
   async function load() {

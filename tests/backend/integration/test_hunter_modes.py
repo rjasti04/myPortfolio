@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from server.models.hunter import HunterApplication, HunterApplicationEvent, HunterDocument
-from server.services.hunter import applications
+from server.services.hunter import applications, pipeline
 from server.services.hunter.render import extract_text
 from tests.backend.hunter_helpers import (
     SAMPLE_RESUME,
@@ -84,8 +84,11 @@ async def test_review_each_waits_for_approval_then_for_the_user(async_client, be
     application_id = await make_application(account.user_id, status="queued")
     detail = await _tailor(async_client, account, application_id, 1)
     assert detail["application"]["status"] == "ready_for_review"
+    assert detail["allowed_outcomes"] == []
     package = detail["package"]
     assert package["rewrite_level"] == 1 and package["unverified_claims"] == []
+    assert len(package["diff"]) > 0
+    assert any(item.get("section_label") for item in package["diff"])
 
     approved = await async_client.post(
         f"/api/hunter/applications/{application_id}/approve",
@@ -95,6 +98,7 @@ async def test_review_each_waits_for_approval_then_for_the_user(async_client, be
     assert approved.status_code == 200, approved.text
     body = approved.json()
     assert body["application"]["status"] == "awaiting_submission"
+    assert body["allowed_outcomes"] == []
     # Phase 1 has no worker to submit, so the user does.
     assert body["application"]["block_reason"] == "adapter_not_available"
 
@@ -117,6 +121,7 @@ async def test_i_applied_records_the_locked_document_and_a_sealed_answer_snapsho
     assert applied.status_code == 200, applied.text
     assert applied.json()["application"]["status"] == "submitted"
     assert applied.json()["submitted_document_id"] == document_id
+    assert list(applied.json()["allowed_outcomes"]) == list(pipeline.OUTCOMES)
 
     async with db_session() as db:
         application = await db.get(HunterApplication, application_id)

@@ -164,6 +164,7 @@ class CatalogQuestion(BaseModel):
     options: Optional[list[str]] = None
     regions: list[str]
     notes: Optional[str] = None
+    core: bool = False
 
 
 class CatalogOut(BaseModel):
@@ -218,6 +219,13 @@ class AnswersOut(BaseModel):
 # --- documents ----------------------------------------------------------------
 
 
+class DocumentApplicationSummary(BaseModel):
+    id: UUID
+    title: Optional[str] = None
+    company: Optional[str] = None
+    status: str
+
+
 class DocumentOut(BaseModel):
     id: UUID
     kind: str
@@ -234,10 +242,19 @@ class DocumentOut(BaseModel):
     locked_at: Optional[datetime]
     parsed: bool
     created_at: Optional[datetime]
+    tailored_count: Optional[int] = None
+    deletable: bool = False
+    delete_blocked: Optional[str] = None
+    state: Optional[str] = None
+    application: Optional[DocumentApplicationSummary] = None
 
 
 class DocumentsOut(BaseModel):
     items: list[DocumentOut]
+
+
+class DocumentUpdateIn(BaseModel):
+    label: Annotated[str, Field(min_length=1, max_length=120)]
 
 
 # --- searches -----------------------------------------------------------------
@@ -377,6 +394,7 @@ class ApplicationsOut(BaseModel):
 
 class DiffItem(BaseModel):
     section: str
+    section_label: Optional[str] = None
     bullet_id: Optional[str]
     kind: Literal["kept", "reworded", "added", "removed"]
     text: str
@@ -438,6 +456,7 @@ class ApplicationDetailOut(BaseModel):
     events: list[ApplicationEventOut]
     # What the UI may offer next: tailor, approve, applied, outcome, skip.
     allowed_actions: list[str]
+    allowed_outcomes: list[str] = Field(default_factory=list)
 
 
 class TailorIn(BaseModel):
@@ -651,3 +670,30 @@ class MetricsOut(BaseModel):
     by_rewrite_level: list[RateRow]
     by_source: list[RateRow]
     by_master_variant: list[RateRow]
+
+
+# --- setup -------------------------------------------------------------------------
+
+
+class ActiveResumeOut(BaseModel):
+    id: UUID
+    label: Optional[str] = None
+
+
+class CoreAnswersOut(BaseModel):
+    answered: int
+    total: int
+
+
+class MailSetupOut(BaseModel):
+    connected: bool
+    state: Optional[str] = None
+
+
+class SetupOut(BaseModel):
+    profile_ready: bool
+    active_resume: Optional[ActiveResumeOut] = None
+    resumes: int
+    core_answers: CoreAnswersOut
+    mail: MailSetupOut
+    applications: int

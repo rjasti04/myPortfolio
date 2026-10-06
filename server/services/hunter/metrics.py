@@ -72,10 +72,10 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
     ghosted = {app for app in submitted if app not in responded_ever and now - submitted_at[app] > ghost_after}
 
     labels = {
-        str(document_id): label
-        for document_id, label in (
+        str(document_id): (label.strip() if label and label.strip() else filename)
+        for document_id, label, filename in (
             await db.execute(
-                select(HunterDocument.id, HunterDocument.label).where(
+                select(HunterDocument.id, HunterDocument.label, HunterDocument.filename).where(
                     HunterDocument.user_id == user.id, HunterDocument.kind == "master_resume"
                 )
             )
@@ -87,7 +87,7 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
         for app in submitted:
             value = submitted_details[app].get(key)
             if key == "master_document_id" and value is not None:
-                value = labels.get(str(value)) or f"master {str(value)[:8]}"
+                value = labels.get(str(value)) or "resume"
             bucket = tally["unknown" if value in (None, "") else str(value)]
             bucket[0] += 1
             bucket[1] += app in responded_ever

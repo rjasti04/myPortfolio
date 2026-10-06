@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from server.models.hunter import HunterDocument
+from server.models.hunter import HunterApplication, HunterDocument
 from server.services.hunter import documents as documents_service
 from tests.backend.hunter_helpers import (
     PDF_BYTES,
@@ -18,6 +18,7 @@ from tests.backend.hunter_helpers import (
     db_session,
     docx_bytes,
     make_account,
+    make_application,
     stub_converse,
 )
 
@@ -225,3 +226,199 @@ async def test_an_unlocked_document_is_deleted(async_client, bedrock):
     assert response.status_code == 204
     listing = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
     assert listing == []
+
+
+@pytest.mark.asyncio
+async def test_rename_document_success_and_locked_conflict(async_client, bedrock):
+    account = await make_account(async_client, "docs-rename")
+    created = (await _upload(async_client, account, PDF_BYTES, label="Original")).json()
+    doc_id = created["id"]
+
+    # Rename unlocked
+    res = await async_client.patch(
+        f"/api/hunter/documents/{doc_id}",
+        json={"label": "Renamed Resume"},
+        headers=account.headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["label"] == "Renamed Resume"
+
+    # Lock document and verify rename returns 409
+    async with db_session() as db:
+        row = await db.get(HunterDocument, uuid.UUID(doc_id))
+        row.locked_at = documents_service.utcnow()
+        await db.commit()
+
+    locked_res = await async_client.patch(
+        f"/api/hunter/documents/{doc_id}",
+        json={"label": "Try Renaming Locked"},
+        headers=account.headers,
+    )
+    assert locked_res.status_code == 409
+    assert locked_res.json()["detail"] == "document_locked"
+
+
+@pytest.mark.asyncio
+async def test_list_document_fields_and_relationships(async_client, bedrock):
+    account = await make_account(async_client, "docs-list-fields")
+    master = (await _upload(async_client, account, PDF_BYTES, label="Master CV", activate=True)).json()
+    master_id = uuid.UUID(master["id"])
+
+    # Create application with tailored draft
+    app_id = await make_application(
+        account.user_id,
+        company="Acme",
+        title="Staff Engineer",
+        jd_text="Distributed systems in Go and Python",
+    )
+
+    tailored_id = uuid.uuid4()
+    async with db_session() as db:
+        tailored = HunterDocument(
+            id=tailored_id,
+            user_id=account.user_id,
+            parent_id=master_id,
+            kind="tailored_resume",
+            mime="application/pdf",
+            filename="tailored.pdf",
+            content=PDF_BYTES,
+            size_bytes=len(PDF_BYTES),
+            sha256="1" * 64,
+        )
+        db.add(tailored)
+        app_row = await db.get(HunterApplication, app_id)
+        app_row.document_id = tailored_id
+        await db.commit()
+
+    items = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    master_item = next(i for i in items if i["id"] == master["id"])
+    assert master_item["tailored_count"] == 1
+    assert master_item["deletable"] is True
+    assert master_item["delete_blocked"] is None
+
+    tailored_item = next(i for i in items if i["id"] == str(tailored_id))
+    assert tailored_item["state"] == "draft"
+    assert tailored_item["deletable"] is True
+    assert tailored_item["delete_blocked"] is None
+    assert tailored_item["application"]["id"] == str(app_id)
+    assert tailored_item["application"]["company"] == "Acme"
+
+
+@pytest.mark.asyncio
+async def test_delete_draft_copy_clears_application_document_id(async_client, bedrock):
+    account = await make_account(async_client, "docs-del-draft")
+    master = (await _upload(async_client, account, PDF_BYTES)).json()
+    master_id = uuid.UUID(master["id"])
+
+    app_id = await make_application(
+        account.user_id,
+        company="Stripe",
+        title="Engineer",
+        jd_text="Python backend",
+    )
+
+    draft_id = uuid.uuid4()
+    async with db_session() as db:
+        draft = HunterDocument(
+            id=draft_id,
+            user_id=account.user_id,
+            parent_id=master_id,
+            kind="tailored_resume",
+            mime="application/pdf",
+            filename="draft.pdf",
+            content=PDF_BYTES,
+            size_bytes=len(PDF_BYTES),
+            sha256="2" * 64,
+        )
+        db.add(draft)
+        app_row = await db.get(HunterApplication, app_id)
+        app_row.document_id = draft_id
+        await db.commit()
+
+    # Delete the draft copy
+    del_res = await async_client.delete(f"/api/hunter/documents/{draft_id}", headers=account.headers)
+    assert del_res.status_code == 204
+
+    # Verify application.document_id was cleared
+    async with db_session() as db:
+        app_row = await db.get(HunterApplication, app_id)
+        assert app_row.document_id is None
+
+
+@pytest.mark.asyncio
+async def test_delete_master_with_sent_copies_is_blocked(async_client, bedrock):
+    account = await make_account(async_client, "docs-del-sent-block")
+    master = (await _upload(async_client, account, PDF_BYTES)).json()
+    master_id = uuid.UUID(master["id"])
+
+    sent_copy_id = uuid.uuid4()
+    async with db_session() as db:
+        sent_doc = HunterDocument(
+            id=sent_copy_id,
+            user_id=account.user_id,
+            parent_id=master_id,
+            kind="tailored_resume",
+            mime="application/pdf",
+            filename="sent.pdf",
+            content=PDF_BYTES,
+            size_bytes=len(PDF_BYTES),
+            sha256="3" * 64,
+            locked_at=documents_service.utcnow(),
+        )
+        db.add(sent_doc)
+        await db.commit()
+
+    # Deleting master must be 409
+    del_res = await async_client.delete(f"/api/hunter/documents/{master_id}", headers=account.headers)
+    assert del_res.status_code == 409
+    assert del_res.json()["detail"] == "document_in_use"
+
+    # In listing, master should show delete_blocked="has_sent_copies"
+    items = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    master_item = next(i for i in items if i["id"] == str(master_id))
+    assert master_item["deletable"] is False
+    assert master_item["delete_blocked"] == "has_sent_copies"
+
+
+@pytest.mark.asyncio
+async def test_delete_master_with_draft_copies_cascades(async_client, bedrock):
+    account = await make_account(async_client, "docs-del-cascade")
+    master = (await _upload(async_client, account, PDF_BYTES)).json()
+    master_id = uuid.UUID(master["id"])
+
+    draft_id = uuid.uuid4()
+    async with db_session() as db:
+        draft = HunterDocument(
+            id=draft_id,
+            user_id=account.user_id,
+            parent_id=master_id,
+            kind="tailored_resume",
+            mime="application/pdf",
+            filename="draft.pdf",
+            content=PDF_BYTES,
+            size_bytes=len(PDF_BYTES),
+            sha256="4" * 64,
+        )
+        db.add(draft)
+        await db.commit()
+
+    del_res = await async_client.delete(f"/api/hunter/documents/{master_id}", headers=account.headers)
+    assert del_res.status_code == 204
+
+    # Both master and draft are gone
+    items = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    assert items == []
+
+
+@pytest.mark.asyncio
+async def test_delete_active_master(async_client, bedrock):
+    account = await make_account(async_client, "docs-del-active")
+    master = (await _upload(async_client, account, PDF_BYTES, activate=True)).json()
+    master_id = uuid.UUID(master["id"])
+
+    del_res = await async_client.delete(f"/api/hunter/documents/{master_id}", headers=account.headers)
+    assert del_res.status_code == 204
+
+    setup_res = await async_client.get("/api/hunter/setup", headers=account.headers)
+    assert setup_res.json()["active_resume"] is None
+

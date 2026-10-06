@@ -26,10 +26,10 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.models.hunter import HunterApplication, HunterDocument, HunterSearch
+from server.models.hunter import HunterApplication, HunterDocument, HunterPosting, HunterSearch
 from server.models.hunter.document import MAX_DOCUMENT_BYTES
 from server.models.user import User
-from server.schemas.hunter import DocumentOut, DocumentsOut
+from server.schemas.hunter import DocumentApplicationSummary, DocumentOut, DocumentsOut
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import budget, profile as profile_service
 from server.services.hunter.common import coded, conflict, not_found, unprocessable, utcnow
@@ -211,7 +211,7 @@ def docx_text(content: bytes) -> str:
     return "\n".join(p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip())
 
 
-def to_out(document: HunterDocument) -> DocumentOut:
+def to_out(document: HunterDocument, **kwargs) -> DocumentOut:
     return DocumentOut(
         id=document.id,
         kind=document.kind,
@@ -228,7 +228,18 @@ def to_out(document: HunterDocument) -> DocumentOut:
         locked_at=document.locked_at,
         parsed=document.structured is not None,
         created_at=document.created_at,
+        **kwargs,
     )
+
+
+async def rename(db: AsyncSession, user: User, document_id: uuid.UUID, label: str) -> DocumentOut:
+    document = await owned(db, user.id, document_id)
+    if document.locked_at is not None:
+        raise conflict("document_locked")
+    document.label = label.strip()[:120] or None
+    await db.commit()
+    await db.refresh(document)
+    return to_out(document)
 
 
 async def upload(
@@ -275,7 +286,96 @@ async def list_documents(db: AsyncSession, user: User) -> DocumentsOut:
             .order_by(HunterDocument.created_at.desc(), HunterDocument.id)
         )
     ).scalars().all()
-    return DocumentsOut(items=[to_out(row) for row in rows])
+
+    apps = (
+        await db.execute(
+            select(
+                HunterApplication.id,
+                HunterApplication.document_id,
+                HunterApplication.submitted_document_id,
+                HunterApplication.approved_snapshot_sha256,
+                HunterApplication.status,
+                HunterPosting.title,
+                HunterPosting.company,
+            )
+            .outerjoin(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+            .where(HunterApplication.user_id == user.id)
+        )
+    ).all()
+
+    submitted_doc_ids = {app.submitted_document_id for app in apps if app.submitted_document_id}
+    approved_doc_ids = {app.document_id for app in apps if app.approved_snapshot_sha256 and app.document_id}
+
+    app_by_doc: dict[uuid.UUID, DocumentApplicationSummary] = {}
+    for app in apps:
+        summary = DocumentApplicationSummary(
+            id=app.id,
+            title=app.title,
+            company=app.company,
+            status=app.status,
+        )
+        if app.submitted_document_id:
+            app_by_doc[app.submitted_document_id] = summary
+        if app.document_id:
+            app_by_doc.setdefault(app.document_id, summary)
+
+    children_by_parent: dict[uuid.UUID, list[HunterDocument]] = {}
+    for row in rows:
+        if row.parent_id:
+            children_by_parent.setdefault(row.parent_id, []).append(row)
+
+    items = []
+    for doc in rows:
+        if doc.kind == "master_resume":
+            children = children_by_parent.get(doc.id, [])
+            tailored_count = len(children)
+            if doc.locked_at is not None:
+                deletable = False
+                delete_blocked = "kept_as_record"
+            elif any(c.locked_at is not None for c in children) or any(c.id in submitted_doc_ids for c in children):
+                deletable = False
+                delete_blocked = "has_sent_copies"
+            elif doc.id in submitted_doc_ids or doc.id in approved_doc_ids:
+                deletable = False
+                delete_blocked = "kept_as_record"
+            else:
+                deletable = True
+                delete_blocked = None
+            items.append(
+                to_out(
+                    doc,
+                    tailored_count=tailored_count,
+                    deletable=deletable,
+                    delete_blocked=delete_blocked,
+                    state=None,
+                    application=None,
+                )
+            )
+        else:
+            if doc.id in submitted_doc_ids:
+                state = "sent"
+                deletable = False
+                delete_blocked = "kept_as_record"
+            elif doc.locked_at is not None:
+                state = "approved"
+                deletable = False
+                delete_blocked = "kept_as_record"
+            else:
+                state = "draft"
+                deletable = True
+                delete_blocked = None
+            items.append(
+                to_out(
+                    doc,
+                    tailored_count=None,
+                    deletable=deletable,
+                    delete_blocked=delete_blocked,
+                    state=state,
+                    application=app_by_doc.get(doc.id),
+                )
+            )
+
+    return DocumentsOut(items=items)
 
 
 async def owned(db: AsyncSession, user_id, document_id) -> HunterDocument:

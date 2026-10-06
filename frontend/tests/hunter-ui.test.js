@@ -75,6 +75,7 @@ before(async () => {
     vault: await import('../js/hunter/hunter-vault.js'),
     mail: await import('../js/hunter/hunter-mail.js'),
     pipeline: await import('../js/hunter/hunter-pipeline.js'),
+    answers: await import('../js/hunter/hunter-answers.js'),
   };
 });
 
@@ -144,16 +145,23 @@ describe('mode picker', () => {
 describe('resumes', () => {
   const DOCS = {
     items: [
-      { id: 'd1', kind: 'master', label: 'Data', parent_id: null, mime: 'application/pdf', filename: 'data.pdf', size_bytes: 2048,
-        sha256: 'x', rewrite_level: null, active: true, active_since: null, archived_at: null, locked_at: null, parsed: true, created_at: null },
-      { id: 'd2', kind: 'master', label: null, parent_id: null, mime: 'application/pdf', filename: 'ml.pdf', size_bytes: 4096,
-        sha256: 'y', rewrite_level: null, active: false, active_since: null, archived_at: null, locked_at: null, parsed: true, created_at: null },
+      { id: 'd1', kind: 'master_resume', label: 'Data', parent_id: null, mime: 'application/pdf', filename: 'data.pdf', size_bytes: 2048,
+        sha256: 'x', rewrite_level: null, active: true, active_since: null, archived_at: null, locked_at: null, parsed: true, created_at: null,
+        tailored_count: 1, deletable: false, delete_blocked: 'has_sent_copies' },
+      { id: 't1', kind: 'tailored_resume', label: 'Data Tailored', parent_id: 'd1', mime: 'application/pdf', filename: 'data-tailored.pdf', size_bytes: 2048,
+        sha256: 'x2', rewrite_level: 2, active: false, active_since: null, archived_at: null, locked_at: null, parsed: true, created_at: null,
+        state: 'draft', application: { id: 'app1', title: 'Data Eng', company: 'Acme', status: 'ready_for_review' }, deletable: true },
+      { id: 'd2', kind: 'master_resume', label: null, parent_id: null, mime: 'application/pdf', filename: 'ml.pdf', size_bytes: 4096,
+        sha256: 'y', rewrite_level: null, active: false, active_since: null, archived_at: null, locked_at: null, parsed: true, created_at: null,
+        tailored_count: 0, deletable: true, delete_blocked: null },
     ],
   };
 
-  it('lists, activates, downloads and uploads', async () => {
+  it('lists cards, activates, renames, deletes, downloads and uploads', async () => {
     route('GET /api/hunter/documents', ok(DOCS));
     route('POST /api/hunter/documents/d2/activate', ok({}));
+    route('PATCH /api/hunter/documents/d2', ok({ id: 'd2', label: 'Machine Learning' }));
+    route('DELETE /api/hunter/documents/d2', ok({}));
     route('GET /api/hunter/documents/d1/file', ok('%PDF'));
     route('POST /api/hunter/documents', ok({}));
     const created = [];
@@ -165,20 +173,42 @@ describe('resumes', () => {
     try {
       const root = container();
       await modules.resumes.createResumes(root, {}).load();
-      const rows = root.querySelectorAll('tbody tr');
-      assert.equal(rows.length, 2);
-      assert.match(rows[0].textContent, /Active/);
+      const cards = root.querySelectorAll('.hunter-resume-card');
+      assert.equal(cards.length, 2);
+      assert.match(cards[0].textContent, /Used for tailoring/);
       // Only the inactive resume offers Activate.
-      assert.equal(rows[0].querySelector('[aria-label^="Make"]'), null);
+      assert.equal(cards[0].querySelector('[aria-label^="Make"]'), null);
 
-      click(rows[1].querySelector('[aria-label="Make ml.pdf the active resume"]'));
+      click(cards[1].querySelector('[aria-label="Make ml.pdf the active resume"]'));
       await settle();
       assert.equal(find('POST', '/api/hunter/documents/d2/activate').length, 1);
 
+      // Rename
+      click(cards[1].querySelector('[aria-label="Rename ml.pdf"]'));
+      const renameForm = cards[1].querySelector('.hunter-rename-slot form');
+      assert.ok(renameForm);
+      renameForm.querySelector('input').value = 'Machine Learning';
+      submit(renameForm);
+      await settle();
+      assert.equal(find('PATCH', '/api/hunter/documents/d2').length, 1);
+
+      // Delete (d2 is deletable)
+      click(cards[1].querySelector('[aria-label="Delete ml.pdf"]'));
+      click(document.body.querySelector('.confirm-modal-confirm'));
+      await settle();
+      assert.equal(find('DELETE', '/api/hunter/documents/d2').length, 1);
+
+      // Download
       click(root.querySelector('[aria-label="Download Data"]'));
       await settle();
       assert.equal(find('GET', '/api/hunter/documents/d1/file').length, 1);
       assert.equal(created.length, 1);
+
+      // Tailored copy grouped under d1
+      const tailoredItem = cards[0].querySelector('.hunter-tailored-item');
+      assert.ok(tailoredItem);
+      assert.match(tailoredItem.textContent, /Data Eng at Acme/);
+      assert.match(tailoredItem.textContent, /Draft/);
 
       const form = root.querySelector('form');
       const fileInput = form.querySelector('input[type="file"]');
@@ -353,6 +383,7 @@ describe('approval card', () => {
     assert.equal(bodyOf(find('POST', '/api/hunter/applications/app1/tailor')[0]).jd_text, 'x'.repeat(60));
 
     click(byText(root, 'button', 'I applied'));
+    click(document.body.querySelector('.confirm-modal-confirm'));
     await settle();
     assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/applied')[0]), { version: 3 });
 
@@ -362,6 +393,7 @@ describe('approval card', () => {
     assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/outcome')[0]), { outcome: 'interviewing', version: 3 });
 
     click(byText(root, 'button', 'Skip'));
+    click(document.body.querySelector('.confirm-modal-confirm'));
     await settle();
     assert.equal(find('POST', '/api/hunter/applications/app1/skip').length, 1);
   });
@@ -460,6 +492,7 @@ describe('vault', () => {
       const root = container();
       await modules.vault.createVault(root, { user: { is_totp_enabled: false } }).load();
       click(byText(root, 'button', 'Export CSV'));
+      click(document.body.querySelector('.confirm-modal-confirm'));
       await settle();
       const dialog = document.getElementById('hunter-stepup');
       dialog.querySelector('#hunter-stepup-password').value = 'pw';
@@ -576,6 +609,7 @@ describe('email settings', () => {
 
     await mail.load();
     click(root.querySelector('#hunter-mail-disconnect'));
+    click(document.body.querySelector('.confirm-modal-confirm'));
     await settle();
     assert.equal(find('DELETE', '/api/hunter/mail').length, 1);
   });
@@ -584,7 +618,7 @@ describe('email settings', () => {
     dom.window.history.replaceState(null, '', '/hunter.html?mail=error&reason=access_denied#mail');
     const said = modules.mail.consumeMailReturn();
     assert.equal(said.tone, 'error');
-    assert.match(said.text, /not granted/);
+    assert.match(said.text, /denied/);
     assert.equal(dom.window.location.search, '');
     assert.equal(dom.window.location.hash, '#mail');
 
@@ -626,12 +660,12 @@ describe('status board and suggestions', () => {
     assert.match(suggestions.textContent, /Submitted → Interviewing/);
     assert.match(suggestions.textContent, /90% sure/);
 
-    click(suggestions.querySelector('[aria-label="Apply suggestion for Role B"]'));
+    click(suggestions.querySelector('[aria-label="Accept suggestion for Role B"]'));
     await settle();
     assert.equal(find('POST', '/api/hunter/suggestions/s1/approve').length, 1);
     assert.equal(find('GET', '/api/hunter/applications').length, 2, 'the board reloads');
 
-    click(root.querySelector('#hunter-suggestions [aria-label="Decline suggestion for Role A"]'));
+    click(root.querySelector('#hunter-suggestions [aria-label="Dismiss suggestion for Role A"]'));
     await settle();
     assert.equal(find('POST', '/api/hunter/suggestions/s2/decline').length, 1);
   });

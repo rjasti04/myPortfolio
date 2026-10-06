@@ -15,6 +15,7 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, icon, badge, card, timeCell } from "../admin-ui.js";
+import { confirmAction } from "../confirm-dialog.js";
 import {
   CONFLICT_CODES,
   button,
@@ -27,7 +28,9 @@ import {
   select,
   send,
   showMessage,
+  message,
 } from "./hunter-api.js";
+import { blockReasonLabel, statusLabel } from "./hunter-labels.js";
 
 const DIFF_VARIANT = { kept: "muted", reworded: "warn", added: "ok", removed: "danger" };
 const SOURCE_LABEL = {
@@ -58,22 +61,41 @@ export function createReview(root, ctx) {
   let seq = 0;
   let detail = null;
   let currentId = null;
+  let documents = [];
+  let previousFocus = null;
   const messages = el("div", "hunter-msg-slot");
+
+  function onKeyDown(event) {
+    if (event.key === "Escape" && !root.hidden) {
+      event.preventDefault();
+      close();
+    }
+  }
 
   function close() {
     seq += 1;
     detail = null;
     currentId = null;
+    document.removeEventListener("keydown", onKeyDown);
     root.replaceChildren();
     root.hidden = true;
+    if (previousFocus && typeof previousFocus.focus === "function") {
+      previousFocus.focus();
+    }
+    previousFocus = null;
   }
 
   async function open(id, { note = null, tone = "info" } = {}) {
     const mine = ++seq;
     currentId = id;
+    previousFocus = document.activeElement;
+    document.addEventListener("keydown", onKeyDown);
     root.hidden = false;
     root.setAttribute("aria-busy", "true");
-    const result = await send(`${API_BASE}/hunter/applications/${id}`);
+    const [result, docsResult] = await Promise.all([
+      send(`${API_BASE}/hunter/applications/${id}`),
+      send(`${API_BASE}/hunter/documents`),
+    ]);
     if (mine !== seq) return false;
     root.removeAttribute("aria-busy");
     if (isDenied(result)) {
@@ -85,6 +107,9 @@ export function createReview(root, ctx) {
       root.replaceChildren(messages);
       showMessage(messages, result.message, "error");
       return false;
+    }
+    if (docsResult.ok) {
+      documents = docsResult.data?.items || [];
     }
     detail = result.data;
     render();
@@ -112,7 +137,13 @@ export function createReview(root, ctx) {
       await open(currentId, { note: result.message, tone: "error" });
       return result;
     }
-    showMessage(messages, result.message, "error");
+    const errRow = el("div", "hunter-action-row");
+    const retry = button("Retry", { variant: "secondary", iconName: "rotate-right", label: "Retry action" });
+    retry.classList.add("admin-btn--sm");
+    retry.addEventListener("click", () => act(url, body, done));
+    const msg = message(result.message, "error");
+    errRow.append(msg, retry);
+    messages.replaceChildren(errRow);
     return result;
   }
 
@@ -133,26 +164,48 @@ export function createReview(root, ctx) {
       section.appendChild(el("p", "admin-muted", "No changes from the master resume."));
       return section;
     }
-    const list = el("ol", "hunter-diff");
-    for (const item of pkg.diff) {
-      const row = el("li", `hunter-diff-item hunter-diff-item--${item.kind}`);
-      const head = el("div", "hunter-diff-head");
-      head.append(badge(humanize(item.kind), DIFF_VARIANT[item.kind] || "muted"), el("span", "hunter-diff-section", item.section));
-      for (const flag of item.flags || []) head.appendChild(badge(humanize(flag), "warn"));
-      row.appendChild(head);
-      if (item.kind === "reworded" && item.master_text) {
-        const was = el("p", "hunter-diff-was");
-        was.append(el("span", "sr-only", "Master wording: "), el("del", "", item.master_text));
-        row.appendChild(was);
+
+    const changed = pkg.diff.filter((item) => item.kind !== "kept");
+    const kept = pkg.diff.filter((item) => item.kind === "kept");
+
+    function buildDiffList(items) {
+      const list = el("ol", "hunter-diff");
+      for (const item of items) {
+        const row = el("li", `hunter-diff-item hunter-diff-item--${item.kind}`);
+        const head = el("div", "hunter-diff-head");
+        head.append(
+          badge(humanize(item.kind), DIFF_VARIANT[item.kind] || "muted"),
+          el("span", "hunter-diff-section", item.section_label || item.section || "")
+        );
+        for (const flag of item.flags || []) head.appendChild(badge(humanize(flag), "warn"));
+        row.appendChild(head);
+        if (item.kind === "reworded" && item.master_text) {
+          const was = el("p", "hunter-diff-was");
+          was.append(el("span", "sr-only", "Master wording: "), el("del", "", item.master_text));
+          row.appendChild(was);
+        }
+        const now = el("p", "hunter-diff-text");
+        if (item.kind === "removed") now.append(el("span", "sr-only", "Removed: "), el("del", "", item.text));
+        else if (item.kind === "kept") now.textContent = item.text;
+        else now.append(el("span", "sr-only", item.kind === "added" ? "Added: " : "New wording: "), el("ins", "", item.text));
+        row.appendChild(now);
+        list.appendChild(row);
       }
-      const now = el("p", "hunter-diff-text");
-      if (item.kind === "removed") now.append(el("span", "sr-only", "Removed: "), el("del", "", item.text));
-      else if (item.kind === "kept") now.textContent = item.text;
-      else now.append(el("span", "sr-only", item.kind === "added" ? "Added: " : "New wording: "), el("ins", "", item.text));
-      row.appendChild(now);
-      list.appendChild(row);
+      return list;
     }
-    section.appendChild(list);
+
+    if (changed.length) {
+      section.appendChild(buildDiffList(changed));
+    } else {
+      section.appendChild(el("p", "admin-muted", "No modified bullets."));
+    }
+
+    if (kept.length) {
+      const details = el("details", "hunter-details");
+      details.appendChild(el("summary", "", `Show unchanged (${kept.length})`));
+      details.appendChild(buildDiffList(kept));
+      section.appendChild(details);
+    }
     return section;
   }
 
@@ -160,10 +213,14 @@ export function createReview(root, ctx) {
     const boxes = [];
     if (!pkg.unverified_claims.length) return { node: null, boxes };
     const fieldset = el("fieldset", "hunter-claims");
-    fieldset.appendChild(el("legend", "hunter-subtitle", "Unverified claims"));
-    fieldset.appendChild(
-      el("p", "hunter-hint", "Hunter could not trace these to your master resume. Tick each one you can stand behind; Approve unlocks when all are ticked.")
+    const legend = el("legend", "hunter-subtitle", "Unverified claims");
+    fieldset.appendChild(legend);
+    const countNote = el(
+      "p",
+      "hunter-hint",
+      "Hunter could not trace these to your master resume. Tick each one you can stand behind; Approve unlocks when all are ticked."
     );
+    fieldset.appendChild(countNote);
     for (const claim of pkg.unverified_claims) {
       const row = el("div", "hunter-check");
       const box = el("input");
@@ -262,7 +319,21 @@ export function createReview(root, ctx) {
     }
 
     if (allowed.includes("tailor")) {
-      const form = el("form", "hunter-form hunter-form--inline");
+      const form = el("form", "hunter-form hunter-grid");
+      const masterDocs = documents.filter((d) => d.kind === "master_resume");
+      let masterSelect = null;
+      if (masterDocs.length > 0) {
+        const defaultMaster =
+          application.master_document_id ||
+          masterDocs.find((d) => d.active)?.id ||
+          masterDocs[0].id;
+        masterSelect = select(
+          masterDocs.map((d) => [d.id, `${d.label || d.filename}${d.active ? " (Active)" : ""}`]),
+          defaultMaster,
+          { name: "master_document_id" }
+        );
+        form.appendChild(field("Base resume", masterSelect));
+      }
       const level = select(REWRITE_LEVELS, application.rewrite_level ?? "", { name: "rewrite_level" });
       form.appendChild(field("Rewrite level", level));
       let jd = null;
@@ -281,6 +352,7 @@ export function createReview(root, ctx) {
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         const body = { version };
+        if (masterSelect?.value) body.master_document_id = masterSelect.value;
         if (level.value !== "") body.rewrite_level = Number(level.value);
         if (jd) {
           const text = jd.value.trim();
@@ -299,20 +371,49 @@ export function createReview(root, ctx) {
     const row = el("div", "hunter-action-row");
     if (allowed.includes("applied")) {
       const applied = button("I applied", { variant: "accent", iconName: "paper-plane" });
-      applied.addEventListener("click", () => act(`${API_BASE}/hunter/applications/${application.id}/applied`, { version }, "Marked as submitted."));
+      applied.addEventListener("click", async () => {
+        const ok = await confirmAction({
+          title: "Mark as applied?",
+          body: "Confirm that you submitted this application on the employer's portal.",
+          confirmLabel: "Mark applied",
+        });
+        if (!ok) return;
+        act(`${API_BASE}/hunter/applications/${application.id}/applied`, { version }, "Marked as submitted.");
+      });
       row.appendChild(applied);
     }
     if (allowed.includes("outcome")) {
-      const outcome = select(OUTCOMES, "responded", { name: "outcome" });
+      const available = Array.isArray(detail.allowed_outcomes) && detail.allowed_outcomes.length
+        ? OUTCOMES.filter(([val]) => detail.allowed_outcomes.includes(val))
+        : OUTCOMES;
+      const outcome = select(available.length ? available : OUTCOMES, "responded", { name: "outcome" });
       const record = button("Record outcome", { iconName: "check" });
-      record.addEventListener("click", () =>
-        act(`${API_BASE}/hunter/applications/${application.id}/outcome`, { outcome: outcome.value, version }, `Outcome recorded: ${humanize(outcome.value)}.`)
-      );
+      record.addEventListener("click", async () => {
+        const isFinal = ["rejected", "withdrawn", "offer"].includes(outcome.value);
+        if (isFinal) {
+          const ok = await confirmAction({
+            title: `Record outcome as ${humanize(outcome.value)}?`,
+            body: "This moves the application to a closed state.",
+            confirmLabel: "Record outcome",
+          });
+          if (!ok) return;
+        }
+        act(`${API_BASE}/hunter/applications/${application.id}/outcome`, { outcome: outcome.value, version }, `Outcome recorded: ${humanize(outcome.value)}.`);
+      });
       row.append(field("Outcome", outcome, { className: "hunter-field--inline" }), record);
     }
     if (allowed.includes("skip")) {
       const skip = button("Skip", { iconName: "times" });
-      skip.addEventListener("click", () => act(`${API_BASE}/hunter/applications/${application.id}/skip`, { version }, "Skipped."));
+      skip.addEventListener("click", async () => {
+        const ok = await confirmAction({
+          title: "Skip this application?",
+          body: "Skipped applications are archived and moved to the closed list.",
+          confirmLabel: "Skip",
+          destructive: true,
+        });
+        if (!ok) return;
+        act(`${API_BASE}/hunter/applications/${application.id}/skip`, { version }, "Skipped.");
+      });
       row.appendChild(skip);
     }
     if (row.childNodes.length) section.appendChild(row);
@@ -328,10 +429,10 @@ export function createReview(root, ctx) {
     for (const event of events) {
       const item = el("li", "");
       const what = event.to_status
-        ? `${humanize(event.from_status || "new")} → ${humanize(event.to_status)}`
+        ? `${statusLabel(event.from_status || "new")} → ${statusLabel(event.to_status)}`
         : humanize(event.event_type);
       item.append(timeCell(event.created_at), el("span", "", ` ${what} · ${event.actor}`));
-      if (event.reason_code) item.appendChild(el("span", "admin-muted", ` (${humanize(event.reason_code)})`));
+      if (event.reason_code) item.appendChild(el("span", "admin-muted", ` (${blockReasonLabel(event.reason_code)})`));
       list.appendChild(item);
     }
     details.appendChild(list);
@@ -349,7 +450,7 @@ export function createReview(root, ctx) {
     heading.tabIndex = -1;
 
     const facts = el("p", "hunter-facts");
-    facts.append(badge(humanize(application.status), application.status === "needs_input" ? "warn" : "info"));
+    facts.append(badge(statusLabel(application.status), application.status === "needs_input" ? "warn" : "info"));
     const company = posting?.company || application.company;
     if (company) facts.appendChild(el("span", "", company));
     facts.appendChild(el("span", "admin-muted", application.target));
@@ -367,21 +468,22 @@ export function createReview(root, ctx) {
       facts.appendChild(link);
     }
     body.appendChild(facts);
-    if (application.block_reason) {
-      body.appendChild(el("p", "hunter-msg hunter-msg--warn", `Waiting on: ${humanize(application.block_reason)}`));
+    if (application.status === "needs_input" && application.block_reason) {
+      body.appendChild(el("p", "hunter-msg hunter-msg--warn", `Waiting on: ${blockReasonLabel(application.block_reason)}`));
     }
 
-    let boxes = [];
+    let claims = { node: null, boxes: [] };
+    if (pkg) {
+      claims = renderClaims(pkg);
+    }
+    body.appendChild(renderActions(claims.boxes));
     if (pkg) {
       body.appendChild(renderDiff(pkg));
-      const claims = renderClaims(pkg);
-      boxes = claims.boxes;
       if (claims.node) body.appendChild(claims.node);
     } else {
       body.appendChild(el("p", "admin-muted", "No tailored package yet."));
     }
     body.appendChild(renderAnswers(plan));
-    body.appendChild(renderActions(boxes));
     const history = renderEvents(events);
     if (history) body.appendChild(history);
     root.replaceChildren(node);

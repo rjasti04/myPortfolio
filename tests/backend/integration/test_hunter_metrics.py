@@ -1,10 +1,9 @@
-"""R25: the user's own funnel and response rates, from the events ledger."""
-
+import uuid
 from datetime import timedelta
 
 import pytest
 
-from server.models.hunter import HunterApplicationEvent
+from server.models.hunter import HunterApplicationEvent, HunterDocument
 from server.services.hunter.common import utcnow
 from tests.backend.hunter_helpers import db_session, make_account, make_application
 
@@ -80,3 +79,26 @@ async def test_the_window_is_one_to_365_days(async_client, days):
     account = await make_account(async_client, "metrics-window")
     response = await async_client.get(f"/api/hunter/metrics?days={days}", headers=account.headers)
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_metrics_by_master_variant_uses_label_or_filename(async_client):
+    account = await make_account(async_client, "metrics-variant")
+    user = account.user_id
+    doc_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(HunterDocument(
+            id=doc_id, user_id=user, kind="master_resume", mime="application/pdf",
+            filename="backend_cv.pdf", label="Backend Focus", content=b"dummy", size_bytes=5, sha256="5" * 64,
+        ))
+        await db.commit()
+    app_id = await make_application(user, status="submitted", submitted_at=utcnow())
+    await _ledger(user, app_id, [("submitted", 1, {**SUBMITTED, "master_document_id": str(doc_id)})])
+
+    res = await async_client.get("/api/hunter/metrics?days=30", headers=account.headers)
+    assert res.status_code == 200
+    by_var = res.json()["by_master_variant"]
+    assert len(by_var) == 1
+    assert by_var[0]["key"] == "Backend Focus"
+    assert by_var[0]["key"] != str(doc_id)
+

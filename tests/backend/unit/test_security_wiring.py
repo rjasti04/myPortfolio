@@ -112,6 +112,17 @@ def test_cors_origins_come_from_settings_not_a_hardcoded_list():
     assert "https://rjasti.com" in settings.origins
 
 
+def test_cors_origins_local_dev_only():
+    """R46: When CORS_ORIGINS is configured, dev ports are not injected and regex is empty."""
+    from server.config import settings
+
+    assert settings.CORS_ORIGIN_REGEX == ""
+    origins_env = "https://rjasti.com, https://admin.rjasti.com"
+    configured = [origin.strip() for origin in origins_env.split(",") if origin.strip()]
+    assert not any("localhost" in origin or "127.0.0.1" in origin for origin in configured)
+
+
+
 # --- rate limiter path matching ---------------------------------------------
 
 

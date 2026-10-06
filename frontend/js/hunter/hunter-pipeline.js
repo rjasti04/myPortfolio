@@ -13,6 +13,7 @@ import { API_BASE } from "../analytics.js";
 import { el, badge, card, emptyState, failureCard, skeleton } from "../admin-ui.js";
 import { button, humanize, isDenied, send } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
+import { blockReasonLabel, statusLabel, statusNextStep, statusTone } from "./hunter-labels.js";
 
 /* Board order: work first, then what is out with employers, then the ends. */
 export const STATUS_ORDER = [
@@ -33,12 +34,12 @@ export const STATUS_ORDER = [
   "failed",
 ];
 
-const BLOCK_HINTS = {
-  jd_text_required: "Paste the job description",
-  answers_required: "Answer the open questions",
-  master_required: "Upload a master resume",
-  login_required: "Add a portal account",
-};
+const ACTIONABLE_STATUSES = new Set([
+  "needs_input",
+  "queued",
+  "ready_for_review",
+  "awaiting_submission",
+]);
 
 /** Items grouped by status, in board order; unknown statuses go last. */
 export function groupByStatus(items, counts = {}) {
@@ -53,12 +54,13 @@ export function groupByStatus(items, counts = {}) {
     .map(([status, list]) => ({ status, items: list, count: counts[status] ?? list.length }));
 }
 
-/** `ctx`: { announce, onDenied, share } */
+/** `ctx`: { announce, onDenied, share, selectTab } */
 export function createPipeline(root, ctx) {
   let seq = 0;
   const intakeHost = el("div", "hunter-intake-host");
   const reviewHost = el("div", "hunter-review");
   reviewHost.hidden = true;
+  const setupHost = el("div", "hunter-setup-host");
   const inboxHost = el("div", "hunter-inboxes");
   const boardHost = el("div", "hunter-board-host");
   let built = false;
@@ -73,7 +75,7 @@ export function createPipeline(root, ctx) {
     if (built) return;
     built = true;
     ctx.share?.renderIntake(intakeHost);
-    root.replaceChildren(intakeHost, reviewHost, inboxHost, boardHost);
+    root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, boardHost);
   }
 
   function openReview(id) {
@@ -84,23 +86,101 @@ export function createPipeline(root, ctx) {
     return item.title || item.company || item.target || "Untitled posting";
   }
 
+  function renderSetupChecklist(setupData) {
+    const { node, body } = card({
+      title: "Get set up",
+      iconName: "list-check",
+      className: "hunter-setup-checklist",
+    });
+    const list = el("ul", "hunter-list");
+    const items = [
+      {
+        title: "Base resume",
+        description: "Upload an active base resume for tailoring.",
+        done: Boolean(setupData.active_resume),
+        tab: "resumes",
+      },
+      {
+        title: "Profile basics",
+        description: "Complete your name and contact details.",
+        done: Boolean(setupData.profile_ready),
+        tab: "profile",
+      },
+      {
+        title: "Key questions",
+        description: `Answer core questions (${setupData.core_answers?.answered || 0} of ${setupData.core_answers?.total || 14} answered).`,
+        done: (setupData.core_answers?.answered || 0) >= (setupData.core_answers?.total || 14),
+        tab: "answers",
+      },
+      {
+        title: "Email (optional)",
+        description: "Connect a mailbox to automatically track employer replies.",
+        done: Boolean(setupData.mail?.connected),
+        tab: "mail",
+      },
+      {
+        title: "First job",
+        description: "Paste a job posting link above to track your first application.",
+        done: (setupData.applications || 0) > 0,
+        tab: null,
+      },
+    ];
+
+    for (const item of items) {
+      const row = el("li", "hunter-list-item hunter-setup-item");
+      const text = el("div", "hunter-list-text");
+      const titleRow = el("div", "hunter-list-head");
+      titleRow.append(
+        el("span", "hunter-list-title", item.title),
+        badge(item.done ? "Done" : "Pending", item.done ? "ok" : "muted", item.done ? "circle-check" : "circle")
+      );
+      text.append(titleRow, el("span", "hunter-hint", item.description));
+      row.appendChild(text);
+      if (!item.done && item.tab) {
+        const btn = button(`Open ${item.title}`, {
+          iconName: "arrow-right",
+          label: `Open ${item.title}`,
+        });
+        btn.classList.add("admin-btn--sm");
+        btn.addEventListener("click", () => ctx.selectTab?.(item.tab));
+        row.appendChild(btn);
+      }
+      list.appendChild(row);
+    }
+    body.appendChild(list);
+    return node;
+  }
+
   function renderNeedsInput(items) {
-    const waiting = items.filter((item) => item.status === "needs_input");
-    const { node, body } = card({ title: "Needs you", iconName: "hand-pointer", meta: String(waiting.length) });
+    const actionable = items.filter((item) => ACTIONABLE_STATUSES.has(item.status));
+    const { node, body } = card({ title: "Your next steps", iconName: "hand-pointer", meta: String(actionable.length) });
     node.id = "hunter-needs-input";
-    if (!waiting.length) {
+    if (!actionable.length) {
       body.appendChild(emptyState("Nothing is waiting on you.", "circle-check"));
       return node;
     }
     const list = el("ul", "hunter-list");
-    for (const item of waiting) {
+    for (const item of actionable) {
       const row = el("li", "hunter-list-item");
       const text = el("div", "hunter-list-text");
-      text.append(
+      const titleRow = el("div", "hunter-list-head");
+      titleRow.append(
         el("span", "hunter-list-title", itemLabel(item)),
-        el("span", "hunter-hint", BLOCK_HINTS[item.block_reason] || humanize(item.block_reason || "needs_input"))
+        badge(statusLabel(item.status), statusTone(item.status))
       );
-      const open = button("Open", { iconName: "chevron-right", label: `Open ${itemLabel(item)}` });
+      const hint =
+        item.status === "needs_input" && item.block_reason
+          ? blockReasonLabel(item.block_reason)
+          : statusNextStep(item.status);
+      text.append(titleRow, el("span", "hunter-hint", hint));
+
+      let cta = "Open";
+      if (item.status === "needs_input") cta = "Provide input";
+      else if (item.status === "queued") cta = "Tailor resume";
+      else if (item.status === "ready_for_review") cta = "Review package";
+      else if (item.status === "awaiting_submission") cta = "View application";
+
+      const open = button(cta, { iconName: "chevron-right", label: `${cta} for ${itemLabel(item)}` });
       open.addEventListener("click", () => openReview(item.id));
       row.append(text, open);
       list.appendChild(row);
@@ -123,7 +203,7 @@ export function createPipeline(root, ctx) {
       ctx.announce?.(result.message, "error");
       return;
     }
-    ctx.announce?.(verdict === "approve" ? "Suggestion applied." : "Suggestion declined.", "ok");
+    ctx.announce?.(verdict === "approve" ? "Suggestion accepted." : "Suggestion dismissed.", "ok");
     await load();
   }
 
@@ -150,16 +230,16 @@ export function createPipeline(root, ctx) {
         el(
           "span",
           "hunter-hint",
-          `${humanize(suggestion.from_state || "unknown")} → ${humanize(suggestion.to_state)} · from ${humanize(suggestion.source)}` +
+          `${statusLabel(suggestion.from_state || "unknown")} → ${statusLabel(suggestion.to_state)} · from ${humanize(suggestion.source)}` +
             (suggestion.confidence !== null && suggestion.confidence !== undefined
               ? ` · ${Math.round(Number(suggestion.confidence) * 100)}% sure`
               : "")
         )
       );
       const actions = el("div", "hunter-action-row");
-      const yes = button("Apply", { variant: "primary", iconName: "check", label: `Apply suggestion for ${name}` });
+      const yes = button("Accept", { variant: "primary", iconName: "check", label: `Accept suggestion for ${name}` });
       yes.addEventListener("click", () => decide(suggestion, "approve"));
-      const no = button("Decline", { iconName: "times", label: `Decline suggestion for ${name}` });
+      const no = button("Dismiss", { iconName: "times", label: `Dismiss suggestion for ${name}` });
       no.addEventListener("click", () => decide(suggestion, "decline"));
       actions.append(yes, no);
       row.append(text, actions);
@@ -185,7 +265,7 @@ export function createPipeline(root, ctx) {
       const column = el("section", "hunter-column");
       column.dataset.status = group.status;
       const head = el("h3", "hunter-column-title");
-      head.append(el("span", "", humanize(group.status)), el("span", "hunter-count", String(group.count)));
+      head.append(el("span", "", statusLabel(group.status)), el("span", "hunter-count", String(group.count)));
       column.appendChild(head);
       const list = el("ul", "hunter-column-list");
       for (const item of group.items) {
@@ -195,9 +275,10 @@ export function createPipeline(root, ctx) {
         open.append(el("span", "hunter-tile-title", itemLabel(item)));
         if (item.company && item.title) open.appendChild(el("span", "hunter-tile-meta", item.company));
         const tags = el("span", "hunter-tile-tags");
+        tags.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
         if (item.fit_score !== null && item.fit_score !== undefined) tags.appendChild(badge(`Fit ${item.fit_score}`, "info"));
         if (item.ghosted) tags.appendChild(badge("Ghosted", "muted"));
-        if (tags.childNodes.length) open.appendChild(tags);
+        open.appendChild(tags);
         open.addEventListener("click", () => openReview(item.id));
         entry.appendChild(open);
         list.appendChild(entry);
@@ -213,20 +294,37 @@ export function createPipeline(root, ctx) {
     build();
     const mine = ++seq;
     if (!boardHost.childNodes.length) boardHost.replaceChildren(skeleton(4));
-    const [applications, suggestions] = await Promise.all([
+    const [setup, applications, suggestions] = await Promise.all([
+      send(`${API_BASE}/hunter/setup`),
       send(`${API_BASE}/hunter/applications`),
       send(`${API_BASE}/hunter/suggestions`),
     ]);
     if (mine !== seq) return false;
-    if (isDenied(applications) || isDenied(suggestions)) {
+    if (isDenied(setup) || isDenied(applications) || isDenied(suggestions)) {
       clear();
       ctx.onDenied?.();
       return false;
     }
     if (!applications.ok) {
+      setupHost.replaceChildren();
       inboxHost.replaceChildren();
       boardHost.replaceChildren(failureCard("Status board", "table-list", () => load()));
       return false;
+    }
+    if (setup.ok && setup.data) {
+      const s = setup.data;
+      const isComplete =
+        Boolean(s.active_resume) &&
+        Boolean(s.profile_ready) &&
+        (s.core_answers?.answered || 0) >= (s.core_answers?.total || 14) &&
+        (s.applications || 0) > 0;
+      if (!isComplete) {
+        setupHost.replaceChildren(renderSetupChecklist(s));
+      } else {
+        setupHost.replaceChildren();
+      }
+    } else {
+      setupHost.replaceChildren();
     }
     inboxHost.replaceChildren(renderNeedsInput(applications.data.items || []), renderSuggestions(suggestions));
     boardHost.replaceChildren(renderBoard(applications.data));
@@ -237,6 +335,7 @@ export function createPipeline(root, ctx) {
     seq += 1;
     review.close();
     intakeHost.replaceChildren();
+    setupHost.replaceChildren();
     inboxHost.replaceChildren();
     boardHost.replaceChildren();
     root.replaceChildren();

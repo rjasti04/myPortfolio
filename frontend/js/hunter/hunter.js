@@ -27,7 +27,7 @@ import { initTheme } from "../theme.js";
 import { initThemeCustomizer } from "../theme-customizer.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { el, icon } from "../admin-ui.js";
-import { announce } from "./hunter-api.js";
+import { announce, clearAnnounce } from "./hunter-api.js";
 import { createShare } from "./hunter-share.js";
 import { createPipeline } from "./hunter-pipeline.js";
 import { createProfile } from "./hunter-profile.js";
@@ -38,7 +38,7 @@ import { createVault } from "./hunter-vault.js";
 import { consumeMailReturn, createMail } from "./hunter-mail.js";
 import { createDashboard } from "./hunter-dashboard.js";
 
-export const TABS = ["pipeline", "profile", "answers", "resumes", "searches", "vault", "mail", "dashboard"];
+export const TABS = ["pipeline", "resumes", "answers", "profile", "mail", "vault", "searches", "dashboard"];
 export const STAFF_ROLES = new Set(["admin", "superuser"]);
 
 let booted = false;
@@ -66,6 +66,8 @@ const ctx = {
   onProfile: (profile) => {
     profileRegions = profile?.regions || [];
   },
+  selectTab: (name) => selectTab(name),
+  openReview: (id) => tabs?.pipeline?.openReview?.(id),
 };
 
 function $(id) {
@@ -256,18 +258,28 @@ function loadTab(name, { force = false } = {}) {
 function selectTab(name, { focus = false, updateHash = true } = {}) {
   if (!TABS.includes(name)) name = "pipeline";
   activeTab = name;
+  clearAnnounce();
   for (const tabName of TABS) {
     const tab = $(`hunter-tab-${tabName}`);
     const panel = $(`hunter-panel-${tabName}`);
     const selected = tabName === name;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    panel.hidden = !selected;
+    if (tab) {
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    if (panel) {
+      panel.hidden = !selected;
+    }
   }
-  if (focus) $(`hunter-tab-${name}`).focus();
+  const mobileSelect = $("hunter-tab-select");
+  if (mobileSelect && mobileSelect.value !== name) {
+    mobileSelect.value = name;
+  }
+  if (focus) $(`hunter-tab-${name}`)?.focus();
   if (updateHash && window.location.hash !== `#${name}`) {
     const base = `${window.location.pathname}${window.location.search}`;
-    window.history.replaceState(null, "", name === "pipeline" ? base : `${base}#${name}`);
+    const targetUrl = name === "pipeline" ? base : `${base}#${name}`;
+    window.history.pushState(null, "", targetUrl);
   }
   return loadTab(name);
 }
@@ -288,6 +300,17 @@ function bindTabs() {
     if (!next) return;
     event.preventDefault();
     selectTab(next, { focus: true });
+  });
+
+  const mobileSelect = $("hunter-tab-select");
+  if (mobileSelect) {
+    mobileSelect.addEventListener("change", (event) => {
+      selectTab(event.target.value);
+    });
+  }
+
+  window.addEventListener("popstate", () => {
+    if (admitted) selectTab(tabFromHash(), { updateHash: false });
   });
   window.addEventListener("hashchange", () => {
     if (admitted) selectTab(tabFromHash(), { updateHash: false });

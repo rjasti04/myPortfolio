@@ -47,6 +47,7 @@ describe('Hunter page gate (R26)', () => {
     if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role, is_totp_enabled: false });
     if (path.endsWith('/auth/logout')) return ok({});
     if (overrides[path]) return overrides[path](url);
+    if (path === '/api/hunter/setup') return ok({ profile_ready: true, active_resume: { id: 'd1', label: 'Resume' }, resumes: 1, core_answers: { answered: 14, total: 14 }, mail: { connected: true, state: 'active' }, applications: 1 });
     if (path === '/api/hunter/applications') return ok(APPLICATIONS);
     if (path === '/api/hunter/suggestions') return ok({ items: [] });
     return status(404);
@@ -136,7 +137,7 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(admitted, true);
       assert.equal(visible('hunter-state-content'), true);
       assert.equal(paths()[0], '/api/auth/me');
-      assert.deepEqual([...hunterCalls()].sort(), ['/api/hunter/applications', '/api/hunter/suggestions']);
+      assert.deepEqual([...hunterCalls()].sort(), ['/api/hunter/applications', '/api/hunter/setup', '/api/hunter/suggestions']);
       assert.match($('hunter-role-badge').textContent, role === 'admin' ? /Admin/ : /Superuser/);
       assert.equal($('nav-hunter-btn').getAttribute('aria-current'), 'page');
     });

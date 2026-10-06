@@ -556,15 +556,17 @@ None has an inline script, so each carries its own CSP with
   `js/hunter/*` entry) is the staff-only job-application copilot. It wears
   `admin.html`'s header byte for byte (`frontend/tests/hunter-gate.test.js`
   checks) and the same role gate: only `admin` and `superuser` get past
-  `/auth/me`, and nobody else causes a single `/hunter` request. Its CSP is
-  admin.html's - `connect-src 'self'` plus the API origins, `form-action
-  'none'`, `object-src 'none'`, no third-party origin (ADR-016;
-  `scripts/tests/build.test.js` checks the shipped page). It is the
-  manifest's `share_target`, and `scripts/check_csp_hashes.py` checks it
-  alongside `index.html`. Built as its own esbuild entry with its own budget
-  line (`HUNTER_BUDGETS_KIB`), so it never spends the SPA's headroom.
-  `noindex`, absent from the sitemap, and linked from the account menu for
-  the two staff roles only.
+  `/auth/me`, and nobody else causes a single `/hunter` request. Its eight tabs
+  (Pipeline, Resumes, Answers, Profile, Email, Vault, Searches, Insights) follow
+  the job-hunt workflow and collapse into a mobile dropdown select at ≤640px.
+  Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
+  `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
+  `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
+  `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
+  `index.html`. Built as its own esbuild entry with its own budget line
+  (`HUNTER_BUDGETS_KIB`), so it never spends the SPA's headroom.
+  `noindex`, absent from the sitemap, and linked from the account menu for the
+  two staff roles only.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or

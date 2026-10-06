@@ -164,3 +164,6 @@ async def test_catalog_route_filters_by_region(async_client):
     assert us["count"] == len(us["questions"])
     special = [q for q in us["questions"] if q["sensitivity"] == "special_category"]
     assert special and all(q["default_mode"] == "decline" for q in special)
+    core_question = next(q for q in us["questions"] if q["key"] == "work_auth_us")
+    assert core_question["core"] is True
+

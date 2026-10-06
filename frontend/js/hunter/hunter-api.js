@@ -17,10 +17,13 @@
 
 import { authenticatedFetch } from "../auth.js";
 import { el, icon } from "../admin-ui.js";
+import { confirmAction } from "../confirm-dialog.js";
+
+export { confirmAction };
 
 /* The coded refusals the UI branches on. Each carries the code itself as
    `detail` (server/schemas/hunter.py). */
-const MESSAGES = {
+export const MESSAGES = {
   step_up_required: "Confirm it is you to continue.",
   phase_unavailable: "That mode arrives in Phase 2 and cannot be switched on yet.",
   snapshot_mismatch:
@@ -34,18 +37,45 @@ const MESSAGES = {
   step_up_failed: "That password or code was not accepted.",
   invalid_credentials: "That password or code was not accepted.",
   totp_required: "Enter the 6-digit code from your authenticator app.",
-  link_rate_limited: "Too many links this hour. Try again later.",
-  reveal_rate_limited: "Too many reveals this hour. Try again later.",
+  link_rate_limited: "Too many links submitted this hour. Try again later.",
+  reveal_rate_limited: "Too many credential reveals this hour. Try again later.",
+  rate_limited: "Too many requests. Wait a moment and try again.",
+  document_locked: "This document is locked and cannot be edited or renamed.",
+  document_in_use: "This resume cannot be deleted because it is locked or used by an application.",
+  not_an_active_master_candidate: "Only an unarchived base resume can be made active.",
+  no_master_resume: "Upload and activate a base resume first before tailoring an application.",
+  portal_account_exists: "An account for this company or portal is already saved in the Vault.",
+  search_name_taken: "A saved search with that name already exists.",
+  suggestion_decided: "This suggestion has already been accepted or dismissed.",
+  unsupported_file_type: "That file type is not supported. Upload a PDF or Word document (.docx).",
+  file_too_large: "That file is too large to upload.",
+  empty_file: "The uploaded file is empty.",
+  docx_too_large_uncompressed: "Word document exceeds maximum uncompressed size.",
+  docx_too_many_entries: "Word document has too many internal entries.",
+  jd_text_required: "Job description text is required to tailor this application.",
+  adapter_not_available: "Direct employer submission required (automated adapter not available).",
+  missing_auth: "Portal credentials are required.",
+  mail_service_unavailable: "Mail service is temporarily unavailable. Try again in a moment.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */
 export const CONFLICT_CODES = new Set(["version_conflict", "stale_version", "snapshot_mismatch"]);
 
-function validationMessage(detail) {
+function validationMessage(detail, formEl = null) {
   if (Array.isArray(detail) && detail.length) {
     const first = detail[0] || {};
+    const fieldName = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : "";
     const where = Array.isArray(first.loc) ? first.loc.filter((part) => part !== "body").join(".") : "";
     const what = typeof first.msg === "string" ? first.msg : "is not valid";
+
+    if (formEl && fieldName) {
+      const inputEl = formEl.querySelector(`[name="${fieldName}"], #${fieldName}`);
+      if (inputEl) {
+        inputEl.setAttribute("aria-invalid", "true");
+        inputEl.focus();
+      }
+    }
+
     return where ? `Check ${where}: ${what}.` : `Check the form: ${what}.`;
   }
   return "Some fields are not valid. Check the form and try again.";
@@ -190,29 +220,45 @@ export function announce(text, tone = "info") {
   const node = document.getElementById("hunter-status");
   if (!node) return;
   node.dataset.tone = tone;
-  node.textContent = text;
+  node.textContent = text || "";
 }
 
-/** A destructive button that asks twice: the first press re-labels it, the
- *  second, within four seconds, runs `action`. */
-export function armedButton(text, confirmText, action, { label = null } = {}) {
+/** Clears the live region announcement. */
+export function clearAnnounce() {
+  announce("");
+}
+
+/**
+ * Runs an async operation while setting the button to busy state with aria-busy.
+ */
+export async function busy(btn, promise) {
+  if (!btn) return await (typeof promise === "function" ? promise() : promise);
+  const wasDisabled = btn.disabled;
+  btn.disabled = true;
+  btn.classList.add("is-busy");
+  btn.setAttribute("aria-busy", "true");
+  try {
+    return await (typeof promise === "function" ? promise() : promise);
+  } finally {
+    btn.disabled = wasDisabled;
+    btn.classList.remove("is-busy");
+    btn.removeAttribute("aria-busy");
+  }
+}
+
+/** A destructive button that asks for confirmation through the site modal. */
+export function armedButton(text, confirmText, action, { label = null, title = null, body = null } = {}) {
   const node = button(text, { variant: "danger", iconName: "trash-can", label });
-  const span = node.querySelector("span");
-  let timer = null;
-  node.addEventListener("click", () => {
-    if (node.dataset.armed === "true") {
-      clearTimeout(timer);
-      node.dataset.armed = "false";
-      span.textContent = text;
+  node.addEventListener("click", async () => {
+    const confirmed = await confirmAction({
+      title: title || `${text}?`,
+      body: body || "Are you sure? This action cannot be undone.",
+      confirmLabel: confirmText || text,
+      destructive: true,
+    });
+    if (confirmed) {
       action();
-      return;
     }
-    node.dataset.armed = "true";
-    span.textContent = confirmText;
-    timer = setTimeout(() => {
-      node.dataset.armed = "false";
-      span.textContent = text;
-    }, 4000);
   });
   return node;
 }

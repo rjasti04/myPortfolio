@@ -14,12 +14,12 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~173,500
+**These docs are also too big to read whole.** Together they are ~174,000
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
 ```bash
-grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 118 headings, ~1,500 tokens
+grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 119 headings, ~1,500 tokens
 sed -n '284,298p' docs/JAVASCRIPT.md      # just the module you are touching
 ```
 
@@ -29,10 +29,10 @@ whole doc only when you genuinely need all of it.
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
 | `docs/ARCHITECTURE.md` | ~8,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (19 headings) |
-| `docs/API.md` | ~14,500 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (43 endpoint sections) |
+| `docs/API.md` | ~15,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (43 endpoint sections) |
 | `docs/BACKEND.md` | ~9,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (34 headings) |
 | `docs/DATABASE.md` | ~8,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (18 headings) |
-| `docs/JAVASCRIPT.md` | ~28,500 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (102 module sections) |
+| `docs/JAVASCRIPT.md` | ~28,500 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (103 module sections) |
 | `docs/FRONTEND.md` | ~17,500 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/CONFIGURATION.md` | ~6,000 | adding or interpreting an environment variable | `grep -n '^## '` (17 headings), or just grep the variable name |

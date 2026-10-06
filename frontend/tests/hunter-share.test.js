@@ -48,6 +48,7 @@ before(async () => {
     calls.push({ url: parsed, method: init.method || 'GET', body: init.body });
     if (parsed.pathname.endsWith('/auth/me')) return ok({ username: 'owner', email: 'o@example.com', role });
     if (parsed.pathname === '/api/hunter/links') return ok(linkResponse);
+    if (parsed.pathname === '/api/hunter/setup') return ok({ profile_ready: true, active_resume: null, resumes: 0, core_answers: { answered: 0, total: 14 }, mail: { connected: false }, applications: 0 });
     if (parsed.pathname === '/api/hunter/applications') return ok({ items: [], counts: {} });
     if (parsed.pathname === '/api/hunter/suggestions') return ok({ items: [] });
     return { ok: false, status: 404, json: async () => ({}) };
@@ -88,7 +89,7 @@ describe('share target (page)', () => {
     }]);
     assert.equal(calls[0].url.pathname, '/api/auth/me', 'the gate answers first');
     assert.equal(dom.window.location.search, '');
-    assert.match(document.getElementById('hunter-status').textContent, /Added \(greenhouse\)/);
+    assert.match(document.getElementById('hunter-status').textContent, /Added job/);
   });
 
   it('does not post the same share twice when the gate runs again', async () => {
@@ -125,7 +126,7 @@ describe('bookmarklet messages (page)', () => {
       apply_href: 'https://boards.greenhouse.io/acme/jobs/2/apply',
     }]);
     // LinkOut.created false is a 200 for a link already on the board.
-    assert.match(document.getElementById('hunter-status').textContent, /Already tracked .*Interviewing/);
+    assert.match(document.getElementById('hunter-status').textContent, /Already tracked.*Interview process active/);
   });
 
   it('ignores a message from any window but the opener', async () => {

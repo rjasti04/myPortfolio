@@ -47,6 +47,7 @@ from server.schemas.hunter import (
     CatalogQuestion,
     DocumentOut,
     DocumentsOut,
+    DocumentUpdateIn,
     ForwardOut,
     GoogleStartOut,
     ImapIn,
@@ -68,6 +69,7 @@ from server.schemas.hunter import (
     SearchOut,
     SearchPatch,
     SearchesOut,
+    SetupOut,
     SkipIn,
     StepUpIn,
     StepUpOut,
@@ -85,6 +87,7 @@ from server.services.hunter import metrics as metrics_service
 from server.services.hunter import postings as postings_service
 from server.services.hunter import profile as profile_service
 from server.services.hunter import searches as searches_service
+from server.services.hunter import setup as setup_service
 from server.services.hunter import step_up as step_up_service
 from server.services.hunter import suggestions as suggestions_service
 from server.services.hunter import vault as vault_service
@@ -199,6 +202,14 @@ async def forget_vault_account(
 # special-category values, so neither response may be kept by a cache.
 
 
+@router.get("/setup", response_model=SetupOut)
+async def get_setup(
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    return await setup_service.get_setup(db, user)
+
+
 @router.get("/profile", response_model=ProfileOut)
 async def get_profile(response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
     _no_store(response)
@@ -226,11 +237,12 @@ async def get_catalog(
     else:
         codes = [code for code in regions.split(",") if code.strip()][:20]
     questions = catalog.for_regions(codes)
+    core_keys = set(answers_service.CORE_QUESTION_KEYS)
     return CatalogOut(
         version=catalog.load()["version"],
         count=len(questions),
         regions=catalog.normalise_regions(codes),
-        questions=[CatalogQuestion(**question) for question in questions],
+        questions=[CatalogQuestion(**question, core=question["key"] in core_keys) for question in questions],
     )
 
 
@@ -285,6 +297,16 @@ async def download_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentOut)
+async def rename_document(
+    data: DocumentUpdateIn,
+    document_id: UUID,
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    return await documents_service.rename(db, user, document_id, data.label)
 
 
 @router.post("/documents/{document_id}/activate", response_model=DocumentOut)
