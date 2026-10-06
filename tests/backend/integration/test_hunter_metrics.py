@@ -51,7 +51,9 @@ async def test_funnel_and_response_rates(async_client):
     }
     assert body["response_rate"] == 0.5
     by_mode = {row["key"]: row for row in body["by_apply_mode"]}
-    assert by_mode["copilot"] == {"key": "copilot", "submitted": 3, "responded": 2, "response_rate": 0.6667}
+    assert by_mode["copilot"] == {
+        "key": "copilot", "submitted": 3, "responded": 2, "response_rate": 0.6667, "label": None,
+    }
     assert by_mode["review_each"]["responded"] == 0
     by_level = {row["key"]: row["submitted"] for row in body["by_rewrite_level"]}
     assert by_level == {"1": 3, "2": 1}
@@ -81,24 +83,54 @@ async def test_the_window_is_one_to_365_days(async_client, days):
     assert response.status_code == 422
 
 
-@pytest.mark.asyncio
-async def test_metrics_by_master_variant_uses_label_or_filename(async_client):
-    account = await make_account(async_client, "metrics-variant")
-    user = account.user_id
+async def _master(user, label, filename):
     doc_id = uuid.uuid4()
     async with db_session() as db:
         db.add(HunterDocument(
             id=doc_id, user_id=user, kind="master_resume", mime="application/pdf",
-            filename="backend_cv.pdf", label="Backend Focus", content=b"dummy", size_bytes=5, sha256="5" * 64,
+            filename=filename, label=label, content=b"dummy", size_bytes=5, sha256="5" * 64,
         ))
         await db.commit()
+    return doc_id
+
+
+async def _submitted_from(user, master_id):
     app_id = await make_application(user, status="submitted", submitted_at=utcnow())
-    await _ledger(user, app_id, [("submitted", 1, {**SUBMITTED, "master_document_id": str(doc_id)})])
+    await _ledger(user, app_id, [("submitted", 1, {**SUBMITTED, "master_document_id": str(master_id)})])
+
+
+@pytest.mark.asyncio
+async def test_metrics_by_master_variant_keys_by_id_and_labels_for_display(async_client):
+    """R42: the row key stays the master's id; `label` is the label, else the
+    filename, else "Deleted resume"."""
+    account = await make_account(async_client, "metrics-variant")
+    user = account.user_id
+    labelled = await _master(user, "Backend Focus", "backend_cv.pdf")
+    unlabelled = await _master(user, "  ", "plain_cv.pdf")
+    gone = uuid.uuid4()
+    for master in (labelled, unlabelled, gone):
+        await _submitted_from(user, master)
 
     res = await async_client.get("/api/hunter/metrics?days=30", headers=account.headers)
     assert res.status_code == 200
-    by_var = res.json()["by_master_variant"]
-    assert len(by_var) == 1
-    assert by_var[0]["key"] == "Backend Focus"
-    assert by_var[0]["key"] != str(doc_id)
+    by_var = {row["key"]: row["label"] for row in res.json()["by_master_variant"]}
+    assert by_var == {
+        str(labelled): "Backend Focus", str(unlabelled): "plain_cv.pdf", str(gone): "Deleted resume",
+    }
+
+
+@pytest.mark.asyncio
+async def test_two_masters_with_the_same_label_stay_two_rows(async_client):
+    account = await make_account(async_client, "metrics-same-label")
+    user = account.user_id
+    first = await _master(user, "Resume", "a.pdf")
+    second = await _master(user, "Resume", "b.pdf")
+    await _submitted_from(user, first)
+    await _submitted_from(user, second)
+    await _submitted_from(user, second)
+
+    rows = (await async_client.get("/api/hunter/metrics?days=30", headers=account.headers)).json()["by_master_variant"]
+    assert {row["key"]: (row["label"], row["submitted"]) for row in rows} == {
+        str(first): ("Resume", 1), str(second): ("Resume", 2),
+    }
 

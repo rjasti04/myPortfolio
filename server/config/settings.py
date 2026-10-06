@@ -1,4 +1,6 @@
 import os
+from typing import Optional
+
 import structlog
 from server.config.env import env_int as _env_int, required_env as _required_env
 from server.utils.ip_utils import parse_proxy_networks
@@ -55,35 +57,52 @@ AWS_REGION = _required_env("AWS_REGION")
 DEFAULT_MODEL_ID = _required_env("DEFAULT_MODEL_ID")
 JWT_SECRET = _required_secret("JWT_SECRET")
 
-_raw_origins = os.getenv("CORS_ORIGINS", "")
-origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
-if not origins:
-    origins = [
-        "http://localhost:1111",
-        "http://127.0.0.1:1111",
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://localhost:5500",
-        "http://127.0.0.1:5500",
-    ]
-    # Ensure common local dev server ports (e.g. scripts/serve.py) are allowed locally
-    for dev_port in [8080, 8888, 8889]:
-        for host in ["localhost", "127.0.0.1"]:
-            dev_origin = f"http://{host}:{dev_port}"
-            if dev_origin not in origins:
-                origins.append(dev_origin)
+_DEV_ORIGINS = (
+    "http://localhost:1111",
+    "http://127.0.0.1:1111",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+    # scripts/serve.py and the predictors' local servers
+    "http://localhost:8888",
+    "http://127.0.0.1:8888",
+    "http://localhost:8889",
+    "http://127.0.0.1:8889",
+)
+_DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$"
+_PRODUCTION_ORIGINS = ("https://rjasti.com", "https://www.rjasti.com")
 
-# Ensure production domains are always allowed to prevent browser CORS block issues
-for domain in ["https://rjasti.com", "https://www.rjasti.com"]:
-    if domain not in origins:
-        origins.append(domain)
 
-# Optional regex for local development only; defaults to empty so production is strict
-CORS_ORIGIN_REGEX = os.getenv("CORS_ORIGIN_REGEX", "")
+def cors_policy(raw_origins: Optional[str], raw_regex: Optional[str]) -> tuple[list[str], str]:
+    """(allowed origins, origin regex) from the two env values (R46).
+
+    Localhost is a development default only: with `CORS_ORIGINS` unset the dev
+    list and the localhost regex apply; with it set, exactly those origins and
+    no regex. The production domains are always appended. An explicitly set
+    `CORS_ORIGIN_REGEX` wins either way, and an empty one disables the regex.
+    """
+    configured = [o.strip() for o in (raw_origins or "").split(",") if o.strip()]
+    if configured:
+        candidates, regex = configured, ""
+    else:
+        candidates, regex = list(_DEV_ORIGINS), _DEV_ORIGIN_REGEX
+    allowed: list[str] = []
+    for origin in [*candidates, *_PRODUCTION_ORIGINS]:
+        if origin not in allowed:
+            allowed.append(origin)
+    if raw_regex is not None:
+        regex = raw_regex.strip()
+    return allowed, regex
+
+
+origins, CORS_ORIGIN_REGEX = cors_policy(os.getenv("CORS_ORIGINS"), os.getenv("CORS_ORIGIN_REGEX"))
+if not (os.getenv("CORS_ORIGINS") or "").strip():
+    logger.warning("CORS_ORIGINS unset: allowing localhost origins (development default); set it in production")
 
 MAX_BODY_BYTES = _env_int("MAX_BODY_BYTES", 1_048_576)  # 1 MB
 CHAT_MAX_CONCURRENCY = _env_int("CHAT_MAX_CONCURRENCY", 4)

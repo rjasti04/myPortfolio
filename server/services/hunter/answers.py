@@ -18,7 +18,7 @@ import json
 import re
 import unicodedata
 import uuid
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -189,12 +189,26 @@ CORE_QUESTION_KEYS = (
 )
 
 
+def core_keys_for(regions: Optional[Iterable[str]]) -> list[str]:
+    """The core keys that apply in `regions`, in catalog order: what the setup
+    checklist counts, Answers marks and an application plans with no form of
+    its own. No regions: every core key (as `catalog.for_regions`)."""
+    core = set(CORE_QUESTION_KEYS)
+    return [entry["key"] for entry in catalog.for_regions(regions or []) if entry["key"] in core]
+
+
 async def plan(
-    db: AsyncSession, user_id, company_key: Optional[str], form_questions: Optional[list[dict]] = None
+    db: AsyncSession,
+    user_id,
+    company_key: Optional[str],
+    form_questions: Optional[list[dict]] = None,
+    regions: Optional[Iterable[str]] = None,
 ) -> list[PlannedAnswer]:
     """The answers an application would send, with where each came from.
 
-    Special values are never put in the plan: `masked` tells the UI to fetch
+    Without the form's own questions, the plan is the core questions for the
+    profile's `regions` (`core_keys_for`). Special values are never put in
+    the plan: `masked` tells the UI to fetch
     one from GET /answers when its owner clicks to see it. A plan is stored on
     the application as-is, so it must never hold one either.
     """
@@ -205,8 +219,7 @@ async def plan(
 
     questions = form_questions or [
         {"key": key, "label": (catalog.question(key) or {}).get("typical_phrasings", [key])[0], "required": False}
-        for key in CORE_QUESTION_KEYS
-        if catalog.question(key) is not None
+        for key in core_keys_for(regions)
     ]
     planned: list[PlannedAnswer] = []
     for question in questions:

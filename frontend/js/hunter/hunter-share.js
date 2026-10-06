@@ -18,8 +18,8 @@
 
 import { API_BASE } from "../analytics.js";
 import { el, icon, card } from "../admin-ui.js";
-import { button, field, input, send, isDenied, showMessage } from "./hunter-api.js";
-import { statusNextStep } from "./hunter-labels.js";
+import { busy, button, field, input, send, isDenied, showMessage } from "./hunter-api.js";
+import { blockReasonLabel, statusLabel, statusNextStep } from "./hunter-labels.js";
 
 const SHARE_PARAMS = ["url", "text", "title"];
 // `\/{2}` rather than two escaped slashes: the egress hook reads a doubled
@@ -112,18 +112,34 @@ export function bookmarkletSource(origin = window.location.origin) {
   return `javascript:${encodeURIComponent(code)}`;
 }
 
-/** What a LinkOut means, in a sentence. */
-export function describeLink(data) {
-  const next = statusNextStep(data.status);
-  const nextCopy = next ? ` Next step: ${next}` : "";
-  if (data.created) return `Added job.${nextCopy}`;
-  return `Already tracked.${nextCopy}`;
+/** The job a link names: the title it was sent with, else "Job at {host}".
+ *  `LinkOut` carries neither, and its `target` (e.g. "greenhouse") is a code,
+ *  never shown. */
+export function linkName(body) {
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  if (title) return title;
+  const host = httpUrl(body?.url)?.host;
+  return host ? `Job at ${host}` : "The job";
+}
+
+/** What a LinkOut means, in a sentence that names the job. */
+export function describeLink(data, name = "The job") {
+  const next =
+    data.status === "needs_input" && data.block_reason ? blockReasonLabel(data.block_reason) : statusNextStep(data.status);
+  const nextCopy = next ? ` Next: ${next}` : "";
+  if (data.created) return `Added ${name}.${nextCopy}`;
+  return `Already tracked: ${name}, ${statusLabel(data.status)}.${nextCopy}`;
 }
 
 /**
- * `ctx`: { onLinked(result), onDenied(), announce(text, tone) }.
+ * `ctx`: { onLinked(result), onDenied(), announce(text, tone), openReview(id) }.
  * `capture()` runs at boot; `admit()` once the gate passes; `clear()` when it
  * does not, or on sign-out.
+ *
+ * Every outcome - paste, share target or bookmarklet - is drawn in the intake
+ * card's message slot: a success names the job and offers "Open it", an error
+ * stays inline there (`role="alert"`). One that lands before the card is
+ * drawn waits and is shown when it is.
  */
 export function createShare(ctx) {
   let admitted = false;
@@ -133,14 +149,47 @@ export function createShare(ctx) {
   const seen = new Set();
   let listening = false;
 
-  async function postLink(body) {
-    const result = await send(`${API_BASE}/hunter/links`, { method: "POST", json: body });
+  let slot = null;
+  let notice = null;
+
+  /** The confirmation for a tracked link: its sentence, then "Open it". */
+  function linkedNode(text, applicationId, name) {
+    const node = el("p", "hunter-msg hunter-msg--ok hunter-linked");
+    node.appendChild(el("span", "", text));
+    if (applicationId && ctx.openReview) {
+      const open = button("Open it", { iconName: "chevron-right", label: `Open ${name}` });
+      open.addEventListener("click", () => ctx.openReview(applicationId));
+      node.appendChild(open);
+    }
+    return node;
+  }
+
+  function draw() {
+    if (!slot || !notice) return;
+    if (notice.kind === "linked") slot.replaceChildren(linkedNode(notice.text, notice.id, notice.name));
+    else showMessage(slot, notice.text, notice.tone);
+    notice = null;
+  }
+
+  function show(next) {
+    notice = next;
+    draw();
+  }
+
+  async function postLink(body, form = null) {
+    const result = await send(`${API_BASE}/hunter/links`, { method: "POST", json: body, form });
     if (isDenied(result)) {
       ctx.onDenied?.();
       return result;
     }
-    if (result.ok) ctx.announce?.(describeLink(result.data), "ok");
-    else ctx.announce?.(result.message, "error");
+    if (result.ok) {
+      const name = linkName(body);
+      const text = describeLink(result.data || {}, name);
+      ctx.announce?.(text, "ok");
+      show({ kind: "linked", text, id: result.data?.application_id, name });
+    } else {
+      show({ kind: "message", text: result.message, tone: "error" });
+    }
     ctx.onLinked?.(result);
     return result;
   }
@@ -158,7 +207,7 @@ export function createShare(ctx) {
       if (text) body.text = text.slice(0, 200_000);
       result = await postLink(body);
     } else {
-      ctx.announce?.("The shared item had no https link to track.", "warn");
+      show({ kind: "message", text: "The shared item had no https link to track.", tone: "warn" });
     }
     stripShareParams();
     shareParams = null;
@@ -197,6 +246,8 @@ export function createShare(ctx) {
     clear() {
       admitted = false;
       pending.length = 0;
+      notice = null;
+      slot = null;
     },
     /** The paste form and the bookmarklet, drawn into the pipeline tab. */
     renderIntake(container) {
@@ -205,37 +256,24 @@ export function createShare(ctx) {
       form.noValidate = true;
       const urlInput = input("url", { name: "url", required: true, placeholder: "Posting address", autocomplete: "off" });
       const status = el("div", "hunter-msg-slot");
+      const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
       form.append(
         field("Job posting link", urlInput, { hint: "Paste the posting's address. Hunter fetches it and adds it to the board." }),
-        button("Add", { variant: "primary", iconName: "plus", type: "submit" })
+        add
       );
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const target = httpUrl(urlInput.value.trim());
         if (!target) {
+          urlInput.setAttribute("aria-invalid", "true");
           showMessage(status, "Enter a full http or https link.", "error");
           urlInput.focus();
           return;
         }
+        urlInput.removeAttribute("aria-invalid");
         showMessage(status, "");
-        const result = await postLink({ url: target.href, via: "paste" });
-        if (result.ok) {
-          urlInput.value = "";
-          status.replaceChildren();
-          status.appendChild(el("span", "", describeLink(result.data)));
-          if (result.data?.application_id && ctx.openReview) {
-            const openBtn = button("Open it", {
-              variant: "secondary",
-              iconName: "arrow-right",
-              label: "Open added job",
-            });
-            openBtn.classList.add("admin-btn--sm");
-            openBtn.addEventListener("click", () => ctx.openReview(result.data.application_id));
-            status.appendChild(openBtn);
-          }
-        } else if (!isDenied(result)) {
-          showMessage(status, result.message, "error");
-        }
+        const result = await busy(add, () => postLink({ url: target.href, via: "paste" }, form));
+        if (result.ok) urlInput.value = "";
       });
 
       const details = el("details", "hunter-details");
@@ -256,6 +294,8 @@ export function createShare(ctx) {
       details.append(summary, share, link);
       body.append(form, status, details);
       container.appendChild(node);
+      slot = status;
+      draw();
       return node;
     },
   };

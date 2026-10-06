@@ -415,7 +415,10 @@ Every one is `Header always set`, so Apache's own error pages carry them too.
 
 From the API: `X-Request-ID` and `Server-Timing` on every response, both
 explicitly CORS-exposed. CORS allows credentials, so the origin list is the
-control that matters — it is never `*`.
+control that matters — it is never `*`. Localhost origins, a dev list and a
+localhost-only regex, apply only while `CORS_ORIGINS` is unset, and the API logs
+a warning at startup when it is, so production must set it
+(`cors_policy()` in `server/config/settings.py`; `docs/CONFIGURATION.md`).
 
 The session cookie is `Secure` only over HTTPS, so plain-HTTP local development
 still works while production always gets it.

@@ -1,62 +1,120 @@
 /**
- * The Profile tab (`GET`/`PUT /hunter/profile`): who you are on an
- * application, how Hunter may act (the mode picker), how far it may rewrite,
- * how fast it may go, and which regions' questions apply (R38).
+ * The Profile tab (`GET`/`PUT /hunter/profile`, R38): one form in three
+ * fieldsets.
  *
- * Organized into sections: "About you", "How Hunter works", and "Pace & budget".
- * Features timezone dropdown (Intl.supportedValuesOf), country dropdown, plain-language
- * pause reasons, and an unsaved changes guard on refresh.
+ * - About you: identity, contact, address (a country select), links and the
+ *   regions you apply in (checkboxes holding the question catalog's codes).
+ * - How Hunter works: the mode picker (the auto modes disabled under "Coming
+ *   later (Phase 2)"), the rewrite level, the auto fit score, cover letters.
+ * - Pace & budget: the AI budget and the no-reply window, which apply now,
+ *   then a sub-group of pace and per-company limits marked Phase 2.
+ *
+ * A pause the account lifecycle set reads in words (`PAUSE_REASONS`). Unsaved
+ * edits hold Refresh behind a confirm (`ctx.setBeforeRefresh`) and arm a
+ * `beforeunload` guard for as long as they last.
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
-import { button, field, humanize, input, isDenied, select, send, showMessage, splitList } from "./hunter-api.js";
+import { el, badge, card, failureCard, formatDate, skeleton } from "../admin-ui.js";
+import {
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  field,
+  input,
+  isDenied,
+  message,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
+import { APPLY_MODES, PAUSE_REASONS, REWRITE_LEVELS, label, rewriteLevelLabel } from "./hunter-labels.js";
 
-export const MODES = [
-  ["copilot", "Copilot", "Hunter prepares; you review and submit everything yourself."],
-  ["review_each", "Review each", "Every application waits for your approval."],
-  ["review_documents", "Review documents", "Approve the resume and answers once per application."],
-  ["auto_strong", "Auto (strong fits)", "Submits strong matches without asking."],
-  ["auto_all", "Auto (everything)", "Submits every match without asking."],
-  ["paused", "Paused", "Hunter does nothing until you resume."],
-];
-export const PHASE_2_MODES = new Set(["auto_strong", "auto_all"]);
+/** `APPLY_MODES` in display order, Phase 1 first. */
+export const MODES = Object.keys(APPLY_MODES);
+export const PHASE_2_MODES = new Set(MODES.filter((mode) => APPLY_MODES[mode].phase === 2));
 
-const LEVELS = [
-  [0, "L0 - send the master resume unchanged"],
-  [1, "L1 - reorder and select bullets"],
-  [2, "L2 - reword to the posting"],
-  [3, "L3 - reword and infer (each inference needs your tick)"],
-];
 const COVER = [
   ["off", "Never"],
   ["when_required", "Only when the form requires one"],
   ["always", "Always"],
 ];
 
-const COMMON_COUNTRIES = [
-  ["", "Select country"],
-  ["US", "United States (US)"],
-  ["CA", "Canada (CA)"],
-  ["GB", "United Kingdom (GB)"],
-  ["DE", "Germany (DE)"],
-  ["FR", "France (FR)"],
-  ["AU", "Australia (AU)"],
-  ["IN", "India (IN)"],
-  ["NL", "Netherlands (NL)"],
-  ["IE", "Ireland (IE)"],
-  ["SG", "Singapore (SG)"],
+/* ISO 3166-1 alpha-2, the format `ProfileFields.country` accepts. */
+const COUNTRY_CODES = (
+  "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV " +
+  "BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES " +
+  "ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE " +
+  "IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY " +
+  "MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU " +
+  "NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM " +
+  "SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE " +
+  "VG VI VN VU WF WS YE YT ZA ZM ZW"
+).split(" ");
+
+/* The region codes `question_catalog.json` tags questions with, less
+   `GLOBAL` (which applies everywhere, so there is nothing to choose). The
+   grouping codes come first; the countries follow by name. */
+const REGION_GROUPS = {
+  REMOTE: "Remote roles",
+  EU: "European Union",
+  EEA: "European Economic Area",
+  LATAM: "Latin America",
+};
+export const REGION_CODES = [
+  ...Object.keys(REGION_GROUPS),
+  ..."AE AT AU BE BH BR CA CH CN DE DK ES FI FR GB HK IE IL IN IT JP KR KW LU NL NZ OM PH PL PT QA SA SE SG TR TW US ZA".split(
+    " "
+  ),
 ];
 
-const TEXT_FIELDS = [
-  ["legal_first_name", "Legal first name", "text"],
-  ["legal_last_name", "Legal last name", "text"],
-  ["preferred_name", "Preferred name", "text"],
-  ["contact_email", "Contact email", "email"],
-  ["phone_e164", "Phone (+15551234567)", "tel"],
-  ["city", "City", "text"],
-  ["current_title", "Current title", "text"],
+/* Bit i of `pace_active_days` is weekday i, Monday = 1 ... Sunday = 64. */
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+const ABOUT_FIELDS = [
+  ["legal_first_name", "Legal first name", "text", "given-name"],
+  ["legal_middle_name", "Legal middle name", "text", "additional-name"],
+  ["legal_last_name", "Legal last name", "text", "family-name"],
+  ["preferred_name", "Preferred name", "text", "nickname"],
+  ["contact_email", "Contact email", "email", "email"],
+  ["phone_e164", "Phone", "tel", "tel"],
+  ["city", "City", "text", "address-level2"],
+  ["region", "State or province", "text", "address-level1"],
+  ["postal_code", "Postal code", "text", "postal-code"],
+  ["current_employer", "Current employer", "text", "organization"],
+  ["current_title", "Current title", "text", "organization-title"],
 ];
+const HINTS = {
+  phone_e164: 'International format with the country code, e.g. "+1 617 555 0100".',
+};
+
+const regionNames = (() => {
+  try {
+    return new Intl.DisplayNames(undefined, { type: "region" });
+  } catch {
+    return null;
+  }
+})();
+
+/** "US" -> "United States", else the code itself. */
+function placeName(code) {
+  if (REGION_GROUPS[code]) return REGION_GROUPS[code];
+  try {
+    return regionNames?.of(code) || code;
+  } catch {
+    return code;
+  }
+}
+
+function byName(codes) {
+  return codes.map((code) => [code, placeName(code)]).sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+function usd(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `$${amount.toFixed(2)}` : String(value ?? "");
+}
 
 function toClock(minutes) {
   const value = Math.max(0, Math.min(1439, Number(minutes) || 0));
@@ -68,170 +126,289 @@ function fromClock(text, fallback) {
   return match ? Number(match[1]) * 60 + Number(match[2]) : fallback;
 }
 
-/** The mode radios. Returns the fieldset; the checked radio is the value. */
-export function modePicker(current, available) {
-  const allowed = new Set(available || []);
-  const fieldset = el("fieldset", "hunter-modes hunter-fieldset");
-  fieldset.appendChild(el("legend", "hunter-subtitle", "Mode"));
-  for (const [value, label, description] of MODES) {
-    const row = el("div", "hunter-mode");
-    const radio = el("input");
-    radio.type = "radio";
-    radio.name = "apply_mode";
-    radio.value = value;
-    radio.id = `hunter-mode-${value}`;
-    radio.checked = value === current;
-    radio.disabled = PHASE_2_MODES.has(value) || !allowed.has(value);
-    const text = el("label", "hunter-mode-label");
-    text.htmlFor = radio.id;
-    const name = el("span", "hunter-mode-name", label);
-    if (PHASE_2_MODES.has(value)) name.appendChild(badge("Phase 2", "muted"));
-    else if (!allowed.has(value)) name.appendChild(badge("Unavailable", "muted"));
-    text.append(name, el("span", "hunter-hint", description));
-    row.append(radio, text);
-    fieldset.appendChild(row);
-  }
-  return fieldset;
+/** "GitHub https://github.com/you" per line: the last word is the address. */
+function linksText(links) {
+  return (links || []).map((link) => `${link.label} ${link.url}`).join("\n");
 }
 
-/** `ctx`: { announce, onDenied, onProfile(profile) } */
-export function createProfile(root, ctx) {
+function parseLinks(text) {
+  const links = [];
+  for (const line of String(text || "").split("\n")) {
+    const match = /^(.*?)\s*(\S+)$/.exec(line.trim());
+    if (!match) continue;
+    let name = match[1].trim();
+    if (!name) {
+      try {
+        name = new URL(match[2]).hostname.replace(/^www\./, "");
+      } catch {
+        name = "Link";
+      }
+    }
+    links.push({ label: name.slice(0, 40), url: match[2] });
+  }
+  return links;
+}
+
+/** A labelled checkbox, the whole row its 44px target. */
+function checkbox(name, value, text, checked) {
+  const row = el("label", "hunter-check");
+  const box = el("input");
+  box.type = "checkbox";
+  box.name = name;
+  box.value = String(value);
+  box.checked = Boolean(checked);
+  row.append(box, el("span", "hunter-check-label", text));
+  return row;
+}
+
+function fieldset(title, className = "") {
+  const node = el("fieldset", `hunter-fieldset${className ? ` ${className}` : ""}`);
+  node.appendChild(el("legend", "hunter-subtitle", title));
+  return node;
+}
+
+function modeRow(value, current, allowed) {
+  const row = el("div", "hunter-mode");
+  const radio = el("input");
+  radio.type = "radio";
+  radio.name = "apply_mode";
+  radio.value = value;
+  radio.id = `hunter-mode-${value}`;
+  radio.checked = value === current;
+  radio.disabled = PHASE_2_MODES.has(value) || !allowed.has(value);
+  const text = el("label", "hunter-mode-label");
+  text.htmlFor = radio.id;
+  const name = el("span", "hunter-mode-name", APPLY_MODES[value].label);
+  if (PHASE_2_MODES.has(value)) name.appendChild(badge("Phase 2", "muted"));
+  else if (!allowed.has(value)) name.appendChild(badge("Unavailable", "muted"));
+  text.append(name, el("span", "hunter-hint", APPLY_MODES[value].description));
+  row.append(radio, text);
+  return row;
+}
+
+/** The mode radios: the Phase 1 modes, then the auto modes disabled under
+ *  "Coming later (Phase 2)". The checked radio is the value. */
+export function modePicker(current, available) {
+  const allowed = new Set(available || []);
+  const group = fieldset("Mode", "hunter-modes");
+  const later = el("div", "hunter-modes-later");
+  const heading = el("p", "hunter-modes-later-title", "Coming later (Phase 2)");
+  heading.id = "hunter-modes-later-title";
+  later.setAttribute("role", "group");
+  later.setAttribute("aria-labelledby", heading.id);
+  later.appendChild(heading);
+  for (const value of MODES) {
+    (PHASE_2_MODES.has(value) ? later : group).appendChild(modeRow(value, current, allowed));
+  }
+  group.appendChild(later);
+  return group;
+}
+
+/** `ctx`: { onDenied, onProfile(profile), invalidate(tabId), setBeforeRefresh(fn) } */
+export function createProfile(root, ctx = {}) {
   let seq = 0;
-  let isDirty = false;
+  let dirty = false;
 
   function onBeforeUnload(event) {
-    if (isDirty) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
+    event.preventDefault();
+    event.returnValue = "";
   }
 
-  window.addEventListener("beforeunload", onBeforeUnload);
+  /* The unload guard lives exactly as long as the unsaved edits. */
+  function setDirty(next) {
+    if (next === dirty) return;
+    dirty = next;
+    if (dirty) window.addEventListener("beforeunload", onBeforeUnload);
+    else window.removeEventListener("beforeunload", onBeforeUnload);
+  }
+
+  async function beforeRefresh(activeTab) {
+    if (activeTab !== "profile" || !dirty) return true;
+    const discard = await confirmFirst({
+      title: "Discard changes?",
+      body: "Discard your unsaved changes?",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    });
+    if (discard) setDirty(false);
+    return discard;
+  }
 
   function render(profile) {
     const { node, body } = card({ title: "Profile", iconName: "sliders" });
-    const form = el("form", "hunter-form");
+    const form = el("form", "hunter-form hunter-profile-form");
     form.noValidate = true;
     const status = el("div", "hunter-msg-slot");
+    const controls = {};
+    const number = (name, value, min, max, step = null) =>
+      (controls[name] = input("number", { name, value, min, max, step, inputmode: step ? "decimal" : "numeric" }));
 
-    const markDirty = () => {
-      isDirty = true;
-    };
-    form.addEventListener("input", markDirty);
-    form.addEventListener("change", markDirty);
-
-    // --- Section 1: About you ------------------------------------------------
-    const identity = el("fieldset", "hunter-grid hunter-fieldset");
-    identity.appendChild(el("legend", "hunter-subtitle", "About you"));
-    const inputs = {};
-    for (const [key, label, type] of TEXT_FIELDS) {
-      inputs[key] = input(type, { name: key, value: profile[key] ?? "", autocomplete: "off" });
-      identity.appendChild(field(label, inputs[key]));
+    // --- About you -----------------------------------------------------------
+    const about = fieldset("About you");
+    const aboutGrid = el("div", "hunter-grid");
+    for (const [name, text, type, autocomplete] of ABOUT_FIELDS) {
+      controls[name] = input(type, { name, value: profile[name] ?? "", autocomplete });
+      aboutGrid.appendChild(field(text, controls[name], { hint: HINTS[name] || null }));
     }
-    const countryVal = (profile.country || "").toUpperCase();
-    const hasCountryOption = COMMON_COUNTRIES.some(([code]) => code === countryVal);
-    const countryOptions = hasCountryOption
-      ? COMMON_COUNTRIES
-      : [...COMMON_COUNTRIES, [countryVal, `${countryVal} (Custom)`]];
-    const countrySelect = select(countryOptions, countryVal, { name: "country" });
-    identity.appendChild(field("Country", countrySelect));
+    const country = (profile.country || "").toUpperCase();
+    const countries = byName(COUNTRY_CODES.includes(country) || !country ? COUNTRY_CODES : [...COUNTRY_CODES, country]);
+    controls.country = select([["", "Not set"], ...countries], country, { name: "country" });
+    controls.country.setAttribute("autocomplete", "country");
+    aboutGrid.appendChild(field("Country", controls.country));
+    about.appendChild(aboutGrid);
 
-    const regions = input("text", {
-      name: "regions",
-      value: (profile.regions || []).join(", "),
-      autocomplete: "off",
-      placeholder: "US, GB, DE",
-    });
-    identity.appendChild(
-      field("Regions", regions, {
-        hint: "Where you apply, as 2-letter country codes: US, GB, DE. Drives the catalog's questions.",
+    controls.links = el("textarea", "hunter-input hunter-textarea");
+    controls.links.name = "links";
+    controls.links.value = linksText(profile.links);
+    about.appendChild(
+      field("Links", controls.links, {
+        hint: "One per line, a name then the address, e.g. GitHub https://github.com/you. Up to 10.",
       })
     );
 
-    // --- Section 2: How Hunter works -----------------------------------------
-    const howHunterWorks = el("section", "hunter-profile-section");
-    howHunterWorks.appendChild(el("h3", "hunter-subtitle", "How Hunter works"));
-    howHunterWorks.appendChild(modePicker(profile.apply_mode, profile.available_modes));
+    const current = (profile.regions || []).map((code) => String(code).toUpperCase());
+    const regions = fieldset("Where you apply", "hunter-regions");
+    regions.appendChild(el("p", "hunter-hint", "Decides which application questions Answers asks you."));
+    const regionList = el("div", "hunter-check-grid");
+    const offered = [...REGION_CODES, ...current.filter((code) => !REGION_CODES.includes(code))];
+    const groups = offered.filter((code) => REGION_GROUPS[code]);
+    for (const [code, text] of [...groups.map((code) => [code, placeName(code)]), ...byName(offered.filter((code) => !REGION_GROUPS[code]))]) {
+      regionList.appendChild(checkbox("regions", code, text, current.includes(code)));
+    }
+    regions.appendChild(regionList);
+    about.appendChild(regions);
 
-    const level = select(LEVELS, profile.default_rewrite_level, { name: "default_rewrite_level" });
-    const cover = select(COVER, profile.cover_letter_mode, { name: "cover_letter_mode" });
-    const settings = el("div", "hunter-grid");
-    settings.append(
-      field("Rewrite level", level, { hint: "How far Hunter may change your resume for a posting." }),
-      field("Cover letters", cover)
+    // --- How Hunter works ----------------------------------------------------
+    const how = fieldset("How Hunter works");
+    how.appendChild(modePicker(profile.apply_mode, profile.available_modes));
+    const howGrid = el("div", "hunter-grid");
+    const levels = Object.keys(REWRITE_LEVELS).map((level) => [level, rewriteLevelLabel(level)]);
+    controls.default_rewrite_level = select(levels, profile.default_rewrite_level, { name: "default_rewrite_level" });
+    howGrid.appendChild(
+      field("Rewrite level", controls.default_rewrite_level, {
+        hint: "How far Hunter may change your resume for a posting.",
+      })
     );
-    howHunterWorks.appendChild(settings);
+    if (profile.cover_letter_mode !== undefined) {
+      controls.cover_letter_mode = select(COVER, profile.cover_letter_mode, { name: "cover_letter_mode" });
+      howGrid.appendChild(field("Cover letters", controls.cover_letter_mode));
+    }
+    if (profile.auto_min_fit_score !== undefined) {
+      howGrid.appendChild(
+        field("Minimum fit score for Auto (strong fits)", number("auto_min_fit_score", profile.auto_min_fit_score, 0, 100), {
+          hint: "0 to 100. Used once the auto modes arrive.",
+        })
+      );
+    }
+    how.appendChild(howGrid);
 
-    // --- Section 3: Pace & budget --------------------------------------------
-    const pace = el("fieldset", "hunter-grid hunter-fieldset");
-    pace.appendChild(el("legend", "hunter-subtitle", "Pace & budget"));
-    pace.appendChild(el("p", "hunter-hint", "Used when auto-apply arrives in Phase 2."));
+    // --- Pace & budget -------------------------------------------------------
+    const pace = fieldset("Pace & budget");
+    const now = el("div", "hunter-grid");
+    now.append(
+      field("Daily AI budget (USD)", number("ai_daily_budget_usd", Number(profile.ai_daily_budget_usd).toFixed(2), 0,
+        Number(profile.ai_daily_budget_ceiling_usd) || 100, "0.01"), {
+        hint: `What Hunter may spend on AI each day, up to ${usd(profile.ai_daily_budget_ceiling_usd)} a day.`,
+      }),
+      field("Mark as no reply after (days)", number("ghost_after_days", profile.ghost_after_days, 7, 180), {
+        hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
+      })
+    );
+    pace.appendChild(now);
 
-    const perDay = input("number", { name: "pace_max_per_day", value: profile.pace_max_per_day, min: 1, max: 25 });
-    const interval = input("number", { name: "pace_min_interval_minutes", value: profile.pace_min_interval_minutes, min: 15, max: 1440 });
-    const start = input("time", { name: "pace_active_start_min", value: toClock(profile.pace_active_start_min) });
-    const end = input("time", { name: "pace_active_end_min", value: toClock(Math.min(profile.pace_active_end_min, 1439)) });
-
-    // Timezone selector
-    const supportedZones =
-      typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
-        ? Intl.supportedValuesOf("timeZone")
-        : ["UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London"];
-    const currentZone = profile.pace_timezone || "UTC";
-    const zoneOptions = supportedZones.includes(currentZone)
-      ? supportedZones.map((z) => [z, z])
-      : [[currentZone, currentZone], ...supportedZones.map((z) => [z, z])];
-    const zoneSelect = select(zoneOptions, currentZone, { name: "pace_timezone" });
-
-    const budget = input("number", {
-      name: "ai_daily_budget_usd",
-      value: Number(profile.ai_daily_budget_usd),
-      min: 0,
-      max: Number(profile.ai_daily_budget_ceiling_usd) || 100,
-      step: "0.01",
+    const later = fieldset("Used when auto-apply arrives (Phase 2)", "hunter-phase2");
+    const laterGrid = el("div", "hunter-grid");
+    controls.pace_active_start_min = input("time", { name: "pace_active_start_min", value: toClock(profile.pace_active_start_min) });
+    controls.pace_active_end_min = input("time", {
+      name: "pace_active_end_min",
+      value: toClock(Math.min(profile.pace_active_end_min, 1439)),
     });
-    const ghost = input("number", { name: "ghost_after_days", value: profile.ghost_after_days, min: 7, max: 180 });
-    pace.append(
-      field("Applications per day", perDay),
-      field("Minutes between applications", interval),
-      field("Active from", start),
-      field("Active until", end),
-      field("Time zone", zoneSelect, { hint: "Standard IANA time zone." }),
-      field("Daily AI budget (USD)", budget, { hint: `Ceiling ${profile.ai_daily_budget_ceiling_usd}.` }),
-      field("Ghosted after (days)", ghost)
+    const zone = profile.pace_timezone || "UTC";
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : null;
+    if (zones) {
+      const listed = zones.includes("UTC") ? zones : ["UTC", ...zones];
+      controls.pace_timezone = select((listed.includes(zone) ? listed : [zone, ...listed]).map((z) => [z, z]), zone, {
+        name: "pace_timezone",
+      });
+    } else {
+      controls.pace_timezone = input("text", { name: "pace_timezone", value: zone, autocomplete: "off", spellcheck: "false" });
+    }
+    laterGrid.append(
+      field("Applications per day", number("pace_max_per_day", profile.pace_max_per_day, 1, 25)),
+      field("Minutes between applications", number("pace_min_interval_minutes", profile.pace_min_interval_minutes, 15, 1440)),
+      field("Active from", controls.pace_active_start_min),
+      field("Active until", controls.pace_active_end_min),
+      field("Time zone", controls.pace_timezone, { hint: zones ? null : 'An IANA time zone, e.g. "America/New_York".' }),
+      field("Applications per company in 30 days", number("per_company_cap_30d", profile.per_company_cap_30d, 1, 5)),
+      field("Open applications per company", number("max_open_per_company", profile.max_open_per_company, 1, 10)),
+      field("Ready-to-submit backlog", number("max_ready_backlog", profile.max_ready_backlog, 1, 100))
     );
+    later.appendChild(laterGrid);
+    const days = fieldset("Active days", "hunter-days");
+    const dayList = el("div", "hunter-inline-checks");
+    DAYS.forEach((day, bit) => {
+      dayList.appendChild(checkbox("pace_active_days", 1 << bit, day, (Number(profile.pace_active_days) >> bit) & 1));
+    });
+    days.appendChild(dayList);
+    later.appendChild(days);
+    pace.appendChild(later);
 
-    form.append(
-      identity,
-      howHunterWorks,
-      pace,
-      button("Save profile", { variant: "primary", iconName: "check", type: "submit" }),
-      status
-    );
+    const save = button("Save profile", { variant: "primary", iconName: "check", type: "submit" });
+    form.append(about, how, pace, save, status);
+
+    form.addEventListener("input", () => setDirty(true));
+    form.addEventListener("change", () => setDirty(true));
+
+    function payload() {
+      const data = {};
+      for (const [name] of ABOUT_FIELDS) {
+        let value = controls[name].value.trim();
+        if (name === "phone_e164") value = value.replace(/[\s().-]/g, "");
+        data[name] = value || null;
+      }
+      if (!data.contact_email) delete data.contact_email;
+      data.country = controls.country.value || null;
+      data.links = parseLinks(controls.links.value);
+      data.regions = [...form.querySelectorAll('input[name="regions"]:checked')].map((box) => box.value);
+      const mode = form.querySelector('input[name="apply_mode"]:checked');
+      if (mode) data.apply_mode = mode.value;
+      data.default_rewrite_level = Number(controls.default_rewrite_level.value);
+      if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
+      for (const name of [
+        "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
+        "max_open_per_company", "max_ready_backlog", "ghost_after_days",
+      ]) {
+        if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
+      }
+      if (controls.ai_daily_budget_usd.value !== "") {
+        data.ai_daily_budget_usd = Number(controls.ai_daily_budget_usd.value).toFixed(2);
+      }
+      data.pace_active_start_min = fromClock(controls.pace_active_start_min.value, profile.pace_active_start_min);
+      const end = controls.pace_active_end_min.value;
+      data.pace_active_end_min = end === "23:59" ? 1440 : fromClock(end, profile.pace_active_end_min);
+      data.pace_timezone = controls.pace_timezone.value.trim();
+      data.pace_active_days = [...form.querySelectorAll('input[name="pace_active_days"]:checked')].reduce(
+        (mask, box) => mask | Number(box.value),
+        0
+      );
+      return data;
+    }
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const mode = form.querySelector('input[name="apply_mode"]:checked');
-      const bodyPayload = {
-        default_rewrite_level: Number(level.value),
-        cover_letter_mode: cover.value,
-        pace_max_per_day: Number(perDay.value),
-        pace_min_interval_minutes: Number(interval.value),
-        pace_active_start_min: fromClock(start.value, profile.pace_active_start_min),
-        pace_active_end_min: end.value === "23:59" ? 1440 : fromClock(end.value, profile.pace_active_end_min),
-        pace_timezone: zoneSelect.value.trim(),
-        ai_daily_budget_usd: Number(budget.value || 0).toFixed(2),
-        ghost_after_days: Number(ghost.value),
-        regions: splitList(regions.value.replace(/\s+/g, ",")).map((code) => code.toUpperCase()),
-      };
-      if (countrySelect.value) bodyPayload.country = countrySelect.value;
-      if (mode) bodyPayload.apply_mode = mode.value;
-      for (const [key] of TEXT_FIELDS) {
-        const val = inputs[key].value.trim();
-        if (val || profile[key]) bodyPayload[key] = val || null;
+      showMessage(status, "");
+      const data = payload();
+      if (!data.pace_active_days) {
+        const first = form.querySelector('input[name="pace_active_days"]');
+        first.setAttribute("aria-invalid", "true");
+        first.focus();
+        showMessage(status, "Choose at least one active day.", "error");
+        return;
       }
-      if (bodyPayload.contact_email === null) delete bodyPayload.contact_email;
-      const result = await send(`${API_BASE}/hunter/profile`, { method: "PUT", json: bodyPayload });
+      const result = await busy(save, () =>
+        send(`${API_BASE}/hunter/profile`, { method: "PUT", json: data, form })
+      );
       if (isDenied(result)) {
         ctx.onDenied?.();
         return;
@@ -240,22 +417,28 @@ export function createProfile(root, ctx) {
         showMessage(status, result.message, "error");
         return;
       }
-      isDirty = false;
-      showMessage(status, "Profile saved.", "ok");
-      ctx.announce?.("Profile saved.", "ok");
+      for (const node of form.querySelectorAll('[aria-invalid="true"]')) node.removeAttribute("aria-invalid");
+      profile = result.data || profile;
+      setDirty(false);
+      announce("Profile saved.", "ok");
       ctx.onProfile?.(result.data);
+      // Regions decide which questions apply; the setup checklist counts them.
+      ctx.invalidate?.("answers");
+      ctx.invalidate?.("pipeline");
     });
 
-    body.appendChild(form);
     if (profile.paused_at) {
-      const why = profile.paused_reason ? humanize(profile.paused_reason) : "Paused by you";
-      body.prepend(el("p", "hunter-msg hunter-msg--warn", `Hunter is currently paused (${why}).`));
+      const why = profile.paused_reason ? label(PAUSE_REASONS, profile.paused_reason) : "you paused Hunter";
+      body.appendChild(message(`Paused since ${formatDate(profile.paused_at, { time: false })}: ${why}.`, "warn"));
     }
+    body.appendChild(form);
     root.replaceChildren(node);
+    setDirty(false);
   }
 
   async function load() {
     const mine = ++seq;
+    ctx.setBeforeRefresh?.(beforeRefresh);
     if (!root.childNodes.length) root.replaceChildren(skeleton(6));
     const result = await send(`${API_BASE}/hunter/profile`);
     if (mine !== seq) return false;
@@ -273,10 +456,11 @@ export function createProfile(root, ctx) {
     return true;
   }
 
+  /* Sign-out or a lost role: the edits go, and with them the unload guard.
+     The next edit after a reload arms it again. */
   function clear() {
     seq += 1;
-    isDirty = false;
-    window.removeEventListener("beforeunload", onBeforeUnload);
+    setDirty(false);
     root.replaceChildren();
   }
 

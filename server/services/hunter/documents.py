@@ -23,15 +23,16 @@ from typing import Optional
 import structlog
 from fastapi import HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from server.models.hunter import HunterApplication, HunterDocument, HunterPosting, HunterSearch
 from server.models.hunter.document import MAX_DOCUMENT_BYTES
 from server.models.user import User
-from server.schemas.hunter import DocumentApplicationSummary, DocumentOut, DocumentsOut
+from server.schemas.hunter import DocumentApplicationSummary, DocumentListItem, DocumentOut, DocumentsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, profile as profile_service
+from server.services.hunter import budget, pipeline, profile as profile_service
 from server.services.hunter.common import coded, conflict, not_found, unprocessable, utcnow
 
 logger = structlog.get_logger(__name__)
@@ -42,6 +43,9 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 DOCX_MAX_UNCOMPRESSED = 20 * 1024 * 1024
 DOCX_MAX_ENTRIES = 1000
 PARSE_MAX_TOKENS = 4000
+# Statuses a job leaves for `queued` when its draft is deleted: it has nothing
+# left to review, so it waits to be tailored again.
+REQUEUE_ON_DELETE = frozenset({"ready_for_review", "needs_input"})
 
 # --- the structured resume ---------------------------------------------------------
 
@@ -211,8 +215,11 @@ def docx_text(content: bytes) -> str:
     return "\n".join(p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip())
 
 
-def to_out(document: HunterDocument, **kwargs) -> DocumentOut:
-    return DocumentOut(
+def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **kwargs) -> DocumentOut:
+    """The document's public fields. Reads nothing `list_documents` defers
+    (`content`, `text_plain`, `verification`): a lazy load there would raise
+    under the async session."""
+    return model(
         id=document.id,
         kind=document.kind,
         label=document.label,
@@ -233,13 +240,33 @@ def to_out(document: HunterDocument, **kwargs) -> DocumentOut:
 
 
 async def rename(db: AsyncSession, user: User, document_id: uuid.UUID, label: str) -> DocumentOut:
-    document = await owned(db, user.id, document_id)
-    if document.locked_at is not None:
+    """Relabel an unlocked master (R31). `label` arrives stripped and 1-120
+    characters (`DocumentUpdateIn`).
+
+    A conditional UPDATE rather than an ORM write: the lock check and the
+    write are one statement, so a document locked in between is a 409 here
+    and never reaches the ORM's `LockedDocumentError` (which would be a 500).
+    """
+    user_id = user.id
+    result = await db.execute(
+        update(HunterDocument)
+        .where(
+            HunterDocument.id == document_id,
+            HunterDocument.user_id == user_id,
+            HunterDocument.kind == "master_resume",
+            HunterDocument.locked_at.is_(None),
+        )
+        .values(label=label)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        # Nothing was written; say why: 404, then 409.
+        document = await owned(db, user_id, document_id)
+        if document.kind != "master_resume":
+            raise conflict("not_a_master")
         raise conflict("document_locked")
-    document.label = label.strip()[:120] or None
     await db.commit()
-    await db.refresh(document)
-    return to_out(document)
+    return to_out(await owned(db, user_id, document_id))
 
 
 async def upload(
@@ -278,10 +305,49 @@ async def upload(
     return to_out(document)
 
 
+def pinned_ids(applications) -> set[uuid.UUID]:
+    """Documents an application keeps as a record: every submitted document,
+    and the document of every application with an approved snapshot.
+
+    `applications` are rows or ORM objects with `submitted_document_id`,
+    `document_id` and `approved_snapshot_sha256`.
+    """
+    pinned: set[uuid.UUID] = set()
+    for app in applications:
+        if app.submitted_document_id is not None:
+            pinned.add(app.submitted_document_id)
+        if app.approved_snapshot_sha256 and app.document_id is not None:
+            pinned.add(app.document_id)
+    return pinned
+
+
+def delete_blocker(doc: HunterDocument, kids, pinned: set) -> Optional[str]:
+    """Why DELETE would refuse `doc`, or None. The one rule both `delete()`
+    and the list's `deletable` use (R32), so the two never disagree.
+
+    - `kept_as_record`: the document is locked, or an application pins it.
+    - `has_kept_copies`: one of its copies is locked or pinned, and deleting
+      a master takes its copies with it.
+    """
+    if doc.locked_at is not None or doc.id in pinned:
+        return "kept_as_record"
+    if any(kid.locked_at is not None or kid.id in pinned for kid in kids):
+        return "has_kept_copies"
+    return None
+
+
 async def list_documents(db: AsyncSession, user: User) -> DocumentsOut:
+    """Every document with what the Resumes tab needs to group and guard it,
+    in two queries: the documents without their bytes, and the applications
+    that reference any document."""
     rows = (
         await db.execute(
             select(HunterDocument)
+            .options(
+                defer(HunterDocument.content),
+                defer(HunterDocument.text_plain),
+                defer(HunterDocument.verification),
+            )
             .where(HunterDocument.user_id == user.id)
             .order_by(HunterDocument.created_at.desc(), HunterDocument.id)
         )
@@ -291,90 +357,73 @@ async def list_documents(db: AsyncSession, user: User) -> DocumentsOut:
         await db.execute(
             select(
                 HunterApplication.id,
+                HunterApplication.status,
                 HunterApplication.document_id,
                 HunterApplication.submitted_document_id,
                 HunterApplication.approved_snapshot_sha256,
-                HunterApplication.status,
                 HunterPosting.title,
                 HunterPosting.company,
             )
-            .outerjoin(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
-            .where(HunterApplication.user_id == user.id)
+            .join(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+            .where(
+                HunterApplication.user_id == user.id,
+                # The composite owned foreign key already pins the posting to the
+                # same user; this says so in the query too.
+                HunterPosting.user_id == user.id,
+                or_(
+                    HunterApplication.document_id.is_not(None),
+                    HunterApplication.submitted_document_id.is_not(None),
+                ),
+            )
+            .order_by(HunterApplication.id)
         )
     ).all()
 
-    submitted_doc_ids = {app.submitted_document_id for app in apps if app.submitted_document_id}
-    approved_doc_ids = {app.document_id for app in apps if app.approved_snapshot_sha256 and app.document_id}
+    pinned = pinned_ids(apps)
+    sent = {app.submitted_document_id for app in apps if app.submitted_document_id is not None}
 
+    # The application that sent a copy wins over one merely using it.
+    summaries = [
+        (app, DocumentApplicationSummary(id=app.id, title=app.title, company=app.company, status=app.status))
+        for app in apps
+    ]
     app_by_doc: dict[uuid.UUID, DocumentApplicationSummary] = {}
-    for app in apps:
-        summary = DocumentApplicationSummary(
-            id=app.id,
-            title=app.title,
-            company=app.company,
-            status=app.status,
-        )
-        if app.submitted_document_id:
+    for app, summary in summaries:
+        if app.submitted_document_id is not None:
             app_by_doc[app.submitted_document_id] = summary
-        if app.document_id:
+    for app, summary in summaries:
+        if app.document_id is not None:
             app_by_doc.setdefault(app.document_id, summary)
 
     children_by_parent: dict[uuid.UUID, list[HunterDocument]] = {}
     for row in rows:
-        if row.parent_id:
+        if row.parent_id is not None:
             children_by_parent.setdefault(row.parent_id, []).append(row)
 
     items = []
     for doc in rows:
-        if doc.kind == "master_resume":
-            children = children_by_parent.get(doc.id, [])
-            tailored_count = len(children)
-            if doc.locked_at is not None:
-                deletable = False
-                delete_blocked = "kept_as_record"
-            elif any(c.locked_at is not None for c in children) or any(c.id in submitted_doc_ids for c in children):
-                deletable = False
-                delete_blocked = "has_sent_copies"
-            elif doc.id in submitted_doc_ids or doc.id in approved_doc_ids:
-                deletable = False
-                delete_blocked = "kept_as_record"
-            else:
-                deletable = True
-                delete_blocked = None
-            items.append(
-                to_out(
-                    doc,
-                    tailored_count=tailored_count,
-                    deletable=deletable,
-                    delete_blocked=delete_blocked,
-                    state=None,
-                    application=None,
-                )
-            )
-        else:
-            if doc.id in submitted_doc_ids:
+        kids = children_by_parent.get(doc.id, [])
+        blocked = delete_blocker(doc, kids, pinned)
+        state = application = None
+        if doc.kind == "tailored_resume":
+            if doc.id in sent:
                 state = "sent"
-                deletable = False
-                delete_blocked = "kept_as_record"
-            elif doc.locked_at is not None:
+            elif doc.locked_at is not None or doc.id in pinned:
                 state = "approved"
-                deletable = False
-                delete_blocked = "kept_as_record"
             else:
                 state = "draft"
-                deletable = True
-                delete_blocked = None
-            items.append(
-                to_out(
-                    doc,
-                    tailored_count=None,
-                    deletable=deletable,
-                    delete_blocked=delete_blocked,
-                    state=state,
-                    application=app_by_doc.get(doc.id),
-                )
+            application = app_by_doc.get(doc.id)
+        items.append(
+            to_out(
+                doc,
+                DocumentListItem,
+                application=application,
+                state=state,
+                tailored_count=sum(1 for kid in kids if kid.kind == "tailored_resume"),
+                deletable=blocked is None,
+                delete_blocked=blocked,
             )
-
+        )
     return DocumentsOut(items=items)
 
 
@@ -428,10 +477,12 @@ async def activate(db: AsyncSession, user: User, document_id) -> DocumentOut:
 async def delete(db: AsyncSession, user: User, document_id) -> None:
     """Delete a document no application depends on.
 
-    A locked document, or a master with a locked descendant, is evidence of
-    what was sent and stays (409 `document_in_use`). Otherwise unlocked
-    tailored copies go with their master, and optional references to the
-    deleted rows are cleared first, since those foreign keys are NO ACTION.
+    A document `delete_blocker` names - locked or pinned, or a master with a
+    locked or pinned copy - is evidence of what was sent and stays (409
+    `document_in_use`). Otherwise its unlocked tailored copies go with it; a
+    job in `ready_for_review` or `needs_input` whose draft goes moves back to
+    `queued`; and optional references to the deleted rows are cleared first,
+    since those foreign keys are NO ACTION. All in one transaction.
     """
     document = await owned(db, user.id, document_id)
     children = (
@@ -439,25 +490,31 @@ async def delete(db: AsyncSession, user: User, document_id) -> None:
             select(HunterDocument).where(HunterDocument.user_id == user.id, HunterDocument.parent_id == document.id)
         )
     ).scalars().all()
-    if document.locked_at is not None or any(child.locked_at is not None for child in children):
-        raise conflict("document_in_use")
     doomed = [document.id] + [child.id for child in children]
-    referenced = (
+    # Only applications naming a doomed row can pin one, so this subset gives
+    # `delete_blocker` the same answer the full list does.
+    applications = (
         await db.execute(
-            select(HunterApplication.id).where(
+            select(HunterApplication)
+            .where(
                 HunterApplication.user_id == user.id,
                 or_(
+                    HunterApplication.document_id.in_(doomed),
                     HunterApplication.submitted_document_id.in_(doomed),
-                    and_(
-                        HunterApplication.approved_snapshot_sha256.is_not(None),
-                        HunterApplication.document_id.in_(doomed),
-                    ),
                 ),
             )
+            .order_by(HunterApplication.id)
         )
-    ).first()
-    if referenced is not None:
+    ).scalars().all()
+    if delete_blocker(document, children, pinned_ids(applications)) is not None:
         raise conflict("document_in_use")
+    # A job whose draft goes back to the queue, through the state machine so
+    # the ledger records why (R32).
+    for application in applications:
+        if application.document_id in doomed and application.status in REQUEUE_ON_DELETE:
+            await pipeline.transition(
+                db, application, "queued", actor="user", details={"via": "document_deleted"}
+            )
     for column in (HunterApplication.document_id, HunterApplication.cover_letter_document_id):
         await db.execute(
             update(HunterApplication)

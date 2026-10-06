@@ -5,10 +5,12 @@ import hashlib
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from server.models.hunter import HunterApplication, HunterApplicationEvent, HunterDocument
+from server.models.hunter._base import APPLICATION_STATUSES, OUTCOME_STATUSES
 from server.services.hunter import applications, pipeline
+from server.services.hunter.common import utcnow
 from server.services.hunter.render import extract_text
 from tests.backend.hunter_helpers import (
     SAMPLE_RESUME,
@@ -225,3 +227,77 @@ async def test_outcomes_follow_submission(async_client, bedrock):
         f"/api/hunter/applications/{application_id}/outcome", json={"outcome": "responded"}, headers=account.headers
     )
     assert backwards.status_code == 409
+
+
+# --- R35: allowed outcomes, for every status the table allows ------------------------------
+
+
+def _status_values(status):
+    """Columns a row in `status` needs to pass the table's CHECK constraints."""
+    values = {}
+    if status in OUTCOME_STATUSES:
+        values["submitted_at"] = utcnow()
+    if status in ("scheduled", "submitting"):
+        values["approved_snapshot_sha256"] = "a" * 64
+    if status == "submitting":
+        values.update(lease_token=uuid.uuid4().hex, lease_expires_at=utcnow())
+    return values
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", APPLICATION_STATUSES)
+async def test_allowed_outcomes_follow_the_state_machine(async_client, status):
+    account = await make_account(async_client, "modes-outcomes")
+    application_id = await make_application(account.user_id, status=status, **_status_values(status))
+    response = await async_client.get(f"/api/hunter/applications/{application_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    expected = [o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status, ())]
+    assert body["allowed_outcomes"] == expected
+    assert ("outcome" in body["allowed_actions"]) == bool(expected)
+
+
+# --- R35: section labels are computed when the card is read -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_section_labels_are_computed_at_read_time_for_an_unlabelled_diff(async_client, bedrock):
+    account = await _staff_with_master(async_client, "modes-labels", "review_each")
+    application_id = await make_application(account.user_id, status="queued")
+    detail = await _tailor(async_client, account, application_id, 1)
+    document_id = uuid.UUID(detail["package"]["document_id"])
+
+    # A package tailored before labels existed: the stored diff has none.
+    async with db_session() as db:
+        document = await db.get(HunterDocument, document_id)
+        verification = copy.deepcopy(document.verification)
+        for item in verification["diff"]:
+            item.pop("section_label", None)
+        await db.execute(
+            update(HunterDocument).where(HunterDocument.id == document_id).values(verification=verification)
+        )
+        await db.commit()
+
+    response = await async_client.get(f"/api/hunter/applications/{application_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    labels = {item["section"]: item["section_label"] for item in response.json()["package"]["diff"]}
+    assert labels == {
+        "summary": "Summary",
+        "e1": "Senior Software Engineer · Acme Payments",
+        "e2": "Software Engineer · Initech",
+    }
+
+
+def test_section_label_falls_back_to_the_position():
+    structured = {
+        "experience": [{"id": "e1", "title": "Engineer", "employer": ""}, {"id": "e2", "title": "", "employer": "X"}],
+        "projects": [{"id": "p1", "name": "Ledger"}, {"id": "p2", "name": "  "}],
+    }
+    assert applications.section_label("summary", None) == "Summary"
+    assert applications.section_label("e1", structured) == "Experience 1"
+    assert applications.section_label("e2", structured) == "Experience 2"
+    assert applications.section_label("e3", structured) == "Experience 3"
+    assert applications.section_label("p1", structured) == "Project · Ledger"
+    assert applications.section_label("p2", structured) == "Project 2"
+    assert applications.section_label("p1", None) == "Project 1"
+    assert applications.section_label("ed1", structured) is None

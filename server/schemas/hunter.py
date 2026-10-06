@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
 ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused"]
 RewriteLevel = Annotated[int, Field(ge=0, le=3)]
@@ -242,19 +242,33 @@ class DocumentOut(BaseModel):
     locked_at: Optional[datetime]
     parsed: bool
     created_at: Optional[datetime]
-    tailored_count: Optional[int] = None
-    deletable: bool = False
-    delete_blocked: Optional[str] = None
-    state: Optional[str] = None
+
+
+DeleteBlocked = Literal["kept_as_record", "has_kept_copies"]
+
+
+class DocumentListItem(DocumentOut):
+    """A document as `GET /hunter/documents` lists it (R32). `deletable` and
+    `delete_blocked` come from the same `delete_blocker()` DELETE uses."""
+
+    # Tailored copies: the application that sent it, else the one using it.
     application: Optional[DocumentApplicationSummary] = None
+    # Tailored copies only: `sent` is some application's submitted document,
+    # `approved` is locked or pinned by an approval, `draft` is neither.
+    state: Optional[Literal["draft", "approved", "sent"]] = None
+    # Masters: how many tailored copies were made from it.
+    tailored_count: int = 0
+    deletable: bool
+    delete_blocked: Optional[DeleteBlocked] = None
 
 
 class DocumentsOut(BaseModel):
-    items: list[DocumentOut]
+    items: list[DocumentListItem]
 
 
 class DocumentUpdateIn(BaseModel):
-    label: Annotated[str, Field(min_length=1, max_length=120)]
+    # Stripped before the length check, so a whitespace-only label is a 422.
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
 # --- searches -----------------------------------------------------------------
@@ -660,6 +674,9 @@ class RateRow(BaseModel):
     submitted: int
     responded: int
     response_rate: float
+    # `by_master_variant` only: the resume's label, else its filename, else
+    # "Deleted resume". `key` stays the master's id.
+    label: Optional[str] = None
 
 
 class MetricsOut(BaseModel):
@@ -675,25 +692,38 @@ class MetricsOut(BaseModel):
 # --- setup -------------------------------------------------------------------------
 
 
+ProfileField = Literal["legal_first_name", "legal_last_name", "contact_email", "phone_e164", "country", "regions"]
+
+
 class ActiveResumeOut(BaseModel):
     id: UUID
-    label: Optional[str] = None
+    # The label, else the filename.
+    name: str
 
 
 class CoreAnswersOut(BaseModel):
     answered: int
     total: int
+    # Unanswered core keys for the profile's regions, in catalog order.
+    missing: list[str]
 
 
 class MailSetupOut(BaseModel):
     connected: bool
     state: Optional[str] = None
+    provider: Optional[str] = None
 
 
 class SetupOut(BaseModel):
+    """`GET /hunter/setup` (R33). Read-only: it never creates the profile."""
+
     profile_ready: bool
+    profile_missing: list[ProfileField]
     active_resume: Optional[ActiveResumeOut] = None
+    # Non-archived masters.
     resumes: int
     core_answers: CoreAnswersOut
     mail: MailSetupOut
     applications: int
+    # Profile, a default resume, every core answer and a first job; mail is optional.
+    complete: bool

@@ -21,6 +21,7 @@ SAFE_GETS = [
     "/api/hunter/profile", "/api/hunter/catalog", "/api/hunter/answers", "/api/hunter/documents",
     "/api/hunter/searches", "/api/hunter/postings", "/api/hunter/applications", "/api/hunter/vault/accounts",
     "/api/hunter/mail", "/api/hunter/mail/messages", "/api/hunter/suggestions", "/api/hunter/metrics",
+    "/api/hunter/setup",
 ]
 
 

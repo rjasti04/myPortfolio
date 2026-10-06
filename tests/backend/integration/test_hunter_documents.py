@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from server.models.hunter import HunterApplication, HunterDocument
+from server.models.hunter import HunterApplication, HunterApplicationEvent, HunterDocument
 from server.services.hunter import documents as documents_service
 from tests.backend.hunter_helpers import (
     PDF_BYTES,
@@ -373,11 +373,11 @@ async def test_delete_master_with_sent_copies_is_blocked(async_client, bedrock):
     assert del_res.status_code == 409
     assert del_res.json()["detail"] == "document_in_use"
 
-    # In listing, master should show delete_blocked="has_sent_copies"
+    # In listing, master should show delete_blocked="has_kept_copies"
     items = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
     master_item = next(i for i in items if i["id"] == str(master_id))
     assert master_item["deletable"] is False
-    assert master_item["delete_blocked"] == "has_sent_copies"
+    assert master_item["delete_blocked"] == "has_kept_copies"
 
 
 @pytest.mark.asyncio
@@ -411,9 +411,10 @@ async def test_delete_master_with_draft_copies_cascades(async_client, bedrock):
 
 
 @pytest.mark.asyncio
-async def test_delete_active_master(async_client, bedrock):
+async def test_delete_active_master_leaves_none_active_and_promotes_nothing(async_client, bedrock):
     account = await make_account(async_client, "docs-del-active")
     master = (await _upload(async_client, account, PDF_BYTES, activate=True)).json()
+    other = (await _upload(async_client, account, docx_bytes(), name="other.docx")).json()
     master_id = uuid.UUID(master["id"])
 
     del_res = await async_client.delete(f"/api/hunter/documents/{master_id}", headers=account.headers)
@@ -421,4 +422,192 @@ async def test_delete_active_master(async_client, bedrock):
 
     setup_res = await async_client.get("/api/hunter/setup", headers=account.headers)
     assert setup_res.json()["active_resume"] is None
+    items = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    assert [(item["id"], item["active"]) for item in items] == [(other["id"], False)]
 
+
+
+# --- R31/R32: the list and DELETE share one rule; rename is masters only -------------------
+
+
+async def _doc(user_id, kind="master_resume", parent_id=None, locked=False, label=None):
+    doc_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(HunterDocument(
+            id=doc_id, user_id=user_id, kind=kind, parent_id=parent_id, mime="application/pdf",
+            filename=f"{kind}.pdf", label=label, content=PDF_BYTES, size_bytes=len(PDF_BYTES),
+            sha256=hashlib.sha256(doc_id.bytes).hexdigest(),
+            locked_at=documents_service.utcnow() if locked else None,
+        ))
+        await db.commit()
+    return doc_id
+
+
+# How the copy is used, per scenario: (copy locked, application status, application columns).
+SCENARIOS = {
+    "lone": None,
+    "draft": (False, "ready_for_review", {}),
+    # Approved but not yet locked: the case the first cut's list called a draft.
+    "approved": (False, "awaiting_submission", {"approved_snapshot_sha256": "a" * 64}),
+    "approved_locked": (True, "awaiting_submission", {"approved_snapshot_sha256": "a" * 64}),
+    "sent": (True, "submitted", {"approved_snapshot_sha256": "a" * 64, "submitted_at": documents_service.utcnow()}),
+}
+# (scenario, target) -> (deletable, delete_blocked, state of the copy)
+EXPECTED = {
+    ("lone", "master"): (True, None, None),
+    ("draft", "master"): (True, None, None),
+    ("draft", "copy"): (True, None, "draft"),
+    ("approved", "master"): (False, "has_kept_copies", None),
+    ("approved", "copy"): (False, "kept_as_record", "approved"),
+    ("approved_locked", "master"): (False, "has_kept_copies", None),
+    ("approved_locked", "copy"): (False, "kept_as_record", "approved"),
+    ("sent", "master"): (False, "has_kept_copies", None),
+    ("sent", "copy"): (False, "kept_as_record", "sent"),
+}
+
+
+async def _scenario(user_id, name):
+    """(master id, copy id or None, application id or None)."""
+    master_id = await _doc(user_id, label="Main")
+    usage = SCENARIOS[name]
+    if usage is None:
+        return master_id, None, None
+    locked, status, columns = usage
+    copy_id = await _doc(user_id, kind="tailored_resume", parent_id=master_id, locked=locked)
+    if status == "submitted":
+        columns = {**columns, "submitted_document_id": copy_id}
+    application_id = await make_application(
+        user_id, status=status, title="Staff Engineer", company="Acme", document_id=copy_id, **columns
+    )
+    return master_id, copy_id, application_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("scenario", "target"), sorted(EXPECTED), ids=lambda value: str(value))
+async def test_the_list_agrees_with_delete(async_client, scenario, target):
+    account = await make_account(async_client, "docs-agree")
+    master_id, copy_id, application_id = await _scenario(account.user_id, scenario)
+    target_id = master_id if target == "master" else copy_id
+
+    items = {
+        item["id"]: item
+        for item in (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    }
+    item = items[str(target_id)]
+    deletable, blocked, state = EXPECTED[(scenario, target)]
+    assert (item["deletable"], item["delete_blocked"], item["state"]) == (deletable, blocked, state)
+    if target == "master":
+        assert item["tailored_count"] == (0 if copy_id is None else 1)
+        assert item["application"] is None
+    else:
+        status = SCENARIOS[scenario][1]
+        assert item["application"] == {
+            "id": str(application_id), "title": "Staff Engineer", "company": "Acme", "status": status,
+        }
+
+    response = await async_client.delete(f"/api/hunter/documents/{target_id}", headers=account.headers)
+    if deletable:
+        assert response.status_code == 204, response.text
+    else:
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == "document_in_use"
+
+
+@pytest.mark.asyncio
+async def test_list_items_carry_no_file_bytes_fields_and_upload_returns_plain_document(async_client, bedrock):
+    account = await make_account(async_client, "docs-shape")
+    created = (await _upload(async_client, account, PDF_BYTES, label="Main")).json()
+    assert not {"deletable", "delete_blocked", "state", "tailored_count", "application"} & set(created)
+    item = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"][0]
+    assert {"deletable", "delete_blocked", "state", "tailored_count", "application"} <= set(item)
+    assert "content" not in item and "text_plain" not in item
+
+
+async def _events_for(application_id):
+    async with db_session() as db:
+        return (
+            await db.execute(
+                select(HunterApplicationEvent).where(HunterApplicationEvent.application_id == application_id)
+            )
+        ).scalars().all()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["ready_for_review", "needs_input"])
+async def test_deleting_a_draft_moves_its_job_back_to_the_queue(async_client, status):
+    account = await make_account(async_client, "docs-requeue")
+    master_id = await _doc(account.user_id)
+    draft_id = await _doc(account.user_id, kind="tailored_resume", parent_id=master_id)
+    application_id = await make_application(account.user_id, status=status, document_id=draft_id)
+
+    response = await async_client.delete(f"/api/hunter/documents/{draft_id}", headers=account.headers)
+    assert response.status_code == 204, response.text
+    async with db_session() as db:
+        application = await db.get(HunterApplication, application_id)
+        assert (application.status, application.document_id, application.version) == ("queued", None, 2)
+    events = await _events_for(application_id)
+    assert [(e.event_type, e.from_status, e.to_status, e.actor, e.details) for e in events] == [
+        ("transition", status, "queued", "user", {"via": "document_deleted"}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_master_requeues_the_jobs_of_its_drafts(async_client):
+    account = await make_account(async_client, "docs-requeue-master")
+    master_id = await _doc(account.user_id)
+    draft_id = await _doc(account.user_id, kind="tailored_resume", parent_id=master_id)
+    application_id = await make_application(account.user_id, status="needs_input", document_id=draft_id)
+    # A job in another state keeps its status; only its reference is cleared.
+    other_draft = await _doc(account.user_id, kind="tailored_resume", parent_id=master_id)
+    discovered = await make_application(account.user_id, status="discovered", document_id=other_draft)
+
+    response = await async_client.delete(f"/api/hunter/documents/{master_id}", headers=account.headers)
+    assert response.status_code == 204, response.text
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, application_id)).status == "queued"
+        untouched = await db.get(HunterApplication, discovered)
+        assert (untouched.status, untouched.document_id) == ("discovered", None)
+    assert len(await _events_for(application_id)) == 1
+    assert await _events_for(discovered) == []
+
+
+@pytest.mark.asyncio
+async def test_rename_strips_and_refuses_a_blank_label(async_client):
+    account = await make_account(async_client, "docs-rename-blank")
+    master_id = await _doc(account.user_id, label="Main")
+    renamed = await async_client.patch(
+        f"/api/hunter/documents/{master_id}", json={"label": "  Backend  "}, headers=account.headers
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["label"] == "Backend"
+    assert "deletable" not in renamed.json()
+    for label in ("   ", "", "x" * 121):
+        refused = await async_client.patch(
+            f"/api/hunter/documents/{master_id}", json={"label": label}, headers=account.headers
+        )
+        assert refused.status_code == 422, label
+    async with db_session() as db:
+        assert (await db.get(HunterDocument, master_id)).label == "Backend"
+
+
+@pytest.mark.asyncio
+async def test_rename_is_masters_only_and_owner_only(async_client):
+    owner = await make_account(async_client, "docs-rename-owner")
+    other = await make_account(async_client, "docs-rename-other")
+    master_id = await _doc(owner.user_id, label="Main")
+    copy_id = await _doc(owner.user_id, kind="tailored_resume", parent_id=master_id)
+
+    tailored = await async_client.patch(
+        f"/api/hunter/documents/{copy_id}", json={"label": "Mine"}, headers=owner.headers
+    )
+    assert tailored.status_code == 409 and tailored.json()["detail"] == "not_a_master"
+    foreign = await async_client.patch(
+        f"/api/hunter/documents/{master_id}", json={"label": "Mine"}, headers=other.headers
+    )
+    assert foreign.status_code == 404
+    missing = await async_client.patch(
+        f"/api/hunter/documents/{uuid.uuid4()}", json={"label": "Mine"}, headers=owner.headers
+    )
+    assert missing.status_code == 404
+    async with db_session() as db:
+        assert (await db.get(HunterDocument, master_id)).label == "Main"

@@ -203,14 +203,6 @@ def assemble(master: ResumeStructure, data: Any, jd_text: str) -> ResumeStructur
 
 def diff(master: ResumeStructure, output: ResumeStructure, verification: Optional[VerificationResult]) -> list[dict]:
     """What changed, bullet by bullet, for the approval card."""
-    section_labels: dict[str, str] = {"summary": "Professional Summary"}
-    for role in master.experience:
-        label = f"Experience · {role.employer}" if role.employer else f"Experience · {role.title}" if role.title else "Experience"
-        section_labels[role.id] = label
-    for project in master.projects:
-        label = f"Projects · {project.name}" if project.name else "Projects"
-        section_labels[project.id] = label
-
     master_text = {bullet.id: bullet.text for _, bullet in iter_bullets(master)}
     by_text = {text: bullet_id for bullet_id, text in master_text.items()}
     flags: dict[str, list[str]] = {}
@@ -219,24 +211,15 @@ def diff(master: ResumeStructure, output: ResumeStructure, verification: Optiona
     used: set[str] = set()
     items = []
     for section, bullet in iter_bullets(output):
-        sec_label = section_labels.get(section, section.capitalize())
         if bullet.text in by_text:
             used.add(by_text[bullet.text])
-            items.append({
-                "section": section,
-                "section_label": sec_label,
-                "bullet_id": bullet.id,
-                "kind": "kept",
-                "text": bullet.text,
-                "sources": bullet.sources,
-                "flags": flags.get(bullet.id, []),
-            })
+            items.append({"section": section, "bullet_id": bullet.id, "kind": "kept", "text": bullet.text,
+                          "sources": bullet.sources, "flags": flags.get(bullet.id, [])})
             continue
         known = [source for source in bullet.sources if source in master_text]
         used.update(known)
         items.append({
             "section": section,
-            "section_label": sec_label,
             "bullet_id": bullet.id,
             "kind": "reworded" if known else "added",
             "text": bullet.text,
@@ -246,16 +229,8 @@ def diff(master: ResumeStructure, output: ResumeStructure, verification: Optiona
         })
     for section, bullet in iter_bullets(master):
         if bullet.id not in used:
-            sec_label = section_labels.get(section, section.capitalize())
-            items.append({
-                "section": section,
-                "section_label": sec_label,
-                "bullet_id": bullet.id,
-                "kind": "removed",
-                "text": bullet.text,
-                "sources": [],
-                "flags": [],
-            })
+            items.append({"section": section, "bullet_id": bullet.id, "kind": "removed", "text": bullet.text,
+                          "sources": [], "flags": []})
     return items
 
 

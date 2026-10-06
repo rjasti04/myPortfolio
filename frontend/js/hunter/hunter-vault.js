@@ -2,15 +2,20 @@
  * The Vault tab: the logins Hunter keeps for employer portals (Workday,
  * Greenhouse and the rest), under `/hunter/vault/*`.
  *
- * - The server's `operator_access_notice` is shown above the add form, so
- *   nothing is stored before the user has read who can technically reach it.
+ * - The server's `operator_access_notice` comes first, then a purpose line,
+ *   then the account list, then "Add a portal account" in a <details>: nothing
+ *   is stored before the user has read who can technically reach it.
  * - Reveal, export and forget need a fresh step-up, and so does saving a
  *   password the user typed (an import, or rotating to one). A 403
  *   `step_up_required` opens a <dialog> asking for the password (and the
  *   6-digit code when /auth/me says 2FA is on), posts it to
  *   `POST /hunter/step-up`, then retries the original request once.
  * - A revealed password is removed from the DOM after 30 seconds - removed,
- *   not hidden, so it is not left in the tree for anything to read later.
+ *   not hidden, so it is not left in the tree for anything to read later. The
+ *   live region hears "shown" once and "hidden again" once; the countdown in
+ *   between is visible text, stepped by setTimeout, never announced.
+ * - An error from Reveal, Rotate or Forget shows on that account's row, an
+ *   export error by the Export button, an add error inside the add form.
  * - A generated password is shown once, masked, with a show toggle.
  *
  * Nothing secret is written to localStorage or sessionStorage; every secret
@@ -18,36 +23,44 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, emptyState, failureCard, skeleton } from "../admin-ui.js";
-import { confirmAction } from "../confirm-dialog.js";
+import { el, badge, card, emptyState, failureCard, formatDate, skeleton } from "../admin-ui.js";
 import {
-  armedButton,
+  announce,
+  busy,
   button,
+  confirmFirst,
   downloadBlob,
   field,
-  humanize,
   input,
   isDenied,
   select,
   send,
   showMessage,
 } from "./hunter-api.js";
-import { vendorLabel } from "./hunter-labels.js";
+import { PORTAL_STATES, label, vendorLabel } from "./hunter-labels.js";
 
 /** How long a revealed password stays in the page. */
 export const REMASK_MS = 30_000;
+const TICK_MS = 1_000;
 
-const VENDORS = [
-  ["workday", "Workday"],
-  ["greenhouse", "Greenhouse"],
-  ["lever", "Lever"],
-  ["ashby", "Ashby"],
-  ["icims", "iCIMS"],
-  ["taleo", "Taleo"],
-  ["smartrecruiters", "SmartRecruiters"],
-  ["successfactors", "SuccessFactors"],
-  ["other", "Other"],
-];
+const PURPOSE =
+  "Keep the logins you create on employer job portals in one place. Passwords are encrypted, " +
+  "and showing or exporting one asks for your password and authenticator code.";
+
+/** The vendors `PortalAccountIn.vendor` accepts, labelled by hunter-labels. */
+const PORTAL_VENDORS = [
+  "workday",
+  "greenhouse",
+  "lever",
+  "ashby",
+  "icims",
+  "taleo",
+  "smartrecruiters",
+  "successfactors",
+  "other",
+].map((key) => [key, vendorLabel(key)]);
+
+const countdownText = (seconds) => `Hides in ${seconds} s`;
 
 function openDialog(dialog) {
   if (typeof dialog.showModal === "function") {
@@ -70,16 +83,19 @@ function closeDialog(dialog) {
 export function createVault(root, ctx) {
   let seq = 0;
   let dialog = null;
-  const revealed = new Map(); // account id -> { node, slot, timer }
-  const status = el("div", "hunter-msg-slot");
+  const revealed = new Map(); // account id -> { node, slot, timer, ticks, drop }
   const secretHost = el("div", "hunter-secret-host");
 
   // --- step-up -----------------------------------------------------------------
 
   function stepUp() {
+    const mine = seq;
     return new Promise((resolve) => {
       dialog?.remove();
       dialog = el("dialog", "hunter-dialog");
+      // This call's own dialog: a later step-up or a sign-out replaces
+      // `dialog`, and finishing must never close or answer for that one.
+      const own = dialog;
       dialog.id = "hunter-stepup";
       dialog.setAttribute("aria-labelledby", "hunter-stepup-title");
       const form = el("form", "hunter-form");
@@ -125,10 +141,10 @@ export function createVault(root, ctx) {
         settled = true;
         password.value = "";
         if (code) code.value = "";
-        closeDialog(dialog);
-        dialog.remove();
-        dialog = null;
-        resolve(ok);
+        closeDialog(own);
+        own.remove();
+        if (dialog === own) dialog = null;
+        resolve(ok && mine === seq);
       };
       cancel.addEventListener("click", () => finish(false));
       dialog.addEventListener("cancel", (event) => {
@@ -155,9 +171,9 @@ export function createVault(root, ctx) {
         }
         const body = { password: password.value };
         if (code) body.code = code.value.trim();
-        confirm.disabled = true;
-        const result = await send(`${API_BASE}/hunter/step-up`, { method: "POST", json: body });
-        confirm.disabled = false;
+        const result = await busy(confirm, () =>
+          send(`${API_BASE}/hunter/step-up`, { method: "POST", json: body, form })
+        );
         if (result.ok) {
           finish(true);
           return;
@@ -188,7 +204,9 @@ export function createVault(root, ctx) {
     return result;
   }
 
-  function handled(result) {
+  /** True when `result` needs no more handling: cancelled, denied, or an
+   *  error, which is written inline into `host` (role="alert"). */
+  function handled(result, host) {
     if (result === null) return true;
     if (isDenied(result)) {
       clear();
@@ -196,7 +214,7 @@ export function createVault(root, ctx) {
       return true;
     }
     if (!result.ok) {
-      showMessage(status, result.message, "error");
+      showMessage(host, result.message, "error");
       return true;
     }
     return false;
@@ -204,16 +222,21 @@ export function createVault(root, ctx) {
 
   // --- secrets in the page ---------------------------------------------------------
 
-  function remask(id) {
+  /** Removes a revealed password from the page. `quiet` skips the "hidden
+   *  again" announcement, for a re-render, a re-reveal or sign-out. */
+  function remask(id, { quiet = false } = {}) {
     const entry = revealed.get(id);
     if (!entry) return;
     clearTimeout(entry.timer);
+    entry.ticks.forEach(clearTimeout);
+    entry.drop();
     entry.node.remove();
     revealed.delete(id);
     if (entry.slot.isConnected) {
       entry.slot.replaceChildren(el("span", "hunter-masked", "••••••"));
       entry.slot.removeAttribute("data-revealed");
     }
+    if (!quiet) announce("Password hidden again.");
   }
 
   function copyButton(getText, label) {
@@ -222,35 +245,55 @@ export function createVault(root, ctx) {
     copy.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(getText());
-        ctx.announce?.("Copied.", "ok");
+        announce("Copied.", "ok");
       } catch {
-        ctx.announce?.("Copy is not available here; select the text instead.", "warn");
+        announce("Copy is not available here; select the text instead.", "warn");
       }
     });
     return copy;
   }
 
-  async function reveal(account, slot) {
+  async function reveal(account, slot, host) {
+    const mine = seq;
+    showMessage(host, "");
     const result = await withStepUp(() =>
       send(`${API_BASE}/hunter/vault/accounts/${account.id}/reveal`, { method: "POST" })
     );
-    if (handled(result)) return;
-    remask(account.id);
+    // Signed out or re-gated while the request was in flight: the password
+    // must not be written anywhere, announced or kept for 30 s.
+    if (mine !== seq) return;
+    if (handled(result, host)) return;
+    remask(account.id, { quiet: true });
     let secret = result.data.password;
+    const seconds = Math.round(REMASK_MS / TICK_MS);
     const node = el("span", "hunter-secret");
-    node.append(el("code", "hunter-secret-value", secret), copyButton(() => secret, "Copy the password"));
+    node.append(el("code", "hunter-secret-value", secret), copyButton(() => secret || "", "Copy the password"));
     const hide = button("Hide", { iconName: "eye-slash", label: "Hide the password" });
     hide.classList.add("admin-btn--sm");
     hide.addEventListener("click", () => remask(account.id));
-    node.appendChild(hide);
+    // Visible only: the live region hears the start and the end, not each second.
+    const countdown = el("span", "hunter-countdown", countdownText(seconds));
+    node.append(hide, countdown);
     slot.replaceChildren(node);
     slot.dataset.revealed = "true";
-    const timer = setTimeout(() => {
-      secret = null;
-      remask(account.id);
-    }, REMASK_MS);
-    revealed.set(account.id, { node, slot, timer });
-    ctx.announce?.("Password shown for 30 seconds.", "info");
+    const entry = {
+      node,
+      slot,
+      // One timer removes the value at exactly REMASK_MS.
+      timer: setTimeout(() => remask(account.id), REMASK_MS),
+      // The countdown's steps are all timed from the reveal, not chained, so
+      // they cannot drift from the timer above. The last one reads "1 s".
+      ticks: Array.from({ length: seconds - 1 }, (_, index) =>
+        setTimeout(() => {
+          countdown.textContent = countdownText(seconds - index - 1);
+        }, (index + 1) * TICK_MS)
+      ),
+      drop: () => {
+        secret = null;
+      },
+    };
+    revealed.set(account.id, entry);
+    announce("Password shown for 30 seconds.");
   }
 
   /** A password the server generated, shown once, masked until asked. */
@@ -290,62 +333,79 @@ export function createVault(root, ctx) {
 
   // --- the screens ---------------------------------------------------------------
 
-  async function exportCsv() {
-    const confirmed = await confirmAction({
-      title: "Export decrypted credentials?",
-      body: "This downloads a plaintext CSV file of your saved portal credentials. Keep this file secure and delete it when done.",
-      confirmLabel: "Export plaintext",
+  /** Confirm, then step-up, then the download. Cancelling either sends nothing
+   *  past that point. */
+  async function exportCsv(host) {
+    showMessage(host, "");
+    const confirmed = await confirmFirst({
+      title: "Export your portal passwords?",
+      body:
+        "The file holds every saved portal password in plain text. Anyone who opens it can sign in " +
+        "to those portals. Keep it somewhere safe and delete it when you are done.",
+      confirmLabel: "Export passwords",
       destructive: true,
     });
     if (!confirmed) return;
+    const mine = seq;
     const result = await withStepUp(() => send(`${API_BASE}/hunter/vault/export`, { method: "POST", as: "text" }));
-    if (handled(result)) return;
+    if (mine !== seq) return; // signed out meanwhile: never download the plaintext file
+    if (handled(result, host)) return;
     downloadBlob(new Blob([result.data || ""], { type: "text/csv" }), "hunter-portal-accounts.csv");
-    ctx.announce?.("Export downloaded. It holds passwords in plain text: delete it when done.", "warn");
+    announce("Export downloaded. It holds passwords in plain text: delete it when done.", "warn");
   }
 
-  async function forget(account) {
+  async function forget(account, host) {
     const result = await withStepUp(() =>
       send(`${API_BASE}/hunter/vault/accounts/${account.id}`, { method: "DELETE" })
     );
-    if (handled(result)) return;
-    ctx.announce?.("Account forgotten.", "ok");
+    if (handled(result, host)) return;
+    announce("Account forgotten.", "ok");
     await load();
   }
 
-  function rotateForm(account, host) {
+  function rotateForm(account, host, rowStatus) {
     const form = el("form", "hunter-form hunter-form--inline");
     form.noValidate = true;
-    const mode = select([["generate", "Generate a new password"], ["import", "I changed it myself"]], "generate");
-    const password = input("password", { autocomplete: "new-password", maxlength: 256 });
+    const mode = select([["generate", "Generate a new password"], ["import", "I changed it myself"]], "generate", {
+      name: "mode",
+    });
+    const password = input("password", { name: "password", autocomplete: "new-password", maxlength: 256 });
     const passwordField = field("New password", password);
     passwordField.hidden = true;
     mode.addEventListener("change", () => {
       passwordField.hidden = mode.value !== "import";
     });
     const cancel = button("Cancel", { iconName: "times" });
-    cancel.addEventListener("click", () => host.replaceChildren());
-    form.append(field("Rotate", mode), passwordField, button("Rotate", { variant: "primary", iconName: "rotate-right", type: "submit" }), cancel);
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    cancel.addEventListener("click", () => {
+      showMessage(rowStatus, "");
+      host.replaceChildren();
+    });
+    const save = button("Rotate", { variant: "primary", iconName: "rotate-right", type: "submit" });
+    form.append(field("Rotate", mode), passwordField, save, cancel);
+    async function submitRotate() {
+      showMessage(rowStatus, "");
       const body = { mode: mode.value };
       if (mode.value === "import") {
         if (!password.value) {
-          showMessage(status, "Enter the new password.", "error");
+          showMessage(rowStatus, "Enter the new password.", "error");
           password.focus();
           return;
         }
         body.password = password.value;
       }
       const result = await withStepUp(() =>
-        send(`${API_BASE}/hunter/vault/accounts/${account.id}/rotate`, { method: "POST", json: body })
+        send(`${API_BASE}/hunter/vault/accounts/${account.id}/rotate`, { method: "POST", json: body, form })
       );
       password.value = "";
-      if (handled(result)) return;
+      if (handled(result, rowStatus)) return;
       host.replaceChildren();
       await load();
       if (result.data?.generated_password) showOnce(result.data.generated_password, "New password");
-      ctx.announce?.("Password rotated.", "ok");
+      announce("Password rotated.", "ok");
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void busy(save, submitRotate);
     });
     host.replaceChildren(form);
     mode.focus();
@@ -358,7 +418,7 @@ export function createVault(root, ctx) {
     form.noValidate = true;
     form.id = "hunter-vault-add";
     const mode = select([["import", "I have a password"], ["generate", "Generate one for me"]], "import", { name: "mode" });
-    const vendor = select(VENDORS, "workday", { name: "vendor" });
+    const vendor = select(PORTAL_VENDORS, "workday", { name: "vendor" });
     const loginUrl = input("url", { name: "login_url", required: true, autocomplete: "off", placeholder: "Portal sign-in address" });
     const email = input("email", { name: "login_email", required: true, autocomplete: "off" });
     const username = input("text", { name: "username", autocomplete: "off", maxlength: 255 });
@@ -368,6 +428,8 @@ export function createVault(root, ctx) {
     mode.addEventListener("change", () => {
       passwordField.hidden = mode.value !== "import";
     });
+    const addStatus = el("div", "hunter-msg-slot hunter-vault-add-msg");
+    const save = button("Save account", { variant: "primary", iconName: "lock", type: "submit" });
     form.append(
       field("How", mode),
       field("Portal", vendor),
@@ -376,10 +438,11 @@ export function createVault(root, ctx) {
       field("Username (if different)", username),
       field("Company", company),
       passwordField,
-      button("Save account", { variant: "primary", iconName: "lock", type: "submit" })
+      addStatus,
+      save
     );
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    async function submitAdd() {
+      showMessage(addStatus, "");
       let url = null;
       try {
         url = new URL(loginUrl.value.trim());
@@ -387,12 +450,12 @@ export function createVault(root, ctx) {
         url = null;
       }
       if (!url || url.protocol !== "https:") {
-        showMessage(status, "The sign-in address must be a full https link.", "error");
+        showMessage(addStatus, "The sign-in address must be a full https link.", "error");
         loginUrl.focus();
         return;
       }
       if (!email.value.trim()) {
-        showMessage(status, "Enter the sign-in email.", "error");
+        showMessage(addStatus, "Enter the sign-in email.", "error");
         email.focus();
         return;
       }
@@ -401,20 +464,26 @@ export function createVault(root, ctx) {
       if (company.value.trim()) body.company_name = company.value.trim();
       if (mode.value === "import") {
         if (!password.value) {
-          showMessage(status, "Enter the portal password, or choose to generate one.", "error");
+          showMessage(addStatus, "Enter the portal password, or choose to generate one.", "error");
           password.focus();
           return;
         }
         body.password = password.value;
       }
-      const result = await withStepUp(() => send(`${API_BASE}/hunter/vault/accounts`, { method: "POST", json: body }));
+      const result = await withStepUp(() =>
+        send(`${API_BASE}/hunter/vault/accounts`, { method: "POST", json: body, form })
+      );
       password.value = "";
-      if (handled(result)) return;
+      if (handled(result, addStatus)) return;
       form.reset();
       passwordField.hidden = false;
       await load();
       if (result.data?.generated_password) showOnce(result.data.generated_password, "Generated password");
-      ctx.announce?.("Portal account saved.", "ok");
+      announce("Portal account saved.", "ok");
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void busy(save, submitAdd);
     });
     details.appendChild(form);
     return details;
@@ -424,28 +493,55 @@ export function createVault(root, ctx) {
     const row = el("li", "hunter-list-item hunter-account");
     row.dataset.id = account.id;
     const text = el("div", "hunter-list-text");
-    const title = el("span", "hunter-list-title", account.company_name || account.tenant_host || vendorLabel(account.vendor));
-    title.appendChild(badge(vendorLabel(account.vendor), "info"));
-    if (account.rotation_recommended) title.appendChild(badge("Rotate soon", "warn"));
-    if (account.state && account.state !== "active") title.appendChild(badge(humanize(account.state), "muted"));
-    text.append(title, el("span", "hunter-hint", account.username ? `${account.login_email} · ${account.username}` : account.login_email));
+    const vendor = vendorLabel(account.vendor);
+    const title = el("span", "hunter-list-title", account.company_name || account.tenant_host || vendor);
+    title.appendChild(badge(vendor, "info"));
+    const state = PORTAL_STATES[account.state];
+    if (account.state) title.appendChild(badge(label(PORTAL_STATES, account.state), state?.tone || "muted"));
+    if (account.rotation_recommended) title.appendChild(badge("Rotate recommended", "warn"));
+    const meta = el("span", "hunter-account-meta");
+    if (account.tenant_host) meta.appendChild(el("span", "hunter-account-host", account.tenant_host));
+    meta.appendChild(
+      el("span", "", account.username ? `${account.login_email} · ${account.username}` : account.login_email)
+    );
+    meta.appendChild(
+      el(
+        "span",
+        "",
+        account.last_login_at
+          ? `Last login ${formatDate(account.last_login_at, { time: false })}`
+          : "No login recorded"
+      )
+    );
+    text.append(title, meta);
     const slot = el("span", "hunter-secret-slot");
     slot.appendChild(el("span", "hunter-masked", account.has_password ? "••••••" : "No password stored"));
     text.appendChild(slot);
-    const rowStatus = el("div", "hunter-msg-slot");
+    const rowStatus = el("div", "hunter-msg-slot hunter-account-msg");
     const actions = el("div", "hunter-action-row");
     const name = account.company_name || account.login_email;
     if (account.has_password) {
       const show = button("Reveal", { iconName: "eye", label: `Reveal the password for ${name}` });
       show.classList.add("admin-btn--sm", "hunter-reveal");
-      show.addEventListener("click", () => reveal(account, slot));
+      show.addEventListener("click", () => busy(show, () => reveal(account, slot, rowStatus)));
       actions.appendChild(show);
     }
     const rotateHost = el("div", "hunter-rotate-host");
     const rotate = button("Rotate", { iconName: "rotate-right", label: `Rotate the password for ${name}` });
     rotate.classList.add("admin-btn--sm");
-    rotate.addEventListener("click", () => rotateForm(account, rotateHost));
-    const del = armedButton("Forget", "Confirm forget", () => forget(account), { label: `Forget ${name}` });
+    rotate.addEventListener("click", () => rotateForm(account, rotateHost, rowStatus));
+    const del = button("Forget", { variant: "danger", iconName: "trash-can", label: `Forget ${name}` });
+    del.addEventListener("click", () =>
+      busy(del, async () => {
+        showMessage(rowStatus, "");
+        const confirmed = await confirmFirst({
+          title: `Forget ${name}?`,
+          body: "Hunter deletes this portal account and its stored password. The account on the employer's site is not touched.",
+          confirmLabel: "Forget account",
+        });
+        if (confirmed) await forget(account, rowStatus);
+      })
+    );
     del.classList.add("admin-btn--sm");
     actions.append(rotate, del);
     row.append(text, actions, rowStatus, rotateHost);
@@ -453,24 +549,28 @@ export function createVault(root, ctx) {
   }
 
   function render(data) {
-    for (const id of [...revealed.keys()]) remask(id);
+    for (const id of [...revealed.keys()]) remask(id, { quiet: true });
     const notice = el("div", "hunter-notice");
     notice.id = "hunter-vault-notice";
     notice.setAttribute("role", "note");
     notice.append(el("strong", "", "Who can see these: "), el("span", "", data.operator_access_notice));
+    const purpose = el("p", "hunter-hint hunter-vault-purpose", PURPOSE);
 
-    const { node, body } = card({ title: "Portal accounts", iconName: "key", meta: String(data.items.length) });
-    const exportBtn = button("Export CSV", { iconName: "download" });
-    exportBtn.addEventListener("click", exportCsv);
-    body.appendChild(exportBtn);
     const live = data.items.filter((account) => !account.purged_at);
+    const { node, body } = card({ title: "Portal accounts", iconName: "key", meta: String(live.length) });
     if (!live.length) body.appendChild(emptyState("No portal accounts saved.", "key"));
     else {
-      const list = el("ul", "hunter-list");
+      const list = el("ul", "hunter-list hunter-vault-list");
       for (const account of live) list.appendChild(accountRow(account));
       body.appendChild(list);
     }
-    root.replaceChildren(notice, status, secretHost, node, addForm());
+    const exportRow = el("div", "hunter-action-row");
+    const exportStatus = el("div", "hunter-msg-slot");
+    const exportBtn = button("Export CSV", { iconName: "download" });
+    exportBtn.addEventListener("click", () => busy(exportBtn, () => exportCsv(exportStatus)));
+    exportRow.appendChild(exportBtn);
+    body.append(exportRow, exportStatus);
+    root.replaceChildren(notice, purpose, secretHost, node, addForm());
   }
 
   async function load() {
@@ -493,14 +593,13 @@ export function createVault(root, ctx) {
 
   function clear() {
     seq += 1;
-    for (const id of [...revealed.keys()]) remask(id);
+    for (const id of [...revealed.keys()]) remask(id, { quiet: true });
     if (dialog) {
       closeDialog(dialog);
       dialog.remove();
       dialog = null;
     }
     secretHost.replaceChildren();
-    showMessage(status, "");
     root.replaceChildren();
   }
 

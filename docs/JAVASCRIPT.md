@@ -125,7 +125,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (431 lines)
+### `admin.js` (434 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -1576,110 +1576,273 @@ written to `localStorage` or `sessionStorage`. Every API URL is written at the
 call site as `${API_BASE}/hunter/...`, the form
 `test_frontend_api_contract.py` greps for.
 
-### `hunter.js` (415 lines)
+### `hunter.js` (462 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
 no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
-account menu (Hunter current, Admin Panel beside it), the eight ARIA tabs -
-Pipeline, Resumes, Answers, Profile, Email, Vault, Searches, Insights - each
-loading when first opened and on the refresh button, with the open tab in the
-hash, driving pushState browser history, with mobile select switching at ≤640px.
-After admission it consumes `?mail=` from the OAuth callback (opening Email)
-and then lets `hunter-share.js` post any link that arrived early.
+account menu (Hunter current, Admin Panel beside it) and the eight ARIA tabs,
+in the order `TABS` exports - Home (`#pipeline`), Resumes, Profile, Answers,
+Email, Vault, Searches, Insights (`#dashboard`) - each loading when first
+opened and again on the refresh button. At `(width <= 768px), (orientation:
+portrait)` a labelled `<select>`, outside the tab strip and the header,
+replaces the strip.
 
-### `hunter-labels.js` (179 lines)
+`selectTab(id, { history, focus })` writes the open tab into the URL (Home is
+the bare page): a click or the select pushes, arrow keys, the gate's first
+selection and the `?mail=` return replace, and the single `hashchange`
+listener follows Back and Forward with `history: "none"`. There is no
+`popstate` listener, so Back selects a tab once. The select never moves focus.
 
-Single source of truth for human-readable labels, tones, next-step guidance, and
-block reasons across all Hunter UI modules (R36). Maps application statuses,
-block reasons, apply modes, rewrite levels, answer modes/sources, vendors, mail
-states/providers/OAuth reasons, and claim reasons so that raw server identifiers
-never appear unformatted on the interface.
+Every tab module gets the exported `ctx`: `user`, `announce`, `onDenied`, the
+profile's regions, and four hooks - `invalidate(tabId)` (the next selection
+reloads that tab), `openTab(tabId)` (selects and pushes), `openApplication(id)`
+(selects Home, pushes, then opens that review card through the pipeline's
+`openReview`) and `setBeforeRefresh(fn)` (Refresh awaits `fn(activeTab)` and
+stops on `false`). `selectTab` and `openReview` remain as aliases of `openTab`
+and `openApplication`; `hunter-share.js` gets `openApplication` as its
+`openReview`, so "Open it" renders after a paste, share-target or bookmarklet
+add. `clearPrivateContent()` drops the refresh hook without calling it and
+dismisses an open confirm (`dismissConfirm()`). After admission it consumes
+`?mail=` from the OAuth callback (opening Email) and then lets
+`hunter-share.js` post any link that arrived early.
 
-### `hunter-api.js` (314 lines)
+### `hunter-labels.js` (316 lines)
+
+The one map from the server's codes to words (R36). Every key is a value the
+server sends, read from its own constants, and
+`tests/backend/unit/test_hunter_labels_contract.py` holds the two sides
+together. Maps: `STATUSES` (label, tone, board group - `progress`, `employer`
+or `closed` - and next step, Phase-2 states included), `BLOCK_REASONS`,
+`APPLY_MODES`, `REWRITE_LEVELS`, `ANSWER_MODES`, `ANSWER_SOURCES`, `VENDORS`,
+`MAIL_PROVIDERS`, `MAIL_STATES`, `MAIL_CLASSES`, `OAUTH_REASONS`,
+`WORKPLACE_TYPES`, `DELETE_BLOCKED`, `PAUSE_REASONS`, `FLAG_KINDS` and
+`CLAIM_REASONS`. Readers: `label(map, value)`, `statusLabel`/`statusTone`/
+`statusNextStep`/`statusGroup`, `blockReasonLabel`, `vendorLabel`,
+`rewriteLevelLabel`, `applyModeLabel`, the `mail*Label`/`mailStateTone` and
+`oauthReasonLabel` readers, `workplaceLabel`, `flagLabel` (a diff flag such
+as `number:40%`) and `claimReasons`. A tone is an `admin-badge--*` modifier.
+`humanize()` is only the fallback for a code the file has not learnt yet.
+
+### `hunter-api.js` (398 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
-{json, as})` wraps `authenticatedFetch`, never throws (a network failure is
-`status: 0`) and returns `{ok, status, data, code, message}`, where `message`
-is `describeError()`'s sentence for the coded refusals (`step_up_required`,
-`phase_unavailable`, `snapshot_mismatch`, `l3_claims_unacknowledged`,
-`ai_budget_exhausted`, `ai_busy`, version conflicts) and the status classes.
-`isDenied()` separates a lost role from a step-up prompt. DOM helpers: labelled
-`field()`, `input()`, `select()`, `button()`, an inline `message()`, `busy(button, promise)`
-for loading states, the page's `announce()` live region and `clearAnnounce()`,
-destructive confirmations through `confirmAction()`, `downloadBlob()`, and `safeHref()`,
-which refuses any non-http(s) link a server value could carry.
+{json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
+is `status: 0`) and returns `{ok, status, data, code, message}`.
+`describeError(error, form)` turns a refusal into a next-step sentence from
+`MESSAGES` (every coded refusal the server raises) or the status class; given
+the submitted `form`, a 422's field paths mark the matching labelled fields
+`aria-invalid` and focus the first. An unknown string detail is shown as
+sent, through `textContent`. `CONFLICT_CODES` names the version conflicts,
+and `isDenied()` separates a lost role from a step-up prompt.
 
-### `hunter-pipeline.js` (346 lines)
+DOM helpers: labelled `field()`, `input()`, `select()`, `button()`, `nextId()`;
+an inline `message()`/`showMessage()`, where only an error is `role="alert"`;
+`announce()`/`clearAnnounce()` for the visually hidden polite `#hunter-status`
+(info only). `busy(button, promise)` marks the button `aria-disabled` and
+`aria-busy="true"` behind a click guard - never `disabled`, so focus stays -
+and restores it in `finally`. `confirmFirst()` is `confirmAction()` with
+`destructive` defaulting to true and refusing while any `<dialog open>` (the
+step-up) is up; `dismissConfirm()` cancels an open one. Also `downloadBlob()`,
+`formatValue()`, `splitList()` and `safeHref()`, which refuses any
+non-http(s) link a server value could carry. `humanize` is re-exported from
+`hunter-labels.js`.
 
-`createPipeline(root, ctx)` - the Home tab: the "Get set up" checklist
-(`GET /hunter/setup`), the "Your next steps" queue (`needs_input`, `queued`,
-`ready_for_review`, `awaiting_submission`), the suggestions inbox (`GET /hunter/suggestions`,
-Accept/Dismiss through `POST /hunter/suggestions/{id}/approve|decline`), and the
-status board grouped by lifecycle stages (In progress, With employer, Closed)
-with column counts from the server. A tile opens the approval card above the board.
+### `hunter-pipeline.js` (508 lines)
 
-### `hunter-review.js` (493 lines)
+`createPipeline(root, ctx)` - the Home tab. Its opening requests (applications,
+suggestions and `GET /hunter/setup`) go out in one `Promise.all` behind one denial
+check.
 
-`createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`:
-prominent heading, next-step panel first with master resume selector for tailoring,
-resume diff with unchanged bullets expandable, checkboxes per unverified claim
-unlocking Approve, planned answers with unmasking, and confirmation for destructive/final
-actions. Every write carries `version`; a 409 conflict or `snapshot_mismatch`
-reloads the card with the reason.
+- **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
+  basics (the missing fields in words), key answers ("n of total", the server's
+  total), email (optional) and first job. Each item states Done or To do in words,
+  and its button opens the item's tab through `ctx.openTab`; the first-job button
+  focuses the link field. The checklist is hidden once the server says `complete`,
+  and a failed `/setup` (404 included) hides it silently.
+- **"Your next steps"** (`#hunter-needs-input`) lists `needs_input`, `ready_for_review`,
+  `awaiting_submission` and `queued`, most urgent first. Each row shows the job, the
+  status label and the action from `hunter-labels.js` (for `needs_input`, the block
+  reason's label).
+- **Suggestions** read "Mark as {status}" and "Dismiss" through
+  `POST /hunter/suggestions/{id}/approve|decline`. Marking as submitted (non-destructive),
+  rejected or withdrawn confirms first through `confirmFirst`, and a 409
+  `suggestion_decided` is shown inline after a reload.
+- **The board** groups per-status columns (with the server's counts) into In
+  progress, With employer and Closed, where Closed is a `<details>` that is folded but
+  still rendered. Tiles show the title (else "Job at {host}"), a status chip, the age
+  and the fit score, and open the approval card. Columns stack at
+  `(width <= 768px), (orientation: portrait)`.
 
-### `hunter-profile.js` (284 lines)
+### `hunter-review.js` (655 lines)
 
-`createProfile(root, ctx)` - `GET`/`PUT /hunter/profile`. Sections ordered as
-About you, How Hunter works (apply mode, rewrite level, with Phase 2 modes disabled),
-and Pace & budget. Includes Intl time-zone select, country select, region checkboxes,
-and a guard against unsaved dirty changes on refresh.
+`createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
+(spec R35). The heading is the job title (else "Job at {host}"), with the company,
+status chip and vendor under it. The next-step panel comes first: the status's
+`statusNextStep`, "Waiting on ..." (a warning, never an alert) only in `needs_input`,
+then the `allowed_actions` with this status's main one first and primary. The tailor
+form's "Base resume" select lists `GET /hunter/documents` masters and defaults to "",
+so `master_document_id` is sent only when picked. The outcome form offers only
+`allowed_outcomes` (every outcome if absent; hidden if empty). Skip, "I applied"
+(`destructive: false`), rejected and withdrawn go through `confirmFirst`.
 
-### `hunter-answers.js` (331 lines)
+Below it: changed diff items labelled by `section_label`, unchanged ones in a closed
+`<details>`; a tick per unverified claim, with a live "x of y claims confirmed", gating
+Approve; planned answers badged by source, special ones fetched only on click. Flags,
+claim reasons, vendors and events are worded through `hunter-labels.js`; diff kinds,
+event types and actors through local maps. Every write carries `version` and runs
+through `busy()`; a 409 conflict or `snapshot_mismatch` reloads the card with the
+reason, and so does a failed tailoring (the server parks the app in `needs_input`),
+which also calls `ctx.onChanged` so Home redraws. Loading and error states keep Close
+and offer Retry. Esc is handled on the card, skips events already `defaultPrevented`,
+focuses the job-description box instead of closing while it holds text, and returns
+focus to the `[data-application-id]` element found afresh, else the board heading.
 
-`createAnswers(root, ctx)` - catalog questions over `GET /hunter/catalog?regions=`
-saving with `PUT /hunter/answers/{question_key}`. Displays core setup questions first,
-category progress chips, immediate editable fields, multi-select checkbox groups,
-and masked inputs for special categories.
+### `hunter-profile.js` (468 lines)
 
-### `hunter-resumes.js` (295 lines)
+`createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38). One form of three
+fieldsets. **About you**: the identity, contact and address fields (real `autocomplete`
+tokens; the phone is sent with spaces and punctuation stripped, for E.164), a country
+`<select>` of ISO codes named through `Intl.DisplayNames`, links as a textarea read one
+"name address" per line, and "Where you apply" checkboxes - `REGION_CODES`, the codes
+`question_catalog.json` tags questions with less `GLOBAL`, which the test pins to the
+catalog. **How Hunter works**: `modePicker()` builds the radios from `APPLY_MODES`, the
+`phase: 2` modes disabled under a "Coming later (Phase 2)" group; then the rewrite level
+(`rewriteLevelLabel`), cover letters and the auto fit score. **Pace & budget**: the AI
+budget (its ceiling in words, "up to $5.00 a day") and "Mark as no reply after" apply
+now; pace, active hours, the time-zone `<select>` (`Intl.supportedValuesOf`, the saved
+zone kept when unlisted, a text input where unsupported), seven `pace_active_days`
+checkboxes (Monday = 1 ... Sunday = 64) and the per-company and backlog caps sit in a
+nested fieldset marked Phase 2. A set `paused_at` shows "Paused since {date}: {reason}",
+the reason through `PAUSE_REASONS`. Save goes through `busy()` with the form passed to
+`send()`, so a 422 marks its fields; success is `announce()`d and invalidates `answers`
+and `pipeline`. `input`/`change` mark the form dirty, which arms a `beforeunload` guard
+until load, save or `clear()`; `load()` registers `ctx.setBeforeRefresh`, which on the
+Profile tab with unsaved edits asks "Discard your unsaved changes?" and cancels Refresh
+on Keep editing.
 
-`createResumes(root, ctx)` - `GET /hunter/documents` rendered as cards for master
-resumes with active badge ("Used for tailoring"), Make active (`POST .../activate`),
-Rename (`PATCH /hunter/documents/{id}`), Delete (`DELETE`, confirmed), Download Blob,
-and collapsible tailored copies grouped under their master resume.
+### `hunter-answers.js` (537 lines)
 
-### `hunter-searches.js` (288 lines)
+`createAnswers(root, ctx)` - the Answers tab (R37): `GET /hunter/catalog?regions=`
+plus `GET /hunter/answers`, each question saved with `PUT /hunter/answers/{question_key}`.
+"Key questions" (`core`) come first with "n of N answered" counted as `/hunter/setup`
+counts them, and "All key questions answered" once none is open; the rest sit under
+category chips (buttons, `.is-active` + `aria-pressed`, "Work authorization 3/5"),
+each category's list built once and kept while switching. Every question shows its
+control at once with the `ANSWER_MODES` choice; typing or choosing selects "Use this
+answer". `questionControl(question)` picks the control and `value_kind` so the value
+round-trips through `answers.py`: an optionless multi-select (or text list) is a
+textarea read one item per line; a multi-select with options a checkbox group; a
+yes/no or a choice of 4 or fewer options is radios showing the option text, so a
+stored "Yes" reloads checked; more options a `<select>`; long text a textarea; date,
+number and URL their input types. One control is named by a `<label for>`, a group by
+its fieldset's `<legend>`; catalog `notes` are never shown. A special-category
+question renders only "Answered — hidden"/"Not answered" and the mode until Show, and
+Hide removes the control from the DOM. Save goes through `busy()`; a 422 marks the
+control `aria-invalid` with the error inline; success goes through `announce()`,
+re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
+come from a local map, codes through `hunter-labels.js`.
 
-`createSearches(root, ctx)` - saved searches: banner indicating Phase 2 polling status,
-list of searches first with collapsible new search form, inline editing, pause/resume,
-and delete.
+### `hunter-resumes.js` (443 lines)
 
-### `hunter-vault.js` (508 lines)
+`createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line, then each
+`master_resume` from `GET /hunter/documents` as a card: name, a "Default" chip on the
+active one, upload date, "N tailored copies" from `tailored_count`, and Make default
+(`POST .../activate`), an inline Rename (a labelled input, `PATCH` `{label}`, Escape
+cancels, a 409/422 shown inline), Download, and Delete through `confirmFirst()`, which
+names the draft copies removed with it. A `deletable: false` card shows its
+`DELETE_BLOCKED` reason instead of the button. "Choose a default resume" appears when
+masters exist and none is active. Copies sit under their parent in a closed `<details>`
+with the job, rewrite level, state chip and application status, Open job
+(`ctx.openApplication`), Download and, for drafts only, Delete; copies without a parent
+go in "Other tailored copies". The upload form is `#hunter-upload-form`. The list
+fields come only from the list, so every change reloads it, announces through
+`announce()` and calls `ctx.invalidate("pipeline")` so Home's checklist refreshes.
 
-`createVault(root, ctx)` - portal accounts under `/hunter/vault/*`: operator security
-notice, accounts list first, collapsible add account form, step-up protection for
-reveal/rotate/import, and confirmed export of CSV backups.
+### `hunter-searches.js` (393 lines)
 
-### `hunter-mail.js` (302 lines)
+`createSearches(root, ctx)` - saved searches (R41). A plain note says what a search
+does in Phase 1: it scores each job you add, and nothing checks job boards yet. The
+list comes first, each row in words (`describeCriteria()`: roles, keywords, locations,
+`workplaceLabel` workplaces, the formatted minimum salary, excluded keywords), its
+Active/Paused state and the last match as a date; "New search" is a collapsible
+`<details>`. Edit turns the row into a prefilled form (plus Paused and Auto-queue)
+whose Save sends `PATCH /hunter/searches/{id}` with only the changed fields; Cancel
+restores the row unsent. `search_name_taken` shows on the name field. Neither form
+has a base resume (`master_document_id` never applies in Phase 1), and Delete
+confirms through `confirmFirst`.
 
-`createMail(root, ctx, {navigate})` - `GET /hunter/mail`: renders distinct states
-(never connected, connected, failed with reconnect), Google option first, IMAP
-allowlisted configuration, forwarding address, recent message list with application
-links, confirmed disconnect, and mapped OAuth redirect reasons.
+### `hunter-vault.js` (607 lines)
 
-### `hunter-share.js` (262 lines)
+`createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, drawn in this
+order: the server's `operator_access_notice`, a purpose line, the account list, then
+"Add a portal account" folded in a `<details>`. Each row shows the vendor (through
+`vendorLabel`), company, tenant host, login, the state in words (a local
+`ACCOUNT_STATES` map), "Rotate recommended" and the last login date. Reveal, export,
+forget and saving a typed password need a fresh step-up: a 403 `step_up_required`
+opens the `#hunter-stepup` dialog, posts `POST /hunter/step-up`, and retries once.
+Export asks `confirmFirst` (the file holds plaintext passwords) before the step-up.
+A revealed password leaves the DOM after `REMASK_MS` (30 s) on one timer; a visible
+countdown is stepped by separate `setTimeout`s scheduled from the reveal, and the
+live region hears only "shown" and "hidden again". Reveal, Rotate and Forget errors
+render with `role="alert"` on that account's row; every async button runs through
+`busy()`, and the add and rotate forms pass `form` to `send()`.
+
+### `hunter-mail.js` (542 lines)
+
+`createMail(root, ctx, {navigate})` - `GET /hunter/mail` and `/hunter/mail/messages`.
+The operator access notice always comes first. `mailView(status)` picks one of four
+states, each a card `#hunter-mail-state` with its own heading and tone:
+
+- **Not connected** (`state` null or `revoked`): the connect options, the first
+  available one (Gmail, else IMAP, else forwarding) first and marked "Recommended".
+  An unavailable option is disabled and says why. `providers_available` is read
+  under the server's `google`/`imap`/`forward` keys or the provider codes. The IMAP
+  host is a select of `imap_allowed_hosts`, with no placeholder; the port is 993.
+- **Setup not finished** (`pending`): Continue restarts the same provider's flow;
+  Cancel sends `DELETE /hunter/mail` without a confirm.
+- **Connected** (`active`): the address, `mailProviderLabel`, last check and last
+  success as dates, and for forwarding the address with Copy and the steps. Copy
+  awaits the clipboard; on failure it selects the address and says "Press Ctrl+C
+  to copy". Disconnect goes through `confirmFirst`.
+- **Needs reconnecting** (`error`, whatever `connected` says): `last_error_code` in
+  words, else a generic line. Reconnect restarts the provider's own flow: Google
+  sign-in, the IMAP form prefilled with the username, or a new forwarding address.
+  It never disconnects.
+
+Every async button runs through `busy()`, the IMAP form is passed to `send()`, an
+error shows inline beside its action, and success goes to `announce()`. A connect or
+disconnect reloads the tab and calls `ctx.invalidate("pipeline")`, because Home's
+setup checklist shows email. Recent mail lists class (`mailClassLabel`), sender
+domain, date and redacted subject as text; "View job" calls `ctx.openApplication`,
+and a load error offers Retry, which refetches the list alone.
+
+`consumeMailReturn()` reads and strips `?mail=connected|error&reason=`, returns
+`{text, tone}` for `hunter.js` to announce, and keeps an error for the tab to show
+inline once. Each of the server's 8 reasons is worded through `OAUTH_REASONS`; an
+unknown one gets a generic line.
+
+### `hunter-share.js` (302 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
-the paste form (`via: "paste"`), PWA share target, and bookmarklet. Displays friendly
-post-intake next-step copy with an "Open it" button to view the created application.
+the paste form (`via: "paste"`, submitted through `busy()` with the form passed to
+`send()`), the PWA share target and the bookmarklet. Each outcome is drawn in the
+intake card's message slot. A success names the job (the title it was sent with,
+else "Job at {host}", never the raw `target`) and offers "Open it", which calls
+`ctx.openReview`. An error stays inline. An outcome that lands before the card is
+drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (153 lines)
+### `hunter-dashboard.js` (190 lines)
 
-`createDashboard(root, ctx)` - `GET /hunter/metrics?days=30|90|365`: empty state when
-no applications exist, "—" for undefined rates, single-bucket breakdown suppression,
-and metric tiles with human labels.
+`createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
+With no submission in the window an empty state replaces the figures: on the longest
+window it points to Home (`ctx.openTab("pipeline")`), otherwise it suggests a longer
+window. Otherwise: one response-rate tile, the funnel once as a bar list, and the
+splits by apply mode, rewrite level, source (a local `SOURCES` map) and base resume
+(`row.label`, never the id), each hidden below two buckets. `rateText()` gives "—"
+for a rate with no submissions. A window change runs under `busy()` and marks the
+old figures `aria-busy` until the new ones arrive; the picker stays visible.
 
 ## Browser storage keys
 

@@ -29,9 +29,20 @@ const APPLICATIONS = {
   counts: { needs_input: 1, submitted: 7 },
 };
 
+const METRICS = {
+  days: 30, response_rate: 0.25,
+  funnel: { tailored: 4, submitted: 4, responded: 1, interviewing: 0, offer: 0, rejected: 0, ghosted: 1 },
+  by_apply_mode: [], by_rewrite_level: [{ key: '2', submitted: 4, responded: 1, response_rate: 0.25 }],
+  by_source: [], by_master_variant: [],
+};
+
+const TAB_ORDER = ['pipeline', 'resumes', 'profile', 'answers', 'mail', 'vault', 'searches', 'dashboard'];
+
 describe('Hunter page gate (R26)', () => {
   let dom;
   let initHunterPage;
+  let TABS;
+  let ctx;
   let calls;
   let respond;
 
@@ -47,7 +58,7 @@ describe('Hunter page gate (R26)', () => {
     if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role, is_totp_enabled: false });
     if (path.endsWith('/auth/logout')) return ok({});
     if (overrides[path]) return overrides[path](url);
-    if (path === '/api/hunter/setup') return ok({ profile_ready: true, active_resume: { id: 'd1', label: 'Resume' }, resumes: 1, core_answers: { answered: 14, total: 14 }, mail: { connected: true, state: 'active' }, applications: 1 });
+    if (path === '/api/hunter/setup') return ok({ profile_ready: true, profile_missing: [], active_resume: { id: 'd1', name: 'Resume' }, resumes: 1, core_answers: { answered: 14, total: 14, missing: [] }, mail: { connected: true, state: 'active', provider: 'gmail_oauth' }, applications: 1, complete: true });
     if (path === '/api/hunter/applications') return ok(APPLICATIONS);
     if (path === '/api/hunter/suggestions') return ok({ items: [] });
     return status(404);
@@ -74,7 +85,7 @@ describe('Hunter page gate (R26)', () => {
       calls.push({ url: parsed, method: init.method || 'GET', body: init.body });
       return respond(parsed, init);
     };
-    ({ initHunterPage } = await import('../js/hunter/hunter.js'));
+    ({ initHunterPage, TABS, ctx } = await import('../js/hunter/hunter.js'));
     document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
     await settle();
   });
@@ -160,12 +171,7 @@ describe('Hunter page gate (R26)', () => {
 
   it('loads a tab only when it is opened', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'token');
-    respond = staff('admin', { '/api/hunter/metrics': () => ok({
-      days: 30, response_rate: 0.25,
-      funnel: { tailored: 4, submitted: 4, responded: 1, interviewing: 0, offer: 0, rejected: 0, ghosted: 1 },
-      by_apply_mode: [], by_rewrite_level: [{ key: '2', submitted: 4, responded: 1, response_rate: 0.25 }],
-      by_source: [], by_master_variant: [],
-    }) });
+    respond = staff('admin', { '/api/hunter/metrics': () => ok(METRICS) });
     await initHunterPage();
     await settle();
     assert.equal(hunterCalls().includes('/api/hunter/metrics'), false);
@@ -188,6 +194,151 @@ describe('Hunter page gate (R26)', () => {
     assert.equal(visible('hunter-state-denied'), true);
     assert.equal(paths().filter((path) => path.endsWith('/auth/me')).length, 2);
     assert.equal($('hunter-panel-pipeline').textContent, '');
+  });
+
+  /* R43: the shell. */
+  const admit = async (overrides = {}) => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'token');
+    respond = staff('admin', overrides);
+    await initHunterPage();
+    await settle();
+  };
+  /* Counts pushState and replaceState, then hands both back to History. */
+  const spyHistory = () => {
+    const history = dom.window.history;
+    const counts = { push: 0, replace: 0 };
+    const { pushState, replaceState } = history;
+    history.pushState = function (...args) {
+      counts.push += 1;
+      return pushState.apply(this, args);
+    };
+    history.replaceState = function (...args) {
+      counts.replace += 1;
+      return replaceState.apply(this, args);
+    };
+    counts.restore = () => {
+      delete history.pushState;
+      delete history.replaceState;
+    };
+    return counts;
+  };
+  const metricsCalls = () => paths().filter((path) => path === '/api/hunter/metrics').length;
+
+  it('orders the tabs Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights (R43)', () => {
+    assert.deepEqual(TABS, TAB_ORDER);
+    const tabs = [...document.querySelectorAll('#hunter-tabs [role=tab]')];
+    assert.deepEqual(tabs.map((tab) => tab.dataset.tab), TAB_ORDER);
+    assert.deepEqual(tabs.map((tab) => tab.textContent.trim()),
+      ['Home', 'Resumes', 'Profile', 'Answers', 'Email', 'Vault', 'Searches', 'Insights']);
+    const panels = [...document.querySelectorAll('.hunter-shell [role=tabpanel]')];
+    assert.deepEqual(panels.map((panel) => panel.id), TAB_ORDER.map((id) => `hunter-panel-${id}`));
+    // The ids are unchanged: Home is still #pipeline, Insights still #dashboard.
+    assert.ok($('hunter-tab-pipeline') && $('hunter-panel-dashboard'));
+  });
+
+  it('puts a labelled phone select outside the tab strip and the header, in tab order (R43)', () => {
+    const select = $('hunter-tab-select');
+    assert.equal(select.closest('#hunter-tabs'), null);
+    assert.equal(select.closest('#header'), null);
+    assert.ok(select.closest('.hunter-shell'));
+    assert.equal(document.querySelector('label[for="hunter-tab-select"]').textContent.trim(), 'Choose section');
+    assert.deepEqual([...select.options].map((option) => option.value), TAB_ORDER);
+  });
+
+  it('swaps the strip for the select at 768px or in portrait (R43)', () => {
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    assert.match(css, /@media \(width <= 768px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
+  });
+
+  it('pushes history for a click and the select, and replaces it for arrow keys (R43)', async () => {
+    await admit();
+    const history = spyHistory();
+    try {
+      $('hunter-tab-resumes').click();
+      assert.deepEqual([history.push, history.replace], [1, 0]);
+      assert.equal(dom.window.location.hash, '#resumes');
+
+      $('hunter-tab-resumes').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      assert.deepEqual([history.push, history.replace], [1, 1]);
+      assert.equal($('hunter-tab-profile').getAttribute('aria-selected'), 'true');
+      assert.equal(document.activeElement, $('hunter-tab-profile'));
+      assert.equal(dom.window.location.hash, '#profile');
+
+      const select = $('hunter-tab-select');
+      select.value = 'vault';
+      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      assert.deepEqual([history.push, history.replace], [2, 1]);
+      assert.equal($('hunter-tab-vault').getAttribute('aria-selected'), 'true');
+      assert.notEqual(document.activeElement, $('hunter-tab-vault'), 'the select never moves focus');
+    } finally {
+      history.restore();
+    }
+    await settle();
+  });
+
+  it('selects a tab once for Back, through hashchange alone, and writes no history (R43)', async () => {
+    await admit();
+    const tab = $('hunter-tab-searches');
+    const records = [];
+    const observer = new dom.window.MutationObserver((list) => records.push(...list));
+    observer.observe(tab, { attributes: true, attributeFilter: ['aria-selected'] });
+    dom.window.history.replaceState(null, '', '/hunter.html#searches');
+    const history = spyHistory();
+    try {
+      // A browser fires both on a fragment traversal.
+      dom.window.dispatchEvent(new dom.window.Event('popstate'));
+      dom.window.dispatchEvent(new dom.window.Event('hashchange'));
+      await settle();
+      records.push(...observer.takeRecords());
+      assert.equal(records.length, 1);
+      assert.equal(tab.getAttribute('aria-selected'), 'true');
+      assert.equal(visible('hunter-panel-searches'), true);
+      assert.deepEqual([history.push, history.replace], [0, 0]);
+    } finally {
+      observer.disconnect();
+      history.restore();
+    }
+  });
+
+  it('reloads a tab on its next selection after ctx.invalidate (R43)', async () => {
+    await admit({ '/api/hunter/metrics': () => ok(METRICS) });
+    $('hunter-tab-dashboard').click();
+    await settle();
+    $('hunter-tab-pipeline').click();
+    $('hunter-tab-dashboard').click();
+    await settle();
+    assert.equal(metricsCalls(), 1, 'a second selection is served from the lazy-load cache');
+
+    ctx.invalidate('dashboard');
+    $('hunter-tab-pipeline').click();
+    $('hunter-tab-dashboard').click();
+    await settle();
+    assert.equal(metricsCalls(), 2);
+  });
+
+  it('lets a tab cancel Refresh, and drops that hook on sign-out without calling it (R43)', async () => {
+    await admit({ '/api/hunter/metrics': () => ok(METRICS) });
+    $('hunter-tab-dashboard').click();
+    await settle();
+    const seen = [];
+    ctx.setBeforeRefresh((tabId) => {
+      seen.push(tabId);
+      return false;
+    });
+    $('hunter-refresh').click();
+    await settle();
+    assert.deepEqual(seen, ['dashboard']);
+    assert.equal(metricsCalls(), 1);
+
+    await initHunterPage();
+    await settle();
+    assert.deepEqual(seen, ['dashboard'], 'clearPrivateContent never calls the hook');
+    $('hunter-tab-dashboard').click();
+    await settle();
+    $('hunter-refresh').click();
+    await settle();
+    assert.deepEqual(seen, ['dashboard']);
+    assert.equal(metricsCalls(), 3);
   });
 
   it('wears admin.html\'s header, control for control', () => {

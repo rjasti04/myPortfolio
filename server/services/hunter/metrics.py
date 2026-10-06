@@ -10,6 +10,7 @@ no response of any kind since, and older than the user's `ghost_after_days`.
 
 from collections import defaultdict
 from datetime import timedelta
+from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,14 @@ GROUPS = (
 
 def _rate(submitted: int, responded: int) -> float:
     return round(responded / submitted, 4) if submitted else 0.0
+
+
+def _variant_label(labels: dict[str, str], group: str) -> Optional[str]:
+    """The master's label, else its filename, else "Deleted resume". None for
+    the `unknown` bucket, which names no master."""
+    if group == "unknown":
+        return None
+    return labels.get(group) or "Deleted resume"
 
 
 async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
@@ -86,13 +95,16 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
         tally: dict[str, list[int]] = defaultdict(lambda: [0, 0])
         for app in submitted:
             value = submitted_details[app].get(key)
-            if key == "master_document_id" and value is not None:
-                value = labels.get(str(value)) or "resume"
             bucket = tally["unknown" if value in (None, "") else str(value)]
             bucket[0] += 1
             bucket[1] += app in responded_ever
         groups[name] = [
-            RateRow(key=group, submitted=counts[0], responded=counts[1], response_rate=_rate(*counts))
+            RateRow(
+                key=group, submitted=counts[0], responded=counts[1], response_rate=_rate(*counts),
+                # Variant rows stay keyed by the master's id, so two resumes
+                # sharing a label stay two rows; the label is for display.
+                label=_variant_label(labels, group) if key == "master_document_id" else None,
+            )
             for group, counts in sorted(tally.items())
         ]
 

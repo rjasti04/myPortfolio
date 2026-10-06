@@ -15,6 +15,7 @@ Phase 1 has no worker, so Hunter prepares and the user submits:
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import timedelta
 from typing import Optional
@@ -130,6 +131,32 @@ def allowed_actions(application: HunterApplication) -> list[str]:
     return actions
 
 
+_ENTRY_SECTION = re.compile(r"^([ep])([0-9]+)$")
+
+
+def section_label(section: Optional[str], structured: Optional[dict]) -> Optional[str]:
+    """A diff item's heading, from the tailored resume's own structure (R35).
+
+    Computed at read time, so packages tailored before labels existed get them
+    too and the stored diff never changes. A diff `section` is `summary` or
+    the id of the role (`e<n>`) or project (`p<n>`) a bullet sits in - the
+    positional ids `documents.assign_ids` gives, which tailoring keeps.
+    """
+    if section == "summary":
+        return "Summary"
+    match = _ENTRY_SECTION.match(section or "")
+    if match is None:
+        return None
+    kind, number = match.group(1), int(match.group(2))
+    entries = (structured or {}).get("experience" if kind == "e" else "projects") or []
+    entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == section), None) or {}
+    if kind == "e":
+        title, employer = (entry.get("title") or "").strip(), (entry.get("employer") or "").strip()
+        return f"{title} · {employer}" if title and employer else f"Experience {number}"
+    name = (entry.get("name") or "").strip()
+    return f"Project · {name}" if name else f"Project {number}"
+
+
 async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDetailOut:
     application, posting = await _owned(db, user.id, application_id)
     profile = await profile_service.get_or_create(db, user)
@@ -144,7 +171,10 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                 sha256=document.sha256,
                 rewrite_level=document.rewrite_level or 0,
                 package_sha256=application.package_sha256 or "",
-                diff=verification.get("diff") or [],
+                diff=[
+                    {**item, "section_label": section_label(item.get("section"), document.structured)}
+                    for item in verification.get("diff") or []
+                ],
                 unverified_claims=[
                     {"id": c["id"], "bullet_id": c.get("bullet_id"), "text": c["text"], "reason": c["reason"]}
                     for c in application.unverified_claims or []
@@ -361,7 +391,9 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
     ]
     plan = [
         item.model_dump(mode="json")
-        for item in await answers_service.plan(db, user.id, posting.company_key, posting.form_schema)
+        for item in await answers_service.plan(
+            db, user.id, posting.company_key, posting.form_schema, regions=profile.regions
+        )
     ]
     package = tailor.package_sha256(document.sha256, level, claims, plan)
     await pipeline.transition(

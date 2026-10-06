@@ -12,6 +12,11 @@
  * The tabs are built lazily, each loading when first opened. Every module
  * keeps its state in its own closure: nothing Hunter shows is written to
  * localStorage or sessionStorage.
+ *
+ * History: a click or a change of the phone select pushes an entry; arrow
+ * keys, the gate's first selection and the mail return replace the current
+ * one. The one `hashchange` listener follows Back and Forward without writing
+ * history, and there is no `popstate` listener, so Back selects a tab once.
  */
 
 import { API_BASE } from "../analytics.js";
@@ -27,7 +32,7 @@ import { initTheme } from "../theme.js";
 import { initThemeCustomizer } from "../theme-customizer.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { el, icon } from "../admin-ui.js";
-import { announce, clearAnnounce } from "./hunter-api.js";
+import { announce, busy, clearAnnounce, dismissConfirm } from "./hunter-api.js";
 import { createShare } from "./hunter-share.js";
 import { createPipeline } from "./hunter-pipeline.js";
 import { createProfile } from "./hunter-profile.js";
@@ -38,7 +43,7 @@ import { createVault } from "./hunter-vault.js";
 import { consumeMailReturn, createMail } from "./hunter-mail.js";
 import { createDashboard } from "./hunter-dashboard.js";
 
-export const TABS = ["pipeline", "resumes", "answers", "profile", "mail", "vault", "searches", "dashboard"];
+export const TABS = ["pipeline", "resumes", "profile", "answers", "mail", "vault", "searches", "dashboard"];
 export const STAFF_ROLES = new Set(["admin", "superuser"]);
 
 let booted = false;
@@ -51,11 +56,22 @@ let menuListeners = null;
 let refusedByApi = false;
 let gatedSubject = null;
 let profileRegions = [];
+let beforeRefresh = null;
 const loaded = new Set();
 
 /* One context object, shared by every tab: `user` is filled in when the gate
-   admits, so the vault's step-up dialog can tell whether to ask for a code. */
-const ctx = {
+   admits, so the vault's step-up dialog can tell whether to ask for a code.
+   Exported for the gate test, which drives `invalidate` through it.
+
+   - `invalidate(tabId)` drops that tab's lazy-load mark, so its next
+     selection loads it again.
+   - `openTab(tabId)` selects a tab as a click would (pushes history).
+   - `openApplication(id)` selects Home (pushes) and opens that application's
+     review card. `openReview` and `selectTab` are the older names for these.
+   - `setBeforeRefresh(fn)`: Refresh awaits `fn(activeTab)` first and does
+     nothing when it returns false. `null` removes it; so does sign-out,
+     without calling it. */
+export const ctx = {
   user: null,
   announce,
   onDenied: () => {
@@ -66,8 +82,16 @@ const ctx = {
   onProfile: (profile) => {
     profileRegions = profile?.regions || [];
   },
-  selectTab: (name) => selectTab(name),
-  openReview: (id) => tabs?.pipeline?.openReview?.(id),
+  invalidate: (tabId) => {
+    loaded.delete(tabId);
+  },
+  openTab: (tabId) => selectTab(tabId, { history: "push" }),
+  openApplication: (id) => openApplication(id),
+  setBeforeRefresh: (fn) => {
+    beforeRefresh = typeof fn === "function" ? fn : null;
+  },
+  selectTab: (tabId) => selectTab(tabId, { history: "push" }),
+  openReview: (id) => openApplication(id),
 };
 
 function $(id) {
@@ -85,6 +109,7 @@ function getShare() {
     share = createShare({
       announce,
       onDenied: ctx.onDenied,
+      openReview: (id) => openApplication(id),
       onLinked: () => {
         if (loaded.has("pipeline")) getTabs().pipeline.load();
       },
@@ -115,6 +140,8 @@ function clearPrivateContent() {
   admitted = false;
   ctx.user = null;
   profileRegions = [];
+  beforeRefresh = null;
+  dismissConfirm();
   loaded.clear();
   getShare().clear();
   for (const name of TABS) getTabs()[name].clear();
@@ -255,7 +282,19 @@ function loadTab(name, { force = false } = {}) {
   return Promise.resolve(getTabs()[name].load());
 }
 
-function selectTab(name, { focus = false, updateHash = true } = {}) {
+/** The tab's URL: Home is the bare page, every other tab its `#id`. */
+function tabUrl(name) {
+  const base = `${window.location.pathname}${window.location.search}`;
+  return name === "pipeline" ? base : `${base}#${name}`;
+}
+
+/**
+ * Shows `name`'s tab and panel and loads it the first time.
+ * `history`: "push" (a click or the select), "replace" (arrow keys, the
+ * gate's first selection, the mail return) or "none" (`hashchange`, which is
+ * history moving already). An unchanged URL writes nothing.
+ */
+function selectTab(name, { history = "push", focus = false } = {}) {
   if (!TABS.includes(name)) name = "pipeline";
   activeTab = name;
   clearAnnounce();
@@ -276,19 +315,29 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
     mobileSelect.value = name;
   }
   if (focus) $(`hunter-tab-${name}`)?.focus();
-  if (updateHash && window.location.hash !== `#${name}`) {
-    const base = `${window.location.pathname}${window.location.search}`;
-    const targetUrl = name === "pipeline" ? base : `${base}#${name}`;
-    window.history.pushState(null, "", targetUrl);
+  if (history === "push" || history === "replace") {
+    const target = tabUrl(name);
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (target !== current) {
+      if (history === "replace") window.history.replaceState(null, "", target);
+      else window.history.pushState(null, "", target);
+    }
   }
   return loadTab(name);
+}
+
+/** Home, then the review card for application `id`, once Home has loaded. */
+async function openApplication(id) {
+  await selectTab("pipeline", { history: "push" });
+  if (!admitted || !id) return;
+  getTabs().pipeline.openReview(id);
 }
 
 function bindTabs() {
   const list = $("hunter-tabs");
   list.addEventListener("click", (event) => {
     const tab = event.target.closest("[role=tab]");
-    if (tab) selectTab(tab.dataset.tab);
+    if (tab) selectTab(tab.dataset.tab, { history: "push" });
   });
   list.addEventListener("keydown", (event) => {
     const index = TABS.indexOf(activeTab);
@@ -299,31 +348,27 @@ function bindTabs() {
     else if (event.key === "End") next = TABS[TABS.length - 1];
     if (!next) return;
     event.preventDefault();
-    selectTab(next, { focus: true });
+    selectTab(next, { history: "replace", focus: true });
   });
 
+  // The phone's labelled select: pushes like a click, and never moves focus.
   const mobileSelect = $("hunter-tab-select");
   if (mobileSelect) {
     mobileSelect.addEventListener("change", (event) => {
-      selectTab(event.target.value);
+      selectTab(event.target.value, { history: "push" });
     });
   }
 
-  window.addEventListener("popstate", () => {
-    if (admitted) selectTab(tabFromHash(), { updateHash: false });
-  });
+  // Back and Forward between tabs change only the fragment, so this one
+  // listener sees them. No `popstate` listener: it would select twice.
   window.addEventListener("hashchange", () => {
-    if (admitted) selectTab(tabFromHash(), { updateHash: false });
+    if (admitted) selectTab(tabFromHash(), { history: "none" });
   });
   const refresh = $("hunter-refresh");
   refresh.addEventListener("click", async () => {
     if (refresh.getAttribute("aria-busy") === "true") return;
-    refresh.setAttribute("aria-busy", "true");
-    try {
-      await loadTab(activeTab, { force: true });
-    } finally {
-      refresh.removeAttribute("aria-busy");
-    }
+    if (beforeRefresh && (await beforeRefresh(activeTab)) === false) return;
+    await busy(refresh, () => loadTab(activeTab, { force: true }));
   });
 }
 
@@ -383,9 +428,11 @@ export async function initHunterPage() {
 
   const mailReturn = consumeMailReturn();
   const first = mailReturn ? "mail" : tabFromHash();
-  await selectTab(first, { updateHash: Boolean(mailReturn) });
+  await selectTab(first, { history: "replace" });
   if (seq !== gateSeq) return false;
-  if (mailReturn) announce(mailReturn.text, mailReturn.tone);
+  // A failed sign-in is already shown inline in the Email tab as an alert;
+  // announcing it too would read it twice (R44).
+  if (mailReturn && mailReturn.tone !== "error") announce(mailReturn.text, mailReturn.tone);
   await getShare().admit();
   return true;
 }

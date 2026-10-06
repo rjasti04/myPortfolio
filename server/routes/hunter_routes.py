@@ -237,7 +237,8 @@ async def get_catalog(
     else:
         codes = [code for code in regions.split(",") if code.strip()][:20]
     questions = catalog.for_regions(codes)
-    core_keys = set(answers_service.CORE_QUESTION_KEYS)
+    # The same region-filtered core set the setup checklist and the plan use.
+    core_keys = set(answers_service.core_keys_for(codes))
     return CatalogOut(
         version=catalog.load()["version"],
         count=len(questions),

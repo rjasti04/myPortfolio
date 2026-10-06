@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from server.models.hunter import HunterAnswer
+from server.services.hunter import answers as answers_service
 from tests.backend.hunter_helpers import db_session, make_account
 
 
@@ -167,3 +168,21 @@ async def test_catalog_route_filters_by_region(async_client):
     core_question = next(q for q in us["questions"] if q["key"] == "work_auth_us")
     assert core_question["core"] is True
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("regions", "total"), [(["US"], 13), (["GB"], 7), (None, 14)])
+async def test_the_core_plan_and_catalog_flags_follow_the_regions(async_client, regions, total):
+    """R37: with no form of its own, an application plans the same
+    region-filtered core questions the setup checklist counts and the catalog
+    marks `core`."""
+    account = await make_account(async_client, "answers-plan-regions")
+    async with db_session() as db:
+        planned = await answers_service.plan(db, account.user_id, None, None, regions=regions)
+    keys = [item.question_key for item in planned]
+    assert keys == answers_service.core_keys_for(regions) and len(keys) == total
+    assert ("work_auth_us" in keys) == (regions != ["GB"])
+
+    query = f"?regions={','.join(regions)}" if regions else ""
+    listed = (await async_client.get(f"/api/hunter/catalog{query}", headers=account.headers)).json()
+    assert sorted(q["key"] for q in listed["questions"] if q["core"]) == sorted(keys)

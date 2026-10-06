@@ -1,8 +1,10 @@
 """The Hunter profile: identity for forms, apply mode, pace and rewrite level."""
 
 from decimal import Decimal
+from typing import Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.hunter import HunterProfile
@@ -18,14 +20,32 @@ SETTABLE_MODES = ("copilot", "review_each", "review_documents", "paused")
 AUTO_MODES = frozenset({"auto_strong", "auto_all"})
 
 
-async def get_or_create(db: AsyncSession, user: User) -> HunterProfile:
-    profile = (
-        await db.execute(select(HunterProfile).where(HunterProfile.user_id == user.id))
+async def find(db: AsyncSession, user_id) -> Optional[HunterProfile]:
+    """The user's profile, or None. Never creates one."""
+    return (
+        await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))
     ).scalar_one_or_none()
-    if profile is None:
-        profile = HunterProfile(user_id=user.id, contact_email=user.email, regions=[], skills_inventory=[], links=[])
-        db.add(profile)
-        await db.commit()
+
+
+async def get_or_create(db: AsyncSession, user: User) -> HunterProfile:
+    """The profile, created on first use. Two first requests racing both try
+    the insert; the unique `user_id` refuses the second inside its savepoint,
+    and that one reads the winner's row instead of failing."""
+    profile = await find(db, user.id)
+    if profile is not None:
+        return profile
+    try:
+        async with db.begin_nested():
+            profile = HunterProfile(
+                user_id=user.id, contact_email=user.email, regions=[], skills_inventory=[], links=[]
+            )
+            db.add(profile)
+    except IntegrityError:
+        profile = await find(db, user.id)
+        if profile is None:
+            raise
+        return profile
+    await db.commit()
     return profile
 
 

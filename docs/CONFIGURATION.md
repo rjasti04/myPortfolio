@@ -79,13 +79,15 @@ the IPv4 add-on. Three traps:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `CORS_ORIGINS` | a localhost dev list | Comma-separated allowed browser origins. `https://rjasti.com` and `https://www.rjasti.com` are **always** appended |
-| `CORS_ORIGIN_REGEX` | `""` | Optional regex for CORS origin matching. Defaults to empty (no regex matching in production) |
+| `CORS_ORIGINS` | a localhost dev list | Comma-separated allowed browser origins. **Production must set it**: unset means development, which allows the localhost list below and the localhost regex, and logs a warning at startup. When set, exactly these origins apply and no localhost is added. `https://rjasti.com` and `https://www.rjasti.com` are **always** appended |
+| `CORS_ORIGIN_REGEX` | the localhost regex only when `CORS_ORIGINS` is unset; otherwise none | An origin regex, `^https?://(localhost\|127\.0\.0\.1)(:[0-9]+)?$` by default in development. An explicitly set value wins either way, and setting it to an empty string disables the regex |
 | `TRUSTED_PROXY_IPS` | `127.0.0.1,::1` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is honoured. Invalid entries are logged and skipped |
 
 When `CORS_ORIGINS` is unset the default list is
-`http://localhost:{1111,8080,8000,3000,5173,5500}` and the matching `127.0.0.1`
-forms.
+`http://localhost:{1111,8080,8000,3000,5173,5500,8888,8889}` and the matching
+`127.0.0.1` forms (except 3000 and 5173, which are `localhost` only).
+`cors_policy()` in `server/config/settings.py` is the one place that decides
+this.
 
 `TRUSTED_PROXY_IPS` matters for two things: the `ip_address` stored on a session
 row, and the key the rate limiter buckets by. With it empty, both use the direct
@@ -292,7 +294,7 @@ The keys, the Google client and SES inbound are provisioned by hand;
 | `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
 | `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
 | `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
-| `HUNTER_RESUME_MODEL_ID` | `HUNTER_MODEL_ID` | The Bedrock model used specifically for resume tailoring, defaulting to `HUNTER_MODEL_ID` |
+| `HUNTER_RESUME_MODEL_ID` | *(unset)* | A fallback name for `HUNTER_MODEL_ID`, read only when `HUNTER_MODEL_ID` is unset. It does not select a separate model for any task |
 | `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |
 | `HUNTER_AI_INPUT_MICRO_USD_PER_1K` | `3000` | What the budget ledger charges per 1,000 input tokens, in micro-dollars |
 | `HUNTER_AI_OUTPUT_MICRO_USD_PER_1K` | `15000` | The same for output tokens. Both defaults price high, so the ledger over-counts rather than under-counts |

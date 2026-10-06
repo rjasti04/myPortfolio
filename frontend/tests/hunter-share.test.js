@@ -2,11 +2,13 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
+import { DETAIL } from './hunter-test-helpers.js';
 
 /* R28 (.claude/specs/2026-10-03-hunter.md): the share target ingests the first
    https URL and strips its params, and a bookmarklet message is believed only
    from window.opener with a host matching the posting's. Nothing is posted
-   before the role gate admits the account. */
+   before the role gate admits the account. R34 (Revision 2): every path
+   confirms by naming the job, never the raw target, and offers "Open it". */
 
 const ACCESS_TOKEN_KEY = 'rj_access_token';
 const settle = async () => {
@@ -50,6 +52,7 @@ before(async () => {
     if (parsed.pathname === '/api/hunter/links') return ok(linkResponse);
     if (parsed.pathname === '/api/hunter/setup') return ok({ profile_ready: true, active_resume: null, resumes: 0, core_answers: { answered: 0, total: 14 }, mail: { connected: false }, applications: 0 });
     if (parsed.pathname === '/api/hunter/applications') return ok({ items: [], counts: {} });
+    if (parsed.pathname === '/api/hunter/applications/a1') return ok(DETAIL());
     if (parsed.pathname === '/api/hunter/suggestions') return ok({ items: [] });
     return { ok: false, status: 404, json: async () => ({}) };
   };
@@ -89,7 +92,22 @@ describe('share target (page)', () => {
     }]);
     assert.equal(calls[0].url.pathname, '/api/auth/me', 'the gate answers first');
     assert.equal(dom.window.location.search, '');
-    assert.match(document.getElementById('hunter-status').textContent, /Added job/);
+    const status = document.getElementById('hunter-status').textContent;
+    assert.match(status, /^Added Staff Engineer\./);
+    assert.doesNotMatch(status, /greenhouse/i, 'never the raw target');
+  });
+
+  it('offers "Open it" for the shared job, which opens its card', async () => {
+    const linked = document.querySelector('.hunter-intake .hunter-linked');
+    assert.match(linked.textContent, /Added Staff Engineer\./);
+    const open = [...linked.querySelectorAll('button')].find((node) => node.textContent.includes('Open it'));
+    assert.ok(open, 'the share-target add offers it');
+    open.click();
+    await settle();
+    assert.ok(calls.some((call) => call.url.pathname === '/api/hunter/applications/a1'));
+    const review = document.querySelector('#hunter-panel-pipeline .hunter-review');
+    assert.equal(review.hidden, false);
+    assert.match(review.textContent, /Resume changes/);
   });
 
   it('does not post the same share twice when the gate runs again', async () => {
@@ -126,7 +144,10 @@ describe('bookmarklet messages (page)', () => {
       apply_href: 'https://boards.greenhouse.io/acme/jobs/2/apply',
     }]);
     // LinkOut.created false is a 200 for a link already on the board.
-    assert.match(document.getElementById('hunter-status').textContent, /Already tracked.*Interview process active/);
+    assert.match(document.getElementById('hunter-status').textContent, /Already tracked: Data, Interviewing\..*Record the outcome when you hear back/);
+    const linked = document.querySelector('.hunter-intake .hunter-linked');
+    assert.match(linked.textContent, /Already tracked: Data/);
+    assert.ok([...linked.querySelectorAll('button')].some((node) => node.textContent.includes('Open it')), 'the bookmarklet add offers it');
   });
 
   it('ignores a message from any window but the opener', async () => {

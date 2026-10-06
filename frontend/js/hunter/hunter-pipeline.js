@@ -1,29 +1,41 @@
 /**
- * The Pipeline tab: the intake form (drawn by hunter-share.js), the
- * needs-input inbox, the suggestions inbox and the status board, with the
- * approval card (hunter-review.js) opening above the board.
+ * The Home tab: the intake form (drawn by hunter-share.js), the "Get set up"
+ * checklist, "Your next steps", the suggestions inbox and the status board,
+ * with the approval card (hunter-review.js) opening above them.
  *
- * `GET /hunter/applications` is read once and grouped by `status` here; the
- * column counts are the server's `counts`, which cover more than the page of
- * items it returns. Suggestions are the status changes Hunter inferred from
- * mail, waiting for a yes or no.
+ * The opening requests - applications, suggestions and setup - go out in one
+ * `Promise.all` behind one denial check. The column counts are the server's
+ * `counts`, which cover more than the page of items it returns. Suggestions
+ * are the status changes Hunter inferred from mail, waiting for a yes or no.
+ * Every code on screen goes through hunter-labels.js.
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, emptyState, failureCard, skeleton } from "../admin-ui.js";
-import { button, humanize, isDenied, send } from "./hunter-api.js";
+import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
+import { busy, button, confirmFirst, humanize, isDenied, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
-import { blockReasonLabel, statusLabel, statusNextStep, statusTone } from "./hunter-labels.js";
+import {
+  blockReasonLabel,
+  mailProviderLabel,
+  statusGroup,
+  statusLabel,
+  statusNextStep,
+  statusTone,
+} from "./hunter-labels.js";
 
-/* Board order: work first, then what is out with employers, then the ends. */
+/* Board order inside each group: work first, then what is out with
+   employers, then the ends. Any status the server adds later goes last. */
 export const STATUS_ORDER = [
   "needs_input",
   "ready_for_review",
   "awaiting_submission",
+  "awaiting_verification",
+  "submit_uncertain",
+  "scheduled",
+  "submitting",
   "discovered",
   "queued",
   "tailoring",
-  "filtered_out",
   "submitted",
   "responded",
   "interviewing",
@@ -32,16 +44,87 @@ export const STATUS_ORDER = [
   "withdrawn",
   "skipped",
   "failed",
+  "filtered_out",
 ];
 
-const ACTIONABLE_STATUSES = new Set([
-  "needs_input",
-  "queued",
-  "ready_for_review",
-  "awaiting_submission",
-]);
+/* "Your next steps", most urgent first. */
+const NEXT_STEP_ORDER = ["needs_input", "ready_for_review", "awaiting_submission", "queued"];
 
-/** Items grouped by status, in board order; unknown statuses go last. */
+export const BOARD_GROUPS = [
+  { id: "progress", title: "In progress" },
+  { id: "employer", title: "With employer" },
+  { id: "closed", title: "Closed" },
+];
+
+/* `SetupOut.profile_missing`, in words. */
+const PROFILE_FIELDS = {
+  legal_first_name: "legal first name",
+  legal_last_name: "legal last name",
+  contact_email: "contact email",
+  phone_e164: "phone",
+  country: "country",
+  regions: "regions",
+};
+
+/* Marking these confirms first. Applied is final but harmless, so it is not
+   styled as destructive. */
+const CONFIRM_ON = {
+  submitted: () => ({
+    title: "Mark as applied?",
+    body: "This records the application as sent and keeps its resume as the record.",
+    confirmLabel: "Mark as applied",
+    destructive: false,
+  }),
+  rejected: (name) => ({
+    title: `Mark ${name} as rejected?`,
+    body: "This closes the application. It stays on the board under Closed.",
+    confirmLabel: "Mark as rejected",
+  }),
+  withdrawn: (name) => ({
+    title: `Mark ${name} as withdrawn?`,
+    body: "This closes the application. It stays on the board under Closed.",
+    confirmLabel: "Mark as withdrawn",
+  }),
+};
+
+/** The host of a posting link, as text, or null. */
+export function hostOf(url) {
+  if (typeof url !== "string" || !url) return null;
+  try {
+    return new URL(url).host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** "Title · Company", else "Job at {host}" (from `apply_url`), else the
+ *  company. Never the raw `target`. */
+export function jobName(item) {
+  const title = (item?.title || "").trim();
+  const company = (item?.company || "").trim();
+  if (title) return company ? `${title} · ${company}` : title;
+  const host = hostOf(item?.apply_url);
+  if (host) return `Job at ${host}`;
+  return company ? `Job at ${company}` : "Untitled job";
+}
+
+/** The tile's age, "3d", from `status_changed_at` (else `submitted_at`). */
+export function ageOf(item, now = Date.now()) {
+  const stamp = item?.status_changed_at || item?.submitted_at;
+  const time = stamp ? Date.parse(stamp) : NaN;
+  if (Number.isNaN(time)) return null;
+  const hours = Math.max(0, Math.floor((now - time) / 3_600_000));
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return { short: `${days}d`, long: `${days} ${days === 1 ? "day" : "days"} in this status`, iso: stamp };
+  }
+  return hours >= 1
+    ? { short: `${hours}h`, long: `${hours} ${hours === 1 ? "hour" : "hours"} in this status`, iso: stamp }
+    : { short: "now", long: "Changed just now", iso: stamp };
+}
+
+/** Items grouped by status, in board order; unknown statuses go last. A
+ *  status with no items on this page still shows when the server counts it. */
 export function groupByStatus(items, counts = {}) {
   const groups = new Map();
   for (const status of STATUS_ORDER) groups.set(status, []);
@@ -49,12 +132,13 @@ export function groupByStatus(items, counts = {}) {
     if (!groups.has(item.status)) groups.set(item.status, []);
     groups.get(item.status).push(item);
   }
+  for (const status of Object.keys(counts)) if (!groups.has(status)) groups.set(status, []);
   return [...groups.entries()]
     .filter(([status, list]) => list.length || counts[status])
     .map(([status, list]) => ({ status, items: list, count: counts[status] ?? list.length }));
 }
 
-/** `ctx`: { announce, onDenied, share, selectTab } */
+/** `ctx`: { announce, onDenied, share, openTab, openApplication } */
 export function createPipeline(root, ctx) {
   let seq = 0;
   const intakeHost = el("div", "hunter-intake-host");
@@ -64,6 +148,7 @@ export function createPipeline(root, ctx) {
   const inboxHost = el("div", "hunter-inboxes");
   const boardHost = el("div", "hunter-board-host");
   let built = false;
+  let suggestionNotice = null;
 
   const review = createReview(reviewHost, {
     announce: ctx.announce,
@@ -82,105 +167,131 @@ export function createPipeline(root, ctx) {
     review.open(id);
   }
 
-  function itemLabel(item) {
-    return item.title || item.company || item.target || "Untitled posting";
+  function openTab(tabId) {
+    (ctx.openTab || ctx.selectTab)?.(tabId);
   }
 
-  function renderSetupChecklist(setupData) {
-    const { node, body } = card({
-      title: "Get set up",
-      iconName: "list-check",
-      className: "hunter-setup-checklist",
-    });
-    const list = el("ul", "hunter-list");
-    const items = [
+  function focusAddJob() {
+    const field = intakeHost.querySelector('input[name="url"]');
+    if (!field) return;
+    field.scrollIntoView?.({ block: "center" });
+    field.focus();
+  }
+
+  // --- Get set up ---------------------------------------------------------------
+
+  function setupItems(s) {
+    const core = s.core_answers || {};
+    const answered = Number(core.answered || 0);
+    const total = Number(core.total || 0);
+    const missing = (s.profile_missing || []).map((key) => PROFILE_FIELDS[key] || humanize(key));
+    let resumeText = "Upload your resume.";
+    if (s.active_resume) resumeText = `Default: ${s.active_resume.name || "your resume"}`;
+    else if (Number(s.resumes || 0) > 0) resumeText = "Choose a default resume.";
+    const mail = s.mail || {};
+    return [
       {
-        title: "Base resume",
-        description: "Upload an active base resume for tailoring.",
-        done: Boolean(setupData.active_resume),
-        tab: "resumes",
+        key: "resume",
+        title: "Resume",
+        detail: resumeText,
+        done: Boolean(s.active_resume),
+        action: "Open Resumes",
+        run: () => openTab("resumes"),
       },
       {
+        key: "profile",
         title: "Profile basics",
-        description: "Complete your name and contact details.",
-        done: Boolean(setupData.profile_ready),
-        tab: "profile",
+        detail: s.profile_ready ? "Your name and contact details are in." : `Missing: ${missing.join(", ") || "your details"}.`,
+        done: Boolean(s.profile_ready),
+        action: "Open Profile",
+        run: () => openTab("profile"),
       },
       {
-        title: "Key questions",
-        description: `Answer core questions (${setupData.core_answers?.answered || 0} of ${setupData.core_answers?.total || 14} answered).`,
-        done: (setupData.core_answers?.answered || 0) >= (setupData.core_answers?.total || 14),
-        tab: "answers",
+        key: "answers",
+        title: "Key answers",
+        detail: `${answered} of ${total} answered`,
+        done: answered >= total,
+        action: "Open Answers",
+        run: () => openTab("answers"),
       },
       {
+        key: "mail",
         title: "Email (optional)",
-        description: "Connect a mailbox to automatically track employer replies.",
-        done: Boolean(setupData.mail?.connected),
-        tab: "mail",
+        detail: mail.connected
+          ? `Connected${mail.provider ? ` through ${mailProviderLabel(mail.provider)}` : ""}.`
+          : "Connect a mailbox so Hunter can spot employer replies.",
+        done: Boolean(mail.connected),
+        action: "Open Email",
+        run: () => openTab("mail"),
       },
       {
+        key: "job",
         title: "First job",
-        description: "Paste a job posting link above to track your first application.",
-        done: (setupData.applications || 0) > 0,
-        tab: null,
+        detail: Number(s.applications || 0) > 0 ? "Your first job is on the board." : "Paste a job link in Add a job.",
+        done: Number(s.applications || 0) > 0,
+        action: "Add a job",
+        run: focusAddJob,
       },
     ];
+  }
 
+  function renderSetup(s) {
+    const items = setupItems(s);
+    const doneCount = items.filter((item) => item.done).length;
+    const { node, body } = card({
+      title: "Get set up",
+      iconName: "circle-check",
+      meta: `${doneCount} of ${items.length} done`,
+      className: "hunter-setup-checklist",
+    });
+    node.id = "hunter-setup";
+    const list = el("ul", "hunter-setup-items");
     for (const item of items) {
-      const row = el("li", "hunter-list-item hunter-setup-item");
-      const text = el("div", "hunter-list-text");
-      const titleRow = el("div", "hunter-list-head");
-      titleRow.append(
+      const row = el("li", `hunter-setup-item${item.done ? " is-done" : ""}`);
+      row.dataset.item = item.key;
+      const text = el("div", "hunter-setup-item-text");
+      const head = el("div", "hunter-list-head");
+      head.append(
         el("span", "hunter-list-title", item.title),
-        badge(item.done ? "Done" : "Pending", item.done ? "ok" : "muted", item.done ? "circle-check" : "circle")
+        item.done ? badge("Done", "ok", "circle-check") : badge("To do", "muted", "circle")
       );
-      text.append(titleRow, el("span", "hunter-hint", item.description));
-      row.appendChild(text);
-      if (!item.done && item.tab) {
-        const btn = button(`Open ${item.title}`, {
-          iconName: "arrow-right",
-          label: `Open ${item.title}`,
-        });
-        btn.classList.add("admin-btn--sm");
-        btn.addEventListener("click", () => ctx.selectTab?.(item.tab));
-        row.appendChild(btn);
-      }
+      text.append(head, el("span", "hunter-hint", item.detail));
+      const go = button(item.action, { iconName: "chevron-right" });
+      go.addEventListener("click", item.run);
+      row.append(text, go);
       list.appendChild(row);
     }
     body.appendChild(list);
     return node;
   }
 
-  function renderNeedsInput(items) {
-    const actionable = items.filter((item) => ACTIONABLE_STATUSES.has(item.status));
-    const { node, body } = card({ title: "Your next steps", iconName: "hand-pointer", meta: String(actionable.length) });
+  // --- Your next steps --------------------------------------------------------------
+
+  function renderNextSteps(items) {
+    const waiting = items
+      .filter((item) => NEXT_STEP_ORDER.includes(item.status))
+      .sort((a, b) => NEXT_STEP_ORDER.indexOf(a.status) - NEXT_STEP_ORDER.indexOf(b.status));
+    const { node, body } = card({ title: "Your next steps", iconName: "hand-pointer", meta: String(waiting.length) });
     node.id = "hunter-needs-input";
-    if (!actionable.length) {
-      body.appendChild(emptyState("Nothing is waiting on you.", "circle-check"));
+    if (!waiting.length) {
+      body.appendChild(el("p", "hunter-hint", "Nothing needs you right now."));
       return node;
     }
     const list = el("ul", "hunter-list");
-    for (const item of actionable) {
-      const row = el("li", "hunter-list-item");
+    for (const item of waiting) {
+      const name = jobName(item);
+      const row = el("li", "hunter-list-item hunter-next-step");
+      row.dataset.status = item.status;
       const text = el("div", "hunter-list-text");
-      const titleRow = el("div", "hunter-list-head");
-      titleRow.append(
-        el("span", "hunter-list-title", itemLabel(item)),
-        badge(statusLabel(item.status), statusTone(item.status))
-      );
-      const hint =
+      const head = el("div", "hunter-list-head");
+      head.append(el("span", "hunter-list-title", name), badge(statusLabel(item.status), statusTone(item.status)));
+      const action =
         item.status === "needs_input" && item.block_reason
           ? blockReasonLabel(item.block_reason)
           : statusNextStep(item.status);
-      text.append(titleRow, el("span", "hunter-hint", hint));
-
-      let cta = "Open";
-      if (item.status === "needs_input") cta = "Provide input";
-      else if (item.status === "queued") cta = "Tailor resume";
-      else if (item.status === "ready_for_review") cta = "Review package";
-      else if (item.status === "awaiting_submission") cta = "View application";
-
-      const open = button(cta, { iconName: "chevron-right", label: `${cta} for ${itemLabel(item)}` });
+      text.append(head, el("span", "hunter-hint", action));
+      const open = button("Open", { iconName: "chevron-right", label: `Open ${name}` });
+      open.dataset.applicationId = item.id;
       open.addEventListener("click", () => openReview(item.id));
       row.append(text, open);
       list.appendChild(row);
@@ -189,64 +300,127 @@ export function createPipeline(root, ctx) {
     return node;
   }
 
-  async function decide(suggestion, verdict) {
+  // --- Suggestions --------------------------------------------------------------------
+
+  async function decide(suggestion, verdict, trigger, slot) {
+    const name = suggestion.title || suggestion.company || "this application";
+    if (verdict === "approve") {
+      const ask = CONFIRM_ON[suggestion.to_state];
+      if (ask && !(await confirmFirst(ask(name)))) return;
+    }
     const url =
       verdict === "approve"
         ? `${API_BASE}/hunter/suggestions/${suggestion.id}/approve`
         : `${API_BASE}/hunter/suggestions/${suggestion.id}/decline`;
-    const result = await send(url, { method: "POST" });
+    const result = await busy(trigger, () => send(url, { method: "POST" }));
     if (isDenied(result)) {
       ctx.onDenied?.();
       return;
     }
     if (!result.ok) {
-      ctx.announce?.(result.message, "error");
+      if (result.status === 409 && result.code === "suggestion_decided") {
+        suggestionNotice = result.message;
+        await load();
+        return;
+      }
+      showMessage(slot, result.message, "error");
       return;
     }
-    ctx.announce?.(verdict === "approve" ? "Suggestion accepted." : "Suggestion dismissed.", "ok");
+    ctx.announce?.(
+      verdict === "approve" ? `Marked ${name} as ${statusLabel(suggestion.to_state)}.` : "Suggestion dismissed.",
+      "ok"
+    );
     await load();
   }
 
   function renderSuggestions(result) {
     const { node, body } = card({ title: "Suggestions from mail", iconName: "envelope" });
     node.id = "hunter-suggestions";
+    if (suggestionNotice) {
+      const slot = el("div", "hunter-msg-slot");
+      showMessage(slot, suggestionNotice, "error");
+      body.appendChild(slot);
+      suggestionNotice = null;
+    }
     if (!result.ok) {
-      body.appendChild(emptyState(result.message, "triangle-exclamation"));
+      const slot = el("div", "hunter-msg-slot");
+      showMessage(slot, result.message, "error");
+      body.appendChild(slot);
       return node;
     }
     const pending = (result.data?.items || []).filter((item) => !item.status || item.status === "pending");
     node.querySelector(".admin-card-head").appendChild(el("span", "admin-card-meta", String(pending.length)));
     if (!pending.length) {
-      body.appendChild(emptyState("No suggestions to review.", "circle-check"));
+      body.appendChild(el("p", "hunter-hint", "No suggestions to review."));
       return node;
     }
     const list = el("ul", "hunter-list");
     for (const suggestion of pending) {
+      const name = suggestion.title || suggestion.company || "An application";
+      const to = statusLabel(suggestion.to_state);
       const row = el("li", "hunter-list-item");
       const text = el("div", "hunter-list-text");
-      const name = suggestion.title || suggestion.company || "An application";
-      text.append(
-        el("span", "hunter-list-title", name),
-        el(
-          "span",
-          "hunter-hint",
-          `${statusLabel(suggestion.from_state || "unknown")} → ${statusLabel(suggestion.to_state)} · from ${humanize(suggestion.source)}` +
-            (suggestion.confidence !== null && suggestion.confidence !== undefined
-              ? ` · ${Math.round(Number(suggestion.confidence) * 100)}% sure`
-              : "")
-        )
-      );
+      // The card says these come from mail; any other source is named.
+      const via = suggestion.source && suggestion.source !== "mail" ? ` · from ${humanize(suggestion.source)}` : "";
+      const sure =
+        suggestion.confidence !== null && suggestion.confidence !== undefined
+          ? ` · ${Math.round(Number(suggestion.confidence) * 100)}% sure`
+          : "";
+      const from = suggestion.from_state ? `${statusLabel(suggestion.from_state)} → ` : "";
+      text.append(el("span", "hunter-list-title", name), el("span", "hunter-hint", `${from}${to}${via}${sure}`));
+      const slot = el("div", "hunter-msg-slot");
       const actions = el("div", "hunter-action-row");
-      const yes = button("Accept", { variant: "primary", iconName: "check", label: `Accept suggestion for ${name}` });
-      yes.addEventListener("click", () => decide(suggestion, "approve"));
+      const yes = button(`Mark as ${to}`, { variant: "primary", iconName: "check", label: `Mark ${name} as ${to}` });
+      yes.addEventListener("click", () => decide(suggestion, "approve", yes, slot));
       const no = button("Dismiss", { iconName: "times", label: `Dismiss suggestion for ${name}` });
-      no.addEventListener("click", () => decide(suggestion, "decline"));
+      no.addEventListener("click", () => decide(suggestion, "decline", no, slot));
       actions.append(yes, no);
-      row.append(text, actions);
+      row.append(text, actions, slot);
       list.appendChild(row);
     }
     body.appendChild(list);
     return node;
+  }
+
+  // --- Board ------------------------------------------------------------------------------
+
+  function renderTile(item) {
+    const entry = el("li", "hunter-tile");
+    const open = el("button", "hunter-tile-btn");
+    open.type = "button";
+    open.dataset.applicationId = item.id;
+    const title = (item.title || "").trim();
+    open.appendChild(el("span", "hunter-tile-title", title || jobName({ ...item, company: null })));
+    if (item.company) open.appendChild(el("span", "hunter-tile-meta", item.company));
+    const tags = el("span", "hunter-tile-tags");
+    tags.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
+    const age = ageOf(item);
+    if (age) {
+      const when = el("time", "hunter-tile-age");
+      when.dateTime = age.iso;
+      when.append(el("span", "", age.short));
+      when.firstChild.setAttribute("aria-hidden", "true");
+      when.append(el("span", "sr-only", age.long));
+      tags.appendChild(when);
+    }
+    if (item.fit_score !== null && item.fit_score !== undefined) tags.appendChild(badge(`Fit ${item.fit_score}`, "info"));
+    if (item.ghosted) tags.appendChild(badge("No reply", "muted"));
+    open.appendChild(tags);
+    open.addEventListener("click", () => openReview(item.id));
+    entry.appendChild(open);
+    return entry;
+  }
+
+  function renderColumn(group) {
+    const column = el("section", "hunter-column");
+    column.dataset.status = group.status;
+    const head = el("h4", "hunter-column-title");
+    head.append(el("span", "", statusLabel(group.status)), el("span", "hunter-count", String(group.count)));
+    column.appendChild(head);
+    const list = el("ul", "hunter-column-list");
+    for (const item of group.items) list.appendChild(renderTile(item));
+    column.appendChild(list);
+    return column;
   }
 
   function renderBoard(data) {
@@ -255,84 +429,71 @@ export function createPipeline(root, ctx) {
     const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0) || items.length;
     const { node, body } = card({ title: "Status board", iconName: "table-list", meta: `${total} tracked` });
     node.id = "hunter-board";
-    const groups = groupByStatus(items, counts);
-    if (!groups.length) {
-      body.appendChild(emptyState("No applications yet. Add a job link above.", "briefcase"));
+    const columns = groupByStatus(items, counts);
+    if (!columns.length) {
+      body.appendChild(el("p", "hunter-hint", "No jobs yet. Add a job link above."));
       return node;
     }
     const board = el("div", "hunter-board");
-    for (const group of groups) {
-      const column = el("section", "hunter-column");
-      column.dataset.status = group.status;
-      const head = el("h3", "hunter-column-title");
-      head.append(el("span", "", statusLabel(group.status)), el("span", "hunter-count", String(group.count)));
-      column.appendChild(head);
-      const list = el("ul", "hunter-column-list");
-      for (const item of group.items) {
-        const entry = el("li", "hunter-tile");
-        const open = el("button", "hunter-tile-btn");
-        open.type = "button";
-        open.append(el("span", "hunter-tile-title", itemLabel(item)));
-        if (item.company && item.title) open.appendChild(el("span", "hunter-tile-meta", item.company));
-        const tags = el("span", "hunter-tile-tags");
-        tags.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
-        if (item.fit_score !== null && item.fit_score !== undefined) tags.appendChild(badge(`Fit ${item.fit_score}`, "info"));
-        if (item.ghosted) tags.appendChild(badge("Ghosted", "muted"));
-        open.appendChild(tags);
-        open.addEventListener("click", () => openReview(item.id));
-        entry.appendChild(open);
-        list.appendChild(entry);
+    for (const group of BOARD_GROUPS) {
+      const mine = columns.filter((column) => statusGroup(column.status) === group.id);
+      if (!mine.length) continue;
+      const count = mine.reduce((sum, column) => sum + Number(column.count || 0), 0);
+      const grid = el("div", "hunter-board-columns");
+      for (const column of mine) grid.appendChild(renderColumn(column));
+      let section;
+      if (group.id === "closed") {
+        // Rendered now, folded away: closed jobs rarely need a look.
+        section = el("details", "hunter-board-group hunter-details");
+        const summary = el("summary", "hunter-board-group-title");
+        summary.append(el("span", "", group.title), el("span", "hunter-count", String(count)));
+        section.append(summary, grid);
+      } else {
+        section = el("section", "hunter-board-group");
+        const heading = el("h3", "hunter-board-group-title");
+        heading.append(el("span", "", group.title), el("span", "hunter-count", String(count)));
+        section.append(heading, grid);
       }
-      column.appendChild(list);
-      board.appendChild(column);
+      section.dataset.group = group.id;
+      board.appendChild(section);
     }
     body.appendChild(board);
     return node;
   }
 
+  // --- Load ---------------------------------------------------------------------------------
+
   async function load() {
     build();
     const mine = ++seq;
     if (!boardHost.childNodes.length) boardHost.replaceChildren(skeleton(4));
-    const [setup, applications, suggestions] = await Promise.all([
-      send(`${API_BASE}/hunter/setup`),
+    const [applications, suggestions, setup] = await Promise.all([
       send(`${API_BASE}/hunter/applications`),
       send(`${API_BASE}/hunter/suggestions`),
+      send(`${API_BASE}/hunter/setup`),
     ]);
     if (mine !== seq) return false;
-    if (isDenied(setup) || isDenied(applications) || isDenied(suggestions)) {
+    if (isDenied(applications) || isDenied(suggestions) || isDenied(setup)) {
       clear();
       ctx.onDenied?.();
       return false;
     }
+    // A failed /setup only hides the checklist: it is help, not the page.
+    if (setup.ok && setup.data && setup.data.complete !== true) setupHost.replaceChildren(renderSetup(setup.data));
+    else setupHost.replaceChildren();
     if (!applications.ok) {
-      setupHost.replaceChildren();
       inboxHost.replaceChildren();
       boardHost.replaceChildren(failureCard("Status board", "table-list", () => load()));
       return false;
     }
-    if (setup.ok && setup.data) {
-      const s = setup.data;
-      const isComplete =
-        Boolean(s.active_resume) &&
-        Boolean(s.profile_ready) &&
-        (s.core_answers?.answered || 0) >= (s.core_answers?.total || 14) &&
-        (s.applications || 0) > 0;
-      if (!isComplete) {
-        setupHost.replaceChildren(renderSetupChecklist(s));
-      } else {
-        setupHost.replaceChildren();
-      }
-    } else {
-      setupHost.replaceChildren();
-    }
-    inboxHost.replaceChildren(renderNeedsInput(applications.data.items || []), renderSuggestions(suggestions));
+    inboxHost.replaceChildren(renderNextSteps(applications.data.items || []), renderSuggestions(suggestions));
     boardHost.replaceChildren(renderBoard(applications.data));
     return true;
   }
 
   function clear() {
     seq += 1;
+    suggestionNotice = null;
     review.close();
     intakeHost.replaceChildren();
     setupHost.replaceChildren();
@@ -344,3 +505,4 @@ export function createPipeline(root, ctx) {
 
   return { load, clear, openReview };
 }
+

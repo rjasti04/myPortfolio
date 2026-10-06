@@ -1,8 +1,8 @@
 /**
  * Plumbing shared by the Hunter page's modules: one request helper, the
  * readable form of every coded refusal the API sends, and a few DOM helpers
- * the admin page's `admin-ui.js` does not carry (form fields, an armed
- * confirm, a Blob download).
+ * the admin page's `admin-ui.js` does not carry (form fields, busy state,
+ * the confirm wrapper, a Blob download).
  *
  * It exists so the tab modules need not import each other. Every URL is still
  * written at the call site, as a template literal that starts with API_BASE
@@ -20,71 +20,131 @@ import { el, icon } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
 
 export { confirmAction };
+// One fallback for unknown codes, kept where the tab modules import it from.
+export { humanize } from "./hunter-labels.js";
 
-/* The coded refusals the UI branches on. Each carries the code itself as
-   `detail` (server/schemas/hunter.py). */
+/* Every coded refusal the server raises (`server/services/hunter/*.py`,
+   `server/routes/hunter_routes.py`), each worded as what to do next. Each is
+   sent as the bare code in `detail`. Status-only failures fall through to
+   `describeError()`'s per-status sentences. */
 export const MESSAGES = {
+  // Step-up, mode and versioning
   step_up_required: "Confirm it is you to continue.",
-  phase_unavailable: "That mode arrives in Phase 2 and cannot be switched on yet.",
+  code_required: "Enter the 6-digit code from your authenticator app.",
+  phase_unavailable: "That mode arrives in Phase 2. Choose another mode for now.",
+  version_conflict: "This application changed since it was loaded. It has been reloaded; try again.",
   snapshot_mismatch:
     "The package changed after this card was opened. It has been reloaded: review it again before approving.",
   l3_claims_unacknowledged: "Tick every unverified claim before approving.",
-  ai_budget_exhausted: "Today's AI budget is spent. Raise it under Profile, or try again tomorrow.",
+  not_found: "That is no longer here. Refresh the tab.",
+  // Documents and parsing
+  document_in_use: "This resume is kept as an application's record. Delete its draft copies instead, or keep it.",
+  document_locked: "This copy was approved or sent, so it can no longer change.",
+  not_a_master: "Only a base resume can be renamed or made the default.",
+  docx_too_large_uncompressed: "That Word file expands too large. Save it again as a smaller .docx or as a PDF.",
+  docx_too_many_entries: "That Word file has too many parts. Save it again as a fresh .docx or as a PDF.",
+  empty_file: "That file is empty. Choose the resume file again.",
+  file_too_large: "That file is too large. Upload a smaller PDF or .docx.",
+  master_document_not_found: "That base resume is gone. Choose another in Resumes.",
+  no_master_resume: "Choose a default resume in Resumes first.",
+  not_an_active_master_candidate: "Choose a base resume that is not archived.",
+  parse_failed: "Hunter could not read that resume. Upload it again as a PDF or .docx.",
+  unsupported_file_type: "Upload a PDF or a Word document (.docx).",
+  // Answers
+  answers_vault_not_configured: "Sensitive answers cannot be saved until the server's key is set up. Leave this one for now.",
+  question_text_required: "Enter the question's text.",
+  // Mail
+  forwarding_not_configured: "Forwarding is not set up on this server. Connect Gmail or an IMAP mailbox instead.",
+  gmail_not_configured: "Gmail is not set up on this server. Use IMAP or forwarding instead.",
+  imap_host_not_allowed: "Choose one of the listed mail servers.",
+  imap_login_failed: "The mail server refused that login. Check the address and app password.",
+  imap_port_not_allowed: "Use port 993.",
+  link_rate_limited: "Too many links this hour. Try again later.",
+  mail_vault_not_configured: "Mail cannot be connected until the server's key is set up.",
+  // Vault
+  password_reuse_refused: "Choose a password you have not used for another portal.",
+  portal_account_exists: "That portal account is already in the Vault. Rotate it there instead.",
+  reveal_rate_limited: "Too many reveals this hour. Try again later.",
+  unsupported_portal: "Hunter cannot save accounts for that portal yet. Keep it in your own password manager.",
+  vault_not_configured: "The Vault cannot be used until the server's key is set up.",
+  // Pipeline and searches
+  invalid_transition: "That step is not available from the application's current status. Refresh the tab.",
+  unknown_status: "Choose a status from the list.",
+  pace_window_empty: "Make the active hours end after they start.",
+  search_name_taken: "Choose another name: a saved search already uses that one.",
+  suggestion_decided: "This suggestion was already decided. Refresh the tab.",
+  // AI
+  ai_budget_exhausted: "Today's AI budget is spent. Raise it in Profile, or try again tomorrow.",
   ai_busy: "The AI is busy with another job. Try again in a minute.",
-  version_conflict: "This application changed since it was loaded. It has been reloaded; try again.",
-  stale_version: "This application changed since it was loaded. It has been reloaded; try again.",
-  invalid_transition: "That step is not available from the application's current status.",
-  step_up_failed: "That password or code was not accepted.",
-  invalid_credentials: "That password or code was not accepted.",
-  totp_required: "Enter the 6-digit code from your authenticator app.",
-  link_rate_limited: "Too many links submitted this hour. Try again later.",
-  reveal_rate_limited: "Too many credential reveals this hour. Try again later.",
-  rate_limited: "Too many requests. Wait a moment and try again.",
-  document_locked: "This document is locked and cannot be edited or renamed.",
-  document_in_use: "This resume cannot be deleted because it is locked or used by an application.",
-  not_an_active_master_candidate: "Only an unarchived base resume can be made active.",
-  no_master_resume: "Upload and activate a base resume first before tailoring an application.",
-  portal_account_exists: "An account for this company or portal is already saved in the Vault.",
-  search_name_taken: "A saved search with that name already exists.",
-  suggestion_decided: "This suggestion has already been accepted or dismissed.",
-  unsupported_file_type: "That file type is not supported. Upload a PDF or Word document (.docx).",
-  file_too_large: "That file is too large to upload.",
-  empty_file: "The uploaded file is empty.",
-  docx_too_large_uncompressed: "Word document exceeds maximum uncompressed size.",
-  docx_too_many_entries: "Word document has too many internal entries.",
-  jd_text_required: "Job description text is required to tailor this application.",
-  adapter_not_available: "Direct employer submission required (automated adapter not available).",
-  missing_auth: "Portal credentials are required.",
-  mail_service_unavailable: "Mail service is temporarily unavailable. Try again in a moment.",
+  ai_budget_above_ceiling: "Choose a daily AI budget at or under the ceiling shown.",
+  tailoring_failed: "Tailoring failed. Try again, or lower the rewrite level.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */
-export const CONFLICT_CODES = new Set(["version_conflict", "stale_version", "snapshot_mismatch"]);
+export const CONFLICT_CODES = new Set(["version_conflict", "snapshot_mismatch"]);
 
-function validationMessage(detail, formEl = null) {
-  if (Array.isArray(detail) && detail.length) {
-    const first = detail[0] || {};
-    const fieldName = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : "";
-    const where = Array.isArray(first.loc) ? first.loc.filter((part) => part !== "body").join(".") : "";
-    const what = typeof first.msg === "string" ? first.msg : "is not valid";
+const cssEscape = (value) =>
+  typeof globalThis.CSS?.escape === "function"
+    ? globalThis.CSS.escape(value)
+    : String(value).replace(/[^\w-]/g, (char) => `\\${char}`);
 
-    if (formEl && fieldName) {
-      const inputEl = formEl.querySelector(`[name="${fieldName}"], #${fieldName}`);
-      if (inputEl) {
-        inputEl.setAttribute("aria-invalid", "true");
-        inputEl.focus();
-      }
-    }
-
-    return where ? `Check ${where}: ${what}.` : `Check the form: ${what}.`;
+/** The form control a 422 `loc` names: the deepest path part that matches a
+ *  field's name (or id) in `form`. */
+function fieldFor(form, loc) {
+  if (!form || !Array.isArray(loc)) return null;
+  for (const part of [...loc].reverse()) {
+    if (typeof part !== "string" || part === "body") continue;
+    const byName = form.querySelector(`[name="${cssEscape(part)}"]`);
+    if (byName) return byName;
+    const byId = form.ownerDocument.getElementById(part);
+    if (byId && form.contains(byId)) return byId;
   }
-  return "Some fields are not valid. Check the form and try again.";
+  return null;
 }
 
-/** A sentence for a failed response. Unknown string details are shown as
- *  sent - they reach the page through textContent - so a new server code is
- *  still readable before this table learns it. */
-export function describeError(status, detail) {
+function labelOf(control) {
+  const id = control.id;
+  const text = id ? control.ownerDocument.querySelector(`label[for="${cssEscape(id)}"]`)?.textContent : null;
+  return (text || control.getAttribute("aria-label") || control.name || "").trim();
+}
+
+/** Pydantic's list of problems: each named field in `form` is marked
+ *  `aria-invalid` and the first one takes focus. */
+function validationMessage(detail, form = null) {
+  if (!Array.isArray(detail) || !detail.length) return "Some fields are not valid. Check the form and try again.";
+  if (form) {
+    for (const node of form.querySelectorAll('[aria-invalid="true"]')) node.removeAttribute("aria-invalid");
+  }
+  let first = null;
+  let firstLabel = "";
+  for (const problem of detail) {
+    const control = fieldFor(form, problem?.loc);
+    if (!control) continue;
+    control.setAttribute("aria-invalid", "true");
+    if (!first) {
+      first = control;
+      firstLabel = labelOf(control);
+    }
+  }
+  const what = typeof detail[0]?.msg === "string" ? detail[0].msg : "is not valid";
+  if (first) {
+    first.focus();
+    return firstLabel ? `Check ${firstLabel}: ${what}.` : `Check the highlighted field: ${what}.`;
+  }
+  const where = Array.isArray(detail[0]?.loc) ? detail[0].loc.filter((part) => part !== "body").join(".") : "";
+  return where ? `Check ${where}: ${what}.` : `Check the form: ${what}.`;
+}
+
+/**
+ * A sentence for a failed response. `error` is `{status, detail}` (a `send()`
+ * result carries both). Pass the `form` that was submitted, so a 422 marks
+ * and focuses the fields it names. Unknown string details are shown as sent -
+ * through textContent - so a new server code is readable before this table
+ * learns it.
+ */
+export function describeError(error, form = null) {
+  const status = error?.status ?? 0;
+  const detail = error?.detail ?? null;
   const code = typeof detail === "string" ? detail : null;
   if (code && MESSAGES[code]) return MESSAGES[code];
   if (status === 0) return "Could not reach the API. Check the connection and try again.";
@@ -93,7 +153,7 @@ export function describeError(status, detail) {
   if (status === 409) return "This changed since it was loaded. Reload and try again.";
   if (status === 413) return "That is too large to upload.";
   if (status === 415) return "That file type is not supported. Upload a PDF or a Word document.";
-  if (status === 422) return validationMessage(detail);
+  if (status === 422 && !code) return validationMessage(detail, form);
   if (status === 429) return "Too many requests. Wait a moment and try again.";
   if (code && code.length <= 200) return code;
   return "Something went wrong. Try again.";
@@ -113,9 +173,10 @@ async function readBody(response, as) {
 /**
  * One request through `authenticatedFetch`. `json` is sent as the body with
  * its content type; `as` picks how a successful body is read ("json",
- * "text" or "blob"). Never throws: a network failure is `status: 0`.
+ * "text" or "blob"). `form`, when the call submits one, lets a 422 mark and
+ * focus the fields it names. Never throws: a network failure is `status: 0`.
  */
-export async function send(url, { json, as = "json", ...options } = {}) {
+export async function send(url, { json, as = "json", form = null, ...options } = {}) {
   const init = { ...options };
   if (json !== undefined) {
     init.body = JSON.stringify(json);
@@ -125,7 +186,7 @@ export async function send(url, { json, as = "json", ...options } = {}) {
   try {
     response = await authenticatedFetch(url, init);
   } catch {
-    return { ok: false, status: 0, data: null, code: null, message: describeError(0, null) };
+    return { ok: false, status: 0, data: null, detail: null, code: null, message: describeError({ status: 0 }) };
   }
   const data = await readBody(response, as);
   const detail = data && typeof data === "object" && !Array.isArray(data) && !(data instanceof Blob) ? data.detail : null;
@@ -133,8 +194,9 @@ export async function send(url, { json, as = "json", ...options } = {}) {
     ok: response.ok,
     status: response.status,
     data,
+    detail: detail ?? null,
     code: typeof detail === "string" ? detail : null,
-    message: response.ok ? "" : describeError(response.status, detail),
+    message: response.ok ? "" : describeError({ status: response.status, detail }, form),
   };
 }
 
@@ -202,7 +264,12 @@ export function select(options, value, { name = "" } = {}) {
   return node;
 }
 
-/** An inline message. Errors are `role="alert"`, so they are read at once. */
+/**
+ * An inline message, placed next to the action it answers. Only an error is
+ * `role="alert"`, read at once; it is never also written to the live region.
+ * Info and warnings are plain text here (a warning never alerts) - info the
+ * screen-reader user needs goes through `announce()` as well.
+ */
 export function message(text, tone = "info") {
   const node = el("p", `hunter-msg hunter-msg--${tone}`, text);
   if (tone === "error") node.setAttribute("role", "alert");
@@ -215,7 +282,8 @@ export function showMessage(host, text, tone = "info") {
   host.replaceChildren(text ? message(text, tone) : "");
 }
 
-/** The page's shared live region. */
+/** The page's polite live region, `#hunter-status` (visually hidden): info
+ *  only. An error belongs inline, through `message(text, "error")`. */
 export function announce(text, tone = "info") {
   const node = document.getElementById("hunter-status");
   if (!node) return;
@@ -228,39 +296,60 @@ export function clearAnnounce() {
   announce("");
 }
 
+/** Swallows activation of a button `busy()` holds, before any other listener. */
+function guardBusy(event) {
+  if (event.currentTarget.getAttribute("aria-busy") !== "true") return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
 /**
- * Runs an async operation while setting the button to busy state with aria-busy.
+ * Runs `promise` (or a function returning one) with `btn` busy. The button
+ * keeps focus and stays in the tab order: `aria-disabled="true"`,
+ * `aria-busy="true"` and a click guard, never `disabled`. All three are
+ * restored in `finally`. A submit button is guarded on its form's submit too.
  */
 export async function busy(btn, promise) {
-  if (!btn) return await (typeof promise === "function" ? promise() : promise);
-  const wasDisabled = btn.disabled;
-  btn.disabled = true;
-  btn.classList.add("is-busy");
+  const run = () => (typeof promise === "function" ? promise() : promise);
+  if (!btn) return await run();
+  const hadDisabled = btn.getAttribute("aria-disabled");
+  const form = btn.type === "submit" ? btn.form : null;
+  btn.setAttribute("aria-disabled", "true");
   btn.setAttribute("aria-busy", "true");
+  btn.classList.add("is-busy");
+  btn.addEventListener("click", guardBusy, true);
+  const guardSubmit = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  form?.addEventListener("submit", guardSubmit, true);
   try {
-    return await (typeof promise === "function" ? promise() : promise);
+    return await run();
   } finally {
-    btn.disabled = wasDisabled;
+    btn.removeEventListener("click", guardBusy, true);
+    form?.removeEventListener("submit", guardSubmit, true);
     btn.classList.remove("is-busy");
     btn.removeAttribute("aria-busy");
+    if (hadDisabled === null) btn.removeAttribute("aria-disabled");
+    else btn.setAttribute("aria-disabled", hadDisabled);
   }
 }
 
-/** A destructive button that asks for confirmation through the site modal. */
-export function armedButton(text, confirmText, action, { label = null, title = null, body = null } = {}) {
-  const node = button(text, { variant: "danger", iconName: "trash-can", label });
-  node.addEventListener("click", async () => {
-    const confirmed = await confirmAction({
-      title: title || `${text}?`,
-      body: body || "Are you sure? This action cannot be undone.",
-      confirmLabel: confirmText || text,
-      destructive: true,
-    });
-    if (confirmed) {
-      action();
-    }
-  });
-  return node;
+/**
+ * The site's `confirmAction()`, for Hunter: resolves false without opening
+ * while any `<dialog open>` is up (the step-up dialog), so a confirm never
+ * stacks over it. `destructive` defaults to true; pass false for a final but
+ * harmless step such as "I applied". Opens synchronously.
+ */
+export function confirmFirst({ destructive = true, ...options } = {}) {
+  if (document.querySelector("dialog[open]")) return Promise.resolve(false);
+  return confirmAction({ ...options, destructive });
+}
+
+/** Closes an open confirm through its Cancel path, so its promise resolves
+ *  false. `clearPrivateContent` calls it on sign-out or a lost role. */
+export function dismissConfirm() {
+  document.querySelector(".confirm-modal.active .confirm-modal-cancel")?.click();
 }
 
 /** Saves a Blob under `filename` without navigating the page. */
@@ -299,11 +388,6 @@ export function formatValue(value) {
   return String(value);
 }
 
-/** "needs_input" -> "Needs input". */
-export function humanize(code) {
-  const text = String(code ?? "").replace(/[_:]+/g, " ").trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "—";
-}
 
 /** A comma- or line-separated list, trimmed, empties dropped. */
 export function splitList(text) {

@@ -283,10 +283,11 @@ const BUDGETS_KIB = { js: 426, css: 326 };
    hunter.css - counts here and only here. The entry bundles its own copies of
    auth.js, analytics.js, the theme modules and admin-ui.js rather than sharing
    the SPA's chunks, which is what keeps the two budgets independent. First
-   measured at 95.7 KiB JS (about two thirds of it the shared header, theme
-   and auth modules) and 10.1 KiB CSS; raised to 125 KiB JS (measured 120.8 KiB)
-   and 20 KiB CSS for the UI/UX pass and resume management features. */
-const HUNTER_BUDGETS_KIB = { js: 125, css: 20 };
+   measured at 95.7 KiB JS and 10.1 KiB CSS. Revision 2's UI/UX pass (R45)
+   measured 152.9 KiB JS - 117.3 KiB of it Hunter's own modules, the rest the
+   shared header, theme and auth code - and 19.2 KiB CSS; each ceiling is that
+   measure x 1.2, rounded up. */
+const HUNTER_BUDGETS_KIB = { js: 184, css: 24 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

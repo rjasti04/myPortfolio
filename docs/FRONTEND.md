@@ -557,8 +557,9 @@ None has an inline script, so each carries its own CSP with
   `admin.html`'s header byte for byte (`frontend/tests/hunter-gate.test.js`
   checks) and the same role gate: only `admin` and `superuser` get past
   `/auth/me`, and nobody else causes a single `/hunter` request. Its eight tabs
-  (Pipeline, Resumes, Answers, Profile, Email, Vault, Searches, Insights) follow
-  the job-hunt workflow and collapse into a mobile dropdown select at ≤640px.
+  (Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights) follow
+  the job-hunt workflow and give way to a labelled select at
+  `(width <= 768px), (orientation: portrait)`.
   Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
   `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
