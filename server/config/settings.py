@@ -71,6 +71,13 @@ if not origins:
         "http://127.0.0.1:5500",
     ]
 
+# Ensure common local dev server ports (e.g. scripts/serve.py) are always allowed locally
+for dev_port in [8080, 8888, 8889]:
+    for host in ["localhost", "127.0.0.1"]:
+        dev_origin = f"http://{host}:{dev_port}"
+        if dev_origin not in origins:
+            origins.append(dev_origin)
+
 # Ensure production domains are always allowed to prevent browser CORS block issues
 for domain in ["https://rjasti.com", "https://www.rjasti.com"]:
     if domain not in origins:

@@ -22,9 +22,14 @@ import os
 import sys
 
 # Ensure server is in path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, _repo_root)
 
 from dotenv import load_dotenv
+
+# Safely load environment from .env files without shell sourcing
+load_dotenv(os.path.join(_repo_root, ".env"))
+load_dotenv(os.path.join(_repo_root, "server", ".env"))
 
 from server.config.env import normalise_database_url
 from server.models import Base
@@ -36,11 +41,6 @@ target_metadata = Base.metadata
 # see them; with it alone it would compare every schema in the database.
 # include_name narrows that to the two this project owns, offline and online.
 SCHEMA_OPTIONS = {"include_schemas": True, "include_name": include_name}
-
-# Safely load environment from .env files without shell sourcing
-_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-load_dotenv(os.path.join(_repo_root, ".env"))
-load_dotenv(os.path.join(_repo_root, "server", ".env"))
 
 # Set database URL dynamically from env
 # No fallback: a migration run against a placeholder DSN is worse than one that
