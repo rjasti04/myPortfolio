@@ -343,15 +343,26 @@ async def list_searches(user: User = Depends(require_superuser), db: AsyncSessio
 
 
 @router.post("/searches", response_model=SearchOut, status_code=status.HTTP_201_CREATED)
-async def create_search(data: SearchIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
-    return await searches_service.create(db, user, data)
+async def create_search(
+    data: SearchIn,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """An automatic `apply_mode_override` spends an `enable_auto_mode` step-up."""
+    return await searches_service.create(db, user, data, sid=sid)
 
 
 @router.patch("/searches/{search_id}", response_model=SearchOut)
 async def patch_search(
-    search_id: UUID, data: SearchPatch, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    search_id: UUID,
+    data: SearchPatch,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
 ):
-    return await searches_service.patch(db, user, search_id, data)
+    """Turning an automatic override on spends an `enable_auto_mode` step-up."""
+    return await searches_service.patch(db, user, search_id, data, sid=sid)
 
 
 @router.delete("/searches/{search_id}", status_code=status.HTTP_204_NO_CONTENT)

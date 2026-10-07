@@ -377,7 +377,7 @@ async def test_the_sweep_ignores_old_outcomes(async_client):
     await set_profile(account.user_id, apply_mode="auto_all")
     application_id = await make_package(account.user_id)
     for reason in ("form_changed", "page_timeout", "adapter_error"):
-        await _outcome(application_id, account.user_id, reason, at=utcnow() - timedelta(hours=2))
+        await _outcome(application_id, account.user_id, reason, at=utcnow() - timedelta(hours=25))
     await _sweep()
     assert (await get_profile(account.user_id)).paused_at is None
 
@@ -445,3 +445,79 @@ async def test_a_resume_is_not_undone_by_the_uncertain_move_that_caused_it(async
     assert (await async_client.post("/api/hunter/automation/resume", headers=account.headers)).status_code == 200
     await _sweep()
     assert (await get_profile(account.user_id)).paused_at is None
+
+
+# --- review #8: a racing row never rolls the pause back --------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_row_changing_mid_pause_does_not_undo_the_pause(async_client, monkeypatch):
+    from sqlalchemy import update
+
+    from server.services.hunter import pipeline
+
+    account = await make_account(async_client, "pause-race")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=utcnow())
+    real = pipeline.transition
+    raced = []
+
+    async def racing(db, application, to_status, **kwargs):
+        if not raced:
+            # The worker touches the row between the pause's read and its write.
+            raced.append(True)
+            await db.execute(update(HunterApplication).where(HunterApplication.id == application.id)
+                             .values(version=application.version + 1))
+        return await real(db, application, to_status, **kwargs)
+
+    monkeypatch.setattr(leases.pipeline, "transition", racing)
+    paused = await async_client.post("/api/hunter/automation/pause", headers=account.headers)
+    assert paused.status_code == 200, paused.text
+    assert raced
+    profile = await get_profile(account.user_id)
+    assert profile.paused_at is not None and profile.paused_reason == "user"
+    assert await _status_of(scheduled) == "ready_for_review"
+
+
+# --- review #15 and #17: uncertain clicks while paused, and after downtime -------------------
+
+
+@pytest.mark.asyncio
+async def test_an_uncertain_click_upgrades_a_user_pause(async_client):
+    account = await make_account(async_client, "sweep-upgrade")
+    await set_profile(account.user_id, apply_mode="auto_all", paused_at=utcnow() - timedelta(minutes=5),
+                      paused_reason="user")
+    application_id = await make_package(account.user_id)
+    await _outcome(application_id, account.user_id, None, to_status="submit_uncertain")
+    await _sweep()
+    profile = await get_profile(account.user_id)
+    assert profile.paused_reason == "auto_anomaly"
+    assert len(await _uncertain_audits(account.user_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_uncertain_click_during_api_downtime_still_pauses(async_client):
+    account = await make_account(async_client, "sweep-downtime")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    await _outcome(application_id, account.user_id, None, to_status="submit_uncertain",
+                   at=utcnow() - timedelta(hours=3))
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_reason == "auto_anomaly"
+    assert await _uncertain_audits(account.user_id) == [{"application_id": str(application_id)}]
+
+
+# --- the operator's portal switch in the status -----------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offered", [True, False])
+async def test_status_reports_the_operators_portal_switch(async_client, monkeypatch, offered):
+    from server.config import settings
+
+    monkeypatch.setattr(settings, "HUNTER_PORTAL_AUTOMATION_ENABLED", offered)
+    account = await make_account(async_client, "status-offered")
+    body = (await async_client.get(STATUS, headers=account.headers)).json()
+    assert body["portal_automation_offered"] is offered
+    assert body["portal_automation_available"] is False

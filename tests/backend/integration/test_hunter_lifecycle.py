@@ -103,3 +103,32 @@ async def test_revoking_superuser_stops_hunter(async_client, google, monkeypatch
     async with db_session() as db:
         profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
         assert profile.paused_at is None
+
+
+# --- review #6: a re-grant lifts only the lifecycle's own pause ---------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["user", "auto_anomaly", None])
+async def test_a_regrant_lifts_only_the_inactive_pause(async_client, reason):
+    from datetime import timedelta as _timedelta
+
+    from server.services.hunter import lifecycle as _lifecycle
+    from server.services.hunter.common import utcnow as _utcnow
+    from tests.backend.hunter_automation_helpers import get_profile, set_profile
+
+    account = await make_account(async_client, "regrant")
+    paused_at = _utcnow() - _timedelta(hours=1) if reason else None
+    await set_profile(account.user_id, paused_at=paused_at, paused_reason=reason)
+    async with db_session() as db:
+        await _lifecycle.on_account_inactive(db, account.user_id, reason="superuser_revoked")
+    revoked = await get_profile(account.user_id)
+    assert revoked.paused_at is not None
+    assert revoked.paused_reason == (reason or "account_inactive")
+    async with db_session() as db:
+        await _lifecycle.on_account_active(db, account.user_id)
+    regranted = await get_profile(account.user_id)
+    if reason:
+        assert regranted.paused_at is not None and regranted.paused_reason == reason
+    else:
+        assert regranted.paused_at is None and regranted.paused_reason is None

@@ -294,6 +294,10 @@ async def claim_next(
                         status="submitting", status_changed_at=now, block_reason=None,
                         lease_owner=worker_id[:64], lease_token=token, lease_expires_at=expires,
                         attempt_count=attempt, submit_started_at=now, version=A.version + 1,
+                        # A click journaled by an earlier attempt (resolved by the
+                        # user since) must not make the reaper read this one as
+                        # clicked. `first_click_at` keeps the first click ever.
+                        submit_clicked_at=None,
                     )
                     .execution_options(synchronize_session=False)
                 )
@@ -357,7 +361,11 @@ async def journal_click(session_factory: Callable, job: Job, now: Optional[datet
         result = await db.execute(
             update(A)
             .where(_fenced(job), A.lease_expires_at >= now + CLICK_MIN_REMAINING)
-            .values(first_click_at=func.coalesce(A.first_click_at, now), submit_clicked_at=now)
+            # `version` moves with the journal, so the API reaper's (status,
+            # version) compare-and-set cannot settle a lease it read before this
+            # click as unclicked.
+            .values(first_click_at=func.coalesce(A.first_click_at, now), submit_clicked_at=now,
+                    version=A.version + 1)
             .execution_options(synchronize_session=False)
         )
         if result.rowcount != 1:
@@ -379,10 +387,14 @@ async def finish(
     scheduled_at: Optional[datetime] = None,
     now: Optional[datetime] = None,
     details: Optional[dict] = None,
+    event_reason: Optional[str] = None,
+    refund_attempt: bool = False,
 ) -> bool:
     """Leave `submitting` for one of the worker's own statuses, releasing the
     lease. Never `submitted` - only the broker records that - and never back
-    to `scheduled` once the click is journaled."""
+    to `scheduled` once the click is journaled. `event_reason` is the ledger's
+    reason when it differs from the block reason; `refund_attempt` gives back
+    the attempt the claim counted (a shutdown is not the job's failure)."""
     if not states.is_allowed("submitting", to_status, ACTOR):
         raise ValueError(f"the worker may not move submitting -> {to_status}")
     now = now or utcnow()
@@ -396,6 +408,8 @@ async def finish(
         conditions.append(A.submit_clicked_at.is_(None))
     if reason:
         values["last_error"] = reason[:500]
+    if refund_attempt:
+        values["attempt_count"] = sa.case((A.attempt_count > 0, A.attempt_count - 1), else_=0)
     async with session_factory() as db:
         result = await db.execute(
             update(A).where(*conditions).values(**values).execution_options(synchronize_session=False)
@@ -404,7 +418,7 @@ async def finish(
             await db.rollback()
             return False
         await db.execute(_event((job.subject_id, job.user_id), "transition", now, from_status="submitting",
-                                to_status=to_status, reason=reason,
+                                to_status=to_status, reason=event_reason or reason,
                                 details={"attempt": job.attempt, **(details or {})}))
         await db.commit()
     return True
@@ -426,6 +440,16 @@ async def retry_later(
     later = now + RETRY_BACKOFF * job.attempt
     await finish(session_factory, job, "scheduled", reason=reason, scheduled_at=later, now=now)
     return "scheduled"
+
+
+async def release_for_shutdown(session_factory: Callable, job: Job, now: Optional[datetime] = None) -> bool:
+    """SIGTERM before the click: back to `scheduled`, due now, with the
+    attempt refunded and no block reason. False when the click was journaled
+    or the lease is gone - the reaper's case."""
+    now = now or utcnow()
+    return await finish(
+        session_factory, job, "scheduled", scheduled_at=now, now=now, event_reason="shutdown", refund_attempt=True,
+    )
 
 
 async def read_document(session_factory: Callable, job: Job) -> Optional[Document]:

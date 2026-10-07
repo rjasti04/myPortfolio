@@ -26,6 +26,9 @@ class AutomationStatusOut(BaseModel):
     next_slot: Optional[datetime]
     clicks_today: int
     portal_automation_available: bool
+    # The operator's switch (`HUNTER_PORTAL_AUTOMATION_ENABLED`): whether
+    # Workday automation is offered at all on this deployment.
+    portal_automation_offered: bool = False
     # R69: the profile's own Workday opt-in, the consent copy the user must
     # accept, the version `PUT /portal-automation` expects back, and when the
     # current consent lapses (None without a consent to this wording).

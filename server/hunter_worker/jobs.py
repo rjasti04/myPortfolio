@@ -102,13 +102,16 @@ async def _run(runner: Runner, job: store.Job, body: Callable[[_Session], Awaita
             return await _attention(runner, job, "form_changed")
         task = asyncio.ensure_future(body(session))
         watcher = asyncio.ensure_future(lost.wait())
+        # SIGTERM: an account job has no click to protect, so it stops at once.
+        stopping = asyncio.ensure_future(runner._stop.wait())
         try:
             done, _ = await asyncio.wait(
-                {task, watcher}, timeout=browser_module.WORKDAY_JOB_TIMEOUT_SECONDS,
+                {task, watcher, stopping}, timeout=browser_module.WORKDAY_JOB_TIMEOUT_SECONDS,
                 return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
             watcher.cancel()
+            stopping.cancel()
         if task not in done:
             task.cancel()
             try:
@@ -117,6 +120,9 @@ async def _run(runner: Runner, job: store.Job, body: Callable[[_Session], Awaita
                 pass
             if lost.is_set():
                 raise StopJob("lease_lost")
+            if runner._stop.is_set():
+                await store.release_account(runner.session_factory, job)
+                return "shutdown"
             return await _hold(runner, job, "page_timeout")
         return task.result()
     except StopJob as stop:

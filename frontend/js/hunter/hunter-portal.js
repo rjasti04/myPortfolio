@@ -31,10 +31,11 @@ export function consentState(expiresAt, now = Date.now()) {
   return time - now <= EXPIRING_MS ? "expiring" : "ok";
 }
 
-/** Whether the tab should offer the card: the server can automate at all, or
- *  the user already opted in (so they can always turn it off). */
+/** Whether the tab should offer the card: the operator has Workday automation
+ *  switched on (`portal_automation_offered`), or the user already opted in (so
+ *  they can always turn it off). */
 export function showsConsentCard(status) {
-  return Boolean(status && (status.portal_automation_enabled || status.worker_enabled));
+  return Boolean(status && (status.portal_automation_offered || status.portal_automation_enabled));
 }
 
 /**

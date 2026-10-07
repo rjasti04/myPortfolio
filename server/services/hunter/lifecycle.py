@@ -32,9 +32,14 @@ async def on_account_inactive(db: AsyncSession, user_id, reason: str = INACTIVE)
         profile = (
             await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))
         ).scalar_one_or_none()
-        if profile is not None:
+        if profile is not None and profile.paused_at is None:
             profile.paused_at = utcnow()
             profile.paused_reason = INACTIVE
+        # An existing pause (`user`, `auto_anomaly`) keeps its reason: the
+        # re-grant below lifts only the pause this function set, so it must
+        # not take over one the user or an anomaly set (review #6). The
+        # staff check on every route and broker operation stops the account
+        # either way.
         scheduled = (
             await db.execute(
                 select(HunterApplication).where(

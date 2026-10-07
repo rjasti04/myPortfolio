@@ -329,7 +329,12 @@ async def process_message(
         target = "submitted"
     action = "stored"
     if target and target != application.status:
-        exact_and_rule = found.exact and class_source == "rule" and target != "submitted"
+        exact_and_rule = (
+            found.exact and class_source == "rule" and target != "submitted"
+            and mail_rules.plausible_status_sender(
+                facts, application.company_key, settings.HUNTER_INBOUND_MAIL_DOMAIN or ""
+            )
+        )
         if exact_and_rule and pipeline.can_transition(application.status, target):
             await pipeline.transition(
                 db, application, target, actor="mail", reason_code=found.rule_id,

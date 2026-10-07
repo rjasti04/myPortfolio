@@ -6,6 +6,7 @@ New and edited searches are written as criteria version 2; a version-1 row
 """
 
 import uuid
+from typing import Optional
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -74,24 +75,36 @@ async def all_criteria(db: AsyncSession, user_id) -> list[dict]:
     return [row or {} for row in rows]
 
 
-async def _check_mode_override(db: AsyncSession, user: User, mode) -> None:
+async def _check_mode_override(db: AsyncSession, user: User, mode, current=None) -> bool:
     """An automatic override needs the worker (409 `phase_unavailable`, like
     the profile) and the user's live automation consent (R60, R61): the
-    override must not be a way round the profile's unlock."""
+    override must not be a way round the profile's unlock. True when it also
+    needs the `enable_auto_mode` step-up - turning automation on for the
+    search, not moving between the auto modes - which the caller spends
+    last, after every other check (`_spend_step_up`)."""
     refuse_auto_mode(mode)
     if mode not in AUTO_MODES:
-        return
+        return False
     from server.services.hunter import leases
     from server.services.hunter import profile as profile_service
 
     profile = await profile_service.find(db, user.id)
     if profile is None or not leases.consent_valid(profile, utcnow()):
         raise unprocessable("terms_not_acknowledged")
+    return current not in AUTO_MODES
 
 
-async def create(db: AsyncSession, user: User, data: SearchIn) -> SearchOut:
-    await _check_mode_override(db, user, data.apply_mode_override)
+async def _spend_step_up(db: AsyncSession, user: User, sid: Optional[str]) -> None:
+    from server.services.hunter import step_up as step_up_service
+
+    await step_up_service.spend_step_up(db, user, sid)
+
+
+async def create(db: AsyncSession, user: User, data: SearchIn, sid: Optional[str] = None) -> SearchOut:
+    needs_step_up = await _check_mode_override(db, user, data.apply_mode_override)
     await _check_master(db, user, data.master_document_id)
+    if needs_step_up:
+        await _spend_step_up(db, user, sid)
     search = HunterSearch(
         user_id=user.id,
         name=data.name.strip(),
@@ -112,13 +125,20 @@ async def create(db: AsyncSession, user: User, data: SearchIn) -> SearchOut:
     return to_out(search)
 
 
-async def patch(db: AsyncSession, user: User, search_id: uuid.UUID, data: SearchPatch) -> SearchOut:
+async def patch(
+    db: AsyncSession, user: User, search_id: uuid.UUID, data: SearchPatch, sid: Optional[str] = None
+) -> SearchOut:
     search = await _owned(db, user, search_id)
     fields = data.model_dump(exclude_unset=True, mode="json")
-    await _check_mode_override(db, user, fields.get("apply_mode_override"))
+    needs_step_up = await _check_mode_override(
+        db, user, fields.get("apply_mode_override"), current=search.apply_mode_override
+    )
     if "master_document_id" in fields:
         await _check_master(db, user, data.master_document_id)
         fields["master_document_id"] = data.master_document_id
+    if needs_step_up:
+        # Last of the checks and before any change: it commits.
+        await _spend_step_up(db, user, sid)
     if "paused" in fields:
         search.paused_at = utcnow() if fields.pop("paused") else None
     if "name" in fields:

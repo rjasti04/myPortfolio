@@ -39,6 +39,7 @@ DEFAULT_CONSENT_MAX_AGE_DAYS = 30
 DEFAULT_MAX_ATTEMPTS = 3
 # R74: a fixed interval between two Candidate Home checks, no jitter.
 DEFAULT_PORTAL_STATUS_INTERVAL_HOURS = 12
+DEFAULT_SHUTDOWN_GRACE_SECONDS = 90
 
 # The variables the worker reads (R48). The isolation test holds this list.
 READS = (
@@ -55,6 +56,9 @@ READS = (
     # Workday (S22): the operator's reviewed consent texts and the status interval.
     "HUNTER_PORTAL_CONSENT_SHA256",
     "HUNTER_PORTAL_STATUS_INTERVAL_HOURS",
+    # How long a job whose click is journaled may take to record its result
+    # after SIGTERM (the unit's TimeoutStopSec leaves room for it).
+    "HUNTER_SHUTDOWN_GRACE_SECONDS",
 )
 
 
@@ -99,6 +103,7 @@ class WorkerConfig:
     browser_executable: Optional[str] = None
     portal_consent_sha256: frozenset = frozenset()
     portal_status_interval_hours: int = DEFAULT_PORTAL_STATUS_INTERVAL_HOURS
+    shutdown_grace_seconds: int = DEFAULT_SHUTDOWN_GRACE_SECONDS
 
 
 def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
@@ -131,4 +136,5 @@ def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
         portal_status_interval_hours=_int(
             environ, "HUNTER_PORTAL_STATUS_INTERVAL_HOURS", DEFAULT_PORTAL_STATUS_INTERVAL_HOURS
         ),
+        shutdown_grace_seconds=_int(environ, "HUNTER_SHUTDOWN_GRACE_SECONDS", DEFAULT_SHUTDOWN_GRACE_SECONDS),
     )

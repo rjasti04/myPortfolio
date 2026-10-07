@@ -221,3 +221,94 @@ async def test_the_worker_role_cannot_make_forbidden_moves():
     finally:
         await owner_engine.dispose()
         await worker_engine.dispose()
+
+
+# --- the hardening batch and S22b's account statements, under the role -----------------------
+
+
+async def _account(owner, user_id, state: str, **flags) -> uuid.UUID:
+    account_id = uuid.uuid4()
+    async with owner() as db:
+        await db.execute(text(
+            "INSERT INTO hunter.portal_accounts (id, user_id, vendor, tenant_host, portal_key, login_email, origin,"
+            " state, bot_access_enabled, status_checks_enabled, company_name)"
+            " VALUES (:id, :user_id, 'workday', 'acme.wd5.myworkdayjobs.com', :key, 'a@example.com', 'bot_created',"
+            " :state, :bot, :checks, 'Acme')"),
+            {"id": account_id, "user_id": user_id, "key": f"acme:{account_id.hex}", "state": state,
+             "bot": flags.get("bot", True), "checks": flags.get("checks", False)})
+        await db.commit()
+    return account_id
+
+
+@pytest.mark.asyncio
+async def test_hardened_and_account_statements_under_the_worker_role():
+    owner_engine, owner = _factory()
+    worker_engine, worker = _factory(PG_ROLE or "hunter_worker")
+    try:
+        (user_id,) = await _seed(owner, users=1, rows_per_user=2)
+        earlier = utcnow() - timedelta(days=2)
+        async with owner() as db:
+            await db.execute(text("UPDATE hunter.applications SET submit_clicked_at=:t, first_click_at=:t"
+                                  " WHERE user_id=:u"), {"t": earlier, "u": user_id})
+            await db.commit()
+
+        # 1. The claim clears an earlier attempt's click; first_click_at stays.
+        job = await store.claim_next(worker, "w", 90, only_users=[user_id])
+        async with owner() as db:
+            row = await db.get(HunterApplication, job.subject_id)
+        assert row.submit_clicked_at is None and row.first_click_at is not None
+        # 4. SIGTERM before the click: back to scheduled, the attempt refunded.
+        assert await store.release_for_shutdown(worker, job) is True
+        async with owner() as db:
+            row = await db.get(HunterApplication, job.subject_id, populate_existing=True)
+        assert row.status == "scheduled" and row.attempt_count == 0
+
+        # 2. The click journal moves the version; the Workday job ref is fenced.
+        job = await store.claim_next(worker, "w", 90, only_users=[user_id])
+        async with owner() as db:
+            before = (await db.get(HunterApplication, job.subject_id)).version
+        assert await store.record_job_ref(worker, job, "R-77") is True
+        assert await store.journal_click(worker, job) is True
+        async with owner() as db:
+            row = await db.get(HunterApplication, job.subject_id, populate_existing=True)
+        assert row.version == before + 1 and row.portal_job_ref == "R-77"
+        assert await store.finish(worker, job, "submit_uncertain", reason="confirmation_missing") is True
+
+        # S22b: every account kind is claimed, extended and released as the role.
+        create = await _account(owner, user_id, "pending_creation")
+        verify = await _account(owner, user_id, "awaiting_verification")
+        status = await _account(owner, user_id, "active", checks=True)
+        jobs = {}
+        for kind, account_id in (("account_create", create), ("account_verify", verify), ("status_check", status)):
+            jobs[kind] = await store.claim_account(worker, kind, "w", 90, only_users=[user_id])
+            assert jobs[kind] is not None and jobs[kind].subject_id == account_id, kind
+            assert await store.extend_lease(worker, jobs[kind], 90) is not None
+        assert await store.release_account(worker, jobs["account_create"], state="needs_attention") is True
+        assert await store.release_account(worker, jobs["account_verify"], hold_seconds=60) is True
+
+        # R74: Candidate Home onto an application with the requisition id.
+        async with owner() as db:
+            await db.execute(text(
+                "UPDATE hunter.applications SET status='submitted', submitted_at=now(), portal_account_id=:a,"
+                " portal_job_ref='R-9', lease_token=NULL, lease_owner=NULL, lease_expires_at=NULL"
+                " WHERE id=(SELECT id FROM hunter.applications WHERE user_id=:u AND status='scheduled' LIMIT 1)"),
+                {"a": status, "u": user_id})
+            await db.commit()
+        counts = await store.record_portal_statuses(
+            worker, jobs["status_check"], [{"ref": "R-9", "status": "Interview", "title": "x"}],
+            lambda raw: "interviewing" if raw == "Interview" else None,
+        )
+        assert counts == {"exact": 1, "fuzzy": 0}
+        assert await store.release_account(
+            worker, jobs["status_check"], next_status_check_at=utcnow() + timedelta(hours=12)
+        ) is True
+        async with owner() as db:
+            states = dict((await db.execute(text(
+                "SELECT id, state FROM hunter.portal_accounts WHERE user_id=:u"), {"u": user_id})).all())
+            suggestions = (await db.execute(text(
+                "SELECT count(*) FROM hunter.status_suggestions WHERE user_id=:u AND source='portal'"),
+                {"u": user_id})).scalar()
+        assert states[create] == "needs_attention" and states[status] == "active" and suggestions == 1
+    finally:
+        await owner_engine.dispose()
+        await worker_engine.dispose()

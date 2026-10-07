@@ -223,6 +223,30 @@ def verification_secret(facts: MailFacts) -> tuple[Optional[str], Optional[str],
     return None, None, None
 
 
+# Who may move an application on an exact match without the user's say
+# (review #5): an ATS or a recruiting mail provider. Anyone else with a
+# DKIM-signing domain could otherwise reject or "offer" an application by
+# quoting its public job id; their mail becomes a suggestion instead.
+STATUS_SENDER_DOMAINS = frozenset({
+    "greenhouse-mail.io", "greenhouse.io", "lever.co", "hire.lever.co", "ashbyhq.com", "myworkday.com",
+    "myworkdayjobs.com", "workday.com", "smartrecruiters.com", "icims.com", "taleo.net", "successfactors.com",
+    "jobvite.com",
+})
+
+
+def plausible_status_sender(facts: MailFacts, company_key_: Optional[str], inbound_domain: str = "") -> bool:
+    """The sender may move the application by itself: a known ATS or mail
+    provider (or Hunter's own inbound-forward domain), or the employer - the
+    registrable label of its domain is a word of the application's company
+    key (`acme.com` for `acme-payments`)."""
+    domain = (facts.from_domain or "").lower().rstrip(".")
+    allowed = STATUS_SENDER_DOMAINS | ({inbound_domain.lower()} if inbound_domain else set())
+    if domain and _on(domain, allowed):
+        return True
+    label = organizational_domain(domain).split(".")[0] if domain else ""
+    return bool(label) and bool(company_key_) and label in company_key_.split("-")
+
+
 def form_code_vendor(facts: MailFacts) -> Optional[str]:
     """The ATS a post-submit security code came from, by its sender's
     organizational domain, or None for any other sender."""
@@ -230,15 +254,35 @@ def form_code_vendor(facts: MailFacts) -> Optional[str]:
     return next((vendor for vendor, domains in FORM_CODE_SENDER_DOMAINS.items() if sender in domains), None)
 
 
-def _looks_like_code(token: str) -> bool:
-    return any(ch.isdigit() for ch in token) or (token != token.lower() and token != token.upper())
+# Letters-only runs that read as words - "Welcome", "JavaScript", "LinkedIn" -
+# are capitalised lower-case runs averaging three letters or more; a code such
+# as "XkPqRtZm" alternates case far more often.
+_WORD_RUN = re.compile(r"[A-Z]?[a-z]+")
+
+
+def _wordish(token: str) -> bool:
+    runs = _WORD_RUN.findall(token)
+    return "".join(runs) == token and len(token) / len(runs) >= 3
+
+
+def _looks_like_code(token: str, labelled: bool) -> bool:
+    """A code has a digit. Without one, only a code the mail labels as such
+    ("code: XkPqRtZm") counts, and only when it is a 6-12 character mixed-case
+    run that does not read as one or more words (review #16)."""
+    if any(ch.isdigit() for ch in token):
+        return True
+    if not labelled or not 6 <= len(token) <= 12 or not token.isalpha():
+        return False
+    uppers = sum(ch.isupper() for ch in token)
+    lowers = sum(ch.islower() for ch in token)
+    return uppers >= 2 and lowers >= 2 and not _wordish(token)
 
 
 def form_code_secret(facts: MailFacts) -> Optional[str]:
     """The security code in a vendor's post-submit mail, or None."""
-    for pattern in (_FORM_CODE_AFTER, _FORM_CODE_LINE):
+    for pattern, labelled in ((_FORM_CODE_AFTER, True), (_FORM_CODE_LINE, False)):
         for found in pattern.finditer(facts.body[:20_000]):
-            if _looks_like_code(found.group(1)):
+            if _looks_like_code(found.group(1), labelled):
                 return found.group(1)
     code = _CODE.search(facts.body[:20_000])
     return code.group(1) if code else None

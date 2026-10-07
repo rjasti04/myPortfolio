@@ -440,3 +440,66 @@ async def test_mail_code_is_consumed_and_host_checked(async_client, monkeypatch)
     assert link["value"].startswith("https://acme.wd5.myworkdayjobs.com/")
     assert "482913" not in repr(logs) and "evil.example" not in repr(logs)
     assert {entry.get("op") for entry in logs if entry.get("event") == "hunter_broker_op"} == {"mail_code"}
+
+
+# --- review #13/#24: resolved values live as long as the lease, not a fixed age -------------
+
+
+@pytest.mark.asyncio
+async def test_a_long_lease_keeps_its_early_answers_for_the_sealed_record(async_client, monkeypatch):
+    from tests.backend.hunter_worker_helpers import session_factory
+
+    account, application_id, token = await _setup(async_client, apply_mode="auto_all")
+    await _special(account.user_id, "saved", "Female")
+    subject = _subject(application_id)
+    start = utcnow()
+    ok, _ = await broker.dispatch(session_factory, "resolve_fields", {
+        "subject": subject, "lease_token": token,
+        "fields": [{"ref": "g", "label": "Gender", "type": "eeo", "options": GENDER_OPTIONS}],
+    })
+    assert ok
+    # The worker heartbeats the lease well past its first expiry ...
+    async with db_session() as db:
+        await db.execute(update(HunterApplication).where(HunterApplication.id == application_id)
+                         .values(lease_expires_at=start + timedelta(minutes=30)))
+        await db.commit()
+    # ... and asks for more fields ten minutes in, past the old prune window.
+    monkeypatch.setattr(broker, "utcnow", lambda: start + timedelta(minutes=10))
+    ok, _ = await broker.dispatch(session_factory, "resolve_fields", {
+        "subject": subject, "lease_token": token,
+        "fields": [{"ref": "b", "label": "Why do you want to work here?", "required": True}],
+    })
+    assert ok
+    proof = {"method": "auto", "adapter": "greenhouse", "final_url_host": "boards.greenhouse.io",
+             "final_url_path": "/acme/jobs/123/confirmation", "confirmation_sha256": "a" * 64, "answers_count": 2}
+    ok, result = await broker.dispatch(session_factory, "complete_submission",
+                                       {"subject": subject, "lease_token": token, "proof": proof})
+    assert ok and result == {"status": "submitted"}, result
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        sealed = await applications_service.open_submitted_answers(db, user, await _app(application_id))
+    by_key = {entry["question_key"]: entry for entry in sealed["answers"]}
+    assert by_key["custom:gender"]["value"] == "Female"
+    assert by_key["custom:why"]["value"] == SECRET_ANSWER
+    assert token not in broker._resolved
+
+
+@pytest.mark.asyncio
+async def test_a_refused_token_releases_what_it_resolved(async_client):
+    from tests.backend.hunter_worker_helpers import session_factory
+
+    account, application_id, token = await _setup(async_client, apply_mode="auto_all")
+    subject = _subject(application_id)
+    ok, _ = await broker.dispatch(session_factory, "resolve_fields", {
+        "subject": subject, "lease_token": token,
+        "fields": [{"ref": "b", "label": "Why do you want to work here?", "required": True}],
+    })
+    assert ok and token in broker._resolved
+    async with db_session() as db:
+        await db.execute(update(HunterApplication).where(HunterApplication.id == application_id)
+                         .values(lease_expires_at=utcnow() - timedelta(seconds=1)))
+        await db.commit()
+    ok, code = await broker.dispatch(session_factory, "resolve_fields",
+                                     {"subject": subject, "lease_token": token, "fields": []})
+    assert not ok and code == protocol.LEASE_INVALID
+    assert token not in broker._resolved

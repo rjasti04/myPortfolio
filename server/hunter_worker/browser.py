@@ -5,7 +5,7 @@ Playwright's own default is off. Chromium cannot sandbox as root, so the
 parameter exists for the tests and the spike's `--unsandboxed` flag, which
 run as root in CI-like environments - and for nothing else: the runner and
 `__main__` never pass it. Nothing in this package names the switch that
-turns the sandbox off; `chromium_sandbox=False` is Playwright's business.
+turns the sandbox off; that is Playwright's `chromium_sandbox` flag, set from `sandbox`.
 
 Each job gets a fresh context - no stored state, no downloads, service
 workers blocked, no permissions, certificate errors fatal, the default user
@@ -35,6 +35,21 @@ REQUEST_LOG_LIMIT = 500
 # HUNTER_BROWSER_EXECUTABLE is unset (tests and the spike only; the worker
 # passes its configured value, or None for Playwright's own browser).
 CANDIDATE_EXECUTABLES = ("/opt/pw-browsers/chromium",)
+
+# The only variables Chromium inherits. Playwright's default is the whole
+# process environment, which here holds DATABASE_URL (with the worker role's
+# password) and every HUNTER_* setting: a renderer exploit would read them.
+CHROMIUM_ENV_KEYS = (
+    "PATH", "HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "LANG", "LC_ALL", "TZ", "TMPDIR",
+    "PLAYWRIGHT_BROWSERS_PATH", "FONTCONFIG_PATH", "FONTCONFIG_FILE",
+)
+
+
+def chromium_env(environ: Optional[dict] = None) -> dict:
+    """The scrubbed environment `launch` hands Chromium."""
+    environ = os.environ if environ is None else environ
+    return {key: environ[key] for key in CHROMIUM_ENV_KEYS if environ.get(key)}
+
 
 # `responder(route, request) -> bool`: an allowed request it answers itself
 # (fixtures served at the real hostnames, R66). False lets it through.
@@ -134,14 +149,19 @@ class WorkerBrowser:
             java_script_enabled=True,
             bypass_csp=False,
         )
-        context.set_default_timeout(ACTION_TIMEOUT_MS)
-        context.set_default_navigation_timeout(ACTION_TIMEOUT_MS)
         job = BrowserJob(context, hosts, responder)
-        await context.route("**/*", job._route)
-        route_web_socket = getattr(context, "route_web_socket", None)
-        if route_web_socket is not None:
-            await route_web_socket(re.compile(".*"), job._websocket)
-        job.page = await context.new_page()
+        try:
+            context.set_default_timeout(ACTION_TIMEOUT_MS)
+            context.set_default_navigation_timeout(ACTION_TIMEOUT_MS)
+            await context.route("**/*", job._route)
+            route_web_socket = getattr(context, "route_web_socket", None)
+            if route_web_socket is not None:
+                await route_web_socket(re.compile(".*"), job._websocket)
+            job.page = await context.new_page()
+        except BaseException:
+            # A half-built context must not outlive the job that never started.
+            await job.close()
+            raise
         return job
 
     async def close(self) -> None:
@@ -162,6 +182,7 @@ async def launch(sandbox: bool = True, executable: Optional[str] = None) -> Work
             chromium_sandbox=bool(sandbox),
             executable_path=executable,
             args=list(CHROMIUM_ARGS),
+            env=chromium_env(),
         )
     except BaseException:
         await playwright.stop()

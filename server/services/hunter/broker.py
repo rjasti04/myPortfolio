@@ -123,19 +123,41 @@ def reset_for_tests() -> None:
 @dataclass
 class _Resolved:
     """What `resolve_fields` released under one lease, kept in this process
-    only, for the sealed snapshot. Dropped on completion or expiry."""
+    only, for the sealed snapshot.
+
+    Its lifetime is the lease's, keyed by the lease token: kept while that
+    token still holds a live lease on the row (the worker's heartbeats extend
+    it), dropped at completion, `report_needs_input`, a `lease_invalid`
+    refusal of the token, or once the row no longer holds the token live.
+    Never by the entry's own age: a long job's early answers must survive to
+    the sealed "answers as sent" record (review #13, #24)."""
 
     application_id: uuid.UUID
-    expires_at: datetime
     values: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 _resolved: dict[str, _Resolved] = {}
 
 
-def _prune(now: datetime) -> None:
-    for token in [token for token, entry in _resolved.items() if entry.expires_at <= now]:
-        _resolved.pop(token, None)
+async def _prune(db: AsyncSession, now: datetime) -> None:
+    """Drop every entry whose token no longer holds a live lease on its row."""
+    if not _resolved:
+        return
+    ids = {entry.application_id for entry in _resolved.values()}
+    live = {
+        row.id: (row.lease_token, as_utc(row.lease_expires_at))
+        for row in (
+            await db.execute(
+                select(HunterApplication.id, HunterApplication.lease_token, HunterApplication.lease_expires_at).where(
+                    HunterApplication.id.in_(ids)
+                )
+            )
+        ).all()
+    }
+    for token, entry in list(_resolved.items()):
+        lease = live.get(entry.application_id)
+        if lease is None or lease[0] != token or lease[1] is None or lease[1] <= now:
+            _resolved.pop(token, None)
 
 
 # --- the checks every operation runs (R52) -------------------------------------------------
@@ -186,6 +208,12 @@ def is_paused(profile: Optional[HunterProfile]) -> bool:
     )
 
 
+def _drop_resolved(token: Optional[str]) -> None:
+    """A token refused as `lease_invalid` releases what it resolved."""
+    if token:
+        _resolved.pop(token, None)
+
+
 async def _verify(
     db: AsyncSession, args: dict[str, Any], expected: frozenset[str], now: datetime, *, also: frozenset = frozenset()
 ) -> Subject:
@@ -197,12 +225,15 @@ async def _verify(
     if row is None or token is None or not hmac.compare_digest(
         (row.lease_token or "").encode("utf-8"), token.encode("utf-8")
     ):
+        _drop_resolved(token)
         raise Refused(protocol.LEASE_INVALID)
     expires = as_utc(row.lease_expires_at)
     if expires is None or expires <= now:
+        _drop_resolved(token)
         raise Refused(protocol.LEASE_INVALID)
     status = row.status if kind == "application" else row.state
     if status not in expected and status not in also:
+        _drop_resolved(token)
         raise Refused(protocol.LEASE_INVALID)
     user = await db.get(User, row.user_id, populate_existing=True)
     if not is_staff(user):
@@ -352,11 +383,10 @@ async def op_resolve_fields(db: AsyncSession, args: dict[str, Any], now: datetim
         answers_service.match_hash(item["question_text"]): item for item in plan if item.get("question_text")
     }
     by_key, by_hash = await _answers_by(db, application.user_id)
-    _prune(now)
+    await _prune(db, now)
     entry = _resolved.get(subject.token)
     if entry is None or entry.application_id != application.id:
-        entry = _resolved[subject.token] = _Resolved(application.id, as_utc(application.lease_expires_at))
-    entry.expires_at = max(entry.expires_at, as_utc(application.lease_expires_at))
+        entry = _resolved[subject.token] = _Resolved(application.id)
     replies = []
     for index, item in enumerate(fields):
         ref = item.get("ref")

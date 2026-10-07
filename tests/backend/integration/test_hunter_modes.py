@@ -28,6 +28,7 @@ from tests.backend.hunter_helpers import (
     make_account,
     make_application,
     make_master,
+    step_up,
     stub_converse,
 )
 
@@ -512,13 +513,50 @@ async def test_an_auto_search_override_needs_consent(async_client, monkeypatch, 
     assert refused.status_code == 422
 
     await set_profile(account.user_id, auto_mode_confirmed_at=utcnow())
+    # Consent alone is not enough: turning automation on spends a step-up
+    # (review #4), one per change.
+    refused = await async_client.post("/api/hunter/searches", json=body, headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    await step_up(async_client, account)
     created = await async_client.post("/api/hunter/searches", json=body, headers=account.headers)
     assert created.status_code in (200, 201), created.text
     assert created.json()["apply_mode_override"] == mode
+    refused = await async_client.patch(patch_url, json={"apply_mode_override": mode}, headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    await step_up(async_client, account)
     patched = await async_client.patch(patch_url, json={"apply_mode_override": mode}, headers=account.headers)
     assert patched.status_code == 200, patched.text
+    # Between the auto modes, lowering and clearing: no step-up.
+    other = "auto_all" if mode == "auto_strong" else "auto_strong"
+    for override in (other, "review_each", None):
+        changed = await async_client.patch(patch_url, json={"apply_mode_override": override}, headers=account.headers)
+        assert changed.status_code == 200, (override, changed.text)
 
     # Without the worker the override is Phase 2, consent or not.
     enable_worker(monkeypatch, False)
     refused = await async_client.patch(patch_url, json={"apply_mode_override": mode}, headers=account.headers)
     assert refused.status_code == 409 and refused.json()["detail"] == "phase_unavailable"
+
+
+# --- review #19: a fresh approval gets its retries back ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_approval_and_not_submitted_reset_the_attempts(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "modes-attempts")
+    await set_profile(account.user_id)
+    handed_back = await make_package(account.user_id, attempt_count=3)
+    approved = await async_client.post(
+        f"/api/hunter/applications/{handed_back}/approve",
+        json={"package_sha256": await _package_sha(handed_back)}, headers=account.headers,
+    )
+    assert approved.json()["application"]["status"] == "scheduled", approved.text
+    uncertain = await make_package(account.user_id, status="submit_uncertain", approved_snapshot_sha256="a" * 64,
+                                   submit_clicked_at=utcnow(), attempt_count=2)
+    resolved = await async_client.post(f"/api/hunter/applications/{uncertain}/resolve-uncertain",
+                                       json={"outcome": "not_submitted"}, headers=account.headers)
+    assert resolved.status_code == 200, resolved.text
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, handed_back)).attempt_count == 0
+        assert (await db.get(HunterApplication, uncertain)).attempt_count == 0

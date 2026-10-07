@@ -506,6 +506,8 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
         "approved_snapshot_sha256": application.package_sha256,
         "approved_at": now,
         "approved_by": "user",
+        # A fresh approval gets its retries back (review #19).
+        "attempt_count": 0,
     }
     details = {"claims_accepted": len(required), "package_sha256": application.package_sha256}
     if waiting:
@@ -696,7 +698,7 @@ async def resolve_uncertain(
     if data.outcome == "not_submitted":
         await pipeline.transition(
             db, application, "ready_for_review", actor="user", reason_code="not_submitted",
-            details={"outcome": "not_submitted"}, values={**_APPROVAL_CLEARED, "submit_clicked_at": None},
+            details={"outcome": "not_submitted"}, values={**_APPROVAL_CLEARED, "submit_clicked_at": None, "attempt_count": 0},
         )
         await db.commit()
         return await detail(db, user, application.id)

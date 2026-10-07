@@ -301,3 +301,109 @@ async def test_without_the_worker_only_the_reaper_and_the_sweep_act(async_client
     await autopilot.run_pass(db_session, NOW)
     assert (await _app(ready)).status == "ready_for_review"
     assert (await _app(expired)).status == "scheduled"
+
+
+# --- review #7: ineligible old rows do not starve newer eligible ones -------------------------
+
+
+@pytest.mark.asyncio
+async def test_old_ineligible_rows_do_not_starve_new_ones(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-starve")
+    for _ in range(autopilot.AUTO_APPROVE_PER_PASS + 1):
+        await make_package(account.user_id, rewrite_level=3)
+    eligible = await make_package(account.user_id)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(eligible)).status == "scheduled"
+
+
+# --- review #18: the pause is re-read in the approval's own transaction ----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_pause_landing_mid_pass_stops_the_approval(async_client, monkeypatch):
+    from sqlalchemy import update
+
+    from server.models.hunter import HunterProfile
+    from server.services.hunter import leases
+
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-midpause")
+    application_id = await make_package(account.user_id)
+    real = leases.slot_for
+
+    async def pause_meanwhile(db, profile, application, now):
+        # The user pauses after the loop read the profile.
+        await db.execute(update(HunterProfile).where(HunterProfile.user_id == account.user_id)
+                         .values(paused_at=NOW, paused_reason="user"))
+        return await real(db, profile, application, now)
+
+    monkeypatch.setattr(autopilot.leases, "slot_for", pause_meanwhile)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+
+
+# --- review #20 and the portal and suggestion sweeps -----------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", [
+    {"paused_at": NOW, "paused_reason": "user"}, {"admin_suspended_at": NOW}, {"apply_mode": "paused"},
+])
+async def test_nothing_stays_scheduled_while_paused(async_client, monkeypatch, profile):
+    enable_worker(monkeypatch, False)
+    account = await _auto_user(async_client, "auto-pause-sweep", **profile)
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=NOW)
+    await autopilot.pause_sweep(db_session, NOW)
+    assert (await _app(scheduled)).status == "ready_for_review"
+    assert ("auto_paused", None, "system", profile.get("paused_reason") or "paused") in await events(scheduled)
+
+
+@pytest.mark.asyncio
+async def test_an_active_users_schedule_is_left_alone(async_client):
+    account = await _auto_user(async_client, "auto-pause-sweep-off")
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=NOW)
+    await autopilot.pause_sweep(db_session, NOW)
+    assert (await _app(scheduled)).status == "scheduled"
+
+
+@pytest.mark.asyncio
+async def test_work_waiting_on_an_account_needing_attention_goes_to_the_user(async_client):
+    account = await _auto_user(async_client, "auto-attention")
+    broken = await _portal_account(account.user_id, "needs_attention")
+    fine = await _portal_account(account.user_id, "active")
+    waiting = await make_package(account.user_id, status="awaiting_verification", target="workday",
+                                 apply_url=WORKDAY_URL, approved_snapshot_sha256="a" * 64, portal_account_id=broken)
+    scheduled = await make_package(account.user_id, status="scheduled", target="workday", apply_url=WORKDAY_URL,
+                                   approved_snapshot_sha256="b" * 64, executor="portal_bot",
+                                   portal_account_id=broken, scheduled_at=NOW)
+    untouched = await make_package(account.user_id, status="awaiting_verification", target="workday",
+                                   apply_url=WORKDAY_URL, approved_snapshot_sha256="c" * 64, portal_account_id=fine)
+    await autopilot.portal_attention_sweep(db_session, NOW)
+    for application_id in (waiting, scheduled):
+        application = await _app(application_id)
+        assert application.status == "awaiting_submission"
+        assert application.block_reason == "portal_login_failed"
+        assert any(event[1] == "awaiting_submission" for event in await events(application_id))
+    assert (await _app(untouched)).status == "awaiting_verification"
+
+
+@pytest.mark.asyncio
+async def test_older_duplicate_portal_suggestions_are_superseded(async_client):
+    account = await _auto_user(async_client, "auto-dupes")
+    submitted = {"status": "submitted", "submitted_at": NOW - timedelta(days=3)}
+    application_id = await make_package(account.user_id, **submitted)
+    older = await _suggestion(account.user_id, application_id, "interviewing", "0.60")
+    newer = await _suggestion(account.user_id, application_id, "interviewing", "0.60")
+    async with db_session() as db:
+        row = await db.get(HunterStatusSuggestion, older)
+        row.created_at = NOW - timedelta(hours=2)
+        await db.commit()
+    other_state = await _suggestion(account.user_id, application_id, "rejected", "0.60")
+    mail = await _suggestion(account.user_id, application_id, "interviewing", "0.60", source="mail")
+    await autopilot.supersede_portal_suggestions(db_session, NOW)
+    assert await _suggestion_status(older) == "superseded"
+    for kept in (newer, other_state, mail):
+        assert await _suggestion_status(kept) == "pending"

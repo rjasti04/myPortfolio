@@ -5,8 +5,12 @@ and skipped under TESTING. Each pass runs these steps in order:
 
 1. `reap` - expired worker leases (R59), then `verification_timeouts` -
    Workday accounts whose verification mail never came (R71);
-2. `anomaly_sweep` - a run of worker anomalies pauses the user (R61);
-3. `consent_sweep` - system approvals whose consent lapsed go back (R61);
+2. `anomaly_sweep` - an uncertain click or a run of worker anomalies pauses
+   the user (R61), then `pause_sweep` - nothing stays `scheduled` while paused -
+   and `portal_attention_sweep` - work waiting on an account that needs the
+   user goes to the user;
+3. `consent_sweep` - system approvals whose consent lapsed go back (R61), then
+   `supersede_portal_suggestions` - one pending portal suggestion per move;
 4. `tailor_queued` - background tailoring of queued applications;
 5. `auto_approve` - system approvals that pass every R63 condition;
 6. `promote_verified` - Workday applications whose account became active;
@@ -15,7 +19,7 @@ and skipped under TESTING. Each pass runs these steps in order:
 Every step takes `(session_factory, now)`, so a test drives one at a time on
 the test session. Each opens a fresh session per user and catches per user, so
 one user's failure - or one step's - stops nothing else. Only the reaper, the
-verification timeouts and the two sweeps run while `HUNTER_WORKER_ENABLED` is
+verification timeouts and the sweeps run while `HUNTER_WORKER_ENABLED` is
 false: they only ever hand work back or stop it, so they are harmless without a
 worker.
 """
@@ -51,6 +55,8 @@ logger = structlog.get_logger(__name__)
 # short, and the next one is 30 seconds away.
 TAILOR_PER_PASS = 1
 AUTO_APPROVE_PER_PASS = 5
+# How many `ready_for_review` rows one pass looks at per user to find them.
+AUTO_APPROVE_SCAN = 100
 NOT_AUTOMATED = frozenset({"copilot", "paused"})
 
 
@@ -115,9 +121,11 @@ async def verification_timeouts(session_factory: Callable, now: datetime) -> int
 # --- 2. anomalies (R61) ----------------------------------------------------------------------
 
 
-# Users whose worker outcomes are this recent are re-checked each pass. Wider
-# than the 30-second interval, so a pass that failed or ran late misses no one.
-ANOMALY_LOOKBACK = timedelta(minutes=30)
+# Users whose worker outcomes are this recent are re-checked each pass. A day,
+# not minutes: a `submit_uncertain` the worker wrote while the API was down
+# must still pause and be audited when it comes back (review #17). Outcomes
+# before the user's last resume never count (`leases.pause_on_uncertain`).
+ANOMALY_LOOKBACK = timedelta(hours=24)
 
 
 async def anomaly_sweep(session_factory: Callable, now: datetime) -> None:
@@ -350,9 +358,11 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
         profile = await _profile(db, user_id)
         if profile is None or not leases.consent_valid(profile, now) or (profile.warmup_remaining or 0) > 0:
             return
-        candidates = (
+        # Oldest first, but past the ones that stay for the user: ineligible
+        # old rows must not starve newer eligible ones (review #7).
+        candidate_ids = (
             await db.execute(
-                select(HunterApplication)
+                select(HunterApplication.id)
                 .where(
                     HunterApplication.user_id == user_id,
                     HunterApplication.status == "ready_for_review",
@@ -360,15 +370,26 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
                     HunterApplication.package_sha256.is_not(None),
                 )
                 .order_by(HunterApplication.status_changed_at, HunterApplication.id)
-                .limit(AUTO_APPROVE_PER_PASS)
+                .limit(AUTO_APPROVE_SCAN)
             )
         ).scalars().all()
-        for application in candidates:
+        approved = 0
+        for application_id in candidate_ids:
+            if approved >= AUTO_APPROVE_PER_PASS:
+                return
+            application = await db.get(HunterApplication, application_id, populate_existing=True)
+            if application is None or application.status != "ready_for_review":
+                continue
             if await auto_approve_reason(db, profile, application, now) is not None:
                 continue
             slot = await leases.slot_for(db, profile, application, now)
             if not isinstance(slot, pace.Slot):
                 continue
+            # The pause, suspension and consent as they are now, in this
+            # transaction - not the snapshot read before the loop (review #18).
+            await db.refresh(profile)
+            if leases.is_paused(profile) or not leases.consent_valid(profile, now):
+                return
             executor = await _executor(db, application)
             document = await db.get(HunterDocument, application.document_id)
             if document.locked_at is None:
@@ -389,9 +410,11 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
                     "apply_mode_at_decision": leases.effective_mode(
                         profile, now, await _override(db, application, HunterSearch.apply_mode_override)
                     ),
+                    "attempt_count": 0,
                 },
             )
             await db.commit()
+            approved += 1
 
     await _each_user(session_factory, await _active_users(session_factory), "auto_approve", work)
 
@@ -498,10 +521,134 @@ async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> 
     await _each_user(session_factory, user_ids, "apply_portal_suggestions", work)
 
 
+# --- 8. housekeeping sweeps ----------------------------------------------------------------
+
+
+async def pause_sweep(session_factory: Callable, now: datetime) -> None:
+    """`scheduled` rows of a paused or suspended user go back for review: a
+    worker retry or a promotion can put a row back to `scheduled` after the
+    pause's own return-to-review ran (review #20)."""
+    async with session_factory() as db:
+        user_ids = list(
+            (
+                await db.execute(
+                    select(HunterApplication.user_id)
+                    .join(HunterProfile, HunterProfile.user_id == HunterApplication.user_id)
+                    .where(
+                        HunterApplication.status == "scheduled",
+                        (HunterProfile.paused_at.is_not(None))
+                        | (HunterProfile.admin_suspended_at.is_not(None))
+                        | (HunterProfile.apply_mode == "paused"),
+                    )
+                    .distinct()
+                )
+            ).scalars()
+        )
+
+    async def work(db, user_id):
+        profile = await _profile(db, user_id)
+        if profile is not None and leases.is_paused(profile):
+            await leases.return_to_review(db, user_id, "auto_paused", profile.paused_reason or "paused")
+
+    await _each_user(session_factory, user_ids, "pause_sweep", work)
+
+
+PORTAL_ATTENTION_REASON = "portal_login_failed"
+
+
+async def portal_attention_sweep(session_factory: Callable, now: datetime) -> None:
+    """Applications waiting on a portal account the worker set to
+    `needs_attention` - `awaiting_verification`, or `scheduled` for the portal
+    bot - go to the user as `awaiting_submission (portal_login_failed)`. The
+    worker cannot move them, and the account carries no reason, so the one
+    generic reason stands for all."""
+    async with session_factory() as db:
+        user_ids = list(
+            (
+                await db.execute(
+                    select(HunterPortalAccount.user_id).where(HunterPortalAccount.state == "needs_attention").distinct()
+                )
+            ).scalars()
+        )
+
+    async def work(db, user_id):
+        from server.services.hunter import portal_accounts
+
+        accounts = (
+            await db.execute(
+                select(HunterPortalAccount).where(
+                    HunterPortalAccount.user_id == user_id, HunterPortalAccount.state == "needs_attention"
+                )
+            )
+        ).scalars().all()
+        for account in accounts:
+            await portal_accounts.hand_back(db, account, ("awaiting_verification",), PORTAL_ATTENTION_REASON)
+            portal_scheduled = (
+                await db.execute(
+                    select(HunterApplication.id).where(
+                        HunterApplication.user_id == user_id,
+                        HunterApplication.portal_account_id == account.id,
+                        HunterApplication.status == "scheduled",
+                        HunterApplication.executor == "portal_bot",
+                    )
+                )
+            ).scalars().all()
+            if portal_scheduled:
+                await portal_accounts.hand_back(db, account, ("scheduled",), PORTAL_ATTENTION_REASON)
+
+    await _each_user(session_factory, user_ids, "portal_attention_sweep", work)
+
+
+async def supersede_portal_suggestions(session_factory: Callable, now: datetime) -> None:
+    """Of several `pending` portal suggestions for one application and one
+    target state, only the newest stays; the older ones are `superseded`."""
+    async with session_factory() as db:
+        user_ids = list(
+            (
+                await db.execute(
+                    select(HunterStatusSuggestion.user_id)
+                    .where(HunterStatusSuggestion.status == "pending", HunterStatusSuggestion.source == "portal")
+                    .group_by(
+                        HunterStatusSuggestion.user_id, HunterStatusSuggestion.application_id,
+                        HunterStatusSuggestion.to_state,
+                    )
+                    .having(func.count(HunterStatusSuggestion.id) > 1)
+                    .distinct()
+                )
+            ).scalars()
+        )
+
+    async def work(db, user_id):
+        rows = (
+            await db.execute(
+                select(HunterStatusSuggestion)
+                .where(
+                    HunterStatusSuggestion.user_id == user_id,
+                    HunterStatusSuggestion.status == "pending",
+                    HunterStatusSuggestion.source == "portal",
+                )
+                .order_by(HunterStatusSuggestion.created_at.desc(), HunterStatusSuggestion.id.desc())
+            )
+        ).scalars().all()
+        seen = set()
+        for row in rows:
+            key = (row.application_id, row.to_state)
+            if key in seen:
+                row.status = "superseded"
+                row.decided_at = utcnow()
+            seen.add(key)
+        await db.commit()
+
+    await _each_user(session_factory, user_ids, "supersede_portal_suggestions", work)
+
+
 # --- the loop -------------------------------------------------------------------------------
 
 
-STEPS = (reap, verification_timeouts, anomaly_sweep, consent_sweep, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions)
+STEPS = (
+    reap, verification_timeouts, anomaly_sweep, pause_sweep, portal_attention_sweep, consent_sweep,
+    supersede_portal_suggestions, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions,
+)
 
 
 async def run_pass(session_factory: Callable, now: Optional[datetime] = None) -> None:

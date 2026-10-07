@@ -12,6 +12,12 @@ A job that stops without a click is left to the API's reaper, which knows the
 pause and attempt rules; one that stops after the click becomes
 `submit_uncertain` and is never retried.
 
+SIGTERM (the `stop` event) ends claiming at once. A job that has not journaled
+its click is cancelled and handed back to `scheduled` with its attempt
+refunded; one that has gets `HUNTER_SHUTDOWN_GRACE_SECONDS` to record what
+happened, because abandoning it would turn a likely success into
+`submit_uncertain`.
+
 Logs carry ids, kinds, outcomes and reason codes. Never an answer, a code, a
 URL's query string, a lease token or an exception message (which may quote
 any of those).
@@ -42,6 +48,14 @@ from server.services.hunter import executors
 log = logging.getLogger("hunter_worker")
 
 PING_INTERVAL_SECONDS = 20
+# After a confirmed submission, `complete_submission` is retried this long on a
+# transient broker error (never past the lease) before the job settles
+# `submit_uncertain`: the click went out, and only the record is missing.
+COMPLETE_RETRY_SECONDS = 60.0
+COMPLETE_BACKOFF_SECONDS = 1.0
+COMPLETE_BACKOFF_MAX_SECONDS = 15.0
+LEASE_MARGIN_SECONDS = 5.0
+SHUTDOWN = "shutdown"
 # StopJob reasons the worker can settle itself: something about the package
 # or the document is wrong, so the user finishes it.
 LOCAL_FAILURES = frozenset({"package_changed", "document_mismatch"})
@@ -79,14 +93,26 @@ class Runner:
         self._browser_factory = browser_factory or self._launch
         self._browser: Any = None
         self._last_ping = 0.0
+        # Set by SIGTERM through `run_forever`'s `stop`.
+        self._stop = asyncio.Event()
 
     async def _launch(self) -> Any:
         return await browser_module.launch(executable=self.config.browser_executable)
 
     async def browser(self) -> Any:
-        connected = getattr(self._browser, "is_connected", None)
-        if self._browser is None or (connected is not None and not connected()):
-            self._browser = await self._browser_factory()
+        current = self._browser
+        if current is not None:
+            connected = getattr(current, "is_connected", None)
+            if connected is None or connected():
+                return current
+            # A crashed Chromium: stop its Playwright driver before replacing
+            # it, or every crash leaks a node process.
+            self._browser = None
+            try:
+                await current.close()
+            except Exception as exc:  # noqa: BLE001 - what is left of it is gone either way
+                log.warning("hunter_worker_browser_close_failed error=%s", type(exc).__name__)
+        self._browser = await self._browser_factory()
         return self._browser
 
     async def close(self) -> None:
@@ -111,6 +137,8 @@ class Runner:
     async def run_once(self) -> Optional[str]:
         """Claim and run at most one job. The kind that ran, or None."""
         for kind in JOB_KINDS:
+            if self._stop.is_set():
+                return None
             job = await kind.claim(self)
             if job is None:
                 continue
@@ -121,6 +149,7 @@ class Runner:
         return None
 
     async def run_forever(self, stop: asyncio.Event) -> None:
+        self._stop = stop
         while not stop.is_set():
             ran = None
             try:
@@ -149,6 +178,10 @@ class Runner:
                 continue
             if expires is None:
                 lost.set()
+                return
+            # Liveness during a long job too: the API calls the worker offline
+            # after 60 s without a ping (R52).
+            await self.ping()
 
     def _guarded(self, lost: asyncio.Event, call: Callable[..., Awaitable[Any]]):
         async def wrapped(*args, **kwargs):
@@ -181,6 +214,9 @@ class Runner:
             return checked["document"]
 
         async def prepare_click() -> None:
+            if self._stop.is_set():
+                # Shutting down: never start a click that might need the grace.
+                raise StopJob(SHUTDOWN)
             doc = checked.get("document")
             result = await self.broker.pre_click(subject, token, doc.sha256 if doc is not None else None)
             if not (result or {}).get("ok"):
@@ -231,19 +267,37 @@ class Runner:
             **portal,
         )
 
-    async def _run_adapter(self, adapter: Any, ctx: RunContext, lost: asyncio.Event):
+    async def _run_adapter(self, adapter: Any, ctx: RunContext, lost: asyncio.Event, job: store.Job):
         task = asyncio.ensure_future(adapter.run(ctx))
-        watcher = asyncio.ensure_future(lost.wait())
+        loop = asyncio.get_running_loop()
         # The job budget plus the wait for a mailed code (R65, R67): a form that asks
         # for a code after the click must not run out of job before the code can
         # arrive, or the run ends `page_timeout` instead of its real reason.
-        budget = adapter.job_timeout_seconds + max(0, self.config.code_wait_seconds)
+        deadline = loop.time() + adapter.job_timeout_seconds + max(0, self.config.code_wait_seconds)
+        lost_watch = asyncio.ensure_future(lost.wait())
+        stop_watch = asyncio.ensure_future(self._stop.wait())
+        watchers = {lost_watch, stop_watch}
         try:
-            done, _ = await asyncio.wait({task, watcher}, timeout=budget, return_when=asyncio.FIRST_COMPLETED)
+            while True:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    break
+                done, _ = await asyncio.wait(
+                    {task, *watchers}, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+                )
+                if task in done:
+                    return task.result()
+                if lost.is_set():
+                    break
+                if stop_watch in done:
+                    if not job.clicked:
+                        break
+                    # Clicked: the result is worth the grace (SIGTERM, item 4).
+                    watchers.discard(stop_watch)
+                    deadline = min(deadline, loop.time() + self.config.shutdown_grace_seconds)
         finally:
-            watcher.cancel()
-        if task in done:
-            return task.result()
+            lost_watch.cancel()
+            stop_watch.cancel()
         task.cancel()
         try:
             await task
@@ -251,6 +305,8 @@ class Runner:
             pass
         if lost.is_set():
             raise StopJob("lease_lost")
+        if self._stop.is_set():
+            raise StopJob(SHUTDOWN)
         return Retry("page_timeout")
 
     def vendor_for(self, job: store.Job) -> Optional[str]:
@@ -277,7 +333,7 @@ class Runner:
                 hosts_for = getattr(adapter, "hosts_for", None)
                 browser_job = await browser.new_job(hosts_for(job.apply_url) if hosts_for else adapter.hosts)
                 ctx = self._context(job, vendor, browser_job, lost)
-                outcome = await self._run_adapter(adapter, ctx, lost)
+                outcome = await self._run_adapter(adapter, ctx, lost, job)
             except StopJob:
                 raise
             except BrokerError as exc:
@@ -304,13 +360,7 @@ class Runner:
             return await self._stopped(job, "lease_lost")
         if isinstance(outcome, Submitted):
             proof = {key: value for key, value in (outcome.proof or {}).items() if key in PROOF_KEYS}
-            try:
-                await self.broker.complete_submission(job.subject, job.lease_token, proof)
-                return "submitted"
-            except BrokerError as exc:
-                log.warning("hunter_worker_complete_failed subject=%s code=%s", job.subject_id, exc.code)
-                await store.finish(factory, job, "submit_uncertain", reason="confirmation_missing")
-                return "submit_uncertain"
+            return await self._complete(job, proof, lost)
         if isinstance(outcome, NeedsInput) and not job.clicked:
             questions = [
                 {key: question.get(key) for key in QUESTION_KEYS if question.get(key) is not None}
@@ -333,8 +383,36 @@ class Runner:
         await store.finish(factory, job, "submit_uncertain", reason=reason)
         return "submit_uncertain"
 
+    async def _complete(self, job: store.Job, proof: dict, lost: asyncio.Event) -> str:
+        """Record a confirmed submission, retrying a transient broker error with
+        backoff for up to `COMPLETE_RETRY_SECONDS`, inside the lease. The
+        heartbeat keeps running meanwhile. A stop code stops at once."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + COMPLETE_RETRY_SECONDS
+        delay = COMPLETE_BACKOFF_SECONDS
+        while True:
+            try:
+                await self.broker.complete_submission(job.subject, job.lease_token, proof)
+                return "submitted"
+            except BrokerError as exc:
+                if exc.stop:
+                    return await self._stopped(job, exc.code)
+                lease_left = job.remaining(store.utcnow()).total_seconds() - LEASE_MARGIN_SECONDS
+                wait = min(delay, deadline - loop.time(), lease_left)
+                if wait <= 0 or lost.is_set():
+                    log.warning("hunter_worker_complete_failed subject=%s code=%s", job.subject_id, exc.code)
+                    await store.finish(self.session_factory, job, "submit_uncertain", reason="confirmation_missing")
+                    return "submit_uncertain"
+                log.info("hunter_worker_complete_retry subject=%s code=%s", job.subject_id, exc.code)
+                await asyncio.sleep(wait)
+                delay = min(delay * 2, COMPLETE_BACKOFF_MAX_SECONDS)
+
     async def _stopped(self, job: store.Job, reason: str) -> str:
         log.info("hunter_worker_job_stopped subject=%s reason=%s clicked=%s", job.subject_id, reason, job.clicked)
+        if reason == SHUTDOWN and not job.clicked:
+            if await store.release_for_shutdown(self.session_factory, job):
+                return "scheduled"
+            return "stopped"
         if job.clicked:
             await store.finish(self.session_factory, job, "submit_uncertain", reason="confirmation_missing")
             return "submit_uncertain"

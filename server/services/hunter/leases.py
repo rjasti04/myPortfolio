@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Optional, Union
 
 import structlog
+from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -176,21 +177,42 @@ def effective_mode(profile: HunterProfile, now: datetime, override: Optional[str
     return mode
 
 
-async def _unschedule_all(db: AsyncSession, profile: HunterProfile, event_type: str, reason: str) -> int:
-    rows = (
+# A row whose version moves under a return-to-review (the worker's claim, a
+# heartbeat) is re-read and tried again this many times.
+RETURN_ATTEMPTS = 3
+
+
+async def return_to_review(db: AsyncSession, user_id, event_type: str, reason: str) -> int:
+    """Hand every `scheduled` row of the user back for review, each committed
+    on its own. A row that changed meanwhile is re-read and retried (bounded);
+    one that left `scheduled` (claimed, unscheduled) is left alone. Returns
+    how many moved. Commits."""
+    ids = (
         await db.execute(
-            select(HunterApplication).where(
-                HunterApplication.user_id == profile.user_id, HunterApplication.status == "scheduled"
+            select(HunterApplication.id).where(
+                HunterApplication.user_id == user_id, HunterApplication.status == "scheduled"
             )
         )
     ).scalars().all()
-    for application in rows:
-        await pipeline.transition(
-            db, application, "ready_for_review", actor="system", reason_code=reason,
-            values={"scheduled_at": None},
-        )
-        pipeline.record_event(db, application, event_type, actor="system", reason_code=reason)
-    return len(rows)
+    moved = 0
+    for application_id in ids:
+        for _ in range(RETURN_ATTEMPTS):
+            application = await db.get(HunterApplication, application_id, populate_existing=True)
+            if application is None or application.status != "scheduled":
+                break
+            try:
+                await pipeline.transition(
+                    db, application, "ready_for_review", actor="system", reason_code=reason,
+                    values={"scheduled_at": None},
+                )
+                pipeline.record_event(db, application, event_type, actor="system", reason_code=reason)
+                await db.commit()
+                moved += 1
+                break
+            except HTTPException:
+                # `transition` rolled back its compare-and-set; read again.
+                await db.rollback()
+    return moved
 
 
 async def pause(db: AsyncSession, profile: HunterProfile, reason: str) -> int:
@@ -198,16 +220,19 @@ async def pause(db: AsyncSession, profile: HunterProfile, reason: str) -> int:
 
     The lifecycle's `account_inactive` pause is never overwritten, and a
     user's pause does not soften an anomaly pause (resuming from that one
-    restarts the warm-up). Returns how many rows were unscheduled; the caller
-    commits.
+    restarts the warm-up). The pause is committed first, so a row racing the
+    return to review can never roll it back (review #8). Returns how many
+    rows were unscheduled. Commits.
     """
     current = profile.paused_reason if profile.paused_at is not None else None
     if current != INACTIVE and not (current == AUTO_ANOMALY and reason == USER_PAUSE):
         profile.paused_reason = reason
     if profile.paused_at is None:
         profile.paused_at = utcnow()
+    user_id, paused_reason = profile.user_id, profile.paused_reason
+    await db.commit()
     event_type = "unscheduled" if reason == USER_PAUSE else "auto_paused"
-    return await _unschedule_all(db, profile, event_type, profile.paused_reason)
+    return await return_to_review(db, user_id, event_type, paused_reason)
 
 
 async def auto_pause(db: AsyncSession, profile: HunterProfile, reason: str = AUTO_ANOMALY) -> int:
@@ -266,8 +291,12 @@ async def pause_on_uncertain(db: AsyncSession, user_id, since: datetime) -> bool
         if str(application_id) not in audited:
             write_audit(db, user_id, UNCERTAIN_AUDIT, details={"application_id": str(application_id)})
     profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))).scalar_one_or_none()
-    if profile is None or profile.paused_at is not None:
+    if profile is None:
         return False
+    if profile.paused_at is not None and profile.paused_reason in (AUTO_ANOMALY, INACTIVE):
+        return False
+    # Not paused, or paused by the user: an uncertain click makes it an
+    # anomaly pause, so the resume restarts the warm-up (review #15).
     await auto_pause(db, profile, AUTO_ANOMALY)
     logger.info("hunter_auto_paused", user_id=str(user_id), reason="submit_uncertain")
     return True
@@ -353,26 +382,36 @@ async def _reap_one(db: AsyncSession, application: HunterApplication, now: datet
     if is_paused(profile):
         # Paused since the claim: the row goes back for review like every
         # other scheduled one (R61).
-        await _unschedule_all(db, profile, "auto_paused", profile.paused_reason or "paused")
+        await return_to_review(db, profile.user_id, "auto_paused", profile.paused_reason or "paused")
     return "rescheduled"
+
+
+async def _expired_ids(db: AsyncSession, now: datetime) -> list:
+    return list(
+        (
+            await db.execute(
+                select(HunterApplication.id).where(
+                    HunterApplication.status == "submitting", HunterApplication.lease_expires_at < now
+                )
+            )
+        ).scalars()
+    )
 
 
 async def reap(db: AsyncSession, now: datetime) -> dict[str, int]:
     """Handle every `submitting` row whose lease expired before `now`, and
     clear expired portal-account leases. Commits after each row, so one bad
     row stops nothing else."""
-    expired = (
-        await db.execute(
-            select(HunterApplication.id).where(
-                HunterApplication.status == "submitting", HunterApplication.lease_expires_at < now
-            )
-        )
-    ).scalars().all()
+    expired = await _expired_ids(db, now)
     outcomes: dict[str, int] = {}
     for application_id in expired:
         try:
             application = await db.get(HunterApplication, application_id, populate_existing=True)
-            if application is None or application.status != "submitting":
+            # Re-checked on the row as it is now (review #1): a heartbeat
+            # between the sweep's select and this read renewed the lease, and
+            # the click journal decides uncertain-or-retry from this read.
+            expires = as_utc(application.lease_expires_at) if application is not None else None
+            if application is None or application.status != "submitting" or expires is None or expires >= now:
                 continue
             outcome = await _reap_one(db, application, now)
             await db.commit()
@@ -416,6 +455,7 @@ async def automation_status(db: AsyncSession, profile: HunterProfile, now: datet
         "next_slot": slot.at if isinstance(slot, pace.Slot) else None,
         "clicks_today": inputs.clicks,
         "portal_automation_available": portal_gate.available(profile, now),
+        "portal_automation_offered": bool(settings.HUNTER_PORTAL_AUTOMATION_ENABLED),
     }
 
 

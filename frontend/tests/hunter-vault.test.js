@@ -311,7 +311,7 @@ describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
   const STATUS = (over = {}) => ({
     worker_enabled: true, worker_online: true, last_ping_at: null, consent_state: 'ok', consent_expires_at: null,
     paused_at: null, paused_reason: null, warmup_remaining: 0, effective_mode: 'copilot', next_slot: null, clicks_today: 0,
-    portal_automation_available: false, portal_automation_enabled: false,
+    portal_automation_available: false, portal_automation_enabled: false, portal_automation_offered: true,
     portal_consent_text: 'Workday terms restrict automated use.\nHunter creates an account in your name.',
     portal_consent_version: 'wd-2026-10', portal_consent_expires_at: null, ...over,
   });
@@ -347,8 +347,8 @@ describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
     assert.doesNotMatch(root.querySelector('.hunter-account').textContent, /needs_attention/);
   });
 
-  it('hides the consent card when the server cannot automate and the user never opted in', async () => {
-    const root = await mountVault([WD()], ok(STATUS({ worker_enabled: false })));
+  it('hides the consent card when the operator has not offered Workday and the user never opted in', async () => {
+    const root = await mountVault([WD()], ok(STATUS({ portal_automation_offered: false })));
     assert.equal(root.querySelector('#hunter-portal-consent'), null);
     const none = await mountVault([WD()]);
     assert.equal(none.querySelector('#hunter-portal-consent'), null, 'a failed status drops only the card');

@@ -302,3 +302,25 @@ async def test_the_index_rejects_a_second_submitting_row(worker_db):
     await _worker_app(worker_db, user, **lease)
     with pytest.raises(IntegrityError):
         await _worker_app(worker_db, user, **{**lease, "lease_token": "u"})
+
+
+# --- review #1: the reaper re-checks the row it re-read -------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_lease_renewed_after_the_sweep_selected_it_is_left_alone(async_client, monkeypatch):
+    account = await make_account(async_client, "reap-renewed")
+    await set_profile(account.user_id)
+    # The worker's heartbeat lands between the sweep's select and its re-read:
+    # the row the reaper reads holds a live lease again.
+    application_id = await _submitting(account.user_id, expires=NOW + timedelta(seconds=60),
+                                       clicked=NOW - timedelta(seconds=5))
+
+    async def selected_before_the_heartbeat(db, now):
+        return [application_id]
+
+    monkeypatch.setattr(leases, "_expired_ids", selected_before_the_heartbeat)
+    assert await _reap() == {}
+    application = await _app(application_id)
+    assert application.status == "submitting" and application.lease_token is not None
+    assert (await get_profile(account.user_id)).paused_at is None

@@ -483,3 +483,57 @@ def test_the_form_code_is_extracted(body, expected):
     raw = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code", body=body, dkim="greenhouse-mail.io")
     assert mail_rules.form_code_secret(facts(raw)) == expected
     assert mail_rules.classify(facts(raw))[0] == "verification"
+
+
+# --- review #5: only a plausible sender moves an application by itself -------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sender, dkim, company, action", [
+    ("jobs@greenhouse-mail.io", "greenhouse-mail.io", "Acme Payments", "transitioned"),
+    ("careers@acme.com", "acme.com", "Acme Payments", "transitioned"),
+    ("jobs@attacker.example", "attacker.example", "Acme Payments", "suggested"),
+    ("hr@notacme.com", "notacme.com", "Acme Payments", "suggested"),
+], ids=["ats", "employer", "any-signing-domain", "lookalike"])
+async def test_an_exact_match_moves_only_for_a_plausible_sender(async_client, model, sender, dkim, company, action):
+    account = await _setup(async_client, "mail-plausible")
+    application = await make_application(account.user_id, status="submitted", external_id="4012777", company=company,
+                                         submitted_at=mail_sync.utcnow())
+    raw = mail(sender=sender, dkim=dkim, subject="Your application (Job ID 4012777)",
+               body="Unfortunately we have decided to pursue other candidates.")
+    result = await _process(account, raw)
+    assert result.action == action
+    async with db_session() as db:
+        row = await db.get(HunterApplication, application)
+        assert row.status == ("rejected" if action == "transitioned" else "submitted")
+        if action == "suggested":
+            suggestion = await db.scalar(
+                select(HunterStatusSuggestion).where(HunterStatusSuggestion.application_id == application)
+            )
+            assert (suggestion.to_state, suggestion.status) == ("rejected", "pending")
+
+
+def test_the_inbound_forward_domain_is_plausible():
+    raw = mail(sender="forward@in.hunter.example", dkim="in.hunter.example")
+    assert mail_rules.plausible_status_sender(facts(raw), "acme", "in.hunter.example")
+    assert not mail_rules.plausible_status_sender(facts(raw), "acme", "")
+
+
+# --- review #16: a form code is a code, not a word ----------------------------------------------
+
+
+@pytest.mark.parametrize("body, expected", [
+    ("Your security code is: Welcome\n\nThanks", None),
+    ("Use this security code: JavaScript", None),
+    ("Your security code: LinkedIn", None),
+    ("Security code:\n\n  Welcome\n", None),
+    ("Security code:\n\n  XkPqRtZm\n", "XkPqRtZm"),
+    ("Hello Ada,\n\nXkPqRtZm\n\nThanks", None),
+    ("Your security code is: XkPqRtZm", "XkPqRtZm"),
+    ("Your security code is: ABCDEFGH", None),
+    ("Security code:\n\n  9fK2mQ7x\n", "9fK2mQ7x"),
+], ids=["capitalised-word", "camel-word", "brand", "bare-word-line", "labelled-on-its-own-line", "unlabelled-letters",
+        "labelled-mixed-case", "labelled-all-caps", "bare-line-with-digit"])
+def test_the_form_code_extractor_rejects_words(body, expected):
+    raw = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code", body=body, dkim="greenhouse-mail.io")
+    assert mail_rules.form_code_secret(facts(raw)) == expected
