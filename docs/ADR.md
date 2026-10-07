@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**028** — append the record at the end of the file and add its row above. The
+**029** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -44,7 +44,8 @@ superseded` section, and cut the body back to a summary.
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
 | 026 | Roles for the admin panel | Amended |
-| 027 | Hunter, a job-application copilot for staff users | Accepted |
+| 027 | Hunter, a job-application copilot for staff users | Amended |
+| 028 | Hunter's browser worker holds no API credential | Accepted |
 
 ---
 
@@ -753,7 +754,7 @@ drifts from `index.html`.
 
 ## ADR-027: Hunter, a job-application copilot for staff users
 
-**Status**: Accepted (Phase 1 implemented; Phases 2 and 3 planned)
+**Status**: Amended (Phases 1 and 2 implemented, Phase 2 dark behind `HUNTER_WORKER_ENABLED`; Phase 3 planned). The worker is ADR-028.
 
 ### Context
 The owner asked for a tool that does the repeatable work of a job search for
@@ -776,11 +777,13 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   router. Seventeen tables live in a dedicated `hunter` Postgres schema,
   created by one Alembic revision, with composite `(id, user_id)` foreign keys.
 - **Human-gated and phased.** Phase 1 prepares, tracks and connects: link
-  intake, tailoring, an approval card, "I applied", outcomes and metrics. The
-  modes that submit on their own (`auto_strong`, `auto_all`) answer 409
-  `phase_unavailable` until Phase 2 builds a separate worker unit. No code path
-  signs in to, scrapes or submits on LinkedIn or Indeed, and nothing evades
-  detection.
+  intake, tailoring, an approval card, "I applied", outcomes and metrics.
+  Phase 2 adds a separate worker that can submit employer-hosted Greenhouse,
+  Lever and Ashby forms (and, behind a second switch, Workday) in the modes the
+  user chose, at a pace the user set (ADR-028). It is delivered dark: until
+  `HUNTER_WORKER_ENABLED` is set the automatic modes still answer 409
+  `phase_unavailable`. No code path signs in to, scrapes or submits on LinkedIn
+  or Indeed, and nothing evades detection.
 - **Rewrite levels 0-3, held by a deterministic verifier.** L0 sends the master
   byte for byte. L1 only selects and reorders its sentences, with no model
   call. L2 rewrites, with every bullet citing its source. L3 may add claims,
@@ -828,9 +831,102 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   feature answers 503.
 - The migration runs `CREATE SCHEMA`, so the app's database user needs
   `CREATE` on the database, or a DBA creates the `hunter` schema first.
+- Phase 2 adds Microsoft Graph mail, board polling and job-alert discovery,
+  ghost-job and salary filters, follow-up reminders (drafts the user sends
+  themselves - Hunter sends no mail) and a CSV/XLSX export. The worker's
+  Greenhouse, Lever, Ashby and Workday adapters were written against fixtures
+  that approximate those vendors' forms and have never run against a live one,
+  which is why the whole phase ships off.
 - Phase 1's mail-sync and retention loops run inside the API process on the
   instance role. Browser automation is deliberately absent from Phase 1:
   Phase 2 puts it in `hunter-worker.service`, with no AWS access, before any is
   built.
 - New dependencies: `cryptography`, `python-docx` (which brings `lxml`) and
   `tzdata` in Phase 1; `playwright` in Phase 2.
+
+---
+
+## ADR-028: Hunter's browser worker holds no API credential
+
+**Status**: Accepted (implemented; dark behind `HUNTER_WORKER_ENABLED`)
+
+### Context
+Hunter's Phase 2 submits applications by driving headless Chromium on pages the
+user does not control: an employer's form, a job board, a Workday portal. That
+makes the browser the least trusted process the project has ever run. The API
+process holds everything worth stealing: the JWT secret, the KMS roles that
+open every sealed credential, and a database user with access to every table.
+A browser exploit inside the API would have all of it. The intent already
+required the worker to be a separate unit with no AWS access and a schema-scoped
+database role (`.claude/intents/2026-10-03-hunter.md`); this record fixes how.
+
+### Decision
+- **A separate systemd unit, `hunter-worker.service`**, under its own user,
+  with a memory ceiling, no core dumps, `NoNewPrivileges`, a read-only
+  filesystem, the deploy user's home hidden (`ProtectHome=tmpfs`, binding back
+  only the code and the virtualenv, so the API's `.env` is not there to read)
+  and `IPAddressDeny` over the metadata service, loopback and every private
+  range. The database host and the resolver are allowed by an operator drop-in,
+  so a missing drop-in fails closed. Chromium keeps its own sandbox; nothing in
+  the worker turns it off.
+- **No shared code path to the API's secrets.** `server/hunter_worker/` imports
+  neither `server.config.settings`, boto3 nor the sealer, a test proves it in a
+  subprocess, and the worker refuses to start (exit 78) if its environment holds
+  an AWS credential, the JWT secret or a KMS key id.
+- **A secrets broker inside the API, on a Unix socket.** The worker asks for a
+  secret one operation at a time, each bound to a live lease token it holds
+  and to the user and application it was issued for. The socket is
+  `SO_PEERCRED`-checked against the worker's uid. Releasing a password needs the
+  portal's exact origin; a login spends its single attempt before the password
+  is sent. State changes that need the API's logic (sealing the answers sent,
+  appending a form question to the plan, recording a submission) happen in the
+  broker, not in the worker.
+- **A least-privilege database role, enforced twice.** `hunter_worker` has
+  column-level grants on the few columns it writes and none at all on
+  `answers`, `portal_secrets`, `mail_*` or `ai_usage`. Grants cannot restrict
+  values, so two `BEFORE UPDATE` triggers that bind only that role permit
+  exactly the worker's own state moves: never `submitted`, never a second click
+  on a submitted row, never a forged lease. A CI step asserts both the grants
+  and the triggers on a real database.
+- **Click-journaled submission.** The click and its ledger row are committed
+  before the click happens. A lease that expires after it ends in
+  `submit_uncertain`, which only the user can resolve; it is never retried. A
+  missing confirmation is uncertain only if a submit request was seen on the
+  wire.
+- **Nothing unreviewed is sent.** A required form field outside the approved
+  plan sends the application back to `needs_input` and clears the approval. The
+  auto modes need a step-up, a 30-day consent, a warm-up of reviewed
+  submissions, and pause themselves on a run of failures or any uncertain
+  submission.
+
+### Rationale
+- A separate unit costs a second process and a small protocol; it buys a
+  boundary an exploit has to cross twice, once out of Chromium's sandbox and
+  once past the unit's egress and filesystem limits, and then finds a database
+  role that cannot read a secret or mark a submission.
+- A broker in the API (rather than a second KMS-holding service) reuses the
+  one component that already holds the instance role, and each release is a
+  CloudTrail-visible decrypt bound to a lease.
+- Triggers in addition to grants, because the claim "a compromised worker
+  cannot mark an application submitted" is false for column grants alone. A
+  review found it before it shipped.
+
+### Consequences
+- The operator creates a system user, a database role and its password, an
+  environment file and a systemd drop-in, and validates Chromium and the egress
+  block on the host with `python -m server.hunter_worker.spike --probe-egress`
+  (`docs/OPERATIONS.md`). None of that could be tested where the code was
+  written: the egress block, the sandboxed launch and the unit's namespaces are
+  proven only on the host.
+- A compromised worker can still act on applications the user has approved and
+  scheduled (fill and submit them early), read the documents and plans of every
+  user, and write junk to the ledger. It cannot approve, mark submitted,
+  resubmit, read a secret or reach the API's environment.
+- The broker keeps a submitted row's lease token until it expires so a retried
+  `complete_submission` stays idempotent.
+- A new Hunter table is invisible to the worker until someone adds it to
+  `server/db/worker_grants.py` and writes a revision; the test that every table
+  is either granted or forbidden makes that decision unavoidable.
+- The Workday adapter is experimental: it drives a portal whose terms restrict
+  automation, its consent-text allowlist ships empty, and it is off unless
+  `HUNTER_PORTAL_AUTOMATION_ENABLED` and the user's own consent are both set.

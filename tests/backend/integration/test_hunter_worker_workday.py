@@ -108,7 +108,7 @@ def _context(job, broker: WorkdayBroker, consents=frozenset(), refs=None):
 
 @pytest.mark.asyncio
 async def test_multi_stage_apply_is_submitted(caplog):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.INFO, logger="hunter_worker")
     site = WorkdaySite()
     broker = WorkdayBroker(state="active")
     refs: list = []
@@ -272,7 +272,7 @@ async def _account_row(account_id):
 
 @pytest.mark.asyncio
 async def test_account_creation_with_a_reviewed_consent(async_client, caplog):
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.INFO, logger="hunter_worker")
     user_id, account_id = await _account(async_client, "pending_creation")
     site, broker = WorkdaySite(), WorkdayBroker()
     outcome, job = await _run_account(
@@ -329,15 +329,16 @@ async def test_status_check_suggests_from_candidate_home(async_client):
     user_id, account_id = await _account(
         async_client, "active", status_checks_enabled=True, next_status_check_at=store.utcnow() - timedelta(minutes=1),
     )
+    sent = {"submitted_at": store.utcnow(), "submitted_via": "user"}
     exact = await make_application(
-        user_id, status="submitted", company=COMPANY, title="Software Engineer", target="workday",
+        user_id, status="submitted", **sent, company=COMPANY, title="Software Engineer", target="workday",
         apply_url=APPLY_URL, portal_account_id=account_id, portal_job_ref=REQUISITION,
     )
-    fuzzy = await make_application(user_id, status="submitted", company=COMPANY, title="Site Reliability Engineer",
+    fuzzy = await make_application(user_id, status="submitted", company=COMPANY, title="Site Reliability Engineer", **sent,
                                    target="workday")
-    other = await make_application(user_id, status="submitted", company="Someone Else", title="Data Engineer",
+    other = await make_application(user_id, status="submitted", company="Someone Else", title="Data Engineer", **sent,
                                    target="workday")
-    unchanged = await make_application(user_id, status="submitted", company=COMPANY, title="Platform Engineer",
+    unchanged = await make_application(user_id, status="submitted", company=COMPANY, title="Platform Engineer", **sent,
                                        target="workday")
     site, broker = WorkdaySite(), WorkdayBroker(state="active")
     before = store.utcnow()
