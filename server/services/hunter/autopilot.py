@@ -1,9 +1,10 @@
 """The autopilot loop: Hunter Phase 2's scheduler (R62).
 
 The `hunter-autopilot` lifespan task, started only when `HUNTER_WORKER_ENABLED`
-and skipped under TESTING. Each pass runs six steps in order:
+and skipped under TESTING. Each pass runs these steps in order:
 
-1. `reap` - expired worker leases (R59);
+1. `reap` - expired worker leases (R59), then `verification_timeouts` -
+   Workday accounts whose verification mail never came (R71);
 2. `anomaly_sweep` - a run of worker anomalies pauses the user (R61);
 3. `consent_sweep` - system approvals whose consent lapsed go back (R61);
 4. `tailor_queued` - background tailoring of queued applications;
@@ -13,8 +14,8 @@ and skipped under TESTING. Each pass runs six steps in order:
 
 Every step takes `(session_factory, now)`, so a test drives one at a time on
 the test session. Each opens a fresh session per user and catches per user, so
-one user's failure - or one step's - stops nothing else. Only the reaper and
-the two sweeps run while `HUNTER_WORKER_ENABLED` is false: they only ever hand
+one user's failure - or one step's - stops nothing else. Only the reaper, the
+verification timeouts and the two sweeps run while `HUNTER_WORKER_ENABLED` is false: they only ever hand
 work back or stop it, so they are harmless without a worker.
 """
 
@@ -99,6 +100,15 @@ async def _active_users(session_factory: Callable) -> list:
 async def reap(session_factory: Callable, now: datetime) -> dict:
     async with session_factory() as db:
         return await leases.reap(db, now)
+
+
+async def verification_timeouts(session_factory: Callable, now: datetime) -> int:
+    """R71: hands back what waits on an account unverified after 24 hours.
+    Only ever hands work back, so it runs without the worker too."""
+    from server.services.hunter import portal_accounts
+
+    async with session_factory() as db:
+        return await portal_accounts.verification_timeout_sweep(db, now)
 
 
 # --- 2. anomalies (R61) ----------------------------------------------------------------------
@@ -490,7 +500,7 @@ async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> 
 # --- the loop -------------------------------------------------------------------------------
 
 
-STEPS = (reap, anomaly_sweep, consent_sweep, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions)
+STEPS = (reap, verification_timeouts, anomaly_sweep, consent_sweep, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions)
 
 
 async def run_pass(session_factory: Callable, now: Optional[datetime] = None) -> None:

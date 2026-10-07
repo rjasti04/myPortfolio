@@ -1,4 +1,4 @@
-"""The worker's configuration: R48's ten variables and nothing else.
+"""The worker's configuration: R48's variables and nothing else.
 
 The worker reads its own `EnvironmentFile` (never the API's `.env`), so a
 variable that holds a credential is a deployment mistake, not a setting.
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Mapping, Optional
 
 from server.config.env import database_url
+from server.hunter_worker.portal_consent import parse_hashes
 
 EXIT_FORBIDDEN_ENV = 78
 
@@ -36,6 +37,8 @@ DEFAULT_LEASE_SECONDS = 90
 DEFAULT_CODE_WAIT_SECONDS = 240
 DEFAULT_CONSENT_MAX_AGE_DAYS = 30
 DEFAULT_MAX_ATTEMPTS = 3
+# R74: a fixed interval between two Candidate Home checks, no jitter.
+DEFAULT_PORTAL_STATUS_INTERVAL_HOURS = 12
 
 # The variables the worker reads (R48). The isolation test holds this list.
 READS = (
@@ -49,6 +52,9 @@ READS = (
     "HUNTER_MAX_ATTEMPTS",
     "HUNTER_PORTAL_AUTOMATION_ENABLED",
     "HUNTER_BROWSER_EXECUTABLE",
+    # Workday (S22): the operator's reviewed consent texts and the status interval.
+    "HUNTER_PORTAL_CONSENT_SHA256",
+    "HUNTER_PORTAL_STATUS_INTERVAL_HOURS",
 )
 
 
@@ -91,6 +97,8 @@ class WorkerConfig:
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     portal_automation_enabled: bool = False
     browser_executable: Optional[str] = None
+    portal_consent_sha256: frozenset = frozenset()
+    portal_status_interval_hours: int = DEFAULT_PORTAL_STATUS_INTERVAL_HOURS
 
 
 def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
@@ -119,4 +127,8 @@ def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
         max_attempts=_int(environ, "HUNTER_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS),
         portal_automation_enabled=_flag(environ, "HUNTER_PORTAL_AUTOMATION_ENABLED"),
         browser_executable=(environ.get("HUNTER_BROWSER_EXECUTABLE") or "").strip() or None,
+        portal_consent_sha256=parse_hashes(environ.get("HUNTER_PORTAL_CONSENT_SHA256")),
+        portal_status_interval_hours=_int(
+            environ, "HUNTER_PORTAL_STATUS_INTERVAL_HOURS", DEFAULT_PORTAL_STATUS_INTERVAL_HOURS
+        ),
     )

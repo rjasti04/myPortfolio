@@ -104,6 +104,8 @@ def test_the_worker_reads_only_r48_variables():
         "DATABASE_URL", "HUNTER_BROKER_SOCKET", "HUNTER_WORKER_ID", "HUNTER_WORKER_POLL_SECONDS",
         "HUNTER_LEASE_SECONDS", "HUNTER_CODE_WAIT_SECONDS", "HUNTER_CONSENT_MAX_AGE_DAYS", "HUNTER_MAX_ATTEMPTS",
         "HUNTER_PORTAL_AUTOMATION_ENABLED", "HUNTER_BROWSER_EXECUTABLE",
+        # Workday (R70, R74): reviewed consent hashes and the status-check interval.
+        "HUNTER_PORTAL_CONSENT_SHA256", "HUNTER_PORTAL_STATUS_INTERVAL_HOURS",
     }
     known = set(config.READS) | set(config.FORBIDDEN_VARIABLES)
     for path in PACKAGE.rglob("*.py"):
@@ -123,7 +125,8 @@ def test_the_sandbox_is_never_turned_off_by_the_worker():
 
 
 def test_the_adapter_registry_matches_the_executors_table():
-    assert set(adapters.ADAPTER_MODULES) == executors.FORM_VENDORS
+    # The form vendors plus the one portal vendor (Workday, R73).
+    assert set(adapters.ADAPTER_MODULES) == executors.FORM_VENDORS | set(executors.PORTAL_HOST_SUFFIXES)
     for vendor in adapters.ADAPTER_MODULES:
         adapter = adapters.adapter_for(vendor)
         if adapter is not None:

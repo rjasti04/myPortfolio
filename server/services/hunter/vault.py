@@ -154,6 +154,10 @@ def _account_out(account: HunterPortalAccount, current: Optional[HunterPortalSec
         created_at=account.created_at,
         last_login_at=account.last_login_at,
         purged_at=account.purged_at,
+        bot_access_enabled=bool(account.bot_access_enabled),
+        status_checks_enabled=bool(account.status_checks_enabled),
+        last_status_check_at=account.last_status_check_at,
+        next_status_check_at=account.next_status_check_at,
     )
 
 
@@ -176,8 +180,11 @@ def _sealer():
 
 
 async def _seal_password(
-    account: HunterPortalAccount, password: str, version: int, created_by: str
+    account: HunterPortalAccount, password: str, version: int, created_by: str, status: str = "current"
 ) -> HunterPortalSecret:
+    """One sealed password version. `status="pending"` is a password generated
+    for an account the worker has yet to create on the portal (R70): it is not
+    revealed or exported until `portal_account_created` makes it current."""
     secret_id = uuid.uuid4()
     blob = await _sealer().seal(password.encode("utf-8"), _context(account, secret_id, version))
     return HunterPortalSecret(
@@ -187,9 +194,9 @@ async def _seal_password(
         kind="password",
         label="",
         version=version,
-        status="current",
+        status=status,
         created_by=created_by,
-        activated_at=utcnow(),
+        activated_at=utcnow() if status == "current" else None,
         **blob.columns(),
     )
 

@@ -58,7 +58,7 @@ from server.services import bedrock_service as bedrock_module
 from server.services.hunter import answers as answers_service
 from server.services.hunter import budget, pipeline, render, states, tailor, verify
 from server.services.hunter import documents as documents_service
-from server.services.hunter import executors, followups, leases, pace
+from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import (
     CLAIMS_UNACKNOWLEDGED,
@@ -495,19 +495,32 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
     now = utcnow()
     profile = await profile_service.get_or_create(db, user)
     mode = leases.effective_mode(profile, now, await _mode_override(db, application))
-    executor = _executor(application, posting) if settings.HUNTER_WORKER_ENABLED and mode in SCHEDULING_MODES else None
-    slot = await leases.slot_for(db, profile, application, now) if executor is not None else None
+    schedulable = settings.HUNTER_WORKER_ENABLED and mode in SCHEDULING_MODES
+    executor = _executor(application, posting) if schedulable else None
+    portal_values: dict = {}
+    waiting = False
+    if schedulable and executor is None:
+        executor, portal_values, waiting = await _workday_route(db, user, application, posting, profile, now)
+    slot = await leases.slot_for(db, profile, application, now) if executor is not None and not waiting else None
     approval = {
         "approved_snapshot_sha256": application.package_sha256,
         "approved_at": now,
         "approved_by": "user",
     }
     details = {"claims_accepted": len(required), "package_sha256": application.package_sha256}
-    if isinstance(slot, pace.Slot):
+    if waiting:
+        # R70: the Workday account is still to be created or verified; the
+        # autopilot schedules this once it is `active` (`promote_verified`).
+        await pipeline.transition(
+            db, application, "awaiting_verification", actor="user", block_reason="portal_account_pending",
+            details={**details, "executor": executor},
+            values={**approval, **portal_values, "executor": executor},
+        )
+    elif isinstance(slot, pace.Slot):
         await pipeline.transition(
             db, application, "scheduled", actor="user",
             details={**details, "executor": executor, "scheduled_at": slot.at.isoformat()},
-            values={**approval, "executor": executor, "scheduled_at": slot.at},
+            values={**approval, **portal_values, "executor": executor, "scheduled_at": slot.at},
         )
     elif isinstance(slot, pace.Refusal):
         await pipeline.transition(
@@ -550,12 +563,39 @@ async def _mode_override(db: AsyncSession, application: HunterApplication) -> Op
 def _executor(application: HunterApplication, posting: Optional[HunterPosting]) -> Optional[str]:
     """`form_bot` for a vendor form the worker can fill, else None.
 
-    Workday is not scheduled yet: approving one needs its portal account
-    first (`awaiting_verification`, R70), which S22 adds together with the
-    `portal_gate.available` switch. Until then it keeps the Phase-1 result.
+    Workday is never answered here: it needs its portal account, which only
+    the user's own approval creates (`_workday_route`, R70). The autopilot's
+    auto-approval reads this too, so it never approves a Workday application.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
     return executors.executor_for(application.target, apply_url, portal_automation=False)
+
+
+async def _workday_route(
+    db: AsyncSession, user: User, application: HunterApplication, posting: Optional[HunterPosting],
+    profile: HunterProfile, now,
+) -> tuple[Optional[str], dict, bool]:
+    """`(executor, values, waiting)` for a Workday application (R69, R70).
+
+    With portal automation available: an `active` account the bot may use
+    schedules it like a form (`portal_bot`); no account yet creates one and
+    the application waits for it (`waiting`); any other account - imported,
+    needing attention, bot access off - or no portal key keeps the Phase-1
+    result, as does a gate that is closed.
+    """
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    available = portal_gate.available(profile, now)
+    if executors.executor_for(application.target, apply_url, portal_automation=available) != executors.PORTAL_BOT:
+        return None, {}, False
+    try:
+        account = await portal_accounts.ensure_for_application(db, user, application, posting)
+    except SealerUnavailable:
+        return None, {}, False
+    if portal_accounts.usable(account):
+        return executors.PORTAL_BOT, {"portal_account_id": account.id}, False
+    if portal_accounts.waiting_on(account):
+        return executors.PORTAL_BOT, {"portal_account_id": account.id}, True
+    return None, {}, False
 
 
 async def mark_applied(db: AsyncSession, user: User, application_id, data: AppliedIn) -> ApplicationDetailOut:

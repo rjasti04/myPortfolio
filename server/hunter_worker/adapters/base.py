@@ -92,6 +92,15 @@ class RunContext:
     code_wait_seconds: int = 240
     log: Any = None
     extra: dict[str, Any] = field(default_factory=dict)
+    # Workday (R72, R73), set only for a portal job. `portal_credentials(purpose,
+    # origin)` spends the account's one login attempt, so whoever calls it reports
+    # the outcome through `portal_login_result(ok)` on every path; `record_job_ref`
+    # writes the requisition id to the application (`portal_job_ref`); and
+    # `consent_sha256` is the set of reviewed consent texts the worker may tick.
+    portal_credentials: Optional[Callable[[str, str], Awaitable[dict]]] = None
+    portal_login_result: Optional[Callable[[bool], Awaitable[Any]]] = None
+    record_job_ref: Optional[Callable[[str], Awaitable[Any]]] = None
+    consent_sha256: frozenset = frozenset()
 
 
 class Adapter:

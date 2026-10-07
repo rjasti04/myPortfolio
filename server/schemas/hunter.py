@@ -624,6 +624,11 @@ class PortalAccountOut(BaseModel):
     created_at: Optional[datetime]
     last_login_at: Optional[datetime]
     purged_at: Optional[datetime]
+    # Phase 2 (R72, R74): whether the worker may sign in, and the portal status checks.
+    bot_access_enabled: bool = False
+    status_checks_enabled: bool = False
+    last_status_check_at: Optional[datetime] = None
+    next_status_check_at: Optional[datetime] = None
 
 
 class PortalAccountsOut(BaseModel):
