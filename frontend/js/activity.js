@@ -1,6 +1,6 @@
 /**
- * The Activity section: its two tabs, and the Session activity dashboard that
- * is the first of them. The second, App activity, is app-activity.js.
+ * The Activity section: its two tabs, and the App activity dashboard that
+ * is its default view. The second, Session activity, is this module's own view.
  *
  * Session activity answers one question for the reader: what has this site
  * recorded about my visit? Everything here is ordered by that question - the shape of
@@ -1131,7 +1131,7 @@ function handleIncomingStreamEvent(event) {
 
 // ── Lifecycle ──
 
-async function enterActivitySection() {
+async function enterSessionActivity() {
   const entry = ++activityEntryGeneration;
   const stillHere = () => entry === activityEntryGeneration;
   clearFilters();
@@ -1163,6 +1163,15 @@ async function enterActivitySection() {
       loadActivityFunnel();
     }
   }, CLOCK_TICK_MS);
+}
+
+async function enterActivitySection() {
+  const appTab = document.getElementById("act-tab-app");
+  if (appTab && appTab.getAttribute("aria-selected") === "true") {
+    loadAppActivity().then((module) => module?.showAppActivity());
+    return;
+  }
+  await enterSessionActivity();
 }
 
 function leaveActivitySection() {
@@ -1257,8 +1266,8 @@ function watchSessionBarFit() {
 
 // ── Tabs ──
 
-/* Session activity is this module's own view and opens by default. App
-   activity is app-activity.js, imported the first time its tab is chosen. */
+/* App activity is app-activity.js, imported the first time its tab is chosen
+   or on entry when it is the default tab. */
 let appActivityModule = null;
 
 function loadAppActivity() {
@@ -1287,7 +1296,22 @@ function selectActivityTab(tab, { focus = false } = {}) {
     if (panel) panel.hidden = !selected;
   }
   if (focus) tab.focus();
-  if (tab.dataset.tab === "app") loadAppActivity().then((module) => module?.showAppActivity());
+  if (tab.dataset.tab === "app") {
+    stopActivityStream();
+    stopDurationClock();
+    if (clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+    loadAppActivity().then((module) => module?.showAppActivity());
+  } else if (tab.dataset.tab === "session") {
+    const controls = document.getElementById("app-act-controls");
+    if (controls) controls.hidden = true;
+    const section = document.getElementById("activity");
+    if (section?.classList.contains("active")) {
+      enterSessionActivity();
+    }
+  }
 }
 
 function bindActivityTabs() {
@@ -1295,7 +1319,12 @@ function bindActivityTabs() {
   if (!list) return;
   list.addEventListener("click", (event) => {
     const tab = event.target.closest("[role='tab']");
-    if (tab && tab.getAttribute("aria-selected") !== "true") selectActivityTab(tab);
+    if (!tab) return;
+    if (tab.getAttribute("aria-selected") !== "true") {
+      selectActivityTab(tab);
+    } else if (tab.dataset.tab === "app") {
+      loadAppActivity().then((module) => module?.showAppActivity());
+    }
   });
   // The ARIA tabs pattern: arrows move between the tabs, Home and End jump.
   list.addEventListener("keydown", (event) => {

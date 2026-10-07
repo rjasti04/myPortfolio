@@ -1647,13 +1647,13 @@
              on, and .admin-embed is what carries that file's sizing tokens. -->
         <div class="act-nav admin-embed">
           <div class="act-tabs" id="act-tabs" role="tablist" aria-label="Activity views">
-            <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
-              aria-controls="act-panel-session" aria-selected="true">
-              <i class="fas fa-user" aria-hidden="true"></i><span>Session activity</span>
-            </button>
             <button type="button" class="act-tab" role="tab" id="act-tab-app" data-tab="app"
-              aria-controls="act-panel-app" aria-selected="false" tabindex="-1">
+              aria-controls="act-panel-app" aria-selected="true">
               <i class="fas fa-chart-line" aria-hidden="true"></i><span>App activity</span>
+            </button>
+            <button type="button" class="act-tab" role="tab" id="act-tab-session" data-tab="session"
+              aria-controls="act-panel-session" aria-selected="false" tabindex="-1">
+              <i class="fas fa-user" aria-hidden="true"></i><span>Session activity</span>
             </button>
           </div>
           <div class="admin-controls" id="app-act-controls" hidden>
@@ -1671,7 +1671,12 @@
           </div>
         </div>
 
-        <div class="act-panel" id="act-panel-session" role="tabpanel" aria-labelledby="act-tab-session">
+        <!-- Holds no figures in its markup: app-activity.js fetches them on demand. -->
+        <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app">
+          <div class="admin-panel" id="app-act-overview"></div>
+        </div>
+
+        <div class="act-panel" id="act-panel-session" role="tabpanel" aria-labelledby="act-tab-session" hidden>
           <!-- Zone 1: who you are to the site right now, and whether it is listening.
                The four pipeline stages are real (browser -> FastAPI -> Kafka -> Postgres)
                but they are context, not the answer, so they ride here as a chain of
@@ -1788,10 +1793,6 @@
           </div>
         </div>
 
-        <!-- Holds no figures in its markup: app-activity.js fetches them on demand. -->
-        <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app" hidden>
-          <div class="admin-panel" id="app-act-overview"></div>
-        </div>
 
         <noscript>
           <div class="noscript-message noscript-message--accent">
