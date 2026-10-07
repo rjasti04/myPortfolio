@@ -11,7 +11,7 @@ from server.models.hunter import HunterApplication, HunterDocument, HunterPostin
 from server.models.user import User
 from server.schemas.hunter import SearchCriteria, SearchIn, SearchOut, SearchPatch, SearchesOut
 from server.services.hunter.common import conflict, not_found, unprocessable, utcnow
-from server.services.hunter.profile import refuse_auto_mode
+from server.services.hunter.profile import AUTO_MODES, refuse_auto_mode
 
 
 def to_out(search: HunterSearch) -> SearchOut:
@@ -70,8 +70,23 @@ async def all_criteria(db: AsyncSession, user_id) -> list[dict]:
     return [row or {} for row in rows]
 
 
+async def _check_mode_override(db: AsyncSession, user: User, mode) -> None:
+    """An automatic override needs the worker (409 `phase_unavailable`, like
+    the profile) and the user's live automation consent (R60, R61): the
+    override must not be a way round the profile's unlock."""
+    refuse_auto_mode(mode)
+    if mode not in AUTO_MODES:
+        return
+    from server.services.hunter import leases
+    from server.services.hunter import profile as profile_service
+
+    profile = await profile_service.find(db, user.id)
+    if profile is None or not leases.consent_valid(profile, utcnow()):
+        raise unprocessable("terms_not_acknowledged")
+
+
 async def create(db: AsyncSession, user: User, data: SearchIn) -> SearchOut:
-    refuse_auto_mode(data.apply_mode_override)
+    await _check_mode_override(db, user, data.apply_mode_override)
     await _check_master(db, user, data.master_document_id)
     search = HunterSearch(
         user_id=user.id,
@@ -95,7 +110,7 @@ async def create(db: AsyncSession, user: User, data: SearchIn) -> SearchOut:
 async def patch(db: AsyncSession, user: User, search_id: uuid.UUID, data: SearchPatch) -> SearchOut:
     search = await _owned(db, user, search_id)
     fields = data.model_dump(exclude_unset=True, mode="json")
-    refuse_auto_mode(fields.get("apply_mode_override"))
+    await _check_mode_override(db, user, fields.get("apply_mode_override"))
     if "master_document_id" in fields:
         await _check_master(db, user, data.master_document_id)
         fields["master_document_id"] = data.master_document_id

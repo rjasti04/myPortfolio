@@ -305,3 +305,77 @@ async def test_anomaly_reasons_are_the_specs():
         "captcha_present", "login_wall", "portal_login_failed",
     }
 
+
+
+# --- R61: the autopilot's anomaly sweep -----------------------------------------------------
+
+
+async def _sweep():
+    await autopilot.anomaly_sweep(db_session, utcnow() + timedelta(seconds=5))
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_pauses_after_three_anomalies(async_client):
+    account = await make_account(async_client, "sweep-anomaly")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=utcnow())
+    await _outcome(application_id, account.user_id, "form_changed")
+    await _outcome(application_id, account.user_id, "page_timeout")
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is None
+    await _outcome(application_id, account.user_id, "login_wall", to_status="awaiting_submission")
+    await _sweep()
+    profile = await get_profile(account.user_id)
+    assert profile.paused_at is not None and profile.paused_reason == "auto_anomaly"
+    assert await _status_of(scheduled) == "ready_for_review"
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_lets_a_success_reset_the_run(async_client):
+    account = await make_account(async_client, "sweep-reset")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    await _outcome(application_id, account.user_id, "form_changed")
+    await _outcome(application_id, account.user_id, "page_timeout")
+    await _outcome(application_id, account.user_id, None, to_status="submitted", actor="system")
+    await _outcome(application_id, account.user_id, "adapter_error")
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is None
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_is_rearmed_by_a_resume(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "sweep-rearm")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    before = utcnow() - timedelta(minutes=5)
+    for reason in ("form_changed", "page_timeout", "adapter_error"):
+        await _outcome(application_id, account.user_id, reason, at=before)
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_reason == "auto_anomaly"
+
+    await step_up(async_client, account)
+    assert (await async_client.post("/api/hunter/automation/resume", headers=account.headers)).status_code == 200
+    # The run that caused the pause does not pause again ...
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is None
+    # ... but a fresh run of three does.
+    after = utcnow() + timedelta(seconds=1)
+    for reason in ("captcha_present", "navigation_blocked", "confirmation_missing"):
+        await _outcome(application_id, account.user_id, reason, at=after)
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_reason == "auto_anomaly"
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_ignores_old_outcomes(async_client):
+    account = await make_account(async_client, "sweep-old")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    for reason in ("form_changed", "page_timeout", "adapter_error"):
+        await _outcome(application_id, account.user_id, reason, at=utcnow() - timedelta(hours=2))
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is None

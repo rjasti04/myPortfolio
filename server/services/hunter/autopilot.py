@@ -4,21 +4,22 @@ The `hunter-autopilot` lifespan task, started only when `HUNTER_WORKER_ENABLED`
 and skipped under TESTING. Each pass runs six steps in order:
 
 1. `reap` - expired worker leases (R59);
-2. `consent_sweep` - system approvals whose consent lapsed go back (R61);
-3. `tailor_queued` - background tailoring of queued applications;
-4. `auto_approve` - system approvals that pass every R63 condition;
-5. `promote_verified` - Workday applications whose account became active;
-6. `apply_portal_suggestions` - exact portal status matches (R74).
+2. `anomaly_sweep` - a run of worker anomalies pauses the user (R61);
+3. `consent_sweep` - system approvals whose consent lapsed go back (R61);
+4. `tailor_queued` - background tailoring of queued applications;
+5. `auto_approve` - system approvals that pass every R63 condition;
+6. `promote_verified` - Workday applications whose account became active;
+7. `apply_portal_suggestions` - exact portal status matches (R74).
 
 Every step takes `(session_factory, now)`, so a test drives one at a time on
 the test session. Each opens a fresh session per user and catches per user, so
 one user's failure - or one step's - stops nothing else. Only the reaper and
-the consent sweep run while `HUNTER_WORKER_ENABLED` is false: both only ever
-hand work back, so they are harmless without a worker.
+the two sweeps run while `HUNTER_WORKER_ENABLED` is false: they only ever hand
+work back or stop it, so they are harmless without a worker.
 """
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Callable, Optional
 
@@ -30,6 +31,7 @@ from server.config import settings
 from server.models.hunter import (
     HunterAIUsage,
     HunterApplication,
+    HunterApplicationEvent,
     HunterDocument,
     HunterPortalAccount,
     HunterPosting,
@@ -99,7 +101,42 @@ async def reap(session_factory: Callable, now: datetime) -> dict:
         return await leases.reap(db, now)
 
 
-# --- 2. consent -----------------------------------------------------------------------------
+# --- 2. anomalies (R61) ----------------------------------------------------------------------
+
+
+# Users whose worker outcomes are this recent are re-checked each pass. Wider
+# than the 30-second interval, so a pass that failed or ran late misses no one.
+ANOMALY_LOOKBACK = timedelta(minutes=30)
+
+
+async def anomaly_sweep(session_factory: Callable, now: datetime) -> None:
+    """Run `leases.check_anomalies` for every user with a recent move out of
+    `submitting` (the worker's own, or the broker's). The broker also calls it
+    right after each outcome; this catches anything that call missed."""
+    async with session_factory() as db:
+        user_ids = list(
+            (
+                await db.execute(
+                    select(HunterApplicationEvent.user_id)
+                    .where(
+                        HunterApplicationEvent.event_type == "transition",
+                        HunterApplicationEvent.from_status == "submitting",
+                        HunterApplicationEvent.actor.in_(("worker", "system")),
+                        HunterApplicationEvent.created_at >= now - ANOMALY_LOOKBACK,
+                    )
+                    .distinct()
+                )
+            ).scalars()
+        )
+
+    async def work(db, user_id):
+        if await leases.check_anomalies(db, user_id):
+            await db.commit()
+
+    await _each_user(session_factory, user_ids, "anomaly_sweep", work)
+
+
+# --- 3. consent -----------------------------------------------------------------------------
 
 
 async def consent_sweep(session_factory: Callable, now: datetime) -> None:
@@ -143,7 +180,7 @@ async def consent_sweep(session_factory: Callable, now: datetime) -> None:
     await _each_user(session_factory, user_ids, "consent_sweep", work)
 
 
-# --- 3. background tailoring ----------------------------------------------------------------
+# --- 4. background tailoring ----------------------------------------------------------------
 
 
 async def _backlog(db, user_id) -> int:
@@ -227,7 +264,7 @@ async def tailor_queued(session_factory: Callable, now: datetime) -> None:
     await _each_user(session_factory, await _active_users(session_factory), "tailor_queued", work)
 
 
-# --- 4. auto-approval (R63) -----------------------------------------------------------------
+# --- 5. auto-approval (R63) -----------------------------------------------------------------
 
 
 async def _executor(db, application: HunterApplication) -> Optional[str]:
@@ -344,7 +381,7 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
     await _each_user(session_factory, await _active_users(session_factory), "auto_approve", work)
 
 
-# --- 5. Workday applications whose account became active -----------------------------------
+# --- 6. Workday applications whose account became active -----------------------------------
 
 
 async def promote_verified(session_factory: Callable, now: datetime) -> None:
@@ -385,7 +422,7 @@ async def promote_verified(session_factory: Callable, now: datetime) -> None:
     await _each_user(session_factory, await _active_users(session_factory), "promote_verified", work)
 
 
-# --- 6. exact portal suggestions (R74) ------------------------------------------------------
+# --- 7. exact portal suggestions (R74) ------------------------------------------------------
 
 
 async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> None:
@@ -449,7 +486,7 @@ async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> 
 # --- the loop -------------------------------------------------------------------------------
 
 
-STEPS = (reap, consent_sweep, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions)
+STEPS = (reap, anomaly_sweep, consent_sweep, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions)
 
 
 async def run_pass(session_factory: Callable, now: Optional[datetime] = None) -> None:

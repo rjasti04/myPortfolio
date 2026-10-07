@@ -2,7 +2,7 @@
 #
 # Use this ONLY where the host kernel forbids unprivileged user namespaces, so
 # Chromium cannot run its own sandbox under systemd (the spike reports
-# `sandbox: false`). The answer is never `--no-sandbox`: it is this container,
+# `sandbox: false`). The answer is never to switch the sandbox off: it is this container,
 # where the sandbox runs inside the container's own user namespace.
 #
 # NOT TESTED in the environment that wrote it (no Podman there). Before

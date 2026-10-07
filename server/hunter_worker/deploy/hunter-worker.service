@@ -80,7 +80,7 @@ RestrictSUIDSGID=yes
 SystemCallArchitectures=native
 UMask=0077
 # Not set on purpose: RestrictNamespaces. Chromium's sandbox needs unprivileged
-# user namespaces, and the worker never passes --no-sandbox. If the host kernel
+# user namespaces, and the worker never turns the sandbox off. If the host kernel
 # forbids them, use the Podman fallback (Containerfile) instead of weakening this.
 
 [Install]

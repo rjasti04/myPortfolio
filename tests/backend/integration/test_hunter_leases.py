@@ -139,3 +139,166 @@ async def test_expired_portal_account_leases_are_cleared(async_client):
         expired, live = [await db.get(HunterPortalAccount, i) for i in ids]
         assert expired.lease_token is None and expired.lease_expires_at is None
         assert live.lease_token is not None
+
+
+# --- the worker's claim and fencing (R57, R58; S17) ----------------------------------------
+#
+# These run on their own file-backed SQLite database: the suite's shared
+# in-memory one is a single connection, on which two "racing" sessions would
+# share one transaction and prove nothing. Here each session has its own
+# connection and SQLite's write lock serialises the claimers.
+
+import asyncio as _asyncio  # noqa: E402
+import hashlib as _hashlib  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+
+import pytest_asyncio  # noqa: E402
+from sqlalchemy import func as _func  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+
+from server.db.database import Base  # noqa: E402
+from server.db.schemas import HUNTER_SCHEMA  # noqa: E402
+from server.hunter_worker import store as worker_store  # noqa: E402
+from server.models.hunter import HunterApplicationEvent, HunterProfile  # noqa: E402
+from server.models.user import User  # noqa: E402
+from server.services.hunter.common import utcnow  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def worker_db():
+    directory = _tempfile.mkdtemp(prefix="hl")
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{directory}/claims.db", poolclass=NullPool, connect_args={"timeout": 15},
+    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None})
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    await engine.dispose()
+
+
+async def _worker_user(factory, *, active=True, deleted=False, **profile):
+    user_id = uuid.uuid4()
+    async with factory() as db:
+        db.add(User(id=user_id, email=f"{user_id.hex[:10]}@example.com", hashed_password="x", is_active=active,
+                    deleted_at=utcnow() if deleted else None))
+        db.add(HunterProfile(
+            id=uuid.uuid4(), user_id=user_id, contact_email="a@example.com", pace_active_start_min=0,
+            pace_active_end_min=1440, pace_active_days=127, pace_min_interval_minutes=15, pace_max_per_day=25,
+            per_company_cap_30d=5, max_open_per_company=10, **profile,
+        ))
+        await db.commit()
+    return user_id
+
+
+async def _worker_app(factory, user_id, *, status="scheduled", approved_by="user", due=None, **values):
+    application_id = uuid.uuid4()
+    async with factory() as db:
+        db.add(HunterApplication(
+            id=application_id, user_id=user_id, posting_id=uuid.uuid4(), status=status, target="greenhouse",
+            apply_url="https://boards.greenhouse.io/acme/jobs/1", company_key=f"c-{application_id.hex[:6]}",
+            approved_snapshot_sha256=_hashlib.sha256(b"p").hexdigest(), approved_by=approved_by,
+            scheduled_at=due or utcnow() - timedelta(minutes=1), version=1, **values,
+        ))
+        await db.commit()
+    return application_id
+
+
+async def _worker_row(factory, application_id):
+    async with factory() as db:
+        return await db.get(HunterApplication, application_id)
+
+
+@pytest.mark.asyncio
+async def test_two_claimers_race_one_winner_per_user(worker_db):
+    alice = await _worker_user(worker_db)
+    first = await _worker_app(worker_db, alice)
+    second = await _worker_app(worker_db, alice)
+    jobs = await _asyncio.gather(*(worker_store.claim_next(worker_db, f"w{i}", 90) for i in range(2)))
+    winners = [job for job in jobs if job is not None]
+    assert len(winners) == 1 and winners[0].subject_id in (first, second)
+    statuses = {(await _worker_row(worker_db, app_id)).status for app_id in (first, second)}
+    assert statuses == {"submitting", "scheduled"}
+
+    bob, carol = await _worker_user(worker_db), await _worker_user(worker_db)
+    for user in (bob, carol):
+        await _worker_app(worker_db, user)
+    jobs = await _asyncio.gather(*(
+        worker_store.claim_next(worker_db, f"w{i}", 90, only_users=[bob, carol]) for i in range(2)
+    ))
+    assert sorted(str(job.user_id) for job in jobs) == sorted([str(bob), str(carol)])
+    async with worker_db() as db:
+        claimed = (await db.execute(select(_func.count(HunterApplicationEvent.id)).where(
+            HunterApplicationEvent.event_type == "lease_claimed"))).scalar()
+    assert claimed == 3
+
+
+@pytest.mark.asyncio
+async def test_unclaimable_rows_are_left_alone(worker_db):
+    paused = await _worker_user(worker_db, paused_at=utcnow(), paused_reason="user")
+    suspended = await _worker_user(worker_db, admin_suspended_at=utcnow())
+    mode_paused = await _worker_user(worker_db, apply_mode="paused")
+    inactive = await _worker_user(worker_db, active=False)
+    deleted = await _worker_user(worker_db, deleted=True)
+    rows = [await _worker_app(worker_db, user) for user in (paused, suspended, mode_paused, inactive, deleted)]
+    future = await _worker_user(worker_db)
+    rows.append(await _worker_app(worker_db, future, due=utcnow() + timedelta(hours=1)))
+    assert await worker_store.claim_next(worker_db, "w", 90) is None
+    for application_id in rows:
+        assert (await _worker_row(worker_db, application_id)).status == "scheduled"
+
+
+@pytest.mark.asyncio
+async def test_a_failing_pace_gate_reschedules_without_claiming(worker_db):
+    later = utcnow() + timedelta(hours=3)
+    user = await _worker_user(worker_db, next_eligible_at=later)
+    application_id = await _worker_app(worker_db, user)
+    assert await worker_store.claim_next(worker_db, "w", 90, only_users=[user]) is None
+    row = await _worker_row(worker_db, application_id)
+    assert row.status == "scheduled" and row.attempt_count == 0
+    assert abs((leases_utc(row.scheduled_at) - later).total_seconds()) < 1
+
+
+def leases_utc(value):
+    from server.services.hunter.common import as_utc
+
+    return as_utc(value)
+
+
+@pytest.mark.asyncio
+async def test_a_lapsed_consent_hands_the_row_back(worker_db):
+    user = await _worker_user(worker_db, apply_mode="auto_all", auto_mode_confirmed_at=utcnow() - timedelta(days=40))
+    application_id = await _worker_app(worker_db, user, approved_by="system")
+    assert await worker_store.claim_next(worker_db, "w", 90, only_users=[user]) is None
+    row = await _worker_row(worker_db, application_id)
+    assert row.status == "ready_for_review" and row.block_reason == "consent_expired"
+
+
+@pytest.mark.asyncio
+async def test_a_stale_token_changes_nothing(worker_db):
+    user = await _worker_user(worker_db)
+    await _worker_app(worker_db, user)
+    job = await worker_store.claim_next(worker_db, "w", 90, only_users=[user])
+    before = await _worker_row(worker_db, job.subject_id)
+    stale = worker_store.Job(**{**job.__dict__, "lease_token": "stale"})
+    assert await worker_store.extend_lease(worker_db, stale, 90) is None
+    assert await worker_store.journal_click(worker_db, stale) is False
+    assert await worker_store.finish(worker_db, stale, "awaiting_submission", reason="adapter_error") is False
+    after = await _worker_row(worker_db, job.subject_id)
+    assert (after.status, after.lease_expires_at, after.submit_clicked_at, after.version) == (
+        before.status, before.lease_expires_at, None, before.version
+    )
+    # The real token still works, and a journaled click is never retried.
+    assert await worker_store.journal_click(worker_db, job) is True
+    assert await worker_store.retry_later(worker_db, job, "page_timeout") == "submit_uncertain"
+    assert (await _worker_row(worker_db, job.subject_id)).status == "submit_uncertain"
+
+
+@pytest.mark.asyncio
+async def test_the_index_rejects_a_second_submitting_row(worker_db):
+    user = await _worker_user(worker_db)
+    lease = {"status": "submitting", "lease_token": "t", "lease_expires_at": utcnow() + timedelta(seconds=90)}
+    await _worker_app(worker_db, user, **lease)
+    with pytest.raises(IntegrityError):
+        await _worker_app(worker_db, user, **{**lease, "lease_token": "u"})

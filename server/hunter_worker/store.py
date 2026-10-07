@@ -170,7 +170,7 @@ async def _pace_inputs(db, user_id, application_id, company_key, profile_row, no
     )
 
 
-def _candidate_query(now: datetime, skip_ids: set, skip_users: set):
+def _candidate_query(now: datetime, skip_ids: set, skip_users: set, only_users=None):
     busy = aliased(A)
     statement = (
         select(
@@ -200,6 +200,8 @@ def _candidate_query(now: datetime, skip_ids: set, skip_users: set):
         statement = statement.where(A.id.not_in(skip_ids))
     if skip_users:
         statement = statement.where(A.user_id.not_in(skip_users))
+    if only_users is not None:
+        statement = statement.where(A.user_id.in_(list(only_users)))
     return statement
 
 
@@ -221,7 +223,12 @@ async def _move_scheduled(db, row, to_status: str, now: datetime, reason: str) -
 
 
 async def claim_next(
-    session_factory: Callable, worker_id: str, lease_seconds: int, now: Optional[datetime] = None
+    session_factory: Callable,
+    worker_id: str,
+    lease_seconds: int,
+    now: Optional[datetime] = None,
+    *,
+    only_users=None,
 ) -> Optional[Job]:
     """The oldest due `scheduled` application this worker may submit, leased to
     it, or None (R57).
@@ -232,13 +239,14 @@ async def claim_next(
     the ledger: a failing gate moves `scheduled_at` on and claims nothing. A
     second claim for a user who already has a `submitting` row trips
     `uq_hunter_applications_one_submitting` and is "not claimable now".
+    `only_users` scopes the search (the test suites share one database).
     """
     now = now or utcnow()
     skip_ids: set = set()
     skip_users: set = set()
     async with session_factory() as db:
         for _ in range(MAX_CANDIDATES):
-            statement = _candidate_query(now, skip_ids, skip_users)
+            statement = _candidate_query(now, skip_ids, skip_users, only_users)
             if _is_postgres(db):
                 statement = statement.with_for_update(skip_locked=True, of=A)
             row = (await db.execute(statement)).first()

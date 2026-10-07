@@ -49,7 +49,6 @@ from server.models.hunter import (
     HunterMailCode,
     HunterPortalAccount,
     HunterProfile,
-    HunterSearch,
 )
 from server.models.user import User
 from server.services.hunter import answers as answers_service
@@ -64,7 +63,6 @@ LIVENESS_WINDOW = timedelta(seconds=60)
 MAX_FIELDS = 120
 MAX_TEXT = 1000
 MAX_OPTIONS = 200
-AUTO_MODES = frozenset({"auto_strong", "auto_all"})
 SPECIAL_TYPES = frozenset({"eeo", "special"})
 CONSENT_TYPES = frozenset({"consent", "attestation"})
 ACCOUNT_CODE_STATES = frozenset({"pending_creation", "awaiting_verification"})
@@ -511,11 +509,6 @@ async def op_complete_submission(db: AsyncSession, args: dict[str, Any], now: da
         executor, adapter = application.executor, proof.get("adapter")
     proof["adapter"] = proof.get("adapter") or adapter
     profile = subject.profile
-    approved_by_user = application.approved_by == "user"
-    mode = profile.apply_mode
-    if application.search_id is not None:
-        search = await db.get(HunterSearch, application.search_id)
-        mode = (search.apply_mode_override if search is not None else None) or mode
     await pipeline.transition(
         db, application, "submitted", actor="system",
         details={
@@ -534,13 +527,8 @@ async def op_complete_submission(db: AsyncSession, args: dict[str, Any], now: da
             **followups.due_values(profile.follow_up_after_days or 7, now),
         },
     )
-    if approved_by_user and mode in AUTO_MODES and (profile.warmup_remaining or 0) > 0:
-        await db.execute(
-            update(HunterProfile)
-            .where(HunterProfile.id == profile.id, HunterProfile.warmup_remaining > 0)
-            .values(warmup_remaining=HunterProfile.warmup_remaining - 1)
-            .execution_options(synchronize_session=False)
-        )
+    # The warm-up is spent when the user approves (`applications.approve`), so
+    # completing a submission does not spend it a second time.
     await db.commit()
     _resolved.pop(subject.token, None)
     return {"status": "submitted"}

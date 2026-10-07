@@ -72,6 +72,8 @@ export const BLOCK_REASONS = {
   consent_text_unrecognised: "The portal asked to agree to terms Hunter does not recognise: finish it yourself",
   login_wall: "The employer's site asks you to sign in: submit it yourself",
   adapter_error: "Something went wrong on the employer's form: submit it yourself",
+  package_changed: "The resume or answers changed after you approved them: review and approve again",
+  document_mismatch: "The approved resume could not be verified: review it and approve again",
   page_timeout: "The employer's site took too long to respond: submit it yourself",
   navigation_blocked: "The form tried to open a site Hunter does not visit: submit it yourself",
   confirmation_missing: "The employer showed no confirmation: check whether it went through",

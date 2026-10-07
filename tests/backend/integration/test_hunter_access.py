@@ -27,7 +27,7 @@ SAFE_GETS = [
     "/api/hunter/profile", "/api/hunter/catalog", "/api/hunter/answers", "/api/hunter/documents",
     "/api/hunter/searches", "/api/hunter/postings", "/api/hunter/applications", "/api/hunter/vault/accounts",
     "/api/hunter/mail", "/api/hunter/mail/messages", "/api/hunter/suggestions", "/api/hunter/metrics",
-    "/api/hunter/setup",
+    "/api/hunter/setup", "/api/hunter/automation/status",
 ]
 
 
@@ -102,8 +102,13 @@ async def test_another_users_application_is_404_not_403(async_client):
     owner = await make_account(async_client, "access-owner")
     other = await make_account(async_client, "access-other")
     application_id = await make_application(owner.user_id)
-    for method, suffix in (("GET", ""), ("POST", "/skip"), ("POST", "/approve"), ("POST", "/applied")):
-        body = {"package_sha256": "0" * 64} if suffix == "/approve" else {}
+    bodies = {"/approve": {"package_sha256": "0" * 64}, "/resolve-uncertain": {"outcome": "submitted"},
+              "/move": {"to": "skipped"}}
+    for method, suffix in (
+        ("GET", ""), ("POST", "/skip"), ("POST", "/approve"), ("POST", "/applied"),
+        ("POST", "/unschedule"), ("POST", "/resolve-uncertain"), ("POST", "/move"),
+    ):
+        body = bodies.get(suffix, {})
         response = await async_client.request(
             method, f"/api/hunter/applications/{application_id}{suffix}", json=body if method == "POST" else None,
             headers=other.headers,

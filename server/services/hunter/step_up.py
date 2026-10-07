@@ -12,6 +12,10 @@ device, and it dies with the session: a revoked or expired row grants nothing.
 A grant is spent by the first action that uses it - each reveal, export or
 forget needs its own - which is what "single-use per action" means here.
 
+Phase 2 adds `enable_auto_mode` (turning an automatic mode on through `PUT
+/profile`, or `POST /automation/confirm`) and resuming a paused automation
+(R60, R61). Both need one only conditionally, so they call `spend_step_up`.
+
 Saving a password the user typed (a vault import, or a rotation to one) spends
 a grant too: the vault refuses the account's own password there, and without a
 step-up that refusal would answer "is this the account password?" for anyone

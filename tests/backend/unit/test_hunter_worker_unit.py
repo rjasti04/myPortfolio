@@ -1,0 +1,57 @@
+"""The worker's systemd unit holds R49's controls."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+UNIT = ROOT / "server" / "hunter_worker" / "deploy" / "hunter-worker.service"
+PACKAGE = ROOT / "server" / "hunter_worker"
+DENIED = (
+    "169.254.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8",
+    "0.0.0.0/8", "fe80::/10", "fc00::/7", "::1/128",
+)
+
+
+def _directives() -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for line in UNIT.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", ";", "[")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        found.setdefault(key.strip(), []).append(value.strip())
+    return found
+
+
+def test_service_directives():
+    unit = _directives()
+    expected = {
+        "User": "hunter-worker", "NoNewPrivileges": "yes", "PrivateTmp": "yes", "ProtectSystem": "strict",
+        "ProtectHome": "read-only", "LimitCORE": "0", "MemoryMax": "1G", "TasksMax": "512",
+        "Restart": "on-failure",
+    }
+    for key, value in expected.items():
+        assert unit.get(key) == [value], key
+    assert unit["EnvironmentFile"] and all(".env" not in path.rsplit("/", 1)[-1] or "worker" in path
+                                           for path in unit["EnvironmentFile"])
+    assert all(path.rstrip("/").split("/")[-1] != ".env" for path in unit["EnvironmentFile"])
+    assert unit.get("SupplementaryGroups")
+
+
+def test_egress_is_denied_and_never_allowed_in_the_unit():
+    unit = _directives()
+    denied = " ".join(unit.get("IPAddressDeny", [])).split()
+    assert set(DENIED) <= set(denied)
+    assert "IPAddressAllow" not in unit
+
+
+def test_chromium_keeps_its_sandbox():
+    unit = _directives()
+    assert "RestrictNamespaces" not in unit
+    for path in PACKAGE.rglob("*"):
+        if path.suffix == ".py":
+            assert "--no-sandbox" not in path.read_text(encoding="utf-8"), path
+        elif path.is_file() and (path.suffix in (".service", ".conf") or path.name.endswith("Containerfile")):
+            # Deploy files may explain the flag in a comment; no directive may pass it.
+            directives = [line for line in path.read_text(encoding="utf-8").splitlines()
+                          if not line.lstrip().startswith("#")]
+            assert not any("--no-sandbox" in line for line in directives), path

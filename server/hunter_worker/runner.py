@@ -306,7 +306,7 @@ class Runner:
             await store.finish(self.session_factory, job, "submit_uncertain", reason="confirmation_missing")
             return "submit_uncertain"
         if reason in LOCAL_FAILURES:
-            await store.finish(self.session_factory, job, "awaiting_submission", reason="adapter_error")
+            await store.finish(self.session_factory, job, "awaiting_submission", reason=reason)
             return "awaiting_submission"
         # Not ours any more, or the API said stop: the reaper settles it.
         return "stopped"

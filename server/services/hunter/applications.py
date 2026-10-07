@@ -559,50 +559,15 @@ def _executor(application: HunterApplication, posting: Optional[HunterPosting]) 
 
 
 async def mark_applied(db: AsyncSession, user: User, application_id, data: AppliedIn) -> ApplicationDetailOut:
-    application, posting = await _owned(db, user.id, application_id)
+    application, _ = await _owned(db, user.id, application_id)
     if application.status != "awaiting_submission" or application.document_id is None:
         raise conflict("invalid_transition")
     if data.version is not None and data.version != application.version:
         raise conflict(VERSION_CONFLICT)
-    document = await db.get(HunterDocument, application.document_id)
-    if document.locked_at is None:
-        document.locked_at = utcnow()
-    try:
-        sealer = sealer_for(answers_service.PURPOSE)
-    except SealerUnavailable:
-        raise unavailable("answers_vault_not_configured") from None
-    snapshot = await answers_service.snapshot(db, user.id, application.answers_plan or [])
-    context = build_context(
-        purpose=answers_service.PURPOSE, user_id=user.id, owner_id=application.id,
-        secret_id=application.id, version=1, tenant=application.company_key,
-    )
-    blob = await sealer.seal(snapshot, context)
-    now = utcnow()
-    follow_up_after_days = await db.scalar(
-        select(HunterProfile.follow_up_after_days).where(HunterProfile.user_id == user.id)
-    )
-    await pipeline.transition(
-        db,
-        application,
-        "submitted",
-        actor="user",
-        details={
-            "apply_mode": application.apply_mode_at_decision,
-            "rewrite_level": application.rewrite_level,
-            "source": posting.source,
-            "master_document_id": document.parent_id,
-            "document_id": document.id,
-        },
-        values={
-            "submitted_at": now,
-            "submitted_via": "user",
-            "executor": "user",
-            "submitted_document_id": document.id,
-            "submitted_document_sha256": document.sha256,
-            "submission_proof": {"method": "user_reported", "note": (data.note or "")[:500] or None},
-            **blob.columns(prefix="submitted_answers_"),
-            **followups.due_values(follow_up_after_days or followups.DEFAULT_AFTER_DAYS, now),
-        },
+    await seal_submission(
+        db, user.id, application,
+        proof={"method": "user_reported", "note": (data.note or "")[:500] or None},
+        submitted_via="user", executor="user",
     )
     await db.commit()
     return await detail(db, user, application.id)
@@ -683,7 +648,7 @@ async def resolve_uncertain(
 ) -> ApplicationDetailOut:
     """The user says whether a click Hunter could not confirm reached the
     employer (R67). Nothing automatic ever leaves `submit_uncertain`."""
-    application, posting = await _owned(db, user.id, application_id)
+    application, _ = await _owned(db, user.id, application_id)
     if application.status != "submit_uncertain":
         raise conflict("not_uncertain")
     if data.version is not None and data.version != application.version:
@@ -695,59 +660,81 @@ async def resolve_uncertain(
         )
         await db.commit()
         return await detail(db, user, application.id)
-    await _seal_submission(
-        db, user, application, posting,
+    await seal_submission(
+        db, user.id, application,
         proof={"method": "user_resolved_uncertain", "note": (data.note or "")[:500] or None},
+        submitted_via="user",
     )
     await db.commit()
     return await detail(db, user, application.id)
 
 
-async def _seal_submission(
-    db: AsyncSession, user: User, application: HunterApplication, posting: HunterPosting, *, proof: dict
+async def seal_submission(
+    db: AsyncSession,
+    user_id,
+    application: HunterApplication,
+    *,
+    proof: dict,
+    submitted_via: str,
+    actor: str = "user",
+    executor: Optional[str] = None,
 ) -> None:
-    """Move to `submitted` with the locked document and a sealed snapshot of
-    the answers - the record "I applied" makes - plus the first follow-up.
-    The caller commits."""
+    """Move `application` to `submitted` with its locked document and a sealed
+    snapshot of the answers sent, and schedule the first follow-up (R13, R81).
+
+    The one sealing path every submission shares: the user's "I applied",
+    "it was submitted" on a `submit_uncertain` row, and the broker's
+    `complete_submission` (actor `system`). `executor` replaces the row's own
+    when given. The caller checks the starting status and commits; a move the
+    actor may not make is 409 from `pipeline.transition`.
+    """
     if application.document_id is None:
         raise conflict("invalid_transition")
     document = await db.get(HunterDocument, application.document_id)
+    if document is None or document.user_id != user_id:
+        raise conflict("invalid_transition")
     if document.locked_at is None:
         document.locked_at = utcnow()
     try:
         sealer = sealer_for(answers_service.PURPOSE)
     except SealerUnavailable:
         raise unavailable("answers_vault_not_configured") from None
-    snapshot = await answers_service.snapshot(db, user.id, application.answers_plan or [])
+    snapshot = await answers_service.snapshot(db, user_id, application.answers_plan or [])
     context = build_context(
-        purpose=answers_service.PURPOSE, user_id=user.id, owner_id=application.id,
+        purpose=answers_service.PURPOSE, user_id=user_id, owner_id=application.id,
         secret_id=application.id, version=1, tenant=application.company_key,
     )
     blob = await sealer.seal(snapshot, context)
-    profile = await profile_service.get_or_create(db, user)
+    source = await db.scalar(select(HunterPosting.source).where(HunterPosting.id == application.posting_id))
+    follow_up_after_days = await db.scalar(
+        select(HunterProfile.follow_up_after_days).where(HunterProfile.user_id == user_id)
+    )
     now = utcnow()
+    values = {
+        "submitted_at": now,
+        "submitted_via": submitted_via,
+        "submitted_document_id": document.id,
+        "submitted_document_sha256": document.sha256,
+        "submission_proof": proof,
+        **blob.columns(prefix="submitted_answers_"),
+        **followups.due_values(follow_up_after_days or followups.DEFAULT_AFTER_DAYS, now),
+    }
+    if executor is not None:
+        values["executor"] = executor
     await pipeline.transition(
         db,
         application,
         "submitted",
-        actor="user",
+        actor=actor,
         details={
             "apply_mode": application.apply_mode_at_decision,
             "rewrite_level": application.rewrite_level,
-            "source": posting.source,
+            "source": source,
             "master_document_id": document.parent_id,
             "document_id": document.id,
-            "executor": application.executor,
+            "executor": executor or application.executor,
         },
-        values={
-            "submitted_at": now,
-            "submitted_via": "user",
-            "submitted_document_id": document.id,
-            "submitted_document_sha256": document.sha256,
-            "submission_proof": proof,
-            **blob.columns(prefix="submitted_answers_"),
-            **followups.due_values(profile.follow_up_after_days, now),
-        },
+        values=values,
     )
 
 
