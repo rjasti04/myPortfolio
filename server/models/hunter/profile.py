@@ -74,6 +74,8 @@ class HunterProfile(TimestampMixin, Base):
     warmup_remaining = Column(Integer, nullable=False, default=5, server_default=sa.text("5"))
     onboarding_completed_at = Column(DateTime(timezone=True), nullable=True)
     automation_terms_ack_at = Column(DateTime(timezone=True), nullable=True)
+    # Phase 2: days after submission before a follow-up is due (R81).
+    follow_up_after_days = Column(SmallInteger, nullable=False, default=7, server_default=sa.text("7"))
 
     __table_args__ = (
         sa.UniqueConstraint("user_id", name="uq_hunter_profiles_user"),
@@ -101,6 +103,7 @@ class HunterProfile(TimestampMixin, Base):
             "ai_daily_budget_usd >= 0 AND ai_daily_budget_usd <= 100", name="ck_hunter_profiles_ai_budget"
         ),
         CheckConstraint("ghost_after_days BETWEEN 7 AND 180", name="ck_hunter_profiles_ghost_days"),
+        CheckConstraint("follow_up_after_days BETWEEN 1 AND 60", name="ck_hunter_profiles_follow_up_days"),
         {"schema": HUNTER_SCHEMA},
     )
 

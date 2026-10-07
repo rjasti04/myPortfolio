@@ -193,3 +193,52 @@ def test_answers_cannot_hold_special_plaintext():
 def test_step_up_column_lives_on_refresh_tokens():
     column = Base.metadata.tables["refresh_tokens"].c.step_up_at
     assert column.nullable is True
+
+
+def _checks(table: str) -> dict[str, str]:
+    return {
+        constraint.name: str(constraint.sqltext)
+        for constraint in _hunter_tables()[table].constraints
+        if constraint.__class__.__name__ == "CheckConstraint"
+    }
+
+
+@pytest.mark.parametrize("table, column, nullable, default", [
+    ("profiles", "follow_up_after_days", False, "7"),
+    ("applications", "follow_up_due_at", True, None),
+    ("applications", "follow_up_count", False, "0"),
+    ("applications", "follow_up_dismissed_at", True, None),
+    ("postings", "ghost_score", True, None),
+    ("postings", "ghost_reasons", True, None),
+    ("portal_accounts", "lease_token", True, None),
+    ("portal_accounts", "lease_expires_at", True, None),
+])
+def test_phase_2_columns_are_additive(table, column, nullable, default):
+    """Expand-only (spec §3.4): nullable or server-defaulted, so the previous
+    release runs against the migrated schema."""
+    col = _hunter_tables()[table].c[column]
+    assert col.nullable is nullable
+    if default is None:
+        assert col.server_default is None
+    else:
+        assert str(col.server_default.arg) == default
+
+
+def test_phase_2_checks():
+    assert _checks("profiles")["ck_hunter_profiles_follow_up_days"] == "follow_up_after_days BETWEEN 1 AND 60"
+    assert _checks("postings")["ck_hunter_postings_ghost_score"] == "ghost_score IS NULL OR ghost_score BETWEEN 0 AND 100"
+    assert _hunter_tables()["portal_accounts"].c.lease_token.type.length == 64
+
+
+@pytest.mark.parametrize("table, index_name, columns, where", [
+    ("applications", "ix_hunter_applications_scheduled", ["scheduled_at"], "status = 'scheduled'"),
+    ("applications", "ix_hunter_applications_lease_expiry", ["lease_expires_at"], "status = 'submitting'"),
+    ("applications", "ix_hunter_applications_follow_up_due", ["user_id", "follow_up_due_at"], "follow_up_due_at IS NOT NULL"),
+    ("portal_accounts", "ix_hunter_portal_accounts_status_check", ["next_status_check_at"], "status_checks_enabled"),
+])
+def test_phase_2_partial_indexes_hold_on_both_dialects(table, index_name, columns, where):
+    index = next(i for i in _hunter_tables()[table].indexes if i.name == index_name)
+    assert [c.name for c in index.columns] == columns
+    assert not index.unique
+    assert str(index.dialect_options["postgresql"]["where"]) == where
+    assert str(index.dialect_options["sqlite"]["where"]) == where

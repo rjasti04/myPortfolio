@@ -7,8 +7,10 @@ one `application_events` row in the same transaction - the ledger the metrics
 read, so a status that moved without a row would not be counted.
 
 Phase 2 states (scheduled, submitting, submit_uncertain, awaiting_verification)
-exist in the table's CHECK constraint; no Phase-1 path enters them, and the
-only Phase-1 path that leaves one is the account lifecycle hook.
+exist in the table's CHECK constraint. The tables themselves live in
+`states.py`, standard library only so the browser worker can share them (R54):
+`TRANSITIONS` is the Phase-1 table and no Phase-1 path enters a Phase-2 state;
+the Phase-2 moves are in `PHASE2_TRANSITIONS`, keyed by the actor making them.
 """
 
 from typing import Any, Optional
@@ -19,38 +21,17 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from server.models.hunter import HunterApplication, HunterApplicationEvent
 from server.services.hunter.common import VERSION_CONFLICT, conflict, utcnow
-
-TRANSITIONS: dict[str, frozenset[str]] = {
-    "discovered": frozenset({"queued", "needs_input", "skipped", "filtered_out"}),
-    "filtered_out": frozenset({"queued", "skipped"}),
-    "queued": frozenset({"tailoring"}),
-    "tailoring": frozenset({"ready_for_review", "needs_input", "failed"}),
-    "ready_for_review": frozenset({"awaiting_submission", "needs_input", "queued", "skipped"}),
-    "needs_input": frozenset({"queued", "ready_for_review", "awaiting_submission", "skipped"}),
-    "awaiting_submission": frozenset({"submitted", "ready_for_review", "skipped"}),
-    "submitted": frozenset({"responded", "interviewing", "offer", "rejected", "withdrawn"}),
-    "responded": frozenset({"interviewing", "offer", "rejected", "withdrawn"}),
-    "interviewing": frozenset({"offer", "rejected", "withdrawn"}),
-    "offer": frozenset({"withdrawn", "rejected"}),
-}
-
-# Only the account lifecycle uses these: an account that stops being staff
-# must leave nothing scheduled for the Phase-2 worker (R7).
-LIFECYCLE_TRANSITIONS: dict[str, frozenset[str]] = {
-    "scheduled": frozenset({"ready_for_review"}),
-}
+from server.services.hunter.states import (  # noqa: F401 - re-exported
+    EVENT_DETAIL_KEYS,
+    LIFECYCLE_TRANSITIONS,
+    PHASE2_TRANSITIONS,
+    TRANSITIONS,
+    is_allowed,
+)
 
 OUTCOMES = ("responded", "interviewing", "offer", "rejected", "withdrawn")
 RESPONSE_STATES = frozenset({"responded", "interviewing", "offer", "rejected"})
 TERMINAL = frozenset({"skipped", "withdrawn", "rejected", "failed"})
-
-# The keys an event's `details` may carry: ids, levels and codes - never an
-# answer, a JD, a mail subject or anything else a user wrote at length.
-EVENT_DETAIL_KEYS = frozenset({
-    "via", "target", "rewrite_level", "apply_mode", "fit_score", "document_id", "master_document_id",
-    "package_sha256", "source", "claims_accepted", "verification_status", "outcome", "suggestion_id",
-    "mail_message_id", "rule_id", "lifecycle_reason",
-})
 
 
 def _clean(details: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -104,16 +85,26 @@ async def transition(
     expected_version: Optional[int] = None,
     details: Optional[dict[str, Any]] = None,
     values: Optional[dict[str, Any]] = None,
-    allowed: dict[str, frozenset[str]] = TRANSITIONS,
+    allowed: Optional[dict[str, frozenset[str]]] = None,
 ) -> HunterApplication:
     """Move `application` to `to_status`, or raise 409. The caller commits.
+
+    The move must be in `TRANSITIONS` or in `PHASE2_TRANSITIONS[actor]`
+    (`states.is_allowed`), unless the caller names its own `allowed` table -
+    the account lifecycle's `LIFECYCLE_TRANSITIONS` - which is then the only
+    one consulted.
 
     `values` are further columns to set in the same UPDATE (timestamps, the
     package, the submitted document). `block_reason` is replaced on every
     transition, so a cleared block never lingers into the next state.
     """
     from_status = application.status
-    if to_status not in allowed.get(from_status, frozenset()):
+    permitted = (
+        to_status in allowed.get(from_status, frozenset())
+        if allowed is not None
+        else is_allowed(from_status, to_status, actor)
+    )
+    if not permitted:
         raise conflict("invalid_transition")
     if expected_version is not None and expected_version != application.version:
         raise conflict(VERSION_CONFLICT)

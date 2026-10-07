@@ -1,0 +1,72 @@
+"""R64: which applications the browser worker may submit, by exact host.
+
+The adapter-registry half (that `server/hunter_worker/adapters/` registers
+exactly these hosts) arrives with the adapters in S18.
+"""
+
+import pytest
+
+from server.services.hunter import executors
+from server.services.hunter.executors import FORM_BOT, PORTAL_BOT, executor_for
+
+R64_FORM_HOSTS = {
+    "boards.greenhouse.io": "greenhouse",
+    "job-boards.greenhouse.io": "greenhouse",
+    "job-boards.eu.greenhouse.io": "greenhouse",
+    "boards.eu.greenhouse.io": "greenhouse",
+    "jobs.lever.co": "lever",
+    "jobs.eu.lever.co": "lever",
+    "jobs.ashbyhq.com": "ashby",
+}
+
+
+def test_the_host_table_is_r64():
+    assert executors.FORM_HOSTS == R64_FORM_HOSTS
+
+
+@pytest.mark.parametrize("host, vendor", sorted(R64_FORM_HOSTS.items()))
+def test_a_vendor_form_is_a_form_bot_job(host, vendor):
+    assert executor_for(vendor, f"https://{host}/acme/jobs/123") == FORM_BOT
+    assert executor_for(vendor, f"https://{host.upper()}/acme/jobs/123") == FORM_BOT
+
+
+@pytest.mark.parametrize("target, url", [
+    # An employer page embedding a vendor form is not the vendor's page.
+    ("greenhouse", "https://careers.acme.com/jobs/123?gh_jid=123"),
+    ("lever", "https://acme.com/careers/lever-embed"),
+    # Lookalikes and sub/superdomains are not exact hosts.
+    ("greenhouse", "https://boards.greenhouse.io.evil.example/acme/jobs/1"),
+    ("greenhouse", "https://evilboards.greenhouse.io/acme/jobs/1"),
+    ("lever", "https://lever.co/acme/1"),
+    ("ashby", "https://ashbyhq.com/acme/1"),
+    # Not https, a port, or credentials in the URL.
+    ("greenhouse", "http://boards.greenhouse.io/acme/jobs/1"),
+    ("greenhouse", "https://boards.greenhouse.io:8443/acme/jobs/1"),
+    ("greenhouse", "https://user:pw@boards.greenhouse.io/acme/jobs/1"),
+    # The target and the host must agree.
+    ("lever", "https://boards.greenhouse.io/acme/jobs/1"),
+    ("other", "https://jobs.ashbyhq.com/acme/1"),
+    # No executor for these at all.
+    ("linkedin", "https://www.linkedin.com/jobs/view/123"),
+    ("indeed", "https://www.indeed.com/viewjob?jk=abc"),
+    ("greenhouse", None),
+    ("greenhouse", ""),
+    ("greenhouse", "not a url"),
+])
+def test_everything_else_has_no_executor(target, url):
+    assert executor_for(target, url) is None
+    assert executor_for(target, url, portal_automation=True) is None
+
+
+def test_workday_needs_portal_automation():
+    url = "https://acme.wd5.myworkdayjobs.com/External/job/Remote/Engineer_R123"
+    assert executor_for("workday", url) is None
+    assert executor_for("workday", url, portal_automation=True) == PORTAL_BOT
+    assert executor_for("workday", "https://wd3.myworkdaysite.com/recruiting/acme/External", portal_automation=True) == PORTAL_BOT
+    assert executor_for("workday", "https://myworkdayjobs.com/x", portal_automation=True) is None
+    assert executor_for("workday", "https://acme.com/workday", portal_automation=True) is None
+    assert executor_for("greenhouse", url, portal_automation=True) is None
+
+
+def test_vendors_cover_the_three_form_adapters():
+    assert executors.FORM_VENDORS == {"greenhouse", "lever", "ashby"}

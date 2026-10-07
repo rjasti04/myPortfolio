@@ -369,6 +369,30 @@ jobs:
             exit 1
           fi
 
+      # The Phase-2 revision grants `hunter_worker` its matrix only if the role
+      # exists (a DBA creates it in production), so CI creates it first or the
+      # grants would never run here. The password is a CI-only throwaway.
+      - name: Create the hunter_worker Role
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+
+          import asyncpg
+
+
+          async def main() -> None:
+              url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
+              conn = await asyncpg.connect(url)
+              try:
+                  await conn.execute("CREATE ROLE hunter_worker LOGIN PASSWORD 'ci-only'")
+              finally:
+                  await conn.close()
+
+
+          asyncio.run(main())
+          PY
+
       - name: Apply Migrations
         working-directory: server
         run: PYTHONPATH=.. alembic upgrade head
@@ -419,6 +443,12 @@ jobs:
 
           asyncio.run(main())
           PY
+
+      # R50: the browser worker's role holds exactly the matrix in
+      # server/db/worker_grants.py - every granted privilege present, and no
+      # other privilege on any table, column or sequence in hunter or public.
+      - name: Assert the hunter_worker Grants
+        run: python scripts/check_hunter_worker_grants.py
 
       # The second `alembic check` is what makes the round trip a comparison.
       # A downgrade that leaves something behind - a table, an index, a column

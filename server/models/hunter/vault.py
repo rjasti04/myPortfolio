@@ -61,6 +61,10 @@ class HunterPortalAccount(TimestampMixin, Base):
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     last_status_check_at = Column(DateTime(timezone=True), nullable=True)
     next_status_check_at = Column(DateTime(timezone=True), nullable=True)
+    # Phase 2: the worker's lease on account work (create, verify, status
+    # check), fenced like an application's (R58, R74).
+    lease_token = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
     password_policy = Column(JSONType, nullable=True)
     # The consent text shown at sign-up (and its sha256) and which profile
     # fields were used - Phase 2's record of what the bot agreed to.
@@ -70,6 +74,13 @@ class HunterPortalAccount(TimestampMixin, Base):
     __table_args__ = (
         sa.UniqueConstraint("user_id", "portal_key", name="uq_hunter_portal_accounts_user_key"),
         owner_key("portal_accounts"),
+        # Phase 2: the accounts whose portal status is due a check.
+        Index(
+            "ix_hunter_portal_accounts_status_check",
+            "next_status_check_at",
+            postgresql_where=sa.text("status_checks_enabled"),
+            sqlite_where=sa.text("status_checks_enabled"),
+        ),
         CheckConstraint(in_list("origin", PORTAL_ORIGINS), name="ck_hunter_portal_accounts_origin"),
         CheckConstraint(in_list("state", PORTAL_STATES), name="ck_hunter_portal_accounts_state"),
         CheckConstraint(

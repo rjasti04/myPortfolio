@@ -112,6 +112,12 @@ class HunterApplication(TimestampMixin, Base):
     notes = Column(Text, nullable=True)
     version = Column(Integer, nullable=False, default=1, server_default=sa.text("1"))
 
+    # Phase 2 follow-ups (R81): due `follow_up_after_days` after submission,
+    # cleared by a response, a withdrawal or a rejection. Hunter sends nothing.
+    follow_up_due_at = Column(DateTime(timezone=True), nullable=True)
+    follow_up_count = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
+    follow_up_dismissed_at = Column(DateTime(timezone=True), nullable=True)
+
     __table_args__ = (
         sa.UniqueConstraint("posting_id", name="uq_hunter_applications_posting"),
         owner_key("applications"),
@@ -129,6 +135,28 @@ class HunterApplication(TimestampMixin, Base):
             unique=True,
             postgresql_where=sa.text("status = 'submitting'"),
             sqlite_where=sa.text("status = 'submitting'"),
+        ),
+        # Phase 2: the worker's claim (oldest due `scheduled` row) and the
+        # reaper's sweep (expired `submitting` leases), each over the few rows
+        # in that state rather than the whole table.
+        Index(
+            "ix_hunter_applications_scheduled",
+            "scheduled_at",
+            postgresql_where=sa.text("status = 'scheduled'"),
+            sqlite_where=sa.text("status = 'scheduled'"),
+        ),
+        Index(
+            "ix_hunter_applications_lease_expiry",
+            "lease_expires_at",
+            postgresql_where=sa.text("status = 'submitting'"),
+            sqlite_where=sa.text("status = 'submitting'"),
+        ),
+        Index(
+            "ix_hunter_applications_follow_up_due",
+            "user_id",
+            "follow_up_due_at",
+            postgresql_where=sa.text("follow_up_due_at IS NOT NULL"),
+            sqlite_where=sa.text("follow_up_due_at IS NOT NULL"),
         ),
         CheckConstraint(in_list("status", APPLICATION_STATUSES), name="ck_hunter_applications_status"),
         CheckConstraint(in_list("executor", EXECUTORS), name="ck_hunter_applications_executor"),

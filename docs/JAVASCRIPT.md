@@ -1608,7 +1608,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (316 lines)
+### `hunter-labels.js` (355 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1625,7 +1625,7 @@ or `closed` - and next step, Phase-2 states included), `BLOCK_REASONS`,
 as `number:40%`) and `claimReasons`. A tone is an `admin-badge--*` modifier.
 `humanize()` is only the fallback for a code the file has not learnt yet.
 
-### `hunter-api.js` (405 lines)
+### `hunter-api.js` (424 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure

@@ -157,6 +157,9 @@ class HunterPosting(TimestampMixin, Base):
     form_schema_sha256 = Column(String(64), nullable=True)
     fit_score = Column(SmallInteger, nullable=True)
     fit_detail = Column(JSONType, nullable=True)
+    # Phase 2 ghost-job score, 0-100, and the reasons behind it (R80).
+    ghost_score = Column(SmallInteger, nullable=True)
+    ghost_reasons = Column(JSONType, nullable=True)
     source_message_id = Column(sa.UUID(as_uuid=True), nullable=True)
 
     __table_args__ = (
@@ -176,6 +179,9 @@ class HunterPosting(TimestampMixin, Base):
         CheckConstraint(in_list("target", TARGETS), name="ck_hunter_postings_target"),
         CheckConstraint(
             "fit_score IS NULL OR fit_score BETWEEN 0 AND 100", name="ck_hunter_postings_fit_score"
+        ),
+        CheckConstraint(
+            "ghost_score IS NULL OR ghost_score BETWEEN 0 AND 100", name="ck_hunter_postings_ghost_score"
         ),
         CheckConstraint(
             "jd_text IS NULL OR length(jd_text) <= 200000", name="ck_hunter_postings_jd_length"

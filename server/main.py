@@ -13,9 +13,13 @@ from server.routes import (
     session_routes,
     event_routes,
     auth_routes,
+    hunter_automation_routes,
+    hunter_discovery_routes,
+    hunter_export_routes,
     hunter_routes,
     system_routes,
 )
+from server.config import settings
 from server.config.settings import origins, CORS_ORIGIN_REGEX
 from server.db.database import engine
 from server.middlewares.body_size import BodySizeLimitMiddleware
@@ -24,6 +28,9 @@ from server.middlewares.request_id import RequestIDMiddleware
 from server.middlewares.server_timing import ServerTimingMiddleware
 from server.services import kafka_stream
 from server.services.auth_service import run_account_purger
+from server.services.hunter import autopilot as hunter_autopilot
+from server.services.hunter import broker as hunter_broker
+from server.services.hunter import discovery as hunter_discovery
 from server.services.hunter import mail_sync as hunter_mail_sync
 from server.services.hunter import retention as hunter_retention
 from server.utils.logging_config import setup_logging
@@ -64,6 +71,14 @@ async def lifespan(app: FastAPI):
         # retention sweeps that null mail excerpts and delete spent codes.
         background.append(asyncio.create_task(hunter_mail_sync.run_mail_sync(), name="hunter-mail-sync"))
         background.append(asyncio.create_task(hunter_retention.run_retention(), name="hunter-retention"))
+        # Hunter Phase 2, delivered dark: the scheduler runs only with the
+        # worker switched on, and the secrets broker only with a socket to
+        # serve (R51, R62). Board polling has no switch of its own (R77).
+        if settings.HUNTER_WORKER_ENABLED:
+            background.append(asyncio.create_task(hunter_autopilot.run_autopilot(), name="hunter-autopilot"))
+        if settings.HUNTER_BROKER_SOCKET:
+            background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
+        background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
         logger.info("Pipeline workers started: %s", [t.get_name() for t in background])
 
     try:
@@ -128,6 +143,9 @@ routers = [
     auth_routes.router,
     hunter_routes.router,
     hunter_routes.callback_router,
+    hunter_automation_routes.router,
+    hunter_discovery_routes.router,
+    hunter_export_routes.router,
     system_routes.router,
 ]
 

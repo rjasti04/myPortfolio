@@ -18,6 +18,7 @@ from server.models.hunter._base import APPLICATION_STATUSES, APPLY_MODES, TARGET
 from server.models.hunter.mail import MAIL_CLASSES, MAIL_PROVIDERS
 from server.models.hunter.vault import PORTAL_STATES
 from server.services.hunter.lifecycle import INACTIVE
+from server.services.hunter.states import EVENT_TYPES
 
 ROOT = Path(__file__).resolve().parents[3]
 LABELS = (ROOT / "frontend/js/hunter/hunter-labels.js").read_text(encoding="utf-8")
@@ -115,3 +116,31 @@ def test_every_tailored_copy_state_has_a_label():
     server = set(re.findall(r'"([a-z_]+)"', states.group(1)))
     assert server == {"draft", "approved", "sent"}
     assert not server - js_keys(LABELS, "COPY_STATES")
+
+
+# Hunter Phase 2's codes registry (spec Revision 3, "Codes registry"). Every
+# one is labelled before the step that raises it lands, so the scans above
+# stay green while S16-S22 add the raise sites.
+REGISTRY_BLOCK_REASONS = {
+    "consent_expired", "company_cap", "attempts_exhausted", "captcha_present", "posting_closed",
+    "form_changed", "form_question_unanswered", "form_validation", "verification_timeout",
+    "portal_login_failed", "portal_account_pending", "consent_text_unrecognised", "login_wall",
+    "adapter_error", "page_timeout", "navigation_blocked", "confirmation_missing", "ghost_suspected",
+    "salary_below_min", "salary_missing",
+}
+REGISTRY_ERROR_CODES = {
+    "profile_incomplete", "no_active_resume", "terms_not_acknowledged", "not_scheduled", "not_uncertain",
+    "move_not_allowed", "poll_too_soon", "microsoft_not_configured", "portal_automation_disabled",
+    "portal_consent_required", "bot_access_disabled", "worker_unavailable", "lease_invalid", "paused",
+    "not_staff", "code_host_mismatch", "export_limit",
+}
+
+
+def test_the_phase_2_registry_has_labels():
+    assert not REGISTRY_BLOCK_REASONS - js_keys(LABELS, "BLOCK_REASONS")
+    assert not REGISTRY_ERROR_CODES - js_keys(API, "MESSAGES")
+    assert not {"user", "auto_anomaly"} - js_keys(LABELS, "PAUSE_REASONS")
+
+
+def test_every_event_type_has_a_label():
+    assert not set(EVENT_TYPES) - js_keys(LABELS, "EVENT_TYPES")

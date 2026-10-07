@@ -12,7 +12,12 @@ import pytest
 
 from server.auth.dependencies import require_superuser
 from server.main import app
-from server.routes import hunter_routes
+from server.routes import (
+    hunter_automation_routes,
+    hunter_discovery_routes,
+    hunter_export_routes,
+    hunter_routes,
+)
 from tests.backend.hunter_helpers import make_account, make_application
 
 CALLBACK = "/api/hunter/mail/oauth/google/callback"
@@ -50,8 +55,15 @@ def _depends_on(dependant, target) -> bool:
 
 
 def test_every_route_but_the_callback_carries_require_superuser():
-    for route in hunter_routes.router.routes:
-        assert _depends_on(route.dependant, require_superuser), route.path
+    for router in (
+        hunter_routes.router,
+        hunter_automation_routes.router,
+        hunter_discovery_routes.router,
+        hunter_export_routes.router,
+    ):
+        assert any(dep.dependency is require_superuser for dep in router.dependencies)
+        for route in router.routes:
+            assert _depends_on(route.dependant, require_superuser), route.path
     for route in hunter_routes.callback_router.routes:
         assert route.path.endswith("/mail/oauth/google/callback")
         assert not _depends_on(route.dependant, require_superuser)

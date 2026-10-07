@@ -32,8 +32,8 @@ export const STATUSES = {
   awaiting_submission: { label: "Ready to apply", tone: "new", group: "progress", nextStep: "Apply on the employer's site, then mark it applied." },
   scheduled: { label: "Scheduled", tone: "info", group: "progress", nextStep: "Hunter will submit it at the scheduled time." },
   submitting: { label: "Submitting", tone: "info", group: "progress", nextStep: "Hunter is submitting it now." },
-  submit_uncertain: { label: "Submission unconfirmed", tone: "warn", group: "progress", nextStep: "Check the employer's site to see whether it went through." },
-  awaiting_verification: { label: "Awaiting verification", tone: "warn", group: "progress", nextStep: "Confirm the employer's verification email or code." },
+  submit_uncertain: { label: "Submission unconfirmed", tone: "warn", group: "progress", nextStep: "Hunter clicked submit but saw no confirmation. Check the employer's site or your email, then say whether it went through." },
+  awaiting_verification: { label: "Awaiting verification", tone: "warn", group: "progress", nextStep: "Hunter is waiting for the portal account's verification email before it applies." },
   submitted: { label: "Submitted", tone: "ok", group: "employer", nextStep: "Wait to hear back. Record the outcome when you do." },
   responded: { label: "Responded", tone: "new", group: "employer", nextStep: "The employer replied. Record what happens next." },
   interviewing: { label: "Interviewing", tone: "new", group: "employer", nextStep: "Record the outcome when you hear back." },
@@ -57,6 +57,27 @@ export const BLOCK_REASONS = {
   parse_failed: "Hunter could not read your base resume: upload it again",
   user_mode_copilot: "Copilot mode: submit it yourself",
   adapter_not_available: "Submit it on the employer's site",
+  // Phase 2: scheduling, the browser worker and discovery filters.
+  consent_expired: "Your consent to automatic submission expired: confirm it again in Profile",
+  company_cap: "You have reached your limit of applications to this company for now",
+  attempts_exhausted: "Hunter tried several times and could not submit it: submit it yourself",
+  captcha_present: "The employer's form asks for a CAPTCHA: submit it yourself",
+  posting_closed: "The employer has closed this job",
+  form_changed: "The employer's form changed: submit it yourself",
+  form_question_unanswered: "The form asked something your plan does not cover: answer it, then approve again",
+  form_validation: "The employer's form refused an answer: check it and submit it yourself",
+  verification_timeout: "The portal's verification email never arrived: submit it yourself",
+  portal_login_failed: "Hunter could not sign in to the portal: check the account in Vault",
+  portal_account_pending: "Hunter is creating your portal account",
+  consent_text_unrecognised: "The portal asked to agree to terms Hunter does not recognise: finish it yourself",
+  login_wall: "The employer's site asks you to sign in: submit it yourself",
+  adapter_error: "Something went wrong on the employer's form: submit it yourself",
+  page_timeout: "The employer's site took too long to respond: submit it yourself",
+  navigation_blocked: "The form tried to open a site Hunter does not visit: submit it yourself",
+  confirmation_missing: "The employer showed no confirmation: check whether it went through",
+  ghost_suspected: "This looks like a job that is not really open",
+  salary_below_min: "The pay is below your minimum",
+  salary_missing: "The posting shows no pay range",
 };
 
 export const APPLY_MODES = {
@@ -183,6 +204,24 @@ export const COPY_STATES = {
 /* `HunterProfile.paused_reason`. */
 export const PAUSE_REASONS = {
   account_inactive: "this account lost its staff role",
+  user: "you paused Hunter",
+  auto_anomaly: "several automatic submissions in a row went wrong",
+};
+
+/* `application_events.event_type` (`EVENT_TYPES` in
+   server/services/hunter/states.py). A `transition` row also names its
+   statuses, which read better than this label. */
+export const EVENT_TYPES = {
+  created: "Added to Hunter",
+  prepared: "Package approved",
+  transition: "Status changed",
+  lease_claimed: "Hunter started submitting",
+  lease_expired: "Submission attempt timed out",
+  submit_clicked: "Hunter clicked submit",
+  auto_approved: "Approved automatically",
+  unscheduled: "Taken off the schedule",
+  auto_paused: "Automation paused",
+  consent_expired: "Consent to automatic submission expired",
 };
 
 /* The kinds `verify.py` flags a tailored bullet with (`kind:token`). */

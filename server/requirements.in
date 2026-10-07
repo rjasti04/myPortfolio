@@ -71,3 +71,7 @@ python-docx>=1.1.0
 # The IANA time-zone database for zoneinfo, so a user's pace time zone
 # validates the same on a host whose OS ships no tz data.
 tzdata>=2024.1
+# Hunter Phase 2's browser worker (server/hunter_worker/, R47-R49). Only the
+# Python driver: Chromium is installed by an operator step
+# (`python -m playwright install chromium`), never by pip.
+playwright>=1.47.0

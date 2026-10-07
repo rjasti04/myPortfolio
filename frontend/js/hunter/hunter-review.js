@@ -45,6 +45,7 @@ import {
 } from "./hunter-api.js";
 import {
   ANSWER_SOURCES,
+  EVENT_TYPES,
   blockReasonLabel,
   claimReasons,
   flagLabel,
@@ -65,8 +66,7 @@ const DIFF_KINDS = {
   added: { label: "Added", tone: "ok" },
   removed: { label: "Removed", tone: "danger" },
 };
-const EVENT_TYPES = { created: "Added to Hunter", prepared: "Package approved", transition: "Status changed" };
-const ACTORS = { user: "you", system: "Hunter", mail: "your email" };
+const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hunter" };
 
 /* `pipeline.OUTCOMES`: the fallback when a detail carries no allowed_outcomes. */
 const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];

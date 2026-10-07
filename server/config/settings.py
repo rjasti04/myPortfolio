@@ -286,3 +286,61 @@ HUNTER_APP_URL = _env_text("HUNTER_APP_URL", "https://rjasti.com/hunter.html")
 # Background loops started from the lifespan (skipped under TESTING).
 HUNTER_MAIL_SYNC_INTERVAL_SECONDS = _env_int("HUNTER_MAIL_SYNC_INTERVAL_SECONDS", 300)
 HUNTER_RETENTION_INTERVAL_SECONDS = _env_int("HUNTER_RETENTION_INTERVAL_SECONDS", 3600)
+
+
+# --- Hunter Phase 2: auto-submission (spec Revision 3) --------------------------
+# Delivered dark: with both switches off, approval ends in `awaiting_submission`
+# exactly as in Phase 1 and no browser automation runs.
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    return os.getenv(name, "true" if default else "false").strip().lower() == "true"
+
+
+def _env_uid(name: str) -> int:
+    """A POSIX uid, or 0 for "unset". Root is never a valid peer, so 0 can mean
+    nothing else."""
+    raw = _env_text(name, "0") or "0"
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer uid") from exc
+    if value < 0:
+        raise RuntimeError(f"{name} must not be negative")
+    return value
+
+
+# The autopilot schedules approved applications for the browser worker only
+# while this is on (R55); Workday additionally needs the second switch (R69).
+HUNTER_WORKER_ENABLED = _env_flag("HUNTER_WORKER_ENABLED")
+HUNTER_PORTAL_AUTOMATION_ENABLED = _env_flag("HUNTER_PORTAL_AUTOMATION_ENABLED")
+
+# The secrets broker (R51): a Unix socket the API serves and the worker
+# connects to. Empty: no broker task, so no worker job can get past its first
+# operation. A connection is accepted only from HUNTER_BROKER_WORKER_UID
+# (SO_PEERCRED), so the uid is required whenever the socket is set.
+HUNTER_BROKER_SOCKET = _env_text("HUNTER_BROKER_SOCKET")
+HUNTER_BROKER_GROUP = _env_text("HUNTER_BROKER_GROUP", "hunter-broker")
+HUNTER_BROKER_WORKER_UID = _env_uid("HUNTER_BROKER_WORKER_UID")
+if HUNTER_BROKER_SOCKET and HUNTER_BROKER_WORKER_UID <= 0:
+    raise RuntimeError("HUNTER_BROKER_WORKER_UID must be the worker's positive uid when HUNTER_BROKER_SOCKET is set")
+
+# Leases, retries and the loops' cadence (R57-R59, R62, R77).
+HUNTER_LEASE_SECONDS = _env_int("HUNTER_LEASE_SECONDS", 90)
+HUNTER_MAX_ATTEMPTS = _env_int("HUNTER_MAX_ATTEMPTS", 3)
+HUNTER_AUTOPILOT_INTERVAL_SECONDS = _env_int("HUNTER_AUTOPILOT_INTERVAL_SECONDS", 30)
+HUNTER_DISCOVERY_INTERVAL_SECONDS = _env_int("HUNTER_DISCOVERY_INTERVAL_SECONDS", 300)
+HUNTER_DISCOVERY_MAX_NEW_PER_DAY = _env_int("HUNTER_DISCOVERY_MAX_NEW_PER_DAY", 50)
+HUNTER_PORTAL_STATUS_INTERVAL_HOURS = _env_int("HUNTER_PORTAL_STATUS_INTERVAL_HOURS", 12)
+# How long an auto mode's consent lasts before the user must confirm it again (R61).
+HUNTER_CONSENT_MAX_AGE_DAYS = _env_int("HUNTER_CONSENT_MAX_AGE_DAYS", 30)
+HUNTER_EXPORTS_PER_HOUR = _env_int("HUNTER_EXPORTS_PER_HOUR", 10)
+
+# Microsoft Graph mail (R75), delegated Mail.Read. Unset: Outlook is not
+# offered. The redirect URI must be registered on the Entra app exactly.
+MICROSOFT_OAUTH_CLIENT_ID = _env_text("MICROSOFT_OAUTH_CLIENT_ID")
+MICROSOFT_OAUTH_CLIENT_SECRET = _env_text("MICROSOFT_OAUTH_CLIENT_SECRET")
+HUNTER_MS_REDIRECT_URI = _env_text(
+    "HUNTER_MS_REDIRECT_URI", "https://rjasti.com/api/hunter/mail/oauth/microsoft/callback"
+)
+HUNTER_MS_AUTHORITY = _env_text("HUNTER_MS_AUTHORITY", "common")

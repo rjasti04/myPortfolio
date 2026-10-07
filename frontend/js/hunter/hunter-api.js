@@ -78,6 +78,25 @@ export const MESSAGES = {
   ai_busy: "The AI is busy with another job. Try again in a minute.",
   ai_budget_above_ceiling: "Choose a daily AI budget at or under the ceiling shown.",
   tailoring_failed: "Tailoring failed. Try again, or lower the rewrite level.",
+  // Phase 2: automatic submission
+  profile_incomplete: "Finish your profile before turning on automatic submission.",
+  no_active_resume: "Choose a default resume in Resumes before turning on automatic submission.",
+  terms_not_acknowledged: "Tick the box to accept the terms of automatic submission.",
+  not_scheduled: "This application is no longer scheduled. Refresh the tab.",
+  not_uncertain: "This submission was already resolved. Refresh the tab.",
+  move_not_allowed: "That move is not available from the application's current status. Refresh the tab.",
+  worker_unavailable: "Automatic submission is not running on this server right now. Try again later.",
+  lease_invalid: "Hunter stopped this submission because it changed in the meantime. Refresh the tab.",
+  paused: "Hunter is paused. Resume it in Profile first.",
+  not_staff: "This account may no longer use automatic submission.",
+  // Phase 2: portals, mail, discovery and export
+  portal_automation_disabled: "Workday automation is turned off. Turn it on in Vault first.",
+  portal_consent_required: "Read and accept the Workday terms in Vault before turning this on.",
+  bot_access_disabled: "Hunter may not sign in to this portal account. Allow it in Vault first.",
+  code_host_mismatch: "The verification link pointed somewhere other than the portal, so Hunter ignored it.",
+  microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",
+  poll_too_soon: "This search was checked a few minutes ago. Try again in 10 minutes.",
+  export_limit: "Too many downloads this hour. Try again later.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */
