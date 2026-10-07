@@ -117,10 +117,11 @@
   align-items: end;
 }
 
-/* The Profile's grids hold fields only, several with a hint under them: align
-   them to the top so each row's labels and inputs line up and a hint hangs
-   below its own field instead of lifting it out of line. */
-.hunter-profile-form .hunter-grid {
+/* The Profile and Searches forms hold fields where several have a hint under
+   them: align them to the top so each row's labels and inputs line up and a hint
+   hangs below its own field instead of lifting it out of line. */
+.hunter-profile-form .hunter-grid,
+.hunter-search-form {
   align-items: start;
 }
 
@@ -146,6 +147,21 @@
   flex-direction: row;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.hunter-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-field-row > .hunter-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hunter-field-row > .admin-btn {
+  flex-shrink: 0;
 }
 
 .hunter-label {
@@ -784,6 +800,12 @@
 .hunter-search > .hunter-msg-slot,
 .hunter-search > .hunter-search-form {
   flex: 1 1 100%;
+}
+
+.hunter-search-form > .hunter-fieldset,
+.hunter-search-form > .hunter-msg-slot,
+.hunter-search-form > .hunter-action-row {
+  grid-column: 1 / -1;
 }
 
 /* Old figures stay on screen, dimmed, while a new window loads. */

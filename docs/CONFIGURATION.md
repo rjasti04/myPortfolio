@@ -293,6 +293,7 @@ The keys, the Google client and SES inbound are provisioned by hand;
 | `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | KMS key (id, ARN or alias) that wraps job-portal passwords. Unset → the vault's sealing routes answer 503 `vault_not_configured` |
 | `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
 | `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
+| `HUNTER_KMS_REGION` | *(unset)* | AWS region for KMS operations when using key IDs or aliases instead of full ARNs. Defaults to ARN region, or `AWS_REGION` |
 | `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
 | `HUNTER_RESUME_MODEL_ID` | *(unset)* | A fallback name for `HUNTER_MODEL_ID`, read only when `HUNTER_MODEL_ID` is unset. It does not select a separate model for any task |
 | `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |

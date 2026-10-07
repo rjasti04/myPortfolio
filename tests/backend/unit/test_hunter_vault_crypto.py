@@ -159,3 +159,40 @@ async def test_kms_sealer_without_a_key_for_the_purpose_is_unavailable():
     sealer = KmsSealer({"portal": "portal-key"}, client=FakeKms())
     with pytest.raises(SealerUnavailable):
         await sealer.seal(b"x", _context(purpose="mail"))
+
+
+def test_kms_sealer_resolves_region_from_arn(monkeypatch):
+    import boto3
+
+    recorded = []
+
+    def fake_client(service, region_name=None, config=None):
+        recorded.append((service, region_name))
+        return FakeKms()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    sealer = KmsSealer({"portal": "arn:aws:kms:us-west-2:130389328717:key/feb5ccd9-c696-4213-a73b-1533d9c45c18"})
+    client = sealer._kms("arn:aws:kms:us-west-2:130389328717:key/feb5ccd9-c696-4213-a73b-1533d9c45c18")
+    assert recorded == [("kms", "us-west-2")]
+    client2 = sealer._kms("arn:aws:kms:us-west-2:130389328717:key/other-key")
+    assert client2 is client
+    assert len(recorded) == 1
+
+
+def test_kms_sealer_uses_hunter_kms_region_fallback(monkeypatch):
+    import boto3
+
+    from server.config import settings
+
+    recorded = []
+
+    def fake_client(service, region_name=None, config=None):
+        recorded.append((service, region_name))
+        return FakeKms()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    monkeypatch.setattr(settings, "HUNTER_KMS_REGION", "eu-central-1")
+
+    sealer = KmsSealer({"answers": "alias/test-key"})
+    sealer._kms("alias/test-key")
+    assert recorded == [("kms", "eu-central-1")]

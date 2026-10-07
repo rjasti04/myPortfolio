@@ -1625,7 +1625,7 @@ or `closed` - and next step, Phase-2 states included), `BLOCK_REASONS`,
 as `number:40%`) and `claimReasons`. A tone is an `admin-badge--*` modifier.
 `humanize()` is only the fallback for a code the file has not learnt yet.
 
-### `hunter-api.js` (398 lines)
+### `hunter-api.js` (405 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1823,7 +1823,7 @@ and a load error offers Retry, which refetches the list alone.
 inline once. Each of the server's 8 reasons is worded through `OAUTH_REASONS`; an
 unknown one gets a generic line.
 
-### `hunter-share.js` (302 lines)
+### `hunter-share.js` (304 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to

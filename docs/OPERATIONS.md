@@ -550,6 +550,50 @@ has the detail. Clear the factor for them — see
 
 ## Manual procedures
 
+### Service management cheatsheet (Local & EC2)
+
+Quick command reference for manually launching, stopping, restarting, inspecting, and migrating services.
+
+#### 1. Local Environment (macOS / Linux)
+
+| Action | Component | Command |
+| :--- | :--- | :--- |
+| **Launch API** | FastAPI / Uvicorn | `server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000` |
+| **Inspect port 8000** | FastAPI / Uvicorn | `lsof -i :8000` |
+| **Kill / Free port 8000** | FastAPI / Uvicorn | `lsof -ti:8000 \| xargs kill -9` |
+| **Launch frontend** | Web application | `python3 scripts/serve.py 8888` *(routes clean extensionless paths)* |
+| **Kill frontend** | Web application | `lsof -ti:8888 \| xargs kill -9` |
+| **Alembic current** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini current` |
+| **Alembic upgrade** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini upgrade head` |
+| **Alembic downgrade** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini downgrade -1` |
+| **Check health** | Local API probe | `curl http://localhost:8000/health` |
+| **API documentation** | Swagger UI | `http://localhost:8000/docs` |
+
+#### 2. Production EC2 Environment (Amazon Linux / CentOS / RHEL)
+
+| Action | Service / Component | Command |
+| :--- | :--- | :--- |
+| **Status** | FastAPI (`systemd`) | `sudo systemctl status fastapi` |
+| **Start** | FastAPI (`systemd`) | `sudo systemctl start fastapi` |
+| **Stop** | FastAPI (`systemd`) | `sudo systemctl stop fastapi` |
+| **Restart** | FastAPI (`systemd`) | `sudo systemctl restart fastapi` |
+| **Live logs** | FastAPI (`systemd`) | `sudo journalctl -u fastapi.service -f` |
+| **Recent logs** | FastAPI (`systemd`) | `sudo journalctl -u fastapi.service -n 100 --no-pager` |
+| **Kill if hung** | FastAPI (port 8000) | `sudo fuser -k 8000/tcp` *(or `sudo systemctl kill -s SIGKILL fastapi`)* |
+| **Status** | Apache (`httpd`) | `sudo systemctl status httpd` |
+| **Start / Stop** | Apache (`httpd`) | `sudo systemctl start httpd` / `sudo systemctl stop httpd` |
+| **Restart** | Apache (`httpd`) | `sudo systemctl restart httpd` |
+| **Test config syntax**| Apache (`httpd`) | `sudo httpd -t` |
+| **Apache error log** | Apache (`httpd`) | `sudo tail -f /var/log/httpd/error_log` |
+| **Apache access log**| Apache (`httpd`) | `sudo tail -f /var/log/httpd/access_log` |
+| **Alembic current** | Database migrations | `cd ~/fastapi && .venv/bin/alembic -c server/alembic.ini current` |
+| **Alembic upgrade** | Database migrations | `cd ~/fastapi && .venv/bin/alembic -c server/alembic.ini upgrade head` |
+| **Probe local API** | Local EC2 curl | `curl http://127.0.0.1:8000/health` |
+| **Probe public API**| Public HTTPS | `curl https://rjasti.com/api/health` |
+| **Probe web root** | Public HTTPS | `curl -sI https://rjasti.com/` |
+
+---
+
 ### Deploy without CI
 
 Not recommended — it skips every gate. If unavoidable, follow the same order:

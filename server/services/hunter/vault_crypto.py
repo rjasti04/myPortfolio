@@ -117,20 +117,29 @@ class KmsSealer:
     def __init__(self, key_ids: Mapping[str, str], client: Any = None):
         self._key_ids = {purpose: key for purpose, key in key_ids.items() if key}
         self._client = client
+        self._clients: dict[str, Any] = {}
 
-    def _kms(self):
-        if self._client is None:
-            import boto3
-            from botocore.config import Config
+    def _kms(self, key_id: Optional[str] = None):
+        if self._client is not None:
+            return self._client
+        import boto3
+        from botocore.config import Config
 
-            from server.config.settings import AWS_REGION
+        from server.config.settings import AWS_REGION, HUNTER_KMS_REGION
 
-            self._client = boto3.client(
+        region = HUNTER_KMS_REGION or AWS_REGION
+        if key_id and key_id.startswith("arn:aws"):
+            parts = key_id.split(":")
+            if len(parts) >= 4 and parts[3]:
+                region = parts[3]
+
+        if region not in self._clients:
+            self._clients[region] = boto3.client(
                 "kms",
-                region_name=AWS_REGION,
+                region_name=region,
                 config=Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 3, "mode": "standard"}),
             )
-        return self._client
+        return self._clients[region]
 
     def has_purpose(self, purpose: str) -> bool:
         return purpose in self._key_ids
@@ -139,8 +148,9 @@ class KmsSealer:
         key_id = self._key_ids.get(context.get("purpose", ""))
         if not key_id:
             raise SealerUnavailable(context.get("purpose"))
+        client = self._kms(key_id)
         response = await asyncio.to_thread(
-            self._kms().generate_data_key,
+            client.generate_data_key,
             KeyId=key_id,
             KeySpec="AES_256",
             EncryptionContext=dict(context),
@@ -161,9 +171,10 @@ class KmsSealer:
         _check_context(blob, context)
         if blob.alg != ALG_KMS:
             raise SealError("not sealed by KMS")
+        client = self._kms(blob.kms_key_arn)
         try:
             response = await asyncio.to_thread(
-                self._kms().decrypt,
+                client.decrypt,
                 CiphertextBlob=blob.wrapped_dek,
                 EncryptionContext=dict(context),
                 KeyId=blob.kms_key_arn,

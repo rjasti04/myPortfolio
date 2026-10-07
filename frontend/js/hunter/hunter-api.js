@@ -225,12 +225,19 @@ export function button(text, { variant = "quiet", iconName = null, type = "butto
 
 /** A labelled control: the label is a real <label for>, the hint is wired
  *  through aria-describedby. */
-export function field(labelText, control, { hint = null, className = "" } = {}) {
+export function field(labelText, control, { hint = null, className = "", action = null } = {}) {
   if (!control.id) control.id = nextId("hunter-field");
   const wrap = el("div", `hunter-field${className ? ` ${className}` : ""}`);
   const label = el("label", "hunter-label", labelText);
   label.htmlFor = control.id;
-  wrap.append(label, control);
+  if (action) {
+    const row = el("div", "hunter-field-row");
+    if (Array.isArray(action)) row.append(control, ...action);
+    else row.append(control, action);
+    wrap.append(label, row);
+  } else {
+    wrap.append(label, control);
+  }
   if (hint) {
     const note = el("p", "hunter-hint", hint);
     note.id = `${control.id}-hint`;

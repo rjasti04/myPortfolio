@@ -232,6 +232,7 @@ HUNTER_STEP_UP_MAX_AGE_SECONDS = _env_int("HUNTER_STEP_UP_MAX_AGE_SECONDS", 300)
 HUNTER_PORTAL_KMS_KEY_ID = _env_text("HUNTER_PORTAL_KMS_KEY_ID")
 HUNTER_MAIL_KMS_KEY_ID = _env_text("HUNTER_MAIL_KMS_KEY_ID")
 HUNTER_ANSWERS_KMS_KEY_ID = _env_text("HUNTER_ANSWERS_KMS_KEY_ID")
+HUNTER_KMS_REGION = _env_text("HUNTER_KMS_REGION")
 
 # The model Hunter's parsing, tailoring and mail fallback run on. Server-owned
 # like the chat model (ADR-023); the client never names one.

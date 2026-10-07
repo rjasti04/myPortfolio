@@ -252,14 +252,16 @@ export function createShare(ctx) {
     /** The paste form and the bookmarklet, drawn into the pipeline tab. */
     renderIntake(container) {
       const { node, body } = card({ title: "Add a job", iconName: "plus", className: "hunter-intake" });
-      const form = el("form", "hunter-form hunter-form--inline");
+      const form = el("form", "hunter-form");
       form.noValidate = true;
       const urlInput = input("url", { name: "url", required: true, placeholder: "Posting address", autocomplete: "off" });
       const status = el("div", "hunter-msg-slot");
       const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
       form.append(
-        field("Job posting link", urlInput, { hint: "Paste the posting's address. Hunter fetches it and adds it to the board." }),
-        add
+        field("Job posting link", urlInput, {
+          hint: "Paste the posting's address. Hunter fetches it and adds it to the board.",
+          action: add,
+        })
       );
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
