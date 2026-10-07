@@ -136,6 +136,32 @@ class BrokerClient:
             "complete_submission", {"subject": subject, "lease_token": lease_token, "proof": proof}
         )
 
+    # --- Workday (R70-R72). The subject is `{"kind": "account", "id": ...}` for an
+    # account job and `{"kind": "application", "id": ...}` while applying. -----------
+
+    async def portal_credentials(self, subject: dict, lease_token: str, purpose: str, origin: str) -> dict:
+        """`{login_email, username, password}`, released only for the tenant's own
+        origin. `purpose='login'` spends the account's one attempt before it
+        answers, so the caller must report the result with `portal_login_result`."""
+        return await self.call(
+            "portal_credentials",
+            {"subject": subject, "lease_token": lease_token, "purpose": purpose, "origin": origin},
+        )
+
+    async def portal_account_created(self, subject: dict, lease_token: str, details_used: dict) -> Any:
+        return await self.call(
+            "portal_account_created",
+            {"subject": subject, "lease_token": lease_token, "details_used": details_used},
+        )
+
+    async def portal_account_verified(self, subject: dict, lease_token: str) -> Any:
+        return await self.call("portal_account_verified", {"subject": subject, "lease_token": lease_token})
+
+    async def portal_login_result(self, subject: dict, lease_token: str, ok: bool) -> Any:
+        return await self.call(
+            "portal_login_result", {"subject": subject, "lease_token": lease_token, "ok": bool(ok)}
+        )
+
     async def mail_code(
         self, subject: dict, lease_token: str, kind: Optional[str] = None, origin_host: Optional[str] = None
     ) -> dict:

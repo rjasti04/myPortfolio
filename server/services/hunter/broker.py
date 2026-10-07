@@ -68,7 +68,9 @@ CONSENT_TYPES = frozenset({"consent", "attestation"})
 ACCOUNT_CODE_STATES = frozenset({"pending_creation", "awaiting_verification"})
 LINK_KINDS = frozenset({"verify_link", "magic_link"})
 PROOF_TEXT_LIMIT = 200
-PORTAL_OPS = frozenset({"portal_credentials", "portal_account_created", "portal_login_result"})
+PORTAL_OPS = frozenset({
+    "portal_credentials", "portal_account_created", "portal_account_verified", "portal_login_result",
+})
 
 
 class Refused(Exception):

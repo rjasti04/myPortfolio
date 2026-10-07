@@ -31,6 +31,7 @@ OPS = (
     "complete_submission",
     "portal_credentials",
     "portal_account_created",
+    "portal_account_verified",
     "portal_login_result",
     "mail_code",
 )
@@ -43,10 +44,16 @@ LEASE_INVALID = "lease_invalid"
 PAUSED = "paused"
 NOT_STAFF = "not_staff"
 CODE_HOST_MISMATCH = "code_host_mismatch"
+# Workday (R70-R72): the page's origin is not the tenant's, the account may not be
+# driven by the bot, or a login attempt was already spent and not yet reported.
+ORIGIN_MISMATCH = "origin_mismatch"
+BOT_ACCESS_DISABLED = "bot_access_disabled"
+LOGIN_BLOCKED = "login_blocked"
 NOT_AVAILABLE = "not_available"
 INTERNAL_ERROR = "internal_error"
 ERROR_CODES = frozenset({
-    UNKNOWN_OP, BAD_ARGS, LEASE_INVALID, PAUSED, NOT_STAFF, CODE_HOST_MISMATCH, NOT_AVAILABLE, INTERNAL_ERROR,
+    UNKNOWN_OP, BAD_ARGS, LEASE_INVALID, PAUSED, NOT_STAFF, CODE_HOST_MISMATCH, ORIGIN_MISMATCH,
+    BOT_ACCESS_DISABLED, LOGIN_BLOCKED, NOT_AVAILABLE, INTERNAL_ERROR,
 })
 STOP_CODES = frozenset({LEASE_INVALID, PAUSED, NOT_STAFF})
 

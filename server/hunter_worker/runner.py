@@ -214,10 +214,12 @@ class Runner:
     async def _run_adapter(self, adapter: Any, ctx: RunContext, lost: asyncio.Event):
         task = asyncio.ensure_future(adapter.run(ctx))
         watcher = asyncio.ensure_future(lost.wait())
+        # The job budget plus the wait for a mailed code (R65, R67): a form that asks
+        # for a code after the click must not run out of job before the code can
+        # arrive, or the run ends `page_timeout` instead of its real reason.
+        budget = adapter.job_timeout_seconds + max(0, self.config.code_wait_seconds)
         try:
-            done, _ = await asyncio.wait(
-                {task, watcher}, timeout=adapter.job_timeout_seconds, return_when=asyncio.FIRST_COMPLETED
-            )
+            done, _ = await asyncio.wait({task, watcher}, timeout=budget, return_when=asyncio.FIRST_COMPLETED)
         finally:
             watcher.cancel()
         if task in done:
