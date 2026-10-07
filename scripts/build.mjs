@@ -287,9 +287,10 @@ const BUDGETS_KIB = { js: 426, css: 326 };
    measured 152.9 KiB JS - 117.3 KiB of it Hunter's own modules, the rest the
    shared header, theme and auth code - and 19.2 KiB CSS. Revision 3's Phase 2
    UI (R88: automation, board, follow-ups, export, Microsoft mail, the shared
-   step-up) measured 176.9 KiB JS and 21.1 KiB CSS; each ceiling is that
-   measure x 1.2, rounded up. */
-const HUNTER_BUDGETS_KIB = { js: 213, css: 26 };
+   step-up, the Searches boards and polling status, Workday in the Vault)
+   measured 187.7 KiB JS and 22.2 KiB CSS; each ceiling is that measure x 1.2,
+   rounded up. */
+const HUNTER_BUDGETS_KIB = { js: 226, css: 27 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

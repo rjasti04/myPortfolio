@@ -18,6 +18,11 @@
  *   export error by the Export button, an add error inside the add form.
  * - A generated password is shown once, masked, with a show toggle.
  *
+ * - Phase 2 (R69, R72, R74, R87; hunter-portal.js): the Workday automation
+ *   consent card sits above the list when `GET /hunter/automation/status`
+ *   offers it, and each Workday account carries "Let Hunter sign in" and
+ *   "Check application status daily". Its state reads in words.
+ *
  * Nothing secret is written to localStorage or sessionStorage; every secret
  * lives in this module's closures and in the DOM node that shows it.
  */
@@ -39,6 +44,7 @@ import {
 } from "./hunter-api.js";
 import { PORTAL_STATES, label, vendorLabel } from "./hunter-labels.js";
 import { dismissStepUp, withStepUp as sharedWithStepUp } from "./hunter-stepup.js";
+import { createPortal, showsConsentCard } from "./hunter-portal.js";
 
 /** How long a revealed password stays in the page. */
 export const REMASK_MS = 30_000;
@@ -68,6 +74,17 @@ export function createVault(root, ctx) {
   let seq = 0;
   const revealed = new Map(); // account id -> { node, slot, timer, ticks, drop }
   const secretHost = el("div", "hunter-secret-host");
+  const portal = createPortal({
+    get user() {
+      return ctx.user;
+    },
+    onDenied: () => {
+      clear();
+      ctx.onDenied?.();
+    },
+    current: () => true,
+    reload: () => load(),
+  });
 
   // --- step-up (hunter-stepup.js) ----------------------------------------------
 
@@ -420,11 +437,21 @@ export function createVault(root, ctx) {
     );
     del.classList.add("admin-btn--sm");
     actions.append(rotate, del);
+    if (account.vendor === "workday") {
+      text.appendChild(
+        portal.accountControls(account, rowStatus, (updated, focusName) => {
+          remask(account.id, { quiet: true });
+          const fresh = accountRow({ ...account, ...updated });
+          row.replaceWith(fresh);
+          fresh.querySelector(`input[name="${focusName}"]`)?.focus();
+        })
+      );
+    }
     row.append(text, actions, rowStatus, rotateHost);
     return row;
   }
 
-  function render(data) {
+  function render(data, status = null) {
     for (const id of [...revealed.keys()]) remask(id, { quiet: true });
     const notice = el("div", "hunter-notice");
     notice.id = "hunter-vault-notice";
@@ -446,15 +473,19 @@ export function createVault(root, ctx) {
     exportBtn.addEventListener("click", () => busy(exportBtn, () => exportCsv(exportStatus)));
     exportRow.appendChild(exportBtn);
     body.append(exportRow, exportStatus);
-    root.replaceChildren(notice, purpose, secretHost, node, addForm());
+    const consent = showsConsentCard(status) ? [portal.consentCard(status)] : [];
+    root.replaceChildren(notice, purpose, ...consent, secretHost, node, addForm());
   }
 
   async function load() {
     const mine = ++seq;
     if (!root.childNodes.length) root.replaceChildren(skeleton(3));
-    const result = await send(`${API_BASE}/hunter/vault/accounts`);
+    const [result, automation] = await Promise.all([
+      send(`${API_BASE}/hunter/vault/accounts`),
+      send(`${API_BASE}/hunter/automation/status`),
+    ]);
     if (mine !== seq) return false;
-    if (isDenied(result)) {
+    if (isDenied(result) || isDenied(automation)) {
       clear();
       ctx.onDenied?.();
       return false;
@@ -463,7 +494,11 @@ export function createVault(root, ctx) {
       root.replaceChildren(failureCard("Portal accounts", "key", () => load()));
       return false;
     }
-    render({ items: result.data?.items || [], operator_access_notice: result.data?.operator_access_notice || "" });
+    // A failed status only drops the Workday consent card.
+    render(
+      { items: result.data?.items || [], operator_access_notice: result.data?.operator_access_notice || "" },
+      automation.ok ? automation.data : null
+    );
     return true;
   }
 

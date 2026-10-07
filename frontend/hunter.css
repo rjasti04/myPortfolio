@@ -864,6 +864,27 @@
   align-self: flex-start;
 }
 
+/* Workday automation (R69, R87): the consent text, kept as written, and an
+   account's two switches. */
+.hunter-consent-text {
+  max-height: 40vh;
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  overflow-y: auto;
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-account-auto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
 /* --- Searches (R41) and Insights (R42) ----------------------------------- */
 
 /* A plain note, not a warning: no warning border. */

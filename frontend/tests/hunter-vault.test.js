@@ -298,3 +298,167 @@ describe('vault', () => {
     assert.equal(document.getElementById('hunter-stepup'), null);
   });
 });
+
+describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
+  const WD = (over = {}) => ({
+    id: 'w1', vendor: 'workday', company_name: 'Acme', tenant_host: 'acme.wd5.myworkdayjobs.com', login_url: null,
+    login_email: 'me@example.com', username: null, origin: 'generated', state: 'active', auth_kind: 'password',
+    rotation_recommended: false, has_password: true, secret_version: 1, created_at: null, last_login_at: null, purged_at: null,
+    bot_access_enabled: false, status_checks_enabled: true, last_status_check_at: '2026-10-07T06:00:00Z',
+    next_status_check_at: '2026-10-07T18:00:00Z', ...over,
+  });
+  const LIST = (items) => ({ operator_access_notice: 'The operator can decrypt these.', items });
+  const STATUS = (over = {}) => ({
+    worker_enabled: true, worker_online: true, last_ping_at: null, consent_state: 'ok', consent_expires_at: null,
+    paused_at: null, paused_reason: null, warmup_remaining: 0, effective_mode: 'copilot', next_slot: null, clicks_today: 0,
+    portal_automation_available: false, portal_automation_enabled: false,
+    portal_consent_text: 'Workday terms restrict automated use.\nHunter creates an account in your name.',
+    portal_consent_version: 'wd-2026-10', portal_consent_expires_at: null, ...over,
+  });
+  const GRANT = ok({ step_up_expires_at: '2026-10-07T12:05:00Z', max_age_seconds: 300 });
+  const days = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+  async function mountVault(items, status) {
+    route('GET /api/hunter/vault/accounts', ok(LIST(items)));
+    if (status !== undefined) route('GET /api/hunter/automation/status', status);
+    const root = container();
+    await createVault(root, { user: { is_totp_enabled: false } }).load();
+    return root;
+  }
+  const passStepUp = async () => {
+    const dialog = document.getElementById('hunter-stepup');
+    assert.ok(dialog, 'the step-up opened');
+    dialog.querySelector('#hunter-stepup-password').value = 'pw';
+    submit(dialog.querySelector('form'));
+    await settle();
+    await settle();
+  };
+
+  it('words every portal state', async () => {
+    const { PORTAL_STATES } = await import('../js/hunter/hunter-labels.js');
+    const expected = {
+      pending_creation: /creating this account/, awaiting_verification: /verification email/, active: /Active/,
+      needs_attention: /needs you to check/, locked_out: /Locked out/, user_managed: /You manage this account/,
+      deletion_requested: /Deletion requested/, purged: /Removed/,
+    };
+    for (const [state, text] of Object.entries(expected)) assert.match(PORTAL_STATES[state].label, text, state);
+    const root = await mountVault([WD({ state: 'needs_attention' })], ok(STATUS()));
+    assert.match(root.querySelector('.hunter-account').textContent, /Hunter needs you to check this account/);
+    assert.doesNotMatch(root.querySelector('.hunter-account').textContent, /needs_attention/);
+  });
+
+  it('hides the consent card when the server cannot automate and the user never opted in', async () => {
+    const root = await mountVault([WD()], ok(STATUS({ worker_enabled: false })));
+    assert.equal(root.querySelector('#hunter-portal-consent'), null);
+    const none = await mountVault([WD()]);
+    assert.equal(none.querySelector('#hunter-portal-consent'), null, 'a failed status drops only the card');
+    assert.ok(none.querySelector('.hunter-account'));
+  });
+
+  it('shows the consent as text above the list, and enables only with the box ticked, through the step-up', async () => {
+    route('PUT /api/hunter/portal-automation', [fail(403, 'step_up_required'), ok(STATUS({ portal_automation_enabled: true }))]);
+    route('POST /api/hunter/step-up', GRANT);
+    const root = await mountVault([WD()], ok(STATUS({ portal_consent_text: '<b>Terms</b>\nline two' })));
+    const consent = root.querySelector('#hunter-portal-consent');
+    assert.ok(consent.compareDocumentPosition(root.querySelector('.hunter-vault-list')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(consent.querySelector('.hunter-consent-text').textContent, '<b>Terms</b>\nline two');
+    assert.equal(consent.querySelector('b'), null, 'never markup');
+    const box = consent.querySelector('#hunter-portal-consent-ack');
+    assert.equal(box.checked, false);
+    assert.match(box.closest('label').textContent, /I have read this and accept it/);
+
+    click(consent.querySelector('#hunter-portal-enable'));
+    await settle();
+    assert.equal(find('PUT', '/api/hunter/portal-automation').length, 0);
+    assert.equal(box.getAttribute('aria-invalid'), 'true');
+    assert.match(consent.querySelector('[role="alert"]').textContent, /Tick the box/);
+
+    route('GET /api/hunter/automation/status', ok(STATUS({ portal_automation_enabled: true, portal_automation_available: true, portal_consent_expires_at: days(30) })));
+    box.checked = true;
+    click(consent.querySelector('#hunter-portal-enable'));
+    await settle();
+    await passStepUp();
+    const puts = find('PUT', '/api/hunter/portal-automation');
+    assert.equal(puts.length, 2, 'retried once after the step-up');
+    assert.deepEqual(bodyOf(puts[1]), { vendor: 'workday', enabled: true, consent_version: 'wd-2026-10' });
+    const fresh = root.querySelector('#hunter-portal-consent');
+    assert.match(fresh.textContent, /On/);
+    assert.match(fresh.textContent, /Consent valid until/);
+    assert.equal(fresh.querySelector('#hunter-portal-confirm'), null, 'no Confirm again while the consent is fresh');
+    assert.ok(fresh.querySelector('#hunter-portal-disable'));
+  });
+
+  it('disables with no step-up, offers Confirm again near expiry, and says why it is not running', async () => {
+    route('PUT /api/hunter/portal-automation', ok(STATUS()));
+    const root = await mountVault([WD()], ok(STATUS({
+      portal_automation_enabled: true, portal_automation_available: true, portal_consent_expires_at: days(3),
+    })));
+    const consent = root.querySelector('#hunter-portal-consent');
+    assert.ok(consent.querySelector('#hunter-portal-confirm'), 'Confirm again within 5 days of expiry');
+
+    route('GET /api/hunter/automation/status', ok(STATUS()));
+    click(consent.querySelector('#hunter-portal-disable'));
+    await settle();
+    assert.deepEqual(bodyOf(find('PUT', '/api/hunter/portal-automation')[0]), { vendor: 'workday', enabled: false });
+    assert.equal(find('POST', '/api/hunter/step-up').length, 0);
+
+    const off = await mountVault([WD()], ok(STATUS({ portal_automation_enabled: true, portal_automation_available: false, portal_consent_expires_at: days(10) })));
+    assert.match(off.querySelector('#hunter-portal-consent').textContent, /switched off on this server/);
+    const lapsed = await mountVault([WD()], ok(STATUS({ portal_automation_enabled: true, portal_automation_available: false, portal_consent_expires_at: days(-1) })));
+    const card = lapsed.querySelector('#hunter-portal-consent');
+    assert.match(card.textContent, /consent has lapsed/);
+    assert.ok(card.querySelector('#hunter-portal-confirm'));
+  });
+
+  it('turns "Let Hunter sign in" on through the step-up and redraws the row', async () => {
+    route('POST /api/hunter/vault/accounts/w1/bot-access', [fail(403, 'step_up_required'), ok(WD({ bot_access_enabled: true }))]);
+    route('POST /api/hunter/step-up', GRANT);
+    const root = await mountVault([WD()], ok(STATUS()));
+    const box = root.querySelector('input[name="bot_access"]');
+    assert.equal(document.querySelector(`label[for="${box.id}"]`).textContent, 'Let Hunter sign in');
+    assert.match(document.getElementById(box.getAttribute('aria-describedby')).textContent, /once per attempt, never retries/);
+    box.checked = true;
+    box.dispatchEvent(new window.Event('change'));
+    await settle();
+    await passStepUp();
+    const posts = find('POST', '/api/hunter/vault/accounts/w1/bot-access');
+    assert.equal(posts.length, 2);
+    assert.deepEqual(bodyOf(posts[1]), { enabled: true });
+    const fresh = root.querySelector('input[name="bot_access"]');
+    assert.equal(fresh.checked, true);
+    assert.equal(document.activeElement, fresh, 'focus stays on the switch');
+  });
+
+  it('puts the switch back when the step-up is cancelled', async () => {
+    route('POST /api/hunter/vault/accounts/w1/bot-access', fail(403, 'step_up_required'));
+    const root = await mountVault([WD()], ok(STATUS()));
+    const box = root.querySelector('input[name="bot_access"]');
+    box.checked = true;
+    box.dispatchEvent(new window.Event('change'));
+    await settle();
+    click(byText(document.getElementById('hunter-stepup'), 'button', 'Cancel'));
+    await settle();
+    assert.equal(box.checked, false);
+    assert.match(root.querySelector('.hunter-account-msg').textContent, /cancelled/);
+  });
+
+  it('toggles daily status checks with no step-up, showing the last and next check', async () => {
+    route('PATCH /api/hunter/vault/accounts/w1/status-checks', ok(WD({ status_checks_enabled: false })));
+    const root = await mountVault([WD()], ok(STATUS()));
+    const box = root.querySelector('input[name="status_checks"]');
+    assert.equal(document.querySelector(`label[for="${box.id}"]`).textContent, 'Check application status daily');
+    const hint = document.getElementById(box.getAttribute('aria-describedby')).textContent;
+    assert.match(hint, /Last checked .+next check /);
+    box.checked = false;
+    box.dispatchEvent(new window.Event('change'));
+    await settle();
+    assert.deepEqual(bodyOf(find('PATCH', '/api/hunter/vault/accounts/w1/status-checks')[0]), { enabled: false });
+    assert.equal(find('POST', '/api/hunter/step-up').length, 0);
+    assert.equal(root.querySelector('input[name="status_checks"]').checked, false);
+  });
+
+  it('offers no Workday switches on other vendors', async () => {
+    const root = await mountVault([WD({ id: 'g1', vendor: 'greenhouse' })], ok(STATUS()));
+    assert.equal(root.querySelector('input[name="bot_access"]'), null);
+  });
+});

@@ -81,6 +81,10 @@ HUNTER_PATHS = [
     # Phase 2 discovery (R79, R87).
     "/hunter/discovery/status",
     "/hunter/searches/{}/poll-now",
+    # Phase 2 Workday (R69, R72, R74, R87).
+    "/hunter/portal-automation",
+    "/hunter/vault/accounts/{}/bot-access",
+    "/hunter/vault/accounts/{}/status-checks",
 ]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.

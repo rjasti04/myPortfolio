@@ -187,12 +187,12 @@ export const DELETE_BLOCKED = {
 /* A Vault account's `PortalAccountOut.state` (`PORTAL_STATES` in
    server/models/hunter/vault.py). */
 export const PORTAL_STATES = {
-  pending_creation: { label: "Being set up", tone: "info" },
-  awaiting_verification: { label: "Waiting for email verification", tone: "warn" },
+  pending_creation: { label: "Hunter is creating this account", tone: "info" },
+  awaiting_verification: { label: "Waiting for the verification email", tone: "warn" },
   active: { label: "Active", tone: "ok" },
-  needs_attention: { label: "Needs attention", tone: "warn" },
-  locked_out: { label: "Locked out", tone: "danger" },
-  user_managed: { label: "Managed by you", tone: "muted" },
+  needs_attention: { label: "Hunter needs you to check this account", tone: "warn" },
+  locked_out: { label: "Locked out: sign in on the portal yourself", tone: "danger" },
+  user_managed: { label: "You manage this account", tone: "muted" },
   deletion_requested: { label: "Deletion requested", tone: "muted" },
   purged: { label: "Removed", tone: "muted" },
 };
