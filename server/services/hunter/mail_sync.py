@@ -2,8 +2,9 @@
 
 `process_message` is the whole policy, applied to one parsed message:
 
-1. Classify by rule. Not job mail - nothing is stored. A job alert - nothing
-   in Phase 1 (discovery from alerts is Phase 2).
+1. Classify by rule. Not job mail - nothing is stored. A job alert from a
+   DKIM-aligned sender has its job links ingested (R78, `alerts.py`); its
+   body is never stored.
 2. A login code, or anything that would change an application, without a
    DMARC-aligned DKIM pass is ignored outright.
 3. A verification mail is kept only when it matches one of the user's portal
@@ -53,7 +54,8 @@ from server.models.hunter import (
 )
 from server.models.user import User
 from server.schemas.hunter import MailMessageOut, MailMessagesOut
-from server.services.hunter import mail_classify, mail_connect, mail_rules, pipeline, suggestions
+from server.services.hunter import alerts, discovery, mail_classify, mail_connect, mail_rules, pipeline, postings
+from server.services.hunter import suggestions
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
 from server.services.hunter.mail_auth import ID_OPTIONAL_PROVIDERS, organizational_domain, trusted_authserv_id
@@ -198,6 +200,46 @@ def _message_row(user_id, connection, facts, message_class, class_source, *, cre
     )
 
 
+async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessResult:
+    """A job alert (R78): its job links become applications through the R14
+    intake (`via='job_alert'`), none queued. Only from a DKIM-aligned sender;
+    the body is read in memory and never stored - the message row keeps no
+    excerpt, and is written only when the alert carried a job link."""
+    if not facts.dkim_aligned:
+        logger.info("hunter_mail_unauthenticated_ignored", user_id=str(user.id), message_class="job_alert")
+        return ProcessResult("ignored_unauthenticated", "job_alert")
+    found = alerts.extract_links(None, "\n".join([*facts.links, facts.body]), facts.from_domain)
+    if not found:
+        return ProcessResult("ignored_job_alert", "job_alert")
+    profile = await profile_service.get_or_create(db, user)
+    remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
+        db, user.id, discovery.day_start(profile, utcnow())
+    )
+    row = _message_row(user.id, connection, facts, "job_alert", class_source, credential=False, sensitive=False,
+                       extracted={"links": len(found)})
+    row.excerpt_redacted = None
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return ProcessResult("duplicate", "job_alert")
+    created, row_id, user_id = 0, row.id, user.id
+    for url in found:
+        if created >= remaining:
+            logger.info("hunter_alert_daily_cap", user_id=str(user_id))
+            break
+        try:
+            _, new = await postings.ingest_alert_link(db, user, url, source_message_id=row_id)
+        except Exception as exc:  # noqa: BLE001 - one link must not lose the rest
+            await db.rollback()
+            await db.refresh(user)
+            logger.warning("hunter_alert_link_failed", user_id=str(user_id), error=type(exc).__name__)
+            continue
+        created += int(new)
+    return ProcessResult("alert_ingested", "job_alert")
+
+
 async def process_message(
     db: AsyncSession, user: User, connection: Optional[HunterMailConnection], facts: mail_rules.MailFacts
 ) -> ProcessResult:
@@ -215,7 +257,7 @@ async def process_message(
     if not job_mail:
         return ProcessResult("ignored_not_job", message_class)
     if message_class == "job_alert":
-        return ProcessResult("ignored_job_alert", message_class)
+        return await _ingest_alert(db, user, connection, facts, class_source)
     needs_auth = message_class in mail_rules.CREDENTIAL_CLASSES | mail_rules.STATE_CHANGING_CLASSES
     if needs_auth and not facts.dkim_aligned:
         logger.info("hunter_mail_unauthenticated_ignored", user_id=str(user.id), message_class=message_class)

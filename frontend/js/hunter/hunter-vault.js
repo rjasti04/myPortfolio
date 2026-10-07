@@ -38,6 +38,7 @@ import {
   showMessage,
 } from "./hunter-api.js";
 import { PORTAL_STATES, label, vendorLabel } from "./hunter-labels.js";
+import { dismissStepUp, withStepUp as sharedWithStepUp } from "./hunter-stepup.js";
 
 /** How long a revealed password stays in the page. */
 export const REMASK_MS = 30_000;
@@ -62,146 +63,21 @@ const PORTAL_VENDORS = [
 
 const countdownText = (seconds) => `Hides in ${seconds} s`;
 
-function openDialog(dialog) {
-  if (typeof dialog.showModal === "function") {
-    try {
-      dialog.showModal();
-      return;
-    } catch {
-      // Already open, or not connected; fall through to the attribute.
-    }
-  }
-  dialog.setAttribute("open", "");
-}
-
-function closeDialog(dialog) {
-  if (typeof dialog.close === "function" && dialog.open) dialog.close();
-  else dialog.removeAttribute("open");
-}
-
 /** `ctx`: { announce, onDenied, user } - `user` is /auth/me's body. */
 export function createVault(root, ctx) {
   let seq = 0;
-  let dialog = null;
   const revealed = new Map(); // account id -> { node, slot, timer, ticks, drop }
   const secretHost = el("div", "hunter-secret-host");
 
-  // --- step-up -----------------------------------------------------------------
-
-  function stepUp() {
-    const mine = seq;
-    return new Promise((resolve) => {
-      dialog?.remove();
-      dialog = el("dialog", "hunter-dialog");
-      // This call's own dialog: a later step-up or a sign-out replaces
-      // `dialog`, and finishing must never close or answer for that one.
-      const own = dialog;
-      dialog.id = "hunter-stepup";
-      dialog.setAttribute("aria-labelledby", "hunter-stepup-title");
-      const form = el("form", "hunter-form");
-      form.noValidate = true;
-      const title = el("h2", "hunter-dialog-title", "Confirm it is you");
-      title.id = "hunter-stepup-title";
-      const needsCode = Boolean(ctx.user?.is_totp_enabled);
-      const intro = el(
-        "p",
-        "hunter-hint",
-        needsCode
-          ? "Enter your account password and the 6-digit code from your authenticator app."
-          : "Enter your account password to continue."
-      );
-      const password = input("password", { name: "password", required: true, autocomplete: "current-password", maxlength: 256 });
-      password.id = "hunter-stepup-password";
-      form.append(title, intro, field("Password", password));
-      let code = null;
-      if (needsCode) {
-        code = input("text", {
-          name: "code",
-          required: true,
-          inputmode: "numeric",
-          pattern: "\\d{6}",
-          maxlength: 6,
-          autocomplete: "one-time-code",
-        });
-        code.id = "hunter-stepup-code";
-        form.appendChild(field("6-digit code", code));
-      }
-      const error = el("div", "hunter-msg-slot");
-      const actions = el("div", "hunter-action-row");
-      const cancel = button("Cancel", { iconName: "times" });
-      const confirm = button("Confirm", { variant: "primary", iconName: "lock", type: "submit" });
-      actions.append(cancel, confirm);
-      form.append(error, actions);
-      dialog.appendChild(form);
-      document.body.appendChild(dialog);
-
-      let settled = false;
-      const finish = (ok) => {
-        if (settled) return;
-        settled = true;
-        password.value = "";
-        if (code) code.value = "";
-        closeDialog(own);
-        own.remove();
-        if (dialog === own) dialog = null;
-        resolve(ok && mine === seq);
-      };
-      cancel.addEventListener("click", () => finish(false));
-      dialog.addEventListener("cancel", (event) => {
-        event.preventDefault();
-        finish(false);
-      });
-      dialog.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          finish(false);
-        }
-      });
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (!password.value) {
-          showMessage(error, "Enter your password.", "error");
-          password.focus();
-          return;
-        }
-        if (code && !/^\d{6}$/.test(code.value.trim())) {
-          showMessage(error, "Enter the 6-digit code.", "error");
-          code.focus();
-          return;
-        }
-        const body = { password: password.value };
-        if (code) body.code = code.value.trim();
-        const result = await busy(confirm, () =>
-          send(`${API_BASE}/hunter/step-up`, { method: "POST", json: body, form })
-        );
-        if (result.ok) {
-          finish(true);
-          return;
-        }
-        password.value = "";
-        showMessage(
-          error,
-          // The server answers a wrong password or code with 400 - deliberately not
-          // 401, which authenticatedFetch would treat as a dead session.
-          [400, 401, 403].includes(result.status) ? "That password or code was not accepted." : result.message,
-          "error"
-        );
-        password.focus();
-      });
-      openDialog(dialog);
-      password.focus();
-    });
-  }
+  // --- step-up (hunter-stepup.js) ----------------------------------------------
 
   /** Runs `request`; on a step-up refusal asks once and retries once.
-   *  Resolves null if the user cancels. */
+   *  Resolves null if the user cancels, or if the tab was cleared or
+   *  reloaded while the dialog was open. */
   async function withStepUp(request) {
-    let result = await request();
-    if (result.status === 403 && result.code === "step_up_required") {
-      if (!(await stepUp())) return null;
-      result = await request();
-    }
-    return result;
+    const mine = seq;
+    const result = await sharedWithStepUp(ctx.user, request, { current: () => mine === seq });
+    return mine === seq ? result : null;
   }
 
   /** True when `result` needs no more handling: cancelled, denied, or an
@@ -594,11 +470,7 @@ export function createVault(root, ctx) {
   function clear() {
     seq += 1;
     for (const id of [...revealed.keys()]) remask(id, { quiet: true });
-    if (dialog) {
-      closeDialog(dialog);
-      dialog.remove();
-      dialog = null;
-    }
+    dismissStepUp();
     secretHost.replaceChildren();
     root.replaceChildren();
   }

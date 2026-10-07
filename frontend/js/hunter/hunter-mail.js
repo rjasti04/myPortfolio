@@ -22,12 +22,19 @@ import {
 } from "./hunter-labels.js";
 
 const GMAIL = "gmail_oauth";
+const MICROSOFT = "ms_graph_oauth";
 const IMAP = "imap_app_password";
 const FORWARD = "forward_inbound";
-/* `providers_available` keys: the server sends google/imap/forward today. */
-const AVAILABLE_KEYS = { [GMAIL]: ["gmail_oauth", "google"], [IMAP]: ["imap_app_password", "imap"], [FORWARD]: ["forward_inbound", "forward"] };
+/* `providers_available` keys: the server sends google/imap/forward and
+   ms_graph_oauth (R75). The Microsoft card shows only when that one is true. */
+const AVAILABLE_KEYS = {
+  [GMAIL]: ["gmail_oauth", "google"],
+  [MICROSOFT]: ["ms_graph_oauth", "microsoft"],
+  [IMAP]: ["imap_app_password", "imap"],
+  [FORWARD]: ["forward_inbound", "forward"],
+};
 const IMAP_PORT = 993;
-const OAUTH_GENERIC = "Something went wrong signing in to Google. Try again.";
+const OAUTH_GENERIC = "Something went wrong at sign-in. Try again.";
 const DISCONNECT_BODY = "Hunter stops reading this mailbox. Mail it already matched stays.";
 
 /* `last_error_code` from the sync job (`mail_sync.py`): two named codes, else
@@ -36,6 +43,8 @@ const SYNC_ERRORS = {
   grant_revoked: "Access to the mailbox was withdrawn, so Hunter can no longer read it.",
   no_refresh_token: "Google did not grant lasting access.",
   token_refresh_failed: "Hunter could not renew its access to the mailbox.",
+  token_revoked: "Microsoft stopped the connection: reconnect.",
+  graph_link_refused: "Microsoft sent a link to somewhere other than Microsoft Graph, so Hunter stopped. Reconnect to start again.",
 };
 const SYNC_GENERIC = "Hunter could not reach this mailbox.";
 
@@ -55,10 +64,10 @@ export function consumeMailReturn() {
   window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
   if (outcome === "connected") {
     pendingOauthError = null;
-    return { text: "Gmail connected.", tone: "ok" };
+    return { text: "Mailbox connected.", tone: "ok" };
   }
   const why = reason && Object.hasOwn(OAUTH_REASONS, reason) ? OAUTH_REASONS[reason] : OAUTH_GENERIC;
-  pendingOauthError = `Gmail was not connected. ${why}`;
+  pendingOauthError = `Your mailbox was not connected. ${why}`;
   return { text: pendingOauthError, tone: "error" };
 }
 
@@ -72,6 +81,13 @@ export function mailView(data) {
 
 function syncErrorText(code) {
   return (code && Object.hasOwn(SYNC_ERRORS, code) ? SYNC_ERRORS[code] : null) || SYNC_GENERIC;
+}
+
+/** What to tell the user on disconnect when the provider keeps its grant
+ *  (`provider_revoked_on_disconnect` false: Microsoft), else null. */
+function keptGrantNotice(data) {
+  if (data?.provider_revoked_on_disconnect !== false) return null;
+  return data.disconnect_notice || "Also remove Hunter from your account's connected apps at your mail provider.";
 }
 
 function isAvailable(available, provider) {
@@ -111,6 +127,9 @@ function selectText(node) {
 /** `ctx`: { onDenied, invalidate, openApplication }. `navigate` is a seam for tests. */
 export function createMail(root, ctx, { navigate = (url) => window.location.assign(url) } = {}) {
   let seq = 0;
+  /* After disconnecting a provider that keeps its grant (Microsoft): what the
+     user still has to do there. Shown once, on the next render. */
+  let disconnectNotice = null;
 
   function done(result, slot) {
     if (isDenied(result)) {
@@ -133,9 +152,14 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     await load({ focus: true });
   }
 
-  function startGoogle(btn, slot) {
+  /** POSTs to the provider's start route and goes to the https sign-in it
+   *  returns. The URLs stay literal for the API contract test. */
+  function startOAuth(provider, btn, slot) {
     return busy(btn, async () => {
-      const result = await send(`${API_BASE}/hunter/mail/google/start`, { method: "POST", credentials: "include" });
+      const result =
+        provider === MICROSOFT
+          ? await send(`${API_BASE}/hunter/mail/microsoft/start`, { method: "POST", credentials: "include" })
+          : await send(`${API_BASE}/hunter/mail/google/start`, { method: "POST", credentials: "include" });
       if (!done(result, slot)) return;
       let target = null;
       try {
@@ -151,6 +175,9 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     });
   }
 
+  const startGoogle = (btn, slot) => startOAuth(GMAIL, btn, slot);
+  const startMicrosoft = (btn, slot) => startOAuth(MICROSOFT, btn, slot);
+
   function requestForward(btn, slot) {
     return busy(btn, async () => {
       const result = await send(`${API_BASE}/hunter/mail/forward`, { method: "POST" });
@@ -159,7 +186,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     });
   }
 
-  function disconnect(btn, slot, { confirm = true, text = "Mailbox disconnected.", onlyIfState = null } = {}) {
+  function disconnect(btn, slot, { confirm = true, text = "Mailbox disconnected.", onlyIfState = null, notice = null } = {}) {
     return busy(btn, async () => {
       if (confirm) {
         const ok = await confirmFirst({ title: "Disconnect this mailbox?", body: DISCONNECT_BODY, confirmLabel: "Disconnect" });
@@ -179,7 +206,8 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
       }
       const result = await send(`${API_BASE}/hunter/mail`, { method: "DELETE" });
       if (!done(result, slot)) return;
-      await changed(text);
+      disconnectNotice = notice;
+      await changed(notice ? `${text} ${notice}` : text);
     });
   }
 
@@ -229,6 +257,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
      allowed one; the username is the connection's address. */
   function resume(data, btn, slot, formHost) {
     if (data.provider === GMAIL) return startGoogle(btn, slot);
+    if (data.provider === MICROSOFT) return startMicrosoft(btn, slot);
     if (data.provider === FORWARD) return requestForward(btn, slot);
     if (data.provider === IMAP) {
       const form = imapForm(data.imap_allowed_hosts || [], { username: data.address || "" });
@@ -262,6 +291,22 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     return providerCard({
       key: GMAIL, title: "Gmail or Google Workspace", iconName: "envelope", available, recommended,
       why: "Gmail sign-in is not set up on this server.", body,
+    });
+  }
+
+  function microsoftCard(recommended) {
+    const body = el("div", "hunter-provider-body");
+    const slot = el("div", "hunter-msg-slot");
+    const go = button("Connect Outlook", { variant: recommended ? "primary" : "quiet", iconName: "envelope" });
+    go.id = "hunter-mail-microsoft";
+    go.addEventListener("click", () => startMicrosoft(go, slot));
+    body.append(
+      el("p", "hunter-hint", "Sign in with Microsoft and allow read-only mail access. Hunter reads replies from employers and never sends mail."),
+      go,
+      slot
+    );
+    return providerCard({
+      key: MICROSOFT, title: "Outlook or Microsoft 365", iconName: "envelope", available: true, recommended, why: "", body,
     });
   }
 
@@ -343,14 +388,18 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const hosts = data.imap_allowed_hosts || [];
     const on = {
       [GMAIL]: isAvailable(available, GMAIL),
+      [MICROSOFT]: isAvailable(available, MICROSOFT),
       [IMAP]: isAvailable(available, IMAP) && hosts.length > 0,
       [FORWARD]: isAvailable(available, FORWARD),
     };
-    const order = [GMAIL, IMAP, FORWARD];
+    // Microsoft is listed only when the server offers it; the rest always
+    // show, an unavailable one disabled with its reason.
+    const order = [GMAIL, ...(on[MICROSOFT] ? [MICROSOFT] : []), IMAP, FORWARD];
     const recommended = order.find((key) => on[key]) || null;
     const ranked = [...order.filter((key) => on[key]), ...order.filter((key) => !on[key])];
     const make = {
       [GMAIL]: () => gmailCard(on[GMAIL], recommended === GMAIL),
+      [MICROSOFT]: () => microsoftCard(recommended === MICROSOFT),
       [IMAP]: () => imapCard(isAvailable(available, IMAP), recommended === IMAP, hosts),
       [FORWARD]: () => forwardCard(on[FORWARD], recommended === FORWARD),
     };
@@ -410,7 +459,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     }
     const off = button("Disconnect", { variant: "danger", iconName: "times" });
     off.id = "hunter-mail-disconnect";
-    off.addEventListener("click", () => disconnect(off, slot));
+    off.addEventListener("click", () => disconnect(off, slot, { notice: keptGrantNotice(data) }));
     body.append(actionRow(off), slot);
     return node;
   }
@@ -422,7 +471,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     const which = data.address ? `${data.address} (${mailProviderLabel(data.provider)})` : mailProviderLabel(data.provider);
     body.appendChild(el("p", "", `Hunter lost access to ${which}. ${syncErrorText(data.last_error_code)}`));
     const buttons = [];
-    if ([GMAIL, IMAP, FORWARD].includes(data.provider)) {
+    if ([GMAIL, MICROSOFT, IMAP, FORWARD].includes(data.provider)) {
       body.appendChild(el("p", "hunter-hint", "Reconnect to pick up where it stopped. Mail already matched stays."));
       const again = button("Reconnect", { variant: "primary", iconName: "rotate-right" });
       again.id = "hunter-mail-reconnect";
@@ -433,7 +482,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     }
     const off = button("Disconnect", { variant: "danger", iconName: "times" });
     off.id = "hunter-mail-disconnect";
-    off.addEventListener("click", () => disconnect(off, slot));
+    off.addEventListener("click", () => disconnect(off, slot, { notice: keptGrantNotice(data) }));
     buttons.push(off);
     body.append(actionRow(...buttons), slot, formHost);
     return node;
@@ -505,6 +554,9 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
     if (pendingOauthError) {
       showMessage(returned, pendingOauthError, "error");
       pendingOauthError = null;
+    } else if (disconnectNotice) {
+      showMessage(returned, disconnectNotice, "warn");
+      disconnectNotice = null;
     }
     const view = mailView(data);
     const state = { none: renderNone, pending: renderPending, active: renderActive, error: renderError }[view](data);
@@ -535,6 +587,7 @@ export function createMail(root, ctx, { navigate = (url) => window.location.assi
 
   function clear() {
     seq += 1;
+    disconnectNotice = null;
     root.replaceChildren();
   }
 

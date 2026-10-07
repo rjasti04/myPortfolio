@@ -17,8 +17,10 @@ import json
 import re
 import uuid
 from dataclasses import dataclass, field
+from email.parser import BytesParser
+from email.policy import default
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 from urllib.parse import urlsplit
 
 from server.hunter_worker import browser
@@ -143,7 +145,20 @@ class FormSite:
         return {"html": _read(self.vendor.name, "confirmation.html")}
 
     def submitted(self) -> list[bytes]:
-        return [body for path, body in self.posts if path == self.vendor.submit_path]
+        return [body for path, body, _type in self.posts if path == self.vendor.submit_path]
+
+    def fields_sent(self) -> dict[str, list]:
+        """The last submit's multipart fields: name -> [str or bytes]."""
+        sent = [(body, kind) for path, body, kind in self.posts if path == self.vendor.submit_path]
+        body, kind = sent[-1]
+        message = BytesParser(policy=default).parsebytes(f"Content-Type: {kind}\r\n\r\n".encode() + body)
+        fields: dict[str, list] = {}
+        for part in message.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            payload = part.get_payload(decode=True)
+            value = payload if part.get_filename() else payload.decode("utf-8")
+            fields.setdefault(name, []).append(value)
+        return fields
 
     async def respond(self, route: Any, request: Any) -> bool:
         parts = urlsplit(request.url)
@@ -162,7 +177,7 @@ class FormSite:
             else:
                 body = self.render_form()
         elif method == "POST" and path == vendor.submit_path:
-            self.posts.append((path, request.post_data_buffer or b""))
+            self.posts.append((path, request.post_data_buffer or b"", request.headers.get("content-type", "")))
             html = "application/json"
             if self.scenario == "uncertain":
                 status, body = 500, "{}"
@@ -173,7 +188,7 @@ class FormSite:
                 body = json.dumps(self._confirmed())
         elif method == "POST" and path == vendor.code_path:
             sent = request.post_data_buffer or b""
-            self.posts.append((path, sent))
+            self.posts.append((path, sent, request.headers.get("content-type", "")))
             html, body = "application/json", json.dumps(self._confirmed() if CODE.encode() in sent else {})
         elif method == "GET" and path == vendor.confirmation_path:
             body = _read(vendor.name, "confirmation.html")
@@ -228,6 +243,7 @@ class FakeBroker:
     codes: list = field(default_factory=list)
     seen: list = field(default_factory=list)
     events: list = field(default_factory=list)
+    on_click: Optional[Callable[[Any], Awaitable[None]]] = None
 
     async def resolve(self, fields: list[dict]) -> list[dict]:
         assert len(fields) <= 120
@@ -266,6 +282,8 @@ def fake_context(site: FormSite, job: Any, broker: FakeBroker, *, code_wait_seco
     async def prepare_click():
         # The journal: what had been sent when the click was recorded.
         broker.events.append(("journal", len(site.submitted())))
+        if broker.on_click is not None:
+            await broker.on_click(job.page)
 
     return RunContext(
         apply_url=site.vendor.apply_url, page=job.page, browser_job=job, vendor=site.vendor.name,

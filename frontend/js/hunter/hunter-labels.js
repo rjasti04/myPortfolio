@@ -159,16 +159,17 @@ export const MAIL_CLASSES = {
   not_job: "Not about a job",
 };
 
-/* `?mail=error&reason=` from `google_callback()`. */
+/* `?mail=error&reason=` from `google_callback()` and `microsoft_callback()`:
+   the return carries no provider, so each reads for either. */
 export const OAUTH_REASONS = {
   missing_state: "The sign-in link was incomplete. Start again from Email.",
   invalid_state: "The sign-in expired or came from another tab. Start again from Email.",
-  denied: "Google access was denied. Allow read-only access to connect.",
+  denied: "Access was denied at sign-in. Allow read-only mail access to connect.",
   not_permitted: "This account may not connect a mailbox.",
-  token_exchange_failed: "Google did not finish the sign-in. Try again in a minute.",
-  email_mismatch: "Google signed in a different address than the one you chose. Try again with the right account.",
-  scope_mismatch: "Read-only Gmail access was not granted. Try again and tick the Gmail permission.",
-  no_refresh_token: "Google did not grant lasting access. Remove Hunter in your Google account's third-party access, then connect again.",
+  token_exchange_failed: "Your mail provider did not finish the sign-in. Try again in a minute.",
+  email_mismatch: "The sign-in used a different address than the one you chose. Try again with the right account.",
+  scope_mismatch: "Read-only mail access was not granted. Try again and allow the mail permission.",
+  no_refresh_token: "Your mail provider did not grant lasting access. Remove Hunter from your account's connected apps, then connect again.",
 };
 
 export const WORKPLACE_TYPES = {
@@ -224,6 +225,54 @@ export const EVENT_TYPES = {
   unscheduled: "Taken off the schedule",
   auto_paused: "Automation paused",
   consent_expired: "Consent to automatic submission expired",
+};
+
+/* The Home board's eight columns (R86) and the column each status sits in.
+   A status this map does not know falls back by its group. */
+export const BOARD_COLUMNS = [
+  { id: "discovered", title: "Discovered" },
+  { id: "prepare", title: "To prepare" },
+  { id: "review", title: "Ready for review" },
+  { id: "applying", title: "Applying" },
+  { id: "applied", title: "Applied" },
+  { id: "responded", title: "Responded" },
+  { id: "offer", title: "Offer" },
+  { id: "closed", title: "Closed" },
+];
+
+export const BOARD_COLUMN_OF = {
+  discovered: "discovered",
+  queued: "prepare",
+  tailoring: "prepare",
+  needs_input: "prepare",
+  ready_for_review: "review",
+  awaiting_submission: "applying",
+  scheduled: "applying",
+  submitting: "applying",
+  submit_uncertain: "applying",
+  awaiting_verification: "applying",
+  submitted: "applied",
+  responded: "responded",
+  interviewing: "responded",
+  offer: "offer",
+  rejected: "closed",
+  withdrawn: "closed",
+  skipped: "closed",
+  failed: "closed",
+  filtered_out: "closed",
+};
+
+/* `GET /automation/status`: the worker, in words (never colour alone). */
+export const WORKER_STATES = {
+  online: { label: "Worker online", tone: "ok" },
+  offline: { label: "Worker offline", tone: "warn" },
+  disabled: { label: "Automatic submission not available", tone: "muted" },
+};
+
+export const CONSENT_STATES = {
+  ok: { label: "Consent valid", tone: "ok" },
+  expiring: { label: "Consent expiring soon", tone: "warn" },
+  expired: { label: "Consent expired", tone: "danger" },
 };
 
 /* The kinds `verify.py` flags a tailored bullet with (`kind:token`). */
@@ -314,6 +363,12 @@ export function statusNextStep(status) {
 
 export function statusGroup(status) {
   return STATUSES[status]?.group ?? "progress";
+}
+
+export function boardColumn(status) {
+  if (Object.hasOwn(BOARD_COLUMN_OF, status)) return BOARD_COLUMN_OF[status];
+  const group = statusGroup(status);
+  return group === "closed" ? "closed" : group === "employer" ? "responded" : "prepare";
 }
 
 export function blockReasonLabel(code) {

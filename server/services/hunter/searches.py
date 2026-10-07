@@ -1,5 +1,9 @@
-"""Saved searches. Phase 1 stores the criteria and scores fit against them;
-polling boards for new matches is Phase 2 (spec P2-7)."""
+"""Saved searches: the criteria fit is scored against, and since Phase 2 the
+boards discovery polls for new matches (R77, `discovery.py`).
+
+New and edited searches are written as criteria version 2; a version-1 row
+(no `boards`, `hide_ghost` or `require_salary`) still reads with the defaults.
+"""
 
 import uuid
 
@@ -9,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.hunter import HunterApplication, HunterDocument, HunterPosting, HunterSearch
 from server.models.user import User
-from server.schemas.hunter import SearchCriteria, SearchIn, SearchOut, SearchPatch, SearchesOut
+from server.schemas.hunter import CRITERIA_VERSION, SearchCriteria, SearchIn, SearchOut, SearchPatch, SearchesOut
 from server.services.hunter.common import conflict, not_found, unprocessable, utcnow
 from server.services.hunter.profile import AUTO_MODES, refuse_auto_mode
 
@@ -92,6 +96,7 @@ async def create(db: AsyncSession, user: User, data: SearchIn) -> SearchOut:
         user_id=user.id,
         name=data.name.strip(),
         criteria=data.criteria.model_dump(mode="json"),
+        criteria_version=CRITERIA_VERSION,
         auto_queue=data.auto_queue,
         master_document_id=data.master_document_id,
         rewrite_level_override=data.rewrite_level_override,
@@ -118,6 +123,10 @@ async def patch(db: AsyncSession, user: User, search_id: uuid.UUID, data: Search
         search.paused_at = utcnow() if fields.pop("paused") else None
     if "name" in fields:
         fields["name"] = fields["name"].strip()
+    if fields.get("criteria") is not None:
+        fields["criteria_version"] = CRITERIA_VERSION
+    elif "criteria" in fields:
+        fields.pop("criteria")  # `criteria: null` leaves them as they are
     for name, value in fields.items():
         setattr(search, name, value)
     try:

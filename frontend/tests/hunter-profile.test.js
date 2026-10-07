@@ -83,21 +83,22 @@ describe('profile form (R38)', () => {
     assert.deepEqual(sections.map(legendOf), ['About you', 'How Hunter works', 'Pace & budget']);
   });
 
-  it('applies the AI budget and no-reply window now, and marks only pace as Phase 2', async () => {
-    const root = await mount();
+  it('keeps the AI budget, no-reply and follow-up windows, and the pace limits, with no Phase 2 marker (R84)', async () => {
+    const root = await mount({ ...PROFILE, follow_up_after_days: 7 });
     const pace = [...root.querySelectorAll('form > fieldset')][2];
-    for (const name of ['ai_daily_budget_usd', 'ghost_after_days']) {
+    for (const name of ['ai_daily_budget_usd', 'ghost_after_days', 'follow_up_after_days']) {
       const control = root.querySelector(`[name="${name}"]`);
       assert.equal(fieldsetOf(control), pace, `${name} sits directly in Pace & budget`);
-      assert.doesNotMatch(control.closest('.hunter-field').textContent, /Phase 2/, name);
     }
     assert.match(root.querySelector('[name="ai_daily_budget_usd"]').closest('.hunter-field').textContent, /up to \$5\.00 a day/);
-
-    const phase2 = pace.querySelector('.hunter-phase2');
-    assert.match(legendOf(phase2), /Phase 2/);
+    assert.doesNotMatch(pace.textContent, /Phase 2/);
+    assert.equal(pace.querySelector('.hunter-phase2'), null);
+    const limits = pace.querySelector('.hunter-pace');
     for (const name of ['pace_max_per_day', 'pace_min_interval_minutes', 'pace_active_start_min', 'pace_active_end_min',
       'pace_timezone', 'pace_active_days', 'per_company_cap_30d', 'max_open_per_company', 'max_ready_backlog']) {
-      assert.ok(phase2.contains(root.querySelector(`[name="${name}"]`)), name);
+      const control = root.querySelector(`[name="${name}"]`);
+      assert.ok(limits.contains(control), name);
+      assert.equal(control.disabled, false, name);
     }
   });
 

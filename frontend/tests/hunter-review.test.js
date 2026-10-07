@@ -471,3 +471,83 @@ describe('loading, errors and Esc (R35)', () => {
     assert.equal(root.hidden, true);
   });
 });
+
+describe('Phase 2 states (R85)', () => {
+  it('says when a scheduled card goes, that Hunter submits it, and offers Unschedule', async () => {
+    route('POST /api/hunter/applications/app1/unschedule', ok({}));
+    const value = detail((v) => {
+      v.application.status = 'scheduled';
+      v.allowed_actions = ['unschedule', 'skip'];
+      v.executor = 'form_bot';
+      v.scheduled_at = '2026-10-08T14:30:00Z';
+    });
+    const { root } = await openCard(value);
+    const next = root.querySelector('.hunter-next');
+    assert.match(next.querySelector('.hunter-next-text').textContent, /^Scheduled for .+2026/);
+    const who = next.querySelector('.hunter-executor');
+    assert.equal(who.dataset.executor, 'hunter');
+    assert.match(who.textContent, /^Hunter will submit this at .+2026/);
+
+    click(root.querySelector('#hunter-unschedule'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/unschedule')[0]), { version: 3 });
+    assert.equal(document.getElementById('hunter-status').textContent, 'Taken off the schedule. It is back in Ready for review.');
+  });
+
+  it('says "You submit" when the executor is the user', async () => {
+    const { root } = await openCard(detail());
+    const who = root.querySelector('.hunter-executor');
+    assert.equal(who.dataset.executor, 'user');
+    assert.match(who.textContent, /^You submit/);
+  });
+
+  it('explains submit_uncertain and resolves it either way behind a confirm', async () => {
+    route('POST /api/hunter/applications/app1/resolve-uncertain', ok({}));
+    const value = detail((v) => {
+      v.application.status = 'submit_uncertain';
+      v.allowed_actions = ['resolve_uncertain'];
+      v.executor = 'form_bot';
+    });
+    const { root } = await openCard(value);
+    assert.match(root.querySelector('.hunter-next-text').textContent, /saw no confirmation/);
+    assert.equal(root.querySelector('.hunter-executor'), null, 'past submission, nobody is named');
+
+    click(byText(root, 'button', 'It was submitted'));
+    assert.match(document.querySelector('.confirm-modal').textContent, /Mark it as submitted\?/);
+    assert.equal(confirmButton().classList.contains('is-destructive'), false, 'not styled as destructive');
+    click(cancelButton());
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/resolve-uncertain').length, 0);
+
+    click(byText(root, 'button', 'It was not submitted'));
+    assert.ok(confirmButton().classList.contains('is-destructive'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/resolve-uncertain')[0]), { outcome: 'not_submitted', version: 3 });
+
+    route('GET /api/hunter/applications/app1', () => ok(value));
+    click(byText(root, 'button', 'It was submitted'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/resolve-uncertain')[1]), { outcome: 'submitted', version: 3 });
+  });
+
+  it('labels the new event types and the worker actor in the history', async () => {
+    const value = detail((v) => {
+      v.events = [
+        { id: 1, event_type: 'auto_approved', from_status: null, to_status: null, actor: 'system', reason_code: null, created_at: '2026-10-07T10:00:00Z' },
+        { id: 2, event_type: 'lease_claimed', from_status: null, to_status: null, actor: 'worker', reason_code: null, created_at: '2026-10-07T11:00:00Z' },
+        { id: 3, event_type: 'submit_clicked', from_status: null, to_status: null, actor: 'worker', reason_code: null, created_at: '2026-10-07T11:01:00Z' },
+        { id: 4, event_type: 'transition', from_status: 'submitting', to_status: 'submit_uncertain', actor: 'worker', reason_code: 'confirmation_missing', created_at: '2026-10-07T11:02:00Z' },
+      ];
+    });
+    const { root } = await openCard(value);
+    const text = root.querySelector('.hunter-events').textContent;
+    assert.match(text, /Approved automatically · by Hunter/);
+    assert.match(text, /Hunter started submitting · by Hunter's browser/);
+    assert.match(text, /Hunter clicked submit/);
+    assert.match(text, /Submitting → Submission unconfirmed/);
+    assert.match(text, /The employer showed no confirmation/);
+    assert.doesNotMatch(text, /lease_claimed|submit_clicked|auto_approved|worker\b/);
+  });
+});

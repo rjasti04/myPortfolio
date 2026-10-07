@@ -245,7 +245,7 @@ describe('email settings', () => {
     assert.equal(dom.window.location.hash, '#mail');
 
     dom.window.history.replaceState(null, '', '/hunter.html?mail=connected');
-    assert.deepEqual(consumeMailReturn(), { text: 'Gmail connected.', tone: 'ok' });
+    assert.deepEqual(consumeMailReturn(), { text: 'Mailbox connected.', tone: 'ok' });
     assert.equal(consumeMailReturn(), null);
   });
 
@@ -264,7 +264,7 @@ describe('email settings', () => {
     }
     dom.window.history.replaceState(null, '', '/hunter.html?mail=error&reason=weird_new_code');
     const said = consumeMailReturn();
-    assert.match(said.text, /Something went wrong signing in to Google/);
+    assert.match(said.text, /Something went wrong at sign-in/);
     assert.doesNotMatch(said.text, /weird/);
     // Shown once: the next load has no stale error.
     const { root } = await mount(ok(STATUS));
@@ -317,5 +317,82 @@ describe('email settings', () => {
     assert.equal(card().querySelector('[role="alert"]'), null);
     assert.match(card().textContent, /Application received/);
     assert.match(card().textContent, /Sender not verified/);
+  });
+});
+
+describe('Microsoft mail (R75, R87)', () => {
+  const MS_ACTIVE = {
+    ...ACTIVE, provider: 'ms_graph_oauth', address: 'me@outlook.com',
+    providers_available: { google: true, imap: true, forward: false, ms_graph_oauth: true },
+    provider_revoked_on_disconnect: false,
+    disconnect_notice: 'Remove Hunter in your Microsoft account under Apps and services.',
+  };
+
+  it('shows no Microsoft card unless providers_available lists it', async () => {
+    const off = await mount(ok({ ...STATUS, providers_available: { ...STATUS.providers_available, ms_graph_oauth: false } }));
+    assert.equal(off.root.querySelector('[data-provider="ms_graph_oauth"]'), null);
+    off.root.remove();
+    const absent = await mount(ok(STATUS));
+    assert.equal(absent.root.querySelector('[data-provider="ms_graph_oauth"]'), null);
+  });
+
+  it('starts Outlook through POST /mail/microsoft/start and opens the returned https URL', async () => {
+    route('POST /api/hunter/mail/microsoft/start', ok({ auth_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x=1' }));
+    const { root, went } = await mount(ok({ ...STATUS, providers_available: { ...STATUS.providers_available, ms_graph_oauth: true } }));
+    const card = root.querySelector('[data-provider="ms_graph_oauth"]');
+    assert.match(card.textContent, /Outlook or Microsoft 365/);
+    click(card.querySelector('#hunter-mail-microsoft'));
+    await settle();
+    const call = find('POST', '/api/hunter/mail/microsoft/start')[0];
+    assert.equal(call.init.credentials, 'include');
+    assert.deepEqual(went, ['https://login.microsoftonline.com/common/oauth2/v2.0/authorize?x=1']);
+  });
+
+  it('refuses a non-https sign-in link', async () => {
+    route('POST /api/hunter/mail/microsoft/start', ok({ auth_url: 'javascript:alert(1)' }));
+    const { root, went } = await mount(ok({ ...STATUS, providers_available: { ...STATUS.providers_available, ms_graph_oauth: true } }));
+    click(root.querySelector('#hunter-mail-microsoft'));
+    await settle();
+    assert.deepEqual(went, []);
+    assert.match(root.querySelector('[data-provider="ms_graph_oauth"] [role="alert"]').textContent, /usable sign-in link/);
+  });
+
+  it('words token_revoked and graph_link_refused, and reconnects through Microsoft', async () => {
+    route('POST /api/hunter/mail/microsoft/start', ok({ auth_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?y=2' }));
+    const revoked = await mount(ok({ ...MS_ACTIVE, connected: false, state: 'error', last_error_code: 'token_revoked' }));
+    assert.match(revoked.root.textContent, /Microsoft stopped the connection: reconnect/);
+    click(revoked.root.querySelector('#hunter-mail-reconnect'));
+    await settle();
+    assert.equal(find('POST', '/api/hunter/mail/microsoft/start').length, 1);
+    assert.equal(find('DELETE', '/api/hunter/mail').length, 0);
+    revoked.root.remove();
+
+    const refused = await mount(ok({ ...MS_ACTIVE, last_error_code: 'graph_link_refused' }));
+    assert.match(refused.root.textContent, /link to somewhere other than Microsoft Graph/);
+    assert.doesNotMatch(refused.root.textContent, /graph_link_refused/);
+  });
+
+  it('shows the disconnect notice after disconnecting a provider that keeps its grant', async () => {
+    route('DELETE /api/hunter/mail', ok({}));
+    const { root } = await mount(ok(MS_ACTIVE));
+    route('GET /api/hunter/mail', ok({ ...STATUS, providers_available: MS_ACTIVE.providers_available }));
+    click(root.querySelector('#hunter-mail-disconnect'));
+    click(document.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.equal(find('DELETE', '/api/hunter/mail').length, 1);
+    const note = root.querySelector('#hunter-mail-return .hunter-msg--warn');
+    assert.equal(note.textContent, MS_ACTIVE.disconnect_notice);
+    assert.equal(note.getAttribute('role'), null);
+    assert.match(document.getElementById('hunter-status').textContent, /Remove Hunter in your Microsoft account/);
+  });
+
+  it('says nothing more after disconnecting Gmail, whose grant is revoked', async () => {
+    route('DELETE /api/hunter/mail', ok({}));
+    const { root } = await mount(ok({ ...ACTIVE, provider_revoked_on_disconnect: true, disconnect_notice: null }));
+    route('GET /api/hunter/mail', ok(STATUS));
+    click(root.querySelector('#hunter-mail-disconnect'));
+    click(document.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.equal(root.querySelector('#hunter-mail-return .hunter-msg'), null);
   });
 });

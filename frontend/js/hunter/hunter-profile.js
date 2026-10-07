@@ -4,18 +4,23 @@
  *
  * - About you: identity, contact, address (a country select), links and the
  *   regions you apply in (checkboxes holding the question catalog's codes).
- * - How Hunter works: the mode picker (the auto modes disabled under "Coming
- *   later (Phase 2)"), the rewrite level, the auto fit score, cover letters.
- * - Pace & budget: the AI budget and the no-reply window, which apply now,
- *   then a sub-group of pace and per-company limits marked Phase 2.
+ * - How Hunter works: the automation section (hunter-automation.js, fed by
+ *   `GET /hunter/automation/status`), the mode picker, the rewrite level, the
+ *   auto fit score, cover letters. The auto modes are selectable only when
+ *   the server's worker is enabled; otherwise they sit disabled under
+ *   "Coming later (Phase 2)". Choosing one opens the terms dialog, then saves
+ *   with `automation_terms_ack` and, when the server asks, a step-up.
+ * - Pace & budget: the AI budget, the no-reply and follow-up windows, the
+ *   pace and per-company limits, and a preview of the next slot.
  *
- * A pause the account lifecycle set reads in words (`PAUSE_REASONS`). Unsaved
+ * A pause reads in words (`PAUSE_REASONS`), with Resume unless the account
+ * lifecycle set it. Unsaved
  * edits hold Refresh behind a confirm (`ctx.setBeforeRefresh`) and arm a
  * `beforeunload` guard for as long as they last.
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, failureCard, formatDate, skeleton } from "../admin-ui.js";
+import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
 import {
   announce,
   busy,
@@ -24,12 +29,13 @@ import {
   field,
   input,
   isDenied,
-  message,
   select,
   send,
   showMessage,
 } from "./hunter-api.js";
-import { APPLY_MODES, PAUSE_REASONS, REWRITE_LEVELS, label, rewriteLevelLabel } from "./hunter-labels.js";
+import { APPLY_MODES, REWRITE_LEVELS, applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
+import { automationPanel, isAutoMode, pacePreview, termsDialog } from "./hunter-automation.js";
+import { dismissStepUp, withStepUp } from "./hunter-stepup.js";
 
 /** `APPLY_MODES` in display order, Phase 1 first. */
 export const MODES = Object.keys(APPLY_MODES);
@@ -167,7 +173,7 @@ function fieldset(title, className = "") {
   return node;
 }
 
-function modeRow(value, current, allowed) {
+function modeRow(value, current, allowed, autoOn) {
   const row = el("div", "hunter-mode");
   const radio = el("input");
   radio.type = "radio";
@@ -175,22 +181,28 @@ function modeRow(value, current, allowed) {
   radio.value = value;
   radio.id = `hunter-mode-${value}`;
   radio.checked = value === current;
-  radio.disabled = PHASE_2_MODES.has(value) || !allowed.has(value);
+  const later = PHASE_2_MODES.has(value) && !autoOn;
+  radio.disabled = later || (!allowed.has(value) && !(autoOn && PHASE_2_MODES.has(value)));
   const text = el("label", "hunter-mode-label");
   text.htmlFor = radio.id;
   const name = el("span", "hunter-mode-name", APPLY_MODES[value].label);
-  if (PHASE_2_MODES.has(value)) name.appendChild(badge("Phase 2", "muted"));
+  if (later) name.appendChild(badge("Phase 2", "muted"));
   else if (!allowed.has(value)) name.appendChild(badge("Unavailable", "muted"));
   text.append(name, el("span", "hunter-hint", APPLY_MODES[value].description));
   row.append(radio, text);
   return row;
 }
 
-/** The mode radios: the Phase 1 modes, then the auto modes disabled under
- *  "Coming later (Phase 2)". The checked radio is the value. */
-export function modePicker(current, available) {
+/** The mode radios. With `autoOn` (the worker is enabled) all six sit in one
+ *  group; otherwise the auto modes are disabled under "Coming later
+ *  (Phase 2)". The checked radio is the value. */
+export function modePicker(current, available, autoOn = false) {
   const allowed = new Set(available || []);
   const group = fieldset("Mode", "hunter-modes");
+  if (autoOn) {
+    for (const value of MODES) group.appendChild(modeRow(value, current, allowed, true));
+    return group;
+  }
   const later = el("div", "hunter-modes-later");
   const heading = el("p", "hunter-modes-later-title", "Coming later (Phase 2)");
   heading.id = "hunter-modes-later-title";
@@ -198,7 +210,7 @@ export function modePicker(current, available) {
   later.setAttribute("aria-labelledby", heading.id);
   later.appendChild(heading);
   for (const value of MODES) {
-    (PHASE_2_MODES.has(value) ? later : group).appendChild(modeRow(value, current, allowed));
+    (PHASE_2_MODES.has(value) ? later : group).appendChild(modeRow(value, current, allowed, false));
   }
   group.appendChild(later);
   return group;
@@ -235,7 +247,7 @@ export function createProfile(root, ctx = {}) {
     return discard;
   }
 
-  function render(profile) {
+  function render(profile, automation) {
     const { node, body } = card({ title: "Profile", iconName: "sliders" });
     const form = el("form", "hunter-form hunter-profile-form");
     form.noValidate = true;
@@ -281,7 +293,11 @@ export function createProfile(root, ctx = {}) {
 
     // --- How Hunter works ----------------------------------------------------
     const how = fieldset("How Hunter works");
-    how.appendChild(modePicker(profile.apply_mode, profile.available_modes));
+    const autoOn = Boolean(automation?.worker_enabled);
+    how.appendChild(
+      automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain })
+    );
+    how.appendChild(modePicker(profile.apply_mode, profile.available_modes, autoOn));
     const howGrid = el("div", "hunter-grid");
     const levels = Object.keys(REWRITE_LEVELS).map((level) => [level, rewriteLevelLabel(level)]);
     controls.default_rewrite_level = select(levels, profile.default_rewrite_level, { name: "default_rewrite_level" });
@@ -297,7 +313,7 @@ export function createProfile(root, ctx = {}) {
     if (profile.auto_min_fit_score !== undefined) {
       howGrid.appendChild(
         field("Minimum fit score for Auto (strong fits)", number("auto_min_fit_score", profile.auto_min_fit_score, 0, 100), {
-          hint: "0 to 100. Used once the auto modes arrive.",
+          hint: "0 to 100. Auto (strong fits) submits only jobs that score at least this.",
         })
       );
     }
@@ -315,9 +331,16 @@ export function createProfile(root, ctx = {}) {
         hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
       })
     );
+    if (profile.follow_up_after_days !== undefined) {
+      now.appendChild(
+        field("Suggest a follow-up after (days)", number("follow_up_after_days", profile.follow_up_after_days, 1, 60), {
+          hint: "Home lists a follow-up draft this many days after you apply. 1 to 60.",
+        })
+      );
+    }
     pace.appendChild(now);
 
-    const later = fieldset("Used when auto-apply arrives (Phase 2)", "hunter-phase2");
+    const later = fieldset("Pace and limits", "hunter-pace");
     const laterGrid = el("div", "hunter-grid");
     controls.pace_active_start_min = input("time", { name: "pace_active_start_min", value: toClock(profile.pace_active_start_min) });
     controls.pace_active_end_min = input("time", {
@@ -352,6 +375,7 @@ export function createProfile(root, ctx = {}) {
     });
     days.appendChild(dayList);
     later.appendChild(days);
+    later.appendChild(pacePreview(automation, profile));
     pace.appendChild(later);
 
     const save = button("Save profile", { variant: "primary", iconName: "check", type: "submit" });
@@ -377,7 +401,7 @@ export function createProfile(root, ctx = {}) {
       if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
       for (const name of [
         "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
-        "max_open_per_company", "max_ready_backlog", "ghost_after_days",
+        "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
       ]) {
         if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
       }
@@ -395,8 +419,11 @@ export function createProfile(root, ctx = {}) {
       return data;
     }
 
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    const modeRadio = (mode) => form.querySelector(`input[name="apply_mode"][value="${mode}"]`);
+
+    /** PUT the form. With `ack`, the terms were accepted: the body says so
+     *  and a step-up refusal asks once and retries once. */
+    async function saveProfile({ ack = false } = {}) {
       showMessage(status, "");
       const data = payload();
       if (!data.pace_active_days) {
@@ -404,45 +431,152 @@ export function createProfile(root, ctx = {}) {
         first.setAttribute("aria-invalid", "true");
         first.focus();
         showMessage(status, "Choose at least one active day.", "error");
-        return;
+        return false;
       }
+      if (ack) data.automation_terms_ack = true;
+      const request = () => send(`${API_BASE}/hunter/profile`, { method: "PUT", json: data, form });
+      const mine = seq;
       const result = await busy(save, () =>
-        send(`${API_BASE}/hunter/profile`, { method: "PUT", json: data, form })
+        ack ? withStepUp(ctx.user, request, { current: () => mine === seq }) : request()
       );
+      if (mine !== seq) return false;
+      if (result === null) {
+        showMessage(status, "Nothing was saved: the confirmation was cancelled.", "info");
+        return false;
+      }
       if (isDenied(result)) {
         ctx.onDenied?.();
-        return;
+        return false;
       }
       if (!result.ok) {
         showMessage(status, result.message, "error");
-        return;
+        return false;
       }
       for (const node of form.querySelectorAll('[aria-invalid="true"]')) node.removeAttribute("aria-invalid");
+      const before = profile.apply_mode;
       profile = result.data || profile;
       setDirty(false);
-      announce("Profile saved.", "ok");
       ctx.onProfile?.(result.data);
       // Regions decide which questions apply; the setup checklist counts them.
       ctx.invalidate?.("answers");
       ctx.invalidate?.("pipeline");
+      if (profile.apply_mode !== before) {
+        // The automation section and the preview follow the new mode.
+        await load();
+        announce(`Profile saved. Mode: ${applyModeLabel(profile.apply_mode)}.`, "ok");
+        root.querySelector(`#hunter-mode-${profile.apply_mode}`)?.focus();
+      } else {
+        announce("Profile saved.", "ok");
+      }
+      return true;
+    }
+
+    /** Turning an auto mode on: the terms, then the save (and step-up). A
+     *  cancel or a refusal puts the saved mode back. */
+    async function enableAuto(mode) {
+      const accepted = await termsDialog({ mode });
+      if (accepted && (await saveProfile({ ack: true }))) return;
+      if (!form.isConnected) return;
+      const previous = modeRadio(profile.apply_mode);
+      if (previous) previous.checked = true;
+      if (!accepted) announce("Automatic submission was not turned on.");
+    }
+
+    form.addEventListener("change", (event) => {
+      const target = event.target;
+      if (target?.name !== "apply_mode" || !target.checked) return;
+      if (isAutoMode(target.value) && !isAutoMode(profile.apply_mode)) enableAuto(target.value);
     });
 
-    if (profile.paused_at) {
-      const why = profile.paused_reason ? label(PAUSE_REASONS, profile.paused_reason) : "you paused Hunter";
-      body.appendChild(message(`Paused since ${formatDate(profile.paused_at, { time: false })}: ${why}.`, "warn"));
-    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const mode = form.querySelector('input[name="apply_mode"]:checked')?.value;
+      if (isAutoMode(mode) && !isAutoMode(profile.apply_mode)) enableAuto(mode);
+      else saveProfile();
+    });
+
     body.appendChild(form);
     root.replaceChildren(node);
     setDirty(false);
+  }
+
+  // --- Automation actions (R61, R84) ----------------------------------------
+
+  /** One automation POST, `btn` busy; on success the tab reloads and says
+   *  `done`. Errors sit in the automation section's slot. */
+  async function automationAction(btn, slot, request, done) {
+    const mine = seq;
+    const result = await busy(btn, request);
+    if (mine !== seq) return;
+    if (result === null) {
+      showMessage(slot, "Nothing changed: the confirmation was cancelled.", "info");
+      return;
+    }
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (!result.ok) {
+      showMessage(slot, result.message, "error");
+      return;
+    }
+    await load();
+    announce(done, "ok");
+    const heading = root.querySelector("#hunter-automation-title");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }
+
+  function pauseAll(btn, slot) {
+    return automationAction(
+      btn,
+      slot,
+      () => send(`${API_BASE}/hunter/automation/pause`, { method: "POST" }),
+      "Hunter is paused. Nothing is submitted until you resume."
+    );
+  }
+
+  function resumeAll(btn, slot) {
+    const mine = seq;
+    return automationAction(
+      btn,
+      slot,
+      () =>
+        withStepUp(ctx.user, () => send(`${API_BASE}/hunter/automation/resume`, { method: "POST" }), {
+          current: () => mine === seq,
+        }),
+      "Hunter resumed."
+    );
+  }
+
+  async function confirmAgain(btn, slot) {
+    if (!(await termsDialog({ again: true }))) return;
+    const mine = seq;
+    await automationAction(
+      btn,
+      slot,
+      () =>
+        withStepUp(
+          ctx.user,
+          () => send(`${API_BASE}/hunter/automation/confirm`, { method: "POST", json: { automation_terms_ack: true } }),
+          { current: () => mine === seq }
+        ),
+      "Consent to automatic submission confirmed for another 30 days."
+    );
   }
 
   async function load() {
     const mine = ++seq;
     ctx.setBeforeRefresh?.(beforeRefresh);
     if (!root.childNodes.length) root.replaceChildren(skeleton(6));
-    const result = await send(`${API_BASE}/hunter/profile`);
+    const [result, automation] = await Promise.all([
+      send(`${API_BASE}/hunter/profile`),
+      send(`${API_BASE}/hunter/automation/status`),
+    ]);
     if (mine !== seq) return false;
-    if (isDenied(result)) {
+    if (isDenied(result) || isDenied(automation)) {
       clear();
       ctx.onDenied?.();
       return false;
@@ -452,7 +586,8 @@ export function createProfile(root, ctx = {}) {
       return false;
     }
     ctx.onProfile?.(result.data);
-    render(result.data);
+    // A failed status only keeps the auto modes unavailable: it is not the page.
+    render(result.data, automation.ok ? automation.data : null);
     return true;
   }
 
@@ -460,6 +595,7 @@ export function createProfile(root, ctx = {}) {
      The next edit after a reload arms it again. */
   function clear() {
     seq += 1;
+    dismissStepUp();
     setDirty(false);
     root.replaceChildren();
   }

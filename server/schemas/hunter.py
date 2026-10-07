@@ -280,6 +280,32 @@ class DocumentUpdateIn(BaseModel):
 # --- searches -----------------------------------------------------------------
 
 
+MAX_SEARCH_BOARDS = 50
+# A board token as the vendor's own URLs carry it: Greenhouse and Lever slugs,
+# an Ashby organisation name. Letters, digits, `-` and `_` only - no slash, dot,
+# scheme or query - so a token can only ever name a path segment on the
+# vendor's fixed API host.
+BOARD_TOKEN_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"
+
+
+class SearchBoard(BaseModel):
+    """A public job board a search polls (R77)."""
+
+    ats: Literal["greenhouse", "lever", "ashby"]
+    token: Annotated[str, Field(min_length=1, max_length=100, pattern=BOARD_TOKEN_PATTERN)]
+    # Greenhouse and Lever run an EU instance; Ashby has one.
+    region: Literal["global", "eu"] = "global"
+
+    @model_validator(mode="after")
+    def _region_fits(self):
+        if self.ats == "ashby" and self.region != "global":
+            raise ValueError("ashby has no regional boards")
+        if self.ats in ("greenhouse", "lever"):
+            # Their slugs are case-insensitive; one spelling keeps one board row.
+            self.token = self.token.lower()
+        return self
+
+
 class SearchCriteria(BaseModel):
     roles: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=20)] = []
     keywords: Annotated[list[Annotated[str, Field(min_length=1, max_length=60)]], Field(max_length=30)] = []
@@ -290,6 +316,25 @@ class SearchCriteria(BaseModel):
     seniority: Annotated[list[Seniority], Field(max_length=9)] = []
     min_salary: Optional[Annotated[int, Field(ge=0, le=10_000_000)]] = None
     salary_currency: Optional[Annotated[str, Field(pattern=r"^[A-Z]{3}$")]] = None
+    # Version 2 (R77, R80). A version-1 row has none of these keys and parses
+    # with the defaults.
+    boards: Annotated[list[SearchBoard], Field(max_length=MAX_SEARCH_BOARDS)] = []
+    hide_ghost: bool = True
+    require_salary: bool = False
+
+    @field_validator("boards")
+    @classmethod
+    def _distinct_boards(cls, value):
+        seen, kept = set(), []
+        for board in value:
+            key = (board.ats, board.region, board.token.lower())
+            if key not in seen:
+                seen.add(key)
+                kept.append(board)
+        return kept
+
+
+CRITERIA_VERSION = 2
 
 
 class SearchIn(BaseModel):

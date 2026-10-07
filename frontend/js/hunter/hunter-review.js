@@ -19,6 +19,11 @@
  * than a silent overwrite; on one the card reloads. A failed tailoring reloads
  * too, because the server parks the application in `needs_input`.
  *
+ * Phase 2 (R85): a `scheduled` card says when ("Scheduled for {local time}")
+ * and offers Unschedule; a `submit_uncertain` one explains itself and offers
+ * "It was submitted" and "It was not submitted", each behind a confirm; and
+ * until submission the card says who submits, from `executor`.
+ *
  * Esc is handled on the card itself, never on `document`, so it does not
  * fight the page's other Esc handlers, and focus goes back to the tile or
  * next-step button for this application, looked up afresh by its
@@ -26,7 +31,7 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, icon, badge, card, timeCell } from "../admin-ui.js";
+import { el, icon, badge, card, formatDate, timeCell } from "../admin-ui.js";
 import {
   CONFLICT_CODES,
   announce,
@@ -66,13 +71,20 @@ const DIFF_KINDS = {
   added: { label: "Added", tone: "ok" },
   removed: { label: "Removed", tone: "danger" },
 };
-const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hunter" };
+const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hunter's browser" };
 
 /* `pipeline.OUTCOMES`: the fallback when a detail carries no allowed_outcomes. */
 const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];
 const CONFIRMED_OUTCOMES = new Set(["rejected", "withdrawn"]);
 const OUTCOME_STATUSES = new Set(["submitted", "responded", "interviewing", "offer"]);
-const ACTION_ORDER = ["approve", "tailor", "applied", "outcome", "skip"];
+const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "skip"];
+/* `ApplicationDetailOut.executor` values for which Hunter submits (R55). */
+const BOT_EXECUTORS = new Set(["form_bot", "portal_bot"]);
+/* Statuses where who submits is still ahead. */
+const BEFORE_SUBMIT = new Set([
+  "queued", "tailoring", "needs_input", "ready_for_review", "awaiting_submission", "scheduled", "submitting",
+  "awaiting_verification",
+]);
 const REWRITE_OPTIONS = [["", "Profile default"], ...[0, 1, 2, 3].map((level) => [String(level), rewriteLevelLabel(level)])];
 
 /** The posting's host without "www.", or "" for anything that is not http(s). */
@@ -92,6 +104,7 @@ function joinWords(parts) {
 
 /** The action this status is waiting on, which the panel shows first. */
 function primaryAction(status, allowed) {
+  if (status === "submit_uncertain" && allowed.includes("resolve_uncertain")) return "resolve_uncertain";
   if (status === "ready_for_review" && allowed.includes("approve")) return "approve";
   if (status === "awaiting_submission" && allowed.includes("applied")) return "applied";
   if (OUTCOME_STATUSES.has(status) && allowed.includes("outcome")) return "outcome";
@@ -424,8 +437,20 @@ export function createReview(root, ctx) {
     const variant = (name) => (name === primary ? "primary" : "quiet");
     const section = el("section", "hunter-review-section hunter-actions hunter-next");
     section.appendChild(el("h3", "hunter-subtitle", "Next step"));
-    const step = statusNextStep(status);
+    const bot = BOT_EXECUTORS.has(detail.executor);
+    const step =
+      status === "scheduled" && detail.scheduled_at
+        ? `Scheduled for ${formatDate(detail.scheduled_at)}.`
+        : statusNextStep(status);
     if (step) section.appendChild(el("p", "hunter-next-text", step));
+    if (BEFORE_SUBMIT.has(status)) {
+      let who = "You submit this on the employer's site.";
+      if (bot && detail.scheduled_at) who = `Hunter will submit this at ${formatDate(detail.scheduled_at)}.`;
+      else if (bot) who = status === "ready_for_review" ? "Hunter will submit this once you approve it." : "Hunter will submit this.";
+      const line = el("p", "hunter-executor", who);
+      line.dataset.executor = bot ? "hunter" : "user";
+      section.appendChild(line);
+    }
     if (status === "needs_input" && application.block_reason) {
       section.appendChild(message(`Waiting on: ${blockReasonLabel(application.block_reason)}`, "warn"));
     }
@@ -449,11 +474,70 @@ export function createReview(root, ctx) {
               accepted_claims: claims.boxes.filter((box) => box.checked).map((box) => box.value),
               version,
             },
-            "Approved. Submit it on the employer's site, then mark it applied.",
+            bot
+              ? "Approved. Hunter will submit it at the next open slot."
+              : "Approved. Submit it on the employer's site, then mark it applied.",
             { btn: approve }
           )
         );
         return approve;
+      },
+
+      unschedule() {
+        const off = button("Unschedule", { variant: variant("unschedule"), iconName: "pause" });
+        off.id = "hunter-unschedule";
+        off.addEventListener("click", () =>
+          act(
+            `${API_BASE}/hunter/applications/${id}/unschedule`,
+            { version },
+            "Taken off the schedule. It is back in Ready for review.",
+            { btn: off }
+          )
+        );
+        return off;
+      },
+
+      resolve_uncertain() {
+        const wrap = el("div", "hunter-resolve");
+        wrap.appendChild(
+          el(
+            "p",
+            "hunter-hint",
+            "Look for a confirmation email from the employer, or sign in to their site, then say what happened. Hunter will not try again on its own."
+          )
+        );
+        const row = el("div", "hunter-action-row");
+        const yes = button("It was submitted", { variant: "primary", iconName: "check" });
+        const no = button("It was not submitted", { iconName: "times" });
+        const resolve = async (btn, outcome) => {
+          const submitted = outcome === "submitted";
+          const ok = await confirmFirst(
+            submitted
+              ? {
+                  title: "Mark it as submitted?",
+                  body: "This records the application as sent and keeps its resume as the record.",
+                  confirmLabel: "It was submitted",
+                  destructive: false,
+                }
+              : {
+                  title: "Mark it as not submitted?",
+                  body: "It goes back to Ready for review, so you can approve it again or submit it yourself.",
+                  confirmLabel: "It was not submitted",
+                }
+          );
+          if (!ok) return;
+          act(
+            `${API_BASE}/hunter/applications/${id}/resolve-uncertain`,
+            { outcome, version },
+            submitted ? "Marked as submitted." : "Back in Ready for review.",
+            { btn }
+          );
+        };
+        yes.addEventListener("click", () => resolve(yes, "submitted"));
+        no.addEventListener("click", () => resolve(no, "not_submitted"));
+        row.append(yes, no);
+        wrap.appendChild(row);
+        return wrap;
       },
 
       tailor() {
@@ -574,7 +658,7 @@ export function createReview(root, ctx) {
       if (!allowed.includes(name)) continue;
       const node = builders[name]();
       if (!node) continue;
-      if (name === primary || node.tagName === "FORM") section.appendChild(node);
+      if (name === primary || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
       else row.appendChild(node);
     }
     if (row.childNodes.length) section.appendChild(row);

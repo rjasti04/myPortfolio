@@ -65,6 +65,19 @@ HUNTER_PATHS = [
     "/hunter/suggestions/{}/approve",
     "/hunter/suggestions/{}/decline",
     "/hunter/metrics",
+    # Phase 2 (R88): automation, pipeline moves, follow-ups, export, Microsoft mail.
+    "/hunter/automation/status",
+    "/hunter/automation/confirm",
+    "/hunter/automation/pause",
+    "/hunter/automation/resume",
+    "/hunter/applications/{}/unschedule",
+    "/hunter/applications/{}/resolve-uncertain",
+    "/hunter/applications/{}/move",
+    "/hunter/follow-ups",
+    "/hunter/follow-ups/{}/sent",
+    "/hunter/follow-ups/{}/dismiss",
+    "/hunter/applications/export",
+    "/hunter/mail/microsoft/start",
 ]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.

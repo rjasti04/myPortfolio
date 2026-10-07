@@ -692,11 +692,14 @@ class FormAdapter(Adapter):
     # --- the run ------------------------------------------------------------------------
 
     async def _ready(self, page: Any) -> bool:
+        """Whether the form rendered. A closed-posting marker ends the wait
+        too, so a closed posting does not cost the whole timeout."""
+        wanted = ", ".join((self.ready_selector, *self.closed_selectors))
         try:
-            await page.wait_for_selector(self.ready_selector, state="attached", timeout=self.ready_timeout_ms)
-            return True
+            await page.wait_for_selector(wanted, state="attached", timeout=self.ready_timeout_ms)
         except Exception:  # noqa: BLE001 - not there: closed, changed or a wall
             return False
+        return await page.locator(self.ready_selector).count() > 0
 
     async def run(self, ctx: RunContext) -> Outcome:
         page = ctx.page

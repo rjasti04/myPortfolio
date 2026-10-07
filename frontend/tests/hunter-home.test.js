@@ -339,3 +339,32 @@ describe('adding a job (R34)', () => {
     assert.equal(find('POST', '/api/hunter/links').length, 0);
   });
 });
+
+describe('Phase 2 states on Home (R85)', () => {
+  it('puts an unconfirmed submission first in "Your next steps", and labels the new states on the board', async () => {
+    route('GET /api/hunter/applications', ok({
+      items: [
+        app({ id: 'q', status: 'queued' }),
+        app({ id: 'u', status: 'submit_uncertain', title: 'Unsure' }),
+        app({ id: 's', status: 'scheduled' }),
+        app({ id: 'v', status: 'awaiting_verification' }),
+        app({ id: 'm', status: 'submitting' }),
+      ],
+      counts: { queued: 1, submit_uncertain: 1, scheduled: 1, awaiting_verification: 1, submitting: 1 },
+    }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+
+    const steps = [...root.querySelectorAll('#hunter-needs-input .hunter-next-step')];
+    assert.equal(steps[0].dataset.status, 'submit_uncertain');
+    assert.match(steps[0].textContent, /Submission unconfirmed/);
+    assert.match(steps[0].textContent, /say whether it went through/);
+
+    const titles = [...root.querySelectorAll('.hunter-column-title span:first-child')].map((node) => node.textContent);
+    for (const text of ['Scheduled', 'Submitting', 'Awaiting verification', 'Submission unconfirmed']) {
+      assert.ok(titles.includes(text), text);
+    }
+    assert.doesNotMatch(root.textContent, /submit_uncertain|awaiting_verification/);
+  });
+});

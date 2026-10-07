@@ -1,0 +1,535 @@
+"""R77, R79: board polling, driven through httpx.MockTransport and a stub
+resolver, so nothing here touches the network.
+
+The test database lives for the whole session, so every test names boards of
+its own (a random token), and `staff_with_search` first disables every board
+already there: a board left due by one test would otherwise be polled by the
+next one's transport.
+"""
+
+import html
+import json
+import uuid
+from datetime import timedelta
+
+import httpx
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import select, update
+
+from server.config import settings
+from server.models.hunter import HunterApplication, HunterBoard, HunterPosting, HunterProfile, HunterSearch
+from server.schemas.hunter import SearchCriteria
+from server.services.hunter import discovery, fetch, postings
+from server.services.hunter.common import utcnow
+from tests.backend.hunter_helpers import db_session, make_account
+
+PUBLIC = "93.184.216.34"
+JD = (
+    "Acme is hiring a Senior Backend Engineer to build payment services in Python and PostgreSQL. "
+    "You will own Kafka pipelines, write design documents and mentor engineers across the team."
+)
+EVERGREEN_JD = JD + " We are always looking to grow our talent community for future opportunities."
+UUIDS = [str(uuid.UUID(int=n + 1)) for n in range(10)]
+
+
+async def resolver(_host):
+    return [PUBLIC]
+
+
+async def quiet_boards():
+    async with db_session() as db:
+        await db.execute(update(HunterBoard).values(disabled_at=utcnow()))
+        await db.commit()
+
+
+class Vendor:
+    """A MockTransport answering the list APIs from a dict of path -> handler."""
+
+    def __init__(self):
+        self.routes = {}
+        self.requests: list[httpx.Request] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        route = self.routes.get(request.url.path)
+        return route(request) if route else httpx.Response(404, json={})
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handler)
+
+    def hits(self, path):
+        return [r for r in self.requests if r.url.path == path]
+
+
+def token() -> str:
+    return f"tok{uuid.uuid4().hex[:10]}"
+
+
+def gh_job(job_id, title="Senior Backend Engineer", content=JD, **extra):
+    return {
+        "id": job_id, "title": title, "absolute_url": f"https://acme.example/jobs?gh_jid={job_id}",
+        "location": {"name": "Remote - US"}, "updated_at": "2026-10-01T00:00:00Z",
+        "content": html.escape(f"<p>{content}</p>"), "company_name": "Acme", **extra,
+    }
+
+
+def gh(jobs, etag='"v1"'):
+    def answer(_request):
+        return httpx.Response(200, json={"jobs": jobs}, headers={"ETag": etag} if etag else {})
+
+    return answer
+
+
+async def staff_with_search(async_client, label, *, boards, auto_queue=False, fresh=True, **criteria):
+    if fresh:
+        await quiet_boards()
+    account = await make_account(async_client, label)
+    response = await async_client.post(
+        "/api/hunter/searches",
+        json={"name": f"s-{uuid.uuid4().hex[:6]}", "auto_queue": auto_queue, "poll_interval_minutes": 60,
+              "criteria": {"boards": boards, **criteria}},
+        headers=account.headers,
+    )
+    assert response.status_code == 201, response.text
+    return account, response.json()["id"]
+
+
+async def run(vendor, now):
+    return await discovery.run_pass(db_session, now=now, transport=vendor.transport, resolver=resolver)
+
+
+async def board_row(ats, tok, region="global") -> HunterBoard:
+    async with db_session() as db:
+        return await db.scalar(
+            select(HunterBoard).where(HunterBoard.ats == ats, HunterBoard.board_token == tok,
+                                      HunterBoard.region == region)
+        )
+
+
+async def rows(user_id):
+    async with db_session() as db:
+        return (
+            await db.execute(
+                select(HunterPosting, HunterApplication)
+                .join(HunterApplication, HunterApplication.posting_id == HunterPosting.id)
+                .where(HunterPosting.user_id == user_id)
+                .order_by(HunterPosting.external_id)
+            )
+        ).all()
+
+
+# --- SearchCriteria v2 -------------------------------------------------------------------------
+
+
+def test_v1_criteria_still_parse_with_the_v2_defaults():
+    criteria = SearchCriteria(**{"roles": ["Backend Engineer"], "min_salary": 100000})
+    assert criteria.boards == [] and criteria.hide_ghost is True and criteria.require_salary is False
+
+
+@pytest.mark.parametrize("bad", ["acme/jobs", "acme.com", "https://boards.greenhouse.io/acme", "-acme", "a" * 101, ""])
+def test_a_board_token_is_a_bare_slug(bad):
+    with pytest.raises(ValidationError):
+        SearchCriteria(boards=[{"ats": "greenhouse", "token": bad}])
+
+
+def test_boards_are_bounded_distinct_and_regional_only_where_the_vendor_is():
+    with pytest.raises(ValidationError):
+        SearchCriteria(boards=[{"ats": "lever", "token": f"t{n}"} for n in range(51)])
+    with pytest.raises(ValidationError):
+        SearchCriteria(boards=[{"ats": "ashby", "token": "acme", "region": "eu"}])
+    criteria = SearchCriteria(boards=[{"ats": "lever", "token": "Acme"}, {"ats": "lever", "token": "acme"}])
+    assert [(b.ats, b.token, b.region) for b in criteria.boards] == [("lever", "acme", "global")]
+
+
+@pytest.mark.asyncio
+async def test_new_and_edited_searches_are_criteria_version_2(async_client):
+    account, search_id = await staff_with_search(async_client, "disc-version", boards=[])
+    async with db_session() as db:
+        await db.execute(update(HunterSearch).where(HunterSearch.id == uuid.UUID(search_id)).values(criteria_version=1))
+        await db.commit()
+    response = await async_client.patch(f"/api/hunter/searches/{search_id}", json={"criteria": {"roles": ["SRE"]}},
+                                        headers=account.headers)
+    assert response.status_code == 200, response.text
+    async with db_session() as db:
+        assert (await db.get(HunterSearch, uuid.UUID(search_id))).criteria_version == 2
+
+
+# --- the matcher --------------------------------------------------------------------------------
+
+
+def listed(title="Senior Backend Engineer", jd=JD, locations=("Austin, TX",), workplace=None, employment=None):
+    description = postings.JobDescription(
+        jd_text=jd, title=title, locations=list(locations), workplace_type=workplace, employment_type=employment,
+    )
+    link = postings.links.classify("https://boards.greenhouse.io/acme/jobs/1")
+    return discovery.Listed(link, description, link.canonical_url)
+
+
+@pytest.mark.parametrize(
+    "criteria, job, expected",
+    [
+        ({"roles": ["Backend Engineer"]}, {}, True),
+        ({"roles": ["Data Scientist"]}, {}, False),
+        ({"keywords": ["kafka"]}, {}, True),
+        ({"keywords": ["golang"]}, {}, False),
+        ({"exclude_keywords": ["python"]}, {}, False),
+        ({"exclude_keywords": ["clearance"]}, {}, True),
+        ({"locations": ["Austin"]}, {}, True),
+        ({"locations": ["Berlin"]}, {}, False),
+        ({"locations": ["Berlin"]}, {"locations": ()}, True),
+        ({"locations": ["Berlin"], "workplace_types": ["remote"]}, {"locations": ("Remote - EU",)}, True),
+        ({"workplace_types": ["onsite"]}, {"workplace": "remote"}, False),
+        ({"workplace_types": ["remote"]}, {"workplace": "remote"}, True),
+        ({"employment_types": ["full_time"]}, {"employment": "Full-time"}, True),
+        ({"employment_types": ["contract"]}, {"employment": "FullTime"}, False),
+        ({"employment_types": ["contract"]}, {"employment": None}, True),
+        ({"seniority": ["senior"]}, {}, True),
+        ({"seniority": ["junior"]}, {}, False),
+        ({"seniority": ["mid"]}, {"title": "Backend Engineer"}, True),
+        ({"min_salary": 900000}, {}, True),
+    ],
+)
+def test_the_criteria_matcher(criteria, job, expected):
+    assert discovery.matches(SearchCriteria(**criteria), listed(**job)) is expected
+
+
+# --- polling --------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_new_posting_its_etag_a_304_and_a_duplicate(async_client):
+    tok = token()
+    account, search_id = await staff_with_search(
+        async_client, "disc-new", boards=[{"ats": "greenhouse", "token": tok}], roles=["Backend Engineer"],
+    )
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    vendor.routes[path] = gh([gh_job(101), gh_job(102, title="Office Manager")])
+    now = utcnow()
+    await run(vendor, now)
+
+    [request] = vendor.hits(path)
+    assert request.url.host == "boards-api.greenhouse.io" and request.url.params["content"] == "true"
+    assert "if-none-match" not in request.headers
+    [(posting, application)] = await rows(account.user_id)
+    assert posting.canonical_key == f"greenhouse:{tok}:101"
+    assert (posting.source, posting.source_kind, str(posting.search_id)) == ("board", "board_poll", search_id)
+    assert posting.board_id is not None and posting.jd_source == "ats_api" and "Kafka pipelines" in posting.jd_text
+    assert posting.company == "Acme" and posting.workplace_type == "remote" and posting.ghost_score is not None
+    assert application.status == "discovered" and str(application.search_id) == search_id
+    board = await board_row("greenhouse", tok)
+    assert board.etag == '"v1"' and board.last_http_status == 200
+    async with db_session() as db:
+        assert (await db.get(HunterSearch, uuid.UUID(search_id))).last_matched_at is not None
+
+    # Not due yet: nothing is fetched.
+    await run(vendor, now + timedelta(minutes=30))
+    assert len(vendor.hits(path)) == 1
+
+    # Due: the ETag goes back, and a 304 moves only the schedule.
+    vendor.routes[path] = lambda _r: httpx.Response(304)
+    later = now + timedelta(minutes=61)
+    await run(vendor, later)
+    assert vendor.hits(path)[-1].headers["if-none-match"] == '"v1"'
+    board = await board_row("greenhouse", tok)
+    assert board.last_http_status == 304 and board.etag == '"v1"'
+    assert board.next_poll_at.replace(tzinfo=None) == (later + timedelta(minutes=60)).replace(tzinfo=None)
+    assert len(await rows(account.user_id)) == 1
+
+    # The same job again plus a new one: one posting more, never a second 101.
+    vendor.routes[path] = gh([gh_job(101), gh_job(103)], etag='"v2"')
+    await run(vendor, later + timedelta(minutes=61))
+    assert [p.external_id for p, _ in await rows(account.user_id)] == ["101", "103"]
+    assert (await board_row("greenhouse", tok)).etag == '"v2"'
+
+
+@pytest.mark.asyncio
+async def test_a_pasted_posting_is_not_created_twice(async_client):
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-paste", boards=[{"ats": "greenhouse", "token": tok}])
+    async with db_session() as db:
+        db.add(HunterPosting(
+            id=uuid.uuid4(), user_id=account.user_id, canonical_key=f"greenhouse:{tok}:201", source="link",
+            source_kind="paste", target="greenhouse", external_id="201", locations=[], created_at=utcnow(),
+        ))
+        await db.commit()
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(201)])
+    await run(vendor, utcnow())
+    async with db_session() as db:
+        found = (await db.execute(select(HunterPosting).where(HunterPosting.user_id == account.user_id))).scalars().all()
+    assert len(found) == 1 and found[0].source_kind == "paste" and found[0].board_id is not None
+
+
+@pytest.mark.asyncio
+async def test_a_posting_no_longer_listed_is_closed_and_one_listed_again_is_relisted(async_client):
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-close", boards=[{"ats": "greenhouse", "token": tok}])
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    now = utcnow()
+    vendor.routes[path] = gh([gh_job(301)], etag=None)
+    await run(vendor, now)
+    vendor.routes[path] = gh([], etag=None)
+    await run(vendor, now + timedelta(minutes=61))
+    [(posting, _)] = await rows(account.user_id)
+    assert posting.closed_at is not None
+    closed_at = posting.closed_at
+
+    vendor.routes[path] = gh([gh_job(301)], etag=None)
+    await run(vendor, now + timedelta(minutes=122))
+    [(posting, _)] = await rows(account.user_id)
+    assert posting.closed_at == closed_at and posting.last_seen_at > posting.closed_at
+    assert "relisted" in posting.ghost_reasons
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "criteria, auto_queue, job, status, reason",
+    [
+        ({}, False, {}, "discovered", None),
+        ({}, True, {}, "queued", None),
+        ({"hide_ghost": True}, True,
+         {"content": EVERGREEN_JD, "first_published": "2026-01-01T00:00:00Z"}, "filtered_out", "ghost_suspected"),
+        ({"hide_ghost": False}, False,
+         {"content": EVERGREEN_JD, "first_published": "2026-01-01T00:00:00Z"}, "discovered", None),
+        ({"require_salary": True}, True, {}, "filtered_out", "salary_missing"),
+    ],
+)
+async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_queue, job, status, reason):
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-filter", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=auto_queue, **criteria
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(401, **job)])
+    await run(vendor, utcnow())
+    [(posting, application)] = await rows(account.user_id)
+    assert (application.status, application.block_reason) == (status, reason)
+
+
+def lever_job(n, minimum=90000, maximum=120000, currency="USD"):
+    return {
+        "id": UUIDS[n], "text": "Senior Backend Engineer", "hostedUrl": f"https://jobs.lever.co/x/{UUIDS[n]}",
+        "applyUrl": f"https://jobs.lever.co/x/{UUIDS[n]}/apply", "descriptionPlain": JD, "createdAt": 1790000000000,
+        "categories": {"commitment": "Full-time", "location": "Berlin"}, "workplaceType": "hybrid",
+        "salaryRange": {"min": minimum, "max": maximum, "currency": currency, "interval": "per-year-salary"},
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "floor, currency, status, reason",
+    [(150000, "USD", "filtered_out", "salary_below_min"), (100000, "USD", "queued", None),
+     (150000, "EUR", "queued", None)],
+)
+async def test_the_salary_floor_on_an_eu_lever_board(async_client, floor, currency, status, reason):
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-lever", boards=[{"ats": "lever", "token": tok, "region": "eu"}], auto_queue=True,
+        min_salary=floor, salary_currency=currency,
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v0/postings/{tok}"] = lambda _r: httpx.Response(200, json=[lever_job(0)])
+    await run(vendor, utcnow())
+    [request] = vendor.hits(f"/v0/postings/{tok}")
+    assert request.url.host == "api.eu.lever.co" and request.url.params["mode"] == "json"
+    [(posting, application)] = await rows(account.user_id)
+    assert posting.canonical_key == f"lever:{tok}:{UUIDS[0]}" and posting.employment_type == "full_time"
+    assert posting.canonical_url.startswith("https://jobs.eu.lever.co/")
+    assert (application.status, application.block_reason) == (status, reason)
+
+
+@pytest.mark.asyncio
+async def test_an_ashby_board_with_compensation(async_client):
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-ashby", boards=[{"ats": "ashby", "token": tok}])
+    payload = {"jobs": [
+        {"id": UUIDS[1], "title": "Backend Engineer", "location": "Remote", "isRemote": True,
+         "employmentType": "FullTime", "descriptionPlain": JD, "publishedAt": "2026-09-30T00:00:00.000+00:00",
+         "jobUrl": f"https://jobs.ashbyhq.com/{tok}/{UUIDS[1]}", "isListed": True,
+         "compensation": {"summaryComponents": [
+             {"compensationType": "Salary", "currencyCode": "USD", "minValue": 150000, "maxValue": 190000}]}},
+        {"id": UUIDS[2], "title": "Hidden", "isListed": False, "descriptionPlain": JD},
+    ]}
+    vendor = Vendor()
+    vendor.routes[f"/posting-api/job-board/{tok}"] = lambda _r: httpx.Response(200, json=payload)
+    await run(vendor, utcnow())
+    [(posting, _)] = await rows(account.user_id)
+    assert posting.canonical_key == f"ashby:{tok.lower()}:{UUIDS[1]}"
+    assert (posting.salary_min, posting.salary_max, posting.salary_currency) == (150000, 190000, "USD")
+    assert vendor.hits(f"/posting-api/job-board/{tok}")[0].url.params["includeCompensation"] == "true"
+
+
+@pytest.mark.asyncio
+async def test_failures_back_off_and_the_tenth_disables(async_client):
+    tok = token()
+    await staff_with_search(async_client, "disc-fail", boards=[{"ats": "greenhouse", "token": tok}])
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    vendor.routes[path] = lambda _r: httpx.Response(503)
+    now = utcnow()
+    gaps = []
+    for _ in range(10):
+        await run(vendor, now)
+        board = await board_row("greenhouse", tok)
+        gaps.append(board.next_poll_at.replace(tzinfo=None) - now.replace(tzinfo=None))
+        now = now + gaps[-1] + timedelta(seconds=1)
+    hours = [gap / timedelta(hours=1) for gap in gaps]
+    assert hours[:4] == [6, 12, 24, 24] and set(hours[3:]) == {24}
+    assert board.consecutive_failures == 10 and board.disabled_at is not None and board.last_http_status == 503
+    await run(vendor, now + timedelta(days=2))
+    assert len(vendor.hits(path)) == 10
+
+
+@pytest.mark.asyncio
+async def test_new_applications_are_capped_per_user_per_day(async_client, monkeypatch):
+    monkeypatch.setattr(settings, "HUNTER_DISCOVERY_MAX_NEW_PER_DAY", 2)
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-cap", boards=[{"ats": "greenhouse", "token": tok}])
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(500 + n) for n in range(5)])
+    await run(vendor, utcnow())
+    assert len(await rows(account.user_id)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["profile_paused", "profile_suspended", "search_paused", "not_staff"])
+async def test_a_paused_or_suspended_user_is_not_polled_for(async_client, state):
+    tok = token()
+    account, search_id = await staff_with_search(
+        async_client, "disc-paused", boards=[{"ats": "greenhouse", "token": tok}]
+    )
+    async with db_session() as db:
+        if state.startswith("profile"):
+            column = "paused_at" if state == "profile_paused" else "admin_suspended_at"
+            db.add(HunterProfile(user_id=account.user_id, contact_email=account.email, regions=[],
+                                 skills_inventory=[], links=[], **{column: utcnow()}))
+        elif state == "search_paused":
+            await db.execute(update(HunterSearch).where(HunterSearch.id == uuid.UUID(search_id))
+                             .values(paused_at=utcnow()))
+        else:
+            from server.models.user import User
+
+            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None))
+        await db.commit()
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(601)])
+    await run(vendor, utcnow())
+    assert vendor.hits(f"/v1/boards/{tok}/jobs") == []
+    assert await rows(account.user_id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_leased_board_is_not_polled_twice(async_client):
+    tok = token()
+    await staff_with_search(async_client, "disc-lease", boards=[{"ats": "greenhouse", "token": tok}])
+    now = utcnow()
+    async with db_session() as db:
+        await discovery.register_boards(db, await discovery.interests(db), now)
+        board = await board_row("greenhouse", tok)
+        first = await discovery.lease_due(db, now, limit=1000)
+        second = await discovery.lease_due(db, now, limit=1000)
+    assert board.id in first and board.id not in second
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(701)])
+    await run(vendor, now + timedelta(minutes=1))
+    assert vendor.hits(f"/v1/boards/{tok}/jobs") == []
+    # Once the lease runs out, the board is due again.
+    await run(vendor, now + discovery.LEASE + timedelta(seconds=1))
+    assert len(vendor.hits(f"/v1/boards/{tok}/jobs")) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_off_allowlist_host_or_a_bad_token_is_never_fetched(async_client, monkeypatch):
+    tok = token()
+    await staff_with_search(async_client, "disc-ssrf", boards=[{"ats": "greenhouse", "token": tok}])
+    monkeypatch.setattr(discovery, "list_url", lambda board: "https://169.254.169.254/latest/meta-data")
+    vendor = Vendor()
+    await run(vendor, utcnow())
+    assert vendor.requests == []
+    board = await board_row("greenhouse", tok)
+    assert board.consecutive_failures == 1 and board.last_http_status is None
+    monkeypatch.undo()
+
+    with pytest.raises(fetch.FetchRefused):
+        discovery.list_url(HunterBoard(ats="greenhouse", region="global", board_token="../admin"))
+    with pytest.raises(fetch.FetchRefused):
+        discovery.list_url(HunterBoard(ats="greenhouse", region="global", board_token="x/y"))
+
+
+def test_list_urls_are_on_the_allowlist():
+    for ats, region in (("greenhouse", "global"), ("greenhouse", "eu"), ("lever", "global"), ("lever", "eu"),
+                        ("ashby", "global")):
+        assert fetch.host_allowed(discovery.list_url(HunterBoard(ats=ats, region=region, board_token="acme")))
+
+
+def test_a_malformed_payload_entry_is_skipped():
+    board = HunterBoard(ats="greenhouse", region="global", board_token="acme")
+    found = discovery.parse_listing(board, {"jobs": [None, {"id": "x"}, gh_job(9)]})
+    assert [job.link.external_id for job in found] == ["9"]
+    assert discovery.parse_listing(board, ["not", "a", "dict"]) == []
+
+
+# --- the API (R79) ------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_status(async_client):
+    tok = token()
+    account, search_id = await staff_with_search(
+        async_client, "disc-status", boards=[{"ats": "greenhouse", "token": tok}, {"ats": "lever", "token": tok}]
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(801)])
+    await run(vendor, utcnow())
+    response = await async_client.get("/api/hunter/discovery/status", headers=account.headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    [item] = response.json()["items"]
+    assert item["search_id"] == search_id and item["boards"] == 2 and item["found_last_24h"] == 1
+    assert item["last_polled_at"] and item["next_poll_at"] and item["last_matched_at"]
+    # The Lever board answered 404.
+    assert item["last_error"] == "board_http_error"
+
+
+@pytest.mark.asyncio
+async def test_poll_now_is_rate_limited(async_client):
+    tok = token()
+    account, search_id = await staff_with_search(async_client, "disc-poll", boards=[{"ats": "ashby", "token": tok}])
+    other, other_search = await staff_with_search(async_client, "disc-poll-other", boards=[], fresh=False)
+    first = await async_client.post(f"/api/hunter/searches/{search_id}/poll-now", headers=account.headers)
+    assert first.status_code == 202, first.text
+    assert first.json()["boards"] == 1
+    board = await board_row("ashby", tok)
+    assert board is not None and board.disabled_at is None
+    again = await async_client.post(f"/api/hunter/searches/{search_id}/poll-now", headers=account.headers)
+    assert again.status_code == 429 and again.json()["detail"] == "poll_too_soon"
+    # Another search of another user: its own budget, and never someone else's id.
+    assert (await async_client.post(f"/api/hunter/searches/{other_search}/poll-now",
+                                    headers=other.headers)).status_code == 202
+    foreign = await async_client.post(f"/api/hunter/searches/{search_id}/poll-now", headers=other.headers)
+    assert foreign.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_poll_now_re_enables_and_makes_the_board_due(async_client):
+    tok = token()
+    account, search_id = await staff_with_search(async_client, "disc-poll-due",
+                                                 boards=[{"ats": "greenhouse", "token": tok}])
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(901)])
+    now = utcnow()
+    await run(vendor, now)
+    async with db_session() as db:
+        await db.execute(update(HunterBoard).where(HunterBoard.board_token == tok)
+                         .values(disabled_at=now, next_poll_at=now + timedelta(days=1)))
+        await db.commit()
+    response = await async_client.post(f"/api/hunter/searches/{search_id}/poll-now", headers=account.headers)
+    assert response.status_code == 202
+    await run(vendor, utcnow() + timedelta(seconds=1))
+    hits = vendor.hits(f"/v1/boards/{tok}/jobs")
+    assert len(hits) == 2 and "if-none-match" not in hits[-1].headers
+    assert json.loads(json.dumps(response.json()))["search_id"] == search_id

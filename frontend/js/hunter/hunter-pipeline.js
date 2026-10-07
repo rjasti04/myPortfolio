@@ -8,12 +8,20 @@
  * `counts`, which cover more than the page of items it returns. Suggestions
  * are the status changes Hunter inferred from mail, waiting for a yes or no.
  * Every code on screen goes through hunter-labels.js.
+ *
+ * Phase 2 (R86): the status board has a List / Board toggle (List by default,
+ * held in this module only, never in storage). List is the grouped board
+ * below; Board is hunter-board.js's eight columns with "Move to". The board
+ * card carries the CSV and XLSX downloads, and "Follow-ups due"
+ * (hunter-followups.js) sits after the inboxes.
  */
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
 import { busy, button, confirmFirst, humanize, isDenied, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
+import { exportRow, renderKanban } from "./hunter-board.js";
+import { createFollowups } from "./hunter-followups.js";
 import {
   blockReasonLabel,
   mailProviderLabel,
@@ -48,7 +56,13 @@ export const STATUS_ORDER = [
 ];
 
 /* "Your next steps", most urgent first. */
-const NEXT_STEP_ORDER = ["needs_input", "ready_for_review", "awaiting_submission", "queued"];
+const NEXT_STEP_ORDER = ["submit_uncertain", "needs_input", "ready_for_review", "awaiting_submission", "queued"];
+
+/* The status board's two views. */
+const VIEWS = [
+  { id: "list", label: "List", iconName: "table-list" },
+  { id: "board", label: "Board", iconName: "layer-group" },
+];
 
 export const BOARD_GROUPS = [
   { id: "progress", title: "In progress" },
@@ -147,7 +161,10 @@ export function createPipeline(root, ctx) {
   const setupHost = el("div", "hunter-setup-host");
   const inboxHost = el("div", "hunter-inboxes");
   const boardHost = el("div", "hunter-board-host");
+  const followupsHost = el("div", "hunter-followups-host");
   let built = false;
+  let view = "list";
+  let lastData = null;
   let suggestionNotice = null;
 
   const review = createReview(reviewHost, {
@@ -155,12 +172,13 @@ export function createPipeline(root, ctx) {
     onDenied: ctx.onDenied,
     onChanged: () => load(),
   });
+  const followups = createFollowups(followupsHost, { announce: ctx.announce, onDenied: ctx.onDenied });
 
   function build() {
     if (built) return;
     built = true;
     ctx.share?.renderIntake(intakeHost);
-    root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, boardHost);
+    root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
   }
 
   function openReview(id) {
@@ -423,15 +441,58 @@ export function createPipeline(root, ctx) {
     return column;
   }
 
+  function viewToggle() {
+    const group = el("div", "hunter-view-toggle");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Show the jobs as");
+    for (const option of VIEWS) {
+      const btn = button(option.label, { iconName: option.iconName, variant: option.id === view ? "primary" : "quiet" });
+      btn.dataset.view = option.id;
+      btn.setAttribute("aria-pressed", String(option.id === view));
+      btn.addEventListener("click", () => {
+        if (view === option.id || !lastData) return;
+        view = option.id;
+        boardHost.replaceChildren(renderBoard(lastData));
+        boardHost.querySelector(`[data-view="${option.id}"]`)?.focus();
+      });
+      group.appendChild(btn);
+    }
+    return group;
+  }
+
+  async function moved(text, id) {
+    ctx.announce?.(text, "ok");
+    await load();
+    const target = boardHost.querySelector(`.hunter-tile-btn[data-application-id="${id}"]`);
+    if (target) target.focus();
+    else {
+      const heading = boardHost.querySelector(".admin-card-title");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+      }
+    }
+  }
+
   function renderBoard(data) {
     const items = data.items || [];
     const counts = data.counts || {};
     const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0) || items.length;
     const { node, body } = card({ title: "Status board", iconName: "table-list", meta: `${total} tracked` });
     node.id = "hunter-board";
+    node.dataset.layout = view;
+    const tools = el("div", "hunter-board-tools");
+    tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }));
+    body.appendChild(tools);
     const columns = groupByStatus(items, counts);
     if (!columns.length) {
       body.appendChild(el("p", "hunter-hint", "No jobs yet. Add a job link above."));
+      return node;
+    }
+    if (view === "board") {
+      body.appendChild(
+        renderKanban(data, { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied })
+      );
       return node;
     }
     const board = el("div", "hunter-board");
@@ -471,6 +532,7 @@ export function createPipeline(root, ctx) {
       send(`${API_BASE}/hunter/applications`),
       send(`${API_BASE}/hunter/suggestions`),
       send(`${API_BASE}/hunter/setup`),
+      followups.load(),
     ]);
     if (mine !== seq) return false;
     if (isDenied(applications) || isDenied(suggestions) || isDenied(setup)) {
@@ -487,6 +549,7 @@ export function createPipeline(root, ctx) {
       return false;
     }
     inboxHost.replaceChildren(renderNextSteps(applications.data.items || []), renderSuggestions(suggestions));
+    lastData = applications.data;
     boardHost.replaceChildren(renderBoard(applications.data));
     return true;
   }
@@ -495,6 +558,9 @@ export function createPipeline(root, ctx) {
     seq += 1;
     suggestionNotice = null;
     review.close();
+    followups.clear();
+    view = "list";
+    lastData = null;
     intakeHost.replaceChildren();
     setupHost.replaceChildren();
     inboxHost.replaceChildren();

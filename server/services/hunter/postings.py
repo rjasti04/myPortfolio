@@ -502,27 +502,80 @@ async def ingest(
         return _link_out(*found, created=False), False
     if await _links_in_last_hour(db, user.id) >= HUNTER_LINKS_PER_HOUR:
         raise too_many("link_rate_limited")
+    return await _intake(
+        db, user, link, shared=shared, title=data.title, text=data.text,
+        apply_href=str(data.apply_href) if data.apply_href else None, via=data.via,
+        transport=transport, resolver=resolver,
+    )
 
+
+# The values of `postings.source_kind` the intake writes. `job_alert` is the
+# mail path (R78) and is not on the public `LinkIn.via`.
+INTAKE_VIAS = ("paste", "share_target", "bookmarklet", "job_alert")
+# Never fetched from an alert: Indeed never is (R15), and LinkedIn's one guest
+# GET is for a link the user chose, not for every job in a digest.
+ALERT_UNFETCHED_TARGETS = ("linkedin", "indeed")
+
+
+async def ingest_alert_link(
+    db: AsyncSession, user: User, url: str, *, source_message_id, transport=None, resolver=None
+) -> tuple[LinkOut, bool]:
+    """One job link from a job-alert mail (R78): the R14 intake with
+    `via='job_alert'`, deduplicated by canonical key. Nothing is queued: an
+    alert's job waits in `discovered` (or `needs_input` without a description)
+    for the user to look at it, and the AI budget is never spent on it."""
+    link = links.classify(url)
+    found = await _existing(db, user.id, link.canonical_key)
+    if found:
+        return _link_out(*found, created=False), False
+    return await _intake(
+        db, user, link, shared=url, title=None, text=None, apply_href=None, via="job_alert",
+        source="mail_alert", source_message_id=source_message_id, queue=False, use_model=False,
+        fetch=link.target not in ALERT_UNFETCHED_TARGETS, transport=transport, resolver=resolver,
+    )
+
+
+async def _intake(
+    db: AsyncSession,
+    user: User,
+    link: links.ParsedLink,
+    *,
+    shared: str,
+    title: Optional[str],
+    text: Optional[str],
+    apply_href: Optional[str],
+    via: str,
+    source: str = "link",
+    source_message_id=None,
+    queue: bool = True,
+    use_model: bool = True,
+    fetch: bool = True,
+    transport=None,
+    resolver=None,
+) -> tuple[LinkOut, bool]:
+    if via not in INTAKE_VIAS:
+        raise ValueError("unknown intake path")
     now = utcnow()
     posting = HunterPosting(
         id=uuid.uuid4(),
         user_id=user.id,
         canonical_key=link.canonical_key,
-        source="link",
-        source_kind=data.via,
+        source=source,
+        source_kind=via,
         target=link.target,
         external_id=link.external_id,
         shared_url=shared[:2048],
         canonical_url=link.canonical_url[:2048],
-        apply_url=_apply_url(shared, link, str(data.apply_href) if data.apply_href else None)[:2048],
-        title=(data.title or "").strip()[:300] or None,
+        apply_url=_apply_url(shared, link, apply_href)[:2048],
+        title=(title or "").strip()[:300] or None,
         first_seen_at=now,
         last_seen_at=now,
         locations=[],
+        source_message_id=source_message_id,
         created_at=now,
     )
-    if data.text and len(data.text.strip()) >= USER_TEXT_MIN_CHARS:
-        set_jd(posting, data.text.strip(), "user_text")
+    if text and len(text.strip()) >= USER_TEXT_MIN_CHARS:
+        set_jd(posting, text.strip(), "user_text")
     application = HunterApplication(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -537,7 +590,8 @@ async def ingest(
     await db.flush()
     db.add(application)
     await db.flush()
-    pipeline.record_event(db, application, "created", actor="user", details={"via": data.via, "target": link.target})
+    pipeline.record_event(db, application, "created", actor="user" if source == "link" else "system",
+                          details={"via": via, "target": link.target})
     try:
         await db.commit()
     except IntegrityError:
@@ -549,7 +603,10 @@ async def ingest(
         raise
 
     if posting.jd_text is None:
-        description = await fetch_description(link, transport=transport, resolver=resolver)
+        description = (
+            await fetch_description(link, transport=transport, resolver=resolver)
+            if fetch else JobDescription(block_reason="jd_text_required")
+        )
         if description.block_reason is None:
             set_jd(posting, description.jd_text, description.jd_source)
             for name in ("title", "company", "workplace_type", "employment_type", "salary_min", "salary_max",
@@ -569,7 +626,7 @@ async def ingest(
             posting.resolution_state = "not_fetched"
 
     if posting.jd_text:
-        if not posting.title or not posting.company:
+        if use_model and (not posting.title or not posting.company):
             profile = await profile_service.get_or_create(db, user)
             extracted = await extract_with_model(db, profile, posting.jd_text)
             posting.extracted = {key: extracted.get(key) for key in ("title", "company", "locations", "workplace_type", "employment_type")} if extracted else None
@@ -581,13 +638,137 @@ async def ingest(
         posting.company_key = links.company_key(posting.company)
         application.company_key = posting.company_key
         await score_fit(db, user, posting, application)
-        await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
+        if queue:
+            await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
     else:
         await pipeline.transition(db, application, "needs_input", actor="system", block_reason="jd_text_required")
-    # A pasted link is labelled, never filtered (R80).
+    # A pasted link is labelled, never filtered (R80); so is an alert's.
     await label_ghost(db, posting)
     await db.commit()
     return _link_out(posting, application, created=True), True
+
+
+# --- discovery (R77) ----------------------------------------------------------------------
+
+DISCOVERED_KINDS = ("board_poll", "job_alert")
+_EMPLOYMENT = {
+    "fulltime": "full_time", "parttime": "part_time", "contract": "contract", "contractor": "contract",
+    "intern": "internship", "internship": "internship", "temporary": "temporary", "temp": "temporary",
+}
+
+
+def employment_kind(value: Optional[str]) -> Optional[str]:
+    """"Full-time", "FullTime", "Full Time" -> `full_time`; None when unknown."""
+    return _EMPLOYMENT.get(re.sub(r"[^a-z]", "", (value or "").lower()))
+
+
+def workplace_of(description: JobDescription) -> Optional[str]:
+    return description.workplace_type or _workplace(" ".join(description.locations))
+
+
+async def discovered_since(db: AsyncSession, user_id, since) -> int:
+    """Postings discovery created for the user since `since` - the per-day cap
+    (`HUNTER_DISCOVERY_MAX_NEW_PER_DAY`) counts board polls and alerts alike."""
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(HunterPosting)
+            .where(
+                HunterPosting.user_id == user_id,
+                HunterPosting.source_kind.in_(DISCOVERED_KINDS),
+                HunterPosting.created_at >= since,
+            )
+        )
+    ).scalar_one()
+
+
+async def ingest_discovered(
+    db: AsyncSession,
+    user: User,
+    link: links.ParsedLink,
+    description: JobDescription,
+    *,
+    search,
+    board,
+    criteria: dict,
+    apply_url: str,
+    posted_at=None,
+    now=None,
+) -> Optional[HunterApplication]:
+    """A posting found on a polled board, and its application (R77, R80).
+
+    The application is `filtered_out` with the filter's code when the ghost
+    or salary filters refuse it, `queued` when the search auto-queues and it
+    has a description, `discovered` otherwise. None when the user already has
+    the posting (the canonical key is unique per user). The caller commits.
+    """
+    now = now or utcnow()
+    if await _existing(db, user.id, link.canonical_key):
+        return None
+    jd = (description.jd_text or "").strip()
+    company = (description.company or board.company_name or "")[:200] or None
+    employment = description.employment_type
+    posting = HunterPosting(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        canonical_key=link.canonical_key,
+        source="board",
+        source_kind="board_poll",
+        search_id=search.id,
+        board_id=board.id,
+        target=link.target,
+        external_id=link.external_id,
+        canonical_url=link.canonical_url[:2048],
+        apply_url=apply_url[:2048],
+        resolved_ats_url=(description.resolved_url or "")[:2048] or None,
+        resolution_state="resolved",
+        title=(description.title or "").strip()[:300] or None,
+        company=company,
+        company_key=links.company_key(company),
+        locations=[str(place)[:200] for place in description.locations if place][:20],
+        workplace_type=workplace_of(description),
+        employment_type=(employment_kind(employment) or employment or "")[:24] or None,
+        salary_min=description.salary_min,
+        salary_max=description.salary_max,
+        salary_currency=(description.salary_currency or "")[:3].upper() or None,
+        posted_at=posted_at,
+        first_seen_at=now,
+        last_seen_at=now,
+        created_at=now,
+    )
+    if len(jd) >= 100:
+        set_jd(posting, jd, "ats_api")
+    application = HunterApplication(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        posting_id=posting.id,
+        search_id=search.id,
+        status="discovered",
+        status_changed_at=now,
+        target=link.target,
+        apply_url=posting.apply_url,
+        company_key=posting.company_key,
+        version=1,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(posting)
+            await db.flush()
+            db.add(application)
+            await db.flush()
+    except IntegrityError:
+        # Another pass (or a paste) created it a moment ago.
+        return None
+    pipeline.record_event(db, application, "created", actor="system", details={"via": "board_poll", "target": link.target})
+    if posting.jd_text:
+        await score_fit(db, user, posting, application)
+    facts = await label_ghost(db, posting, now=now)
+    verdict = filters.evaluate(facts, criteria, user_pasted=False)
+    if verdict.filtered_out:
+        await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=verdict.reason_code)
+    elif search.auto_queue and posting.jd_text:
+        await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
+    return application
 
 
 def posting_out(posting: HunterPosting) -> PostingOut:

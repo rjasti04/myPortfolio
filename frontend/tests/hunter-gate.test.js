@@ -148,7 +148,7 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(admitted, true);
       assert.equal(visible('hunter-state-content'), true);
       assert.equal(paths()[0], '/api/auth/me');
-      assert.deepEqual([...hunterCalls()].sort(), ['/api/hunter/applications', '/api/hunter/setup', '/api/hunter/suggestions']);
+      assert.deepEqual([...hunterCalls()].sort(), ['/api/hunter/applications', '/api/hunter/follow-ups', '/api/hunter/setup', '/api/hunter/suggestions']);
       assert.match($('hunter-role-badge').textContent, role === 'admin' ? /Admin/ : /Superuser/);
       assert.equal($('nav-hunter-btn').getAttribute('aria-current'), 'page');
     });

@@ -83,6 +83,23 @@ class FetchResult:
     url: str
     body: bytes
     content_type: str
+    # The validators a conditional re-poll sends back (board discovery, R77).
+    etag: Optional[str] = None
+    last_modified: Optional[str] = None
+
+
+# Only these request headers may be added to a guarded GET: the two that make
+# it conditional. A value is printable ASCII, bounded, or it is dropped.
+CONDITIONAL_HEADERS = ("If-None-Match", "If-Modified-Since")
+VALIDATOR_MAX_CHARS = 255
+
+
+def _validator(value: Optional[str]) -> Optional[str]:
+    if not value or len(value) > VALIDATOR_MAX_CHARS:
+        return None
+    if not all(32 <= ord(char) < 127 for char in value):
+        return None
+    return value
 
 
 def _host(url: str) -> str:
@@ -241,22 +258,31 @@ async def guarded_get(
     transport: Optional[httpx.AsyncBaseTransport] = None,
     resolver: Optional[Resolver] = None,
     accept: str = "application/json, text/html;q=0.9",
+    conditional: Optional[dict[str, Optional[str]]] = None,
 ) -> FetchResult:
-    """GET `url` under every rule in the module docstring."""
+    """GET `url` under every rule in the module docstring. `conditional` may
+    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
     resolver = resolver or system_resolver
+    extra = {
+        name: checked
+        for name, value in (conditional or {}).items()
+        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
+    }
 
     async def run() -> FetchResult:
         async with httpx.AsyncClient(
             transport=transport or pinned_transport(resolver),
             follow_redirects=False,
             timeout=httpx.Timeout(TIMEOUT_SECONDS),
-            headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity"},
+            headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity", **extra},
         ) as client:
             current = url
             for hop in range(MAX_REDIRECTS + 1):
                 await check_destination(current, resolver)
                 async with client.stream("GET", current) as response:
-                    if response.is_redirect:
+                    # httpx counts a 304 as a redirect; for a conditional GET it
+                    # is the answer.
+                    if response.is_redirect and response.status_code != 304:
                         location = response.headers.get("location")
                         if not location or hop == MAX_REDIRECTS:
                             raise FetchRefused("too_many_redirects" if location else "bad_redirect")
@@ -277,6 +303,8 @@ async def guarded_get(
                         url=current,
                         body=_decoded(bytes(body), encoding),
                         content_type=response.headers.get("content-type", ""),
+                        etag=_validator(response.headers.get("etag")),
+                        last_modified=_validator(response.headers.get("last-modified")),
                     )
         raise FetchRefused("too_many_redirects")  # pragma: no cover - loop always returns or raises
 

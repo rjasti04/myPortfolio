@@ -417,6 +417,53 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Board tools: the List / Board toggle and the downloads, one wrapping row. */
+.hunter-board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-md);
+}
+
+.hunter-view-toggle {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.hunter-export {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.hunter-kanban-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.hunter-move .hunter-field {
+  margin: 0;
+}
+
+.hunter-move .hunter-label {
+  font-size: var(--text-xs);
+}
+
+/* The review card: who submits, and the two answers to an unconfirmed one. */
+.hunter-executor {
+  margin: 0;
+  color: var(--muted);
+}
+
+.hunter-resolve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
 /* Columns stack on phones and any portrait screen. */
 @media (width <= 768px), (orientation: portrait) {
   .hunter-board-columns {
@@ -653,14 +700,57 @@
   font-size: var(--text-sm);
 }
 
-/* Phase 2 settings are kept, but read as set aside. */
-.hunter-profile-form .hunter-phase2 {
+/* Pace and limits: one nested group, then the next-slot preview. */
+.hunter-profile-form .hunter-pace {
   display: flex;
   flex-direction: column;
   gap: var(--hunter-gap);
+}
+
+.hunter-pace-preview p {
+  margin: 0;
+}
+
+/* --- Automation (R84): chips, the paused banner, the terms ------------------- */
+
+.hunter-automation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
   padding: var(--space-md);
-  border: 1px dashed var(--border);
+  background: var(--wash-sink);
   border-radius: var(--radius-sm);
+}
+
+.hunter-automation > .hunter-subtitle {
+  margin: 0;
+}
+
+.hunter-auto-chips,
+.hunter-auto-chip,
+.hunter-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-auto-chips {
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.hunter-paused .hunter-msg {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.hunter-terms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-inline-start: var(--space-lg);
+  line-height: var(--leading-relaxed);
 }
 
 .hunter-check-grid {
@@ -938,6 +1028,41 @@
   margin: 0;
   font-size: var(--text-xl);
   font-weight: var(--weight-bold);
+}
+
+.hunter-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.hunter-dialog--wide {
+  width: min(640px, calc(100vw - 2 * var(--space-lg)));
+}
+
+/* The follow-up draft: plain text, its line breaks kept. */
+.hunter-draft-subject,
+.hunter-draft-body {
+  margin: 0;
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.hunter-draft-body {
+  max-height: 40vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.hunter-dialog-body .hunter-label {
+  margin: 0;
+}
+
+a.hunter-mailto {
+  text-decoration: none;
 }
 
 @keyframes hunter-spin {

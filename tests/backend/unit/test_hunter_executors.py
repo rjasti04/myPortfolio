@@ -1,11 +1,12 @@
 """R64: which applications the browser worker may submit, by exact host.
 
-The adapter-registry half (that `server/hunter_worker/adapters/` registers
-exactly these hosts) arrives with the adapters in S18.
+The adapter-registry half: `server/hunter_worker/adapters/` registers exactly
+these hosts, each under the vendor the table names.
 """
 
 import pytest
 
+from server.hunter_worker import adapters
 from server.services.hunter import executors
 from server.services.hunter.executors import FORM_BOT, PORTAL_BOT, executor_for
 
@@ -70,3 +71,18 @@ def test_workday_needs_portal_automation():
 
 def test_vendors_cover_the_three_form_adapters():
     assert executors.FORM_VENDORS == {"greenhouse", "lever", "ashby"}
+
+
+def test_the_adapter_registry_registers_exactly_these_hosts():
+    registered: dict[str, str] = {}
+    for vendor in executors.FORM_VENDORS:
+        adapter = adapters.adapter_for(vendor)
+        assert adapter is not None and adapter.vendor == vendor
+        for host in adapter.apply_hosts:
+            assert host not in registered, host
+            registered[host] = vendor
+        # The guard's set covers the apply hosts; anything else it allows is
+        # an asset or captcha host the vendor declared, never another vendor's.
+        assert adapter.apply_hosts <= adapter.hosts
+        assert not (adapter.hosts - adapter.apply_hosts) & set(executors.FORM_HOSTS)
+    assert registered == executors.FORM_HOSTS == R64_FORM_HOSTS
