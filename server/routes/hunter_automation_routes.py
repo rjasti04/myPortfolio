@@ -1,14 +1,122 @@
 """`/api/hunter/*` - Hunter Phase 2 automation: status, consent, pause and resume, portal
 automation and the application moves that schedule or resolve a submission
-(spec §2.1a; R55, R60, R61, R67, R69, R72, R74, R82). Routes arrive in S16 and S22.
+(spec §2.1a; R55, R60, R61, R67, R69, R72, R74, R82). The portal routes arrive in S22.
 
 Every route on `router` requires `require_superuser`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
 it; `main.py` mounts it under `/api` and at the root like every router.
 """
 
-from fastapi import APIRouter, Depends
+from typing import Optional
+from uuid import UUID
 
-from server.auth.dependencies import require_superuser
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from server.auth.dependencies import get_current_session_jti, require_superuser
+from server.config import settings
+from server.db.database import get_db
+from server.models.user import User
+from server.schemas.hunter import ApplicationDetailOut
+from server.schemas.hunter_automation import (
+    AutomationConfirmIn,
+    AutomationStatusOut,
+    MoveIn,
+    ResolveUncertainIn,
+    UnscheduleIn,
+)
+from server.services.hunter import applications as applications_service
+from server.services.hunter import leases
+from server.services.hunter import profile as profile_service
+from server.services.hunter import step_up as step_up_service
+from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
+from server.services.hunter.lifecycle import INACTIVE
 
 router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+
+
+async def _status(db: AsyncSession, profile) -> AutomationStatusOut:
+    return AutomationStatusOut(**await leases.automation_status(db, profile, utcnow()))
+
+
+@router.get("/automation/status", response_model=AutomationStatusOut)
+async def automation_status(
+    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await _status(db, await profile_service.get_or_create(db, user))
+
+
+@router.post("/automation/confirm", response_model=AutomationStatusOut)
+async def confirm_automation(
+    data: AutomationConfirmIn,
+    request: Request,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """Refresh the 30-day consent (R61): terms acknowledged, then a step-up for
+    `enable_auto_mode`, spent last so a refusal costs no grant."""
+    if not settings.HUNTER_WORKER_ENABLED:
+        raise conflict(PHASE_UNAVAILABLE)
+    if not data.automation_terms_ack:
+        raise unprocessable("terms_not_acknowledged")
+    await step_up_service.spend_step_up(db, user, sid)
+    profile = await profile_service.get_or_create(db, user)
+    profile_service.confirm_auto_mode(profile)
+    write_audit(db, user.id, "hunter.automation.confirmed", request, details={"apply_mode": profile.apply_mode})
+    await db.commit()
+    return await _status(db, profile)
+
+
+@router.post("/automation/pause", response_model=AutomationStatusOut)
+async def pause_automation(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+    """Always allowed, no step-up: stopping is never the risky direction."""
+    profile = await profile_service.get_or_create(db, user)
+    await leases.pause(db, profile, leases.USER_PAUSE)
+    await db.commit()
+    return await _status(db, profile)
+
+
+@router.post("/automation/resume", response_model=AutomationStatusOut)
+async def resume_automation(
+    request: Request,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """Clear the user's own or an anomaly pause, with a step-up. The
+    `account_inactive` pause is the account lifecycle's, never the user's."""
+    profile = await profile_service.get_or_create(db, user)
+    if profile.paused_at is None:
+        return await _status(db, profile)
+    if profile.paused_reason == INACTIVE:
+        raise conflict("paused")
+    await step_up_service.spend_step_up(db, user, sid)
+    leases.resume(db, profile, request)
+    await db.commit()
+    return await _status(db, profile)
+
+
+@router.post("/applications/{application_id}/unschedule", response_model=ApplicationDetailOut)
+async def unschedule_application(
+    application_id: UUID, data: UnscheduleIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    return await applications_service.unschedule(db, user, application_id, data)
+
+
+@router.post("/applications/{application_id}/resolve-uncertain", response_model=ApplicationDetailOut)
+async def resolve_uncertain_application(
+    application_id: UUID,
+    data: ResolveUncertainIn,
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    return await applications_service.resolve_uncertain(db, user, application_id, data)
+
+
+@router.post("/applications/{application_id}/move", response_model=ApplicationDetailOut)
+async def move_application(
+    application_id: UUID, data: MoveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    return await applications_service.move(db, user, application_id, data)

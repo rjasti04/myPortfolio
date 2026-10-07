@@ -2,8 +2,8 @@
 
 The routes come from the OpenAPI schema, so a route added later is covered
 the moment it exists: it fails here unless it answers 401 to an anonymous
-caller and 403 to a regular user. The Gmail OAuth callback is the one
-documented exception (R22).
+caller and 403 to a regular user. The Gmail and Microsoft OAuth callbacks are
+the two documented exceptions (R22, R75).
 """
 
 import re
@@ -21,6 +21,7 @@ from server.routes import (
 from tests.backend.hunter_helpers import make_account, make_application
 
 CALLBACK = "/api/hunter/mail/oauth/google/callback"
+CALLBACKS = (CALLBACK, "/api/hunter/mail/oauth/microsoft/callback")
 PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000"
 SAFE_GETS = [
     "/api/hunter/profile", "/api/hunter/catalog", "/api/hunter/answers", "/api/hunter/documents",
@@ -33,7 +34,7 @@ SAFE_GETS = [
 def _hunter_operations():
     operations = []
     for path, methods in app.openapi()["paths"].items():
-        if not path.startswith("/api/hunter") or path == CALLBACK:
+        if not path.startswith("/api/hunter") or path in CALLBACKS:
             continue
         concrete = re.sub(r"\{question_key\}", "work_auth_us", path)
         # A fixed id, not uuid4(): parallel workers must collect identical ids.
@@ -54,7 +55,7 @@ def _depends_on(dependant, target) -> bool:
     return any(d.call is target or _depends_on(d, target) for d in dependant.dependencies)
 
 
-def test_every_route_but_the_callback_carries_require_superuser():
+def test_every_route_but_the_callbacks_carries_require_superuser():
     for router in (
         hunter_routes.router,
         hunter_automation_routes.router,
@@ -64,8 +65,9 @@ def test_every_route_but_the_callback_carries_require_superuser():
         assert any(dep.dependency is require_superuser for dep in router.dependencies)
         for route in router.routes:
             assert _depends_on(route.dependant, require_superuser), route.path
+    assert len(hunter_routes.callback_router.routes) == len(CALLBACKS)
     for route in hunter_routes.callback_router.routes:
-        assert route.path.endswith("/mail/oauth/google/callback")
+        assert route.path.endswith(("/mail/oauth/google/callback", "/mail/oauth/microsoft/callback"))
         assert not _depends_on(route.dependant, require_superuser)
 
 
@@ -110,8 +112,9 @@ async def test_another_users_application_is_404_not_403(async_client):
 
 
 @pytest.mark.asyncio
-async def test_the_callback_is_reachable_without_a_bearer(async_client):
-    response = await async_client.get(CALLBACK, params={"state": "x", "code": "y"})
+@pytest.mark.parametrize("callback", CALLBACKS)
+async def test_the_callback_is_reachable_without_a_bearer(async_client, callback):
+    response = await async_client.get(callback, params={"state": "x", "code": "y"})
     # No cookie: refused by its own binding, not by a 401.
     assert response.status_code == 303
     assert "mail=error" in response.headers["location"]

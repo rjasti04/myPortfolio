@@ -1,0 +1,112 @@
+"""The worker's configuration: R48's eight variables and nothing else.
+
+The worker reads its own `EnvironmentFile` (never the API's `.env`), so a
+variable that holds a credential is a deployment mistake, not a setting.
+`forbidden_credentials` names them, and `__main__` refuses to start with exit
+code 78 while any is present - restarting would only repeat it, which is why
+the unit sets `RestartPreventExitStatus=78`.
+"""
+
+import os
+import re
+import socket
+from dataclasses import dataclass
+from typing import Mapping, Optional
+
+from server.config.env import database_url
+
+EXIT_FORBIDDEN_ENV = 78
+
+# Any of these in the worker's environment means a credential the browser
+# process could leak. Names only are ever reported, never values.
+FORBIDDEN_VARIABLES = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "JWT_SECRET",
+)
+FORBIDDEN_PATTERN = re.compile(r"^HUNTER_[A-Z0-9_]*KMS_KEY_ID$")
+
+DEFAULT_BROKER_SOCKET = "/run/hunter-broker/broker.sock"
+DEFAULT_POLL_SECONDS = 15
+DEFAULT_LEASE_SECONDS = 90
+DEFAULT_CODE_WAIT_SECONDS = 240
+
+# The variables the worker reads (R48). The isolation test holds this list.
+READS = (
+    "DATABASE_URL",
+    "HUNTER_BROKER_SOCKET",
+    "HUNTER_WORKER_ID",
+    "HUNTER_WORKER_POLL_SECONDS",
+    "HUNTER_LEASE_SECONDS",
+    "HUNTER_CODE_WAIT_SECONDS",
+    "HUNTER_PORTAL_AUTOMATION_ENABLED",
+    "HUNTER_BROWSER_EXECUTABLE",
+)
+
+
+def forbidden_credentials(environ: Optional[Mapping[str, str]] = None) -> list[str]:
+    """The names of the forbidden variables that are set (non-empty)."""
+    environ = os.environ if environ is None else environ
+    found = [name for name in FORBIDDEN_VARIABLES if environ.get(name, "").strip()]
+    found += sorted(
+        name for name, value in environ.items() if FORBIDDEN_PATTERN.match(name) and str(value).strip()
+    )
+    return found
+
+
+def _int(environ: Mapping[str, str], name: str, default: int, minimum: int = 1) -> int:
+    raw = (environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+    if value < minimum:
+        raise RuntimeError(f"{name} must be at least {minimum}")
+    return value
+
+
+def _flag(environ: Mapping[str, str], name: str) -> bool:
+    return (environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+@dataclass(frozen=True)
+class WorkerConfig:
+    database_url: str
+    broker_socket: str = DEFAULT_BROKER_SOCKET
+    worker_id: str = "hunter-worker"
+    poll_seconds: int = DEFAULT_POLL_SECONDS
+    lease_seconds: int = DEFAULT_LEASE_SECONDS
+    code_wait_seconds: int = DEFAULT_CODE_WAIT_SECONDS
+    portal_automation_enabled: bool = False
+    browser_executable: Optional[str] = None
+
+
+def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
+    environ = os.environ if environ is None else environ
+    if environ is os.environ:
+        url = database_url()
+    else:
+        from server.config.env import normalise_database_url
+
+        raw = (environ.get("DATABASE_URL") or "").strip()
+        if not raw:
+            raise RuntimeError("DATABASE_URL must be set")
+        url = normalise_database_url(raw)
+    worker_id = (environ.get("HUNTER_WORKER_ID") or "").strip() or f"hunter-worker@{socket.gethostname()}"
+    return WorkerConfig(
+        database_url=url,
+        broker_socket=(environ.get("HUNTER_BROKER_SOCKET") or "").strip() or DEFAULT_BROKER_SOCKET,
+        worker_id=worker_id[:64],
+        poll_seconds=_int(environ, "HUNTER_WORKER_POLL_SECONDS", DEFAULT_POLL_SECONDS),
+        # A lease under 30 s cannot leave the 20 s the click path needs (R58).
+        lease_seconds=_int(environ, "HUNTER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS, minimum=30),
+        code_wait_seconds=_int(environ, "HUNTER_CODE_WAIT_SECONDS", DEFAULT_CODE_WAIT_SECONDS),
+        portal_automation_enabled=_flag(environ, "HUNTER_PORTAL_AUTOMATION_ENABLED"),
+        browser_executable=(environ.get("HUNTER_BROWSER_EXECUTABLE") or "").strip() or None,
+    )

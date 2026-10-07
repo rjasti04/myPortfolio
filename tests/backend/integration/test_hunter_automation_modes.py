@@ -1,0 +1,307 @@
+"""R60 (unlocking the automatic modes) and R61 (consent, pause, anomalies)."""
+
+from datetime import timedelta
+
+import pytest
+
+from server.models.hunter import HunterApplication
+from server.services.hunter import autopilot, leases, profile as profile_service
+from server.services.hunter.common import utcnow
+from tests.backend.hunter_automation_helpers import (
+    MONDAY_10,
+    READY_PROFILE,
+    add_event,
+    add_master,
+    enable_worker,
+    events,
+    get_profile,
+    make_package,
+    set_profile,
+)
+from tests.backend.hunter_helpers import db_session, make_account, step_up
+
+PROFILE = "/api/hunter/profile"
+STATUS = "/api/hunter/automation/status"
+
+
+async def _put(async_client, account, body):
+    return await async_client.put(PROFILE, json=body, headers=account.headers)
+
+
+async def _status_of(application_id) -> str:
+    async with db_session() as db:
+        return (await db.get(HunterApplication, application_id)).status
+
+
+# --- R60: the unlock ----------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_without_the_worker_the_auto_modes_stay_phase_2(async_client, monkeypatch):
+    enable_worker(monkeypatch, False)
+    account = await make_account(async_client, "auto-off")
+    refused = await _put(async_client, account, {"apply_mode": "auto_all", "automation_terms_ack": True})
+    assert refused.status_code == 409 and refused.json()["detail"] == "phase_unavailable"
+    profile = (await async_client.get(PROFILE, headers=account.headers)).json()
+    assert profile["available_modes"] == list(profile_service.PHASE1_MODES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["auto_strong", "auto_all"])
+async def test_the_unlock_refuses_in_order_then_succeeds(async_client, monkeypatch, mode):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-unlock")
+    body = {"apply_mode": mode, "automation_terms_ack": True}
+
+    refused = await _put(async_client, account, body)
+    assert refused.status_code == 422 and refused.json()["detail"] == "profile_incomplete"
+    assert (await _put(async_client, account, READY_PROFILE)).status_code == 200
+
+    refused = await _put(async_client, account, body)
+    assert refused.status_code == 422 and refused.json()["detail"] == "no_active_resume"
+    await add_master(account.user_id, active=True)
+
+    refused = await _put(async_client, account, {"apply_mode": mode})
+    assert refused.status_code == 422 and refused.json()["detail"] == "terms_not_acknowledged"
+
+    refused = await _put(async_client, account, body)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    assert (await get_profile(account.user_id)).apply_mode == "review_each"
+
+    assert (await step_up(async_client, account)).status_code == 200
+    unlocked = await _put(async_client, account, body)
+    assert unlocked.status_code == 200, unlocked.text
+    out = unlocked.json()
+    assert out["apply_mode"] == mode
+    assert out["auto_mode_confirmed_at"] is not None and out["warmup_remaining"] == 5
+    assert out["available_modes"] == list(profile_service.SETTABLE_MODES)
+    profile = await get_profile(account.user_id)
+    assert profile.automation_terms_ack_at is not None
+
+    # Between the auto modes, and back to a review mode: nothing to unlock.
+    other = "auto_all" if mode == "auto_strong" else "auto_strong"
+    assert (await _put(async_client, account, {"apply_mode": other})).status_code == 200
+    assert (await _put(async_client, account, {"apply_mode": "review_each"})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_second_unlock_keeps_the_warmup(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-relock")
+    await set_profile(account.user_id, **READY_PROFILE, auto_mode_confirmed_at=utcnow() - timedelta(days=40),
+                      warmup_remaining=0)
+    await add_master(account.user_id, active=True)
+    await step_up(async_client, account)
+    unlocked = await _put(async_client, account, {"apply_mode": "auto_all", "automation_terms_ack": True})
+    assert unlocked.status_code == 200, unlocked.text
+    assert unlocked.json()["warmup_remaining"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["review_each", "review_documents", "copilot", "paused"])
+async def test_the_review_modes_need_nothing(async_client, monkeypatch, mode):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-review")
+    response = await _put(async_client, account, {"apply_mode": mode, "follow_up_after_days": 14})
+    assert response.status_code == 200, response.text
+    assert response.json()["follow_up_after_days"] == 14
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("days", [0, 61])
+async def test_follow_up_days_are_bounded(async_client, days):
+    account = await make_account(async_client, "auto-followup")
+    assert (await _put(async_client, account, {"follow_up_after_days": days})).status_code == 422
+
+
+# --- R61: consent ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age_days, state", [(1, "ok"), (26, "expiring"), (31, "expired"), (None, "expired")])
+async def test_consent_state(async_client, monkeypatch, age_days, state):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-consent")
+    confirmed = utcnow() - timedelta(days=age_days) if age_days is not None else None
+    await set_profile(account.user_id, apply_mode="auto_all", auto_mode_confirmed_at=confirmed, warmup_remaining=0)
+    body = (await async_client.get(STATUS, headers=account.headers)).json()
+    assert body["consent_state"] == state
+    assert body["worker_enabled"] is True and body["worker_online"] is False
+    assert body["effective_mode"] == ("auto_all" if state != "expired" else "review_each")
+    assert body["clicks_today"] == 0 and body["portal_automation_available"] is False
+    assert set(body) >= {"next_slot", "consent_expires_at", "paused_at", "paused_reason", "warmup_remaining", "last_ping_at"}
+
+
+@pytest.mark.asyncio
+async def test_confirm_needs_terms_then_a_step_up(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-confirm")
+    await set_profile(account.user_id, apply_mode="auto_all", auto_mode_confirmed_at=utcnow() - timedelta(days=40),
+                      warmup_remaining=0)
+    url = "/api/hunter/automation/confirm"
+    refused = await async_client.post(url, json={}, headers=account.headers)
+    assert refused.status_code == 422 and refused.json()["detail"] == "terms_not_acknowledged"
+    refused = await async_client.post(url, json={"automation_terms_ack": True}, headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    await step_up(async_client, account)
+    confirmed = await async_client.post(url, json={"automation_terms_ack": True}, headers=account.headers)
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["consent_state"] == "ok" and confirmed.json()["effective_mode"] == "auto_all"
+
+
+@pytest.mark.asyncio
+async def test_confirm_without_the_worker_is_phase_2(async_client, monkeypatch):
+    enable_worker(monkeypatch, False)
+    account = await make_account(async_client, "auto-confirm-off")
+    refused = await async_client.post("/api/hunter/automation/confirm", json={"automation_terms_ack": True},
+                                      headers=account.headers)
+    assert refused.status_code == 409 and refused.json()["detail"] == "phase_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_lapsed_consent_returns_only_system_approvals(async_client, monkeypatch):
+    account = await make_account(async_client, "auto-lapse")
+    await set_profile(account.user_id, apply_mode="auto_all", auto_mode_confirmed_at=MONDAY_10 - timedelta(days=31))
+    system = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                approved_by="system", scheduled_at=MONDAY_10)
+    mine = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="b" * 64,
+                              approved_by="user", scheduled_at=MONDAY_10)
+    # The sweep runs even without the worker: it only ever hands work back.
+    enable_worker(monkeypatch, False)
+    await autopilot.consent_sweep(db_session, MONDAY_10)
+    async with db_session() as db:
+        swept = await db.get(HunterApplication, system)
+        assert swept.status == "ready_for_review" and swept.block_reason == "consent_expired"
+        assert swept.approved_snapshot_sha256 is None
+    assert await _status_of(mine) == "scheduled"
+    assert ("consent_expired", None, "system", "consent_expired") in await events(system)
+
+
+@pytest.mark.asyncio
+async def test_valid_consent_keeps_system_approvals(async_client):
+    account = await make_account(async_client, "auto-valid")
+    await set_profile(account.user_id, apply_mode="auto_all", auto_mode_confirmed_at=MONDAY_10 - timedelta(days=2))
+    system = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                approved_by="system", scheduled_at=MONDAY_10)
+    await autopilot.consent_sweep(db_session, MONDAY_10)
+    assert await _status_of(system) == "scheduled"
+
+
+# --- R61: pause and resume ------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_pause_unschedules_and_resume_needs_a_step_up(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-pause")
+    await set_profile(account.user_id, apply_mode="auto_all", auto_mode_confirmed_at=utcnow(), warmup_remaining=0)
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=utcnow())
+    paused = await async_client.post("/api/hunter/automation/pause", headers=account.headers)
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["paused_reason"] == "user" and paused.json()["effective_mode"] == "paused"
+    assert await _status_of(scheduled) == "ready_for_review"
+    assert ("unscheduled", None, "system", "user") in await events(scheduled)
+
+    refused = await async_client.post("/api/hunter/automation/resume", headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    await step_up(async_client, account)
+    resumed = await async_client.post("/api/hunter/automation/resume", headers=account.headers)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["paused_at"] is None and resumed.json()["warmup_remaining"] == 0
+
+
+@pytest.mark.asyncio
+async def test_resume_after_an_anomaly_restarts_the_warmup(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-resume-anomaly")
+    await set_profile(account.user_id, paused_at=utcnow(), paused_reason="auto_anomaly", warmup_remaining=0)
+    await step_up(async_client, account)
+    resumed = await async_client.post("/api/hunter/automation/resume", headers=account.headers)
+    assert resumed.status_code == 200 and resumed.json()["warmup_remaining"] == 3
+
+
+@pytest.mark.asyncio
+async def test_the_account_inactive_pause_is_not_the_users(async_client):
+    account = await make_account(async_client, "auto-inactive")
+    await set_profile(account.user_id, paused_at=utcnow(), paused_reason="account_inactive")
+    await step_up(async_client, account)
+    refused = await async_client.post("/api/hunter/automation/resume", headers=account.headers)
+    assert refused.status_code == 409 and refused.json()["detail"] == "paused"
+    paused = await async_client.post("/api/hunter/automation/pause", headers=account.headers)
+    assert paused.json()["paused_reason"] == "account_inactive"
+
+
+# --- R61: anomalies -------------------------------------------------------------------------
+
+
+async def _outcome(application_id, user_id, reason, to_status="scheduled", actor="worker", at=None):
+    await add_event(application_id, user_id, actor=actor, from_status="submitting", to_status=to_status,
+                    reason_code=reason, created_at=at)
+
+
+async def _check(user_id) -> bool:
+    async with db_session() as db:
+        paused = await leases.check_anomalies(db, user_id)
+        await db.commit()
+        return paused
+
+
+@pytest.mark.asyncio
+async def test_three_anomalies_in_a_row_pause(async_client):
+    account = await make_account(async_client, "auto-anomaly")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=utcnow())
+    for reason in ("form_changed", "page_timeout"):
+        await _outcome(application_id, account.user_id, reason)
+    assert await _check(account.user_id) is False
+    await _outcome(application_id, account.user_id, "captcha_present", to_status="awaiting_submission")
+    assert await _check(account.user_id) is True
+    profile = await get_profile(account.user_id)
+    assert profile.paused_reason == "auto_anomaly"
+    assert await _status_of(scheduled) == "ready_for_review"
+    assert ("auto_paused", None, "system", "auto_anomaly") in await events(scheduled)
+
+
+@pytest.mark.asyncio
+async def test_a_success_or_a_plain_outcome_resets_the_run(async_client):
+    account = await make_account(async_client, "auto-reset")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    await _outcome(application_id, account.user_id, "form_changed")
+    await _outcome(application_id, account.user_id, "adapter_error")
+    await _outcome(application_id, account.user_id, None, to_status="submitted", actor="system")
+    await _outcome(application_id, account.user_id, "login_wall")
+    assert await _check(account.user_id) is False
+    # A non-anomaly reason breaks the run as well.
+    await _outcome(application_id, account.user_id, "form_question_unanswered", to_status="needs_input")
+    await _outcome(application_id, account.user_id, "page_timeout")
+    await _outcome(application_id, account.user_id, "navigation_blocked")
+    assert await _check(account.user_id) is False
+
+
+@pytest.mark.asyncio
+async def test_a_resume_starts_a_new_run(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-new-run")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    old = utcnow() - timedelta(minutes=10)
+    for reason in ("form_changed", "page_timeout", "adapter_error"):
+        await _outcome(application_id, account.user_id, reason, at=old)
+    assert await _check(account.user_id) is True
+    await step_up(async_client, account)
+    assert (await async_client.post("/api/hunter/automation/resume", headers=account.headers)).status_code == 200
+    await _outcome(application_id, account.user_id, "login_wall", at=utcnow() + timedelta(seconds=1))
+    assert await _check(account.user_id) is False
+
+
+@pytest.mark.asyncio
+async def test_anomaly_reasons_are_the_specs():
+    assert leases.ANOMALY_REASONS == {
+        "adapter_error", "form_changed", "page_timeout", "navigation_blocked", "confirmation_missing",
+        "captcha_present", "login_wall", "portal_login_failed",
+    }
+

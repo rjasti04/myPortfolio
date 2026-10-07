@@ -3,6 +3,7 @@
 import io
 import json
 import uuid
+from datetime import timedelta
 from email.message import EmailMessage
 
 import pytest
@@ -380,3 +381,105 @@ async def test_forwarded_mail_for_a_paused_or_deleted_owner_is_dropped(async_cli
     assert await _status(application) == "submitted"
     assert await _count(HunterMailMessage, account.user_id) == 0
     assert (aws.deleted_objects, aws.deleted_messages) == (["k1"], ["r1"]), "the raw copy goes either way"
+
+
+# --- post-submit form security codes (R67) ----------------------------------------------------
+
+FORM_CODE = "Xk7mP2qR"
+
+
+async def _application(user_id, status, **kwargs):
+    """`submitting` needs the lease and the approval its CHECKs require."""
+    if status == "submitting":
+        kwargs.update(lease_owner="worker-1", lease_token=uuid.uuid4().hex, approved_snapshot_sha256="0" * 64,
+                      lease_expires_at=mail_sync.utcnow() + timedelta(minutes=5))
+    return await make_application(user_id, status=status, **kwargs)
+
+
+def form_code_mail(*, dkim="greenhouse-mail.io", sender="no-reply@us.greenhouse-mail.io",
+                   subject="Security code for your application to Acme Payments", code=FORM_CODE) -> bytes:
+    body = (f"Hi Ada,\n\nCopy and paste this code into the security code field on your application: {code}\n\n"
+            "After you enter the code, resubmit your application.")
+    return mail(sender=sender, subject=subject, body=body, dkim=dkim)
+
+
+@pytest.mark.asyncio
+async def test_a_vendor_form_code_is_sealed_against_the_one_submitting_application(async_client, model):
+    from server.services.hunter.vault_crypto import SealedBlob, build_context, sealer_for
+
+    account = await _setup(async_client, "mail-form-code")
+    application = await _application(account.user_id, "submitting", company="Acme Payments")
+    await _application(account.user_id, "submitted", company="Acme Payments", submitted_at=mail_sync.utcnow())
+    result = await _process(account, form_code_mail())
+    assert (result.action, result.message_class, result.application_id) == ("code_stored", "verification", application)
+    async with db_session() as db:
+        code = await db.scalar(select(HunterMailCode).where(HunterMailCode.user_id == account.user_id))
+        assert (code.kind, code.application_id, code.portal_account_id) == ("otp", application, None)
+        assert code.sender_domain == "us.greenhouse-mail.io"
+        assert (code.expires_at - code.received_at).total_seconds() == 900
+        assert FORM_CODE.encode() not in code.ciphertext
+        opened = await sealer_for("mail").open(SealedBlob.from_row(code), build_context(
+            purpose="mail", user_id=account.user_id, owner_id=application, secret_id=code.id, version=1,
+            tenant=code.sender_domain,
+        ))
+        assert opened == FORM_CODE.encode()
+        row = await db.scalar(select(HunterMailMessage).where(HunterMailMessage.user_id == account.user_id))
+        assert (row.message_class, row.application_id) == ("verification", application)
+        assert row.subject_redacted is None and row.excerpt_redacted is None
+    assert len(model) == 0, "credential mail never reaches Bedrock"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["unauthenticated", "off-allowlist", "no-submitting", "other-company", "other-vendor"])
+async def test_a_form_code_without_exactly_one_fitting_application_stores_nothing(async_client, model, case):
+    account = await _setup(async_client, f"mail-form-{case}")
+    raw = form_code_mail()
+    if case == "unauthenticated":
+        raw = form_code_mail(dkim="attacker.example")
+    elif case == "off-allowlist":
+        raw = form_code_mail(sender="no-reply@careers-greenhouse.example", dkim="careers-greenhouse.example")
+    status, company, target = "submitting", "Acme Payments", "greenhouse"
+    if case == "no-submitting":
+        status = "ready_for_review"
+    elif case == "other-company":
+        company = "Initech"
+    elif case == "other-vendor":
+        target = "lever"
+    await _application(account.user_id, status, company=company, target=target)
+    result = await _process(account, raw)
+    expected = "ignored_unauthenticated" if case == "unauthenticated" else "ignored_unmatched"
+    assert result.action == expected
+    assert await _count(HunterMailCode, account.user_id) == 0
+    assert await _count(HunterMailMessage, account.user_id) == 0
+
+
+def _candidate(company, target="greenhouse", status="submitting"):
+    from server.services.hunter.links import company_key
+
+    return mail_rules.Candidate(application_id=uuid.uuid4(), status=status, external_id=None, company=company,
+                                company_key=company_key(company), target=target)
+
+
+def test_two_fitting_applications_mean_no_target():
+    """The partial unique index allows one `submitting` application per user,
+    so this is the rule's own guard, tested where it lives."""
+    parsed = facts(form_code_mail())
+    one = _candidate("Acme Payments")
+    assert mail_rules.form_code_target(parsed, [one]) == one.application_id
+    assert mail_rules.form_code_target(parsed, [one, _candidate("Acme Payments, Inc.")]) is None
+    assert mail_rules.form_code_target(parsed, [_candidate("Acme Pay")]) is None, "whole words only, not a prefix"
+    assert mail_rules.form_code_target(parsed, [_candidate("Acme Payments", target="lever")]) is None
+    assert mail_rules.form_code_target(parsed, [_candidate("Acme Payments", status="submitted")]) is None
+    assert mail_rules.form_code_target(parsed, []) is None
+
+
+@pytest.mark.parametrize("body, expected", [
+    ("Copy and paste this code into the security code field on your application: Xk7mP2qR", "Xk7mP2qR"),
+    ("Your security code is:\n\n  A1B2C3D4\n\nIt expires soon.", "A1B2C3D4"),
+    ("Enter the security code 48291734 to finish your application.", "48291734"),
+    ("Enter the security code from this mail into your application: application", None),
+], ids=["after-colon", "own-line", "digits", "a-word-is-not-a-code"])
+def test_the_form_code_is_extracted(body, expected):
+    raw = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code", body=body, dkim="greenhouse-mail.io")
+    assert mail_rules.form_code_secret(facts(raw)) == expected
+    assert mail_rules.classify(facts(raw))[0] == "verification"

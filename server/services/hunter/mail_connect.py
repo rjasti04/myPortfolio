@@ -11,6 +11,12 @@ Three ways in, none of which hands Hunter the user's mailbox password:
   must be the account's own (or the profile's contact address). PKCE (S256)
   binds the code exchange to the same pair. The refresh token is sealed under
   the mail KMS key.
+- **Microsoft Graph OAuth** (R75) the same way, with exactly `openid email
+  offline_access Mail.Read`: its own state purpose and transaction cookie,
+  PKCE, and an id_token whose issuer is its own tenant's, whose audience is
+  this app and whose address is the account's. Microsoft has no per-app
+  revoke endpoint for a refresh token, so disconnecting deletes the sealed
+  token and the status tells the user to remove the app at Microsoft.
 - **IMAP with an app password**, only to an allowlisted host on 993, and the
   mailbox is opened with EXAMINE - read-only.
 - **Forward-only**: a random alias on the operator's inbound domain.
@@ -25,6 +31,7 @@ import hashlib
 import hmac
 import imaplib
 import json
+import re
 import secrets
 import ssl
 import uuid
@@ -44,7 +51,7 @@ from server.config import settings
 from server.models.hunter import HunterMailConnection, HunterMailMessage, HunterMailSecret, HunterProfile
 from server.models.one_time_token import OneTimeToken
 from server.models.user import User
-from server.schemas.hunter import ForwardOut, GoogleStartOut, ImapIn, MailStatusOut
+from server.schemas.hunter import ForwardOut, GoogleStartOut, ImapIn, MailStatusOut, MicrosoftStartOut
 from server.services.hunter.common import as_utc, unavailable, unprocessable, utcnow, write_audit
 from server.services.hunter.vault_crypto import SealedBlob, SealerUnavailable, build_context, sealer_for
 from server.utils.logging_config import register_secret
@@ -64,6 +71,22 @@ GOOGLE_ISSUERS = frozenset({"accounts.google.com", "https://accounts.google.com"
 OAUTH_STATE_PURPOSE = "hunter_google_oauth"
 STATE_TTL = timedelta(minutes=10)
 COOKIE_NAME = "hunter_oauth_txn"
+MICROSOFT_LOGIN = "https://login.microsoftonline.com"
+GRAPH_MAIL_READ = "https://graph.microsoft.com/Mail.Read"
+MICROSOFT_SCOPE = f"openid email offline_access {GRAPH_MAIL_READ}"
+# What Microsoft may report back, compared lower-cased with the Graph resource
+# prefix removed: the request itself, plus `profile`, which the v2 endpoint
+# adds to any `openid` request and which grants no data. Anything else - an
+# app registration that still carries `User.Read`, say - refuses the grant.
+MICROSOFT_GRANTED_SCOPES = frozenset({"openid", "email", "offline_access", "profile", "mail.read"})
+MICROSOFT_STATE_PURPOSE = "hunter_microsoft_oauth"
+MICROSOFT_COOKIE_NAME = "hunter_ms_oauth_txn"
+_TENANT_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MICROSOFT_DISCONNECT_NOTICE = (
+    "Microsoft gives Hunter no way to revoke its own access. Disconnecting deletes the token Hunter "
+    "kept; to end the grant itself, remove Hunter from the apps that can access your Microsoft "
+    "account (account.live.com/consent/Manage, or myapplications.microsoft.com for a work account)."
+)
 IMAP_PORT = 993
 IMAP_TIMEOUT_SECONDS = 15
 
@@ -84,6 +107,21 @@ def _client() -> httpx.AsyncClient:
 
 def cookie_path() -> str:
     return urlsplit(settings.HUNTER_GOOGLE_REDIRECT_URI).path or "/"
+
+
+def microsoft_cookie_path() -> str:
+    return urlsplit(settings.HUNTER_MS_REDIRECT_URI).path or "/"
+
+
+def microsoft_url(endpoint: str) -> str:
+    """`authorize` or `token` under the configured authority (`common`, a
+    tenant id or domain, `organizations` or `consumers`)."""
+    authority = (settings.HUNTER_MS_AUTHORITY or "common").strip("/")
+    return f"{MICROSOFT_LOGIN}/{authority}/oauth2/v2.0/{endpoint}"
+
+
+def microsoft_configured() -> bool:
+    return bool(settings.MICROSOFT_OAUTH_CLIENT_ID and settings.MICROSOFT_OAUTH_CLIENT_SECRET)
 
 
 def _binding(state: str, txn: str) -> str:
@@ -147,7 +185,24 @@ async def _store_secret(db: AsyncSession, connection: HunterMailConnection, kind
     ))
 
 
+async def replace_secret(db: AsyncSession, connection: HunterMailConnection, kind: str, value: str) -> None:
+    """Retire the current secret and seal its successor (a rotated refresh
+    token). The caller commits."""
+    await db.execute(
+        update(HunterMailSecret)
+        .where(
+            HunterMailSecret.connection_id == connection.id,
+            HunterMailSecret.user_id == connection.user_id,
+            HunterMailSecret.status == "current",
+        )
+        .values(status="retired", retired_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
+    await _store_secret(db, connection, kind, value)
+
+
 def status_out(connection: Optional[HunterMailConnection]) -> MailStatusOut:
+    microsoft = connection is not None and connection.provider == "ms_graph_oauth"
     return MailStatusOut(
         connected=connection is not None and connection.state == "active",
         provider=connection.provider if connection else None,
@@ -162,9 +217,17 @@ def status_out(connection: Optional[HunterMailConnection]) -> MailStatusOut:
             "google": bool(settings.GOOGLE_OAUTH_CLIENT_ID and settings.GOOGLE_OAUTH_CLIENT_SECRET),
             "imap": True,
             "forward": bool(settings.HUNTER_INBOUND_MAIL_DOMAIN),
+            "ms_graph_oauth": microsoft_configured(),
         },
         imap_allowed_hosts=list(settings.HUNTER_IMAP_ALLOWED_HOSTS),
         operator_access_notice=OPERATOR_ACCESS_NOTICE,
+        # Additive (R75): whether disconnecting also ends the grant at the
+        # provider. Only Google's can be revoked from here.
+        provider_revoked_on_disconnect=(
+            connection.provider == "gmail_oauth" if connection is not None and connection.provider.endswith("_oauth")
+            else None
+        ),
+        disconnect_notice=MICROSOFT_DISCONNECT_NOTICE if microsoft else None,
     )
 
 
@@ -218,13 +281,39 @@ async def google_start(db: AsyncSession, user: User, response: Response) -> Goog
 
 
 def _back(result: str, reason: Optional[str] = None) -> RedirectResponse:
+    """Back to the app. Both providers' transaction cookies are cleared, each
+    on its own path: either is single-use, and a browser has one sign-in in
+    flight at a time."""
     query = {"mail": result}
     if reason:
         query["reason"] = reason
     response = RedirectResponse(f"{settings.HUNTER_APP_URL}?{urlencode(query)}", status_code=status.HTTP_303_SEE_OTHER)
     response.delete_cookie(COOKIE_NAME, path=cookie_path(), secure=True, httponly=True, samesite="lax")
+    response.delete_cookie(
+        MICROSOFT_COOKIE_NAME, path=microsoft_cookie_path(), secure=True, httponly=True, samesite="lax"
+    )
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+async def _burn_state(db: AsyncSession, state: str, txn: str, purpose: str, now) -> Optional[OneTimeToken]:
+    """The flow's state row, marked used, or None when it is unknown, used,
+    expired, or another request burned it first."""
+    token_row = (
+        await db.execute(
+            select(OneTimeToken).where(OneTimeToken.jti == _binding(state, txn), OneTimeToken.purpose == purpose)
+        )
+    ).scalar_one_or_none()
+    if token_row is None or token_row.used_at is not None or as_utc(token_row.expires_at) <= now:
+        return None
+    burned = await db.execute(
+        update(OneTimeToken)
+        .where(OneTimeToken.id == token_row.id, OneTimeToken.used_at.is_(None))
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return token_row if burned.rowcount == 1 else None
 
 
 def _id_token_claims(id_token: str) -> dict:
@@ -254,24 +343,9 @@ async def google_callback(
     txn = request.cookies.get(COOKIE_NAME)
     if not txn or not state:
         return _back("error", "missing_state")
-    token_row = (
-        await db.execute(
-            select(OneTimeToken).where(
-                OneTimeToken.jti == _binding(state, txn), OneTimeToken.purpose == OAUTH_STATE_PURPOSE
-            )
-        )
-    ).scalar_one_or_none()
     now = utcnow()
-    if token_row is None or token_row.used_at is not None or as_utc(token_row.expires_at) <= now:
-        return _back("error", "invalid_state")
-    burned = await db.execute(
-        update(OneTimeToken)
-        .where(OneTimeToken.id == token_row.id, OneTimeToken.used_at.is_(None))
-        .values(used_at=now)
-        .execution_options(synchronize_session=False)
-    )
-    await db.commit()
-    if burned.rowcount != 1:
+    token_row = await _burn_state(db, state, txn, OAUTH_STATE_PURPOSE, now)
+    if token_row is None:
         return _back("error", "invalid_state")
     if error or not code:
         return _back("error", "denied")
@@ -346,6 +420,141 @@ async def google_callback(
     connection.state = "active"
     await _store_secret(db, connection, "refresh_token", refresh_token)
     write_audit(db, user.id, "hunter.mail.connected", request, {"provider": "gmail_oauth"})
+    await db.commit()
+    return _back("connected")
+
+
+# --- Microsoft Graph OAuth (R75) ---------------------------------------------------------
+
+
+async def microsoft_start(db: AsyncSession, user: User, response: Response) -> MicrosoftStartOut:
+    if not microsoft_configured():
+        raise unavailable("microsoft_not_configured")
+    _sealer()
+    state = secrets.token_urlsafe(32)
+    txn = secrets.token_urlsafe(32)
+    db.add(OneTimeToken(
+        user_id=user.id, jti=_binding(state, txn), purpose=MICROSOFT_STATE_PURPOSE, expires_at=utcnow() + STATE_TTL,
+    ))
+    await db.commit()
+    response.set_cookie(
+        MICROSOFT_COOKIE_NAME, txn, max_age=int(STATE_TTL.total_seconds()), httponly=True, secure=True,
+        samesite="lax", path=microsoft_cookie_path(),
+    )
+    params = {
+        "client_id": settings.MICROSOFT_OAUTH_CLIENT_ID,
+        "redirect_uri": settings.HUNTER_MS_REDIRECT_URI,
+        "response_type": "code",
+        "response_mode": "query",
+        "scope": MICROSOFT_SCOPE,
+        "state": state,
+        "prompt": "select_account",
+        "code_challenge": _challenge(_verifier(state, txn)),
+        "code_challenge_method": "S256",
+        "login_hint": user.email,
+    }
+    return MicrosoftStartOut(auth_url=f"{microsoft_url('authorize')}?{urlencode(params)}")
+
+
+def _microsoft_scopes(granted: str) -> set[str]:
+    prefix = "https://graph.microsoft.com/"
+    return {scope.lower()[len(prefix):] if scope.lower().startswith(prefix) else scope.lower()
+            for scope in granted.split()}
+
+
+def _microsoft_claims_ok(claims: dict, now, allowed_addresses: set[str]) -> Optional[str]:
+    """The id_token's address when issuer, audience, expiry and address all
+    hold, else None. The issuer must be the v2 issuer of the token's own
+    tenant: with the `common` authority any tenant may answer, so the tenant
+    is read from the token and the issuer checked against it."""
+    tenant = claims.get("tid")
+    try:
+        expires_at = float(claims.get("exp") or 0)
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    email = str(claims.get("email") or claims.get("preferred_username") or "").strip().lower()
+    if (
+        not isinstance(tenant, str)
+        or not _TENANT_ID.match(tenant.lower())
+        or claims.get("iss") != f"{MICROSOFT_LOGIN}/{tenant}/v2.0"
+        or claims.get("aud") != settings.MICROSOFT_OAUTH_CLIENT_ID
+        or expires_at <= now.timestamp()
+        or email not in allowed_addresses
+    ):
+        return None
+    return email
+
+
+async def microsoft_callback(
+    db: AsyncSession, request: Request, code: Optional[str], state: Optional[str], error: Optional[str]
+) -> RedirectResponse:
+    """The second Hunter route without a bearer token: bound by the
+    transaction cookie, the single-use state, the PKCE verifier and the
+    id_token's address, exactly as `google_callback`. Microsoft cannot revoke
+    a refused grant's refresh token from here, so a refusal simply keeps
+    nothing."""
+    txn = request.cookies.get(MICROSOFT_COOKIE_NAME)
+    if not txn or not state:
+        return _back("error", "missing_state")
+    now = utcnow()
+    token_row = await _burn_state(db, state, txn, MICROSOFT_STATE_PURPOSE, now)
+    if token_row is None:
+        return _back("error", "invalid_state")
+    if error or not code:
+        return _back("error", "denied")
+
+    user = await db.get(User, token_row.user_id)
+    if user is None or not user.is_active or resolve_role(user) not in ("admin", "superuser"):
+        return _back("error", "not_permitted")
+    if not microsoft_configured():
+        return _back("error", "token_exchange_failed")
+
+    try:
+        async with _client() as client:
+            exchange = await client.post(
+                microsoft_url("token"),
+                data={
+                    "code": code,
+                    "client_id": settings.MICROSOFT_OAUTH_CLIENT_ID,
+                    "client_secret": settings.MICROSOFT_OAUTH_CLIENT_SECRET,
+                    "redirect_uri": settings.HUNTER_MS_REDIRECT_URI,
+                    "grant_type": "authorization_code",
+                    "scope": MICROSOFT_SCOPE,
+                    "code_verifier": _verifier(state, txn),
+                },
+            )
+    except httpx.HTTPError:
+        return _back("error", "token_exchange_failed")
+    if exchange.status_code != 200:
+        return _back("error", "token_exchange_failed")
+    try:
+        tokens = exchange.json()
+    except ValueError:
+        tokens = None
+    if not isinstance(tokens, dict):
+        return _back("error", "token_exchange_failed")
+    refresh_token = tokens.get("refresh_token") if isinstance(tokens.get("refresh_token"), str) else None
+    for token in (refresh_token, tokens.get("access_token")):
+        if isinstance(token, str) and token:
+            register_secret(token)
+
+    profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user.id))).scalar_one_or_none()
+    allowed_addresses = {user.email.lower()} | ({profile.contact_email.lower()} if profile else set())
+    email = _microsoft_claims_ok(_id_token_claims(str(tokens.get("id_token") or "")), now, allowed_addresses)
+    if email is None:
+        return _back("error", "email_mismatch")
+    granted = _microsoft_scopes(str(tokens.get("scope") or ""))
+    if "mail.read" not in granted or not granted <= MICROSOFT_GRANTED_SCOPES:
+        return _back("error", "scope_mismatch")
+    if not refresh_token:
+        return _back("error", "no_refresh_token")
+
+    connection = await _fresh_connection(db, user.id, "ms_graph_oauth")
+    connection.address = email
+    connection.scopes_granted = " ".join(sorted(granted))[:500]
+    connection.state = "active"
+    await _store_secret(db, connection, "refresh_token", refresh_token)
+    write_audit(db, user.id, "hunter.mail.connected", request, {"provider": "ms_graph_oauth"})
     await db.commit()
     return _back("connected")
 
@@ -442,5 +651,9 @@ async def disconnect(db: AsyncSession, user_id, *, reason: str = "user", request
     )
     await db.delete(connection)
     await db.flush()
-    write_audit(db, user_id, "hunter.mail.disconnected", request, {"provider": connection.provider, "reason": reason})
+    details = {"provider": connection.provider, "reason": reason}
+    if connection.provider == "ms_graph_oauth":
+        # No per-app revoke at Microsoft; the status's notice tells the user.
+        details["provider_revoked"] = False
+    write_audit(db, user_id, "hunter.mail.disconnected", request, details)
     return True

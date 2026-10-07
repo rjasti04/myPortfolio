@@ -10,7 +10,11 @@ Phase 1 has no worker, so Hunter prepares and the user submits:
   `awaiting_submission (adapter_not_available)`.
 - "I applied" records the exact locked document and a sealed snapshot of the
   answers sent, and moves it to `submitted`.
-- The automatic modes are refused (409 `phase_unavailable`) until Phase 2.
+
+Phase 2 (R55): with `HUNTER_WORKER_ENABLED` and a target the worker can
+submit, an approval in any mode but `copilot` schedules the application at the
+next slot the pace allows instead; the user can unschedule it, resolve a
+`submit_uncertain` one, or move a card on the board (R67, R82).
 """
 
 import hashlib
@@ -34,7 +38,9 @@ from server.models.hunter import (
     HunterSearch,
 )
 from server.models.hunter.document import MAX_DOCUMENT_BYTES
+from server.config import settings
 from server.models.user import User
+from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UnscheduleIn
 from server.schemas.hunter import (
     AppliedIn,
     ApplicationDetailOut,
@@ -50,8 +56,9 @@ from server.schemas.hunter import (
 )
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import answers as answers_service
-from server.services.hunter import budget, pipeline, render, tailor, verify
+from server.services.hunter import budget, pipeline, render, states, tailor, verify
 from server.services.hunter import documents as documents_service
+from server.services.hunter import executors, followups, leases, pace
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import (
     CLAIMS_UNACKNOWLEDGED,
@@ -112,6 +119,7 @@ def _summary(application: HunterApplication, posting: HunterPosting, ghost_after
         submitted_at=application.submitted_at,
         ghosted=_ghosted(application, ghost_after_days, utcnow()),
         version=application.version,
+        allowed_moves=allowed_moves(application),
     )
 
 
@@ -128,7 +136,28 @@ def allowed_actions(application: HunterApplication) -> list[str]:
         actions.append("outcome")
     if status_ in SKIPPABLE:
         actions.append("skip")
+    if status_ == "scheduled":
+        actions.append("unschedule")
+    if status_ == "submit_uncertain":
+        actions.append("resolve_uncertain")
     return actions
+
+
+# R82: the board's "Move to" targets besides the outcomes and `skipped`.
+REQUEUE_FROM = frozenset({"filtered_out", "ready_for_review", "needs_input"})
+
+
+def allowed_moves(application: HunterApplication) -> list[str]:
+    """What the board may move a card to (R82): back to `queued` from the
+    review states, the outcomes the table allows, and `skipped` where the
+    user may skip. Never `scheduled`, `awaiting_submission` or `submitted`:
+    those need an approval or a submission, not a drag."""
+    status_ = application.status
+    moves = ["queued"] if status_ in REQUEUE_FROM else []
+    moves += [o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status_, frozenset())]
+    if "skipped" in states.allowed_moves("user").get(status_, frozenset()):
+        moves.append("skipped")
+    return moves
 
 
 _ENTRY_SECTION = re.compile(r"^([ep])([0-9]+)$")
@@ -211,6 +240,8 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
         allowed_outcomes=[
             o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(application.status, frozenset())
         ],
+        executor=application.executor or "user",
+        scheduled_at=application.scheduled_at,
     )
 
 
@@ -448,7 +479,7 @@ async def _discard_unlocked(db: AsyncSession, user_id, document_id) -> None:
 
 
 async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn) -> ApplicationDetailOut:
-    application, _ = await _owned(db, user.id, application_id)
+    application, posting = await _owned(db, user.id, application_id)
     if application.status != "ready_for_review" or application.document_id is None:
         raise conflict("invalid_transition")
     if data.version is not None and data.version != application.version:
@@ -462,22 +493,69 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
     if document.locked_at is None:
         document.locked_at = utcnow()
     now = utcnow()
-    await pipeline.transition(
-        db,
-        application,
-        "awaiting_submission",
-        actor="user",
-        # Phase 1 has no worker to submit, whatever the mode.
-        block_reason="adapter_not_available",
-        details={"claims_accepted": len(required), "package_sha256": application.package_sha256},
-        values={
-            "approved_snapshot_sha256": application.package_sha256,
-            "approved_at": now,
-            "approved_by": "user",
-        },
-    )
+    profile = await profile_service.get_or_create(db, user)
+    mode = leases.effective_mode(profile, now, await _mode_override(db, application))
+    executor = _executor(application, posting) if settings.HUNTER_WORKER_ENABLED and mode in SCHEDULING_MODES else None
+    slot = await leases.slot_for(db, profile, application, now) if executor is not None else None
+    approval = {
+        "approved_snapshot_sha256": application.package_sha256,
+        "approved_at": now,
+        "approved_by": "user",
+    }
+    details = {"claims_accepted": len(required), "package_sha256": application.package_sha256}
+    if isinstance(slot, pace.Slot):
+        await pipeline.transition(
+            db, application, "scheduled", actor="user",
+            details={**details, "executor": executor, "scheduled_at": slot.at.isoformat()},
+            values={**approval, "executor": executor, "scheduled_at": slot.at},
+        )
+    elif isinstance(slot, pace.Refusal):
+        await pipeline.transition(
+            db, application, "awaiting_submission", actor="user", block_reason=leases.refusal_block(slot),
+            details=details, values=approval,
+        )
+    else:
+        await pipeline.transition(
+            db,
+            application,
+            "awaiting_submission",
+            actor="user",
+            # No worker, `copilot`, a pause, or a target the worker cannot
+            # submit: the user does (the Phase-1 result).
+            block_reason="adapter_not_available",
+            details=details,
+            values=approval,
+        )
+    if mode in profile_service.AUTO_MODES and (profile.warmup_remaining or 0) > 0:
+        # R63: every user approval under an auto mode counts toward the warm-up.
+        profile.warmup_remaining -= 1
     await db.commit()
     return await detail(db, user, application.id)
+
+
+# R55: the modes in which an approval hands the submission to the worker.
+SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all"})
+
+
+async def _mode_override(db: AsyncSession, application: HunterApplication) -> Optional[str]:
+    if application.search_id is None:
+        return None
+    return await db.scalar(
+        select(HunterSearch.apply_mode_override).where(
+            HunterSearch.id == application.search_id, HunterSearch.user_id == application.user_id
+        )
+    )
+
+
+def _executor(application: HunterApplication, posting: Optional[HunterPosting]) -> Optional[str]:
+    """`form_bot` for a vendor form the worker can fill, else None.
+
+    Workday is not scheduled yet: approving one needs its portal account
+    first (`awaiting_verification`, R70), which S22 adds together with the
+    `portal_gate.available` switch. Until then it keeps the Phase-1 result.
+    """
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    return executors.executor_for(application.target, apply_url, portal_automation=False)
 
 
 async def mark_applied(db: AsyncSession, user: User, application_id, data: AppliedIn) -> ApplicationDetailOut:
@@ -500,6 +578,9 @@ async def mark_applied(db: AsyncSession, user: User, application_id, data: Appli
     )
     blob = await sealer.seal(snapshot, context)
     now = utcnow()
+    follow_up_after_days = await db.scalar(
+        select(HunterProfile.follow_up_after_days).where(HunterProfile.user_id == user.id)
+    )
     await pipeline.transition(
         db,
         application,
@@ -520,6 +601,7 @@ async def mark_applied(db: AsyncSession, user: User, application_id, data: Appli
             "submitted_document_sha256": document.sha256,
             "submission_proof": {"method": "user_reported", "note": (data.note or "")[:500] or None},
             **blob.columns(prefix="submitted_answers_"),
+            **followups.due_values(follow_up_after_days or followups.DEFAULT_AFTER_DAYS, now),
         },
     )
     await db.commit()
@@ -566,3 +648,126 @@ async def open_submitted_answers(db: AsyncSession, user: User, application: Hunt
     plaintext = await sealer.open(SealedBlob.from_row(application, prefix="submitted_answers_"), context)
     return json.loads(plaintext)
 
+
+
+# --- Phase 2: unschedule, resolve an uncertain submission, board moves ----------------------
+
+
+# An approval that no longer stands: re-approving is what schedules again.
+_APPROVAL_CLEARED = {
+    "approved_snapshot_sha256": None,
+    "approved_at": None,
+    "approved_by": None,
+    "scheduled_at": None,
+    "executor": "user",
+}
+
+
+async def unschedule(db: AsyncSession, user: User, application_id, data: UnscheduleIn) -> ApplicationDetailOut:
+    """`scheduled -> ready_for_review` (R55). Any other status - `submitting`
+    above all, where the worker already holds the lease - is 409."""
+    application, _ = await _owned(db, user.id, application_id)
+    if application.status != "scheduled":
+        raise conflict("not_scheduled")
+    await pipeline.transition(
+        db, application, "ready_for_review", actor="user", expected_version=data.version,
+        reason_code="unscheduled", values=dict(_APPROVAL_CLEARED),
+    )
+    pipeline.record_event(db, application, "unscheduled", actor="user")
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def resolve_uncertain(
+    db: AsyncSession, user: User, application_id, data: ResolveUncertainIn
+) -> ApplicationDetailOut:
+    """The user says whether a click Hunter could not confirm reached the
+    employer (R67). Nothing automatic ever leaves `submit_uncertain`."""
+    application, posting = await _owned(db, user.id, application_id)
+    if application.status != "submit_uncertain":
+        raise conflict("not_uncertain")
+    if data.version is not None and data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    if data.outcome == "not_submitted":
+        await pipeline.transition(
+            db, application, "ready_for_review", actor="user", reason_code="not_submitted",
+            details={"outcome": "not_submitted"}, values={**_APPROVAL_CLEARED, "submit_clicked_at": None},
+        )
+        await db.commit()
+        return await detail(db, user, application.id)
+    await _seal_submission(
+        db, user, application, posting,
+        proof={"method": "user_resolved_uncertain", "note": (data.note or "")[:500] or None},
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def _seal_submission(
+    db: AsyncSession, user: User, application: HunterApplication, posting: HunterPosting, *, proof: dict
+) -> None:
+    """Move to `submitted` with the locked document and a sealed snapshot of
+    the answers - the record "I applied" makes - plus the first follow-up.
+    The caller commits."""
+    if application.document_id is None:
+        raise conflict("invalid_transition")
+    document = await db.get(HunterDocument, application.document_id)
+    if document.locked_at is None:
+        document.locked_at = utcnow()
+    try:
+        sealer = sealer_for(answers_service.PURPOSE)
+    except SealerUnavailable:
+        raise unavailable("answers_vault_not_configured") from None
+    snapshot = await answers_service.snapshot(db, user.id, application.answers_plan or [])
+    context = build_context(
+        purpose=answers_service.PURPOSE, user_id=user.id, owner_id=application.id,
+        secret_id=application.id, version=1, tenant=application.company_key,
+    )
+    blob = await sealer.seal(snapshot, context)
+    profile = await profile_service.get_or_create(db, user)
+    now = utcnow()
+    await pipeline.transition(
+        db,
+        application,
+        "submitted",
+        actor="user",
+        details={
+            "apply_mode": application.apply_mode_at_decision,
+            "rewrite_level": application.rewrite_level,
+            "source": posting.source,
+            "master_document_id": document.parent_id,
+            "document_id": document.id,
+            "executor": application.executor,
+        },
+        values={
+            "submitted_at": now,
+            "submitted_via": "user",
+            "submitted_document_id": document.id,
+            "submitted_document_sha256": document.sha256,
+            "submission_proof": proof,
+            **blob.columns(prefix="submitted_answers_"),
+            **followups.due_values(profile.follow_up_after_days, now),
+        },
+    )
+
+
+async def move(db: AsyncSession, user: User, application_id, data: MoveIn) -> ApplicationDetailOut:
+    """One board move (R82), or 409 `move_not_allowed`. A move never
+    approves, schedules or submits."""
+    application, _ = await _owned(db, user.id, application_id)
+    if data.to not in allowed_moves(application):
+        raise conflict("move_not_allowed")
+    values: dict = {}
+    reason = None
+    if data.to in pipeline.OUTCOMES:
+        values[f"{data.to}_at"] = utcnow()
+    elif data.to == "skipped":
+        reason = "user_skipped"
+    elif data.to == "queued":
+        values.update(_APPROVAL_CLEARED)
+    await pipeline.transition(
+        db, application, data.to, actor="user", expected_version=data.version, reason_code=reason,
+        details={"outcome": data.to} if data.to in pipeline.OUTCOMES else None, values=values,
+    )
+    await db.commit()
+    return await detail(db, user, application.id)

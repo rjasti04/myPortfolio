@@ -7,8 +7,10 @@
 2. A login code, or anything that would change an application, without a
    DMARC-aligned DKIM pass is ignored outright.
 3. A verification mail is kept only when it matches one of the user's portal
-   accounts: the code is sealed into `mail_codes` (deleted once used or after
-   900 seconds) and the message row keeps neither subject nor excerpt.
+   accounts, or is an ATS's post-submit security code for the user's single
+   `submitting` application (R67): the code is sealed into `mail_codes`
+   (deleted once used or after 900 seconds) and the message row keeps neither
+   subject nor excerpt.
 4. Other job mail is matched to an application. Exact matches move it; fuzzy
    ones become suggestions. Unmatched job mail that is neither credential-
    class nor sensitive may go to the Bedrock fallback, capped per day. Mail
@@ -16,6 +18,9 @@
 
 The loops (`run_mail_sync`, and the SES inbound poller for forward-only
 addresses) take their session from a factory, so tests drive them directly.
+Mailboxes are read from Gmail's API, IMAP, or Microsoft Graph's delta query
+(R76); each hands `process_message` the raw RFC 822 bytes, so one parser and
+one authentication rule serve them all.
 """
 
 import asyncio
@@ -27,7 +32,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Callable, Optional
+from urllib.parse import quote, urlsplit
 
+import httpx
 import structlog
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -49,8 +56,9 @@ from server.schemas.hunter import MailMessageOut, MailMessagesOut
 from server.services.hunter import mail_classify, mail_connect, mail_rules, pipeline, suggestions
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
-from server.services.hunter.mail_auth import organizational_domain, trusted_authserv_id
+from server.services.hunter.mail_auth import ID_OPTIONAL_PROVIDERS, organizational_domain, trusted_authserv_id
 from server.services.hunter.vault_crypto import build_context, sealer_for
+from server.utils.logging_config import register_secret
 
 logger = structlog.get_logger(__name__)
 
@@ -131,17 +139,40 @@ def _to_tag(facts: mail_rules.MailFacts) -> Optional[str]:
     return None
 
 
-async def _store_code(db, user_id, account, facts, kind, secret) -> None:
+async def _store_code(db, user_id, account, facts, kind, secret, *, application_id=None) -> None:
+    """Seal one code. Its owner in the seal context is the portal account, or
+    for a post-submit form code (no account) the application it is for."""
     code_id = uuid.uuid4()
     received = as_utc(facts.received_at) or utcnow()
     context = build_context(
-        purpose="mail", user_id=user_id, owner_id=account.id, secret_id=code_id, version=1, tenant=facts.from_domain,
+        purpose="mail", user_id=user_id, owner_id=account.id if account is not None else application_id,
+        secret_id=code_id, version=1, tenant=facts.from_domain,
     )
     blob = await sealer_for("mail").seal(secret.encode("utf-8"), context)
     db.add(HunterMailCode(
-        id=code_id, user_id=user_id, portal_account_id=account.id, kind=kind, sender_domain=facts.from_domain[:255],
+        id=code_id, user_id=user_id, portal_account_id=account.id if account is not None else None,
+        application_id=application_id, kind=kind, sender_domain=facts.from_domain[:255],
         received_at=received, expires_at=received + CODE_TTL, **blob.columns(),
     ))
+
+
+async def _submitting(db: AsyncSession, user_id) -> list[mail_rules.Candidate]:
+    """The user's applications mid-submission, which a form code can be for."""
+    rows = (
+        await db.execute(
+            select(HunterApplication, HunterPosting)
+            .join(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+            .where(HunterApplication.user_id == user_id, HunterApplication.status == "submitting")
+        )
+    ).all()
+    return [
+        mail_rules.Candidate(
+            application_id=application.id, status=application.status, external_id=posting.external_id,
+            company=posting.company, company_key=posting.company_key or application.company_key,
+            target=application.target,
+        )
+        for application, posting in rows
+    ]
 
 
 def _message_row(user_id, connection, facts, message_class, class_source, *, credential, sensitive, **extra):
@@ -193,6 +224,18 @@ async def process_message(
     sensitive = mail_rules.is_sensitive(facts)
     if message_class == "verification":
         account = await _portal_for(db, user.id, facts)
+        if account is None and mail_rules.form_code_vendor(facts):
+            # A post-submit form code (R67): sender DKIM-aligned (checked
+            # above) and on the vendor's allowlist, for exactly one application.
+            application_id = mail_rules.form_code_target(facts, await _submitting(db, user.id))
+            secret = mail_rules.form_code_secret(facts) if application_id is not None else None
+            if secret is None:
+                return ProcessResult("ignored_unmatched", message_class)
+            await _store_code(db, user.id, None, facts, "otp", secret, application_id=application_id)
+            db.add(_message_row(user.id, connection, facts, message_class, class_source, credential=True,
+                                sensitive=sensitive, application_id=application_id))
+            await db.commit()
+            return ProcessResult("code_stored", message_class, application_id)
         kind, secret, link_host = mail_rules.verification_secret(facts)
         if account is None or secret is None:
             return ProcessResult("ignored_unmatched", message_class)
@@ -304,6 +347,128 @@ async def _gmail_messages(db: AsyncSession, connection: HunterMailConnection) ->
     return found
 
 
+GRAPH_API = "https://graph.microsoft.com/v1.0"
+GRAPH_HOST = "graph.microsoft.com"
+GRAPH_DELTA = f"{GRAPH_API}/me/mailFolders/inbox/messages/delta"
+# A delta round that pages on without end (or a misbehaving server) stops here.
+GRAPH_MAX_PAGES = 20
+
+
+def _graph_link(link) -> str:
+    """A nextLink or deltaLink, only if it points back at Graph itself: the
+    cursor is replayed with the user's bearer token, so a link to any other
+    host would hand that token away."""
+    parts = urlsplit(link) if isinstance(link, str) else None
+    if (
+        parts is None or parts.scheme != "https" or parts.hostname != GRAPH_HOST or parts.port is not None
+        or parts.username is not None or parts.password is not None
+    ):
+        raise RuntimeError("graph_link_refused")
+    return link
+
+
+async def _graph_access_token(client: httpx.AsyncClient, db: AsyncSession, connection: HunterMailConnection) -> str:
+    """Redeem the sealed refresh token. Microsoft rotates it on use, so the new
+    one replaces the sealed copy (committed with the rest of the pass)."""
+    refresh = await mail_connect.current_secret(db, connection)
+    if not refresh:
+        raise RuntimeError("no_refresh_token")
+    response = await client.post(
+        mail_connect.microsoft_url("token"),
+        data={
+            "client_id": settings.MICROSOFT_OAUTH_CLIENT_ID,
+            "client_secret": settings.MICROSOFT_OAUTH_CLIENT_SECRET,
+            "refresh_token": refresh,
+            "grant_type": "refresh_token",
+            "scope": mail_connect.MICROSOFT_SCOPE,
+        },
+    )
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    payload = payload if isinstance(payload, dict) else {}
+    if response.status_code != 200:
+        # invalid_grant: the user revoked consent, changed password, or the
+        # token expired; interaction_required: consent must be given again.
+        revoked = payload.get("error") in ("invalid_grant", "interaction_required")
+        raise RuntimeError("token_revoked" if revoked else "token_refresh_failed")
+    access = payload.get("access_token")
+    if not isinstance(access, str) or not access:
+        raise RuntimeError("token_refresh_failed")
+    register_secret(access)
+    rotated = payload.get("refresh_token")
+    if isinstance(rotated, str) and rotated and rotated != refresh:
+        await mail_connect.replace_secret(db, connection, "refresh_token", rotated)
+    return access
+
+
+async def _graph_messages(db: AsyncSession, connection: HunterMailConnection) -> list[tuple[bytes, str, str]]:
+    """New inbox mail through Graph's delta query (R76).
+
+    The cursor keeps the round's `deltaLink` (`graph_delta`), or - when a pass
+    stopped at `FETCH_LIMIT` part-way through a round - its `nextLink`
+    (`graph_next`). With neither, the first sync starts a round filtered to
+    `backfill_from`. Each message is read as raw MIME (`/$value`), headers
+    intact, so it goes through the same parser and DKIM rule as Gmail's.
+    """
+    cursor = connection.sync_cursor or {}
+    async with mail_connect._client() as client:
+        headers = {
+            "Authorization": f"Bearer {await _graph_access_token(client, db, connection)}",
+            "Prefer": f"odata.maxpagesize={FETCH_LIMIT}",
+        }
+        refreshed = False
+
+        async def get(url: str, params: Optional[dict] = None) -> httpx.Response:
+            nonlocal refreshed
+            response = await client.get(url, params=params, headers=headers)
+            if response.status_code == 401 and not refreshed:
+                refreshed = True
+                headers["Authorization"] = f"Bearer {await _graph_access_token(client, db, connection)}"
+                response = await client.get(url, params=params, headers=headers)
+            if response.status_code == 401:
+                raise RuntimeError("token_revoked")
+            return response
+
+        link = cursor.get("graph_next") or cursor.get("graph_delta")
+        if link:
+            url, params = _graph_link(link), None
+        else:
+            since = (as_utc(connection.backfill_from) or utcnow() - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            url = GRAPH_DELTA
+            params = {"$select": "id,conversationId,receivedDateTime", "$filter": f"receivedDateTime ge {since}"}
+        ids: list[tuple[str, Optional[str]]] = []
+        next_link = delta_link = None
+        for _ in range(GRAPH_MAX_PAGES):
+            page = await get(url, params)
+            page.raise_for_status()
+            body = page.json()
+            for item in body.get("value") or []:
+                if isinstance(item, dict) and "@removed" not in item and isinstance(item.get("id"), str):
+                    ids.append((item["id"], item.get("conversationId")))
+            delta_link = body.get("@odata.deltaLink")
+            next_link = body.get("@odata.nextLink")
+            if delta_link:
+                delta_link, next_link = _graph_link(delta_link), None
+                break
+            if not next_link:
+                break
+            url, params = _graph_link(next_link), None
+            if len(ids) >= FETCH_LIMIT:
+                break
+        found = []
+        for message_id, conversation in ids:
+            raw = await get(f"{GRAPH_API}/me/messages/{quote(message_id, safe='')}/$value")
+            if raw.status_code == 200 and raw.content:
+                found.append((raw.content, message_id, conversation))
+    if delta_link:
+        connection.sync_cursor = {"graph_delta": delta_link}
+    elif next_link:
+        connection.sync_cursor = {**cursor, "graph_next": next_link}
+    return found
+
+
 def _imap_messages(host, port, username, password, last_uid: int, since) -> list[tuple[int, bytes]]:
     connection = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(),
                                    timeout=mail_connect.IMAP_TIMEOUT_SECONDS)
@@ -333,9 +498,13 @@ async def sync_connection(db: AsyncSession, connection: HunterMailConnection, us
     """Fetch and process new mail for one connection. Returns messages seen."""
     trusted = trusted_authserv_id(connection.provider, connection.imap_host, settings.HUNTER_MAIL_AUTHSERV_IDS)
     processed = 0
-    if connection.provider == "gmail_oauth":
-        for raw, provider_id, thread in await _gmail_messages(db, connection):
-            facts = mail_rules.parse(raw, trusted_authserv_id=trusted, provider_message_id=provider_id, thread_key=thread)
+    if connection.provider in ("gmail_oauth", "ms_graph_oauth"):
+        reader = _gmail_messages if connection.provider == "gmail_oauth" else _graph_messages
+        for raw, provider_id, thread in await reader(db, connection):
+            facts = mail_rules.parse(
+                raw, trusted_authserv_id=trusted, provider_message_id=provider_id, thread_key=thread,
+                authserv_id_optional=connection.provider in ID_OPTIONAL_PROVIDERS,
+            )
             await process_message(db, user, connection, facts)
             processed += 1
     elif connection.provider == "imap_app_password":
@@ -369,29 +538,41 @@ async def sync_all(db: AsyncSession) -> int:
             .outerjoin(HunterProfile, HunterProfile.user_id == HunterMailConnection.user_id)
             .where(
                 HunterMailConnection.state == "active",
-                HunterMailConnection.provider.in_(("gmail_oauth", "imap_app_password")),
+                HunterMailConnection.provider.in_(("gmail_oauth", "imap_app_password", "ms_graph_oauth")),
                 User.is_active.is_(True),
                 User.deleted_at.is_(None),
             )
         )
     ).all()
+    # Ids only: one mailbox's rollback expires every loaded row, and an expired
+    # attribute cannot be lazy-loaded on an async session, so each pass reloads.
+    due = [
+        (connection.id, user.id) for connection, user, profile in rows
+        if resolve_role(user) in ("admin", "superuser") and (profile is None or profile.paused_at is None)
+    ]
     total = 0
-    for connection, user, profile in rows:
-        if resolve_role(user) not in ("admin", "superuser") or (profile is not None and profile.paused_at is not None):
+    for connection_id, user_id in due:
+        connection = await db.get(HunterMailConnection, connection_id)
+        user = await db.get(User, user_id)
+        if connection is None or user is None:
             continue
         try:
             total += await sync_connection(db, connection, user)
         except Exception as exc:  # noqa: BLE001 - one mailbox must not stop the others
             await db.rollback()
-            connection = await db.get(HunterMailConnection, connection.id)
+            connection = await db.get(HunterMailConnection, connection_id)
             if connection is not None:
-                code = str(exc) if str(exc) in ("grant_revoked", "no_refresh_token") else type(exc).__name__
+                named = ("grant_revoked", "no_refresh_token", "token_revoked", "graph_link_refused")
+                code = str(exc) if str(exc) in named else type(exc).__name__
                 connection.last_error_code = code[:48]
                 connection.last_sync_at = utcnow()
-                if code == "grant_revoked":
+                # A revoked grant needs the user to reconnect. The spec's
+                # `failed` is not a connection state; `error` is the one the
+                # CHECK constraint and the UI ("Needs reconnecting") know.
+                if code in ("grant_revoked", "token_revoked"):
                     connection.state = "error"
                 await db.commit()
-            logger.warning("hunter_mail_sync_failed", user_id=str(user.id), error=type(exc).__name__)
+            logger.warning("hunter_mail_sync_failed", user_id=str(user_id), error=type(exc).__name__)
     return total
 
 

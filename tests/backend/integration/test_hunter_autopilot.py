@@ -1,0 +1,303 @@
+"""R62 (the autopilot loop) and R63 (auto-approval, one case per condition).
+
+Each step is driven on its own with the test session factory and a frozen
+`now`, Monday 10:00 UTC, inside the default pace window.
+"""
+
+import copy
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from server.models.hunter import HunterApplication, HunterPortalAccount, HunterStatusSuggestion
+from server.services.hunter import autopilot
+from tests.backend.hunter_automation_helpers import (
+    EMPLOYER_URL,
+    MONDAY_10,
+    WORKDAY_URL,
+    enable_worker,
+    events,
+    make_package,
+    set_profile,
+)
+from tests.backend.hunter_helpers import SAMPLE_RESUME, db_session, make_account, make_application, make_master, stub_converse
+
+NOW = MONDAY_10
+AUTO = {"apply_mode": "auto_all", "auto_mode_confirmed_at": NOW - timedelta(days=1), "warmup_remaining": 0}
+
+
+async def _app(application_id) -> HunterApplication:
+    async with db_session() as db:
+        return await db.get(HunterApplication, application_id)
+
+
+async def _auto_user(async_client, label, **profile):
+    account = await make_account(async_client, label)
+    await set_profile(account.user_id, **{**AUTO, **profile})
+    return account
+
+
+# --- R63 ------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["auto_all", "auto_strong"])
+async def test_a_clean_package_is_approved_by_the_system(async_client, monkeypatch, mode):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-approve", apply_mode=mode)
+    application_id = await make_package(account.user_id)
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "scheduled"
+    assert application.approved_by == "system" and application.executor == "form_bot"
+    assert application.approved_snapshot_sha256 == application.package_sha256
+    assert application.scheduled_at is not None
+    trail = await events(application_id)
+    assert ("auto_approved", None, "system", None) in trail
+    assert ("transition", "scheduled", "system", None) in trail
+
+
+def _plan(**item):
+    base = {"question_key": "q", "question_text": "Q?", "source": "saved", "answer_mode": "saved",
+            "sensitivity": "normal", "value": "yes", "masked": False, "required": True}
+    return [{**base, **item}]
+
+
+CONDITIONS = {
+    "not_an_auto_mode": ({"apply_mode": "review_each"}, {}),
+    "consent_lapsed": ({"auto_mode_confirmed_at": NOW - timedelta(days=31)}, {}),
+    "no_consent": ({"auto_mode_confirmed_at": None}, {}),
+    "paused": ({"paused_at": NOW, "paused_reason": "user"}, {}),
+    "suspended": ({"admin_suspended_at": NOW}, {}),
+    "warmup": ({"warmup_remaining": 2}, {}),
+    "unverified_claims": ({}, {"unverified_claims": [{"id": "c1", "bullet_id": None, "text": "x", "reason": "r"}]}),
+    "rewrite_level_3": ({}, {"rewrite_level": 3}),
+    "verification_flagged": ({}, {"verification_status": "flagged"}),
+    "answer_ask": ({}, {"answers_plan": _plan(source="ask", answer_mode="ask", value=None)}),
+    "answer_ai_draft": ({}, {"answers_plan": _plan(source="ai_draft")}),
+    "answer_empty": ({}, {"answers_plan": _plan(value=None)}),
+    "special_without_value": ({}, {"answers_plan": _plan(sensitivity="special", masked=True, answer_mode="ask",
+                                                          source="catalog_default", value=None)}),
+    "embedded_form": ({}, {"apply_url": EMPLOYER_URL}),
+    "workday": ({}, {"target": "workday", "apply_url": WORKDAY_URL}),
+    "fit_below_minimum": ({"apply_mode": "auto_strong"}, {"fit_score": 50}),
+    "no_fit_score": ({"apply_mode": "auto_strong"}, {"fit_score": None}),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", sorted(CONDITIONS))
+async def test_each_condition_holds_it_for_the_user(async_client, monkeypatch, case):
+    enable_worker(monkeypatch)
+    profile, package = CONDITIONS[case]
+    account = await _auto_user(async_client, "auto-hold", **profile)
+    application_id = await make_package(account.user_id, **package)
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "ready_for_review", case
+    assert application.approved_by is None
+
+
+@pytest.mark.asyncio
+async def test_a_full_backlog_holds_it(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-backlog", max_ready_backlog=1)
+    await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64, scheduled_at=NOW)
+    application_id = await make_package(account.user_id)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+
+
+@pytest.mark.asyncio
+async def test_a_company_cap_holds_it(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-company", per_company_cap_30d=1)
+    await make_package(account.user_id, status="submitted", submitted_at=NOW - timedelta(days=2), company="Acme")
+    application_id = await make_package(account.user_id, company="Acme")
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_approved_without_the_worker(async_client, monkeypatch):
+    enable_worker(monkeypatch, False)
+    account = await _auto_user(async_client, "auto-off")
+    application_id = await make_package(account.user_id)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+
+
+@pytest.mark.asyncio
+async def test_one_users_failure_stops_nobody_else(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    broken = await _auto_user(async_client, "auto-broken")
+    fine = await _auto_user(async_client, "auto-fine")
+    broken_app = await make_package(broken.user_id)
+    fine_app = await make_package(fine.user_id)
+    real = autopilot.auto_approve_reason
+
+    async def flaky(db, profile, application, now):
+        if profile.user_id == broken.user_id:
+            raise RuntimeError("boom")
+        return await real(db, profile, application, now)
+
+    monkeypatch.setattr(autopilot, "auto_approve_reason", flaky)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(broken_app)).status == "ready_for_review"
+    assert (await _app(fine_app)).status == "scheduled"
+
+
+# --- R62: background tailoring ----------------------------------------------------------------
+
+
+@pytest.fixture
+def bedrock(monkeypatch):
+    return stub_converse(monkeypatch, lambda messages, documents=None, system=None: copy.deepcopy(SAMPLE_RESUME))
+
+
+async def _tailoring_user(async_client, label, **profile):
+    account = await make_account(async_client, label)
+    await make_master(async_client, account)
+    await set_profile(account.user_id, **{**AUTO, **profile})
+    return account
+
+
+@pytest.mark.asyncio
+async def test_queued_applications_are_tailored_in_the_background(async_client, monkeypatch, bedrock):
+    enable_worker(monkeypatch)
+    account = await _tailoring_user(async_client, "auto-tailor")
+    application_id = await make_application(account.user_id, status="queued")
+    await autopilot.tailor_queued(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "ready_for_review"
+    assert application.rewrite_level == 1 and application.document_id is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile, enabled", [
+    ({"max_ready_backlog": 1}, True),
+    ({"apply_mode": "copilot"}, True),
+    ({"apply_mode": "paused"}, True),
+    ({"paused_at": NOW, "paused_reason": "user"}, True),
+    ({}, False),
+])
+async def test_tailoring_waits(async_client, monkeypatch, bedrock, profile, enabled):
+    enable_worker(monkeypatch, enabled)
+    account = await _tailoring_user(async_client, "auto-tailor-wait", **profile)
+    if profile.get("max_ready_backlog") == 1:
+        await make_package(account.user_id)
+    application_id = await make_application(account.user_id, status="queued")
+    await autopilot.tailor_queued(db_session, NOW)
+    assert (await _app(application_id)).status == "queued"
+
+
+@pytest.mark.asyncio
+async def test_tailoring_waits_for_the_ai_budget(async_client, monkeypatch, bedrock):
+    enable_worker(monkeypatch)
+    account = await _tailoring_user(async_client, "auto-tailor-budget", ai_daily_budget_usd=Decimal("0"))
+    application_id = await make_application(account.user_id, status="queued")
+    await autopilot.tailor_queued(db_session, NOW)
+    assert (await _app(application_id)).status == "queued"
+
+
+# --- R62: Workday promotion and R74's exact suggestions --------------------------------------
+
+
+async def _portal_account(user_id, state):
+    async with db_session() as db:
+        row = HunterPortalAccount(
+            id=uuid.uuid4(), user_id=user_id, vendor="workday", portal_key=f"workday:{uuid.uuid4().hex}",
+            login_email="ada@example.com", origin="bot_created", state=state,
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state, expected", [("active", "scheduled"), ("awaiting_verification", "awaiting_verification")])
+async def test_verified_workday_applications_are_scheduled(async_client, monkeypatch, state, expected):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-promote")
+    portal_id = await _portal_account(account.user_id, state)
+    application_id = await make_package(
+        account.user_id, status="awaiting_verification", target="workday", apply_url=WORKDAY_URL,
+        approved_snapshot_sha256="a" * 64, approved_by="user", portal_account_id=portal_id,
+    )
+    await autopilot.promote_verified(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == expected
+    if expected == "scheduled":
+        assert application.scheduled_at is not None
+
+
+async def _suggestion(user_id, application_id, to_state, confidence, source="portal"):
+    async with db_session() as db:
+        row = HunterStatusSuggestion(
+            id=uuid.uuid4(), user_id=user_id, application_id=application_id, source=source, to_state=to_state,
+            confidence=Decimal(confidence), status="pending",
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
+async def _suggestion_status(suggestion_id) -> str:
+    async with db_session() as db:
+        return (await db.get(HunterStatusSuggestion, suggestion_id)).status
+
+
+@pytest.mark.asyncio
+async def test_exact_portal_suggestions_apply(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-suggest")
+    submitted = {"status": "submitted", "submitted_at": NOW - timedelta(days=3)}
+    exact = await make_package(account.user_id, **submitted)
+    fuzzy = await make_package(account.user_id, **submitted)
+    mail = await make_package(account.user_id, **submitted)
+    late = await make_package(account.user_id, status="interviewing", submitted_at=NOW - timedelta(days=9))
+    applied = await _suggestion(account.user_id, exact, "interviewing", "1.00")
+    held = await _suggestion(account.user_id, fuzzy, "interviewing", "0.60")
+    other_source = await _suggestion(account.user_id, mail, "interviewing", "1.00", source="mail")
+    backwards = await _suggestion(account.user_id, late, "responded", "1.00")
+
+    await autopilot.apply_portal_suggestions(db_session, NOW)
+    assert (await _app(exact)).status == "interviewing"
+    assert await _suggestion_status(applied) == "auto_applied"
+    for suggestion, application, status in ((held, fuzzy, "submitted"), (other_source, mail, "submitted"),
+                                            (backwards, late, "interviewing")):
+        assert await _suggestion_status(suggestion) == "pending"
+        assert (await _app(application)).status == status
+
+
+# --- R62: the pass ------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failing_step_stops_nothing_else(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-pass")
+    application_id = await make_package(account.user_id)
+
+    async def boom(session_factory, now):
+        raise RuntimeError("step failed")
+
+    monkeypatch.setattr(autopilot, "STEPS", (boom, autopilot.consent_sweep, autopilot.auto_approve))
+    await autopilot.run_pass(db_session, NOW)
+    assert (await _app(application_id)).status == "scheduled"
+
+
+@pytest.mark.asyncio
+async def test_without_the_worker_only_the_reaper_and_the_sweep_act(async_client, monkeypatch):
+    enable_worker(monkeypatch, False)
+    account = await _auto_user(async_client, "auto-pass-off")
+    ready = await make_package(account.user_id)
+    expired = await make_package(
+        account.user_id, status="submitting", approved_snapshot_sha256="a" * 64, lease_token=uuid.uuid4().hex,
+        lease_expires_at=NOW - timedelta(seconds=1), attempt_count=1,
+    )
+    await autopilot.run_pass(db_session, NOW)
+    assert (await _app(ready)).status == "ready_for_review"
+    assert (await _app(expired)).status == "scheduled"

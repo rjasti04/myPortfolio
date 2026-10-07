@@ -141,11 +141,13 @@ routers = [
     session_routes.router,
     event_routes.router,
     auth_routes.router,
+    # Before `hunter_routes`: its `GET /applications/{application_id}` would
+    # otherwise take `GET /applications/export`.
+    hunter_export_routes.router,
     hunter_routes.router,
     hunter_routes.callback_router,
     hunter_automation_routes.router,
     hunter_discovery_routes.router,
-    hunter_export_routes.router,
     system_routes.router,
 ]
 

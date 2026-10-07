@@ -5,9 +5,10 @@ a route added later cannot ship without it; the role is resolved from the live
 database row on every request (ADR-026). Handlers that need the user declare
 the same dependency again, which FastAPI resolves once per request.
 
-`callback_router` carries the one exception, the Gmail OAuth callback: Google's
-redirect brings no bearer token, so it is bound to the browser that started the
-flow by a transaction cookie, a single-use state and the account's own address
+`callback_router` carries the two exceptions, the Gmail and Microsoft OAuth
+callbacks: the provider's redirect brings no bearer token, so each is bound to
+the browser that started the flow by a transaction cookie, a single-use state,
+the PKCE verifier and the account's own address
 (`services/hunter/mail_connect.py`).
 
 Every query is scoped to the caller's `user_id`; another user's id is a 404.
@@ -55,6 +56,7 @@ from server.schemas.hunter import (
     LinkOut,
     MailMessagesOut,
     MailStatusOut,
+    MicrosoftStartOut,
     MetricsOut,
     OutcomeIn,
     PortalAccountCreatedOut,
@@ -218,10 +220,17 @@ async def get_profile(response: Response, user: User = Depends(require_superuser
 
 @router.put("/profile", response_model=ProfileOut)
 async def put_profile(
-    data: ProfileIn, response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: ProfileIn,
+    request: Request,
+    response: Response,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
 ):
+    """Turning an automatic mode on spends a step-up (the service checks it,
+    R60); every other change does not."""
     _no_store(response)
-    return await profile_service.update(db, user, data)
+    return await profile_service.update(db, user, data, sid=sid, request=request)
 
 
 @router.get("/catalog", response_model=CatalogOut)
@@ -509,3 +518,28 @@ async def get_metrics(
     db: AsyncSession = Depends(get_db),
 ):
     return await metrics_service.metrics(db, user, days)
+
+
+# --- Microsoft Graph mail (R75) --------------------------------------------------------------
+
+
+@router.post("/mail/microsoft/start", response_model=MicrosoftStartOut)
+async def start_microsoft_oauth(
+    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await mail_connect.microsoft_start(db, user, response)
+
+
+@callback_router.get("/mail/oauth/microsoft/callback", include_in_schema=True)
+async def microsoft_oauth_callback(
+    request: Request,
+    code: Optional[str] = Query(default=None, max_length=4096),
+    state: Optional[str] = Query(default=None, max_length=256),
+    error: Optional[str] = Query(default=None, max_length=256),
+    db: AsyncSession = Depends(get_db),
+):
+    """The second Hunter route without a bearer token (spec §2.1a): bound to
+    the browser that started the flow by its transaction cookie, the
+    single-use state, the PKCE verifier and the account's own address."""
+    return await mail_connect.microsoft_callback(db, request, code, state, error)

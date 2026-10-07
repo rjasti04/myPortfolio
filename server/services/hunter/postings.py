@@ -32,11 +32,11 @@ from server.models.hunter import HunterApplication, HunterPosting, HunterProfile
 from server.models.user import User
 from server.schemas.hunter import LinkIn, LinkOut, PostingOut, PostingsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, catalog, fit, links, pipeline
+from server.services.hunter import budget, catalog, filters, fit, links, pipeline
 from server.services.hunter import documents as documents_service
 from server.services.hunter import profile as profile_service
 from server.services.hunter import searches as searches_service
-from server.services.hunter.common import too_many, utcnow
+from server.services.hunter.common import as_utc, too_many, utcnow
 from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get, loggable
 
 logger = structlog.get_logger(__name__)
@@ -417,6 +417,63 @@ async def score_fit(db: AsyncSession, user: User, posting: HunterPosting, applic
     application.fit_reasons = detail
 
 
+REPOST_CANDIDATES = 200
+
+
+async def ghost_facts(db: AsyncSession, posting: HunterPosting, *, now=None) -> filters.PostingFacts:
+    """The facts `filters` scores, read for one posting (R80).
+
+    "Reposted" is the same company key and title key on another of the user's
+    postings first seen within 90 days under a different identity - its
+    external id, or its canonical key where the ATS gave none. "Relisted" is a
+    posting seen again after it was marked closed.
+    """
+    now = now or utcnow()
+    key = filters.title_key(posting.title)
+    reposted = False
+    if posting.company_key and key:
+        identity = posting.external_id or posting.canonical_key
+        others = (
+            await db.execute(
+                select(HunterPosting.title, HunterPosting.external_id, HunterPosting.canonical_key)
+                .where(
+                    HunterPosting.user_id == posting.user_id,
+                    HunterPosting.company_key == posting.company_key,
+                    HunterPosting.id != posting.id,
+                    HunterPosting.first_seen_at >= now - filters.REPOST_WINDOW,
+                )
+                .limit(REPOST_CANDIDATES)
+            )
+        ).all()
+        reposted = any(
+            filters.title_key(title) == key and (external_id or canonical_key) != identity
+            for title, external_id, canonical_key in others
+        )
+    closed, seen = as_utc(posting.closed_at), as_utc(posting.last_seen_at)
+    return filters.PostingFacts(
+        now=now,
+        posted_at=as_utc(posting.posted_at),
+        first_seen_at=as_utc(posting.first_seen_at),
+        company_key=posting.company_key,
+        title_key=key,
+        reposted=reposted,
+        jd_text=posting.jd_text,
+        relisted=closed is not None and seen is not None and seen > closed,
+        has_apply_url=bool(posting.apply_url),
+        salary_min=posting.salary_min,
+        salary_max=posting.salary_max,
+    )
+
+
+async def label_ghost(db: AsyncSession, posting: HunterPosting, *, now=None) -> filters.PostingFacts:
+    """Score a posting and store `ghost_score` / `ghost_reasons` on it. Returns
+    the facts, so discovery can pass them to `filters.evaluate`. The caller
+    commits."""
+    facts = await ghost_facts(db, posting, now=now)
+    filters.store(posting, *filters.ghost_assessment(facts))
+    return facts
+
+
 def _apply_url(shared: str, link: links.ParsedLink, apply_href: Optional[str]) -> str:
     """Where "Open posting" leads. A page's apply link comes from a share or a
     bookmarklet, so it is kept only when it leads to a known ATS or stays on
@@ -527,6 +584,8 @@ async def ingest(
         await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
     else:
         await pipeline.transition(db, application, "needs_input", actor="system", block_reason="jd_text_required")
+    # A pasted link is labelled, never filtered (R80).
+    await label_ghost(db, posting)
     await db.commit()
     return _link_out(posting, application, created=True), True
 

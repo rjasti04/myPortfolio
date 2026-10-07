@@ -32,6 +32,8 @@ from server.services.hunter.states import (  # noqa: F401 - re-exported
 OUTCOMES = ("responded", "interviewing", "offer", "rejected", "withdrawn")
 RESPONSE_STATES = frozenset({"responded", "interviewing", "offer", "rejected"})
 TERMINAL = frozenset({"skipped", "withdrawn", "rejected", "failed"})
+# Reaching one of these ends an application's follow-up reminders (R81).
+FOLLOW_UP_CLEARING = RESPONSE_STATES | {"withdrawn", "rejected"}
 
 
 def _clean(details: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -116,6 +118,10 @@ async def transition(
         "version": application.version + 1,
         **(values or {}),
     }
+    if to_status in FOLLOW_UP_CLEARING:
+        # The one choke point, so a reply recorded by mail, a suggestion or the
+        # user ends the follow-up reminders alike (R81).
+        changes["follow_up_due_at"] = None
     result = await db.execute(
         update(HunterApplication)
         .where(

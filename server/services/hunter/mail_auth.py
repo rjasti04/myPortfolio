@@ -17,6 +17,15 @@ the provider's own:
   (`HUNTER_MAIL_AUTHSERV_IDS`, per source). Otherwise a provider that writes no
   header, or one without an id, would leave the sender's forgery on top. A
   source with no known id fails closed.
+
+Exchange Online (Microsoft Graph, R76) is the one exception to the second
+rule: it stamps its own verdict as the topmost header but often writes no
+authserv-id at all (`spf=pass ...; dkim=pass ... header.d=acme.com; dmarc=...`).
+For that provider only, a topmost header without an id is read as the
+provider's own; one that does carry an id must still carry the configured one
+(source `outlook`), so with none configured it fails closed. The topmost rule
+is unchanged: a lower header - the only kind a sender can add - is never read,
+and a message with no header at all is unauthenticated.
 """
 
 import re
@@ -25,7 +34,9 @@ from typing import Mapping, Optional
 
 # The source name `HUNTER_MAIL_AUTHSERV_IDS` uses for each connection type; an
 # IMAP connection is named by its host.
-SOURCE_FOR_PROVIDER = {"gmail_oauth": "gmail", "forward_inbound": "forward"}
+SOURCE_FOR_PROVIDER = {"gmail_oauth": "gmail", "forward_inbound": "forward", "ms_graph_oauth": "outlook"}
+# Providers whose topmost Authentication-Results may omit the authserv-id.
+ID_OPTIONAL_PROVIDERS = frozenset({"ms_graph_oauth"})
 
 # Second-level labels under which registrations sit one level deeper
 # (acme.co.uk). Enough for the domains employers mail from; not the full PSL.
@@ -43,8 +54,11 @@ def organizational_domain(domain: Optional[str]) -> str:
 
 
 def _authserv_id(header: str) -> str:
+    """The header's authserv-id, or "" when its first clause is already a
+    method result (`spf=pass ...`) - Exchange Online's id-less form."""
     first = header.split(";", 1)[0].strip()
-    return first.split()[0].lower() if first else ""
+    token = first.split()[0].lower() if first else ""
+    return "" if "=" in token else token
 
 
 def trusted_authserv_id(provider: str, imap_host: Optional[str], configured: Mapping[str, str]) -> Optional[str]:
@@ -56,7 +70,9 @@ def trusted_authserv_id(provider: str, imap_host: Optional[str], configured: Map
 def dkim_pass_domains(results: str) -> set[str]:
     """Signing domains of every `dkim=pass` in one Authentication-Results value."""
     domains = set()
-    for clause in results.split(";")[1:]:
+    clauses = results.split(";")
+    # The first clause is the authserv-id, unless the header has none.
+    for clause in clauses[1:] if _authserv_id(results) else clauses:
         clause = clause.strip()
         if not re.match(r"dkim\s*=\s*pass\b", clause, re.I):
             continue
@@ -68,13 +84,19 @@ def dkim_pass_domains(results: str) -> set[str]:
     return domains
 
 
-def dkim_aligned(message: Message, from_domain: Optional[str], trusted_authserv_id: Optional[str]) -> bool:
-    """True when the mailbox's own provider recorded a DKIM pass aligned with From."""
+def dkim_aligned(
+    message: Message, from_domain: Optional[str], trusted_authserv_id: Optional[str], *, id_optional: bool = False
+) -> bool:
+    """True when the mailbox's own provider recorded a DKIM pass aligned with From.
+
+    `id_optional` is set only for a provider in `ID_OPTIONAL_PROVIDERS`."""
     headers = message.get_all("Authentication-Results") or []
-    if not from_domain or not trusted_authserv_id or not headers:
+    if not from_domain or not headers:
         return False
     topmost = str(headers[0])
-    if _authserv_id(topmost) != trusted_authserv_id.lower():
-        return False
+    found = _authserv_id(topmost)
+    if not (id_optional and found == ""):
+        if not trusted_authserv_id or found != trusted_authserv_id.lower():
+            return False
     wanted = organizational_domain(from_domain)
     return any(organizational_domain(domain) == wanted for domain in dkim_pass_domains(topmost))

@@ -1,0 +1,169 @@
+"""Headless Chromium for the worker, with its sandbox and the request guard (R65).
+
+`launch(sandbox=True)` passes Playwright's `chromium_sandbox=True`, because
+Playwright's own default is off. Chromium cannot sandbox as root, so the
+parameter exists for the tests and the spike's `--unsandboxed` flag, which
+run as root in CI-like environments - and for nothing else: the runner and
+`__main__` never pass it. Nothing in this package names the switch that
+turns the sandbox off; `chromium_sandbox=False` is Playwright's business.
+
+Each job gets a fresh context - no stored state, no downloads, service
+workers blocked, no permissions, certificate errors fatal, the default user
+agent - and every request in it goes through `guard.allowed` with the
+adapter's declared hosts. A refused request is aborted and counted, as is
+any navigation past the 15th and every WebSocket. The page's request log
+keeps the method, host and path of what was allowed (never a query string),
+which is how an adapter tells "no submit request went out" from "it went out
+and nothing confirmed it" (R67).
+"""
+
+import os
+import re
+from collections import deque
+from typing import Any, Awaitable, Callable, Iterable, Optional
+from urllib.parse import urlsplit
+
+from server.hunter_worker import guard
+
+NAVIGATION_LIMIT = 15
+ACTION_TIMEOUT_MS = 30_000
+JOB_TIMEOUT_SECONDS = 240
+WORKDAY_JOB_TIMEOUT_SECONDS = 600
+CHROMIUM_ARGS = ("--disable-dev-shm-usage",)
+REQUEST_LOG_LIMIT = 500
+# Where an operator-installed Chromium is looked for when
+# HUNTER_BROWSER_EXECUTABLE is unset (tests and the spike only; the worker
+# passes its configured value, or None for Playwright's own browser).
+CANDIDATE_EXECUTABLES = ("/opt/pw-browsers/chromium",)
+
+# `responder(route, request) -> bool`: an allowed request it answers itself
+# (fixtures served at the real hostnames, R66). False lets it through.
+Responder = Callable[[Any, Any], Awaitable[bool]]
+
+
+def find_executable(explicit: Optional[str] = None) -> Optional[str]:
+    """`explicit`, else `HUNTER_BROWSER_EXECUTABLE`, else a known install, else
+    None (Playwright's default browser)."""
+    for candidate in (explicit, os.environ.get("HUNTER_BROWSER_EXECUTABLE"), *CANDIDATE_EXECUTABLES):
+        if candidate and os.path.exists(candidate):
+            return candidate
+    return None
+
+
+class BrowserJob:
+    """One job's context and page, and what the guard saw."""
+
+    def __init__(self, context: Any, hosts: Iterable[str], responder: Optional[Responder] = None):
+        self.context = context
+        self.page: Any = None
+        self.hosts = frozenset(host.lower() for host in hosts)
+        self.responder = responder
+        self.blocked = 0
+        self.blocked_urls: deque = deque(maxlen=50)
+        self.navigations = 0
+        self.navigation_limit_hit = False
+        self.requests: deque = deque(maxlen=REQUEST_LOG_LIMIT)
+
+    def _block(self, url: str) -> None:
+        self.blocked += 1
+        self.blocked_urls.append(guard.loggable(url))
+
+    async def _route(self, route: Any, request: Any) -> None:
+        url = request.url
+        if not guard.allowed(url, self.hosts, request.resource_type):
+            self._block(url)
+            await route.abort("blockedbyclient")
+            return
+        if request.is_navigation_request() and _is_main_frame(request):
+            self.navigations += 1
+            if self.navigations > NAVIGATION_LIMIT:
+                self.navigation_limit_hit = True
+                self._block(url)
+                await route.abort("blockedbyclient")
+                return
+        parts = urlsplit(url)
+        self.requests.append((request.method, (parts.hostname or "").lower(), parts.path))
+        if self.responder is not None and await self.responder(route, request):
+            return
+        await route.continue_()
+
+    async def _websocket(self, ws: Any) -> None:
+        # No vendor form needs one; refusing them all keeps the guard simple.
+        self._block(getattr(ws, "url", ""))
+        await ws.close()
+
+    def submitted_to(self, host: str, path_prefix: str = "/", method: str = "POST") -> bool:
+        """Whether an allowed request matching these went out."""
+        return any(
+            m == method and h == host and p.startswith(path_prefix) for m, h, p in list(self.requests)
+        )
+
+    async def close(self) -> None:
+        try:
+            await self.context.close()
+        except Exception:  # noqa: BLE001 - a crashed browser has nothing left to close
+            pass
+
+
+def _is_main_frame(request: Any) -> bool:
+    try:
+        return request.frame.parent_frame is None
+    except Exception:  # noqa: BLE001 - a service-worker request has no frame
+        return False
+
+
+class WorkerBrowser:
+    def __init__(self, playwright: Any, browser: Any, sandbox: bool):
+        self._playwright = playwright
+        self._browser = browser
+        self.sandbox = sandbox
+
+    @property
+    def version(self) -> str:
+        return self._browser.version
+
+    def is_connected(self) -> bool:
+        return self._browser.is_connected()
+
+    async def new_job(self, hosts: Iterable[str], responder: Optional[Responder] = None) -> BrowserJob:
+        context = await self._browser.new_context(
+            accept_downloads=False,
+            service_workers="block",
+            permissions=[],
+            ignore_https_errors=False,
+            java_script_enabled=True,
+            bypass_csp=False,
+        )
+        context.set_default_timeout(ACTION_TIMEOUT_MS)
+        context.set_default_navigation_timeout(ACTION_TIMEOUT_MS)
+        job = BrowserJob(context, hosts, responder)
+        await context.route("**/*", job._route)
+        route_web_socket = getattr(context, "route_web_socket", None)
+        if route_web_socket is not None:
+            await route_web_socket(re.compile(".*"), job._websocket)
+        job.page = await context.new_page()
+        return job
+
+    async def close(self) -> None:
+        try:
+            await self._browser.close()
+        finally:
+            await self._playwright.stop()
+
+
+async def launch(sandbox: bool = True, executable: Optional[str] = None) -> WorkerBrowser:
+    """Headless Chromium, sandboxed unless a test or the spike says otherwise."""
+    from playwright.async_api import async_playwright
+
+    playwright = await async_playwright().start()
+    try:
+        browser = await playwright.chromium.launch(
+            headless=True,
+            chromium_sandbox=bool(sandbox),
+            executable_path=executable,
+            args=list(CHROMIUM_ARGS),
+        )
+    except BaseException:
+        await playwright.stop()
+        raise
+    return WorkerBrowser(playwright, browser, bool(sandbox))

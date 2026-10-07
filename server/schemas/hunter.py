@@ -93,6 +93,7 @@ class ProfileFields(BaseModel):
     regions: Optional[Annotated[list[Annotated[str, Field(min_length=2, max_length=8)]], Field(max_length=20)]] = None
     skills_inventory: Optional[Annotated[list[SkillItem], Field(max_length=200)]] = None
     use_plus_alias: Optional[bool] = None
+    follow_up_after_days: Optional[Annotated[int, Field(ge=1, le=60)]] = None
 
     _tz = field_validator("pace_timezone")(lambda cls, v: _check_timezone(v))
 
@@ -105,7 +106,9 @@ class ProfileFields(BaseModel):
 
 
 class ProfileIn(ProfileFields):
-    pass
+    # Required, with a step-up, to turn an automatic mode on (R60). Not stored
+    # as itself: an unlock records `automation_terms_ack_at`.
+    automation_terms_ack: bool = False
 
 
 class ProfileOut(BaseModel):
@@ -143,8 +146,11 @@ class ProfileOut(BaseModel):
     use_plus_alias: bool
     paused_at: Optional[datetime]
     paused_reason: Optional[str]
-    # The modes Phase 1 can actually run. The auto modes are refused with 409
-    # `phase_unavailable` and shown disabled.
+    follow_up_after_days: int = 7
+    auto_mode_confirmed_at: Optional[datetime] = None
+    warmup_remaining: int = 0
+    # The modes this deployment can run: all six with the Phase-2 worker, else
+    # the auto modes are refused with 409 `phase_unavailable` and shown disabled.
     available_modes: list[ApplyMode]
 
 
@@ -399,6 +405,9 @@ class ApplicationSummary(BaseModel):
     # Derived at read time: submitted, no response, older than ghost_after_days.
     ghosted: bool
     version: int
+    # The board's "Move to" menu (R82): computed from the status, never a
+    # move that approves, schedules or submits.
+    allowed_moves: list[str] = Field(default_factory=list)
 
 
 class ApplicationsOut(BaseModel):
@@ -468,9 +477,13 @@ class ApplicationDetailOut(BaseModel):
     package: Optional[PackageOut]
     answers_plan: list[PlannedAnswer]
     events: list[ApplicationEventOut]
-    # What the UI may offer next: tailor, approve, applied, outcome, skip.
+    # What the UI may offer next: tailor, approve, applied, outcome, skip,
+    # unschedule, resolve_uncertain.
     allowed_actions: list[str]
     allowed_outcomes: list[str] = Field(default_factory=list)
+    # Who submits (`user`, `form_bot`, `portal_bot`) and, once scheduled, when.
+    executor: str = "user"
+    scheduled_at: Optional[datetime] = None
 
 
 class TailorIn(BaseModel):
@@ -603,9 +616,18 @@ class MailStatusOut(BaseModel):
     providers_available: dict[str, bool]
     imap_allowed_hosts: list[str]
     operator_access_notice: str
+    # Additive (R75), absent for Phase-1 clients that do not read them: whether
+    # disconnecting also revokes the grant at the provider (Google: yes;
+    # Microsoft: no - it has no per-app revoke), and what to tell the user.
+    provider_revoked_on_disconnect: Optional[bool] = None
+    disconnect_notice: Optional[str] = None
 
 
 class GoogleStartOut(BaseModel):
+    auth_url: str
+
+
+class MicrosoftStartOut(BaseModel):
     auth_url: str
 
 

@@ -24,7 +24,6 @@ WORKDIR /app
 COPY server/requirements.txt /app/server/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /app/server/requirements.txt
 COPY server/ /app/server/
-COPY scripts/hunter/ /app/scripts/hunter/
 
 # The image's own unprivileged user. The broker socket is bind-mounted from the
 # host (`-v /run/hunter:/run/hunter`) and DATABASE_URL comes from --env-file.

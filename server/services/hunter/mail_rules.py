@@ -7,6 +7,10 @@ or requisition id in the message, a thread already tied to an application, the
 `+h…` alias tag in the address it was sent to - or fuzzy (the company's name).
 Only an exact match changes an application; a fuzzy one becomes a status
 suggestion the user approves or declines.
+
+The one Phase-2 addition is the post-submit security code an ATS emails after
+a form is sent (R67): it is a `verification` mail too, but it belongs to the
+application being submitted, not to a portal account (`form_code_*` below).
 """
 
 import re
@@ -18,7 +22,8 @@ from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from typing import Iterable, Optional
 
-from server.services.hunter.mail_auth import dkim_aligned
+from server.services.hunter.links import company_key
+from server.services.hunter.mail_auth import dkim_aligned, organizational_domain
 
 CLASSES = (
     "verification", "application_received", "rejection", "interview_invite",
@@ -44,10 +49,22 @@ ATS_SENDER_DOMAINS = frozenset({
     "icims.com", "taleo.net", "smartrecruiters.com", "jobvite.com", "successfactors.com", "bamboohr.com",
     "workable.com", "recruitee.com", "jazzhr.com", "breezy.hr", "applytojob.com", "hire.lever.co",
 })
+# Who may send a post-submit form security code, per application target (R67).
+# Documented assumptions, not confirmed against live mail: Greenhouse sends its
+# "security code for your application" mail from greenhouse-mail.io (the
+# `us.` and `eu.` subdomains) and occasionally greenhouse.io; Lever and Ashby
+# are listed on their usual sending domains in case they adopt the same step.
+# A code is stored only for an application whose target is the sender's vendor.
+FORM_CODE_SENDER_DOMAINS = {
+    "greenhouse": ("greenhouse-mail.io", "greenhouse.io"),
+    "lever": ("lever.co",),
+    "ashby": ("ashbyhq.com",),
+}
 JOB_ALERT_SENDERS = ("jobalerts-noreply@linkedin.com", "jobs-noreply@linkedin.com", "alert@indeed.com",
                      "noreply@glassdoor.com", "alerts@ziprecruiter.com")
 
 _RULES: list[tuple[str, str, re.Pattern]] = [
+    ("verification", "form-code", re.compile(r"\bsecurity code\b", re.I)),
     ("verification", "verify-email", re.compile(
         r"verify your (email|e-mail|account)|confirm your (email|e-mail|account)|verification code|"
         r"one[- ]time (pass)?code|your (security|login|access) code|activate your (candidate )?account", re.I)),
@@ -74,6 +91,13 @@ _SENSITIVE = re.compile(
     r"background check|drug (test|screen)|medical|disabilit|accommodation|social security|ssn|"
     r"date of birth|immigration|criminal record", re.I)
 _CODE = re.compile(r"\b(\d{6,8})\b")
+# Greenhouse's form code is a short mixed-case alphanumeric string, given after
+# a colon ("...the security code field on your application: Ab3dE7gH") or on a
+# line of its own. A candidate needs a digit or mixed case, so a plain word
+# ("application") is never taken for a code.
+_FORM_CODE_AFTER = re.compile(r"\bcode\b[^\n]{0,120}?:\s*([A-Za-z0-9]{6,12})\b", re.I)
+_FORM_CODE_LINE = re.compile(r"^\s*([A-Za-z0-9]{6,12})\s*$", re.M)
+_SUBJECT_COMPANY = re.compile(r"\b(?:application|applying|apply)\s+(?:to|at|for|with)\s+(.+)$", re.I)
 _ALIAS_TAG = re.compile(r"\+h([0-9a-f]{8})@", re.I)
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -95,6 +119,7 @@ class MailFacts:
     dkim_aligned: bool
     provider_message_id: Optional[str] = None
     links: list[str] = field(default_factory=list)
+    from_name: str = ""
 
 
 def parse(
@@ -103,10 +128,12 @@ def parse(
     trusted_authserv_id: Optional[str],
     provider_message_id: Optional[str] = None,
     thread_key: Optional[str] = None,
+    authserv_id_optional: bool = False,
 ) -> MailFacts:
     message: EmailMessage = BytesParser(policy=policy.default).parsebytes(raw)
     from_pairs = getaddresses([str(message.get("From", ""))])
     from_address = (from_pairs[0][1] if from_pairs else "").lower()
+    from_name = (from_pairs[0][0] if from_pairs else "").strip()
     from_domain = from_address.rsplit("@", 1)[-1] if "@" in from_address else ""
     to_addresses = [address.lower() for _, address in getaddresses(
         [str(value) for value in (message.get_all("To") or []) + (message.get_all("Delivered-To") or [])]
@@ -142,9 +169,10 @@ def parse(
         body=body[:100_000],
         received_at=received,
         thread_key=thread_key or (references[0][:255] if references else message_id[:255]),
-        dkim_aligned=dkim_aligned(message, from_domain, trusted_authserv_id),
+        dkim_aligned=dkim_aligned(message, from_domain, trusted_authserv_id, id_optional=authserv_id_optional),
         provider_message_id=provider_message_id,
         links=links[:50],
+        from_name=from_name[:200],
     )
 
 
@@ -195,6 +223,53 @@ def verification_secret(facts: MailFacts) -> tuple[Optional[str], Optional[str],
     return None, None, None
 
 
+def form_code_vendor(facts: MailFacts) -> Optional[str]:
+    """The ATS a post-submit security code came from, by its sender's
+    organizational domain, or None for any other sender."""
+    sender = organizational_domain(facts.from_domain)
+    return next((vendor for vendor, domains in FORM_CODE_SENDER_DOMAINS.items() if sender in domains), None)
+
+
+def _looks_like_code(token: str) -> bool:
+    return any(ch.isdigit() for ch in token) or (token != token.lower() and token != token.upper())
+
+
+def form_code_secret(facts: MailFacts) -> Optional[str]:
+    """The security code in a vendor's post-submit mail, or None."""
+    for pattern in (_FORM_CODE_AFTER, _FORM_CODE_LINE):
+        for found in pattern.finditer(facts.body[:20_000]):
+            if _looks_like_code(found.group(1)):
+                return found.group(1)
+    code = _CODE.search(facts.body[:20_000])
+    return code.group(1) if code else None
+
+
+def form_code_company_key(facts: MailFacts) -> Optional[str]:
+    """The company the mail names: the subject after "application to ...",
+    else the whole subject and sender name, as a `links.company_key`."""
+    named = _SUBJECT_COMPANY.search(facts.subject)
+    return company_key(named.group(1) if named else f"{facts.subject} {facts.from_name}")
+
+
+def form_code_target(facts: MailFacts, candidates: list["Candidate"]) -> Optional[object]:
+    """The one `submitting` application this code is for, or None.
+
+    `candidates` are the user's applications in `submitting` (the partial
+    unique index allows one, but zero or several both mean "store nothing").
+    A candidate fits when its target is the sending vendor and its company key
+    appears, as whole words, in the mail's company text."""
+    vendor = form_code_vendor(facts)
+    text = form_code_company_key(facts)
+    if vendor is None or not text:
+        return None
+    fits = [
+        candidate for candidate in candidates
+        if candidate.status == "submitting" and candidate.target == vendor and candidate.company_key
+        and f"-{candidate.company_key}-" in f"-{text}-"
+    ]
+    return fits[0].application_id if len(fits) == 1 else None
+
+
 @dataclass
 class Candidate:
     """An application mail can be matched to."""
@@ -205,6 +280,7 @@ class Candidate:
     company: Optional[str]
     company_key: Optional[str]
     thread_keys: frozenset = frozenset()
+    target: Optional[str] = None
 
 
 @dataclass
