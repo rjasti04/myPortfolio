@@ -164,7 +164,7 @@ class WorkdaySite:
             if path == API + "/login":
                 body = json.dumps(self._login(data))
             elif path == API + "/createAccount":
-                body = json.dumps({"ok": data.get("email") == EMAIL and bool(data.get("password"))})
+                body = json.dumps({"ok": bool(data.get("email")) and bool(data.get("password"))})
             elif path == SUBMIT_PATH:
                 status, body = (500, "{}") if self.scenario == "uncertain" else (200, json.dumps({"ok": True}))
             else:
@@ -173,9 +173,9 @@ class WorkdaySite:
             body = _read("posting.html").replace("{{EXTRA}}", RECAPTCHA if self.scenario == "captcha" else "")
         elif method == "GET" and path == FLOW_PATH:
             body = self.render_apply(host)
-        elif method == "GET" and path == SITE + "/login":
+        elif method == "GET" and path.endswith("/login"):
             body = self.render_login(host)
-        elif method == "GET" and path == SITE + "/userHome":
+        elif method == "GET" and path.endswith("/userHome"):
             body = self.render_home()
         elif method == "GET" and path == VERIFY_PATH:
             body = _read("verify.html")

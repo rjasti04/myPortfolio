@@ -86,3 +86,18 @@ def test_the_adapter_registry_registers_exactly_these_hosts():
         assert adapter.apply_hosts <= adapter.hosts
         assert not (adapter.hosts - adapter.apply_hosts) & set(executors.FORM_HOSTS)
     assert registered == executors.FORM_HOSTS == R64_FORM_HOSTS
+
+
+def test_the_portal_adapter_allows_one_tenant_at_a_time():
+    # Workday's adapter is registered beside the form vendors (R73), but its
+    # guard set is the job's own tenant plus the declared asset hosts, never
+    # every tenant and never a form vendor's host (R65).
+    adapter = adapters.adapter_for("workday")
+    assert adapter is not None and adapter.vendor == "workday"
+    assert {"*" + suffix for suffix in executors.PORTAL_HOST_SUFFIXES["workday"]} <= set(adapter.hosts)
+    url = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Engineer_R-1"
+    allowed = adapter.hosts_for(url)
+    assert "acme.wd5.myworkdayjobs.com" in allowed and not any(host.startswith("*.myworkdayjobs") for host in allowed)
+    assert not allowed & set(executors.FORM_HOSTS)
+    assert adapter.hosts_for("https://boards.greenhouse.io/acme/jobs/1") == frozenset()
+    assert adapter.job_timeout_seconds == 600

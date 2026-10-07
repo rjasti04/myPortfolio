@@ -380,3 +380,42 @@ def test_the_runner_routes_workday_only_behind_the_switch():
     assert Runner(_config(), session_factory, None).vendor_for(job) == "workday"
     off = WorkerConfig(database_url="sqlite+aiosqlite://")
     assert Runner(off, session_factory, None).vendor_for(job) is None
+
+
+@pytest.mark.asyncio
+async def test_account_creation_through_the_real_broker(async_client, monkeypatch):
+    """The account job end to end against S22a's broker on a temporary socket:
+    the pending password is released to the tenant's origin only, typed, and
+    `portal_account_created` makes the account `awaiting_verification`."""
+    from server.hunter_worker.broker_client import BrokerClient
+    from tests.backend.hunter_portal_helpers import PORTAL_PASSWORD, get_account, make_portal_account, open_gate
+    from tests.backend.hunter_worker_helpers import running_broker
+
+    owner = await staff(async_client, "workday-real")
+    await add_profile(owner.user_id)
+    await open_gate(monkeypatch, owner.user_id)
+    account_id = await make_portal_account(owner.user_id, state="pending_creation", secret_status="pending")
+    site = WorkdaySite()
+    worker_browser = await launch_or_skip(pytest)
+    wrapped = WorkdayBrowser(worker_browser, site)
+
+    async def factory():
+        return wrapped
+
+    async with running_broker() as path:
+        client = BrokerClient(path)
+        runner = Runner(_config(portal_consent_sha256=frozenset({consent_sha256(CONSENT)})), session_factory,
+                        client, browser_factory=factory)
+        try:
+            job = await store.claim_account(session_factory, "account_create", "w", 90, only_users={owner.user_id})
+            assert job is not None
+            assert await jobs.run_account_job(runner, job) == "awaiting_verification"
+        finally:
+            await client.close()
+            await runner.close()
+
+    sent = site.posted("/wday/cxs/acme/External/createAccount")
+    assert [entry["password"] for entry in sent] == [PORTAL_PASSWORD] and sent[0]["consent"] is True
+    created = await get_account(account_id)
+    assert created.state == "awaiting_verification" and created.lease_token is None
+    assert created.details_used["consent_text_sha256"] == consent_sha256(CONSENT)
