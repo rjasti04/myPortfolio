@@ -30,11 +30,11 @@ _NO_CHANGE = (
 )
 
 PORTAL_STATUS_MAP: dict[str, Optional[str]] = {
-    **{phrase: None for phrase in _NO_CHANGE},
-    **{phrase: "interviewing" for phrase in _INTERVIEWING},
-    **{phrase: "offer" for phrase in _OFFER},
-    **{phrase: "rejected" for phrase in _REJECTED},
-    **{phrase: "withdrawn" for phrase in _WITHDRAWN},
+    **dict.fromkeys(_NO_CHANGE),
+    **dict.fromkeys(_INTERVIEWING, "interviewing"),
+    **dict.fromkeys(_OFFER, "offer"),
+    **dict.fromkeys(_REJECTED, "rejected"),
+    **dict.fromkeys(_WITHDRAWN, "withdrawn"),
 }
 
 _NOISE = re.compile(r"[^\w\s]+")

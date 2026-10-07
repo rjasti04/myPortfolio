@@ -15,8 +15,9 @@ and skipped under TESTING. Each pass runs these steps in order:
 Every step takes `(session_factory, now)`, so a test drives one at a time on
 the test session. Each opens a fresh session per user and catches per user, so
 one user's failure - or one step's - stops nothing else. Only the reaper, the
-verification timeouts and the two sweeps run while `HUNTER_WORKER_ENABLED` is false: they only ever hand
-work back or stop it, so they are harmless without a worker.
+verification timeouts and the two sweeps run while `HUNTER_WORKER_ENABLED` is
+false: they only ever hand work back or stop it, so they are harmless without a
+worker.
 """
 
 import asyncio

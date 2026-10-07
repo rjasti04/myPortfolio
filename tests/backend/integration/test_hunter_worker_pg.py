@@ -16,6 +16,7 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import event, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -105,6 +106,118 @@ async def test_skip_locked_claim_race_under_the_worker_role():
         assert await store.finish(worker, job, "submit_uncertain", reason="confirmation_missing") is True
         assert await store.finish(worker, winners[1], "awaiting_submission", reason="captcha_present") is True
         assert await store.retry_later(worker, winners[2], "page_timeout") == "scheduled"
+    finally:
+        await owner_engine.dispose()
+        await worker_engine.dispose()
+
+
+# --- the database refuses the moves the worker must never make (review finding) ----------------
+
+
+async def _refused(worker, statement: str, **params) -> bool:
+    """True when the worker's UPDATE is refused with 42501 (insufficient_privilege)."""
+    async with worker() as db:
+        try:
+            result = await db.execute(text(statement), params)
+            await db.commit()
+            return result.rowcount == 0 and False
+        except DBAPIError as exc:
+            await db.rollback()
+            assert getattr(exc.orig, "sqlstate", None) == "42501", f"{statement!r} failed for another reason: {exc}"
+            return True
+
+
+async def _allowed(worker, statement: str, **params) -> bool:
+    async with worker() as db:
+        result = await db.execute(text(statement), params)
+        await db.commit()
+        return result.rowcount == 1
+
+
+@pytest.mark.asyncio
+async def test_the_worker_role_cannot_make_forbidden_moves():
+    owner_engine, owner = _factory()
+    worker_engine, worker = _factory(PG_ROLE or "hunter_worker")
+    try:
+        # Two users: only one application per user may be `submitting` at a time.
+        user_id, other_id = await _seed(owner, users=2, rows_per_user=4)
+        async with owner() as db:
+            ids = (await db.execute(select(HunterApplication.id).where(HunterApplication.user_id == user_id)
+                                    .order_by(HunterApplication.id))).scalars().all()
+            forged = (await db.execute(select(HunterApplication.id).where(HunterApplication.user_id == other_id)
+                                       .limit(1))).scalar_one()
+            scheduled, ready, submitted, clicked, account_id = ids[0], ids[1], ids[2], ids[3], uuid.uuid4()
+            await db.execute(text("UPDATE hunter.applications SET status='ready_for_review', approved_snapshot_sha256=NULL"
+                                  " WHERE id=:id"), {"id": ready})
+            await db.execute(text("UPDATE hunter.applications SET status='submitted', submitted_at=now() WHERE id=:id"),
+                             {"id": submitted})
+            await db.execute(text(
+                "UPDATE hunter.applications SET status='submitting', lease_token='tok', lease_owner='w',"
+                " lease_expires_at=now() + interval '1 hour', submit_clicked_at=now() WHERE id=:id"), {"id": clicked})
+            await db.execute(text(
+                "UPDATE hunter.applications SET status='submitting', lease_token='tok2', lease_owner='w',"
+                " lease_expires_at=now() + interval '1 hour' WHERE id=:id"), {"id": forged})
+            await db.execute(text(
+                "INSERT INTO hunter.portal_accounts (id, user_id, vendor, portal_key, login_email, origin, state)"
+                " VALUES (:id, :user_id, 'workday', 'acme:ext', 'a@example.com', 'bot_created', 'active')"),
+                {"id": account_id, "user_id": user_id})
+            await db.commit()
+
+        # Never `submitted` - the broker alone records that.
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='submitted', submitted_at=now() WHERE id=:id", id=clicked)
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='submitted', submitted_at=now() WHERE id=:id", id=scheduled)
+        # A submitted application cannot be put back for a second click.
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='scheduled', scheduled_at=now() WHERE id=:id", id=submitted)
+        # An unapproved application cannot be claimed, whatever lease the worker invents.
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='submitting', lease_token='x',"
+            " lease_expires_at=now() + interval '1 hour' WHERE id=:id", id=ready)
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='scheduled' WHERE id=:id", id=ready)
+        # Once the click is journaled the row cannot go back to scheduled.
+        assert await _refused(worker, "UPDATE hunter.applications SET status='scheduled' WHERE id=:id", id=clicked)
+        # A lease on a row cannot be swapped for another.
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET lease_token='mine' WHERE id=:id", id=forged)
+        # The lease and schedule of a row that is neither scheduled nor submitting are frozen ...
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET lease_token='x', lease_expires_at=now() WHERE id=:id", id=submitted)
+        # ... but the portal status columns a status check writes are not.
+        assert await _allowed(
+            worker, "UPDATE hunter.applications SET portal_status_raw='In review', portal_status_at=now() WHERE id=:id",
+            id=submitted)
+        # The moves the worker does make are allowed.
+        assert await _allowed(worker, "UPDATE hunter.applications SET scheduled_at=now() WHERE id=:id", id=scheduled)
+        assert await _allowed(
+            worker, "UPDATE hunter.applications SET lease_expires_at=now() + interval '2 hours' WHERE id=:id", id=forged)
+        assert await _allowed(
+            worker, "UPDATE hunter.applications SET status='submit_uncertain' WHERE id=:id", id=clicked)
+        assert await _allowed(
+            worker, "UPDATE hunter.applications SET status='scheduled', lease_token=NULL, lease_owner=NULL,"
+            " lease_expires_at=NULL WHERE id=:id", id=forged)
+        assert await _allowed(
+            worker, "UPDATE hunter.applications SET status='ready_for_review' WHERE id=:id", id=scheduled)
+
+        # Portal accounts: the state only ever moves to needs_attention.
+        assert await _refused(
+            worker, "UPDATE hunter.portal_accounts SET state='awaiting_verification' WHERE id=:id", id=account_id)
+        assert await _refused(worker, "UPDATE hunter.portal_accounts SET state='user_managed' WHERE id=:id", id=account_id)
+        assert await _allowed(
+            worker, "UPDATE hunter.portal_accounts SET lease_token='t', lease_expires_at=now() + interval '1 minute'"
+            " WHERE id=:id", id=account_id)
+        assert await _allowed(
+            worker, "UPDATE hunter.portal_accounts SET state='needs_attention' WHERE id=:id", id=account_id)
+        assert await _refused(worker, "UPDATE hunter.portal_accounts SET state='active' WHERE id=:id", id=account_id)
+
+        # The owner (the API's role) is untouched by the guard.
+        async with owner() as db:
+            result = await db.execute(text("UPDATE hunter.applications SET status='submitted', submitted_at=now()"
+                                           " WHERE id=:id"), {"id": ready})
+            assert result.rowcount == 1
+            await db.commit()
     finally:
         await owner_engine.dispose()
         await worker_engine.dispose()

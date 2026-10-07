@@ -39,6 +39,12 @@ StateDirectory=hunter-worker
 ExecStart=__APP_DIR__/.venv/bin/python -m server.hunter_worker
 Restart=on-failure
 RestartSec=10
+# On SIGTERM the worker stops claiming work, abandons a job that has not clicked
+# (the reaper requeues it) and gives one that has clicked a short while to record
+# its result. A stop must fit inside the deploy's restart step, so this is bounded
+# well below the job budget; a job still running then is settled by the reaper as
+# `submit_uncertain`, which asks the user instead of guessing.
+TimeoutStopSec=120
 # 78 is "refused to start: the environment holds a credential it must not".
 # Restarting would only repeat it.
 RestartPreventExitStatus=78
@@ -67,7 +73,15 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=read-only
+# The deploy user's home holds the API's .env (the JWT secret, the KMS key ids and
+# a full-privilege DATABASE_URL), its ssh keys and cloud credentials. Read-only is
+# not enough: the worker runs a browser on untrusted pages, so the home is hidden
+# (an empty tmpfs) and only the code and the virtualenv it runs from are given back,
+# read-only. `server/.env`, which alembic also reads, stays unreachable even there.
+# Everything the worker is not bound to see is simply not there.
+ProtectHome=tmpfs
+BindReadOnlyPaths=__APP_DIR__/server __APP_DIR__/.venv
+InaccessiblePaths=-__APP_DIR__/server/.env
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

@@ -1,7 +1,7 @@
 """The worker loop: claim, heartbeat, run the adapter, settle (R57, R58, R66-R68).
 
-Job kinds sit in a small registry (`JOB_KINDS`) so the Workday account jobs
-(S22) are added beside the application job without touching the loop. One job
+Job kinds sit in a small registry (`JOB_KINDS`): the application job here,
+then Workday's account jobs (`jobs.py`), claimed in that order. One job
 runs at a time. While it runs, a heartbeat extends the lease every third of
 its length; a lost lease cancels the adapter at once. A broker refusal in
 `STOP_CODES` stops the job too. Either way nothing is clicked: the click is
@@ -197,6 +197,25 @@ class Runner:
         async def mail_code(kind: Optional[str] = None, origin_host: Optional[str] = None) -> dict:
             return await self.broker.mail_code(subject, token, kind, origin_host)
 
+        portal: dict[str, Any] = {}
+        if vendor in executors.PORTAL_HOST_SUFFIXES:
+            async def portal_credentials(purpose: str, origin: str) -> dict:
+                return await self.broker.portal_credentials(subject, token, purpose, origin)
+
+            async def portal_login_result(ok: bool) -> Any:
+                return await self.broker.portal_login_result(subject, token, ok)
+
+            async def record_job_ref(ref: str) -> Any:
+                return await store.record_job_ref(self.session_factory, job, ref)
+
+            portal = {
+                "portal_credentials": self._guarded(lost, portal_credentials),
+                # Reported even after the lease is lost: the attempt is spent either way.
+                "portal_login_result": portal_login_result,
+                "record_job_ref": self._guarded(lost, record_job_ref),
+                "consent_sha256": self.config.portal_consent_sha256,
+            }
+
         return RunContext(
             apply_url=job.apply_url or "",
             page=getattr(browser_job, "page", None),
@@ -209,6 +228,7 @@ class Runner:
             mail_code=self._guarded(lost, mail_code),
             code_wait_seconds=self.config.code_wait_seconds,
             log=log,
+            **portal,
         )
 
     async def _run_adapter(self, adapter: Any, ctx: RunContext, lost: asyncio.Event):
@@ -233,8 +253,16 @@ class Runner:
             raise StopJob("lease_lost")
         return Retry("page_timeout")
 
-    async def run_application(self, job: store.Job) -> str:
+    def vendor_for(self, job: store.Job) -> Optional[str]:
+        """The adapter's vendor: a form vendor by exact host, or Workday for a
+        `portal_bot` job while the operator's switch is on (R69)."""
         vendor = executors.form_vendor(job.apply_url)
+        if vendor is None and job.executor == executors.PORTAL_BOT and self.config.portal_automation_enabled:
+            vendor = executors.portal_vendor(job.apply_url)
+        return vendor
+
+    async def run_application(self, job: store.Job) -> str:
+        vendor = self.vendor_for(job)
         adapter = self.adapter_for(vendor)
         if adapter is None:
             await store.finish(self.session_factory, job, "awaiting_submission", reason="adapter_not_available")
@@ -245,7 +273,9 @@ class Runner:
         try:
             try:
                 browser = await self.browser()
-                browser_job = await browser.new_job(adapter.hosts)
+                # A portal adapter allows its one tenant, not every tenant (R65).
+                hosts_for = getattr(adapter, "hosts_for", None)
+                browser_job = await browser.new_job(hosts_for(job.apply_url) if hosts_for else adapter.hosts)
                 ctx = self._context(job, vendor, browser_job, lost)
                 outcome = await self._run_adapter(adapter, ctx, lost)
             except StopJob:
@@ -328,3 +358,6 @@ async def _run_application(runner: Runner, job: store.Job) -> str:
 
 
 register_job_kind(JobKind("application", _claim_application, _run_application))
+
+# Workday's account jobs (R70, R71, R74), after the application job.
+from server.hunter_worker import jobs  # noqa: E402,F401 - registers its job kinds

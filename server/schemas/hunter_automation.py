@@ -1,5 +1,5 @@
 """Request and response models for Hunter Phase 2's automation routes (spec
-§2.1a; R55, R60, R61, R67, R82).
+§2.1a; R55, R60, R61, R67, R69, R72, R74, R82).
 
 None of them carries a model id, a prompt or an inference setting (ADR-023),
 and none lets the client name an executor or a slot: the server decides both.
@@ -26,6 +26,13 @@ class AutomationStatusOut(BaseModel):
     next_slot: Optional[datetime]
     clicks_today: int
     portal_automation_available: bool
+    # R69: the profile's own Workday opt-in, the consent copy the user must
+    # accept, the version `PUT /portal-automation` expects back, and when the
+    # current consent lapses (None without a consent to this wording).
+    portal_automation_enabled: bool = False
+    portal_consent_text: str = ""
+    portal_consent_version: str = ""
+    portal_consent_expires_at: Optional[datetime] = None
 
 
 class AutomationConfirmIn(BaseModel):
@@ -40,6 +47,22 @@ class ResolveUncertainIn(BaseModel):
     outcome: Literal["submitted", "not_submitted"]
     version: Optional[int] = None
     note: Optional[Annotated[str, Field(max_length=500)]] = None
+
+
+class PortalAutomationIn(BaseModel):
+    vendor: Literal["workday"]
+    enabled: bool
+    # Echoes `portal_consent_version` from `GET /automation/status`; required
+    # when enabling, and only the current version is accepted.
+    consent_version: Optional[Annotated[str, Field(max_length=32)]] = None
+
+
+class BotAccessIn(BaseModel):
+    enabled: bool
+
+
+class StatusChecksIn(BaseModel):
+    enabled: bool
 
 
 class MoveIn(BaseModel):

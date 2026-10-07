@@ -26,7 +26,7 @@ def test_service_directives():
     unit = _directives()
     expected = {
         "User": "hunter-worker", "NoNewPrivileges": "yes", "PrivateTmp": "yes", "ProtectSystem": "strict",
-        "ProtectHome": "read-only", "LimitCORE": "0", "MemoryMax": "1G", "TasksMax": "512",
+        "ProtectHome": "tmpfs", "LimitCORE": "0", "MemoryMax": "1G", "TasksMax": "512",
         "Restart": "on-failure",
     }
     for key, value in expected.items():
@@ -35,6 +35,13 @@ def test_service_directives():
                                            for path in unit["EnvironmentFile"])
     assert all(path.rstrip("/").split("/")[-1] != ".env" for path in unit["EnvironmentFile"])
     assert unit.get("SupplementaryGroups")
+    # The API's .env must be out of the worker's reach (review finding): the home is
+    # hidden and only the code and the virtualenv come back, read-only.
+    binds = " ".join(unit.get("BindReadOnlyPaths", [])).split()
+    assert any(path.endswith("/server") for path in binds) and any(path.endswith("/.venv") for path in binds)
+    assert not any(path.rstrip("/").endswith("/fastapi") or path.rstrip("/") == "__APP_DIR__" for path in binds)
+    assert any(path.endswith("/server/.env") for path in unit.get("InaccessiblePaths", [])[0].split())
+    assert int(unit["TimeoutStopSec"][0]) <= 150
 
 
 def test_egress_is_denied_and_never_allowed_in_the_unit():

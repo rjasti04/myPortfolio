@@ -14,9 +14,12 @@ Every write after the claim is **fenced** by the lease token and
 holding a stale token, changes nothing (R58).
 """
 
+import re
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Callable, Optional
 
 import sqlalchemy as sa
@@ -28,8 +31,10 @@ from server.models.hunter import (
     HunterApplication,
     HunterApplicationEvent,
     HunterDocument,
+    HunterPortalAccount,
     HunterPosting,
     HunterProfile,
+    HunterStatusSuggestion,
 )
 from server.services.hunter import pace, states
 
@@ -96,6 +101,9 @@ class Job:
     document_id: Any = None
     posting_id: Any = None
     clicked: bool = False
+    # An account job's portal: tenant host, site path, tenant id, login URL and
+    # company name (`portal_accounts`, no secret column).
+    account: Optional[dict[str, Any]] = None
 
     @property
     def subject(self) -> dict[str, str]:
@@ -323,6 +331,8 @@ async def extend_lease(
     """The heartbeat (R58): the new expiry, or None when the lease is lost."""
     now = now or utcnow()
     expires = now + timedelta(seconds=lease_seconds)
+    if job.subject_kind == "account":
+        return await _extend_account(session_factory, job, expires, now)
     async with session_factory() as db:
         result = await db.execute(
             update(A)
@@ -451,3 +461,248 @@ async def read_posting(session_factory: Callable, job: Job) -> Optional[dict[str
         ).first()
     return dict(row._mapping) if row is not None else None
 
+
+
+# --- Workday account jobs (R70, R71, R74) ---------------------------------------------------
+#
+# Fenced like an application: every write after the claim names the account's
+# lease token, so a reaped or stale lease changes nothing. The worker's grant on
+# `portal_accounts` is UPDATE of `state`, the lease and the status-check clock
+# alone; `status_suggestions` is INSERT only (no SELECT, so no RETURNING).
+
+PA = HunterPortalAccount
+S = HunterStatusSuggestion
+ACCOUNT_KINDS = {
+    "account_create": "pending_creation",
+    "account_verify": "awaiting_verification",
+    "status_check": "active",
+}
+ACCOUNT_COLUMNS = ("tenant_host", "site_path", "tenant_id", "login_url", "company_name")
+# Two matches a portal row can make with an application (R74).
+SUGGESTION_EXACT, SUGGESTION_FUZZY = "1.00", "0.60"
+_FOLD = re.compile(r"\s+")
+
+
+def _account_fenced(job: Job):
+    return and_(PA.id == job.subject_id, PA.lease_token == job.lease_token)
+
+
+def _lease_free(now: datetime):
+    return sa.or_(PA.lease_expires_at.is_(None), PA.lease_expires_at <= now)
+
+
+def _account_candidates(kind: str, now: datetime, only_users=None):
+    statement = (
+        select(PA.id, PA.user_id, *(getattr(PA, column) for column in ACCOUNT_COLUMNS))
+        .join(P, P.user_id == PA.user_id)
+        .join(users, users.c.id == PA.user_id)
+        .where(
+            PA.vendor == "workday",
+            PA.state == ACCOUNT_KINDS[kind],
+            PA.tenant_host.is_not(None),
+            _lease_free(now),
+            users.c.is_active == sa.true(),
+            users.c.deleted_at.is_(None),
+            P.apply_mode != "paused",
+            P.paused_at.is_(None),
+            P.admin_suspended_at.is_(None),
+        )
+        .limit(1)
+    )
+    if kind in ("account_create", "status_check"):
+        statement = statement.where(PA.bot_access_enabled == sa.true())
+    if kind == "status_check":
+        # A never-checked account is due at once.
+        statement = statement.where(
+            PA.status_checks_enabled == sa.true(),
+            sa.or_(PA.next_status_check_at.is_(None), PA.next_status_check_at <= now),
+        ).order_by(PA.next_status_check_at.is_not(None), PA.next_status_check_at, PA.id)
+    else:
+        statement = statement.order_by(PA.updated_at, PA.id)
+    if only_users is not None:
+        statement = statement.where(PA.user_id.in_(list(only_users)))
+    return statement
+
+
+async def claim_account(
+    session_factory: Callable, kind: str, worker_id: str, lease_seconds: int, now: Optional[datetime] = None,
+    *, only_users=None,
+) -> Optional[Job]:
+    """The next account due `kind`'s work, leased to this worker, or None.
+    A compare-and-set on the state and a free lease; `SKIP LOCKED` on
+    PostgreSQL as for applications."""
+    now = now or utcnow()
+    async with session_factory() as db:
+        statement = _account_candidates(kind, now, only_users)
+        if _is_postgres(db):
+            statement = statement.with_for_update(skip_locked=True, of=PA)
+        row = (await db.execute(statement)).first()
+        if row is None:
+            await db.rollback()
+            return None
+        token = secrets.token_urlsafe(32)
+        expires = now + timedelta(seconds=lease_seconds)
+        result = await db.execute(
+            update(PA)
+            .where(PA.id == row.id, PA.state == ACCOUNT_KINDS[kind], _lease_free(now))
+            .values(lease_token=token, lease_expires_at=expires)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            return None
+        await db.commit()
+    return Job(
+        kind=kind, subject_kind="account", subject_id=row.id, user_id=row.user_id, lease_token=token,
+        lease_expires_at=expires, account={column: getattr(row, column) for column in ACCOUNT_COLUMNS},
+    )
+
+
+async def _extend_account(session_factory: Callable, job: Job, expires: datetime, now: datetime):
+    async with session_factory() as db:
+        result = await db.execute(
+            update(PA)
+            .where(_account_fenced(job), PA.lease_expires_at > now)
+            .values(lease_expires_at=expires)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            return None
+        await db.commit()
+    job.lease_expires_at = expires
+    return expires
+
+
+async def release_account(
+    session_factory: Callable,
+    job: Job,
+    *,
+    hold_seconds: int = 0,
+    state: Optional[str] = None,
+    next_status_check_at: Optional[datetime] = None,
+    now: Optional[datetime] = None,
+) -> bool:
+    """End an account job. `hold_seconds` keeps the lease (and so the account)
+    out of every claim that long - the verification poll's pace - instead of
+    clearing it; `state` is the worker's own fail-closed move,
+    `needs_attention`, and nothing else."""
+    if state not in (None, "needs_attention"):
+        raise ValueError(f"the worker may not move an account to {state}")
+    now = now or utcnow()
+    values: dict[str, Any] = (
+        {"lease_expires_at": now + timedelta(seconds=hold_seconds)}
+        if hold_seconds else {"lease_token": None, "lease_expires_at": None}
+    )
+    if state is not None:
+        values["state"] = state
+    if next_status_check_at is not None:
+        values["next_status_check_at"] = next_status_check_at
+        values["last_status_check_at"] = now
+    async with session_factory() as db:
+        result = await db.execute(
+            update(PA).where(_account_fenced(job)).values(**values).execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            return False
+        await db.commit()
+    return True
+
+
+def _fold(text: Any) -> str:
+    return _FOLD.sub(" ", str(text or "")).strip().casefold()
+
+
+async def record_job_ref(session_factory: Callable, job: Job, ref: str) -> bool:
+    """The Workday requisition id of the application being submitted (R73)."""
+    async with session_factory() as db:
+        result = await db.execute(
+            update(A).where(_fenced(job)).values(portal_job_ref=ref[:200])
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            return False
+        await db.commit()
+    return True
+
+
+async def record_portal_statuses(
+    session_factory: Callable, job: Job, rows: list[dict], to_state: Callable[[str], Optional[str]],
+    *, now: Optional[datetime] = None,
+) -> dict[str, int]:
+    """Candidate Home's rows onto this user's applications (R74), in one
+    transaction fenced by the account lease.
+
+    An exact `portal_job_ref` match on an application of this account (or this
+    tenant) writes `portal_status_raw`/`portal_status_at` and, when the status
+    is new and maps to a different state, a `confidence 1.00` suggestion. A
+    row that matches no requisition but exactly one application by posting
+    title and company gets a `0.60` suggestion. A status that maps to nothing
+    writes nothing."""
+    now = now or utcnow()
+    account = job.account or {}
+    host = (account.get("tenant_host") or "").lower()
+    company = _fold(account.get("company_name"))
+    counts = {"exact": 0, "fuzzy": 0}
+    async with session_factory() as db:
+        touched = await db.execute(
+            update(PA).where(_account_fenced(job), PA.lease_expires_at > now)
+            .values(last_status_check_at=now).execution_options(synchronize_session=False)
+        )
+        if touched.rowcount != 1:
+            await db.rollback()
+            return counts
+        apps = (await db.execute(
+            select(A.id, A.status, A.portal_account_id, A.portal_job_ref, A.portal_status_raw, A.apply_url,
+                   HunterPosting.title, HunterPosting.company)
+            .outerjoin(HunterPosting, HunterPosting.id == A.posting_id)
+            .where(A.user_id == job.user_id)
+        )).all()
+        mine = [
+            app for app in apps
+            if app.portal_account_id == job.subject_id
+            or (host and (app.apply_url or "").lower().startswith(f"https://{host}/"))
+        ]
+        exact_ids: set = set()
+
+        def suggestion(app, state: str, confidence: str, rule: str, ref: str):
+            return insert(S).values(
+                id=uuid.uuid4(), user_id=job.user_id, application_id=app.id, source="portal",
+                source_ref=f"workday:{ref}"[:255], from_state=app.status, to_state=state,
+                confidence=Decimal(confidence), rule_id=rule, status="pending", created_at=now, updated_at=now,
+            )
+
+        for row in rows:
+            state = to_state(row.get("status"))
+            ref = (row.get("ref") or "").strip()
+            matched = [app for app in mine if ref and _fold(app.portal_job_ref) == _fold(ref)]
+            if matched:
+                for app in matched:
+                    exact_ids.add(app.id)
+                    if state is None:
+                        continue
+                    raw = (row.get("status") or "")[:200]
+                    await db.execute(
+                        update(A).where(A.id == app.id, A.user_id == job.user_id)
+                        .values(portal_status_raw=raw, portal_status_at=now)
+                        .execution_options(synchronize_session=False)
+                    )
+                    # No SELECT on suggestions: a status already recorded is not suggested twice.
+                    if state != app.status and _fold(app.portal_status_raw) != _fold(raw):
+                        await db.execute(suggestion(app, state, SUGGESTION_EXACT, "portal_exact", ref))
+                        counts["exact"] += 1
+                continue
+            if state is None or not company or not _fold(row.get("title")):
+                continue
+            fuzzy = [
+                app for app in apps
+                if app.id not in exact_ids and _fold(app.title) == _fold(row.get("title"))
+                and _fold(app.company) == company
+            ]
+            if len(fuzzy) == 1 and fuzzy[0].status != state:
+                await db.execute(suggestion(fuzzy[0], state, SUGGESTION_FUZZY, "portal_title_company", ref))
+                counts["fuzzy"] += 1
+        await db.commit()
+    return counts

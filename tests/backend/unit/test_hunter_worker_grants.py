@@ -103,3 +103,21 @@ def test_the_revision_renders_from_the_module():
     assert "worker_grants.guarded_block(worker_grants.revoke_statements())" in source
     assert "down_revision: Union[str, Sequence[str], None] = 'p9e0f1a2b3c4'" in source
     assert "op.execute(\"CREATE ROLE" not in source and "op.execute('CREATE ROLE" not in source
+
+
+def test_the_guard_triggers_are_declared_by_a_revision():
+    """`GUARD_TRIGGERS` (what the CI script asserts) is exactly what revision
+    r1a2b3c4d5e6 creates, so the two cannot drift apart."""
+    from pathlib import Path
+
+    from server.db import worker_grants as wg
+
+    revision = Path(__file__).resolve().parents[3] / "server/alembic/versions/r1a2b3c4d5e6_hunter_worker_guards.py"
+    source = revision.read_text(encoding="utf-8")
+    assert wg.GUARD_TRIGGERS
+    for (table, trigger), function in wg.GUARD_TRIGGERS.items():
+        assert f"CREATE TRIGGER {trigger} BEFORE UPDATE ON hunter.{table}" in source
+        assert f"hunter.{function}()" in source
+    assert "SECURITY DEFINER" not in source.upper().replace("NOT SECURITY DEFINER", "")
+    # The guard must name the role it binds, and the revision must not hand it TRIGGER.
+    assert "current_user <> 'hunter_worker'" in source

@@ -1,0 +1,15 @@
+<!doctype html><html><head><title>Sign In</title></head>
+<body data-api="/wday/cxs/acme/External" data-site="/en-US/External">
+<main id="app">{{SIGN_IN}}
+<button type="button" data-automation-id="createAccountLink">Create Account</button>
+<div data-automation-id="createAccountContent" hidden>
+  <label for="ca-email">Email Address</label><input id="ca-email" data-automation-id="email" type="email">
+  <label for="ca-password">Password</label><input id="ca-password" data-automation-id="password" type="password">
+  <label for="ca-verify">Verify New Password</label><input id="ca-verify" data-automation-id="verifyPassword" type="password">
+  <input type="checkbox" id="ca-consent" data-automation-id="createAccountCheckbox">
+  <label for="ca-consent">{{CONSENT}}</label>
+  <button type="button" data-automation-id="createAccountSubmitButton">Create Account</button>
+</div>
+</main>
+{{EXTRA}}
+<script src="/static/workday.js"></script></body></html>

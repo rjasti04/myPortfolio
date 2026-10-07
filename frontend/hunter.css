@@ -898,6 +898,66 @@
   grid-column: 1 / -1;
 }
 
+/* Phase 2 (R87): polling status chips, the filters and the boards editor. */
+.hunter-search-status,
+.hunter-search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-search-status {
+  margin-top: var(--space-xs);
+}
+
+.hunter-search-status .hunter-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.hunter-check--hinted {
+  flex-wrap: wrap;
+}
+
+.hunter-check--hinted .hunter-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.hunter-boards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-boards .hunter-board-add {
+  align-self: flex-start;
+}
+
+.hunter-board-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-search-form .hunter-board-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  align-items: end;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.hunter-board-row > legend {
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
 /* Old figures stay on screen, dimmed, while a new window loads. */
 .hunter-dashboard[aria-busy="true"] > * {
   opacity: 0.6;

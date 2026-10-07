@@ -28,6 +28,7 @@ from server.services.hunter import broker_protocol as protocol
 from server.services.hunter.common import utcnow
 from server.services.hunter.vault_crypto import build_context, sealer_for
 from tests.backend.hunter_helpers import db_session
+from tests.backend.hunter_portal_helpers import ORIGIN, make_portal_account, open_gate
 from tests.backend.hunter_worker_helpers import (
     SECRET_ANSWER,
     add_profile,
@@ -163,6 +164,48 @@ async def test_ops_require_a_live_lease(async_client):
         await client.close()
     application = await _app(application_id)
     assert application.status == "submitting" and application.lease_token == token
+
+
+# The portal operations (R70-R72), on an account subject with R69's gate open.
+PORTAL_OPS = {
+    "portal_credentials": {"purpose": "login", "origin": ORIGIN},
+    "portal_account_created": {"details_used": {"consent_text_sha256": None, "fields_used": []}},
+    "portal_account_verified": {},
+    "portal_login_result": {"ok": False},
+    "profile_fields": {},
+    "mail_code": {},
+}
+
+
+@pytest.mark.asyncio
+async def test_portal_ops_require_a_live_lease(async_client, monkeypatch):
+    account = await staff(async_client, "broker-portal")
+    await add_profile(account.user_id)
+    await open_gate(monkeypatch, account.user_id)
+    account_id = await make_portal_account(account.user_id, state="pending_creation", token="t-mine",
+                                           secret_status="pending")
+    await make_portal_account(account.user_id, state="active", token="t-other", site="other")
+    expired_id = await make_portal_account(account.user_id, state="pending_creation", token="t-expired",
+                                           site="expired", secret_status="pending")
+    async with db_session() as db:
+        await db.execute(update(HunterPortalAccount).where(HunterPortalAccount.id == expired_id)
+                         .values(lease_expires_at=utcnow() - timedelta(seconds=1)))
+        await db.commit()
+    async with running_broker() as path:
+        client = BrokerClient(path)
+        for op, extra in PORTAL_OPS.items():
+            for subject_id, lease_token in ((account_id, None), (account_id, "stale"), (account_id, "t-other"),
+                                            (expired_id, "t-expired")):
+                args = {"subject": _subject(subject_id, "account"), **extra}
+                if lease_token is not None:
+                    args["lease_token"] = lease_token
+                with pytest.raises(BrokerError) as refused:
+                    await client.call(op, args)
+                assert refused.value.code == protocol.LEASE_INVALID, (op, lease_token)
+        await client.close()
+    async with db_session() as db:
+        row = await db.get(HunterPortalAccount, account_id)
+        assert row.state == "pending_creation" and row.consecutive_login_failures == 0
 
 
 @pytest.mark.asyncio
@@ -364,8 +407,10 @@ async def _seal_code(user_id, *, owner_id, kind, value, application_id=None, acc
 
 
 @pytest.mark.asyncio
-async def test_mail_code_is_consumed_and_host_checked(async_client):
+async def test_mail_code_is_consumed_and_host_checked(async_client, monkeypatch):
     account, application_id, token = await _setup(async_client)
+    # An account subject is Workday's, so its codes need R69's gate open (S22).
+    await open_gate(monkeypatch, account.user_id)
     await _seal_code(account.user_id, owner_id=application_id, kind="otp", value="482913",
                      application_id=application_id)
     account_id, account_token = uuid.uuid4(), "acct-token"
@@ -373,7 +418,7 @@ async def test_mail_code_is_consumed_and_host_checked(async_client):
         db.add(HunterPortalAccount(
             id=account_id, user_id=account.user_id, vendor="workday", tenant_host="acme.wd5.myworkdayjobs.com",
             portal_key=f"workday:{uuid.uuid4().hex}", login_email="ada@example.com", origin="bot_created",
-            state="awaiting_verification", lease_token=account_token,
+            state="awaiting_verification", lease_token=account_token, bot_access_enabled=True,
             lease_expires_at=utcnow() + timedelta(seconds=90),
         ))
         await db.commit()

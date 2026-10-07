@@ -78,6 +78,9 @@ HUNTER_PATHS = [
     "/hunter/follow-ups/{}/dismiss",
     "/hunter/applications/export",
     "/hunter/mail/microsoft/start",
+    # Phase 2 discovery (R79, R87).
+    "/hunter/discovery/status",
+    "/hunter/searches/{}/poll-now",
 ]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.

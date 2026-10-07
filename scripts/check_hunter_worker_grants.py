@@ -137,6 +137,42 @@ async def check(conn, role: str = wg.ROLE) -> list[str]:
     )
     if defaults:
         failures.append(f"default privileges name {role} ({defaults} entries); there must be none")
+
+    failures.extend(await _check_guards(conn, role))
+    return failures
+
+
+async def _check_guards(conn, role: str) -> list[str]:
+    """The triggers that confine the worker's values exist, fire, and are out of its reach."""
+    failures: list[str] = []
+    attributes = await conn.fetchrow("SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = $1", role)
+    if attributes and (attributes["rolsuper"] or attributes["rolcreaterole"]):
+        failures.append(f"{role} is a superuser or can create roles; the guards would not bind it")
+    for (table, trigger), function in sorted(wg.GUARD_TRIGGERS.items()):
+        row = await conn.fetchrow(
+            "SELECT t.tgenabled::text AS tgenabled, p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS function_owner,"
+            "       pg_get_userbyid(c.relowner) AS table_owner, (t.tgtype & 2) <> 0 AS before_row,"
+            "       (t.tgtype & 16) <> 0 AS on_update"
+            "  FROM pg_trigger t"
+            "  JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace"
+            "  JOIN pg_proc p ON p.oid = t.tgfoid"
+            " WHERE n.nspname = $1 AND c.relname = $2 AND t.tgname = $3 AND NOT t.tgisinternal",
+            wg.SCHEMA, table, trigger,
+        )
+        label = f"{wg.SCHEMA}.{table} trigger {trigger}"
+        if row is None:
+            failures.append(f"{label}: missing - the worker's values are not confined")
+            continue
+        if row["tgenabled"] not in ("O", "A"):
+            failures.append(f"{label}: disabled")
+        if row["proname"] != function:
+            failures.append(f"{label}: runs {row['proname']}, expected {function}")
+        if row["prosecdef"]:
+            failures.append(f"{label}: the function is SECURITY DEFINER, so current_user would not be the worker")
+        if not (row["before_row"] and row["on_update"]):
+            failures.append(f"{label}: must be BEFORE UPDATE FOR EACH ROW")
+        if role in (row["function_owner"], row["table_owner"]):
+            failures.append(f"{label}: {role} owns the table or the function and could drop the guard")
     return failures
 
 

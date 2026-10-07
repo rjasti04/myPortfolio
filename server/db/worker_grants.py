@@ -79,6 +79,16 @@ FORBIDDEN = frozenset({
     "mail_sender_rules", "ai_usage", "boards", "searches",
 })
 
+# Column-level grants say which columns the worker may write, not which values.
+# These BEFORE UPDATE triggers (revision `r1a2b3c4d5e6`) confine it to the moves
+# `states.PHASE2_TRANSITIONS['worker']` allows, so a worker with its own database
+# credentials still cannot mark an application submitted or put a submitted one
+# back for a second click. (table, trigger) -> function; all in the hunter schema.
+GUARD_TRIGGERS: dict[tuple[str, str], str] = {
+    ("applications", "trg_hunter_worker_application_guard"): "guard_worker_application_update",
+    ("portal_accounts", "trg_hunter_worker_portal_account_guard"): "guard_worker_portal_account_update",
+}
+
 # Never granted on anything, checked positively by the CI script.
 NEVER = ("DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")

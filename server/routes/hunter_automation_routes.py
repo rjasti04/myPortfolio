@@ -1,6 +1,6 @@
 """`/api/hunter/*` - Hunter Phase 2 automation: status, consent, pause and resume, portal
 automation and the application moves that schedule or resolve a submission
-(spec §2.1a; R55, R60, R61, R67, R69, R72, R74, R82). The portal routes arrive in S22.
+(spec §2.1a; R55, R60, R61, R67, R69, R72, R74, R82).
 
 Every route on `router` requires `require_superuser`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
@@ -17,16 +17,19 @@ from server.auth.dependencies import get_current_session_jti, require_superuser
 from server.config import settings
 from server.db.database import get_db
 from server.models.user import User
-from server.schemas.hunter import ApplicationDetailOut
+from server.schemas.hunter import ApplicationDetailOut, PortalAccountOut
 from server.schemas.hunter_automation import (
     AutomationConfirmIn,
     AutomationStatusOut,
+    BotAccessIn,
     MoveIn,
+    PortalAutomationIn,
     ResolveUncertainIn,
+    StatusChecksIn,
     UnscheduleIn,
 )
 from server.services.hunter import applications as applications_service
-from server.services.hunter import leases
+from server.services.hunter import leases, portal_accounts, portal_gate
 from server.services.hunter import profile as profile_service
 from server.services.hunter import step_up as step_up_service
 from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
@@ -36,7 +39,13 @@ router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(requ
 
 
 async def _status(db: AsyncSession, profile) -> AutomationStatusOut:
-    return AutomationStatusOut(**await leases.automation_status(db, profile, utcnow()))
+    return AutomationStatusOut(
+        **await leases.automation_status(db, profile, utcnow()),
+        portal_automation_enabled=portal_gate.enabled(profile),
+        portal_consent_text=portal_gate.PORTAL_CONSENT_TEXT,
+        portal_consent_version=portal_gate.CURRENT_PORTAL_CONSENT_VERSION,
+        portal_consent_expires_at=portal_gate.consent_expires_at(profile),
+    )
 
 
 @router.get("/automation/status", response_model=AutomationStatusOut)
@@ -96,6 +105,63 @@ async def resume_automation(
     leases.resume(db, profile, request)
     await db.commit()
     return await _status(db, profile)
+
+
+@router.put("/portal-automation", response_model=AutomationStatusOut)
+async def set_portal_automation(
+    data: PortalAutomationIn,
+    request: Request,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """R69. Enabling needs the operator's switch, the current consent version
+    and a step-up, spent last so a refusal costs no grant. Disabling is free."""
+    if data.enabled:
+        if not settings.HUNTER_PORTAL_AUTOMATION_ENABLED:
+            raise conflict("portal_automation_disabled")
+        if data.consent_version != portal_gate.CURRENT_PORTAL_CONSENT_VERSION:
+            raise unprocessable("portal_consent_required")
+        await step_up_service.spend_step_up(db, user, sid)
+    profile = await profile_service.get_or_create(db, user)
+    profile.portal_automation = {
+        **(profile.portal_automation or {}), portal_gate.VENDOR: {"enabled": data.enabled},
+    }
+    if data.enabled:
+        profile.portal_consent_version = portal_gate.CURRENT_PORTAL_CONSENT_VERSION
+        profile.portal_consent_at = utcnow()
+    write_audit(
+        db, user.id, "hunter.portal.automation_changed", request,
+        details={"vendor": data.vendor, "enabled": data.enabled,
+                 "consent_version": portal_gate.CURRENT_PORTAL_CONSENT_VERSION if data.enabled else None},
+    )
+    await db.commit()
+    return await _status(db, profile)
+
+
+@router.post("/vault/accounts/{account_id}/bot-access", response_model=PortalAccountOut)
+async def set_bot_access(
+    account_id: UUID,
+    data: BotAccessIn,
+    request: Request,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """R72: enabling spends a step-up and clears the one-attempt counter."""
+    return await portal_accounts.set_bot_access(db, user, account_id, data.enabled, request, sid)
+
+
+@router.patch("/vault/accounts/{account_id}/status-checks", response_model=PortalAccountOut)
+async def set_status_checks(
+    account_id: UUID,
+    data: StatusChecksIn,
+    request: Request,
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    """R74's per-account switch."""
+    return await portal_accounts.set_status_checks(db, user, account_id, data.enabled, request)
 
 
 @router.post("/applications/{application_id}/unschedule", response_model=ApplicationDetailOut)

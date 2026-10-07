@@ -1,11 +1,17 @@
 /**
- * The Searches tab (R41): saved searches (`GET`/`POST /hunter/searches`,
- * `PATCH` and `DELETE /hunter/searches/{id}`). In Phase 1 an unpaused search
- * only scores the jobs you add; nothing polls job boards, and the note at the
- * top says so. The list comes first, each row in words (criteria, paused or
- * active, last match as a date); "New search" is a collapsible <details>.
- * Edit turns a row into a prefilled form whose Save sends only the fields
- * that changed. No form carries a base resume: it never applies in Phase 1.
+ * The Searches tab (R41, R87): saved searches (`GET`/`POST /hunter/searches`,
+ * `PATCH` and `DELETE /hunter/searches/{id}`). The list comes first, each row
+ * in words (criteria, paused or active, last match as a date); "New search"
+ * is a collapsible <details>. Edit turns a row into a prefilled form whose
+ * Save sends only the fields that changed. No form carries a base resume.
+ *
+ * Phase 2: each search names the public job boards Hunter polls (a boards
+ * editor in both forms, the token checked against the server's pattern), a
+ * minimum salary, "require a pay range" and "hide ghost jobs". Each row shows
+ * its polling status from `GET /hunter/discovery/status` - boards, last and
+ * next check, jobs found in 24 hours, the last error in words - and a
+ * "Poll now" button (`POST /hunter/searches/{id}/poll-now`). A search with no
+ * boards says so and opens its editor at the boards.
  */
 
 import { API_BASE } from "../analytics.js";
@@ -20,14 +26,15 @@ import {
   input,
   isDenied,
   nextId,
+  select,
   send,
   showMessage,
   splitList,
 } from "./hunter-api.js";
-import { WORKPLACE_TYPES, workplaceLabel } from "./hunter-labels.js";
+import { BOARD_ATS, BOARD_REGIONS, DISCOVERY_ERRORS, WORKPLACE_TYPES, label, workplaceLabel } from "./hunter-labels.js";
 
 export const NOTE =
-  "Searches describe the jobs you want. Hunter uses them to score each job you add. It doesn't check job boards yet.";
+  "Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.";
 
 /** "120,000 USD" as the visitor's locale writes it ("$120,000"). */
 function formatSalary(amount, currency) {
@@ -51,6 +58,7 @@ export function describeCriteria(criteria = {}) {
   if (criteria.locations?.length) parts.push(`In ${joinOr(criteria.locations)}`);
   if (criteria.workplace_types?.length) parts.push(joinOr(criteria.workplace_types.map((type) => workplaceLabel(type))));
   if (criteria.min_salary) parts.push(`From ${formatSalary(criteria.min_salary, criteria.salary_currency)}`);
+  if (criteria.require_salary) parts.push("Pay range shown");
   if (criteria.exclude_keywords?.length) parts.push(`Excluding ${criteria.exclude_keywords.join(", ")}`);
   return parts.join(" · ") || "Any job";
 }
@@ -67,6 +75,9 @@ function normalCriteria(criteria = {}) {
     workplace_types: Object.keys(WORKPLACE_TYPES).filter((type) => (criteria.workplace_types || []).includes(type)),
     min_salary: criteria.min_salary ?? null,
     salary_currency: criteria.salary_currency || null,
+    boards: (criteria.boards || []).map((board) => ({ ats: board.ats, token: board.token, region: board.region || "global" })),
+    hide_ghost: criteria.hide_ghost ?? true,
+    require_salary: criteria.require_salary ?? false,
   };
 }
 
@@ -76,6 +87,113 @@ const sameCriteria = (a, b) => {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   return [...keys].every((key) => JSON.stringify(left[key] ?? null) === JSON.stringify(right[key] ?? null));
 };
+
+/** The token rule `SearchBoard.token` enforces (`BOARD_TOKEN_PATTERN`). */
+export const BOARD_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+/** `MAX_SEARCH_BOARDS`. */
+export const MAX_BOARDS = 50;
+const REGIONAL = new Set(["greenhouse", "lever"]);
+
+/**
+ * The boards editor: one fieldset per board (type, token, and a region for
+ * Greenhouse and Lever), "Add a job board" up to 50, Remove per row. Returns
+ * { node, addButton, read() } where `read()` is the boards list, or null
+ * after marking and focusing the first bad token.
+ */
+function boardsEditor(initial, idBase) {
+  const group = el("fieldset", "hunter-fieldset hunter-boards");
+  group.id = `${idBase}-boards`;
+  group.appendChild(el("legend", "hunter-label", "Job boards"));
+  const hint = el(
+    "p",
+    "hunter-hint",
+    "Public boards on Greenhouse, Lever or Ashby. The token is the company's name in the board's address, such as acme in boards.greenhouse.io/acme."
+  );
+  hint.id = `${idBase}-boards-hint`;
+  const list = el("div", "hunter-board-rows");
+  const error = el("div", "hunter-msg-slot");
+  const add = button("Add a job board", { iconName: "plus" });
+  add.classList.add("hunter-board-add");
+  const limit = el("p", "hunter-hint", `At most ${MAX_BOARDS} boards.`);
+  limit.hidden = true;
+  group.append(hint, list, error, add, limit);
+  const rows = [];
+
+  function renumber() {
+    rows.forEach((row, index) => {
+      row.legend.textContent = `Board ${index + 1}`;
+      row.remove.setAttribute("aria-label", `Remove board ${index + 1}`);
+    });
+    const full = rows.length >= MAX_BOARDS;
+    add.disabled = full;
+    limit.hidden = !full;
+  }
+
+  function addRow(board = {}) {
+    if (rows.length >= MAX_BOARDS) return null;
+    const node = el("fieldset", "hunter-fieldset hunter-board-row");
+    const legend = el("legend", "hunter-label");
+    const ats = select(Object.entries(BOARD_ATS), board.ats || "greenhouse", { name: "board_ats" });
+    const token = input("text", {
+      name: "board_token",
+      value: board.token || "",
+      maxlength: 100,
+      autocomplete: "off",
+      spellcheck: "false",
+      autocapitalize: "off",
+    });
+    const region = select(Object.entries(BOARD_REGIONS), board.region || "global", { name: "board_region" });
+    const regionField = field("Region", region);
+    const remove = button("Remove", { iconName: "times" });
+    const sync = () => {
+      const regional = REGIONAL.has(ats.value);
+      regionField.hidden = !regional;
+      if (!regional) region.value = "global";
+    };
+    ats.addEventListener("change", sync);
+    sync();
+    node.append(legend, field("Board type", ats), field("Token", token, { hint: "Letters, digits, - and _." }), regionField, remove);
+    const row = { node, legend, ats, token, region, remove };
+    remove.addEventListener("click", () => {
+      const at = rows.indexOf(row);
+      rows.splice(at, 1);
+      node.remove();
+      renumber();
+      (rows[at]?.ats || rows[at - 1]?.ats || add).focus();
+    });
+    rows.push(row);
+    list.appendChild(node);
+    renumber();
+    return row;
+  }
+
+  for (const board of initial || []) addRow(board);
+  add.addEventListener("click", () => addRow()?.ats.focus());
+
+  function read() {
+    showMessage(error, "");
+    for (const row of rows) row.token.removeAttribute("aria-invalid");
+    const boards = [];
+    for (const row of rows) {
+      const token = row.token.value.trim();
+      let problem = null;
+      if (!token) problem = "Enter the board's token, or remove the row.";
+      else if (!BOARD_TOKEN.test(token)) {
+        problem = "A token uses only letters, digits, - and _, starts with a letter or digit, and is at most 100 characters: copy it from the board's address.";
+      }
+      if (problem) {
+        row.token.setAttribute("aria-invalid", "true");
+        showMessage(error, `${row.legend.textContent}: ${problem}`, "error");
+        row.token.focus();
+        return null;
+      }
+      boards.push({ ats: row.ats.value, token, region: REGIONAL.has(row.ats.value) ? row.region.value : "global" });
+    }
+    return boards;
+  }
+
+  return { node: group, addButton: add, read };
+}
 
 /**
  * The create and edit form. `search` prefills it and adds the Paused and
@@ -120,15 +238,49 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
     return box;
   });
 
+  const boards = boardsEditor(crit.boards, idBase);
+  const filters = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-search-filters");
+  filters.appendChild(el("legend", "hunter-label", "Filters"));
+  const filter = (key, text, help, checked) => {
+    const box = el("input");
+    box.type = "checkbox";
+    box.name = key;
+    box.checked = checked;
+    box.id = `${idBase}-${key}`;
+    const labelNode = el("label", "hunter-check-label", text);
+    labelNode.htmlFor = box.id;
+    const note = el("span", "hunter-hint", help);
+    note.id = `${box.id}-hint`;
+    box.setAttribute("aria-describedby", note.id);
+    const row = el("span", "hunter-check hunter-check--hinted");
+    row.append(box, labelNode, note);
+    filters.appendChild(row);
+    return box;
+  };
+  const hideGhost = filter(
+    "hide_ghost",
+    "Hide jobs that look like they are not really open",
+    "Postings that stay up for months or are reposted again and again are left off your board.",
+    crit.hide_ghost
+  );
+  const requireSalary = filter(
+    "require_salary",
+    "Only jobs that show a pay range",
+    "Postings with no salary are left off your board, even when you set no minimum.",
+    crit.require_salary
+  );
+
   form.append(
     nameField,
     field("Roles", roles, { hint: "Separate with commas." }),
     field("Keywords", keywords, { hint: "Separate with commas." }),
     field("Exclude keywords", exclude, { hint: "Jobs that mention these score lower." }),
     field("Locations", locations),
-    field("Minimum salary", salary),
+    field("Minimum salary", salary, { hint: "Jobs whose pay range tops out below this are left off your board." }),
     field("Currency", currency, { hint: "Three letters, such as USD." }),
-    workplaces
+    workplaces,
+    filters,
+    boards.node
   );
 
   let paused = null;
@@ -150,7 +302,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
       return box;
     };
     paused = toggle("Paused (not used to score jobs)", Boolean(search.paused_at), "paused");
-    autoQueue = toggle("Auto-queue matches (once Hunter checks job boards)", Boolean(search.auto_queue), "auto_queue");
+    autoQueue = toggle("Auto-queue matches found on job boards", Boolean(search.auto_queue), "auto_queue");
     form.appendChild(switches);
   }
 
@@ -176,6 +328,8 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
       name.focus();
       return;
     }
+    const boardList = boards.read();
+    if (!boardList) return;
     const criteria = {
       ...crit,
       roles: splitList(roles.value),
@@ -185,6 +339,9 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
       workplace_types: boxes.filter((box) => box.checked).map((box) => box.value),
       min_salary: salary.value === "" ? null : Number(salary.value),
       salary_currency: currency.value.trim() ? currency.value.trim().toUpperCase() : null,
+      boards: boardList,
+      hide_ghost: hideGhost.checked,
+      require_salary: requireSalary.checked,
     };
     busy(save, () =>
       onSubmit({
@@ -205,7 +362,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
       })
     );
   });
-  return { form, name };
+  return { form, name, boardsAdd: boards.addButton };
 }
 
 /** `ctx`: { onDenied } */
@@ -253,12 +410,12 @@ export function createSearches(root, ctx = {}) {
     return details;
   }
 
-  function editRow(search, row, view, editButton) {
+  function editRow(search, row, view, editButton, { atBoards = false } = {}) {
     const restore = () => {
       row.replaceChildren(...view);
       editButton.focus();
     };
-    const { form, name } = searchForm({
+    const { form, name, boardsAdd } = searchForm({
       search,
       submitText: "Save changes",
       onCancel: restore,
@@ -284,10 +441,50 @@ export function createSearches(root, ctx = {}) {
     });
     form.setAttribute("aria-label", `Edit ${search.name}`);
     row.replaceChildren(form);
-    name.focus();
+    if (atBoards) {
+      boardsAdd.scrollIntoView?.({ block: "center" });
+      boardsAdd.focus();
+    } else {
+      name.focus();
+    }
   }
 
-  function searchRow(search) {
+  /** The row's polling status, in words: chips plus the last error's help. */
+  function statusLine(search, status, openBoards) {
+    const wrap = el("div", "hunter-search-status");
+    const count = status ? Number(status.boards || 0) : (search.criteria?.boards || []).length;
+    if (!count) {
+      const none = el("p", "hunter-hint", "No job boards: Hunter only scores the jobs you add.");
+      const go = button("Add a job board", { iconName: "plus", label: `Add a job board to ${search.name}` });
+      go.addEventListener("click", openBoards);
+      wrap.append(none, go);
+      return wrap;
+    }
+    const chips = el("div", "hunter-search-chips");
+    chips.appendChild(badge(`${count} ${count === 1 ? "board" : "boards"}`, "info"));
+    if (!status) {
+      chips.appendChild(badge("Polling status unavailable", "muted"));
+      wrap.appendChild(chips);
+      return wrap;
+    }
+    chips.appendChild(
+      badge(status.last_polled_at ? `Last checked ${formatDate(status.last_polled_at, { short: true })}` : "Not checked yet", "muted")
+    );
+    if (status.next_poll_at && !search.paused_at) {
+      chips.appendChild(badge(`Next check ${formatDate(status.next_poll_at, { short: true })}`, "muted"));
+    }
+    const found = Number(status.found_last_24h || 0);
+    chips.appendChild(badge(`${found} found in the last 24 hours`, found ? "ok" : "muted"));
+    wrap.appendChild(chips);
+    if (status.last_error) {
+      const known = Object.hasOwn(DISCOVERY_ERRORS, status.last_error) ? DISCOVERY_ERRORS[status.last_error] : null;
+      chips.appendChild(badge(label(DISCOVERY_ERRORS, status.last_error), "danger", "triangle-exclamation"));
+      if (known) wrap.appendChild(el("p", "hunter-hint", known.help));
+    }
+    return wrap;
+  }
+
+  function searchRow(search, status) {
     const row = el("li", "hunter-list-item hunter-search");
     row.dataset.searchId = search.id;
     const text = el("div", "hunter-list-text");
@@ -307,6 +504,23 @@ export function createSearches(root, ctx = {}) {
     const slot = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
     const pausedNow = Boolean(search.paused_at);
+    const boardCount = status ? Number(status.boards || 0) : (search.criteria?.boards || []).length;
+    let poll = null;
+    if (boardCount && !pausedNow) {
+      poll = button("Poll now", { iconName: "rotate-right", label: `Poll ${search.name} now` });
+      poll.addEventListener("click", () =>
+        busy(poll, async () => {
+          showMessage(slot, "");
+          const url = `${API_BASE}/hunter/searches/${encodeURIComponent(search.id)}/poll-now`;
+          const result = await request(url, { method: "POST" }, slot);
+          if (!result) return;
+          const when = result.data?.next_poll_at ? formatDate(result.data.next_poll_at, { short: true }) : null;
+          const text = when ? `Hunter checks “${search.name}” next at ${when}.` : `Hunter checks “${search.name}” soon.`;
+          showMessage(slot, text, "ok");
+          announce(text, "ok");
+        })
+      );
+    }
     const toggle = button(pausedNow ? "Resume" : "Pause", {
       iconName: pausedNow ? "play" : "pause",
       label: `${pausedNow ? "Resume" : "Pause"} ${search.name}`,
@@ -341,14 +555,17 @@ export function createSearches(root, ctx = {}) {
       });
     });
 
+    if (poll) actions.appendChild(poll);
     actions.append(toggle, edit, del);
+    const discovery = statusLine(search, status, () => editRow(search, row, view, edit, { atBoards: true }));
+    text.appendChild(discovery);
     row.append(text, actions, slot);
     const view = [...row.childNodes];
     edit.addEventListener("click", () => editRow(search, row, view, edit));
     return row;
   }
 
-  function render(items) {
+  function render(items, statuses) {
     const note = el("p", "hunter-searches-note");
     note.setAttribute("role", "note");
     note.append(icon("circle-info"), el("span", "", NOTE));
@@ -358,7 +575,7 @@ export function createSearches(root, ctx = {}) {
       body.appendChild(emptyState("No saved searches yet. Add one under New search.", "magnifying-glass"));
     } else {
       const list = el("ul", "hunter-list hunter-searches-list");
-      for (const search of items) list.appendChild(searchRow(search));
+      for (const search of items) list.appendChild(searchRow(search, statuses ? statuses.get(String(search.id)) || null : null));
       body.appendChild(list);
     }
     if (!items.length) newOpen = true;
@@ -368,9 +585,12 @@ export function createSearches(root, ctx = {}) {
   async function load() {
     const mine = ++seq;
     if (!root.childNodes.length) root.replaceChildren(skeleton(3));
-    const result = await send(`${API_BASE}/hunter/searches`);
+    const [result, discovery] = await Promise.all([
+      send(`${API_BASE}/hunter/searches`),
+      send(`${API_BASE}/hunter/discovery/status`),
+    ]);
     if (mine !== seq) return false;
-    if (isDenied(result)) {
+    if (isDenied(result) || isDenied(discovery)) {
       clear();
       ctx.onDenied?.();
       return false;
@@ -379,7 +599,11 @@ export function createSearches(root, ctx = {}) {
       root.replaceChildren(failureCard("Saved searches", "magnifying-glass", () => load()));
       return false;
     }
-    render(result.data?.items || []);
+    // A failed status only drops the chips: the searches are the page.
+    const statuses = discovery.ok
+      ? new Map((discovery.data?.items || []).map((item) => [String(item.search_id), item]))
+      : null;
+    render(result.data?.items || [], statuses);
     return true;
   }
 

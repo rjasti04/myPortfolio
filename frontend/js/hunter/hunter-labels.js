@@ -275,6 +275,36 @@ export const CONSENT_STATES = {
   expired: { label: "Consent expired", tone: "danger" },
 };
 
+/* `SearchDiscoveryOut.last_error` (`GET /discovery/status`, R79): what went
+   wrong with a search's boards, and what the user can do about it. */
+export const DISCOVERY_ERRORS = {
+  board_disabled: {
+    label: "A board was turned off",
+    help: "Hunter stopped checking a board after it failed many times in a row. Check its token in Edit: a misspelt company name is the usual cause.",
+  },
+  board_http_error: {
+    label: "A board refused the request",
+    help: "The job board answered with an error. Check the board's type and token in Edit; Hunter keeps trying meanwhile.",
+  },
+  board_unreachable: {
+    label: "A board could not be reached",
+    help: "Hunter could not reach the job board. Nothing to change: it tries again later on its own.",
+  },
+};
+
+/* The public boards a search can poll (`SearchBoard.ats`, R77), and the
+   regions Greenhouse and Lever run. */
+export const BOARD_ATS = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+};
+
+export const BOARD_REGIONS = {
+  global: "Global",
+  eu: "EU",
+};
+
 /* The kinds `verify.py` flags a tailored bullet with (`kind:token`). */
 export const FLAG_KINDS = {
   number: "New number",
