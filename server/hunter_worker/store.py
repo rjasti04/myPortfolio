@@ -48,11 +48,10 @@ users = sa.table(
 ACTOR = "worker"
 # The click path needs this much lease left, or it does not click (R58).
 CLICK_MIN_REMAINING = timedelta(seconds=20)
-# The consent an auto-approval rests on lapses after this long (R61). A
-# constant rather than HUNTER_CONSENT_MAX_AGE_DAYS: the worker reads only
-# R48's variables, and the API's autopilot sweeps lapsed rows on its own.
+# The consent an auto-approval rests on lapses after this long (R61), and the
+# reaper's attempt ceiling. Defaults only: the runner passes the configured
+# HUNTER_CONSENT_MAX_AGE_DAYS and HUNTER_MAX_ATTEMPTS (`config.py`).
 CONSENT_MAX_AGE = timedelta(days=30)
-# The reaper's ceiling (HUNTER_MAX_ATTEMPTS), mirrored for the same reason.
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF = timedelta(minutes=10)
 # A pace refusal has no next slot; the row is looked at again this much later
@@ -229,6 +228,7 @@ async def claim_next(
     now: Optional[datetime] = None,
     *,
     only_users=None,
+    consent_max_age: timedelta = CONSENT_MAX_AGE,
 ) -> Optional[Job]:
     """The oldest due `scheduled` application this worker may submit, leased to
     it, or None (R57).
@@ -256,7 +256,7 @@ async def claim_next(
             skip_ids.add(row.id)
 
             confirmed = _utc(row.auto_mode_confirmed_at)
-            if row.approved_by == "system" and (confirmed is None or now - confirmed > CONSENT_MAX_AGE):
+            if row.approved_by == "system" and (confirmed is None or now - confirmed > consent_max_age):
                 await _move_scheduled(db, row, "ready_for_review", now, "consent_expired")
                 continue
 
@@ -400,14 +400,17 @@ async def finish(
     return True
 
 
-async def retry_later(session_factory: Callable, job: Job, reason: str, now: Optional[datetime] = None) -> str:
+async def retry_later(
+    session_factory: Callable, job: Job, reason: str, now: Optional[datetime] = None, *,
+    max_attempts: int = MAX_ATTEMPTS,
+) -> str:
     """A `Retry` outcome: back to `scheduled` with a back-off, or - at the
     attempt ceiling, or after a click - the status that says so. Returns it."""
     now = now or utcnow()
     if job.clicked:
         await finish(session_factory, job, "submit_uncertain", reason="confirmation_missing", now=now)
         return "submit_uncertain"
-    if job.attempt >= MAX_ATTEMPTS:
+    if job.attempt >= max_attempts:
         await finish(session_factory, job, "awaiting_submission", reason="attempts_exhausted", now=now)
         return "awaiting_submission"
     later = now + RETRY_BACKOFF * job.attempt

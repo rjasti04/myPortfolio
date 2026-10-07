@@ -214,6 +214,65 @@ async def auto_pause(db: AsyncSession, profile: HunterProfile, reason: str = AUT
     return await pause(db, profile, reason)
 
 
+UNCERTAIN_AUDIT = "hunter.worker.submit_uncertain"
+
+
+async def _resumed_at(db: AsyncSession, user_id) -> Optional[datetime]:
+    """When the user last resumed automation: outcomes before it are spent."""
+    return as_utc(
+        await db.scalar(
+            select(func.max(AuditEvent.created_at)).where(
+                AuditEvent.subject_user_id == user_id, AuditEvent.event_type == RESUMED_AUDIT
+            )
+        )
+    )
+
+
+async def pause_on_uncertain(db: AsyncSession, user_id, since: datetime) -> bool:
+    """R61: any `submitting -> submit_uncertain` pauses at once, whoever made
+    it. The worker can make that move but cannot write `audit_events`, so the
+    audit row the reaper writes for its own is written here for the worker's:
+    one per application, whichever path saw it first.
+
+    Only moves after `since` and after the user's last resume count, so a
+    resume is not undone by the event that caused the pause. True when it
+    paused; the caller commits.
+    """
+    resumed = await _resumed_at(db, user_id)
+    statement = select(HunterApplicationEvent.application_id).where(
+        HunterApplicationEvent.user_id == user_id,
+        HunterApplicationEvent.event_type == "transition",
+        HunterApplicationEvent.from_status == "submitting",
+        HunterApplicationEvent.to_status == "submit_uncertain",
+        HunterApplicationEvent.actor.in_(("worker", "system")),
+        HunterApplicationEvent.created_at >= since,
+    )
+    if resumed is not None:
+        statement = statement.where(HunterApplicationEvent.created_at > resumed)
+    uncertain = list(dict.fromkeys((await db.execute(statement.order_by(HunterApplicationEvent.id))).scalars()))
+    if not uncertain:
+        return False
+    audited = {
+        (details or {}).get("application_id")
+        for details in (
+            await db.execute(
+                select(AuditEvent.details).where(
+                    AuditEvent.subject_user_id == user_id, AuditEvent.event_type == UNCERTAIN_AUDIT
+                )
+            )
+        ).scalars()
+    }
+    for application_id in uncertain:
+        if str(application_id) not in audited:
+            write_audit(db, user_id, UNCERTAIN_AUDIT, details={"application_id": str(application_id)})
+    profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))).scalar_one_or_none()
+    if profile is None or profile.paused_at is not None:
+        return False
+    await auto_pause(db, profile, AUTO_ANOMALY)
+    logger.info("hunter_auto_paused", user_id=str(user_id), reason="submit_uncertain")
+    return True
+
+
 async def check_anomalies(db: AsyncSession, user_id) -> bool:
     """Pause the user's automation after `ANOMALY_RUN` worker outcomes in a row
     whose reason is in `ANOMALY_REASONS` (R61). True when it paused.
@@ -226,11 +285,7 @@ async def check_anomalies(db: AsyncSession, user_id) -> bool:
     profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))).scalar_one_or_none()
     if profile is None or profile.paused_at is not None:
         return False
-    since = await db.scalar(
-        select(func.max(AuditEvent.created_at)).where(
-            AuditEvent.subject_user_id == user_id, AuditEvent.event_type == RESUMED_AUDIT
-        )
-    )
+    since = await _resumed_at(db, user_id)
     statement = select(HunterApplicationEvent.reason_code, HunterApplicationEvent.to_status).where(
         HunterApplicationEvent.user_id == user_id,
         HunterApplicationEvent.event_type == "transition",
@@ -271,7 +326,7 @@ async def _reap_one(db: AsyncSession, application: HunterApplication, now: datet
         if profile is not None:
             await auto_pause(db, profile, AUTO_ANOMALY)
         write_audit(
-            db, application.user_id, "hunter.worker.submit_uncertain",
+            db, application.user_id, UNCERTAIN_AUDIT,
             details={"application_id": str(application.id), "attempt": attempt},
         )
         return "submit_uncertain"

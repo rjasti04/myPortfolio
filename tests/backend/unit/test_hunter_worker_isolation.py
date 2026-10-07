@@ -102,8 +102,8 @@ def test_the_worker_refuses_a_credential_in_its_environment(variable):
 def test_the_worker_reads_only_r48_variables():
     assert set(config.READS) == {
         "DATABASE_URL", "HUNTER_BROKER_SOCKET", "HUNTER_WORKER_ID", "HUNTER_WORKER_POLL_SECONDS",
-        "HUNTER_LEASE_SECONDS", "HUNTER_CODE_WAIT_SECONDS", "HUNTER_PORTAL_AUTOMATION_ENABLED",
-        "HUNTER_BROWSER_EXECUTABLE",
+        "HUNTER_LEASE_SECONDS", "HUNTER_CODE_WAIT_SECONDS", "HUNTER_CONSENT_MAX_AGE_DAYS", "HUNTER_MAX_ATTEMPTS",
+        "HUNTER_PORTAL_AUTOMATION_ENABLED", "HUNTER_BROWSER_EXECUTABLE",
     }
     known = set(config.READS) | set(config.FORBIDDEN_VARIABLES)
     for path in PACKAGE.rglob("*.py"):

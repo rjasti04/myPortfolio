@@ -123,8 +123,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # Server-Timing is not a CORS-safelisted response header, so the browser
-    # cannot read it cross-origin unless it is explicitly exposed.
-    expose_headers=["Server-Timing", "X-Request-ID"],
+    # cannot read it cross-origin unless it is explicitly exposed. The two
+    # Hunter ones are the export's filename and its "cut at 5,000 rows" flag.
+    expose_headers=["Server-Timing", "X-Request-ID", "Content-Disposition", "X-Hunter-Truncated"],
 )
 
 # Outermost, so every response - including one rejected by the limiter - is

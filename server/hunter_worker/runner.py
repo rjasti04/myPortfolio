@@ -20,6 +20,7 @@ any of those).
 import asyncio
 import hashlib
 import logging
+from datetime import timedelta
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
@@ -295,7 +296,7 @@ class Runner:
             await store.finish(factory, job, "awaiting_submission", reason=outcome.reason)
             return "awaiting_submission"
         if isinstance(outcome, Retry):
-            return await store.retry_later(factory, job, outcome.reason)
+            return await store.retry_later(factory, job, outcome.reason, max_attempts=self.config.max_attempts)
         reason = outcome.reason if isinstance(outcome, Uncertain) else "confirmation_missing"
         await store.finish(factory, job, "submit_uncertain", reason=reason)
         return "submit_uncertain"
@@ -313,7 +314,11 @@ class Runner:
 
 
 async def _claim_application(runner: Runner) -> Optional[store.Job]:
-    return await store.claim_next(runner.session_factory, runner.config.worker_id, runner.config.lease_seconds)
+    config = runner.config
+    return await store.claim_next(
+        runner.session_factory, config.worker_id, config.lease_seconds,
+        consent_max_age=timedelta(days=config.consent_max_age_days),
+    )
 
 
 async def _run_application(runner: Runner, job: store.Job) -> str:

@@ -1,4 +1,4 @@
-"""The worker's configuration: R48's eight variables and nothing else.
+"""The worker's configuration: R48's ten variables and nothing else.
 
 The worker reads its own `EnvironmentFile` (never the API's `.env`), so a
 variable that holds a credential is a deployment mistake, not a setting.
@@ -34,6 +34,8 @@ DEFAULT_BROKER_SOCKET = "/run/hunter-broker/broker.sock"
 DEFAULT_POLL_SECONDS = 15
 DEFAULT_LEASE_SECONDS = 90
 DEFAULT_CODE_WAIT_SECONDS = 240
+DEFAULT_CONSENT_MAX_AGE_DAYS = 30
+DEFAULT_MAX_ATTEMPTS = 3
 
 # The variables the worker reads (R48). The isolation test holds this list.
 READS = (
@@ -43,6 +45,8 @@ READS = (
     "HUNTER_WORKER_POLL_SECONDS",
     "HUNTER_LEASE_SECONDS",
     "HUNTER_CODE_WAIT_SECONDS",
+    "HUNTER_CONSENT_MAX_AGE_DAYS",
+    "HUNTER_MAX_ATTEMPTS",
     "HUNTER_PORTAL_AUTOMATION_ENABLED",
     "HUNTER_BROWSER_EXECUTABLE",
 )
@@ -83,6 +87,8 @@ class WorkerConfig:
     poll_seconds: int = DEFAULT_POLL_SECONDS
     lease_seconds: int = DEFAULT_LEASE_SECONDS
     code_wait_seconds: int = DEFAULT_CODE_WAIT_SECONDS
+    consent_max_age_days: int = DEFAULT_CONSENT_MAX_AGE_DAYS
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS
     portal_automation_enabled: bool = False
     browser_executable: Optional[str] = None
 
@@ -107,6 +113,10 @@ def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
         # A lease under 30 s cannot leave the 20 s the click path needs (R58).
         lease_seconds=_int(environ, "HUNTER_LEASE_SECONDS", DEFAULT_LEASE_SECONDS, minimum=30),
         code_wait_seconds=_int(environ, "HUNTER_CODE_WAIT_SECONDS", DEFAULT_CODE_WAIT_SECONDS),
+        # The same two values the API's autopilot reads (R61, R58), so the
+        # worker's claim and retry agree with the API's sweep and reaper.
+        consent_max_age_days=_int(environ, "HUNTER_CONSENT_MAX_AGE_DAYS", DEFAULT_CONSENT_MAX_AGE_DAYS),
+        max_attempts=_int(environ, "HUNTER_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS),
         portal_automation_enabled=_flag(environ, "HUNTER_PORTAL_AUTOMATION_ENABLED"),
         browser_executable=(environ.get("HUNTER_BROWSER_EXECUTABLE") or "").strip() or None,
     )

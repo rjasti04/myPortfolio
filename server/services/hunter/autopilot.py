@@ -110,9 +110,12 @@ ANOMALY_LOOKBACK = timedelta(minutes=30)
 
 
 async def anomaly_sweep(session_factory: Callable, now: datetime) -> None:
-    """Run `leases.check_anomalies` for every user with a recent move out of
-    `submitting` (the worker's own, or the broker's). The broker also calls it
-    right after each outcome; this catches anything that call missed."""
+    """For every user with a recent move out of `submitting` (the worker's
+    own, or the broker's): any `submit_uncertain` among them pauses at once
+    and is audited (`leases.pause_on_uncertain`), else a run of anomalies
+    does (`leases.check_anomalies`). The broker also calls the latter right
+    after each outcome; this catches anything that call missed and the
+    worker's own uncertain moves, which nothing else audits."""
     async with session_factory() as db:
         user_ids = list(
             (
@@ -130,8 +133,9 @@ async def anomaly_sweep(session_factory: Callable, now: datetime) -> None:
         )
 
     async def work(db, user_id):
-        if await leases.check_anomalies(db, user_id):
-            await db.commit()
+        await leases.pause_on_uncertain(db, user_id, now - ANOMALY_LOOKBACK)
+        await leases.check_anomalies(db, user_id)
+        await db.commit()
 
     await _each_user(session_factory, user_ids, "anomaly_sweep", work)
 

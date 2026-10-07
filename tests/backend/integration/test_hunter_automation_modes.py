@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from server.models.hunter import HunterApplication
 from server.services.hunter import autopilot, leases, profile as profile_service
@@ -377,5 +378,70 @@ async def test_the_sweep_ignores_old_outcomes(async_client):
     application_id = await make_package(account.user_id)
     for reason in ("form_changed", "page_timeout", "adapter_error"):
         await _outcome(application_id, account.user_id, reason, at=utcnow() - timedelta(hours=2))
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is None
+
+
+async def _uncertain_audits(user_id) -> list:
+    from server.models.audit_event import AuditEvent
+
+    async with db_session() as db:
+        return list(
+            (
+                await db.execute(
+                    select(AuditEvent.details).where(
+                        AuditEvent.subject_user_id == user_id,
+                        AuditEvent.event_type == "hunter.worker.submit_uncertain",
+                    )
+                )
+            ).scalars()
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actor", ["worker", "system"])
+async def test_the_sweep_pauses_and_audits_any_uncertain_move(async_client, actor):
+    account = await make_account(async_client, "sweep-uncertain")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    scheduled = await make_package(account.user_id, status="scheduled", approved_snapshot_sha256="a" * 64,
+                                   scheduled_at=utcnow())
+    # One event is enough: no run of three is needed for an uncertain click.
+    await _outcome(application_id, account.user_id, "confirmation_missing", to_status="submit_uncertain", actor=actor)
+    await _sweep()
+    profile = await get_profile(account.user_id)
+    assert profile.paused_at is not None and profile.paused_reason == "auto_anomaly"
+    assert await _status_of(scheduled) == "ready_for_review"
+    assert await _uncertain_audits(account.user_id) == [{"application_id": str(application_id)}]
+    # Idempotent: a second pass writes no second row.
+    await _sweep()
+    assert len(await _uncertain_audits(account.user_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_does_not_duplicate_the_reapers_audit(async_client):
+    account = await make_account(async_client, "sweep-reaped")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(
+        account.user_id, status="submitting", approved_snapshot_sha256="a" * 64, lease_token="t" * 32,
+        lease_expires_at=utcnow() - timedelta(seconds=1), attempt_count=1, submit_clicked_at=utcnow(),
+    )
+    async with db_session() as db:
+        await leases.reap(db, utcnow())
+    await _sweep()
+    assert await _uncertain_audits(account.user_id) == [{"application_id": str(application_id), "attempt": 1}]
+
+
+@pytest.mark.asyncio
+async def test_a_resume_is_not_undone_by_the_uncertain_move_that_caused_it(async_client):
+    account = await make_account(async_client, "sweep-uncertain-resume")
+    await set_profile(account.user_id, apply_mode="auto_all")
+    application_id = await make_package(account.user_id)
+    await _outcome(application_id, account.user_id, None, to_status="submit_uncertain",
+                   at=utcnow() - timedelta(minutes=2))
+    await _sweep()
+    assert (await get_profile(account.user_id)).paused_at is not None
+    await step_up(async_client, account)
+    assert (await async_client.post("/api/hunter/automation/resume", headers=account.headers)).status_code == 200
     await _sweep()
     assert (await get_profile(account.user_id)).paused_at is None
