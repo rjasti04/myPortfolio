@@ -424,6 +424,12 @@ jobs:
           sudo httpd -t
           sudo systemctl restart fastapi.service
           sudo systemctl restart httpd
+          # Hunter's browser worker (ADR-028) is optional: restart it, after the
+          # API whose broker it talks to, only where the operator has installed
+          # its unit, so a deploy made before that setup stays green.
+          if [ -n "$(systemctl list-unit-files hunter-worker.service --no-legend 2>/dev/null)" ]; then
+            sudo systemctl restart hunter-worker.service
+          fi
           REMOTE
 
       # A restart that returns 0 only means systemd accepted the unit, not that
@@ -444,6 +450,30 @@ jobs:
             fi
             echo "$unit is active"
           done
+
+          # The worker is automation, not the site: a worker that will not stay
+          # up warns and shows its journal, but does not roll the release back.
+          # Anything it was holding is released by the reaper when its lease
+          # expires, so nothing is stranded.
+          if [ -n "$(systemctl list-unit-files hunter-worker.service --no-legend 2>/dev/null)" ]; then
+            worker_up=0
+            for _ in $(seq 1 15); do
+              if systemctl is-active --quiet hunter-worker.service; then
+                sleep 2
+                if systemctl is-active --quiet hunter-worker.service; then
+                  worker_up=1
+                  break
+                fi
+              fi
+              sleep 2
+            done
+            if [ "$worker_up" -eq 1 ]; then
+              echo "hunter-worker.service is active"
+            else
+              echo "::warning::hunter-worker.service is not staying active after restart; the site is unaffected"
+              journalctl -u hunter-worker.service -n 40 --no-pager || true
+            fi
+          fi
           REMOTE
 
           echo "Probing $HEALTH_URL"
@@ -577,6 +607,9 @@ jobs:
 
           sudo systemctl restart fastapi.service
           sudo systemctl restart httpd
+          if [ -n "$(systemctl list-unit-files hunter-worker.service --no-legend 2>/dev/null)" ]; then
+            sudo systemctl restart hunter-worker.service
+          fi
 
           if [ -f "$SNAP/alembic-revision" ]; then
             echo "Schema revision before this deploy:"
