@@ -1,7 +1,6 @@
 import json
 import uuid
 import logging
-import asyncio
 from typing import AsyncGenerator, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -127,12 +126,10 @@ async def chat_stream_endpoint(
                     text_delta = chunk["text"]
                     complete_text += text_delta
                     yield f"data: {json.dumps({'text': text_delta})}\n\n"
-                    await asyncio.sleep(0)
 
                 elif chunk["type"] == "metrics":
                     telemetry_metrics = chunk["metrics"]
                     yield f"data: {json.dumps({'type': 'metrics', 'metrics': telemetry_metrics})}\n\n"
-                    await asyncio.sleep(0)
 
                 elif chunk["type"] == "error":
                     request_id = request.scope.get("request_id", "unknown")
@@ -142,7 +139,6 @@ async def chat_stream_endpoint(
                     )
                     frame = {"error": STREAM_ERROR_MESSAGE, "request_id": request_id}
                     yield f"data: {json.dumps(frame)}\n\n"
-                    await asyncio.sleep(0)
 
             # Log observability telemetry event to PostgreSQL if session_id exists
             if telemetry_metrics and session_uuid:
@@ -159,6 +155,7 @@ async def chat_stream_endpoint(
                             "cache_creation_tokens": telemetry_metrics.get("cache_creation_tokens"),
                             "cache_hit": telemetry_metrics.get("cache_hit"),
                             "latency_ms": telemetry_metrics.get("latency_ms"),
+                            "ttft_ms": telemetry_metrics.get("ttft_ms"),
                             "conversation_id": request_data.conversation_id,
                         },
                     )
@@ -241,6 +238,7 @@ async def chat_summarize_endpoint(
             messages=messages_payload,
             system_prompt="Summarize the key points of the preceding conversation concisely in 2-3 sentences.",
             session_id=str(session_uuid) if session_uuid else None,
+            max_tokens=250,
         ):
             if chunk.get("type") == "delta":
                 summary_text += chunk.get("text", "")
