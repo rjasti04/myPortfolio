@@ -37,20 +37,21 @@ const FORTUNES = [
 
 /* GENERATED:skill-groups */
 const SKILL_GROUPS = [
+  ["AI & Agentic Engineering:", "Amazon Bedrock, Claude Code & CLI, Multi-Agent Orchestration, Task Complexity Orchestration, Verification Loops, Intent & Spec Planning, Agent Skills, Plugins & Extensions, Hooks"],
   ["Cloud & Serverless:", "Amazon Redshift, Amazon Bedrock, S3, AWS Glue, Lambda, Athena, DynamoDB, EKS, ECS, RDS, CloudWatch"],
-  ["Backend & APIs:", "Python, FastAPI, boto3, SQLAlchemy (asyncpg), Pydantic, Multiprocessing, Multithreading"],
-  ["Data Engineering & BI:", "Matillion, PySpark, Looker, Pandas, NumPy"],
-  ["Databases & Middleware:", "PostgreSQL, SQL Server, Amazon Redshift, MySQL, Dell Boomi, Redis, Apache Kafka, RabbitMQ, Elasticsearch, Alembic"],
-  ["Languages & Scripting:", "Python, T-SQL, PL/pgSQL, SQL, Bash / Linux"],
-  ["DevOps & Tooling:", "Git, Docker, Terraform, Kubernetes, GitHub Actions CI/CD, Pytest"],
+  ["Backend & APIs:", "Python, FastAPI, AsyncIO, boto3, SQLAlchemy (asyncpg), Pydantic, Uvicorn, Nginx, Apache httpd, JWT/OAuth2, SSE Streaming, Multiprocessing, Multithreading"],
+  ["Data Engineering, BI & Languages:", "ETL/ELT Pipelines, CDC, Python, SQL, PySpark, Pandas, NumPy, Matillion, Looker, T-SQL, PL/pgSQL, Bash / Linux"],
+  ["Databases & Middleware:", "PostgreSQL, SQL Server, Amazon Redshift, MySQL, Supabase, Dell Boomi, Redis, Apache Kafka, RabbitMQ, Elasticsearch, Alembic"],
+  ["DevOps & Tooling:", "Git, Docker, Terraform, Kubernetes, Helm, GitHub Actions CI/CD, Pytest, Ruff / ESLint, Security Scanning"],
 ];
 /* /GENERATED:skill-groups */
 
 /* GENERATED:skill-tags */
 const SKILL_TAGS = [
   "AWS", "Amazon Bedrock", "Amazon Redshift", "FastAPI", "Python", "PySpark",
-  "PostgreSQL", "SQL Server", "Looker", "Matillion", "Dell Boomi",
-  "Apache Kafka", "Docker", "Kubernetes", "Terraform", "GitHub Actions",
+  "PostgreSQL", "SQL Server", "Supabase", "Looker", "Matillion", "Dell Boomi",
+  "Apache Kafka", "Docker", "Kubernetes", "Helm", "Terraform", "GitHub Actions",
+  "Nginx", "Uvicorn", "Claude Code", "MCP",
 ];
 /* /GENERATED:skill-tags */
 

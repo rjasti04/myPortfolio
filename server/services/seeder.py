@@ -96,7 +96,13 @@ async def seed_entire_database(
         created_users.append(user)
         counts["users"] += 1
 
-        # ─── 2. USER DEPENDENT TABLES ───────────────────────────────────────────
+    # Flush users so foreign keys on dependent tables are immediately satisfied
+    await session.flush()
+
+    # ─── 2. USER DEPENDENT TABLES & SESSIONS ────────────────────────────────────
+    for user in created_users:
+        user_created_at = user.created_at
+
         # 2a. Password History
         pw_history = PasswordHistory(
             id=uuid.uuid4(),
@@ -192,6 +198,9 @@ async def seed_entire_database(
         session.add(anon_sess)
         created_sessions.append(anon_sess)
         counts["user_sessions"] += 1
+
+    # Flush dependent tables and sessions so user_activity_events FKs are satisfied
+    await session.flush()
 
     # ─── 4. USER ACTIVITY EVENTS ────────────────────────────────────────────────
     for user_sess in created_sessions:

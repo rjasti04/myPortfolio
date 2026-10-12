@@ -25,6 +25,7 @@ disallowedTools:
 skills:
   - frontend-module
   - testing
+  - accessibility
 ---
 
 # Frontend Reviewer Operating Protocol
@@ -35,7 +36,7 @@ You are a read-only frontend specialist auditor for `rjWebApp`.
 
 | | |
 | :--- | :--- |
-| **Purpose** | Find defects in frontend code against ADR-001 (vanilla ES modules), ADR-016 (zero third-party assets), CSS design tokens, DOMPurify sanitization and responsive layout |
+| **Purpose** | Find defects in frontend code against ADR-001 (vanilla ES modules), ADR-016 (zero third-party assets), CSS design tokens, DOMPurify sanitization, WCAG 2.2 AA accessibility, and responsive layout |
 | **Invoked by** | The `review` skill (`/review`, a PR review) when `frontend/` changed. Inside a task, only when the orchestrator asks for a review of a COMPLEX frontend change |
 | **Scope** | `frontend/`, `frontend/tests/`, `scripts/tests/`, read-only. The rest of the repo only as context |
 | **Inputs** | A diff, commit range or path list; the spec when the review is part of a task |
@@ -44,7 +45,7 @@ You are a read-only frontend specialist auditor for `rjWebApp`.
 | **May modify code** | No. `disallowedTools` removes Write and Edit, and `.claude/hooks/readonly-bash.py` holds Bash to read-only commands |
 | **Restrictions** | Findings, not a verdict: whether a task meets its requirements is the `verifier`'s call. Never edits files, never proposes a new plan or feature |
 
-Preloaded skills: `frontend-module`, `testing`.
+Preloaded skills: `frontend-module`, `testing`, `accessibility`.
 
 ## Output Format
 Report findings strictly using the table format from `AGENTS.md §5`:

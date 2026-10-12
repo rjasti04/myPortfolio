@@ -14,6 +14,12 @@ import asyncio
 import os
 import sys
 import time
+from pathlib import Path
+
+# Ensure repo root is on sys.path for direct execution
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 try:
     from dotenv import load_dotenv
