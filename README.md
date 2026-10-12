@@ -129,6 +129,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── agents/                  # Implementer, reviewer and verifier subagents (AGENTS.md §2 roles)
 │   │   ├── backend-implementer.md  # Delegated backend/database step of a COMPLEX task
 │   │   ├── frontend-implementer.md # Delegated frontend step of a COMPLEX task
+│   │   ├── docs-implementer.md     # Audits and synchronizes docs/*.md (excluding docs/review/)
 │   │   ├── readme-implementer.md   # Audits and synchronizes README.md with codebase changes
 │   │   ├── backend-reviewer.md  # Python/FastAPI/SQLAlchemy expert reviewer
 │   │   ├── frontend-reviewer.md # Vanilla ES modules, CSS, and accessibility reviewer
