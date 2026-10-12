@@ -16,6 +16,7 @@ contract), [`DATABASE.md`](DATABASE.md) (the schema) and
 - [`auth/`](#auth)
 - [`middlewares/`](#middlewares)
 - [`utils/`](#utils)
+- [`hunter_worker/`](#hunter_worker)
 - [`alembic/`](#alembic)
 - [Dependencies](#dependencies)
 
@@ -36,6 +37,12 @@ routes/          APIRouter definitions only. No logic.
 `schemas/` sits alongside as the validation boundary; `auth/`, `middlewares/`
 and `utils/` are cross-cutting.
 
+`hunter_worker/` is outside the stack. It is a second process (Hunter's browser
+worker, ADR-028) that shares no layer with the API: it reaches the database as
+its own least-privilege role and the API only through a Unix socket, and it may
+import four standard-library-only modules of `services/hunter/` and nothing
+else of `services/` ([`hunter_worker/`](#hunter_worker)).
+
 Two conventions are worth internalising:
 
 - **Session-scoped work uses the request-scoped `AsyncSession`** injected by
@@ -52,15 +59,25 @@ Two conventions are worth internalising:
 
 ## `main.py`
 
-134 lines. Constructs the app, the middleware stack and the lifespan.
+168 lines. Constructs the app, the middleware stack and the lifespan.
 
-**Startup/shutdown** — `lifespan` schedules six background tasks unless
-`TESTING=true`: `kafka-consumer`, `batch-flusher`, `pg-fanout`,
-`account-purger` (`auth_service.run_account_purger`), and Hunter's
-`hunter-mail-sync` and `hunter-retention`. On shutdown it
-cancels them, flushes the remaining write buffer via `save_batch()`, awaits
-in-flight fire-and-forget tasks via `drain_background_tasks()`, and disposes the
-engine.
+**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules seven
+background tasks and up to two more:
+
+| Task | Function | Starts |
+| :--- | :--- | :--- |
+| `kafka-consumer`, `batch-flusher`, `pg-fanout` | `kafka_stream` | Always |
+| `account-purger` | `auth_service.run_account_purger` | Always |
+| `hunter-mail-sync` | `mail_sync.run_mail_sync` | Always |
+| `hunter-retention` | `retention.run_retention` | Always |
+| `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
+| `hunter-autopilot` | `autopilot.run_autopilot` | Only when `HUNTER_WORKER_ENABLED` is true |
+| `hunter-broker` | `broker.serve` | Only when `HUNTER_BROKER_SOCKET` is set |
+
+On shutdown it cancels them, flushes the remaining write buffer via
+`save_batch()`, awaits in-flight fire-and-forget tasks via
+`drain_background_tasks()`, and disposes the engine. The browser worker is not a
+task: it is a separate process ([`hunter_worker/`](#hunter_worker)).
 
 **Middleware** — registered innermost-first (`add_middleware` prepends, so the
 last call is the outermost layer at request time):
@@ -73,12 +90,16 @@ app.add_middleware(CORSMiddleware, ...)       # above the limiter → 413/429 ca
 app.add_middleware(RequestIDMiddleware)       # outermost → every reply is tagged
 ```
 
-**Routers** — each of the five routers is included twice:
+**Routers** — every router is included twice:
 
 ```python
 app.include_router(router, prefix="/api")
 app.include_router(router, include_in_schema=False)   # root mount
 ```
+
+Order matters for Hunter's: `hunter_export_routes.router` is registered before
+`hunter_routes.router`, whose `GET /applications/{application_id}` would
+otherwise take `GET /applications/export`.
 
 `/health` and `/api/health` are served by `system_routes` →
 `system_controller.health_check`, which also verifies the database. An
@@ -107,7 +128,7 @@ over SSH, without the service's environment.
   passes through. The engine and Alembic both use it, so a Supabase URL works
   as pasted.
 
-### `settings.py` (132 lines)
+### `settings.py` (346 lines)
 
 Validated configuration. `_required_secret` additionally rejects the legacy
 placeholder key that shipped in this repository (any token signed with it must
@@ -123,9 +144,15 @@ Exports: `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID`, `JWT_SECRET`,
 `origins` always contains the two production domains. There is no model
 allowlist: every chat turn runs on `DEFAULT_MODEL_ID` (ADR-023).
 
-A final section holds Hunter's settings (`HUNTER_*`, `GOOGLE_OAUTH_*`). None is
-required: each feature whose key or provider is unset answers 503 instead
-(`CONFIGURATION.md`).
+A final section holds Hunter's settings (`HUNTER_*`, `GOOGLE_OAUTH_*`,
+`MICROSOFT_OAUTH_*`). None is required: each feature whose key or provider is
+unset answers 503 instead (`CONFIGURATION.md`). Browser automation is off
+unless both switches are set - `HUNTER_WORKER_ENABLED` (the autopilot task and
+the auto-submit modes) and `HUNTER_PORTAL_AUTOMATION_ENABLED` (Workday on top
+of it) - and the broker has no task without `HUNTER_BROKER_SOCKET`. The one
+cross-field rule raises at import: `HUNTER_BROKER_SOCKET` set with
+`HUNTER_BROKER_WORKER_UID` unset or not positive, because the broker accepts a
+peer only by that uid.
 
 ### `bedrock.py` (68 lines)
 
@@ -168,6 +195,12 @@ configuration.
 `schemas.py` names the Postgres schemas Alembic manages - the default one and
 `HUNTER_SCHEMA` (`hunter`) - and `include_name`, the filter `alembic/env.py`
 passes so autogenerate compares those two and ignores any other.
+
+`worker_grants.py` is the single source for what the `hunter_worker` database
+role may touch: the column-level grant matrix, the two guard triggers it is
+confined by, and the functions that render the `GRANT` / `REVOKE` statements.
+Standard library only, because revision `q0f1a2b3c4d5` imports it. **→ The
+matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
 
 ---
 
@@ -244,6 +277,16 @@ not have created. `UserResponse` and `UserSessionResponse` use
 (`end_reason` literal). The heartbeat endpoint takes no body, so it has no
 schema of its own.
 
+### `hunter.py`, `hunter_automation.py`, `hunter_discovery.py`, `hunter_export.py`
+
+Hunter's bodies, split by route module. `hunter.py` holds the bounded request
+and response shapes of `hunter_routes`, and `SearchCriteria` with its `boards`,
+`hide_ghost` and `require_salary` keys. The other three
+belong to `hunter_automation_routes`, `hunter_discovery_routes` and
+`hunter_export_routes`. None of them carries a model id, a prompt, an executor
+or a slot: the server decides each (ADR-023, ADR-028). Coded refusals are the
+`detail` string itself (`step_up_required`, `phase_unavailable`, ...).
+
 ---
 
 ## `routes/`
@@ -257,7 +300,10 @@ Routers only — no logic, no dependencies beyond wiring.
 | `session_routes.py` | `/sessions` | `Sessions` | 4, via `add_api_route` |
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
-| `hunter_routes.py` | `/hunter` | `Hunter` | 35 paths: `router` carries `require_superuser` for all but one, and `callback_router` holds the Gmail OAuth callback, which has no bearer token |
+| `hunter_routes.py` | `/hunter` | `Hunter` | 38 paths: `router` (36) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
+| `hunter_automation_routes.py` | `/hunter` | `Hunter` | 10 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain` and `move` |
+| `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 2 paths: `GET /discovery/status` and `POST /searches/{search_id}/poll-now` (202) |
+| `hunter_export_routes.py` | `/hunter` | `Hunter` | 4 paths: `GET /follow-ups`, `POST /follow-ups/{application_id}/sent` and `/dismiss`, and `GET /applications/export` |
 
 **Route ordering matters twice.** `POST /auth/sessions/revoke-others` is
 declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
@@ -453,7 +499,9 @@ so an outage there does not block password changes.
 ### `hunter/` (package)
 
 Hunter, the staff job-application copilot (ADR-027). Every function takes the
-caller's `User` and scopes each query to its `user_id`.
+caller's `User` and scopes each query to its `user_id`. The loops and the broker
+run without a caller: they open a session per user, per shared board or per
+lease, and scope every query to that user.
 
 | Modules | Responsibility |
 | :--- | :--- |
@@ -466,13 +514,117 @@ caller's `User` and scopes each query to its `user_id`.
 | `documents.py`, `render.py` | Resume upload and sniffing, the one-time Bedrock parse, activation and locking; DOCX rendering |
 | `verify.py`, `tailor.py` | The L0-L3 verifier and immutable fingerprint; server-owned prompts, deterministic L1, package hash and diff |
 | `budget.py`, `fit.py` | The `ai_usage` reservation ledger and metered calls; the deterministic fit score |
-| `links.py`, `fetch.py`, `postings.py` | Link normalisation and canonical keys; the allowlisted, SSRF-guarded fetch; job-description extraction and intake |
-| `pipeline.py`, `applications.py`, `metrics.py` | The state machine with compare-and-set transitions and the events ledger; the application actions; the funnel |
-| `mail_connect.py`, `mail_sync.py`, `mail_auth.py`, `mail_rules.py`, `mail_classify.py`, `suggestions.py` | Gmail OAuth, IMAP and forwarding; polling and the SES queue; DMARC-aligned DKIM; the rules, matching and redaction; the capped Bedrock fallback; status suggestions |
-| `retention.py`, `lifecycle.py` | The retention sweep; pausing and disconnecting when an account is deleted or loses its grant |
+| `links.py`, `fetch.py`, `postings.py` | Link normalisation and canonical keys; the allowlisted, SSRF-guarded fetch; job-description extraction and intake, including `ingest_discovered` (a polled job becomes a posting and an application, with the filters applied) and `label_ghost` |
+| `states.py`, `pipeline.py`, `applications.py`, `metrics.py` | The transition tables as data; the compare-and-set transition and the events ledger; the application actions, including scheduling an approval and resolving a `submit_uncertain` one; the funnel |
+| `executors.py` | Who can submit: `form_bot` for an exact Greenhouse, Lever or Ashby apply host, `portal_bot` for a Workday tenant when portal automation is available, otherwise the user |
+| `pace.py` | The pure slot calculation: active window and days, daily cap (the lower of the user's and the admin's, 25 when unset), minimum interval, `next_eligible_at` and the per-company caps, in the user's time zone with the DST rules |
+| `leases.py` | The API's side of scheduling: pace inputs read from the ledger, consent state, pause and resume, anomaly detection, the lease reaper, `GET /automation/status` |
+| `autopilot.py` | The `hunter-autopilot` loop: twelve isolated steps that reap, sweep, tailor, auto-approve and promote |
+| `broker_protocol.py`, `broker.py` | The worker's wire format; the secrets broker the API serves on a Unix socket |
+| `portal_gate.py`, `portal_accounts.py` | Whether Workday automation is available to a user, and the consent text it rests on; the Workday accounts the bot creates and signs in to |
+| `discovery.py`, `alerts.py`, `filters.py` | The `hunter-discovery` loop that polls shared boards; the job links in a job-alert mail, found without fetching anything; the pure ghost-job and salary filters |
+| `followups.py`, `export.py` | Follow-up reminders with a drafted text Hunter never sends; the CSV and XLSX applications export |
+| `mail_connect.py`, `mail_sync.py`, `mail_auth.py`, `mail_rules.py`, `mail_classify.py`, `suggestions.py` | Gmail and Microsoft Graph OAuth, IMAP and forwarding; polling (Gmail, Graph delta, IMAP) and the SES queue; DMARC-aligned DKIM; the rules, matching and redaction; the capped Bedrock fallback; status suggestions |
+| `retention.py`, `lifecycle.py` | The retention sweep; pausing, unscheduling and disconnecting when an account is deleted or loses its grant |
 
 `bedrock_service.converse_json` is their one way to the model: non-streaming,
 on the server-owned `HUNTER_MODEL_ID`, returning parsed JSON and token counts.
+
+`states.py`, `executors.py`, `pace.py` and `broker_protocol.py` import the
+standard library and nothing else, because the browser worker imports them
+([`hunter_worker/`](#hunter_worker)); an import added to one is a change to the
+worker's trust boundary.
+
+**The state machine and who moves it.** `states.TRANSITIONS` is the Phase-1
+table (`discovered` through `offer`), open to every actor but the worker; no path
+in it enters a Phase-2 status. `PHASE2_TRANSITIONS` adds the moves into and out
+of `scheduled`, `submitting`, `submit_uncertain` and `awaiting_verification`,
+keyed by the actor allowed to make each one, and `pipeline.transition` refuses
+anything else with 409 `invalid_transition`:
+
+| Actor | Moves it may make in addition to `TRANSITIONS` |
+| :--- | :--- |
+| `user` | `ready_for_review` to `scheduled` or `awaiting_verification`; `scheduled` back to `ready_for_review`; `submit_uncertain` to `submitted`, `ready_for_review` or `skipped`; `awaiting_verification` to `ready_for_review` or `skipped` |
+| `system` | The autopilot, the reaper and the broker: `ready_for_review` to `scheduled` or `awaiting_verification`; `scheduled` to `ready_for_review` or `awaiting_submission`; `submitting` to `submitted`, `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain`; `awaiting_verification` to `scheduled` or `awaiting_submission` |
+| `worker` | Only its own row, no Phase-1 move: `scheduled` to `submitting` or `ready_for_review`; `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `submit_uncertain` or `awaiting_verification`. Never `submitted` |
+
+`submit_uncertain` is left only by the user: nothing automatic guesses whether
+a click it cannot confirm reached the employer. `LIFECYCLE_TRANSITIONS`
+(`scheduled` to `ready_for_review`) is the account lifecycle's own table, passed
+to `transition` as `allowed=`. Every transition writes one `application_events`
+row; `EVENT_DETAIL_KEYS` is the allowlist for its `details`, and
+`WORKER_EVENT_DETAIL_KEYS` and `WORKER_EVENT_TYPES` are the subsets the worker
+may write itself.
+
+**Scheduling.** With `HUNTER_WORKER_ENABLED` on, approving an application in
+`review_each`, `review_documents`, `auto_strong` or `auto_all` (not `copilot` or
+`paused`) whose apply URL has an executor schedules it at the next slot
+`pace.next_slot` gives; a pace refusal ends in `awaiting_submission` with the
+refusal as `block_reason` (`window_empty`, `company_cap`), and anything else
+ends there as `adapter_not_available`, which is also the whole result with the
+switch off. A Workday application approved before its portal account exists
+waits in `awaiting_verification (portal_account_pending)` instead. The slot is
+ledger-based: the daily count and the minimum interval come from
+`submit_clicked` events in the user's local day, and `leases.pace_inputs` reads
+them.
+
+`leases.reap` handles a `submitting` row whose lease expired: with a click
+journaled it becomes `submit_uncertain` and pauses the user's automation, and is
+never retried; without one it is rescheduled at the next slot, or sent back as
+`awaiting_submission` once `HUNTER_MAX_ATTEMPTS` (3) is spent or the pace
+refuses. Three consecutive outcomes from `leases.ANOMALY_REASONS`
+(`adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`,
+`confirmation_missing`, `captcha_present`, `login_wall`, `portal_login_failed`),
+or any move into `submit_uncertain`, pause automation (`auto_anomaly`) and hand
+every `scheduled` row back for review; resuming from that pause restarts a short
+warm-up.
+
+**The loops.** Each takes its session from a factory, so a test drives one pass
+directly, and a failure in one user or one step is logged by type and stops
+nothing else.
+
+| Loop | Interval | Does |
+| :--- | :--- | :--- |
+| `autopilot.run_autopilot` | `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30) | In order: reap expired leases and time out unverified Workday accounts; pause on an anomaly or an uncertain click, keep nothing `scheduled` while paused, fail closed on a sign-in whose result never arrived, hand work waiting on an account that needs attention to the user; return system approvals whose 30-day consent lapsed (`HUNTER_CONSENT_MAX_AGE_DAYS`) and keep one pending portal suggestion per move; tailor one queued application per user; auto-approve up to five per user; promote Workday applications whose account became `active`; apply exact portal status matches |
+| `discovery.run_discovery` | `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300) | Register the shared `boards` rows that unpaused searches name, lease the due ones (`FOR UPDATE SKIP LOCKED` on PostgreSQL, a compare-and-set everywhere), poll each with a conditional GET through `fetch.py`'s guard, and match the listing per interested user. A failure backs off `min(6 h x 2^n, 24 h)` and the tenth in a row disables the board; at most `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` (50) new postings per user per local day |
+
+`autopilot.auto_approve_reason` names the first condition that keeps an
+application for the user: not an auto mode, consent expired, paused, still in
+warm-up, unverified claims, a rewrite level above 2, a failed verification, an
+unresolved answer, no executor, a fit under `auto_min_fit_score` (`auto_strong`
+only), or a full `max_ready_backlog`. An approval it does make is
+`approved_by = 'system'` with an `auto_approved` event.
+
+**The broker.** `broker.serve` binds the socket at `HUNTER_BROKER_SOCKET` in a
+`0750` directory, as `0660`, both in `HUNTER_BROKER_GROUP`, and closes any
+connection whose `SO_PEERCRED` uid is not `HUNTER_BROKER_WORKER_UID`. A frame is
+a 4-byte big-endian length and UTF-8 JSON, at most 262,144 bytes, with a
+10-second read timeout; a peer that cannot frame a message is disconnected, not
+answered. `broker_protocol.OPS` is the closed set of eleven operations, each
+dispatched in a session of its own:
+
+| Operation | What it releases or records |
+| :--- | :--- |
+| `ping` | The worker's liveness (online when it pinged within 60 seconds), served by `GET /automation/status` |
+| `profile_fields`, `resolve_fields` | Identity fields from the profile; answers for the form's questions, a special-category one only when its mode is `saved` |
+| `report_needs_input` | Adds each form question outside the plan to the plan and to the answer bank as `ask`, recomputes the package hash, clears the approval and the lease, and moves `submitting` to `needs_input` (`form_question_unanswered`) |
+| `pre_click` | Checks the locked document and the package hash against the approved snapshot |
+| `complete_submission` | Seals the answers as sent, then `submitting` to `submitted` as actor `system` with `submitted_via = 'auto'`, merging `followups.due_values`; idempotent for the same token |
+| `mail_code` | A sealed code or link from `mail_codes`, consumed on release: an ATS's post-submit security code for the `submitting` application, or a Workday account's verification link, which is released only for the expected host |
+| `portal_credentials`, `portal_account_created`, `portal_account_verified`, `portal_login_result` | Workday: a credential released only to the tenant's own origin, and what happened on the portal |
+
+Every operation but `ping` names a subject and its lease token and is checked
+in a fixed order: the token (constant-time), the lease unexpired, the status
+the operation expects, the user active and still staff, the profile neither
+paused nor suspended. A failure answers `lease_invalid`, `paused` or
+`not_staff` (`broker_protocol.STOP_CODES`), and the worker stops the job. The
+other codes are `unknown_op`, `bad_args`, `code_host_mismatch`,
+`origin_mismatch`, `bot_access_disabled`, `login_blocked`, `not_available` and
+`internal_error`. With `HUNTER_PORTAL_AUTOMATION_ENABLED` off every Workday
+operation answers `not_available`; with it on, the ones that release something
+also need the profile's opt-in with a current consent and the account's
+`bot_access_enabled`. The broker logs the operation, the subject id, the code
+and the duration, never its arguments or result.
 
 ---
 
@@ -561,6 +713,80 @@ hot event-ingest path.
 
 ---
 
+## `hunter_worker/`
+
+Hunter's browser worker (ADR-028): `python -m server.hunter_worker`, a separate
+process under its own systemd unit and database role. It drives headless
+Chromium through employer-hosted application forms and nothing else, so it holds
+little worth stealing: no AWS credential, no JWT secret, no KMS key id and no
+access to a secret table. What it needs beyond that, it asks the API's broker
+for, one operation at a time, bound to a live lease.
+
+| It needs | It gets it from |
+| :--- | :--- |
+| The next application to run, its lease, the click journal, its non-secret terminal moves | The database, as the `hunter_worker` role: column-level grants plus two guard triggers ([`DATABASE.md`](DATABASE.md#the-hunter_worker-role)) |
+| Identity fields, answers, a mailed code, a portal credential | The broker, which checks the lease before it releases a value |
+| Recording a submission, sealing the answers sent, appending a form question | The broker; the worker has no path to `submitted` |
+| The transition tables, the executor table, the pace calculation, the frame format | The four standard-library-only modules of `services/hunter/` ([above](#hunter-package)) |
+
+What the package may import is fixed (R48) and held by an AST scan in
+`tests/backend/unit/test_hunter_worker_isolation.py`: the standard library,
+SQLAlchemy and asyncpg, Playwright, `server.db.database`, `server.models.hunter`,
+`server.config.env`, and `states`, `pace`, `executors` and `broker_protocol`.
+Never `server.config.settings`, boto3, botocore, the sealer or any other API
+service. A second test imports every module in a subprocess and fails if any of
+those ended up loaded.
+
+| Module | Role |
+| :--- | :--- |
+| `__main__.py` | The entry point. Refuses to start, exit code 78, while its environment holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `JWT_SECRET` or any `HUNTER_*KMS_KEY_ID`. SIGTERM and SIGINT stop it between jobs |
+| `config.py` | The variables it reads and nothing else (`READS`): `DATABASE_URL` (naming the `hunter_worker` role), `HUNTER_BROKER_SOCKET` (default `/run/hunter-broker/broker.sock`), `HUNTER_WORKER_ID`, `HUNTER_WORKER_POLL_SECONDS` (15), `HUNTER_LEASE_SECONDS` (90, at least 30), `HUNTER_CODE_WAIT_SECONDS` (240), `HUNTER_CONSENT_MAX_AGE_DAYS` (30), `HUNTER_MAX_ATTEMPTS` (3), `HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_BROWSER_EXECUTABLE`, `HUNTER_PORTAL_CONSENT_SHA256`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` (12), `HUNTER_SHUTDOWN_GRACE_SECONDS` (90) |
+| `db.py` | Its own async engine: a pool of two plus one overflow, pre-ping because it idles between jobs |
+| `store.py` | Every statement it issues. Core statements that name their columns, never an ORM load of a whole `profiles` row and never `RETURNING`, so each fits the role's grants. Every write after the claim is fenced by the lease token and `status = 'submitting'` |
+| `runner.py` | The loop: ping the broker every 20 seconds, then claim one job and run it; a registry of job kinds (`application`, then the three Workday account kinds) |
+| `broker_client.py` | The worker's side of the socket: one request in flight, reconnect on demand with a short backoff, `BrokerError(code)`, whose `stop` is true for `lease_invalid`, `paused` and `not_staff` |
+| `browser.py`, `guard.py` | Chromium with its own sandbox on (nothing in the package turns it off); a fresh context per job with no stored state, downloads, service workers or permissions; every request through `guard.allowed` with the adapter's declared hosts, aborting the 16th main-frame navigation and every WebSocket. The guard is pure: `https` on the default port without userinfo, `data:` only for images and fonts, never an IP-literal host |
+| `adapters/` | One module per vendor behind an `ADAPTER` instance: `greenhouse`, `lever`, `ashby`, `workday`. `base.py` is the contract and the outcomes (`Submitted`, `NeedsInput`, `Manual`, `Retry`, `Uncertain`, `StopJob`); `form.py` is the engine the form vendors share. The vendors are exactly `executors.FORM_VENDORS` plus Workday, and a test holds the two equal |
+| `jobs.py` | Workday's account jobs, claimed under their own lease: `account_create`, `account_verify` and `status_check` |
+| `portal_consent.py`, `portal_status.py` | The sha256s of reviewed consent texts (the shipped list is empty on purpose); Workday's Candidate Home status phrases mapped to an application status, exact matches only |
+| `spike.py` | `python -m server.hunter_worker.spike`: launches Chromium exactly as the worker does, fills a fixture form through the request guard, and prints one JSON line. `--probe-egress` fails if a connection to the metadata service or a private range succeeds |
+| `deploy/` | `hunter-worker.service`, the systemd unit template (`IPAddressDeny` over the metadata service and every private range, `ProtectHome=tmpfs`, `RestartPreventExitStatus=78`), and `hunter-worker.Containerfile`, the rootless Podman fallback for a host whose kernel forbids unprivileged user namespaces |
+
+**One application job.** `store.claim_next` takes the oldest due `scheduled` row
+(`FOR UPDATE SKIP LOCKED` on PostgreSQL, a compare-and-set on `(status,
+version)` everywhere), re-reads the pace from the ledger, and moves a system
+approval whose consent lapsed back to `ready_for_review`. A pace that is not yet
+open pushes `scheduled_at` on and claims nothing. A claim for a user who already
+has a `submitting` row trips `uq_hunter_applications_one_submitting` and is
+skipped. The claim writes the lease, counts the attempt and appends `transition`
+and `lease_claimed` events. While the adapter runs, a heartbeat extends the lease
+every third of its length and a lost lease cancels the adapter. The click is
+reachable only through `prepare_click`, which runs the broker's `pre_click`,
+commits the journal (`first_click_at`, `submit_clicked_at` and a
+`submit_clicked` event) and refuses with less than 20 seconds of lease left.
+Then:
+
+| Outcome | Result |
+| :--- | :--- |
+| `Submitted` | The broker's `complete_submission`, retried for up to 60 seconds inside the lease; if the record cannot be made, `submit_uncertain` |
+| `NeedsInput` before the click | The broker's `report_needs_input`: `needs_input` with the approval cleared |
+| `Manual(reason)` | `awaiting_submission` with that reason: a closed posting, a visible CAPTCHA, a form that changed |
+| `Retry(reason)` | `scheduled` again, ten minutes times the attempt later; `awaiting_submission (attempts_exhausted)` at `HUNTER_MAX_ATTEMPTS`; `submit_uncertain` once a click is journaled |
+| Anything after the click that cannot be confirmed | `submit_uncertain`, which only the user resolves and which is never retried |
+
+A job that stops without a click (a lost lease, a stop code from the broker) is
+left to the API's reaper, which knows the pause and attempt rules; the one
+exception is `package_changed` or `document_mismatch`, which the worker settles
+itself as `awaiting_submission`. On SIGTERM the worker
+stops claiming; a job that has not journaled its click goes back to `scheduled`
+with its attempt refunded, and one that has gets `HUNTER_SHUTDOWN_GRACE_SECONDS`
+to record what happened.
+
+Logs carry ids, kinds, outcomes and reason codes, never an answer, a code, a URL's
+query string, a lease token or an exception message.
+
+---
+
 ## `alembic/`
 
 `env.py` puts the repository root on `sys.path`, loads `.env` and `server/.env`
@@ -591,7 +817,7 @@ Direct runtime dependencies (`server/requirements.in`):
 | Ingest | `aiokafka` |
 | Outbound | `httpx`, `aiosmtplib` |
 | Logging | `structlog` |
-| Hunter | `cryptography` (AES-GCM for the vault), `python-docx` (DOCX rendering; brings `lxml`), `tzdata` (pace time zones on any host) |
+| Hunter | `cryptography` (AES-GCM for the vault), `python-docx` (DOCX rendering; brings `lxml`), `tzdata` (pace time zones on any host), `playwright` (the worker's Python driver only; Chromium is installed by an operator step, never by pip) |
 
 Dev additions (`server/requirements-dev.in`): `pytest`, `pytest-asyncio`,
 `pytest-cov`, `aiosqlite`, `ruff`, plus the whole runtime set via
