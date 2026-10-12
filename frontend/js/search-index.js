@@ -118,6 +118,12 @@ export const CONTENT_INDEX = [
   },
   {
     "section": "about",
+    "title": "AI & Agentic Engineering",
+    "text": "Amazon Bedrock, Claude Code & CLI, Multi-Agent Orchestration, Task Complexity Orchestration, Verification Loops, Intent & Spec Planning, Agent Skills, Plugins & Extensions, Hooks",
+    "kind": "skills"
+  },
+  {
+    "section": "about",
     "title": "Cloud & Serverless",
     "text": "Amazon Redshift, Amazon Bedrock, S3, AWS Glue, Lambda, Athena, DynamoDB, EKS, ECS, RDS, CloudWatch",
     "kind": "skills"
@@ -125,31 +131,25 @@ export const CONTENT_INDEX = [
   {
     "section": "about",
     "title": "Backend & APIs",
-    "text": "Python, FastAPI, boto3, SQLAlchemy (asyncpg), Pydantic, Multiprocessing, Multithreading",
+    "text": "Python, FastAPI, AsyncIO, boto3, SQLAlchemy (asyncpg), Pydantic, Uvicorn, Nginx, Apache httpd, JWT/OAuth2, SSE Streaming, Multiprocessing, Multithreading",
     "kind": "skills"
   },
   {
     "section": "about",
-    "title": "Data Engineering & BI",
-    "text": "Matillion, PySpark, Looker, Pandas, NumPy",
+    "title": "Data Engineering, BI & Languages",
+    "text": "ETL/ELT Pipelines, CDC, Python, SQL, PySpark, Pandas, NumPy, Matillion, Looker, T-SQL, PL/pgSQL, Bash / Linux",
     "kind": "skills"
   },
   {
     "section": "about",
     "title": "Databases & Middleware",
-    "text": "PostgreSQL, SQL Server, Amazon Redshift, MySQL, Dell Boomi, Redis, Apache Kafka, RabbitMQ, Elasticsearch, Alembic",
-    "kind": "skills"
-  },
-  {
-    "section": "about",
-    "title": "Languages & Scripting",
-    "text": "Python, T-SQL, PL/pgSQL, SQL, Bash / Linux",
+    "text": "PostgreSQL, SQL Server, Amazon Redshift, MySQL, Supabase, Dell Boomi, Redis, Apache Kafka, RabbitMQ, Elasticsearch, Alembic",
     "kind": "skills"
   },
   {
     "section": "about",
     "title": "DevOps & Tooling",
-    "text": "Git, Docker, Terraform, Kubernetes, GitHub Actions CI/CD, Pytest",
+    "text": "Git, Docker, Terraform, Kubernetes, Helm, GitHub Actions CI/CD, Pytest, Ruff / ESLint, Security Scanning",
     "kind": "skills"
   }
 ];

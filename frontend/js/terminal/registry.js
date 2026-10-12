@@ -49,9 +49,9 @@ const SKILL_GROUPS = [
 /* GENERATED:skill-tags */
 const SKILL_TAGS = [
   "AWS", "Amazon Bedrock", "Amazon Redshift", "FastAPI", "Python", "PySpark",
-  "PostgreSQL", "SQL Server", "Supabase", "Looker", "Matillion", "Dell Boomi",
-  "Apache Kafka", "Docker", "Kubernetes", "Helm", "Terraform", "GitHub Actions",
-  "Nginx", "Uvicorn", "Claude Code", "MCP",
+  "PostgreSQL", "SQL Server", "Supabase", "Looker", "Matillion",
+  "Dell Boomi", "Apache Kafka", "Docker", "Kubernetes", "Helm", "Terraform",
+  "GitHub Actions", "Nginx", "Uvicorn", "Claude Code", "MCP",
 ];
 /* /GENERATED:skill-tags */
 
