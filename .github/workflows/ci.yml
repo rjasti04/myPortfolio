@@ -285,6 +285,22 @@ jobs:
       - name: Lint Backend (ruff)
         run: ruff check server tests
 
+      # Hunter's browser tests (pytest marker `browser`, R65-R67) drive a real
+      # headless Chromium. Without one they skip, so CI installs it - Playwright is
+      # already in the lock - and says where it is. HUNTER_REQUIRE_BROWSER turns a
+      # missing or unlaunchable browser from a skip into a failure, so a broken
+      # install can never make these tests quietly vanish from the run.
+      - name: Install Chromium for the Browser Tests
+        timeout-minutes: 5
+        run: |
+          python -m playwright install --with-deps chromium
+          executable="$(python -c 'from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              print(p.chromium.executable_path)')"
+          test -x "$executable"
+          echo "HUNTER_BROWSER_EXECUTABLE=$executable" >> "$GITHUB_ENV"
+          echo "HUNTER_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
+
       # Serially this step was 2m32s of a ~3-minute run on one of the runner's
       # vCPUs: the suite is CPU-bound, bcrypt at production cost in the auth
       # tests. -n auto starts a worker per vCPU, each its own process with its

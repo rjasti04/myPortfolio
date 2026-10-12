@@ -14,6 +14,7 @@ saved answer, `missing` (+ `optional`) for the rest.
 
 import hashlib
 import json
+import os
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -223,15 +224,19 @@ class FixtureBrowser:
 
 
 async def launch_or_skip(pytest):
+    """A launched Chromium, or a skip saying why. With HUNTER_REQUIRE_BROWSER set
+    (CI) a missing or unlaunchable browser fails instead, so these tests cannot
+    silently drop out of a run."""
+    unavailable = pytest.fail if os.environ.get("HUNTER_REQUIRE_BROWSER") else pytest.skip
     executable = browser.find_executable()
     if executable is None:
-        pytest.skip("no Chromium executable (HUNTER_BROWSER_EXECUTABLE or /opt/pw-browsers/chromium)")
+        unavailable("no Chromium executable (HUNTER_BROWSER_EXECUTABLE or /opt/pw-browsers/chromium)")
     try:
         # Unsandboxed: this environment is root, and Chromium cannot sandbox
         # as root. The sandboxed run is the operator's (the spike).
         return await browser.launch(sandbox=False, executable=executable)
-    except Exception as exc:  # noqa: BLE001 - the skip says why
-        pytest.skip(f"Chromium cannot launch here: {type(exc).__name__}")
+    except Exception as exc:  # noqa: BLE001 - the message says why
+        unavailable(f"Chromium cannot launch here: {type(exc).__name__}")
 
 
 def document(content: bytes = RESUME) -> Document:
