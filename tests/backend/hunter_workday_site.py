@@ -61,6 +61,8 @@ HOME_ROWS = [
     ("Platform Engineer", "R-30003", "Under Consideration"),
     ("Site Reliability Engineer", "R-40004", "Offer Extended"),
 ]
+# The review stage's own copy, which reads like a confirmation but is not one.
+REVIEW_COPY = " Thank you for applying to Acme. Your application submitted so far is saved as a draft."
 ANSWERS = {
     "How Did You Hear About Us?": "Job Board",
     "Why do you want to work here?": "SECRET-ANSWER-7731",
@@ -81,7 +83,10 @@ class WorkdaySite:
     `login_captcha` (sign-in shows a CAPTCHA), `bad_password`, `captcha` (the
     posting shows one), `redirect` (the sign-in page moves to another tenant),
     `iframe_login` (the sign-in form is only in a cross-origin frame),
-    `uncertain` (the submit answers 500)."""
+    `uncertain` (the submit answers 500), `review_copy` (as `uncertain`, and the
+    review stage's own copy reads like a confirmation), `create_silent` (the
+    account is created and the page shows no marker either way), `create_error`
+    (the tenant refuses the new account)."""
 
     scenario: str = "success"
     consent: str = CONSENT
@@ -106,6 +111,7 @@ class WorkdaySite:
             _read("stages.html")
             .replace("{{UNKNOWN}}", UNKNOWN_STAGE if self.scenario == "unknown_stage" else "")
             .replace("{{QUESTION_EXTRA}}", "")
+            .replace("{{REVIEW_COPY}}", REVIEW_COPY if self.scenario == "review_copy" else "")
             .replace("{{AGREEMENT}}", html.escape(self.agreement))
         )
         return (
@@ -164,9 +170,16 @@ class WorkdaySite:
             if path == API + "/login":
                 body = json.dumps(self._login(data))
             elif path == API + "/createAccount":
-                body = json.dumps({"ok": bool(data.get("email")) and bool(data.get("password"))})
+                if self.scenario == "create_silent":
+                    body = json.dumps({"ok": True, "silent": True})
+                elif self.scenario == "create_error":
+                    body = json.dumps({"ok": False})
+                else:
+                    body = json.dumps({"ok": bool(data.get("email")) and bool(data.get("password"))})
             elif path == SUBMIT_PATH:
-                status, body = (500, "{}") if self.scenario == "uncertain" else (200, json.dumps({"ok": True}))
+                status, body = (
+                    (500, "{}") if self.scenario in ("uncertain", "review_copy") else (200, json.dumps({"ok": True}))
+                )
             else:
                 body = json.dumps({"ok": True})
         elif method == "GET" and path == JOB_PATH:

@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from server.hunter_worker import jobs, store
 from server.hunter_worker.adapters import workday
-from server.hunter_worker.adapters.base import PROOF_KEYS, Manual, NeedsInput, Submitted
+from server.hunter_worker.adapters.base import PROOF_KEYS, Manual, NeedsInput, Submitted, Uncertain
 from server.hunter_worker.config import WorkerConfig
 from server.hunter_worker.portal_consent import consent_sha256
 from server.hunter_worker.runner import Runner
@@ -132,6 +132,17 @@ async def test_multi_stage_apply_is_submitted(caplog):
     assert stages["applyFlowSelfIdentifyPage"]["disability"] == ["d"]
     for secret in (PASSWORD, EMAIL, "SECRET-ANSWER-7731"):
         assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_review_stages_own_copy_is_not_a_confirmation():
+    """"Thank you for applying" in the review stage, with the submit refused (500), is not
+    a submitted application: only the dedicated element, after a submit request, is."""
+    site = WorkdaySite(scenario="review_copy")
+    async with _job(site) as job:
+        outcome = await _adapter().run(_context(job, WorkdayBroker(state="active"), {consent_sha256(AGREEMENT)}))
+    assert outcome == Uncertain()
+    assert len(site.posted(SUBMIT_PATH)) == 1
 
 
 @pytest.mark.asyncio
@@ -290,6 +301,37 @@ async def test_account_creation_with_a_reviewed_consent(async_client, caplog):
     row = await _account_row(account_id)
     assert row.lease_token is None and row.state == "pending_creation"  # the broker's move, faked here
     assert PASSWORD not in caplog.text and EMAIL not in caplog.text
+
+
+class _JournalProbe(WorkdayBroker):
+    """Notes how many requests had reached the tenant when the account was journaled."""
+
+    site: WorkdaySite = None
+    posts_at_journal = None
+
+    async def portal_account_created(self, subject, token, details_used) -> dict:
+        self.posts_at_journal = len(self.site.posts)
+        return await super().portal_account_created(subject, token, details_used)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario, outcome_expected",
+    [("success", "awaiting_verification"), ("create_silent", "needs_attention"), ("create_error", "needs_attention")],
+)
+async def test_the_creation_click_is_journaled_before_it_happens(async_client, scenario, outcome_expected):
+    """From the click the account may exist, so its generated password is promoted first
+    (`portal_account_created`), whatever the page then shows."""
+    user_id, account_id = await _account(async_client, "pending_creation")
+    site = WorkdaySite(scenario=scenario)
+    broker = _JournalProbe()
+    broker.site = site
+    outcome, _job = await _run_account(
+        "account_create", user_id, site, broker, portal_consent_sha256=frozenset({consent_sha256(CONSENT)}),
+    )
+    assert outcome == outcome_expected
+    assert ("portal_account_created",) in broker.calls
+    assert broker.posts_at_journal == 0 and len(site.posted("/wday/cxs/acme/External/createAccount")) == 1
 
 
 @pytest.mark.asyncio

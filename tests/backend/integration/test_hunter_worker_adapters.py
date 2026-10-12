@@ -10,6 +10,7 @@ Chromium runs unsandboxed: this environment is root, and Chromium cannot
 sandbox as root. The sandboxed run is the operator's, on the host.
 """
 
+import asyncio
 import hashlib
 import json
 from contextlib import asynccontextmanager
@@ -193,6 +194,48 @@ async def test_no_request_means_not_submitted(vendor):
     outcome, site, broker, _job, _ = await _run(vendor, scenario="reject")
     assert outcome == Manual("form_validation")
     assert _journal(broker) and not site.submitted()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_a_submit_the_page_is_still_about_to_send_never_leaves_after_not_submitted(vendor):
+    """A control is marked invalid and the request is held back 2.5 s (an invisible
+    CAPTCHA, a slow upload). The run says 'not submitted' after the validation
+    grace; the page's own request must not then go out behind that verdict."""
+    site = FormSite(VENDORS[vendor], scenario="late")
+    async with _session(vendor, site) as (adapter, job):
+        adapter.confirmation_wait_seconds = 2
+        outcome = await adapter.run(fake_context(site, job, FakeBroker()))
+        assert outcome == Manual("form_validation")
+        assert job.frozen
+        await asyncio.sleep(3)  # the page's held-back request would fire here
+        assert not site.submitted()
+        assert job.blocked >= 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_a_flood_of_later_requests_cannot_hide_a_submit_that_was_sent(vendor):
+    """The request log is bounded; the submit evidence is not. 600 same-host
+    requests after the click must not turn 'sent, unconfirmed' into 'not sent'."""
+    flood = "<script>setTimeout(function () { for (var i = 0; i < 600; i++) fetch('/static/fixture.js?n=' + i); }, 700);</script>"
+    outcome, site, _broker, job, _ = await _run(vendor, scenario="uncertain", wait=3, page_extra=flood)
+    assert len(site.submitted()) == 1
+    assert len(job.requests) == 500  # the bounded log did overflow
+    assert outcome == Uncertain()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_an_agreement_that_mentions_a_special_category_is_still_a_consent(vendor):
+    extra = (
+        '<div class="field"><label><input id="q_vol" name="question_9998" type="checkbox" required>'
+        " I agree that disclosing my disability or veteran status is voluntary *</label></div>"
+    )
+    outcome, _site, broker, _job, _ = await _run(vendor, FakeBroker(saved_consent=False), extra=extra)
+    assert isinstance(outcome, NeedsInput)
+    typed = {item["label"]: item["type"] for item in broker.seen}
+    assert typed["I agree that disclosing my disability or veteran status is voluntary"] == "consent"
 
 
 @pytest.mark.asyncio

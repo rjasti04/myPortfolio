@@ -278,6 +278,14 @@ async def test_hardened_and_account_statements_under_the_worker_role():
         create = await _account(owner, user_id, "pending_creation")
         verify = await _account(owner, user_id, "awaiting_verification")
         status = await _account(owner, user_id, "active", checks=True)
+        # R69: the worker only claims for a user with Workday automation on and a recent
+        # consent; its SELECT grant on those three profile columns is part of what this proves.
+        async with owner() as db:
+            profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == user_id))
+            profile.portal_automation = {"workday": {"enabled": True}}
+            profile.portal_consent_version = "v"
+            profile.portal_consent_at = utcnow()
+            await db.commit()
         jobs = {}
         for kind, account_id in (("account_create", create), ("account_verify", verify), ("status_check", status)):
             jobs[kind] = await store.claim_account(worker, kind, "w", 90, only_users=[user_id])

@@ -54,6 +54,7 @@
         email: $("[data-automation-id='email']", form).value, password: $("[data-automation-id='password']", form).value,
         verifyPassword: $("[data-automation-id='verifyPassword']", form).value, consent: box ? box.checked : null,
       });
+      if (reply.silent) return;
       if (reply.ok) show('<div data-automation-id="verifyEmailMessage">Please verify your email to finish.</div>');
       else show('<div data-automation-id="errorMessage">An account already exists.</div>');
     });

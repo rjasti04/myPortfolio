@@ -127,3 +127,70 @@ def test_a_crashed_browser_is_closed_before_it_is_replaced():
 
     asyncio.run(scenario())
     assert crashed.closed == 1 and launched == [1]
+
+
+# --- the evidence a decision rests on (review round 2) -------------------------------------------
+
+
+class StubRoute:
+    def __init__(self):
+        self.verdict = None
+
+    async def abort(self, reason):
+        self.verdict = ("abort", reason)
+
+    async def continue_(self):
+        self.verdict = ("continue", None)
+
+
+class StubRequest:
+    def __init__(self, url, method="GET"):
+        self.url, self.method, self.resource_type = url, method, "fetch"
+
+    def is_navigation_request(self):
+        return False
+
+
+def _job(hosts=("form.example",)):
+    return browser.BrowserJob(StubContext(), hosts)
+
+
+@pytest.mark.asyncio
+async def test_watched_requests_are_counted_for_good_while_the_log_is_bounded():
+    job = _job()
+    is_submit = lambda method, host, path: method == "POST" and path == "/apply"  # noqa: E731
+    assert job.watch_requests("submit", is_submit) == 0
+    await job._route(StubRoute(), StubRequest("https://form.example/apply", "POST"))
+    for n in range(browser.REQUEST_LOG_LIMIT + 100):
+        await job._route(StubRoute(), StubRequest(f"https://form.example/poll?n={n}"))
+    assert len(job.requests) == browser.REQUEST_LOG_LIMIT
+    assert not job.submitted_to("form.example", "/apply")  # evicted from the log...
+    assert job.watch_requests("submit", is_submit) == 1  # ...but still counted
+
+
+@pytest.mark.asyncio
+async def test_a_frozen_job_lets_nothing_further_out_and_counts_nothing():
+    job = _job()
+    is_post = lambda method, host, path: method == "POST"  # noqa: E731
+    job.watch_requests("post", is_post)
+    job.freeze()
+    route = StubRoute()
+    await job._route(route, StubRequest("https://form.example/apply", "POST"))
+    assert route.verdict == ("abort", "blockedbyclient")
+    assert job.blocked == 1 and job.watch_requests("post", is_post) == 0 and len(job.requests) == 0
+
+
+def test_not_submitted_becomes_uncertain_when_a_request_slipped_out_before_the_freeze():
+    from types import SimpleNamespace
+
+    from server.hunter_worker.adapters.base import Manual, Uncertain
+    from server.hunter_worker.adapters.form import FormAdapter
+
+    frozen = []
+    ctx = SimpleNamespace(browser_job=SimpleNamespace(freeze=lambda: frozen.append(True)))
+    assert FormAdapter._refused(ctx, lambda: False, "form_validation") == Manual("form_validation")
+    assert frozen == [True]
+    # Read again after the freeze, the log shows the submit went out.
+    assert FormAdapter._refused(ctx, lambda: True, "form_validation") == Uncertain()
+    # No log to read: never tell the user it was not sent.
+    assert FormAdapter._refused(ctx, lambda: None, "captcha_present") == Uncertain()
