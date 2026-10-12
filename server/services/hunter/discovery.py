@@ -62,6 +62,9 @@ LEASE = timedelta(minutes=5)
 BOARDS_PER_PASS = 25
 # A board nobody is interested in any more is looked at again after this.
 IDLE_RECHECK = timedelta(minutes=60)
+# The widths of `boards.etag` and `boards.last_modified`.
+BOARD_ETAG_CHARS = 255
+BOARD_LAST_MODIFIED_CHARS = 64
 STAFF_ROLES = ("admin", "superuser")
 
 
@@ -223,58 +226,89 @@ def _https(url: Any, fallback: str) -> str:
 
 def _ashby_salary(job: dict) -> tuple[Any, Any, Optional[str]]:
     for part in ((job.get("compensation") or {}).get("summaryComponents") or []):
-        if isinstance(part, dict) and str(part.get("compensationType", "")).lower() == "salary":
+        if (
+            isinstance(part, dict) and str(part.get("compensationType", "")).lower() == "salary"
+            and postings.annual(part.get("interval"))
+        ):
             return postings._money(part.get("minValue")), postings._money(part.get("maxValue")), part.get("currencyCode")
     return None, None, None
+
+
+# What one malformed job can raise while it is read. It is skipped; the rest of the
+# board is still read (a hostile or broken entry must not cost every user the board).
+_BAD_JOB = (TypeError, AttributeError, ValueError, KeyError)
+
+
+def _jobs_of(data: Any) -> list:
+    """The `jobs` list of a Greenhouse or Ashby payload. A payload of another
+    shape is an error, not an empty board: reading it as empty would close every
+    posting the board has."""
+    jobs = data.get("jobs") if isinstance(data, dict) else None
+    if not isinstance(jobs, list):
+        raise ValueError("payload is not a job list")
+    return jobs
 
 
 def _greenhouse(board: HunterBoard, data: Any) -> list[Listed]:
     host = "job-boards.eu.greenhouse.io" if board.region == "eu" else "boards.greenhouse.io"
     found = []
-    for job in (data.get("jobs") if isinstance(data, dict) else None) or []:
+    for job in _jobs_of(data):
         if not isinstance(job, dict) or not str(job.get("id", "")).isdigit():
             continue
-        link = links.classify(f"https://{host}/{board.board_token}/jobs/{job['id']}")
-        description = postings._from_greenhouse(job)
-        found.append(Listed(
-            link, description, _https(job.get("absolute_url"), link.canonical_url),
-            _when(job.get("first_published") or job.get("updated_at")), job.get("company_name"),
-        ))
+        try:
+            link = links.classify(f"https://{host}/{board.board_token}/jobs/{job['id']}")
+            description = postings._from_greenhouse(job)
+            found.append(Listed(
+                link, description, _https(job.get("absolute_url"), link.canonical_url),
+                _when(job.get("first_published") or job.get("updated_at")),
+                job.get("company_name") if isinstance(job.get("company_name"), str) else None,
+            ))
+        except _BAD_JOB:
+            continue
     return found
 
 
 def _lever(board: HunterBoard, data: Any) -> list[Listed]:
     host = "jobs.eu.lever.co" if board.region == "eu" else "jobs.lever.co"
+    if not isinstance(data, list):
+        raise ValueError("payload is not a job list")
     found = []
-    for job in data if isinstance(data, list) else []:
+    for job in data:
         if not isinstance(job, dict):
             continue
-        link = links.classify(f"https://{host}/{board.board_token}/{job.get('id', '')}")
-        if link.external_id is None:
+        try:
+            link = links.classify(f"https://{host}/{board.board_token}/{job.get('id', '')}")
+            if link.external_id is None:
+                continue
+            found.append(Listed(
+                link, postings._from_lever(job),
+                _https(job.get("applyUrl") or job.get("hostedUrl"), link.canonical_url),
+                _when(job.get("createdAt")),
+            ))
+        except _BAD_JOB:
             continue
-        found.append(Listed(
-            link, postings._from_lever(job), _https(job.get("applyUrl") or job.get("hostedUrl"), link.canonical_url),
-            _when(job.get("createdAt")),
-        ))
     return found
 
 
 def _ashby(board: HunterBoard, data: Any) -> list[Listed]:
     found = []
-    for job in (data.get("jobs") if isinstance(data, dict) else None) or []:
+    for job in _jobs_of(data):
         if not isinstance(job, dict) or job.get("isListed") is False:
             continue
-        link = links.classify(f"https://jobs.ashbyhq.com/{board.board_token}/{job.get('id', '')}")
-        if link.external_id is None:
+        try:
+            link = links.classify(f"https://jobs.ashbyhq.com/{board.board_token}/{job.get('id', '')}")
+            if link.external_id is None:
+                continue
+            description = postings._from_ashby({"jobs": [job]}, link.external_id)
+            if description is None:
+                continue
+            description.salary_min, description.salary_max, description.salary_currency = _ashby_salary(job)
+            found.append(Listed(
+                link, description, _https(job.get("applyUrl") or job.get("jobUrl"), link.canonical_url),
+                _when(job.get("publishedAt")),
+            ))
+        except _BAD_JOB:
             continue
-        description = postings._from_ashby({"jobs": [job]}, link.external_id)
-        if description is None:
-            continue
-        description.salary_min, description.salary_max, description.salary_currency = _ashby_salary(job)
-        found.append(Listed(
-            link, description, _https(job.get("applyUrl") or job.get("jobUrl"), link.canonical_url),
-            _when(job.get("publishedAt")),
-        ))
     return found
 
 
@@ -316,7 +350,7 @@ def matches(criteria: SearchCriteria, job: Listed) -> bool:
     if criteria.locations and description.locations:
         places = " | ".join(description.locations).lower()
         wants_remote = "remote" in criteria.workplace_types or any(p.lower() == "remote" for p in criteria.locations)
-        if not any(place.lower() in places for place in criteria.locations) and not (
+        if not any(_phrase(places, place) for place in criteria.locations) and not (
             wants_remote and workplace == "remote"
         ):
             return False
@@ -428,13 +462,18 @@ async def poll_board(session_factory: Callable, board_id, now: datetime, *, tran
             return await _failed(db, board, now, "http_status", result.status)
         try:
             listed = parse_listing(board, json.loads(result.body.decode("utf-8", "replace")))
-        except ValueError:
+        except (ValueError, RecursionError):
             return await _failed(db, board, now, "bad_payload", result.status)
-        company = next((job.company for job in listed if job.company), None)
+        company = next((job.company for job in listed if isinstance(job.company, str) and job.company), None)
         if company:
             board.company_name = company[:200]
             board.company_key = links.company_key(company)
-        board.etag, board.last_modified = result.etag, result.last_modified
+        # A validator wider than its column is no validator: the next poll is unconditional.
+        board.etag = result.etag if result.etag and len(result.etag) <= BOARD_ETAG_CHARS else None
+        board.last_modified = (
+            result.last_modified if result.last_modified and len(result.last_modified) <= BOARD_LAST_MODIFIED_CHARS
+            else None
+        )
         board.last_polled_at = now
         board.last_http_status = 200
         board.consecutive_failures = 0
@@ -450,24 +489,40 @@ async def poll_board(session_factory: Callable, board_id, now: datetime, *, tran
     listed_ids = {job.link.external_id for job in listed[:MAX_LISTED_IDS]}
     considered = listed[:MAX_POSTINGS_PER_POLL]
     # Each user in a session of their own: a failure rolls back only theirs.
+    unfinished = False
     for user_id in user_ids:
         try:
             async with session_factory() as db:
                 board = await db.get(HunterBoard, board_id)
                 mine = [i for i in await interests(db, user_id) if names_board(i.criteria, board)]
                 if mine:
-                    await apply_listing(db, board, mine, considered, listed_ids, now)
+                    progress: dict = {}
+                    await apply_listing(db, board, mine, considered, listed_ids, now, progress)
+                    unfinished = unfinished or bool(progress.get("capped"))
         except Exception as exc:  # noqa: BLE001 - one user must not stop the board
+            unfinished = True
             logger.error("hunter_discovery_user_failed", ats=ats, board=token, user_id=str(user_id),
                          error=type(exc).__name__)
+    if unfinished:
+        # Someone's side of this listing did not finish (the daily cap, a failed
+        # write). A 304 on the next poll would hide what they have not seen yet, so
+        # forget the validators: the next poll is a full one.
+        async with session_factory() as db:
+            await db.execute(
+                update(HunterBoard).where(HunterBoard.id == board_id)
+                .values(etag=None, last_modified=None).execution_options(synchronize_session=False)
+            )
+            await db.commit()
     return "polled"
 
 
 async def apply_listing(
-    db, board: HunterBoard, mine: list[Interest], considered: list[Listed], listed_ids: set, now: datetime
+    db, board: HunterBoard, mine: list[Interest], considered: list[Listed], listed_ids: set, now: datetime,
+    progress: Optional[dict] = None,
 ) -> int:
     """One user's side of a 200: closures, relistings, new postings. Returns
-    how many applications were created."""
+    how many applications were created. `progress["capped"]` is set when the
+    daily cap stopped it before the end of the listing."""
     user, profile = mine[0].user, mine[0].profile
     known = {
         posting.external_id: posting
@@ -514,6 +569,8 @@ async def apply_listing(
             continue
         if remaining <= 0:
             logger.info("hunter_discovery_daily_cap", user_id=str(user.id), ats=board.ats, board=board.board_token)
+            if progress is not None:
+                progress["capped"] = True
             break
         application = await postings.ingest_discovered(
             db, user, job.link, job.description, search=interest.search, board=board,

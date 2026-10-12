@@ -148,15 +148,26 @@ async def _run(runner: Runner, job: store.Job, body: Callable[[_Session], Awaita
 async def _create(session: _Session) -> str:
     runner, job = session.runner, session.job
     credentials = session.broker("portal_credentials")
-    reason, consent_hash = await workday.create_account(
+    created = session.broker("portal_account_created")
+    fields_used = ["email", "password", "verify_password"]
+
+    async def journal(consent_hash: Optional[str]) -> None:
+        # Before the click: from there the account may exist, so its password is
+        # promoted and the account waits for the verification mail, whatever the
+        # page does next.
+        await created({
+            "consent_text_sha256": consent_hash,
+            "fields_used": fields_used + (["consent"] if consent_hash else []),
+        })
+
+    reason, _ = await workday.create_account(
         await session.page(), session.origin, session.base,
         lambda: credentials("create", session.origin),
         portal_consent.KNOWN_CONSENT_SHA256 | runner.config.portal_consent_sha256,
+        journal=journal,
     )
     if reason is not None:
         return await _attention(runner, job, reason)
-    fields_used = ["email", "password", "verify_password"] + (["consent"] if consent_hash else [])
-    await session.broker("portal_account_created")({"consent_text_sha256": consent_hash, "fields_used": fields_used})
     await store.release_account(runner.session_factory, job)
     return "awaiting_verification"
 

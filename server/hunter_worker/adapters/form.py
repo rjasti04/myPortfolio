@@ -63,6 +63,9 @@ CODE_POLL_SECONDS = 5.0
 # A validation message that shows with no submit request on the wire this
 # long after the click is the form refusing, not a slow request.
 VALIDATION_GRACE_SECONDS = 1.0
+# Real application forms have tens of controls. A page with more is not one, and
+# enumerating it would cost the API a broker round trip per hundred fields.
+MAX_CONTROLS = 400
 
 # The broker's field types (R52). `consent`/`attestation` and `eeo` are what
 # make it apply the saved-answer-only and special-category rules.
@@ -245,6 +248,7 @@ _ENUMERATE = r"""
   const within = (el, selectors) => (selectors || []).some((s) => el.closest(s));
   const skip = new Set(["hidden", "submit", "button", "reset", "image"]);
   const controls = Array.from(root.querySelectorAll("input, select, textarea"));
+  if (controls.length > cfg.maxControls) return null;
   const seen = new Set();
   const out = [];
   let n = 0;
@@ -312,25 +316,36 @@ def clean_label(text: Any) -> str:
 def broker_type(kind: str, label: str, eeo: bool) -> str:
     if kind == "file":
         return FILE
-    if eeo or _EEO.search(label):
-        return EEO
     if kind == "checkbox":
+        # Before the EEO test: an agreement that merely mentions "disability" or
+        # "veteran" is still an agreement, and an agreement is ticked only after its
+        # text has been reviewed (R73), which the special-category path would skip.
         if _ATTESTATION.search(label):
             return ATTESTATION
         if _CONSENT.search(label):
             return CONSENT
+    if eeo or _EEO.search(label):
+        return EEO
+    if kind == "checkbox":
         return CHECKBOX
     if kind == "checkboxes":
         return CHECKBOX
     return kind
 
 
+class FormTooLarge(Exception):
+    """The page has more controls than any application form: it is not one."""
+
+
 async def enumerate_fields(page: Any, config: ScanConfig) -> list[FormField]:
-    """The visible controls of the page's main frame, as `FormField`s."""
+    """The visible controls of the page's main frame, as `FormField`s. Raises
+    `FormTooLarge` above `MAX_CONTROLS`, before any work is done on them."""
     raw = await page.evaluate(_ENUMERATE, {
         "root": config.root, "question": config.question, "questionLabel": config.question_label,
-        "eeo": list(config.eeo), "resume": list(config.resume),
+        "eeo": list(config.eeo), "resume": list(config.resume), "maxControls": MAX_CONTROLS,
     })
+    if raw is None:
+        raise FormTooLarge()
     fields = []
     for item in raw or []:
         label = clean_label(item.get("label"))
@@ -612,6 +627,8 @@ class FormAdapter(Adapter):
     confirmation_path: ClassVar[Optional[Pattern]] = None
     confirmation_selectors: ClassVar[tuple[str, ...]] = ("main", "body")
     confirmation_text: ClassVar[Pattern] = re.compile(r"thank you for applying|application (has been )?(submitted|received)", re.I)
+    # True where the page's text can look like a confirmation before anything was sent.
+    confirmation_needs_request: ClassVar[bool] = False
     code_selectors: ClassVar[tuple[str, ...]] = (
         'input[autocomplete="one-time-code"]', 'input[name="security_code"]', 'input[name="verification_code"]',
     )
@@ -674,20 +691,22 @@ class FormAdapter(Adapter):
                 continue
         return None
 
+    def is_submit(self, method: str, host: str, path: str) -> bool:
+        """Whether this allowed request is the vendor's submit (R67)."""
+        for rule in self.submit_requests:
+            hosts = rule.hosts if rule.hosts is not None else self.apply_hosts
+            if method == rule.method and host in hosts and rule.path.search(path):
+                return True
+        return False
+
     def submit_count(self, browser_job: Any) -> Optional[int]:
-        """How many of the vendor's submit requests the guard has let out, or
-        None when this job has no request log to read."""
-        requests = getattr(browser_job, "requests", None)
-        if requests is None:
+        """How many of the vendor's submit requests the guard has let out since
+        the first call, or None when this job cannot count them. Monotonic, so
+        later traffic cannot make a sent application read as not sent."""
+        watch = getattr(browser_job, "watch_requests", None)
+        if watch is None:
             return None
-        count = 0
-        for method, host, path in list(requests):
-            for rule in self.submit_requests:
-                hosts = rule.hosts if rule.hosts is not None else self.apply_hosts
-                if method == rule.method and host in hosts and rule.path.search(path):
-                    count += 1
-                    break
-        return count
+        return watch(("submit", self.vendor), self.is_submit)
 
     # --- the run ------------------------------------------------------------------------
 
@@ -719,7 +738,10 @@ class FormAdapter(Adapter):
         if not ready:
             return Manual("form_changed")
 
-        fields = await enumerate_fields(page, self.scan)
+        try:
+            fields = await enumerate_fields(page, self.scan)
+        except FormTooLarge:
+            return Manual("form_changed")
         if not any(f.kind != "file" for f in fields):
             return Manual("form_changed")
         profile = await ctx.profile_fields()
@@ -752,12 +774,17 @@ class FormAdapter(Adapter):
     async def outcome(self, ctx: RunContext, before: Optional[int], proof: dict[str, Any]) -> Outcome:
         """R67: confirmation -> `Submitted`; a code field -> the code; no
         submit request and the form refusing -> `Manual('form_validation')`;
-        a request but no confirmation -> `Uncertain`."""
+        a request but no confirmation -> `Uncertain`.
+
+        'Not submitted' is only said after the page's egress is frozen and the
+        request log is read once more (`_refused`): the page may still have been
+        about to send, and the user is about to be told to finish by hand."""
         page = ctx.page
         loop = asyncio.get_running_loop()
         started = loop.time()
         deadline = started + self.confirmation_wait_seconds
         code_entered = False
+        confirmation_seen = False
 
         def sent() -> Optional[bool]:
             count = self.submit_count(ctx.browser_job)
@@ -766,7 +793,11 @@ class FormAdapter(Adapter):
         while True:
             text = await self.confirmation(page)
             if text is not None:
-                return self.submitted(page, text, proof)
+                # A confirmation counts only once the submit request is in the
+                # log, for the adapters whose page text alone can mislead.
+                if not self.confirmation_needs_request or sent() is True:
+                    return self.submitted(page, text, proof)
+                confirmation_seen = True
             if not code_entered:
                 code_field = await _first_visible(page, self.code_selectors)
                 if code_field is not None:
@@ -776,16 +807,31 @@ class FormAdapter(Adapter):
                     code_entered = True
                     deadline = loop.time() + self.confirmation_wait_seconds
                     continue
-            if sent() is False:
+            if sent() is False and not confirmation_seen:
                 if await self.captcha_visible(page):
-                    return Manual("captcha_present")
+                    return self._refused(ctx, sent, "captcha_present")
                 if loop.time() - started >= VALIDATION_GRACE_SECONDS and await self.validation_visible(page):
-                    return Manual("form_validation")
+                    return self._refused(ctx, sent, "form_validation")
             if loop.time() >= deadline:
                 break
             await asyncio.sleep(POLL_SECONDS)
+        if confirmation_seen:
+            return Uncertain()
         # The network log is ground truth: nothing sent is not submitted.
-        return Manual("form_validation") if sent() is False else Uncertain()
+        if sent() is False:
+            return self._refused(ctx, sent, "form_validation")
+        return Uncertain()
+
+    @staticmethod
+    def _refused(ctx: RunContext, sent: Callable[[], Optional[bool]], reason: str) -> Outcome:
+        """`Manual(reason)` for a page that has not sent the application: freeze
+        its egress first, then read the log again. A request that left in the
+        meantime makes it `Uncertain` instead, so the user is never told to
+        submit what is already on its way."""
+        freeze = getattr(ctx.browser_job, "freeze", None)
+        if freeze is not None:
+            freeze()
+        return Uncertain() if sent() is not False else Manual(reason)
 
     async def enter_code(self, ctx: RunContext, code_field: Any) -> bool:
         """Poll the broker for the mailed code up to `code_wait_seconds`, then

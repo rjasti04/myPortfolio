@@ -316,6 +316,46 @@ async def test_verification_timeout_hands_applications_back(async_client, monkey
         assert await portal_accounts.verification_timeout_sweep(db, utcnow()) == 0
 
 
+@pytest.mark.asyncio
+async def test_a_spent_login_attempt_that_never_reported_fails_closed(async_client, monkeypatch):
+    """The broker spends the one attempt before it replies; if the worker's report is
+    lost, the account must end where a reported failure ends, not stay `active`."""
+    user = await _user(async_client, monkeypatch, "portal-unreported")
+    long_ago = utcnow() - timedelta(minutes=30)
+    stuck = await make_portal_account(user.user_id, site="stuck", consecutive_login_failures=1, last_login_at=long_ago)
+    running = await make_portal_account(
+        user.user_id, site="running", consecutive_login_failures=1, last_login_at=utcnow() - timedelta(minutes=2),
+    )
+    clean = await make_portal_account(user.user_id, site="clean", consecutive_login_failures=0, last_login_at=long_ago)
+    waiting = await _waiting(user.user_id, stuck, "awaiting_verification", block_reason="portal_account_pending")
+
+    assert autopilot.unreported_login_sweep in autopilot.STEPS
+    await autopilot.unreported_login_sweep(session_factory, utcnow())
+
+    account = await get_account(stuck)
+    assert account.state == "needs_attention" and account.bot_access_enabled is False
+    application = await _app(waiting)
+    assert (application.status, application.block_reason) == ("awaiting_submission", "portal_login_failed")
+    assert (await get_account(running)).state == "active"  # a job could still be reporting
+    assert (await get_account(clean)).state == "active"
+
+
+@pytest.mark.asyncio
+async def test_forgetting_an_account_hands_its_applications_back_and_drops_its_lease(async_client, monkeypatch):
+    user = await _user(async_client, monkeypatch, "portal-forget")
+    account_id = await make_portal_account(user.user_id, state="awaiting_verification", token="held-lease")
+    waiting = await _waiting(user.user_id, account_id, "awaiting_verification", block_reason="portal_account_pending")
+    assert (await step_up(async_client, user)).status_code == 200
+
+    response = await async_client.delete(f"/api/hunter/vault/accounts/{account_id}", headers=user.headers)
+    assert response.status_code == 204
+
+    account = await get_account(account_id)
+    assert account.state == "purged" and account.lease_token is None and account.lease_expires_at is None
+    application = await _app(waiting)
+    assert (application.status, application.block_reason) == ("awaiting_submission", "adapter_not_available")
+
+
 # --- the vault switches (R72, R74) ---------------------------------------------------------------
 
 

@@ -236,7 +236,10 @@ def _config(**values) -> WorkerConfig:
 
 async def _account(async_client, state: str, **values):
     owner = await staff(async_client, "workday")
-    await add_profile(owner.user_id)
+    await add_profile(
+        owner.user_id, portal_automation={"workday": {"enabled": True}}, portal_consent_version="v",
+        portal_consent_at=store.utcnow(),
+    )
     account_id = uuid.uuid4()
     async with db_session() as db:
         db.add(HunterPortalAccount(

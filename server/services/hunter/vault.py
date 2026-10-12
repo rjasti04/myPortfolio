@@ -510,5 +510,14 @@ async def forget(db: AsyncSession, user: User, account_id: uuid.UUID, request: O
     account.status_checks_enabled = False
     account.rotation_recommended = False
     account.password_policy = None
+    # No worker keeps a lease on a tombstone: a job already running loses it and stops.
+    account.lease_token = None
+    account.lease_expires_at = None
     write_audit(db, user.id, "hunter.vault.account_forgotten", request, {"account_id": str(account.id)})
     await db.commit()
+    # Applications waiting on the account go back to the user rather than waiting
+    # for an account that no longer exists. (Imported here: portal_accounts imports
+    # this module.)
+    from server.services.hunter import portal_accounts
+
+    await portal_accounts.hand_back(db, account, ("awaiting_verification", "scheduled"), "adapter_not_available")

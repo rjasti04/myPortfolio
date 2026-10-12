@@ -30,6 +30,13 @@
       showErrors(form, invalid);
       return;
     }
+    // `data-fixture-late`: the page holds the request back that many milliseconds while
+    // a control is marked invalid - an invisible CAPTCHA or an upload that takes a while.
+    var late = Number(form.getAttribute("data-fixture-late") || 0);
+    if (late) {
+      form.querySelector("input, select, textarea").setAttribute("aria-invalid", "true");
+      await new Promise(function (resolve) { setTimeout(resolve, late); });
+    }
     var reply = {};
     try {
       var response = await fetch(form.getAttribute("data-submit-url"), { method: "POST", body: new FormData(form) });

@@ -310,12 +310,12 @@ async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_q
     assert (application.status, application.block_reason) == (status, reason)
 
 
-def lever_job(n, minimum=90000, maximum=120000, currency="USD"):
+def lever_job(n, minimum=90000, maximum=120000, currency="USD", interval="per-year-salary"):
     return {
         "id": UUIDS[n], "text": "Senior Backend Engineer", "hostedUrl": f"https://jobs.lever.co/x/{UUIDS[n]}",
         "applyUrl": f"https://jobs.lever.co/x/{UUIDS[n]}/apply", "descriptionPlain": JD, "createdAt": 1790000000000,
         "categories": {"commitment": "Full-time", "location": "Berlin"}, "workplaceType": "hybrid",
-        "salaryRange": {"min": minimum, "max": maximum, "currency": currency, "interval": "per-year-salary"},
+        "salaryRange": {"min": minimum, "max": maximum, "currency": currency, "interval": interval},
     }
 
 
@@ -340,6 +340,23 @@ async def test_the_salary_floor_on_an_eu_lever_board(async_client, floor, curren
     assert posting.canonical_key == f"lever:{tok}:{UUIDS[0]}" and posting.employment_type == "full_time"
     assert posting.canonical_url.startswith("https://jobs.eu.lever.co/")
     assert (application.status, application.block_reason) == (status, reason)
+
+
+@pytest.mark.asyncio
+async def test_an_hourly_wage_is_not_compared_with_an_annual_floor(async_client):
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-hourly", boards=[{"ats": "lever", "token": tok}], auto_queue=True,
+        min_salary=120000, salary_currency="USD",
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v0/postings/{tok}"] = lambda _r: httpx.Response(
+        200, json=[lever_job(0, minimum=70, maximum=95, interval="per-hour-wage")]
+    )
+    await run(vendor, utcnow())
+    [(posting, application)] = await rows(account.user_id)
+    assert (posting.salary_min, posting.salary_max) == (None, None)
+    assert (application.status, application.block_reason) == ("queued", None)
 
 
 @pytest.mark.asyncio
@@ -393,6 +410,68 @@ async def test_new_applications_are_capped_per_user_per_day(async_client, monkey
     vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(500 + n) for n in range(5)])
     await run(vendor, utcnow())
     assert len(await rows(account.user_id)) == 2
+
+
+@pytest.mark.asyncio
+async def test_jobs_skipped_by_the_cap_are_not_hidden_by_a_304(async_client, monkeypatch):
+    monkeypatch.setattr(settings, "HUNTER_DISCOVERY_MAX_NEW_PER_DAY", 2)
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-cap-304", boards=[{"ats": "greenhouse", "token": tok}])
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    vendor.routes[path] = gh([gh_job(600 + n) for n in range(5)], etag='"cap"')
+    now = utcnow()
+    await run(vendor, now)
+    assert len(await rows(account.user_id)) == 2
+    # The cap stopped someone short of the end of the listing: no validator is kept.
+    board = await board_row("greenhouse", tok)
+    assert board.etag is None and board.last_modified is None
+
+    # The next poll is therefore a full one, and the next day finishes the job.
+    await run(vendor, now + timedelta(hours=26))
+    assert "if-none-match" not in vendor.hits(path)[-1].headers
+    assert len(await rows(account.user_id)) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_finished_listing_keeps_its_validators(async_client):
+    tok = token()
+    await staff_with_search(async_client, "disc-keep", boards=[{"ats": "greenhouse", "token": tok}])
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(650)], etag='"kept"')
+    await run(vendor, utcnow())
+    assert (await board_row("greenhouse", tok)).etag == '"kept"'
+
+
+@pytest.mark.asyncio
+async def test_an_unrecognised_200_is_a_failure_not_an_empty_board(async_client):
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-shape", boards=[{"ats": "greenhouse", "token": tok}])
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    vendor.routes[path] = gh([gh_job(701)])
+    now = utcnow()
+    await run(vendor, now)
+    vendor.routes[path] = lambda _r: httpx.Response(200, json={"error": "rate limited"})
+    await run(vendor, now + timedelta(hours=2))
+    board = await board_row("greenhouse", tok)
+    assert board.consecutive_failures == 1
+    [(posting, _application)] = await rows(account.user_id)
+    assert posting.closed_at is None
+
+
+@pytest.mark.asyncio
+async def test_an_over_wide_last_modified_does_not_break_the_poll(async_client):
+    tok = token()
+    await staff_with_search(async_client, "disc-wide", boards=[{"ats": "greenhouse", "token": tok}])
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = lambda _r: httpx.Response(
+        200, json={"jobs": [gh_job(750)]}, headers={"Last-Modified": "x" * 100, "ETag": '"w"'}
+    )
+    tally = await run(vendor, utcnow())
+    assert tally == {"polled": 1}
+    board = await board_row("greenhouse", tok)
+    assert board.last_modified is None and board.etag == '"w"'
 
 
 @pytest.mark.asyncio
@@ -470,7 +549,36 @@ def test_a_malformed_payload_entry_is_skipped():
     board = HunterBoard(ats="greenhouse", region="global", board_token="acme")
     found = discovery.parse_listing(board, {"jobs": [None, {"id": "x"}, gh_job(9)]})
     assert [job.link.external_id for job in found] == ["9"]
-    assert discovery.parse_listing(board, ["not", "a", "dict"]) == []
+    # A payload that is not a job list is an error, never an empty board.
+    with pytest.raises(ValueError):
+        discovery.parse_listing(board, ["not", "a", "dict"])
+    for payload in ({"error": "rate limited"}, {"jobs": None}, None):
+        with pytest.raises(ValueError):
+            discovery.parse_listing(board, payload)
+    lever = HunterBoard(ats="lever", region="global", board_token="acme")
+    with pytest.raises(ValueError):
+        discovery.parse_listing(lever, {"jobs": []})
+
+
+def test_one_job_that_raises_while_it_is_read_costs_only_itself():
+    board = HunterBoard(ats="greenhouse", region="global", board_token="acme")
+    broken = gh_job(7, location="Remote")  # a string where the vendor sends an object
+    odd_company = gh_job(8, company_name=["Acme"])
+    found = discovery.parse_listing(board, {"jobs": [broken, odd_company, gh_job(9)]})
+    assert [job.link.external_id for job in found] == ["8", "9"]
+    assert found[0].company is None
+
+
+@pytest.mark.parametrize(
+    "wanted, place, fits",
+    [("US", "Brussels, Belgium", False), ("US", "Remote - US", True), ("UK", "Sydney, Australia", False),
+     ("Austin, TX", "Austin, TX, USA", True), ("NY", "New York, NY", True), ("NY", "Sunnyvale, CA", False)],
+)
+def test_a_location_matches_whole_words_not_substrings(wanted, place, fits):
+    board = HunterBoard(ats="greenhouse", region="global", board_token="acme")
+    [job] = discovery.parse_listing(board, {"jobs": [gh_job(1, location={"name": place})]})
+    criteria = SearchCriteria(locations=[wanted], boards=[{"ats": "greenhouse", "token": "acme"}])
+    assert discovery.matches(criteria, job) is fits
 
 
 # --- the API (R79) ------------------------------------------------------------------------------

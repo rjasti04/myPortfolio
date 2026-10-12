@@ -148,6 +148,15 @@ def _from_greenhouse(data: dict) -> JobDescription:
     )
 
 
+def annual(interval: Any) -> bool:
+    """Whether a vendor's pay interval is a year (or not stated). `min_salary` is
+    an annual figure, so an hourly or monthly one is not compared against it:
+    the posting shows no salary rather than a wrong one."""
+    if not interval:
+        return True
+    return isinstance(interval, str) and bool(re.search(r"year|annual", interval, re.I))
+
+
 def _from_lever(data: dict) -> JobDescription:
     categories = data.get("categories") or {}
     sections = [data.get("descriptionPlain") or ""]
@@ -155,6 +164,8 @@ def _from_lever(data: dict) -> JobDescription:
         sections.append(f"{item.get('text', '')}\n{html_to_text(item.get('content'))}")
     sections.append(data.get("additionalPlain") or "")
     salary = data.get("salaryRange") or {}
+    if not annual(salary.get("interval")):
+        salary = {}
     return JobDescription(
         jd_text="\n\n".join(part for part in sections if part).strip(),
         title=data.get("text"),

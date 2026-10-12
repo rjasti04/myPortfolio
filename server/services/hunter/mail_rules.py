@@ -62,6 +62,16 @@ FORM_CODE_SENDER_DOMAINS = {
 }
 JOB_ALERT_SENDERS = ("jobalerts-noreply@linkedin.com", "jobs-noreply@linkedin.com", "alert@indeed.com",
                      "noreply@glassdoor.com", "alerts@ziprecruiter.com")
+# Whose alerts are read for job links (R78). A "job alert" subject alone is not
+# enough: anyone with a DKIM key of their own passes the signature check, so the
+# sender's organisational domain must be a job board or an ATS the links point at.
+JOB_ALERT_SENDER_DOMAINS = frozenset(
+    {sender.rsplit("@", 1)[1] for sender in JOB_ALERT_SENDERS} | ATS_SENDER_DOMAINS
+)
+
+
+def alert_sender_known(from_domain: Optional[str]) -> bool:
+    return organizational_domain(from_domain or "") in JOB_ALERT_SENDER_DOMAINS
 
 _RULES: list[tuple[str, str, re.Pattern]] = [
     ("verification", "form-code", re.compile(r"\bsecurity code\b", re.I)),

@@ -20,7 +20,7 @@ and nothing confirmed it" (R67).
 import os
 import re
 from collections import deque
-from typing import Any, Awaitable, Callable, Iterable, Optional
+from typing import Any, Awaitable, Callable, Hashable, Iterable, Optional
 from urllib.parse import urlsplit
 
 from server.hunter_worker import guard
@@ -54,6 +54,8 @@ def chromium_env(environ: Optional[dict] = None) -> dict:
 # `responder(route, request) -> bool`: an allowed request it answers itself
 # (fixtures served at the real hostnames, R66). False lets it through.
 Responder = Callable[[Any, Any], Awaitable[bool]]
+# (method, host, path) -> whether a request counts (see `BrowserJob.watch_requests`).
+Matcher = Callable[[str, str, str], bool]
 
 
 def find_executable(explicit: Optional[str] = None) -> Optional[str]:
@@ -77,7 +79,28 @@ class BrowserJob:
         self.blocked_urls: deque = deque(maxlen=50)
         self.navigations = 0
         self.navigation_limit_hit = False
+        # Bounded, for diagnostics and `submitted_to`. Evidence a decision rests on is
+        # counted in `watch_requests`, which a flood of later requests cannot evict.
         self.requests: deque = deque(maxlen=REQUEST_LOG_LIMIT)
+        self._watches: dict[Hashable, list] = {}
+        self.frozen = False
+
+    def freeze(self) -> None:
+        """Let no further request out. Called before a run settles on "the page
+        did not send it": a request the page was about to make must not leave
+        while the user is being told to submit by hand."""
+        self.frozen = True
+
+    def watch_requests(self, key: Hashable, matcher: Matcher) -> int:
+        """A count of the allowed requests `matcher(method, host, path)` accepts
+        that went out since the first call for `key`. Monotonic: unlike the
+        request log it is never evicted, so 'the submit request was sent' stays
+        true however much the page does afterwards."""
+        entry = self._watches.get(key)
+        if entry is None:
+            self._watches[key] = [matcher, 0]
+            return 0
+        return entry[1]
 
     def _block(self, url: str) -> None:
         self.blocked += 1
@@ -85,7 +108,7 @@ class BrowserJob:
 
     async def _route(self, route: Any, request: Any) -> None:
         url = request.url
-        if not guard.allowed(url, self.hosts, request.resource_type):
+        if self.frozen or not guard.allowed(url, self.hosts, request.resource_type):
             self._block(url)
             await route.abort("blockedbyclient")
             return
@@ -97,7 +120,11 @@ class BrowserJob:
                 await route.abort("blockedbyclient")
                 return
         parts = urlsplit(url)
-        self.requests.append((request.method, (parts.hostname or "").lower(), parts.path))
+        entry = (request.method, (parts.hostname or "").lower(), parts.path)
+        self.requests.append(entry)
+        for watch in self._watches.values():
+            if watch[0](*entry):
+                watch[1] += 1
         if self.responder is not None and await self.responder(route, request):
             return
         await route.continue_()

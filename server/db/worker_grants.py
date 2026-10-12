@@ -45,6 +45,10 @@ PROFILE_SELECT_COLUMNS = (
     "pace_active_start_min", "pace_active_end_min", "pace_timezone", "pace_active_days",
     "per_company_cap_30d", "max_open_per_company", "next_eligible_at", "paused_at", "admin_max_per_day",
     "admin_suspended_at",
+    # Whether Workday automation is still on for the user and consented (R69). None of
+    # this is identity: it only lets the worker stop visiting a tenant for a user who
+    # turned it off or whose consent lapsed. The broker re-checks the exact version.
+    "portal_automation", "portal_consent_version", "portal_consent_at",
 )
 PROFILE_UPDATE_COLUMNS = ("next_eligible_at", "updated_at")
 DOCUMENT_SELECT_COLUMNS = ("id", "user_id", "content", "sha256", "mime", "filename", "locked_at")

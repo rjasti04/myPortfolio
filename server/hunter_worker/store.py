@@ -36,6 +36,7 @@ from server.models.hunter import (
     HunterProfile,
     HunterStatusSuggestion,
 )
+from server.hunter_worker import portal_consent
 from server.services.hunter import pace, states
 
 A = HunterApplication
@@ -515,9 +516,17 @@ def _lease_free(now: datetime):
     return sa.or_(PA.lease_expires_at.is_(None), PA.lease_expires_at <= now)
 
 
+# How many due accounts one claim looks through: the ones whose user withdrew
+# Workday automation are skipped, not claimed.
+ACCOUNT_SCAN = 25
+
+
 def _account_candidates(kind: str, now: datetime, only_users=None):
     statement = (
-        select(PA.id, PA.user_id, *(getattr(PA, column) for column in ACCOUNT_COLUMNS))
+        select(
+            PA.id, PA.user_id, *(getattr(PA, column) for column in ACCOUNT_COLUMNS),
+            P.portal_automation, P.portal_consent_version, P.portal_consent_at,
+        )
         .join(P, P.user_id == PA.user_id)
         .join(users, users.c.id == PA.user_id)
         .where(
@@ -531,7 +540,7 @@ def _account_candidates(kind: str, now: datetime, only_users=None):
             P.paused_at.is_(None),
             P.admin_suspended_at.is_(None),
         )
-        .limit(1)
+        .limit(ACCOUNT_SCAN)
     )
     if kind in ("account_create", "status_check"):
         statement = statement.where(PA.bot_access_enabled == sa.true())
@@ -560,7 +569,18 @@ async def claim_account(
         statement = _account_candidates(kind, now, only_users)
         if _is_postgres(db):
             statement = statement.with_for_update(skip_locked=True, of=PA)
-        row = (await db.execute(statement)).first()
+        # R69: automation still on and consented. Without it the tenant is not visited at
+        # all (nothing to ask the broker for), whatever state the account is in.
+        row = next(
+            (
+                candidate for candidate in (await db.execute(statement)).all()
+                if portal_consent.automation_open(
+                    candidate.portal_automation, candidate.portal_consent_version,
+                    candidate.portal_consent_at, now,
+                )
+            ),
+            None,
+        )
         if row is None:
             await db.rollback()
             return None
@@ -624,8 +644,10 @@ async def release_account(
         values["next_status_check_at"] = next_status_check_at
         values["last_status_check_at"] = now
     async with session_factory() as db:
+        # Never onto a tombstone: an account forgotten while this job ran stays purged.
         result = await db.execute(
-            update(PA).where(_account_fenced(job)).values(**values).execution_options(synchronize_session=False)
+            update(PA).where(_account_fenced(job), PA.state.not_in(("purged", "deletion_requested")))
+            .values(**values).execution_options(synchronize_session=False)
         )
         if result.rowcount != 1:
             await db.rollback()

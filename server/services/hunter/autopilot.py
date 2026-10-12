@@ -7,8 +7,9 @@ and skipped under TESTING. Each pass runs these steps in order:
    Workday accounts whose verification mail never came (R71);
 2. `anomaly_sweep` - an uncertain click or a run of worker anomalies pauses
    the user (R61), then `pause_sweep` - nothing stays `scheduled` while paused -
-   and `portal_attention_sweep` - work waiting on an account that needs the
-   user goes to the user;
+   `unreported_login_sweep` - a sign-in attempt whose result never arrived fails
+   closed - and `portal_attention_sweep` - work waiting on an account that needs
+   the user goes to the user;
 3. `consent_sweep` - system approvals whose consent lapsed go back (R61), then
    `supersede_portal_suggestions` - one pending portal suggestion per move;
 4. `tailor_queued` - background tailoring of queued applications;
@@ -599,6 +600,51 @@ async def portal_attention_sweep(session_factory: Callable, now: datetime) -> No
     await _each_user(session_factory, user_ids, "portal_attention_sweep", work)
 
 
+UNREPORTED_LOGIN_GRACE = timedelta(minutes=15)
+
+
+async def unreported_login_sweep(session_factory: Callable, now: datetime) -> None:
+    """R72: a sign-in whose result never arrived is a failure. The broker spends
+    the account's one attempt before it releases the password, and the worker's
+    report can be lost (a dropped lease, a restart, a crash). An `active` account
+    still holding that spent attempt a job's whole budget later gets what a
+    reported failure gets: `needs_attention`, the bot off, and the applications
+    waiting on it back with the user. Fail closed, never a second attempt."""
+    async with session_factory() as db:
+        user_ids = list(
+            (
+                await db.execute(
+                    select(HunterPortalAccount.user_id)
+                    .where(
+                        HunterPortalAccount.state == "active",
+                        HunterPortalAccount.consecutive_login_failures >= 1,
+                        HunterPortalAccount.last_login_at <= now - UNREPORTED_LOGIN_GRACE,
+                    )
+                    .distinct()
+                )
+            ).scalars()
+        )
+
+    async def work(db, user_id):
+        from server.services.hunter import portal_accounts
+
+        accounts = (
+            await db.execute(
+                select(HunterPortalAccount).where(
+                    HunterPortalAccount.user_id == user_id,
+                    HunterPortalAccount.state == "active",
+                    HunterPortalAccount.consecutive_login_failures >= 1,
+                    HunterPortalAccount.last_login_at <= now - UNREPORTED_LOGIN_GRACE,
+                )
+            )
+        ).scalars().all()
+        for account in accounts:
+            await portal_accounts.record_login_failure(db, account)
+            logger.warning("hunter_portal_login_unreported", account_id=str(account.id))
+
+    await _each_user(session_factory, user_ids, "unreported_login_sweep", work)
+
+
 async def supersede_portal_suggestions(session_factory: Callable, now: datetime) -> None:
     """Of several `pending` portal suggestions for one application and one
     target state, only the newest stays; the older ones are `superseded`."""
@@ -646,7 +692,8 @@ async def supersede_portal_suggestions(session_factory: Callable, now: datetime)
 
 
 STEPS = (
-    reap, verification_timeouts, anomaly_sweep, pause_sweep, portal_attention_sweep, consent_sweep,
+    reap, verification_timeouts, anomaly_sweep, pause_sweep, unreported_login_sweep, portal_attention_sweep,
+    consent_sweep,
     supersede_portal_suggestions, tailor_queued, auto_approve, promote_verified, apply_portal_suggestions,
 )
 

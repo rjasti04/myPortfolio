@@ -42,6 +42,7 @@ from server.hunter_worker.adapters.form import (
     FILE,
     RESOLVE_BATCH,
     FormAdapter,
+    FormTooLarge,
     ScanConfig,
     SubmitRequest,
     any_visible,
@@ -354,13 +355,20 @@ async def create_account(
     credentials: Callable[[], Awaitable[dict]],
     consent_hashes: Iterable[str],
     *,
+    journal: Optional[Callable[[Optional[str]], Awaitable[Any]]] = None,
     ready_timeout_ms: int = 15_000,
     wait_seconds: float = SIGN_IN_WAIT_SECONDS,
 ) -> tuple[Optional[str], Optional[str]]:
     """Fill the tenant's create-account form (R70). `(reason, consent_sha256)`:
     reason None means the tenant accepted it and asked for email verification.
     Credentials are asked for only after the consent text is known to be
-    reviewed, so an unrecognised text releases nothing."""
+    reviewed, so an unrecognised text releases nothing.
+
+    `journal(consent_sha256)` runs immediately before the click, like an
+    application's click journal: from then on the account may exist on the
+    tenant, so the generated password must be recoverable whatever the page
+    does next (the API promotes it on this call). An outcome nobody saw leaves
+    the account waiting for its verification mail, which settles it."""
     await page.goto(base + "/login", wait_until="domcontentloaded")
     await _wait_for(page, (SIGN_IN_FORM, CREATE_FORM, CREATE_LINK), ready_timeout_ms)
     if await captcha_visible(page):
@@ -401,6 +409,8 @@ async def create_account(
     button = page.main_frame.locator(f"{CREATE_FORM} {CREATE_SUBMIT}").first
     if not await button.count() or not await same_origin(page, origin):
         return "login_wall", consent_hash
+    if journal is not None:
+        await journal(consent_hash)
     await button.click()
     result = await _signed_in(page, CREATED, wait_seconds)
     if result == "portal_login_failed":
@@ -455,8 +465,11 @@ class WorkdayAdapter(FormAdapter):
     captcha_selectors = CAPTCHA
     submit_requests = (SubmitRequest(re.compile(r"^/wday/cxs/.+/submit$")),)
     validation_selectors = ERRORS + ("[aria-invalid='true']",)
-    confirmation_selectors = ("[data-automation-id='applicationSubmitted']", "[role='dialog']", "main", "body")
+    # Only the dedicated element: a review stage or a dialog can say "thank you for
+    # applying" in its own copy. With it, the submit request must be in the log.
+    confirmation_selectors = ("[data-automation-id='applicationSubmitted']",)
     confirmation_text = re.compile(r"application (has been )?submitted|thank you for applying", re.I)
+    confirmation_needs_request = True
     # Workday asks for no post-submit code; a mailed code at sign-in is MFA and stops.
     code_selectors = ()
 
@@ -479,14 +492,9 @@ class WorkdayAdapter(FormAdapter):
                 continue
         return None
 
-    def submit_count(self, browser_job: Any) -> Optional[int]:
-        requests = getattr(browser_job, "requests", None)
-        if requests is None:
-            return None
-        return sum(
-            1 for method, host, path in list(requests)
-            if any(method == rule.method and is_tenant_host(host) and rule.path.search(path)
-                   for rule in self.submit_requests)
+    def is_submit(self, method: str, host: str, path: str) -> bool:
+        return is_tenant_host(host) and any(
+            method == rule.method and rule.path.search(path) for rule in self.submit_requests
         )
 
     async def run(self, ctx: RunContext) -> Outcome:
@@ -585,7 +593,10 @@ class WorkdayAdapter(FormAdapter):
                 break
             scan = ScanConfig(root=f"[data-automation-id='{stage}']", question="[data-automation-id^='formField']",
                               question_label="label, legend", resume=RESUME_INPUTS)
-            fields = await enumerate_fields(page, scan)
+            try:
+                fields = await enumerate_fields(page, scan)
+            except FormTooLarge:
+                return Manual("form_changed")
             if STAGES[stage] in SPECIAL_STAGES:
                 for form_field in fields:
                     if form_field.type not in (CONSENT, ATTESTATION, FILE):

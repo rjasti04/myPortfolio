@@ -208,6 +208,11 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
     if not facts.dkim_aligned:
         logger.info("hunter_mail_unauthenticated_ignored", user_id=str(user.id), message_class="job_alert")
         return ProcessResult("ignored_unauthenticated", "job_alert")
+    if not mail_rules.alert_sender_known(facts.from_domain):
+        # Signed by its own domain is not the same as being a job board: anyone could
+        # otherwise fill the user's apply list, and the daily discovery cap with it.
+        logger.info("hunter_mail_alert_sender_unknown", user_id=str(user.id))
+        return ProcessResult("ignored_job_alert", "job_alert")
     found = alerts.extract_links(None, "\n".join([*facts.links, facts.body]), facts.from_domain)
     if not found:
         return ProcessResult("ignored_job_alert", "job_alert")

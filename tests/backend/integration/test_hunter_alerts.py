@@ -179,6 +179,19 @@ async def test_an_alert_from_a_spoofed_sender_ingests_nothing(async_client, fetc
 
 
 @pytest.mark.asyncio
+async def test_an_alert_signed_by_its_own_domain_but_not_a_job_board_ingests_nothing(async_client, fetched):
+    """DKIM proves the sender signed it, not that the sender is an alert service."""
+    account = await _setup(async_client, "alert-stranger")
+    links = "\n".join(f"https://www.linkedin.com/jobs/view/{3700000000 + n}" for n in range(25))
+    raw = alert("jobs@linkedin-careers.example", "Job alert: new jobs for you", text=links)
+    result = await _process(account, raw)
+    assert (result.action, result.message_class) == ("ignored_job_alert", "job_alert")
+    assert await _applications(account.user_id) == []
+    assert await _messages(account.user_id) == []
+    assert fetched == []
+
+
+@pytest.mark.asyncio
 async def test_a_forty_link_alert_is_capped_at_25(async_client, fetched):
     account = await _setup(async_client, "alert-forty")
     text = "\n".join(f"https://www.linkedin.com/comm/jobs/view/{3800000000 + n}/" for n in range(40))

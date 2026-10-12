@@ -120,8 +120,9 @@ class FormSite:
     """One vendor's fixture site for one test.
 
     `scenario`: `success`, `uncertain` (the submit answers 500), `code` (the
-    submit asks for an emailed code), `closed`, or `reject` (the form's own
-    validation refuses, so nothing is sent)."""
+    submit asks for an emailed code), `closed`, `reject` (the form's own
+    validation refuses, so nothing is sent), `late` (the page marks a control
+    invalid and sends the submit 2.5 s after the click)."""
 
     vendor: Vendor
     scenario: str = "success"
@@ -129,11 +130,16 @@ class FormSite:
     page_extra: str = ""
     posts: list = field(default_factory=list)
 
+    def form_attrs(self) -> str:
+        if self.scenario == "reject":
+            return "data-fixture-reject"
+        return "data-fixture-late=2500" if self.scenario == "late" else ""
+
     def render_form(self) -> str:
         return (
             _read(self.vendor.name, "form.html")
             .replace("{{SUBMIT_URL}}", self.vendor.submit_url)
-            .replace("{{FORM_ATTRS}}", "data-fixture-reject" if self.scenario == "reject" else "")
+            .replace("{{FORM_ATTRS}}", self.form_attrs())
             .replace("{{EXTRA}}", self.extra)
             .replace("{{PAGE_EXTRA}}", self.page_extra)
             .replace("{{WIDGET_URL}}", self.vendor.widget_url)
