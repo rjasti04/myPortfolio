@@ -581,7 +581,7 @@ highlighting library. Masked tokens are restored with a replacement
 `frontend/js/terminal/` — the interactive prompt in the About section, plus the
 `Ctrl+K` command palette. Seven modules.
 
-### `registry.js` (301 lines)
+### `registry.js` (302 lines)
 
 **Commands are data, not behaviour bolted onto a DOM closure.** Each descriptor
 carries everything three surfaces need — the terminal, the mobile chip row and

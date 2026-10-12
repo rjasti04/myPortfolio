@@ -11,7 +11,11 @@
       "Edit(./.claude/templates/**)",
       "Read(./package-lock.json)",
       "Edit(./package-lock.json)",
-      "Read(./server/.venv/**)"
+      "Read(./server/.venv/**)",
+      "Read(./dist/**)",
+      "Read(./node_modules/**)",
+      "Read(./.git/**)",
+      "Read(**/__pycache__/**)"
     ]
   },
   "model": "claude-opus-5-5",
@@ -152,11 +156,11 @@
     ]
   },
   "enabledPlugins": {
-    "aws-agents@claude-plugins-official": true,
-    "playwright@claude-plugins-official": true,
+    "aws-agents@claude-plugins-official": false,
+    "playwright@claude-plugins-official": false,
     "code-simplifier@claude-plugins-official": true,
     "pyright-lsp@claude-plugins-official": true,
-    "supabase@claude-plugins-official": true
+    "supabase@claude-plugins-official": false
   },
   "effortLevel": "medium"
 }

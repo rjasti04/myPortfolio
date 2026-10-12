@@ -6255,6 +6255,10 @@ header.scrolled .logo-text:hover {
   flex-shrink: 0;
 }
 
+.skill-tags + .skill-group-label {
+  margin-top: var(--space-md);
+}
+
 .skill-tags {
   display: flex;
   flex-wrap: wrap;
