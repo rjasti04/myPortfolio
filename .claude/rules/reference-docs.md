@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~154,000
+**These docs are also too big to read whole.** Together they are ~156,000
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -41,5 +41,6 @@ whole doc only when you genuinely need all of it.
 | `docs/TESTING.md` | ~19,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (14 headings) |
 | `docs/ADR.md` | ~8,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-36) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
+| `docs/COMMANDS.md` | ~2,000 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |
 | `docs/README.md` | ~1,500 | you want the doc index and a task-to-document map | Small enough to read whole |
 | `README.md` | ~6,500 | you need setup, the quick start, or the canonical local commands — it is authoritative for those, and the stack summary in `AGENTS.md` is only a faster orientation | Small enough to read whole |

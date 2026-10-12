@@ -432,6 +432,7 @@ packages pinned in `package.json`. See `frontend/vendor/README.md` to update.
 | [`docs/TESTING.md`](docs/TESTING.md) | Test suites, how to run them, what each guards |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records |
 | [`docs/ECC.md`](docs/ECC.md) | Everything Claude Code vendored skills, boundaries, and upgrade workflow |
+| [`docs/COMMANDS.md`](docs/COMMANDS.md) | Local development commands: services, migrations, Faker data seeding, and quality gates |
 | [`AGENTS.md`](AGENTS.md) | AI-agent operating protocol and context-efficient navigation |
 
 ---

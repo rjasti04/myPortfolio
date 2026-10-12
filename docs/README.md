@@ -21,6 +21,7 @@ Reference documentation for `rjWebApp`. Start with the root
 | [`TESTING.md`](TESTING.md) | What each suite covers, how to run it, and what is deliberately untested |
 | [`ADR.md`](ADR.md) | Why a decision was made, and whether it still holds |
 | [`ECC.md`](ECC.md) | What of Everything Claude Code is vendored into `.claude/`, what was refused, and how to upgrade or remove it |
+| [`COMMANDS.md`](COMMANDS.md) | Local commands cheat sheet: launching services, frontend, migrations, Faker data seeding, and quality gates |
 
 [`../AGENTS.md`](../AGENTS.md) is the operating protocol for AI agents working in
 this repository, including context-efficient navigation of the large files.
@@ -30,6 +31,7 @@ this repository, including context-efficient navigation of the large files.
 | Task | Read |
 | :--- | :--- |
 | Set the project up locally | [`../README.md`](../README.md) |
+| Run local services, migrations, or mock data seeding | [`COMMANDS.md`](COMMANDS.md) |
 | Add or change an API endpoint | [`API.md`](API.md) → [`BACKEND.md`](BACKEND.md) → [`SECURITY.md`](SECURITY.md#checklist-for-changes) |
 | Change the database schema | [`DATABASE.md`](DATABASE.md#working-with-migrations) |
 | Add or refactor a frontend module | [`JAVASCRIPT.md`](JAVASCRIPT.md) → [`FRONTEND.md`](FRONTEND.md) |

@@ -14,6 +14,7 @@ from server.routes import (
     event_routes,
     auth_routes,
     system_routes,
+    dev_routes,
 )
 from server.config.settings import origins
 from server.db.database import engine
@@ -119,6 +120,7 @@ routers = [
     event_routes.router,
     auth_routes.router,
     system_routes.router,
+    dev_routes.router,
 ]
 
 for router in routers:
