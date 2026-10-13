@@ -39,7 +39,8 @@ export function showsConsentCard(status) {
 }
 
 /**
- * `ctx`: { user, onDenied, current() -> bool, reload() -> Promise }.
+ * `ctx`: { user, onDenied, current() -> bool, reload() -> Promise, root } - `root` is the tab's element, where
+ * focus is put back after a redraw.
  * Returns { consentCard(status), accountControls(account, onUpdated) }.
  */
 export function createPortal(ctx) {
@@ -61,11 +62,23 @@ export function createPortal(ctx) {
     return result;
   }
 
+  /** The card is redrawn from the server's answer, which removes the button that had focus: put it on the
+      control that now answers the same question, else on the card itself (WCAG 2.4.3). */
+  function keepFocus(id) {
+    const scope = ctx.root || document;
+    const target = scope.querySelector(`#${id}`) || scope.querySelector("#hunter-portal-consent");
+    if (!target) return;
+    if (!target.matches("button, input, a")) target.tabIndex = -1;
+    target.focus();
+  }
+
   function consentCard(status) {
     const { node, body } = card({ title: "Workday automation", iconName: "robot" });
     node.id = "hunter-portal-consent";
     const enabled = Boolean(status.portal_automation_enabled);
     const available = Boolean(status.portal_automation_available);
+    // The operator's switch: with it off no consent can help, whatever its age.
+    const offered = status.portal_automation_offered !== false;
     const state = consentState(status.portal_consent_expires_at);
     const head = el("div", "hunter-auto-chips");
     if (enabled && available) head.appendChild(badge("On", "ok", "circle-check"));
@@ -91,7 +104,7 @@ export function createPortal(ctx) {
     if (enabled && !available) {
       body.appendChild(
         message(
-          state === "expired"
+          offered && state === "expired"
             ? "Your consent has lapsed or its wording changed, so Hunter does not use Workday. Read it again and confirm below."
             : "Workday automation is switched off on this server, so Hunter does not use it. Your choice is kept for when it is back.",
           "warn"
@@ -108,7 +121,7 @@ export function createPortal(ctx) {
 
     const slot = el("div", "hunter-msg-slot");
     const actions = el("div", "hunter-action-row");
-    const needsConsent = !enabled || state !== "ok";
+    const needsConsent = offered && (!enabled || state !== "ok");
     let box = null;
     if (needsConsent) {
       const row = el("label", "hunter-check");
@@ -146,6 +159,7 @@ export function createPortal(ctx) {
           if (!result) return;
           await ctx.reload();
           announce(enabled ? "Workday consent confirmed for another 30 days." : "Workday automation is on.", "ok");
+          keepFocus("hunter-portal-disable");
         })
       );
       actions.appendChild(go);
@@ -162,6 +176,7 @@ export function createPortal(ctx) {
           if (!result) return;
           await ctx.reload();
           announce("Workday automation is off.", "ok");
+          keepFocus("hunter-portal-enable");
         })
       );
       actions.appendChild(off);

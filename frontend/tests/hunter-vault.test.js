@@ -402,12 +402,40 @@ describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
     assert.deepEqual(bodyOf(find('PUT', '/api/hunter/portal-automation')[0]), { vendor: 'workday', enabled: false });
     assert.equal(find('POST', '/api/hunter/step-up').length, 0);
 
-    const off = await mountVault([WD()], ok(STATUS({ portal_automation_enabled: true, portal_automation_available: false, portal_consent_expires_at: days(10) })));
+    const off = await mountVault([WD()], ok(STATUS({ portal_automation_enabled: true, portal_automation_available: false, portal_automation_offered: false, portal_consent_expires_at: days(10) })));
     assert.match(off.querySelector('#hunter-portal-consent').textContent, /switched off on this server/);
     const lapsed = await mountVault([WD()], ok(STATUS({ portal_automation_enabled: true, portal_automation_available: false, portal_consent_expires_at: days(-1) })));
     const card = lapsed.querySelector('#hunter-portal-consent');
     assert.match(card.textContent, /consent has lapsed/);
     assert.ok(card.querySelector('#hunter-portal-confirm'));
+  });
+
+  it('with the operator switch off and a lapsed consent, blames the server and offers only Disable', async () => {
+    const root = await mountVault([WD()], ok(STATUS({
+      portal_automation_enabled: true, portal_automation_available: false, portal_automation_offered: false,
+      portal_consent_expires_at: days(-1),
+    })));
+    const card = root.querySelector('#hunter-portal-consent');
+    assert.match(card.textContent, /switched off on this server/);
+    assert.doesNotMatch(card.textContent, /consent has lapsed/);
+    assert.equal(card.querySelector('#hunter-portal-confirm'), null, 'a confirmation cannot succeed');
+    assert.equal(card.querySelector('#hunter-portal-consent-ack'), null);
+    assert.ok(card.querySelector('#hunter-portal-disable'));
+  });
+
+  it('keeps focus on the card after Enable and Disable redraw it (WCAG 2.4.3)', async () => {
+    route('PUT /api/hunter/portal-automation', ok(STATUS()));
+    const root = await mountVault([WD()], ok(STATUS()));
+    route('GET /api/hunter/automation/status', ok(STATUS({ portal_automation_enabled: true, portal_automation_available: true, portal_consent_expires_at: days(30) })));
+    root.querySelector('#hunter-portal-consent-ack').checked = true;
+    click(root.querySelector('#hunter-portal-enable'));
+    await settle();
+    assert.equal(document.activeElement, root.querySelector('#hunter-portal-disable'), 'on the control that answers it now');
+
+    route('GET /api/hunter/automation/status', ok(STATUS()));
+    click(root.querySelector('#hunter-portal-disable'));
+    await settle();
+    assert.equal(document.activeElement, root.querySelector('#hunter-portal-enable'));
   });
 
   it('turns "Let Hunter sign in" on through the step-up and redraws the row', async () => {

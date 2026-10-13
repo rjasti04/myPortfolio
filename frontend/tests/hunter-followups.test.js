@@ -113,6 +113,7 @@ describe('Follow-ups due (R86)', () => {
     assert.equal(find('POST', '/api/hunter/follow-ups/a1/sent').length, 1);
     assert.equal(draftDialog(), null, 'the dialog closed');
     assert.equal(host.querySelectorAll('.hunter-list-item').length, 1);
+    assert.equal(document.activeElement, host.querySelector('.hunter-list-item button'), 'focus stays in the list');
 
     route('GET /api/hunter/follow-ups', ok({ items: [] }));
     click(byText(host, 'button', 'Draft'));
@@ -120,6 +121,7 @@ describe('Follow-ups due (R86)', () => {
     await settle();
     assert.equal(find('POST', '/api/hunter/follow-ups/a2/dismiss').length, 1);
     assert.equal(host.childNodes.length, 0, 'nothing left is due');
+    assert.equal(document.activeElement, host, 'with nothing left, focus stays where the card was');
     assert.deepEqual(said, ['Marked as sent.', 'Follow-up dismissed.']);
   });
 

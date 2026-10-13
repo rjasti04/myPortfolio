@@ -84,6 +84,7 @@ export function createVault(root, ctx) {
     },
     current: () => true,
     reload: () => load(),
+    root,
   });
 
   // --- step-up (hunter-stepup.js) ----------------------------------------------

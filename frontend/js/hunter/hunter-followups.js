@@ -49,9 +49,29 @@ export function createFollowups(host, ctx = {}) {
       showMessage(slot, result.message, "error");
       return;
     }
+    const at = rowIndex(item);
     modal?.close();
     (ctx.announce || announce)(verb === "sent" ? "Marked as sent." : "Follow-up dismissed.", "ok");
     await load();
+    keepFocus(at);
+  }
+
+  function rowIndex(item) {
+    const rows = [...host.querySelectorAll(".hunter-list-item")];
+    return Math.max(0, rows.findIndex((row) => row.dataset.applicationId === String(item.application_id)));
+  }
+
+  /** The list is redrawn after an action, which removes the button the user had: put focus on the
+      Draft button now where theirs was, or on the card's place when nothing is left (WCAG 2.4.3). */
+  function keepFocus(at) {
+    const rows = [...host.querySelectorAll(".hunter-list-item")];
+    const target = rows[Math.min(at, rows.length - 1)]?.querySelector("button");
+    if (target) {
+      target.focus();
+      return;
+    }
+    host.tabIndex = -1;
+    host.focus();
   }
 
   async function copyDraft(draft, slot) {

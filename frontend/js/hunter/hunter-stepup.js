@@ -65,9 +65,9 @@ function trapTab(event, dialog) {
 
 /**
  * A modal titled `title`, appended to <body> by `show()`. `onClose` runs once,
- * however it closes. Returns { dialog, body, show, close, isOpen }.
+ * however it closes; `canClose()` may refuse a close the user asked for (Cancel, Escape). Returns { dialog, body, show, close, isOpen }.
  */
-export function createModal({ id, title, onClose = null, className = "" }) {
+export function createModal({ id, title, onClose = null, className = "", canClose = () => true }) {
   const opener = document.activeElement;
   const dialog = el("dialog", `hunter-dialog${className ? ` ${className}` : ""}`);
   dialog.id = id;
@@ -78,8 +78,9 @@ export function createModal({ id, title, onClose = null, className = "" }) {
   dialog.append(heading, body);
   let closed = false;
 
-  function close() {
-    if (closed) return;
+  /** `force` overrides `canClose` (sign-out, a newer dialog replacing this one). */
+  function close(force = false) {
+    if (closed || (!force && !canClose())) return;
     closed = true;
     closeDialog(dialog);
     dialog.remove();
@@ -126,6 +127,9 @@ export function stepUp(user) {
   dismissStepUp();
   return new Promise((resolve, reject) => {
     let granted = false;
+    // While the confirmation is on its way the dialog stays: a grant minted after a Cancel would sit
+    // unspent for its 5 minutes and let the next sensitive action through without asking.
+    let verifying = false;
     const needsCode = Boolean(user?.is_totp_enabled);
     const form = el("form", "hunter-form");
     form.noValidate = true;
@@ -135,6 +139,7 @@ export function stepUp(user) {
     const modal = createModal({
       id: "hunter-stepup",
       title: "Confirm it is you",
+      canClose: () => !verifying,
       onClose: () => {
         password.value = "";
         if (code) code.value = "";
@@ -143,7 +148,7 @@ export function stepUp(user) {
         else reject(new StepUpCancelled());
       },
     });
-    const mine = { cancel: () => modal.close() };
+    const mine = { cancel: () => modal.close(true) };
     pending = mine;
 
     form.append(
@@ -191,7 +196,15 @@ export function stepUp(user) {
       }
       const body = { password: password.value };
       if (code) body.code = code.value.trim();
-      const result = await busy(confirm, () => send(`${API_BASE}/hunter/step-up`, { method: "POST", json: body, form }));
+      verifying = true;
+      cancel.setAttribute("aria-disabled", "true");
+      let result;
+      try {
+        result = await busy(confirm, () => send(`${API_BASE}/hunter/step-up`, { method: "POST", json: body, form }));
+      } finally {
+        verifying = false;
+        cancel.removeAttribute("aria-disabled");
+      }
       if (!modal.isOpen()) return;
       if (result.ok) {
         granted = true;
