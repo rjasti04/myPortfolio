@@ -41,7 +41,9 @@ order:
    visitor.
 
 The realistic adversaries are automated: credential stuffers, scrapers, and
-anyone who notices an unauthenticated LLM endpoint.
+anyone who notices an unauthenticated LLM endpoint. Hunter adds one that is
+not: a hostile page in the Chromium its browser worker drives, which is why that
+process holds no credential (see [Hunter](#hunter)).
 
 ---
 
@@ -582,7 +584,10 @@ Hunter (ADR-027) is the one part of this service that holds a credential for
 somewhere else: staff users' job-portal passwords, a read-only mailbox token or
 app password, and the special-category answers (EEO, veteran, disability) that
 application forms ask for. It is staff-only, and each control below is sized
-to that.
+to that. With `HUNTER_WORKER_ENABLED` it can also submit applications by driving
+headless Chromium on pages the user does not control (ADR-028): the least
+trusted process in the project, which the worker, broker and database controls
+below keep away from every secret.
 
 **Access.** Every `/hunter` route takes `require_superuser`, set on the router
 so a new route inherits it, and every query is scoped to the caller's
@@ -591,7 +596,9 @@ parents through composite `(id, user_id)` foreign keys, so even background code
 cannot attach one user's row to another user's parent. Revoking a superuser
 grant or deleting the account runs `services/hunter/lifecycle.py` at once: the
 profile is paused, nothing stays scheduled, and the Gmail grant is revoked at
-Google before its sealed copy is deleted. `test_hunter_access.py` enumerates
+Google before its sealed copy is deleted. The broker re-reads the user on every
+operation, so a worker job for a user who has since lost the role, been
+deactivated or been paused is refused (`not_staff`, `paused`) and stops. `test_hunter_access.py` enumerates
 every `/api/hunter` route from the OpenAPI schema, so an ungated one fails CI.
 
 **Sealing.** `services/hunter/vault_crypto.py` is KMS envelope encryption with
@@ -616,7 +623,14 @@ guess either. The grant is written to the caller's own `refresh_tokens` row,
 found through the access token's `sid`, so it cannot travel to another device
 and dies with the session. It lasts `HUNTER_STEP_UP_MAX_AGE_SECONDS` (300) and
 authorises **one** action: the first that uses it clears it with a
-compare-and-set, so two racing requests cannot both spend it.
+compare-and-set, so two racing requests cannot both spend it. The same grant
+gates every step that widens what software may do on the user's behalf, each
+spending it last, after every other check, so a refusal costs none: turning an
+automatic mode on (`PUT /profile`, a search's mode override, or the consent
+refresh `POST /automation/confirm`), resuming a paused automation, enabling
+Workday automation (`PUT /portal-automation`) and enabling bot access on a
+portal account. Narrowing is free: pausing, unscheduling, disabling Workday and
+turning bot access off need none.
 
 **Vault.**
 
@@ -652,6 +666,17 @@ compare-and-set, so two racing requests cannot both spend it.
   exchange to the same pair. The id_token's signature is not checked - it comes
   straight from Google's token endpoint over TLS, which OpenID Connect Core
   §3.1.3.7 accepts - but its issuer, audience, expiry and `email_verified` are.
+- **Microsoft Graph OAuth** (Outlook) is bound the same way - its own state
+  purpose and transaction cookie, PKCE - and asks for exactly
+  `openid email offline_access Mail.Read`; a grant carrying any other scope
+  (`profile` aside) is refused. With the `common` authority any tenant may
+  answer, so the tenant is read from the id_token and its issuer must be that
+  tenant's own v2 issuer; the audience must be `MICROSOFT_OAUTH_CLIENT_ID` and
+  the address the account's or the profile's. Mail is read through Graph's delta
+  query, following only `nextLink` and `deltaLink` values that point back at
+  Graph. Microsoft has no per-app revoke endpoint for a refresh token, so
+  disconnecting deletes the sealed token and tells the user to remove the app at
+  Microsoft.
 - **IMAP** takes an app password only for a host in
   `HUNTER_IMAP_ALLOWED_HOSTS`, on 993 with certificate verification, and opens
   the inbox with `EXAMINE`, read-only.
@@ -665,11 +690,23 @@ compare-and-set, so two racing requests cannot both spend it.
   provider's id. So only the **topmost** header counts, since the receiving
   provider prepends its own, and only with exactly the authserv-id that this
   mailbox's provider writes (`HUNTER_MAIL_AUTHSERV_IDS`, per source: Gmail,
-  SES, or an IMAP host). A provider with no known id fails closed: its
+  Outlook, SES, or an IMAP host). A provider with no known id fails closed: its
   state-changing mail is ignored, and forwarding to the SES alias is the
-  authenticated route for it. A forged rejection is ignored. Only exact
+  authenticated route for it. Outlook is the one deliberate exception: Exchange
+  Online often writes its verdict with no id, so for that source alone an
+  id-less topmost header counts, while one that names an id must name the
+  configured one. A forged rejection is ignored. Only exact
   matches (an ATS id, a known thread) move an application; fuzzy ones become
   suggestions the user approves.
+- **Job-alert mail** is read only from a DKIM-aligned sender whose organisational
+  domain is a known job board or ATS (`mail_rules.JOB_ALERT_SENDER_DOMAINS`):
+  signing with its own key proves the sender's domain, not that it is a job
+  board, and without the second test anyone could fill the apply list. Hunter
+  takes the job links out of the body in memory (at most 25 a message), unwraps a
+  click-tracking link only where the destination sits in the link itself, and
+  never follows one. The body is not stored, and the daily
+  `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` caps what alerts and board polls together
+  may create.
 - **Minimisation.** Mail that matches nothing stores nothing. A kept row has a
   redacted subject and excerpt (addresses, phone numbers, links and long
   numbers removed), and the excerpt is nulled after 30 days. Verification codes
@@ -686,13 +723,15 @@ script.
 
 | Destination | Why | Guard |
 | :--- | :--- | :--- |
-| `boards-api.greenhouse.io`, `api.lever.co`, `api.eu.lever.co`, `api.ashbyhq.com`, `api.smartrecruiters.com`, `*.myworkdayjobs.com`, `*.myworkdaysite.com`, `*.icims.com`, `*.taleo.net` | The job description behind a shared link | `services/hunter/fetch.py`: https on 443 only and no credentials in the URL; every resolved address must be public (private, loopback, link-local - `169.254.169.254` among them - multicast, reserved and CGNAT refused; a mapped or NAT64 address is judged by the IPv4 address it reaches, and 6to4 and Teredo are refused); the connection is pinned to the checked address, so DNS rebinding cannot redirect it; at most 3 redirects, each re-checked; 2 MB on the wire and again once decoded, so a compressed body cannot inflate past the cap; 10 s |
+| `boards-api.greenhouse.io`, `api.lever.co`, `api.eu.lever.co`, `api.ashbyhq.com`, `api.smartrecruiters.com`, `*.myworkdayjobs.com`, `*.myworkdaysite.com`, `*.icims.com`, `*.taleo.net` | The job description behind a shared link; and, for the first four, the public list API a board poll reads (`services/hunter/discovery.py`, one conditional GET per due board) | `services/hunter/fetch.py`, for both: https on 443 only and no credentials in the URL; every resolved address must be public (private, loopback, link-local - `169.254.169.254` among them - multicast, reserved and CGNAT refused; a mapped or NAT64 address is judged by the IPv4 address it reaches, and 6to4 and Teredo are refused); the connection is pinned to the checked address, so DNS rebinding cannot redirect it; at most 3 redirects, each re-checked; 2 MB on the wire and again once decoded, so a compressed body cannot inflate past the cap; 10 s |
 | `www.linkedin.com/jobs-guest/jobs/api/jobPosting/*` | One public guest GET per link | The same guard. A 999, 429, 403 or sign-in wall ends it with no retry. `indeed.com` is never fetched |
 | AWS KMS | Seal and open | The instance role, scoped by key and encryption context (`docs/OPERATIONS.md`) |
 | `oauth2.googleapis.com`, `gmail.googleapis.com` | Token exchange, refresh and revoke; read-only Gmail | Fixed URLs |
+| `login.microsoftonline.com`, `graph.microsoft.com` | Token exchange and refresh; read-only Outlook mail (`Mail.Read`) | Fixed URLs; a delta `nextLink` or `deltaLink` is followed only if it points back at Graph |
 | The hosts in `HUNTER_IMAP_ALLOWED_HOSTS` | App-password mailboxes | The allowlist and port 993 |
 | SQS and S3 | Forward-only inbound mail | The configured queue, and the bucket its notifications name |
 | Bedrock | Resume parse, tailoring, the mail fallback | `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots |
+| The employer's application page (Greenhouse, Lever, Ashby and Workday hosts), from the **worker**, not the API | Filling and submitting an approved application | The adapter's declared hosts only, enforced twice - see **Browser worker** below |
 
 **AI.** A job description is untrusted text. The tailoring prompt quotes it
 between markers as data, the model's output is schema-validated, and the
