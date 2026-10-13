@@ -24,6 +24,9 @@ WORKDIR /app
 COPY server/requirements.txt /app/server/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /app/server/requirements.txt
 COPY server/ /app/server/
+# The worker's image holds no secret, in any layer: `.containerignore` keeps the API's server/.env (and keys and
+# virtualenvs) out of the build context, and this fails the build if one got in anyway.
+RUN test -z "$(find /app \( -name '.env' -o -name '.env.*' -o -name '.venv' -o -name '*.pem' -o -name '*.key' \) -print -quit)"
 
 # The image's own unprivileged user. The broker socket is bind-mounted from the
 # host (`-v /run/hunter:/run/hunter`) and DATABASE_URL comes from --env-file.

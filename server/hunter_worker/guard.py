@@ -34,7 +34,7 @@ def _is_ip_literal(host: str) -> bool:
     return bool(_NUMERIC_LABEL.match(last))
 
 
-def _host_matches(host: str, declared: Iterable[str]) -> bool:
+def host_matches(host: str, declared: Iterable[str]) -> bool:
     for entry in declared:
         entry = (entry or "").strip().lower().rstrip(".")
         if not entry:
@@ -73,7 +73,7 @@ def allowed(url: str, hosts: Iterable[str], resource_type: Optional[str] = None)
     host = (parts.hostname or "").lower().rstrip(".")
     if not host or _is_ip_literal(host):
         return False
-    return _host_matches(host, hosts)
+    return host_matches(host, hosts)
 
 
 def loggable(url: str) -> str:
@@ -88,3 +88,17 @@ def loggable(url: str) -> str:
     except ValueError:
         return ""
     return f"{parts.scheme}://{parts.hostname or ''}{parts.path}"[:300]
+
+
+def on_hosts(url: Optional[str], hosts: Iterable[str]) -> bool:
+    """Whether `url` is an https document on one of `hosts` (the page the adapter is allowed to type
+    into). Stricter than `allowed`: no `data:`, no port, no userinfo, never an IP literal."""
+    try:
+        parts = urlsplit(url or "")
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not host or port not in (None, 443) or parts.username or parts.password:
+        return False
+    return not _is_ip_literal(host) and host_matches(host, hosts)

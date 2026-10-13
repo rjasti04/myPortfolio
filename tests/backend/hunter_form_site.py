@@ -123,13 +123,15 @@ class FormSite:
     `scenario`: `success`, `uncertain` (the submit answers 500), `code` (the
     submit asks for an emailed code), `closed`, `reject` (the form's own
     validation refuses, so nothing is sent), `late` (the page marks a control
-    invalid and sends the submit 2.5 s after the click)."""
+    invalid and sends the submit 2.5 s after the click), `offsite_redirect` (the form URL answers a 302 to an
+    undeclared host) or `offhost_form` (the form is served from `offhost`, a declared non-apply host)."""
 
     vendor: Vendor
     scenario: str = "success"
     extra: str = ""
     page_extra: str = ""
     posts: list = field(default_factory=list)
+    offhost: str = ""
 
     def form_attrs(self) -> str:
         if self.scenario == "reject":
@@ -174,10 +176,20 @@ class FormSite:
         html, status, body = "text/html", 200, ""
         if request.url.split("#", 1)[0] == vendor.widget_url:
             body = _read("widget.html")
+        elif method == "GET" and path == "/form" and host == self.offhost and self.scenario == "offhost_form":
+            body = self.render_form()
         elif host != vendor.host:
             body = "<!doctype html><title>frame</title>"
         elif path == "/static/fixture.js":
             html, body = "application/javascript", _read("fixture.js")
+        elif method == "GET" and path == vendor.form_path and self.scenario == "offsite_redirect":
+            # A real HTTP redirect to a host nobody declared. Playwright's route handler never sees the
+            # second hop, so only the job's `request` listener can catch it.
+            await route.fulfill(status=302, headers={"Location": "https://careers.evil.example/apply"}, body="")
+            return True
+        elif method == "GET" and path == vendor.form_path and self.scenario == "offhost_form":
+            # The form page sends the browser to a declared non-apply host (a captcha or asset host).
+            body = f'<!doctype html><title>x</title><script>location.replace("https://{self.offhost}/form")</script>'
         elif method == "GET" and path == vendor.form_path:
             if self.scenario == "closed":
                 status, body = vendor.closed_status, _read(vendor.name, "closed.html")

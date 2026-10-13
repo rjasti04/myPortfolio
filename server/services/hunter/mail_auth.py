@@ -53,10 +53,51 @@ def organizational_domain(domain: Optional[str]) -> str:
     return ".".join(labels[-2:])
 
 
+def _clauses(value: str) -> list[str]:
+    """An Authentication-Results value (RFC 8601) split on `;` the way the grammar says: not inside a
+    quoted string, and with every (comment) removed, nested ones too. The sender controls text that
+    providers echo into this header (a MAIL FROM local-part, a DKIM `i=` tag, a comment), so a `;` or a
+    `dkim=pass header.d=...` inside such text must not read as a clause of its own."""
+    clauses: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    quoted = False
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if quoted:
+            buf.append(ch)
+            if ch == "\\" and i + 1 < len(value):
+                i += 1
+                buf.append(value[i])
+            elif ch == '"':
+                quoted = False
+        elif depth:
+            if ch == "\\":
+                i += 1
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+        elif ch == '"':
+            quoted = True
+            buf.append(ch)
+        elif ch == "(":
+            depth = 1
+        elif ch == ";":
+            clauses.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+        i += 1
+    clauses.append("".join(buf))
+    return clauses
+
+
 def _authserv_id(header: str) -> str:
     """The header's authserv-id, or "" when its first clause is already a
     method result (`spf=pass ...`) - Exchange Online's id-less form."""
-    first = header.split(";", 1)[0].strip()
+    first = _clauses(header)[0].strip()
     token = first.split()[0].lower() if first else ""
     return "" if "=" in token else token
 
@@ -67,20 +108,34 @@ def trusted_authserv_id(provider: str, imap_host: Optional[str], configured: Map
     return configured.get(source) if source else None
 
 
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+_DOMAIN = re.compile(r"[A-Za-z0-9.-]+\Z")
+
+
 def dkim_pass_domains(results: str) -> set[str]:
-    """Signing domains of every `dkim=pass` in one Authentication-Results value."""
+    """Signing domains of every `dkim=pass` in one Authentication-Results value.
+
+    Only a plain token counts as a property value: `header.d` is the domain, and `header.i` is read after
+    its LAST `@`. A value that is a quoted string, or holds a quote, is not read at all - quoting is how a
+    sender smuggles a second `@` into an identity."""
     domains = set()
-    clauses = results.split(";")
+    clauses = _clauses(results)
     # The first clause is the authserv-id, unless the header has none.
     for clause in clauses[1:] if _authserv_id(results) else clauses:
         clause = clause.strip()
         if not re.match(r"dkim\s*=\s*pass\b", clause, re.I):
             continue
-        match = re.search(r"header\.d\s*=\s*([A-Za-z0-9.-]+)", clause) or re.search(
-            r"header\.i\s*=\s*[^@\s;]*@([A-Za-z0-9.-]+)", clause
+        plain = _QUOTED.sub('""', clause)
+        match = re.search(r"(?<![\w.])header\.d\s*=\s*([^\s\"]+)", plain) or re.search(
+            r"(?<![\w.])header\.i\s*=\s*([^\s\"]+)", plain
         )
-        if match:
-            domains.add(match.group(1).lower().rstrip("."))
+        if not match:
+            continue
+        value = match.group(1)
+        domain = value.rsplit("@", 1)[1] if "@" in value else value
+        domain = domain.rstrip(".")
+        if _DOMAIN.match(domain):
+            domains.add(domain.lower())
     return domains
 
 

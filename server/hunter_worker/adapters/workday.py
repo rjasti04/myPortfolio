@@ -500,6 +500,11 @@ class WorkdayAdapter(FormAdapter):
                 continue
         return None
 
+    def on_apply_host(self, page: Any) -> bool:
+        """The main frame is on a Workday tenant host (the guard already limits the job to its one tenant)."""
+        parts = urlsplit(getattr(page, "url", None) or "")
+        return parts.scheme == "https" and parts.port in (None, 443) and is_tenant_host(parts.hostname)
+
     def is_submit(self, method: str, host: str, path: str) -> bool:
         return is_tenant_host(host) and any(
             method == rule.method and rule.path.search(path) for rule in self.submit_requests
@@ -511,7 +516,12 @@ class WorkdayAdapter(FormAdapter):
             return Manual("adapter_not_available")
         origin = tenant_origin(host)
         page = ctx.page
-        response = await page.goto(ctx.apply_url, wait_until="domcontentloaded")
+        try:
+            response = await page.goto(ctx.apply_url, wait_until="domcontentloaded")
+        except Exception:
+            if getattr(ctx.browser_job, "navigation_limit_hit", False):
+                return Retry("navigation_blocked")
+            raise
         status = getattr(response, "status", None)
         if status in (404, 410):
             return Manual("posting_closed")
@@ -564,7 +574,7 @@ class WorkdayAdapter(FormAdapter):
     async def advance(self, page: Any, stage: str) -> Optional[Outcome]:
         """Save and Continue: None once the next stage shows."""
         button = await first_visible(page, (NEXT,))
-        if button is None:
+        if button is None or not self.on_apply_host(page):
             return Manual("form_changed")
         await button.click()
         loop = asyncio.get_running_loop()
@@ -625,6 +635,8 @@ class WorkdayAdapter(FormAdapter):
                     answers -= 1
                     continue
                 fills.append(fill)
+            if not self.on_apply_host(page):
+                return Manual("form_changed")
             await apply_fill(page, fills)
             if plan.resume is not None:
                 await upload_document(page, plan.resume, document)

@@ -62,3 +62,16 @@ def test_chromium_keeps_its_sandbox():
             directives = [line for line in path.read_text(encoding="utf-8").splitlines()
                           if not line.lstrip().startswith("#")]
             assert not any("--no-sandbox" in line for line in directives), path
+
+
+def test_the_container_image_cannot_carry_the_api_env_file():
+    """The podman fallback copies server/; the systemd unit hides server/.env, the image must not have it."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    ignore = (root / ".containerignore").read_text(encoding="utf-8").splitlines()
+    for pattern in ("**/.env", "**/.env.*", "**/.venv", "**/*.pem", "**/*.key"):
+        assert pattern in ignore, pattern
+    assert (root / ".dockerignore").read_text(encoding="utf-8") == (root / ".containerignore").read_text(encoding="utf-8")
+    containerfile = (root / "server/hunter_worker/deploy/hunter-worker.Containerfile").read_text(encoding="utf-8")
+    assert "find /app" in containerfile and "-name '.env'" in containerfile  # the build fails if one got in

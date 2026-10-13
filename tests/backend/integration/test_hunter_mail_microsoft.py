@@ -64,7 +64,7 @@ def microsoft(monkeypatch):
     state = {
         "claims": {}, "scope": "openid profile email offline_access https://graph.microsoft.com/Mail.Read",
         "drop": set(), "calls": [], "refresh": "ok", "issued": 0, "unauthorized": set(),
-        "pages": {}, "raw": {},
+        "pages": {}, "raw": {}, "throttle": set(),
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -90,6 +90,8 @@ def microsoft(monkeypatch):
                 return httpx.Response(401, json={"error": {"code": "InvalidAuthenticationToken"}})
             if request.url.path.endswith("/$value"):
                 message_id = request.url.path.split("/")[-2]
+                if message_id in state["throttle"]:
+                    return httpx.Response(503)
                 raw = state["raw"].get(message_id)
                 return httpx.Response(200, content=raw) if raw else httpx.Response(404)
             for link, page in state["pages"].items():
@@ -328,6 +330,61 @@ async def test_sync_reads_the_delta_pages_and_keeps_the_delta_link(async_client,
     assert await _sync(account) == 0
     assert any(url == DELTA_LINK for _, url, _ in microsoft["calls"])
     assert (await _connection(account)).sync_cursor == {"graph_delta": DELTA_LINK + "-2"}
+
+
+@pytest.mark.asyncio
+async def test_a_throttled_message_fetch_fails_the_pass_and_the_cursor_stays_put(async_client, microsoft):
+    account = await _connect(async_client, microsoft, "ms-throttle")
+    application = await make_application(account.user_id, status="submitted", external_id="4077002",
+                                         submitted_at=mail_sync.utcnow())
+    microsoft["pages"] = {DELTA: {"value": [{"id": "m1"}, {"id": "m2"}], "@odata.deltaLink": DELTA_LINK}}
+    microsoft["raw"] = {
+        "m1": message("Lunch?", "Tacos on Friday?", sender="friend@example.com"),
+        "m2": message("Your application (Job ID 4077002)", "Unfortunately we will not be proceeding."),
+    }
+    microsoft["throttle"] = {"m2"}
+    with pytest.raises(RuntimeError, match="graph_fetch_failed"):
+        await _sync(account)
+    assert (await _connection(account)).sync_cursor is None, "the cursor did not move past the message"
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, application)).status == "submitted"
+
+    microsoft["throttle"] = set()
+    assert await _sync(account) == 2
+    assert (await _connection(account)).sync_cursor == {"graph_delta": DELTA_LINK}
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, application)).status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_a_failure_part_way_through_a_batch_leaves_the_cursor_where_it_was(async_client, microsoft, monkeypatch):
+    account = await _connect(async_client, microsoft, "ms-midbatch")
+    application = await make_application(account.user_id, status="submitted", external_id="4077003",
+                                         submitted_at=mail_sync.utcnow())
+    microsoft["pages"] = {DELTA: {"value": [{"id": "m1"}, {"id": "m2"}], "@odata.deltaLink": DELTA_LINK}}
+    microsoft["raw"] = {
+        "m1": message("Lunch?", "Tacos on Friday?", sender="friend@example.com"),
+        "m2": message("Your application (Job ID 4077003)", "Unfortunately we will not be proceeding."),
+    }
+    real = mail_sync.process_message
+    seen = []
+
+    async def failing_second(db, user, connection, facts):
+        seen.append(facts.internet_message_id)
+        if len(seen) == 2:
+            raise RuntimeError("transient")
+        return await real(db, user, connection, facts)
+
+    monkeypatch.setattr(mail_sync, "process_message", failing_second)
+    with pytest.raises(RuntimeError, match="transient"):
+        await _sync(account)
+    assert (await _connection(account)).sync_cursor is None
+
+    monkeypatch.setattr(mail_sync, "process_message", real)
+    assert await _sync(account) == 2
+    assert (await _connection(account)).sync_cursor == {"graph_delta": DELTA_LINK}
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, application)).status == "rejected"
 
 
 @pytest.mark.asyncio

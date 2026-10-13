@@ -117,9 +117,12 @@ def test_the_guard_triggers_are_declared_by_a_revision():
     revision = Path(__file__).resolve().parents[3] / "server/alembic/versions/r1a2b3c4d5e6_hunter_worker_guards.py"
     source = revision.read_text(encoding="utf-8")
     assert wg.GUARD_TRIGGERS
-    for (table, trigger), function in wg.GUARD_TRIGGERS.items():
-        assert f"CREATE TRIGGER {trigger} BEFORE UPDATE ON hunter.{table}" in source
+    for (table, trigger), (function, event) in wg.GUARD_TRIGGERS.items():
+        assert f"CREATE TRIGGER {trigger} BEFORE {event} ON hunter.{table}" in source
         assert f"hunter.{function}()" in source
+    assert {event for _, event in wg.GUARD_TRIGGERS.values()} == {"UPDATE", "INSERT"}
+    # Every guard pins its search_path.
+    assert source.count("SET search_path = pg_catalog, pg_temp") == len(wg.GUARD_TRIGGERS)
     assert "SECURITY DEFINER" not in source.upper().replace("NOT SECURITY DEFINER", "")
     # The guard must name the role it binds, and the revision must not hand it TRIGGER.
     assert "current_user <> 'hunter_worker'" in source

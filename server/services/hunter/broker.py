@@ -286,14 +286,11 @@ def _application_only(args: dict[str, Any]) -> None:
         raise Refused(protocol.BAD_ARGS)
 
 
-async def _answers_by(db: AsyncSession, user_id) -> tuple[dict, dict]:
+async def _answers_by(db: AsyncSession, user_id, company_key: Optional[str]) -> tuple[dict, dict]:
     rows = (await db.execute(select(HunterAnswer).where(HunterAnswer.user_id == user_id))).scalars().all()
     by_key = {(row.question_key, row.scope): row for row in rows}
-    by_hash: dict[str, HunterAnswer] = {}
-    for row in rows:
-        if row.match_hash and row.match_hash not in by_hash:
-            by_hash[row.match_hash] = row
-    return by_key, by_hash
+    # By wording, only the answers that may speak for this application's company (answers.hash_index).
+    return by_key, answers_service.hash_index(rows, company_key)
 
 
 def _answer_for(by_key: dict, key: str, company_key: Optional[str]) -> Optional[HunterAnswer]:
@@ -382,7 +379,7 @@ async def op_resolve_fields(db: AsyncSession, args: dict[str, Any], now: datetim
     plan_by_hash = {
         answers_service.match_hash(item["question_text"]): item for item in plan if item.get("question_text")
     }
-    by_key, by_hash = await _answers_by(db, application.user_id)
+    by_key, by_hash = await _answers_by(db, application.user_id, application.company_key)
     await _prune(db, now)
     entry = _resolved.get(subject.token)
     if entry is None or entry.application_id != application.id:
@@ -416,6 +413,10 @@ async def op_report_needs_input(db: AsyncSession, args: dict[str, Any], now: dat
     if not isinstance(questions, list) or not questions or len(questions) > MAX_FIELDS:
         raise Refused(protocol.BAD_ARGS)
     application = subject.row
+    if application.submit_clicked_at is not None:
+        # The click may have reached the employer: from there only `submit_uncertain` follows (R67). A
+        # question after the click would send the user back through an approval and a second click.
+        raise Refused(protocol.BAD_ARGS)
     plan = [dict(item) for item in (application.answers_plan or []) if isinstance(item, dict)]
     planned_keys = {item.get("question_key") for item in plan}
     existing = {

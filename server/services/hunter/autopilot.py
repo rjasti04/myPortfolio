@@ -368,6 +368,9 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
                     HunterApplication.status == "ready_for_review",
                     HunterApplication.document_id.is_not(None),
                     HunterApplication.package_sha256.is_not(None),
+                    # A click was journaled once: whether it reached the employer is for the user to say,
+                    # so nothing here approves the application again by itself.
+                    HunterApplication.first_click_at.is_(None),
                 )
                 .order_by(HunterApplication.status_changed_at, HunterApplication.id)
                 .limit(AUTO_APPROVE_SCAN)
@@ -445,6 +448,13 @@ async def promote_verified(session_factory: Callable, now: datetime) -> None:
             )
         ).scalars().all()
         for application in rows:
+            if application.first_click_at is not None:
+                # It was clicked before it waited here: the user decides, not a second automatic run.
+                await pipeline.transition(
+                    db, application, "awaiting_submission", actor="system", block_reason="confirmation_missing",
+                )
+                await db.commit()
+                continue
             slot = await leases.slot_for(db, profile, application, now)
             if isinstance(slot, pace.Slot):
                 await pipeline.transition(
@@ -461,6 +471,10 @@ async def promote_verified(session_factory: Callable, now: datetime) -> None:
 
 
 # --- 7. exact portal suggestions (R74) ------------------------------------------------------
+
+
+# The four states `portal_status.PORTAL_STATUS_MAP` can produce; never `submitted`.
+PORTAL_SUGGESTED_STATES = frozenset({"interviewing", "offer", "rejected", "withdrawn"})
 
 
 async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> None:
@@ -504,7 +518,11 @@ async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> 
             ).scalar_one_or_none()
             if (
                 application is None
-                or suggestion.to_state == "submitted"
+                # What the scraper can mean, for a portal application that is where the suggestion says
+                # it is. Anything else (a forged row included) stays pending for the user.
+                or suggestion.to_state not in PORTAL_SUGGESTED_STATES
+                or application.portal_account_id is None
+                or suggestion.from_state != application.status
                 or suggestion.to_state not in pipeline.TRANSITIONS.get(application.status, frozenset())
             ):
                 continue

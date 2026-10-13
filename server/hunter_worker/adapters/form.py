@@ -41,6 +41,7 @@ from re import Pattern
 from typing import Any, Awaitable, Callable, ClassVar, Iterable, Optional
 from urllib.parse import urlsplit
 
+from server.hunter_worker import guard
 from server.hunter_worker.adapters.base import (
     Adapter,
     Manual,
@@ -660,6 +661,12 @@ class FormAdapter(Adapter):
 
     # --- detection ----------------------------------------------------------------------
 
+    def on_apply_host(self, page: Any) -> bool:
+        """Whether the main frame is on one of the vendor's apply hosts. Checked before any value is typed
+        and before the click: a redirect hop is not seen by the request guard (Playwright's route
+        handler sees only the first URL of a chain), so the page itself is what is verified."""
+        return guard.on_hosts(getattr(page, "url", None), self.apply_hosts)
+
     async def is_closed(self, page: Any) -> bool:
         if self.closed_selectors and await any_visible(page, self.closed_selectors):
             return True
@@ -738,7 +745,13 @@ class FormAdapter(Adapter):
 
     async def run(self, ctx: RunContext) -> Outcome:
         page = ctx.page
-        response = await page.goto(self.form_url(ctx.apply_url), wait_until="domcontentloaded")
+        try:
+            response = await page.goto(self.form_url(ctx.apply_url), wait_until="domcontentloaded")
+        except Exception:
+            # A redirect to an undeclared host closes the page under the navigation (BrowserJob.on_request).
+            if getattr(ctx.browser_job, "navigation_limit_hit", False):
+                return Retry("navigation_blocked")
+            raise
         status = getattr(response, "status", None)
         if status in (404, 410):
             return Manual("posting_closed")
@@ -768,13 +781,15 @@ class FormAdapter(Adapter):
             return Manual("form_changed")
 
         document = checked_document(await ctx.document())
+        if not self.on_apply_host(page):
+            return Manual("form_changed")
         await apply_fill(page, plan.fills)
         if plan.resume is not None:
             await upload_document(page, plan.resume, document)
         if await self.captcha_visible(page):
             return Manual("captcha_present")
         button = await _first_visible(page, self.submit_selectors)
-        if button is None:
+        if button is None or not self.on_apply_host(page):
             return Manual("form_changed")
 
         proof = {

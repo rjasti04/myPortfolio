@@ -316,6 +316,71 @@ async def test_special_answers_are_not_released_unless_saved(async_client):
 
 
 @pytest.mark.asyncio
+async def test_a_special_answer_saved_for_one_company_is_not_released_to_another(async_client):
+    """The wording fallback reads only the user's global answers and the ones scoped to this application's
+    company: what was saved only for Acme does not reach Beta's form."""
+    account, application_id, token = await _setup(async_client)
+    application = await _app(application_id)
+    other = "acme-elsewhere" if application.company_key != "acme-elsewhere" else "beta-elsewhere"
+    field = [{"ref": "g", "label": "Gender", "type": "eeo", "required": False, "options": GENDER_OPTIONS}]
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        await answers_service.put_answer(db, user, "custom:gender", AnswerIn(
+            scope=f"company:{other}", answer_mode="saved", value="Female", question_text="Gender",
+            question_options=GENDER_OPTIONS, special=True,
+        ))
+    async with running_broker() as path:
+        client = BrokerClient(path)
+        reply = await client.resolve_fields(_subject(application_id), token, field)
+        assert reply == [{"ref": "g", "status": "decline", "value": "Decline to self-identify"}]
+        # Scoped to this application's own company, the same row speaks.
+        async with db_session() as db:
+            user = await db.get(User, account.user_id)
+            await answers_service.put_answer(db, user, "custom:gender", AnswerIn(
+                scope=f"company:{application.company_key}", answer_mode="saved", value="Male", question_text="Gender",
+                question_options=GENDER_OPTIONS, special=True,
+            ))
+        reply = await client.resolve_fields(_subject(application_id), token, field)
+        assert reply == [{"ref": "g", "status": "value", "value": "Male"}]
+        await client.close()
+
+
+def test_the_wording_index_prefers_this_companys_answer_over_a_global_one():
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(question_key="a", scope="global", match_hash="h"),
+        SimpleNamespace(question_key="b", scope="company:acme", match_hash="h"),
+        SimpleNamespace(question_key="c", scope="company:beta", match_hash="h"),
+        SimpleNamespace(question_key="d", scope="global", match_hash="other"),
+        SimpleNamespace(question_key="e", scope="company:beta", match_hash="beta-only"),
+    ]
+    assert {k: v.question_key for k, v in answers_service.hash_index(rows, "acme").items()} == {"h": "b", "other": "d"}
+    assert {k: v.question_key for k, v in answers_service.hash_index(rows, "beta").items()} == {
+        "h": "c", "other": "d", "beta-only": "e"}
+    assert {k: v.question_key for k, v in answers_service.hash_index(rows, None).items()} == {"h": "a", "other": "d"}
+
+
+@pytest.mark.asyncio
+async def test_report_needs_input_is_refused_once_the_click_is_journaled(async_client):
+    """After the click only `submit_uncertain` may follow: a question would route the user through an approval
+    and a second click."""
+    account, application_id, token = await _setup(async_client)
+    async with db_session() as db:
+        row = await db.get(HunterApplication, application_id)
+        row.submit_clicked_at = row.first_click_at = utcnow()
+        await db.commit()
+    async with running_broker() as path:
+        client = BrokerClient(path)
+        with pytest.raises(BrokerError) as refused:
+            await client.report_needs_input(_subject(application_id), token, [{"label": "Anything else?"}])
+        await client.close()
+    assert refused.value.code == protocol.BAD_ARGS
+    after = await _app(application_id)
+    assert after.status == "submitting" and after.lease_token == token
+
+
+@pytest.mark.asyncio
 async def test_report_needs_input_clears_approval(async_client):
     account, application_id, token = await _setup(async_client)
     before = await _app(application_id)

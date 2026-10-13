@@ -197,6 +197,18 @@ def core_keys_for(regions: Optional[Iterable[str]]) -> list[str]:
     return [entry["key"] for entry in catalog.for_regions(regions or []) if entry["key"] in core]
 
 
+def hash_index(rows: Iterable[HunterAnswer], company_key: Optional[str]) -> dict[str, HunterAnswer]:
+    """`match_hash -> answer` over the rows that may speak for this application: the user's global answers
+    and the ones scoped to *this* company, the company's winning over a global one for the same wording. A
+    row scoped to another company is never in it (what the user saved only for Acme is not Beta's)."""
+    company_scope = f"company:{company_key}" if company_key else None
+    index: dict[str, HunterAnswer] = {}
+    for row in sorted(rows, key=lambda r: (r.scope == company_scope, r.question_key)):
+        if row.match_hash and (row.scope == "global" or row.scope == company_scope):
+            index[row.match_hash] = row  # later (company-scoped) rows override earlier (global) ones
+    return index
+
+
 async def plan(
     db: AsyncSession,
     user_id,
@@ -214,7 +226,7 @@ async def plan(
     """
     rows = (await db.execute(select(HunterAnswer).where(HunterAnswer.user_id == user_id))).scalars().all()
     by_key: dict[tuple[str, str], HunterAnswer] = {(row.question_key, row.scope): row for row in rows}
-    by_hash = {row.match_hash: row for row in rows if row.match_hash}
+    by_hash = hash_index(rows, company_key)
     company_scope = f"company:{company_key}" if company_key else None
 
     questions = form_questions or [

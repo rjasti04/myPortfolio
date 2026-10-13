@@ -362,7 +362,9 @@ async def process_message(
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 
-async def _gmail_messages(db: AsyncSession, connection: HunterMailConnection) -> list[tuple[bytes, str, str]]:
+async def _gmail_messages(
+    db: AsyncSession, connection: HunterMailConnection
+) -> tuple[list[tuple[bytes, str, str]], Optional[dict]]:
     refresh = await mail_connect.current_secret(db, connection)
     if not refresh:
         raise RuntimeError("no_refresh_token")
@@ -389,14 +391,16 @@ async def _gmail_messages(db: AsyncSession, connection: HunterMailConnection) ->
         newest = after
         for item in listing.json().get("messages", []):
             detail = await client.get(f"{GMAIL_API}/messages/{item['id']}", params={"format": "raw"}, headers=headers)
+            if detail.status_code == 404:
+                continue  # deleted since it was listed
             if detail.status_code != 200:
-                continue
+                # Not "no mail": a pass that skips it would move the cursor past it for good.
+                raise RuntimeError("gmail_fetch_failed")
             payload = detail.json()
             raw = base64.urlsafe_b64decode(payload["raw"] + "=" * (-len(payload["raw"]) % 4))
             found.append((raw, payload.get("id"), payload.get("threadId")))
             newest = max(newest, int(payload.get("internalDate", 0)) // 1000)
-    connection.sync_cursor = {**cursor, "gmail_after": newest}
-    return found
+    return found, {**cursor, "gmail_after": newest}
 
 
 GRAPH_API = "https://graph.microsoft.com/v1.0"
@@ -455,8 +459,12 @@ async def _graph_access_token(client: httpx.AsyncClient, db: AsyncSession, conne
     return access
 
 
-async def _graph_messages(db: AsyncSession, connection: HunterMailConnection) -> list[tuple[bytes, str, str]]:
-    """New inbox mail through Graph's delta query (R76).
+async def _graph_messages(
+    db: AsyncSession, connection: HunterMailConnection
+) -> tuple[list[tuple[bytes, str, str]], Optional[dict]]:
+    """New inbox mail through Graph's delta query (R76), and the cursor to store once all of it has been
+    processed (None: keep the one the connection has). The cursor is the caller's to apply: advancing it
+    before the batch is processed would drop the rest of the batch if one message failed.
 
     The cursor keeps the round's `deltaLink` (`graph_delta`), or - when a pass
     stopped at `FETCH_LIMIT` part-way through a round - its `nextLink`
@@ -512,13 +520,18 @@ async def _graph_messages(db: AsyncSession, connection: HunterMailConnection) ->
         found = []
         for message_id, conversation in ids:
             raw = await get(f"{GRAPH_API}/me/messages/{quote(message_id, safe='')}/$value")
-            if raw.status_code == 200 and raw.content:
+            if raw.status_code == 404:
+                continue  # deleted since the delta listed it
+            if raw.status_code != 200:
+                # Throttling or a 5xx is not "no mail": the cursor must not move past the message.
+                raise RuntimeError("graph_fetch_failed")
+            if raw.content:
                 found.append((raw.content, message_id, conversation))
     if delta_link:
-        connection.sync_cursor = {"graph_delta": delta_link}
-    elif next_link:
-        connection.sync_cursor = {**cursor, "graph_next": next_link}
-    return found
+        return found, {"graph_delta": delta_link}
+    if next_link:
+        return found, {**cursor, "graph_next": next_link}
+    return found, None
 
 
 def _imap_messages(host, port, username, password, last_uid: int, since) -> list[tuple[int, bytes]]:
@@ -552,13 +565,18 @@ async def sync_connection(db: AsyncSession, connection: HunterMailConnection, us
     processed = 0
     if connection.provider in ("gmail_oauth", "ms_graph_oauth"):
         reader = _gmail_messages if connection.provider == "gmail_oauth" else _graph_messages
-        for raw, provider_id, thread in await reader(db, connection):
+        messages, next_cursor = await reader(db, connection)
+        for raw, provider_id, thread in messages:
             facts = mail_rules.parse(
                 raw, trusted_authserv_id=trusted, provider_message_id=provider_id, thread_key=thread,
                 authserv_id_optional=connection.provider in ID_OPTIONAL_PROVIDERS,
             )
             await process_message(db, user, connection, facts)
             processed += 1
+        # Only now: a failure above leaves the cursor where it was, and `process_message` is idempotent
+        # (dedup on the internet message id), so the next pass re-reads the batch safely.
+        if next_cursor is not None:
+            connection.sync_cursor = next_cursor
     elif connection.provider == "imap_app_password":
         password = await mail_connect.current_secret(db, connection)
         cursor = connection.sync_cursor or {}

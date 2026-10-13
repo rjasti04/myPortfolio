@@ -162,11 +162,18 @@ async def _check_guards(conn, role: str) -> list[str]:
     if memberships:
         names = ", ".join(sorted(row["rolname"] for row in memberships))
         failures.append(f"{role} is a member of {names}: SET ROLE would step outside the guards; it must have no memberships")
-    for (table, trigger), function in sorted(wg.GUARD_TRIGGERS.items()):
+    # An operator or object the worker can create next to the catalog could shadow the operators a guard uses.
+    for schema in ("public", wg.SCHEMA):
+        if await conn.fetchval("SELECT has_schema_privilege($1, $2, 'CREATE')", role, schema):
+            failures.append(f"{role} can CREATE in schema {schema}: it could shadow what a guard calls")
+    if await conn.fetchval("SELECT has_database_privilege($1, current_database(), 'CREATE')", role):
+        failures.append(f"{role} can CREATE schemas in this database: it could shadow what a guard calls")
+    for (table, trigger), (function, event) in sorted(wg.GUARD_TRIGGERS.items()):
         row = await conn.fetchrow(
             "SELECT t.tgenabled::text AS tgenabled, p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS function_owner,"
             "       pg_get_userbyid(c.relowner) AS table_owner, (t.tgtype & 2) <> 0 AS before_row,"
-            "       (t.tgtype & 16) <> 0 AS on_update"
+            "       (t.tgtype & 1) <> 0 AS for_row, (t.tgtype & 4) <> 0 AS on_insert, (t.tgtype & 16) <> 0 AS on_update,"
+            "       coalesce(p.proconfig, ARRAY[]::text[]) AS config"
             "  FROM pg_trigger t"
             "  JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace"
             "  JOIN pg_proc p ON p.oid = t.tgfoid"
@@ -183,8 +190,11 @@ async def _check_guards(conn, role: str) -> list[str]:
             failures.append(f"{label}: runs {row['proname']}, expected {function}")
         if row["prosecdef"]:
             failures.append(f"{label}: the function is SECURITY DEFINER, so current_user would not be the worker")
-        if not (row["before_row"] and row["on_update"]):
-            failures.append(f"{label}: must be BEFORE UPDATE FOR EACH ROW")
+        fires = row["on_insert"] if event == "INSERT" else row["on_update"]
+        if not (row["before_row"] and row["for_row"] and fires):
+            failures.append(f"{label}: must be BEFORE {event} FOR EACH ROW")
+        if "search_path=pg_catalog, pg_temp" not in row["config"]:
+            failures.append(f"{label}: the function does not pin search_path = pg_catalog, pg_temp")
         if role in (row["function_owner"], row["table_owner"]):
             failures.append(f"{label}: {role} owns the table or the function and could drop the guard")
     return failures

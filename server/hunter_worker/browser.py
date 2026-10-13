@@ -78,6 +78,7 @@ class BrowserJob:
         self.blocked = 0
         self.blocked_urls: deque = deque(maxlen=50)
         self.navigations = 0
+        # Set when a navigation was refused: the 15-navigation limit, or a redirect to an undeclared host.
         self.navigation_limit_hit = False
         # Bounded, for diagnostics and `submitted_to`. Evidence a decision rests on is
         # counted in `watch_requests`, which a flood of later requests cannot evict.
@@ -128,6 +129,27 @@ class BrowserJob:
         if self.responder is not None and await self.responder(route, request):
             return
         await route.continue_()
+
+    async def on_request(self, request: Any) -> None:
+        """The context's `request` event, which - unlike the route handler - also fires for each hop
+        of a redirect. Playwright's route handler sees only the first URL of a redirect chain, so a
+        3xx from a declared host to anywhere else reaches Chromium unchecked. A hop that fails the
+        guard ends the job's browsing: egress is frozen, the page is closed and the run ends as a
+        refused navigation. (The unit's `IPAddressDeny` still holds the private ranges, and the
+        adapters type only while the main frame is on a declared host.)"""
+        if getattr(request, "redirected_from", None) is None:
+            return
+        if guard.allowed(request.url, self.hosts, request.resource_type):
+            return
+        self._block(request.url)
+        self.navigation_limit_hit = True
+        self.freeze()
+        page = self.page
+        if page is not None:
+            try:
+                await page.close()
+            except Exception:  # noqa: BLE001 - already gone is as closed as it gets
+                pass
 
     async def _websocket(self, ws: Any) -> None:
         # No vendor form needs one; refusing them all keeps the guard simple.
@@ -180,6 +202,7 @@ class WorkerBrowser:
         try:
             context.set_default_timeout(ACTION_TIMEOUT_MS)
             context.set_default_navigation_timeout(ACTION_TIMEOUT_MS)
+            context.on("request", job.on_request)
             await context.route("**/*", job._route)
             route_web_socket = getattr(context, "route_web_socket", None)
             if route_web_socket is not None:

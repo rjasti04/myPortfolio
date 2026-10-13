@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from server.hunter_worker import adapters
-from server.hunter_worker.adapters.base import PROOF_KEYS, Manual, NeedsInput, Submitted, Uncertain
+from server.hunter_worker.adapters.base import PROOF_KEYS, Manual, NeedsInput, Retry, Submitted, Uncertain
 from tests.backend.hunter_form_site import (
     CODE,
     LABELS,
@@ -223,6 +223,33 @@ async def test_a_flood_of_later_requests_cannot_hide_a_submit_that_was_sent(vend
     assert len(site.submitted()) == 1
     assert len(job.requests) == 500  # the bounded log did overflow
     assert outcome == Uncertain()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_a_redirect_to_an_undeclared_host_ends_the_run_before_anything_is_typed(vendor):
+    """Playwright's route handler never sees the second hop of a redirect: the job's `request` listener does."""
+    site = FormSite(VENDORS[vendor], scenario="offsite_redirect")
+    broker = FakeBroker()
+    async with _session(vendor, site) as (adapter, job):
+        outcome = await adapter.run(fake_context(site, job, broker))
+        assert outcome == Retry("navigation_blocked")
+        assert job.frozen and job.blocked >= 1
+        assert "https://careers.evil.example/apply" in job.blocked_urls
+    assert not broker.seen and not _journal(broker) and not site.posts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_nothing_is_typed_while_the_main_frame_is_off_the_vendors_apply_hosts(vendor):
+    """A declared captcha or asset host may answer a navigation, but the form there is not the vendor's."""
+    adapter_probe = _adapter(vendor)
+    offhost = sorted(adapter_probe.hosts - adapter_probe.apply_hosts)[0]
+    offhost = offhost.removeprefix("*.")
+    site = FormSite(VENDORS[vendor], scenario="offhost_form", offhost=offhost)
+    outcome, site, broker, _job, typed_nothing = await _run(vendor, scenario="offhost_form", offhost=offhost)
+    assert outcome == Manual("form_changed")
+    assert typed_nothing is True and not _journal(broker) and not site.posts
 
 
 @pytest.mark.asyncio

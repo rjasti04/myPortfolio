@@ -36,7 +36,7 @@ ALL_COLUMNS: Optional[tuple[str, ...]] = None
 APPLICATION_UPDATE_COLUMNS = (
     "status", "status_changed_at", "block_reason", "scheduled_at", "lease_owner", "lease_token",
     "lease_expires_at", "attempt_count", "submit_started_at", "first_click_at", "submit_clicked_at",
-    "awaiting_code_until", "last_error", "executor", "portal_account_id", "portal_job_ref",
+    "awaiting_code_until", "last_error", "executor", "portal_job_ref",
     "portal_status_raw", "portal_status_at", "version", "updated_at",
 )
 # Identity and contact fields reach the worker only through the broker.
@@ -87,9 +87,13 @@ FORBIDDEN = frozenset({
 # `states.PHASE2_TRANSITIONS['worker']` allows, so a worker with its own database
 # credentials still cannot mark an application submitted or put a submitted one
 # back for a second click. (table, trigger) -> function; all in the hunter schema.
-GUARD_TRIGGERS: dict[tuple[str, str], str] = {
-    ("applications", "trg_hunter_worker_application_guard"): "guard_worker_application_update",
-    ("portal_accounts", "trg_hunter_worker_portal_account_guard"): "guard_worker_portal_account_update",
+# (table, trigger) -> (function, event): UPDATE guards on the two tables the worker moves, and INSERT guards on the
+# two it appends to, so a ledger row or a portal suggestion it forges still says only what it may.
+GUARD_TRIGGERS: dict[tuple[str, str], tuple[str, str]] = {
+    ("applications", "trg_hunter_worker_application_guard"): ("guard_worker_application_update", "UPDATE"),
+    ("portal_accounts", "trg_hunter_worker_portal_account_guard"): ("guard_worker_portal_account_update", "UPDATE"),
+    ("application_events", "trg_hunter_worker_event_guard"): ("guard_worker_event_insert", "INSERT"),
+    ("status_suggestions", "trg_hunter_worker_suggestion_guard"): ("guard_worker_suggestion_insert", "INSERT"),
 }
 
 # Never granted on anything, checked positively by the CI script.

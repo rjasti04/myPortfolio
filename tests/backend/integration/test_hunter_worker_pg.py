@@ -189,6 +189,11 @@ async def test_the_worker_role_cannot_make_forbidden_moves():
         assert await _refused(
             worker, "UPDATE hunter.applications SET submit_clicked_at=now() - interval '1 day' WHERE id=:id", id=clicked)
         assert await _refused(worker, "UPDATE hunter.applications SET first_click_at=NULL WHERE id=:id", id=clicked)
+        # The click cannot be unwritten in the very statement that leaves `submitting` either: the next
+        # transition's own check would otherwise never see it.
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET status='awaiting_verification', submit_clicked_at=NULL,"
+            " lease_token=NULL, lease_expires_at=NULL WHERE id=:id", id=clicked)
         assert await _refused(worker, "UPDATE hunter.applications SET attempt_count=0 WHERE id=:id", id=clicked)
         assert await _refused(
             worker, "UPDATE hunter.applications SET submit_clicked_at=NULL, first_click_at=NULL, attempt_count=0"
@@ -254,6 +259,78 @@ async def _account(owner, user_id, state: str, **flags) -> uuid.UUID:
              "bot": flags.get("bot", True), "checks": flags.get("checks", False)})
         await db.commit()
     return account_id
+
+
+@pytest.mark.asyncio
+async def test_the_worker_role_cannot_forge_ledger_rows_or_portal_suggestions():
+    owner_engine, owner = _factory()
+    worker_engine, worker = _factory(PG_ROLE or "hunter_worker")
+    try:
+        user_id, other_id = await _seed(owner, users=2, rows_per_user=3)
+        account_id = uuid.uuid4()
+        async with owner() as db:
+            ids = (await db.execute(select(HunterApplication.id).where(HunterApplication.user_id == user_id)
+                                    .order_by(HunterApplication.id))).scalars().all()
+            other_app = (await db.execute(select(HunterApplication.id).where(HunterApplication.user_id == other_id)
+                                          .limit(1))).scalar_one()
+            portal_app, plain_app = ids[0], ids[1]
+            await db.execute(text(
+                "INSERT INTO hunter.portal_accounts (id, user_id, vendor, portal_key, login_email, origin, state)"
+                " VALUES (:id, :user_id, 'workday', 'acme:ext', 'a@example.com', 'bot_created', 'active')"),
+                {"id": account_id, "user_id": user_id})
+            await db.execute(text(
+                "UPDATE hunter.applications SET status='submitted', submitted_at=now(), portal_account_id=:a WHERE id=:id"),
+                {"a": account_id, "id": portal_app})
+            await db.execute(text("UPDATE hunter.applications SET status='submitted', submitted_at=now() WHERE id=:id"),
+                             {"id": plain_app})
+            await db.commit()
+
+        event = ("INSERT INTO hunter.application_events (application_id, user_id, event_type, actor, created_at, updated_at)"
+                 " VALUES (:app, :user, :type, :actor, now(), now())")
+        # The ledger: the worker's own lease, click and transition events, for the user the application is.
+        assert await _allowed(worker, event, app=portal_app, user=user_id, type="submit_clicked", actor="worker")
+        assert await _refused(worker, event, app=portal_app, user=user_id, type="submit_clicked", actor="user")
+        assert await _refused(worker, event, app=portal_app, user=user_id, type="auto_approved", actor="worker")
+        assert await _refused(worker, event, app=other_app, user=user_id, type="transition", actor="worker")
+
+        suggestion = (
+            "INSERT INTO hunter.status_suggestions (id, user_id, application_id, source, source_ref, from_state, to_state,"
+            " confidence, rule_id, status, created_at, updated_at) VALUES (gen_random_uuid(), :user, :app, :source, 'x',"
+            " :from_state, :to_state, :confidence, 'portal_exact', :status, now(), now())"
+        )
+        good = {"user": user_id, "app": portal_app, "source": "portal", "from_state": "submitted",
+                "to_state": "interviewing", "confidence": 1.00, "status": "pending"}
+        assert await _allowed(worker, suggestion, **good)
+        assert await _allowed(worker, suggestion, **{**good, "confidence": 0.60, "to_state": "rejected"})
+        for bad in (
+            {"to_state": "queued"},  # a state the scraper never means: it would re-arm the application
+            {"to_state": "submitted"},
+            {"source": "mail"},
+            {"status": "auto_applied"},
+            {"confidence": 0.99},
+            {"from_state": "responded"},  # not the state the application is in
+            {"app": plain_app},  # no portal account behind it
+            {"app": other_app},  # another user's application
+        ):
+            assert await _refused(worker, suggestion, **{**good, **bad}), bad
+    finally:
+        await owner_engine.dispose()
+        await worker_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_guard_functions_pin_their_search_path():
+    owner_engine, owner = _factory()
+    try:
+        async with owner() as db:
+            rows = (await db.execute(text(
+                "SELECT p.proname, p.proconfig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+                " WHERE n.nspname = 'hunter' AND p.proname LIKE 'guard_worker_%'"))).all()
+        assert len(rows) == 4
+        for name, config in rows:
+            assert "search_path=pg_catalog, pg_temp" in (config or []), name
+    finally:
+        await owner_engine.dispose()
 
 
 @pytest.mark.asyncio
