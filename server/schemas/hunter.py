@@ -298,8 +298,9 @@ class SearchBoard(BaseModel):
 
     @model_validator(mode="after")
     def _region_fits(self):
-        if self.ats == "ashby" and self.region != "global":
-            raise ValueError("ashby has no regional boards")
+        if self.ats in ("greenhouse", "ashby") and self.region != "global":
+            # Only Lever's list API has a regional host on the allowlist (R77).
+            raise ValueError(f"{self.ats} has no regional boards")
         if self.ats in ("greenhouse", "lever"):
             # Their slugs are case-insensitive; one spelling keeps one board row.
             self.token = self.token.lower()

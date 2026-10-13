@@ -227,6 +227,15 @@ async def test_a_flood_of_later_requests_cannot_hide_a_submit_that_was_sent(vend
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_a_page_with_more_than_400_controls_is_not_an_application_form(vendor):
+    extra = "".join(f'<input name="filler_{n}" type="text" aria-label="Filler {n}">' for n in range(401))
+    outcome, site, broker, _job, typed_nothing = await _run(vendor, extra=extra)
+    assert outcome == Manual("form_changed")
+    assert typed_nothing is True and not broker.seen and not _journal(broker) and not site.posts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
 async def test_an_agreement_that_mentions_a_special_category_is_still_a_consent(vendor):
     extra = (
         '<div class="field"><label><input id="q_vol" name="question_9998" type="checkbox" required>'

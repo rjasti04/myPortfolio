@@ -160,7 +160,7 @@ describe('Hunter Searches (R41)', () => {
 describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
   const BOARDED = () => ({
     ...SEARCH(),
-    criteria: { ...SEARCH().criteria, boards: [{ ats: 'greenhouse', token: 'acme', region: 'eu' }, { ats: 'ashby', token: 'beta', region: 'global' }], hide_ghost: true, require_salary: false },
+    criteria: { ...SEARCH().criteria, boards: [{ ats: 'lever', token: 'acme', region: 'eu' }, { ats: 'ashby', token: 'beta', region: 'global' }], hide_ghost: true, require_salary: false },
   });
   const STATUS = (over = {}) => ({
     search_id: 's1', name: 'Data roles', paused: false, boards: 2, last_polled_at: '2026-10-07T10:00:00Z',
@@ -264,7 +264,7 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     const body = bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]);
     assert.deepEqual(Object.keys(body), ['criteria']);
     assert.deepEqual(body.criteria.boards, [
-      { ats: 'greenhouse', token: 'acme', region: 'eu' },
+      { ats: 'lever', token: 'acme', region: 'eu' },
       { ats: 'lever', token: 'gamma', region: 'global' },
     ]);
   });

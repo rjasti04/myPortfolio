@@ -43,7 +43,9 @@ def test_the_matrix_is_r50():
     # Identity and contact fields reach the worker only through the broker.
     profile = set(wg.HUNTER_GRANTS["profiles"]["SELECT"])
     assert not profile & {"legal_first_name", "legal_last_name", "contact_email", "phone_e164", "links"}
-    assert set(wg.HUNTER_GRANTS["profiles"]["UPDATE"]) == {"next_eligible_at", "updated_at"}
+    # Read-only: nothing the worker does writes a profile, so a compromised worker cannot
+    # park a user's queue by moving `next_eligible_at`.
+    assert set(wg.HUNTER_GRANTS["profiles"]) == {"SELECT"}
     assert set(wg.HUNTER_GRANTS["documents"]) == {"SELECT"}
     assert "structured" not in wg.HUNTER_GRANTS["documents"]["SELECT"]
     assert wg.PUBLIC_GRANTS == {"users": {"SELECT": ("id", "is_active", "deleted_at")}}

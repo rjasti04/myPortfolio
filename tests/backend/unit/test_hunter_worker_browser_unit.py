@@ -144,11 +144,13 @@ class StubRoute:
 
 
 class StubRequest:
-    def __init__(self, url, method="GET"):
-        self.url, self.method, self.resource_type = url, method, "fetch"
+    def __init__(self, url, method="GET", *, navigation=False):
+        self.url, self.method, self.resource_type = url, method, "document" if navigation else "fetch"
+        self.navigation = navigation
+        self.frame = type("Frame", (), {"parent_frame": None})()
 
     def is_navigation_request(self):
-        return False
+        return self.navigation
 
 
 def _job(hosts=("form.example",)):
@@ -194,3 +196,21 @@ def test_not_submitted_becomes_uncertain_when_a_request_slipped_out_before_the_f
     assert FormAdapter._refused(ctx, lambda: True, "form_validation") == Uncertain()
     # No log to read: never tell the user it was not sent.
     assert FormAdapter._refused(ctx, lambda: None, "captcha_present") == Uncertain()
+
+
+@pytest.mark.asyncio
+async def test_the_sixteenth_main_frame_navigation_is_aborted_and_flagged():
+    job = _job()
+    for n in range(browser.NAVIGATION_LIMIT):
+        route = StubRoute()
+        await job._route(route, StubRequest(f"https://form.example/step{n}", navigation=True))
+        assert route.verdict == ("continue", None)
+    assert not job.navigation_limit_hit
+    route = StubRoute()
+    await job._route(route, StubRequest("https://form.example/one-too-many", navigation=True))
+    assert route.verdict == ("abort", "blockedbyclient")
+    assert job.navigation_limit_hit and job.blocked == 1
+    # Sub-resource requests are not navigations and are not counted against the cap.
+    route = StubRoute()
+    await job._route(route, StubRequest("https://form.example/api"))
+    assert route.verdict == ("continue", None)

@@ -92,7 +92,7 @@ const sameCriteria = (a, b) => {
 export const BOARD_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 /** `MAX_SEARCH_BOARDS`. */
 export const MAX_BOARDS = 50;
-const REGIONAL = new Set(["greenhouse", "lever"]);
+const REGIONAL = new Set(["lever"]);
 
 /**
  * The boards editor: one fieldset per board (type, token, and a region for

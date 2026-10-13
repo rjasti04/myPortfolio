@@ -137,8 +137,9 @@ def test_a_board_token_is_a_bare_slug(bad):
 def test_boards_are_bounded_distinct_and_regional_only_where_the_vendor_is():
     with pytest.raises(ValidationError):
         SearchCriteria(boards=[{"ats": "lever", "token": f"t{n}"} for n in range(51)])
-    with pytest.raises(ValidationError):
-        SearchCriteria(boards=[{"ats": "ashby", "token": "acme", "region": "eu"}])
+    for ats in ("ashby", "greenhouse"):  # no regional list host on the allowlist
+        with pytest.raises(ValidationError):
+            SearchCriteria(boards=[{"ats": ats, "token": "acme", "region": "eu"}])
     criteria = SearchCriteria(boards=[{"ats": "lever", "token": "Acme"}, {"ats": "lever", "token": "acme"}])
     assert [(b.ats, b.token, b.region) for b in criteria.boards] == [("lever", "acme", "global")]
 
@@ -540,8 +541,7 @@ async def test_an_off_allowlist_host_or_a_bad_token_is_never_fetched(async_clien
 
 
 def test_list_urls_are_on_the_allowlist():
-    for ats, region in (("greenhouse", "global"), ("greenhouse", "eu"), ("lever", "global"), ("lever", "eu"),
-                        ("ashby", "global")):
+    for ats, region in (("greenhouse", "global"), ("lever", "global"), ("lever", "eu"), ("ashby", "global")):
         assert fetch.host_allowed(discovery.list_url(HunterBoard(ats=ats, region=region, board_token="acme")))
 
 

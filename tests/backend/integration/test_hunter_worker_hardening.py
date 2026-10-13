@@ -259,6 +259,46 @@ async def test_sigterm_after_the_click_gives_up_after_the_grace(async_client):
     assert (await _row(job.subject_id)).status == "submit_uncertain"
 
 
+class SlowAdapter(ScriptedAdapter):
+    """An adapter whose job budget is a fraction of a second (R65)."""
+
+    job_timeout_seconds = 0.4
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_outruns_its_budget_before_the_click_is_retried_as_page_timeout(async_client):
+    job = await _claim(async_client)
+    adapter = SlowAdapter(before_click=30)
+    runner = _runner(FakeBroker(), adapter, code_wait_seconds=0)
+    started = asyncio.get_running_loop().time()
+    assert await runner.run_application(job) == "scheduled"
+    assert asyncio.get_running_loop().time() - started < 10
+    assert adapter.cancelled and not adapter.clicked
+    row = await _row(job.subject_id)
+    assert row.status == "scheduled" and row.block_reason == "page_timeout" and row.lease_token is None
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_outruns_its_budget_after_the_click_is_uncertain_never_retried(async_client):
+    job = await _claim(async_client)
+    adapter = SlowAdapter(after_click=30)
+    runner = _runner(FakeBroker(), adapter, code_wait_seconds=0)
+    assert await runner.run_application(job) == "submit_uncertain"
+    assert adapter.clicked and adapter.cancelled
+    assert (await _row(job.subject_id)).status == "submit_uncertain"
+    assert await _clicks(job.subject_id) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_code_wait_is_part_of_the_job_budget(async_client):
+    """A post-submit code may take `code_wait_seconds`: the budget is the adapter's plus that."""
+    job = await _claim(async_client)
+    adapter = SlowAdapter(after_click=1.2)  # past 0.4 s, inside 0.4 + 5
+    runner = _runner(FakeBroker(), adapter, code_wait_seconds=5)
+    assert await runner.run_application(job) == "submitted"
+    assert not adapter.cancelled
+
+
 # --- 7, 8. the heartbeat ------------------------------------------------------------------
 
 

@@ -250,7 +250,7 @@ def _jobs_of(data: Any) -> list:
 
 
 def _greenhouse(board: HunterBoard, data: Any) -> list[Listed]:
-    host = "job-boards.eu.greenhouse.io" if board.region == "eu" else "boards.greenhouse.io"
+    host = "boards.greenhouse.io"
     found = []
     for job in _jobs_of(data):
         if not isinstance(job, dict) or not str(job.get("id", "")).isdigit():

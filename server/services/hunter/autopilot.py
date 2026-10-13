@@ -19,10 +19,10 @@ and skipped under TESTING. Each pass runs these steps in order:
 
 Every step takes `(session_factory, now)`, so a test drives one at a time on
 the test session. Each opens a fresh session per user and catches per user, so
-one user's failure - or one step's - stops nothing else. Only the reaper, the
-verification timeouts and the sweeps run while `HUNTER_WORKER_ENABLED` is
-false: they only ever hand work back or stop it, so they are harmless without a
-worker.
+one user's failure - or one step's - stops nothing else. The reaper, the
+verification timeouts and the sweeps schedule nothing: they only hand work back
+or stop it. The whole loop starts only when `HUNTER_WORKER_ENABLED` is true
+(`server/main.py`).
 """
 
 import asyncio
@@ -133,9 +133,8 @@ async def anomaly_sweep(session_factory: Callable, now: datetime) -> None:
     """For every user with a recent move out of `submitting` (the worker's
     own, or the broker's): any `submit_uncertain` among them pauses at once
     and is audited (`leases.pause_on_uncertain`), else a run of anomalies
-    does (`leases.check_anomalies`). The broker also calls the latter right
-    after each outcome; this catches anything that call missed and the
-    worker's own uncertain moves, which nothing else audits."""
+    does (`leases.check_anomalies`). This sweep is the only caller of both, so
+    a pause lands within one pass (30 s) of the outcome that earned it."""
     async with session_factory() as db:
         user_ids = list(
             (

@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 LABELS = (ROOT / "frontend/js/hunter/hunter-labels.js").read_text(encoding="utf-8")
 API = (ROOT / "frontend/js/hunter/hunter-api.js").read_text(encoding="utf-8")
 SERVICES = ROOT / "server/services/hunter"
-RAISE_SITES = [ROOT / "server/routes/hunter_routes.py", *sorted(SERVICES.glob("*.py"))]
+RAISE_SITES = [*sorted((ROOT / "server/routes").glob("hunter*_routes.py")), *sorted(SERVICES.glob("*.py"))]
 
 
 def source(name: str) -> str:
@@ -126,7 +126,7 @@ REGISTRY_BLOCK_REASONS = {
     "form_changed", "form_question_unanswered", "form_validation", "verification_timeout",
     "portal_login_failed", "portal_account_pending", "consent_text_unrecognised", "login_wall",
     "adapter_error", "page_timeout", "navigation_blocked", "confirmation_missing", "ghost_suspected",
-    "salary_below_min", "salary_missing",
+    "salary_below_min", "salary_missing", "package_changed", "document_mismatch",
 }
 REGISTRY_ERROR_CODES = {
     "profile_incomplete", "no_active_resume", "terms_not_acknowledged", "not_scheduled", "not_uncertain",

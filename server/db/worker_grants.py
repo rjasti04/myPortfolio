@@ -50,7 +50,6 @@ PROFILE_SELECT_COLUMNS = (
     # turned it off or whose consent lapsed. The broker re-checks the exact version.
     "portal_automation", "portal_consent_version", "portal_consent_at",
 )
-PROFILE_UPDATE_COLUMNS = ("next_eligible_at", "updated_at")
 DOCUMENT_SELECT_COLUMNS = ("id", "user_id", "content", "sha256", "mime", "filename", "locked_at")
 PORTAL_ACCOUNT_UPDATE_COLUMNS = (
     "state", "lease_token", "lease_expires_at", "last_login_at", "last_status_check_at",
@@ -64,7 +63,7 @@ HUNTER_GRANTS: dict[str, dict[str, Optional[tuple[str, ...]]]] = {
     "portal_accounts": {"SELECT": ALL_COLUMNS, "UPDATE": PORTAL_ACCOUNT_UPDATE_COLUMNS},
     "application_events": {"SELECT": ALL_COLUMNS, "INSERT": ALL_COLUMNS},
     "status_suggestions": {"INSERT": ALL_COLUMNS},
-    "profiles": {"SELECT": PROFILE_SELECT_COLUMNS, "UPDATE": PROFILE_UPDATE_COLUMNS},
+    "profiles": {"SELECT": PROFILE_SELECT_COLUMNS},
     "documents": {"SELECT": DOCUMENT_SELECT_COLUMNS},
 }
 # In the connection's default schema (`public`): whether the user still exists
