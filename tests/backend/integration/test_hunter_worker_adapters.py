@@ -278,6 +278,37 @@ async def test_marks_a_page_planted_never_steer_the_fill(vendor):
         assert sent.get(name) == values, name
 
 
+LONG_AGREEMENT = "I agree to the terms of this application. " + "It continues with more legal text. " * 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_a_consent_cut_at_the_label_cap_is_never_sent_for_an_answer(vendor):
+    """Only 1,000 characters are read, and an answer is matched on the wording: a cut agreement would match any
+    other form that starts the same way, so it is the user's to finish."""
+    extra = (
+        f'<div class="field"><label><input id="q_long" name="question_9997" type="checkbox" required>'
+        f" {LONG_AGREEMENT} *</label></div>"
+    )
+    outcome, site, broker, _job, typed_nothing = await _run(vendor, FakeBroker(saved_consent=True), extra=extra)
+    assert outcome == Manual("form_changed")
+    assert typed_nothing is True and not _journal(broker) and not site.posts
+    assert not any(LONG_AGREEMENT[:60] in item["label"] for item in broker.seen), "the cut label went to the broker"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_an_optional_cut_consent_stays_unticked(vendor):
+    extra = (
+        f'<div class="field"><label><input id="q_long" name="question_9997" type="checkbox">'
+        f" {LONG_AGREEMENT}</label></div>"
+    )
+    outcome, site, broker, _job, _ = await _run(vendor, FakeBroker(saved_consent=True), extra=extra)
+    assert isinstance(outcome, Submitted), outcome
+    assert "question_9997" not in site.fields_sent() or site.fields_sent()["question_9997"] in ([], [""])
+    assert not any(LONG_AGREEMENT[:60] in item["label"] for item in broker.seen)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("vendor", VENDOR_NAMES)
 async def test_an_agreement_that_mentions_a_special_category_is_still_a_consent(vendor):

@@ -32,6 +32,13 @@ WORKDAY_JOB_TIMEOUT_SECONDS = 600
 # Beyond the shared-memory workaround: no WebRTC path that could reach past the egress policy (it would use
 # UDP and name the host's addresses), and no background fetches (sync, field-trial and component updates,
 # pings) that the route handler never sees.
+# WebRTC's TCP/TURN path opens a connection the route handler never sees and the UDP policy below does not
+# cover, so no page on a declared host gets a peer connection at all.
+NO_WEBRTC = (
+    "for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) {"
+    " try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); }"
+    " catch (error) { /* already locked */ } }"
+)
 CHROMIUM_ARGS = (
     "--disable-dev-shm-usage",
     "--force-webrtc-ip-handling-policy",
@@ -146,7 +153,12 @@ class BrowserJob:
         3xx from a declared host to anywhere else reaches Chromium unchecked. A hop that fails the
         guard ends the job's browsing: egress is frozen, the page is closed and the run ends as a
         refused navigation. (The unit's `IPAddressDeny` still holds the private ranges, and the
-        adapters type only while the main frame is on a declared host.)"""
+        adapters type only while the main frame is on a declared host.)
+
+        This DETECTS; it does not prevent. The event fires as Chromium sends the request, so the first
+        off-host hop can leave (an open redirect on a declared host, reached by script on a declared
+        host, can carry data out in its query). Stopping that needs the allowlist enforced below the
+        browser - an egress proxy that only names the declared hosts (docs/SECURITY.md, known limits)."""
         if getattr(request, "redirected_from", None) is None:
             return
         if guard.allowed(request.url, self.hosts, request.resource_type):
@@ -213,6 +225,7 @@ class WorkerBrowser:
             context.set_default_timeout(ACTION_TIMEOUT_MS)
             context.set_default_navigation_timeout(ACTION_TIMEOUT_MS)
             context.on("request", job.on_request)
+            await context.add_init_script(NO_WEBRTC)
             await context.route("**/*", job._route)
             route_web_socket = getattr(context, "route_web_socket", None)
             if route_web_socket is not None:

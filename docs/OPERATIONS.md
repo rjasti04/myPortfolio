@@ -519,12 +519,14 @@ this order:
    run either, and the reaper is its first step.
 2. **The unit.** `systemctl status hunter-worker`, then
    `journalctl -u hunter-worker.service -n 60`.
-   - Exit status 78, "refusing to start": `worker.env` holds something the
-     worker must never see (an AWS credential variable, `JWT_SECRET` or a
-     `HUNTER_…KMS_KEY_ID`, listed in step 3 of [Set up the Hunter worker](#set-up-the-hunter-worker);
-     the message names the variable, never its value) or
-     a value it cannot use (a non-integer, `HUNTER_LEASE_SECONDS` under 30, a
-     malformed `HUNTER_PORTAL_CONSENT_SHA256`). `RestartPreventExitStatus=78`
+   - Exit status 78. With "refusing to start, the environment holds a credential
+     the worker must not", `worker.env` holds something the worker must never see
+     (an AWS credential variable, `JWT_SECRET` or a `HUNTER_…KMS_KEY_ID`, listed in
+     step 3 of [Set up the Hunter worker](#set-up-the-hunter-worker); the message
+     names the variable, never its value). With a bare `hunter-worker: <message>`
+     it holds a value the worker cannot use or lacks one: `DATABASE_URL must be set`,
+     a non-integer, `HUNTER_LEASE_SECONDS must be at least 30`, a malformed
+     `HUNTER_PORTAL_CONSENT_SHA256`. `RestartPreventExitStatus=78`
      stops systemd retrying: fix the file, then restart the unit.
    - `hunter_worker_poll_failed error=…` on every poll: the database. Check
      `DATABASE_URL` and the role's password, then the drop-in. Without
@@ -544,12 +546,16 @@ this order:
    - On disk, `ls -ld /run/hunter-broker` and `ls -l /run/hunter-broker/` show
      the directory `0750`, the socket `0660`, both in `hunter-broker`, and the
      unit lists that group in `SupplementaryGroups`.
-4. **Chromium.** The worker is up and pinging, but every job ends in
-   `hunter_worker_adapter_failed` and `adapter_error`: Chromium is missing, is
-   not what `HUNTER_BROWSER_EXECUTABLE` names, or cannot launch under the unit.
-   Run the spike ([Validate Chromium on the host](#validate-chromium-on-the-host)).
-   Three such outcomes in a row pause that user's automation
-   ([A user's automation paused itself](#a-users-automation-paused-itself)).
+4. **Chromium.** The worker is up and pinging, but every job logs
+   `hunter_worker_adapter_failed`: Chromium is missing, is not what
+   `HUNTER_BROWSER_EXECUTABLE` names, or cannot launch under the unit. Run the
+   spike ([Validate Chromium on the host](#validate-chromium-on-the-host)). An
+   application ends `scheduled (adapter_error)` on its first two attempts, retried
+   after 10 and 20 minutes, and `awaiting_submission (attempts_exhausted)` on the
+   third, which is not an anomaly reason and resets the run. Automation pauses
+   only when three `adapter_error` outcomes fall back to back across one user's
+   applications ([A user's automation paused itself](#a-users-automation-paused-itself)),
+   so a single application never pauses it.
 
 ### An application is `submit_uncertain`
 
@@ -557,10 +563,13 @@ Hunter clicked Submit, or may have, and cannot say the employer received it.
 Nothing automatic leaves this status and nothing retries it, because a second
 click could apply twice; only the user moves it. The worker lands here when the
 page showed no confirmation after the click, when a job outran its budget after
-the click, when `complete_submission` could not be recorded within about a
-minute of broker errors, and when a clicked job is still running
-`HUNTER_SHUTDOWN_GRACE_SECONDS` after SIGTERM. The API's reaper lands here when
-a clicked job's lease expires, which is a worker that was killed or lost.
+the click (or its adapter failed: a clicked job is never rescheduled, so that is
+recorded as `confirmation_missing`, not `page_timeout` or `adapter_error`), when a
+broker stop code reaches a clicked job, when `complete_submission` could not be
+recorded within about a minute of broker errors, and when a clicked job is still
+running `HUNTER_SHUTDOWN_GRACE_SECONDS` after SIGTERM or cannot record its
+result inside the 100 s stop budget that follows it. The API's reaper lands here
+when a clicked job's lease expires, which is a worker that was killed or lost.
 
 The user's automation then pauses (reason `auto_anomaly`), at once when the
 reaper made the move and within one autopilot pass (30 s) when the worker did,
@@ -590,7 +599,7 @@ changed: stop approving that vendor's applications until it is fixed.
 
 | `paused_reason` | Set by | Cleared by |
 | :--- | :--- | :--- |
-| `auto_anomaly` | Three worker outcomes in a row out of `submitting` with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (a success, or an outcome with any other reason, resets the run), or any move to `submit_uncertain`. The API logs `hunter_auto_paused` | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
+| `auto_anomaly` | Three moves in a row out of `submitting`, by the worker or the system (the broker's `submitted`, the reaper's own), with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (a success, or a move with any other reason, such as the worker's `attempts_exhausted` or the reaper's `lease_expired`, resets the run), or any move to `submit_uncertain`. The autopilot's anomaly sweep logs `hunter_auto_paused` (`reason=auto_anomaly` for a run, `reason=submit_uncertain` for a worker's move); a pause the reaper makes logs no such line, and leaves only the `lease_expired` event and the `hunter.worker.submit_uncertain` audit row | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
 | `user` | The user's own Pause | The user's Resume |
 | `account_inactive` | The account lifecycle: soft-deleted, or superuser revoked | A regrant of the role. The user cannot resume it (409 `paused`) |
 
@@ -638,7 +647,7 @@ expired it decides from the click journal:
 | Click recorded (`submit_clicked_at`) | `submit_uncertain` (`lease_expired`), the user's automation paused, never retried |
 | No click, attempts used up (`HUNTER_MAX_ATTEMPTS`, 3) | `awaiting_submission (attempts_exhausted)` |
 | No click, the pace gate or a company cap refuses a new slot | `awaiting_submission`, with the gate's reason |
-| No click otherwise | `scheduled` again at the next pace slot |
+| No click otherwise | `scheduled` again at the next pace slot; if the user is paused by then, back to `ready_for_review` (`auto_paused`) like every other `scheduled` row |
 
 It also clears expired leases on Workday accounts. A row stuck in `submitting`
 longer than a lease means the autopilot is not running (`HUNTER_WORKER_ENABLED`
@@ -676,7 +685,11 @@ Four rows are expected, each `O` (enabled; the script also accepts `A`):
 checks each trigger's event and timing (`BEFORE UPDATE` for the first two,
 `BEFORE INSERT` for the others, `FOR EACH ROW`), its function and pinned
 `search_path`, that the function is not `SECURITY DEFINER`, and that the role owns
-neither the table nor the function. Grants missing because the role was created after the migration ran
+neither the table nor the function. It also fails a role that is a superuser or
+has `CREATEROLE`, `BYPASSRLS` or `REPLICATION` (the guards would not bind it),
+one that is a member of any role (`SET ROLE` would change `current_user` and
+switch the triggers off), and one with `CREATE` on schema `public`, on schema
+`hunter` or on the database (it could shadow what a guard calls). Grants missing because the role was created after the migration ran
 are given by running that revision's `GRANT` block again. Render it from the
 `server` directory with `../.venv/bin/alembic upgrade
 p9e0f1a2b3c4:q0f1a2b3c4d5 --sql` (the same `DATABASE_URL` the deploy uses) and
@@ -698,8 +711,14 @@ reason is the application's `block_reason` or the worker's log:
 | A sign-in failed. The bot gets one attempt: it is spent before the password is released, and a failure turns the bot's access off | `portal_login_failed` | The user fixes the credentials or the portal, then turns "Let Hunter sign in" back on behind a step-up. A failed sign-in (failure count above zero) returns the account to `active` |
 | A sign-in's result never arrived: an `active` account still holding its spent attempt 15 minutes after `last_login_at`. The API logs `hunter_portal_login_unreported` | `portal_login_failed` | The same |
 | 24 hours in `awaiting_verification` with no verification mail | `verification_timeout` | Not the bot-access switch, which leaves a timed-out account where it is. The application is the user's to submit by hand |
-| The worker failed closed creating or verifying the account | `portal_login_failed` | Depends on the reason, which only the worker's journal has: `hunter_worker_account_attention subject=<account id> kind=<account_create or account_verify> reason=<code>`, with `consent_text_unrecognised`, `form_changed`, `form_validation`, `captcha_present`, `login_wall`, `code_host_mismatch` or `verification_failed`. The bot-access switch does not revive the account |
+| The worker failed closed creating or verifying the account | `portal_login_failed` | Depends on the reason, which only the worker's journal has: `hunter_worker_account_attention subject=<account id> kind=<account_create or account_verify> reason=<code>`, with `consent_text_unrecognised`, `form_changed`, `form_validation` (a login error was visible after the click), `captcha_present`, `login_wall`, `code_host_mismatch` or `verification_failed`. The bot-access switch does not revive the account |
 
+The account-create click is journaled first (`portal_account_created`: the
+generated password becomes current and the account moves to
+`awaiting_verification`), so a failure after the click moves it on to
+`needs_attention`. A creation with no visible result, neither the created marker
+nor a login error before the deadline, does not fail closed: the account stays
+`awaiting_verification` until the verification mail arrives or the 24 hours pass.
 A job that hit something transient does not land here: it holds the lease for
 ten minutes (`hunter_worker_account_held`) and tries again. A failed daily status
 check does not change the account's state either; only a sign-in the broker is
@@ -1036,9 +1055,11 @@ pass re-reads the batch (processing is idempotent). The cursor is the round's
 delta link (`graph_delta`) or, when a pass stopped at the 50-message fetch limit
 partway through a round, its next link (`graph_next`); with neither, the first
 sync starts a round filtered to the connection's backfill date. A message fetch
-that answers 404 (deleted since the delta listed it) is skipped; any other
-non-200 answer (throttling, a 5xx) raises `graph_fetch_failed` rather than
-counting as no mail, so the cursor never moves past an unread message. It
+that answers 400, 404 or 410 (deleted since the delta listed it, or a request that
+will never succeed) is skipped and logged as `hunter_mail_message_skipped` (a hash
+of the message id, never the id), so one such message cannot stop the mailbox; any
+other non-200 answer (throttling, a 403, a 5xx) raises `graph_fetch_failed` rather
+than counting as no mail, so the cursor never moves past an unread message. It
 refreshes the token once on a 401; a revoked grant
 marks the connection as needing reconnection (`token_revoked`). Exchange Online
 writes its `Authentication-Results` verdict as the topmost header and often with
@@ -1159,7 +1180,11 @@ down: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
 `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`,
 `JWT_SECRET`, and any name matching `HUNTER_[A-Z0-9_]*KMS_KEY_ID`. They are
 credentials or the pointers to one (a profile, a role, a credentials file); the
-list is fixed, so `AWS_REGION` is not on it. A value the API also reads (`HUNTER_MAX_ATTEMPTS`,
+list is fixed, so `AWS_REGION` is not on it. The worker also exits 78 at startup
+if, on PostgreSQL, its `DATABASE_URL` user is not `hunter_worker` or that role is
+a member of another one: the guard triggers act only for `current_user =
+'hunter_worker'`, so the API's own `DATABASE_URL` in this file would switch them
+off. The message names the user it connected as. A value the API also reads (`HUNTER_MAX_ATTEMPTS`,
 `HUNTER_CONSENT_MAX_AGE_DAYS`, `HUNTER_LEASE_SECONDS`,
 `HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS`) belongs
 here with the same value if you change it from the default
@@ -1323,11 +1348,11 @@ pin it by digest once you have chosen one. The image installs
 `server/requirements.txt` with `--require-hashes`, copies `server/`, runs as the
 image's unprivileged `pwuser` and starts `python -m server.hunter_worker`. It holds
 no secret in any layer: `.containerignore` at the repository root (Podman;
-`.dockerignore` is the same list, for Docker) keeps `.env` and `.env.*` files,
-`.venv`, `*.pem`, `*.key` and `*.p12` out of the build context, so a `server/.env`
-in the checkout is never sent, and a `RUN` step after the `COPY` of `server/` fails
-the build if an `.env`, `.env.*`, `.venv`, `*.pem` or `*.key` is under `/app`
-anyway. It takes
+`.dockerignore` is the same list, for Docker) keeps every `.env*` file (a backup
+or a suffix too), `id_rsa*` and `id_ed25519*` keys, `.venv`, `*.pem`, `*.key` and
+`*.p12` out of the build context, so a `server/.env` in the checkout is never sent,
+and a `RUN` step after the `COPY` of `server/` fails the build if any of those names
+is under `/app` anyway. It takes
 the worker's environment from `--env-file` (leave out `HUNTER_BROWSER_EXECUTABLE`,
 which names a host path) and the broker's directory bind-mounted from the host, with `HUNTER_BROKER_SOCKET` naming the socket's path inside the container. The
 same rules hold: no credential in that environment, and
@@ -1345,9 +1370,9 @@ run against a live tenant (`docs/SECURITY.md`). Three switches must all be on:
 1. **The operator's.** `HUNTER_PORTAL_AUTOMATION_ENABLED=true` in the API's `.env`
    **and** in `worker.env`, then restart `fastapi.service` and the worker. The
    broker answers every `portal_*` operation `not_available` while the API's copy
-   is off, and the worker claims no Workday job while its own is off. With it off,
-   a Workday application keeps ending in `awaiting_submission
-   (adapter_not_available)`.
+   is off, and while the worker's own is off it claims no Workday account job and
+   gives a Workday application no adapter. With it off, a Workday application
+   keeps ending in `awaiting_submission (adapter_not_available)`.
 2. **The user's.** In the Vault tab, behind a step-up, the user reads the consent
    text and opts in. The consent lasts 30 days (fixed) and is to the wording
    current when they gave it; a new wording needs a new consent.

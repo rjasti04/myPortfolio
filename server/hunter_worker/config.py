@@ -17,6 +17,9 @@ from server.config.env import database_url
 from server.hunter_worker.portal_consent import parse_hashes
 
 EXIT_FORBIDDEN_ENV = 78
+# The role the database guard triggers bind (`current_user = 'hunter_worker'`, migration r1a2b3c4d5e6): connected
+# as anyone else, they are inert, so the worker refuses to run (`db.confinement_problem`).
+DB_ROLE = "hunter_worker"
 
 # Any of these in the worker's environment means a credential the browser
 # process could leak. Names only are ever reported, never values.

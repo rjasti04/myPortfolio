@@ -413,3 +413,19 @@ async def test_hardened_and_account_statements_under_the_worker_role():
     finally:
         await owner_engine.dispose()
         await worker_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_worker_only_starts_as_the_confined_role():
+    """The guards bind `current_user = 'hunter_worker'`: connected as the owner they would not fire."""
+    from server.hunter_worker import db as worker_db
+
+    owner_engine, owner = _factory()
+    worker_engine, worker = _factory(PG_ROLE)
+    try:
+        assert "not 'hunter_worker'" in (await worker_db.confinement_problem(owner) or "")
+        if PG_ROLE == "hunter_worker":
+            assert await worker_db.confinement_problem(worker) is None
+    finally:
+        await owner_engine.dispose()
+        await worker_engine.dispose()

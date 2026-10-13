@@ -1,8 +1,10 @@
 # What `podman build -f server/hunter_worker/deploy/hunter-worker.Containerfile .` may not send into the
 # build context. The browser worker runs untrusted pages: nothing secret may be in its image, in any layer
 # (the API's `server/.env` holds the JWT secret, the KMS key ids and a full-privilege DATABASE_URL).
-**/.env
-**/.env.*
+# `.env*` also catches an editor backup or a suffix (`.env~`, `.env-prod`, `.envrc`), not just `.env.<name>`.
+**/.env*
+**/id_rsa*
+**/id_ed25519*
 **/.venv
 **/*.pem
 **/*.key

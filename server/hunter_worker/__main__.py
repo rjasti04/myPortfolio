@@ -24,6 +24,11 @@ async def _amain(cfg: config.WorkerConfig) -> int:
     for signum in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signum, stop.set)
     factory = db.session_factory(cfg.database_url)
+    problem = await db.confinement_problem(factory)
+    if problem:
+        sys.stderr.write(f"hunter-worker: refusing to start, {problem}: the database guards bind that role only\n")
+        await db.dispose(factory)
+        return config.EXIT_FORBIDDEN_ENV
     client = BrokerClient(cfg.broker_socket)
     runner = Runner(cfg, factory, client)
     logging.getLogger("hunter_worker").info("hunter_worker_started worker=%s", cfg.worker_id)

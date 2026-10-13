@@ -70,8 +70,12 @@ def test_the_container_image_cannot_carry_the_api_env_file():
 
     root = Path(__file__).resolve().parents[3]
     ignore = (root / ".containerignore").read_text(encoding="utf-8").splitlines()
-    for pattern in ("**/.env", "**/.env.*", "**/.venv", "**/*.pem", "**/*.key"):
+    # `.env*` rather than `.env` and `.env.*`: an editor backup (`.env~`) or a suffix (`.env-prod`) is as secret.
+    for pattern in ("**/.env*", "**/id_rsa*", "**/id_ed25519*", "**/.venv", "**/*.pem", "**/*.key", "**/*.p12"):
         assert pattern in ignore, pattern
     assert (root / ".dockerignore").read_text(encoding="utf-8") == (root / ".containerignore").read_text(encoding="utf-8")
     containerfile = (root / "server/hunter_worker/deploy/hunter-worker.Containerfile").read_text(encoding="utf-8")
-    assert "find /app" in containerfile and "-name '.env'" in containerfile  # the build fails if one got in
+    # The build fails if one got in anyway, with the same names the ignore file keeps out.
+    assert "find /app" in containerfile
+    for name in ("'.env*'", "'id_rsa*'", "'id_ed25519*'", "'*.p12'"):
+        assert f"-name {name}" in containerfile, name

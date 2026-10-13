@@ -141,6 +141,7 @@ class FormField:
     name: str = ""
     autocomplete: str = ""
     resume: bool = False
+    cut: bool = False
 
     def for_broker(self) -> dict[str, Any]:
         item: dict[str, Any] = {"ref": self.ref, "label": self.label, "type": self.type, "required": self.required}
@@ -316,10 +317,16 @@ _ENUMERATE = r"""
 def clean_label(text: Any) -> str:
     """A label without its required-marker, whitespace-folded and capped.
 
-    A label over the cap ends in an ellipsis, so cut text can never equal a reviewed consent or attestation
-    text (the hashes are of whole labels)."""
+    A label over the cap ends in an ellipsis for the person reading it. The marker is NOT part of what a
+    wording hash sees (normalisation drops punctuation), so `was_cut` tells the caller, and `plan_fill`
+    never sends a cut consent, attestation or special-category label for an answer."""
     label = _TRAILING_MARK.sub("", re.sub(r"\s+", " ", text if isinstance(text, str) else "").strip())
     return label if len(label) <= LABEL_LIMIT else label[: LABEL_LIMIT - 1].rstrip() + "…"
+
+
+def was_cut(label: str) -> bool:
+    """Whether `clean_label` shortened this label (it ends in its ellipsis, below the cap)."""
+    return label.endswith("…") and LABEL_LIMIT - 1 <= len(label) <= LABEL_LIMIT
 
 
 def broker_type(kind: str, label: str, eeo: bool) -> str:
@@ -364,7 +371,7 @@ async def enumerate_fields(page: Any, config: ScanConfig) -> list[FormField]:
             ref=item["ref"], kind=kind, type=broker_type(kind, label, bool(item.get("eeo"))), label=label,
             required=bool(item.get("required")), options=[clean_label(o)[:OPTION_LIMIT] for o in item.get("options") or []],
             multiple=bool(item.get("multiple")), name=(item.get("name") or "")[:200],
-            autocomplete=item.get("autocomplete") or "", resume=resume,
+            autocomplete=item.get("autocomplete") or "", resume=resume, cut=was_cut(label),
         ))
     return fields
 
@@ -498,6 +505,13 @@ async def plan_fill(
                 plan.fills.append(Fill(form_field, text=value))
             elif form_field.required:
                 plan.questions.append(form_field.question())
+            continue
+        if form_field.cut and form_field.type in (CONSENT, ATTESTATION, EEO):
+            # Only the first 1,000 characters were read, and an answer is matched on the wording: text that
+            # was cut can match another form that merely starts the same way. A required one is the
+            # user's to finish; an optional one stays blank.
+            if form_field.required:
+                plan.unfillable += 1
             continue
         to_resolve.append(form_field)
 

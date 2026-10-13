@@ -233,11 +233,11 @@ async def test_verified_workday_applications_are_scheduled(async_client, monkeyp
         assert application.scheduled_at is not None
 
 
-async def _suggestion(user_id, application_id, to_state, confidence, source="portal"):
+async def _suggestion(user_id, application_id, to_state, confidence, source="portal", from_state="submitted"):
     async with db_session() as db:
         row = HunterStatusSuggestion(
             id=uuid.uuid4(), user_id=user_id, application_id=application_id, source=source, to_state=to_state,
-            confidence=Decimal(confidence), status="pending",
+            from_state=from_state, confidence=Decimal(confidence), status="pending",
         )
         db.add(row)
         await db.commit()
@@ -253,21 +253,48 @@ async def _suggestion_status(suggestion_id) -> str:
 async def test_exact_portal_suggestions_apply(async_client, monkeypatch):
     enable_worker(monkeypatch)
     account = await _auto_user(async_client, "auto-suggest")
+    portal_id = await _portal_account(account.user_id, "active")
     submitted = {"status": "submitted", "submitted_at": NOW - timedelta(days=3)}
-    exact = await make_package(account.user_id, **submitted)
-    fuzzy = await make_package(account.user_id, **submitted)
-    mail = await make_package(account.user_id, **submitted)
-    late = await make_package(account.user_id, status="interviewing", submitted_at=NOW - timedelta(days=9))
+    exact = await make_package(account.user_id, portal_account_id=portal_id, **submitted)
+    fuzzy = await make_package(account.user_id, portal_account_id=portal_id, **submitted)
+    mail = await make_package(account.user_id, portal_account_id=portal_id, **submitted)
+    late = await make_package(account.user_id, status="interviewing", portal_account_id=portal_id,
+                              submitted_at=NOW - timedelta(days=9))
     applied = await _suggestion(account.user_id, exact, "interviewing", "1.00")
     held = await _suggestion(account.user_id, fuzzy, "interviewing", "0.60")
     other_source = await _suggestion(account.user_id, mail, "interviewing", "1.00", source="mail")
-    backwards = await _suggestion(account.user_id, late, "responded", "1.00")
+    backwards = await _suggestion(account.user_id, late, "responded", "1.00", from_state="interviewing")
 
     await autopilot.apply_portal_suggestions(db_session, NOW)
     assert (await _app(exact)).status == "interviewing"
     assert await _suggestion_status(applied) == "auto_applied"
     for suggestion, application, status in ((held, fuzzy, "submitted"), (other_source, mail, "submitted"),
                                             (backwards, late, "interviewing")):
+        assert await _suggestion_status(suggestion) == "pending"
+        assert (await _app(application)).status == status
+
+
+@pytest.mark.asyncio
+async def test_a_portal_suggestion_outside_what_the_scraper_can_mean_stays_pending(async_client, monkeypatch):
+    """The database lets the worker insert only these rows (R50); the autopilot checks the same on its side, so a
+    row that got in some other way cannot drive an application."""
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-suggest-forged")
+    portal_id = await _portal_account(account.user_id, "active")
+    submitted = {"status": "submitted", "submitted_at": NOW - timedelta(days=3)}
+    to_submitted = await make_package(account.user_id, portal_account_id=portal_id, status="awaiting_submission")
+    no_portal = await make_package(account.user_id, **submitted)
+    wrong_state = await make_package(account.user_id, portal_account_id=portal_id, **submitted)
+    cases = [
+        (to_submitted, await _suggestion(account.user_id, to_submitted, "submitted", "1.00",
+                                         from_state="awaiting_submission"), "awaiting_submission"),
+        (no_portal, await _suggestion(account.user_id, no_portal, "interviewing", "1.00"), "submitted"),
+        (wrong_state, await _suggestion(account.user_id, wrong_state, "interviewing", "1.00",
+                                        from_state="awaiting_submission"), "submitted"),
+    ]
+
+    await autopilot.apply_portal_suggestions(db_session, NOW)
+    for application, suggestion, status in cases:
         assert await _suggestion_status(suggestion) == "pending"
         assert (await _app(application)).status == status
 

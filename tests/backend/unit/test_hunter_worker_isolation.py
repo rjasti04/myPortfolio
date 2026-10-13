@@ -133,3 +133,42 @@ def test_the_adapter_registry_matches_the_executors_table():
             hosts = {host for host, owner in executors.FORM_HOSTS.items() if owner == vendor}
             assert adapter.vendor == vendor and hosts <= set(adapter.hosts)
     assert adapters.adapter_for("linkedin") is None and adapters.adapter_for(None) is None
+
+
+class _Session:
+    """Just enough of an AsyncSession for `db.confinement_problem`: a dialect and two scalar answers."""
+
+    def __init__(self, dialect, answers):
+        self._dialect, self._answers = dialect, list(answers)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def get_bind(self):
+        return type("Bind", (), {"dialect": type("Dialect", (), {"name": self._dialect})()})()
+
+    async def scalar(self, _statement):
+        return self._answers.pop(0)
+
+
+def _problem(dialect, *answers):
+    import asyncio
+
+    from server.hunter_worker import db
+
+    return asyncio.run(db.confinement_problem(lambda: _Session(dialect, answers)))
+
+
+def test_the_worker_refuses_a_database_role_the_guards_do_not_bind():
+    assert _problem("postgresql", config.DB_ROLE, 0) is None
+    assert "'rj_api'" in _problem("postgresql", "rj_api")  # the API's own role: no guard would fire
+    assert "member of another role" in _problem("postgresql", config.DB_ROLE, 1)  # it could SET ROLE out of them
+    assert _problem("sqlite") is None  # SQLite has neither roles nor this attack
+
+
+def test_the_main_module_checks_the_role_before_it_starts_a_runner():
+    source = (PACKAGE / "__main__.py").read_text(encoding="utf-8")
+    assert source.index("confinement_problem") < source.index("Runner(")

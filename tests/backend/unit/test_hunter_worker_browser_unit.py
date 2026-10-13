@@ -42,6 +42,9 @@ class StubContext:
     def on(self, event, handler):
         pass
 
+    async def add_init_script(self, script):
+        self.init_scripts = [*getattr(self, "init_scripts", []), script]
+
     async def route(self, pattern, handler):
         if self.fail_on_route:
             raise RuntimeError("route failed")
@@ -237,3 +240,11 @@ def test_a_label_over_the_cap_can_never_equal_a_reviewed_consent_text():
     short = "I agree to the terms *"
     assert form.clean_label(short) == "I agree to the terms"
     assert form.clean_label("x" * form.LABEL_LIMIT) == "x" * form.LABEL_LIMIT
+
+
+def test_every_job_context_loses_webrtc_before_any_page_script_runs():
+    context = StubContext()
+    worker = browser.WorkerBrowser(StubPlaywright(), StubBrowser(context), sandbox=True)
+    asyncio.run(worker.new_job({"boards.greenhouse.io"}))
+    assert context.init_scripts == [browser.NO_WEBRTC]
+    assert "RTCPeerConnection" in browser.NO_WEBRTC and "webkitRTCPeerConnection" in browser.NO_WEBRTC

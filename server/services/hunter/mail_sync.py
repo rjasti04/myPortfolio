@@ -26,6 +26,7 @@ one authentication rule serve them all.
 
 import asyncio
 import base64
+import hashlib
 import imaplib
 import json
 import ssl
@@ -63,6 +64,18 @@ from server.services.hunter.vault_crypto import build_context, sealer_for
 from server.utils.logging_config import register_secret
 
 logger = structlog.get_logger(__name__)
+
+# A provider answer that will never change on a retry: the message is gone (404, 410) or the request for it
+# is malformed (400). Anything else - throttling, a 5xx, a 403 (Gmail's rate limit too) - raises instead, so a
+# pass never moves its cursor past mail it could not read; a poison message must not stop the mailbox for good.
+PERMANENT_MISS = frozenset({400, 404, 410})
+
+
+def _skipped(connection, provider_id: str, status: int) -> None:
+    logger.warning(
+        "hunter_mail_message_skipped", user_id=str(connection.user_id), provider=connection.provider,
+        status=status, message_ref=hashlib.sha256(str(provider_id).encode()).hexdigest()[:12],
+    )
 
 CODE_TTL = timedelta(seconds=900)
 SUBJECT_LIMIT = 200
@@ -391,8 +404,9 @@ async def _gmail_messages(
         newest = after
         for item in listing.json().get("messages", []):
             detail = await client.get(f"{GMAIL_API}/messages/{item['id']}", params={"format": "raw"}, headers=headers)
-            if detail.status_code == 404:
-                continue  # deleted since it was listed
+            if detail.status_code in PERMANENT_MISS:
+                _skipped(connection, item["id"], detail.status_code)
+                continue  # deleted since it was listed, or never fetchable
             if detail.status_code != 200:
                 # Not "no mail": a pass that skips it would move the cursor past it for good.
                 raise RuntimeError("gmail_fetch_failed")
@@ -520,8 +534,9 @@ async def _graph_messages(
         found = []
         for message_id, conversation in ids:
             raw = await get(f"{GRAPH_API}/me/messages/{quote(message_id, safe='')}/$value")
-            if raw.status_code == 404:
-                continue  # deleted since the delta listed it
+            if raw.status_code in PERMANENT_MISS:
+                _skipped(connection, message_id, raw.status_code)
+                continue  # deleted since the delta listed it, or never fetchable
             if raw.status_code != 200:
                 # Throttling or a 5xx is not "no mail": the cursor must not move past the message.
                 raise RuntimeError("graph_fetch_failed")

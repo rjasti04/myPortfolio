@@ -64,7 +64,7 @@ def microsoft(monkeypatch):
     state = {
         "claims": {}, "scope": "openid profile email offline_access https://graph.microsoft.com/Mail.Read",
         "drop": set(), "calls": [], "refresh": "ok", "issued": 0, "unauthorized": set(),
-        "pages": {}, "raw": {}, "throttle": set(),
+        "pages": {}, "raw": {}, "throttle": set(), "malformed": set(),
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -92,6 +92,8 @@ def microsoft(monkeypatch):
                 message_id = request.url.path.split("/")[-2]
                 if message_id in state["throttle"]:
                     return httpx.Response(503)
+                if message_id in state["malformed"]:
+                    return httpx.Response(400)
                 raw = state["raw"].get(message_id)
                 return httpx.Response(200, content=raw) if raw else httpx.Response(404)
             for link, page in state["pages"].items():
@@ -351,6 +353,27 @@ async def test_a_throttled_message_fetch_fails_the_pass_and_the_cursor_stays_put
 
     microsoft["throttle"] = set()
     assert await _sync(account) == 2
+    assert (await _connection(account)).sync_cursor == {"graph_delta": DELTA_LINK}
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, application)).status == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_one_message_that_can_never_be_fetched_does_not_stop_the_mailbox(async_client, microsoft):
+    """A 400 will answer the same on every retry: it is skipped and logged (by a hash of its id, never the id), and
+    the mail behind it is processed and the cursor moves on. A throttle or a 5xx still fails the pass."""
+    from structlog.testing import capture_logs
+
+    account = await _connect(async_client, microsoft, "ms-poison")
+    application = await make_application(account.user_id, status="submitted", external_id="4077004",
+                                         submitted_at=mail_sync.utcnow())
+    microsoft["pages"] = {DELTA: {"value": [{"id": "poison-id"}, {"id": "m2"}], "@odata.deltaLink": DELTA_LINK}}
+    microsoft["raw"] = {"m2": message("Your application (Job ID 4077004)", "Unfortunately we will not be proceeding.")}
+    microsoft["malformed"] = {"poison-id"}
+    with capture_logs() as logs:
+        assert await _sync(account) == 1
+    skipped = [entry for entry in logs if entry.get("event") == "hunter_mail_message_skipped"]
+    assert len(skipped) == 1 and skipped[0]["status"] == 400 and "poison-id" not in repr(skipped)
     assert (await _connection(account)).sync_cursor == {"graph_delta": DELTA_LINK}
     async with db_session() as db:
         assert (await db.get(HunterApplication, application)).status == "rejected"

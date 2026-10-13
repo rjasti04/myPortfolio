@@ -6,7 +6,7 @@ root. The sandboxed run is the operator's, on the host (the spike).
 
 import pytest
 
-from server.hunter_worker import browser
+from tests.backend.hunter_form_site import launch_or_skip
 
 pytestmark = pytest.mark.browser
 
@@ -25,13 +25,7 @@ async def _respond(route, request):
 
 @pytest.mark.asyncio
 async def test_blocked_requests_are_aborted_and_counted():
-    executable = browser.find_executable()
-    if executable is None:
-        pytest.skip("no Chromium executable (HUNTER_BROWSER_EXECUTABLE or /opt/pw-browsers/chromium)")
-    try:
-        worker_browser = await browser.launch(sandbox=False, executable=executable)
-    except Exception as exc:  # noqa: BLE001 - the skip says why
-        pytest.skip(f"Chromium cannot launch here: {type(exc).__name__}")
+    worker_browser = await launch_or_skip(pytest)
     try:
         job = await worker_browser.new_job({"fixture.hunter.test"}, responder=_respond)
         try:
@@ -43,6 +37,26 @@ async def test_blocked_requests_are_aborted_and_counted():
                 "https://evil.example/pixel.png",
             }
             assert job.requests[0] == ("GET", "fixture.hunter.test", "/form")
+        finally:
+            await job.close()
+    finally:
+        await worker_browser.close()
+
+
+@pytest.mark.asyncio
+async def test_a_page_cannot_open_a_peer_connection():
+    """WebRTC's TCP/TURN path would go around the route handler; no page of a job gets the API."""
+    worker_browser = await launch_or_skip(pytest)
+    try:
+        job = await worker_browser.new_job({"fixture.hunter.test"}, responder=_respond)
+        try:
+            await job.page.goto(FIXTURE, wait_until="load")
+            assert await job.page.evaluate("typeof RTCPeerConnection + typeof webkitRTCPeerConnection") == "undefinedundefined"
+            opened = await job.page.evaluate(
+                "() => { try { new RTCPeerConnection({ iceServers: [{ urls: 'turn:evil.example:443?transport=tcp' }] }); return true; }"
+                " catch (error) { return false; } }"
+            )
+            assert opened is False
         finally:
             await job.close()
     finally:
