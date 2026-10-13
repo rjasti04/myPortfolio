@@ -202,9 +202,13 @@ track the pin, so bump the version and checksum together.
 5. `python3 scripts/check_csp_hashes.py` — sees both the source and the built page
 6. `python3 scripts/check_docs.py` — the counts the docs quote still match the
    repository; `--fix` applies the corrections locally
-7. `npm run audit` — `continue-on-error`, so transitive dev advisories are
+7. `python3 scripts/generate_resume.py --check` — the generated regions of the
+   biography copies (`index.html`, the terminal registry, the search index, the
+   chat persona's context) still match `content/resume.json`; a hand-edit to
+   one fails here
+8. `npm run audit` — `continue-on-error`, so transitive dev advisories are
    visible without blocking a portfolio deploy
-8. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
+9. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
    packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
    `dependencies`). An unreachable advisory endpoint is a warning, not a failure
 
@@ -291,11 +295,15 @@ against production. This job closes that gap:
    know must show nothing at all. It also asserts `USAGE` without `CREATE` on
    the schema, no default privileges naming the role, and that the role is
    neither a superuser nor able to create roles, bypass row security or
-   replicate, and is a member of no role (a `SET ROLE` would step outside the
-   guards). Last, it checks the two guard
-   triggers: each exists, is enabled, runs its declared function, is
-   `BEFORE UPDATE FOR EACH ROW` and not `SECURITY DEFINER`, and the role owns
-   neither the function nor its table, so it could not drop the guard
+   replicate, is a member of no role (a `SET ROLE` would step outside the
+   guards), and holds no `CREATE` on schema `public` or `hunter` or on the
+   database (it could shadow what a guard calls). Last, it checks the four
+   guard triggers: each exists, is enabled, runs its declared function, is
+   `FOR EACH ROW` and `BEFORE UPDATE` (`applications`, `portal_accounts`) or
+   `BEFORE INSERT` (`application_events`, `status_suggestions`), its function
+   is not `SECURITY DEFINER` and pins `search_path = pg_catalog, pg_temp`, and
+   the role owns neither the function nor its table, so it could not drop the
+   guard
 7. `alembic downgrade base && alembic upgrade head && alembic check`, which
    proves reversibility. The downgrade drops the triggers and revokes the
    grants while the columns they name still exist; the role exists for the
