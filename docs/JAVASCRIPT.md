@@ -1577,11 +1577,13 @@ state in its own closure: nothing Hunter shows is written to `localStorage` or
 `sessionStorage`. Every API URL is written at the call site as
 `${API_BASE}/hunter/...`, the form `test_frontend_api_contract.py` greps for.
 
-Every modal - the step-up, the automation terms, the follow-up draft - is a
-native `<dialog>` built by `createModal()` in `hunter-stepup.js`.
-`hunter-automation.js` and `hunter-portal.js` are not tabs: they hold the
-pieces `hunter-profile.js` and `hunter-vault.js` draw, and `hunter-board.js` and
-`hunter-followups.js` hold the pieces Home draws.
+Every dialog Hunter builds itself - the step-up, the automation terms, the
+follow-up draft - is a native `<dialog>` made by `createModal()` in
+`hunter-stepup.js`. The confirm prompt is the exception: `confirmFirst()` wraps the
+site's `confirmAction()` (`confirm-dialog.js`), a `div` with `role="alertdialog"`,
+not a `<dialog>`. `hunter-automation.js` and `hunter-portal.js` are not tabs: they
+hold the pieces `hunter-profile.js` and `hunter-vault.js` draw, and `hunter-board.js`
+and `hunter-followups.js` hold the pieces Home draws.
 
 ### `hunter.js` (462 lines)
 
@@ -1669,7 +1671,7 @@ open one. Also `downloadBlob()`, `formatValue()`, `splitList()` and
 `safeHref()`, which refuses any non-http(s) link a server value could carry.
 `humanize` is re-exported from `hunter-labels.js`.
 
-### `hunter-stepup.js` (232 lines)
+### `hunter-stepup.js` (245 lines)
 
 Hunter's modal dialogs and the step-up they share. `createModal({id, title,
 onClose, className, canClose})` returns `{dialog, body, show, close, isOpen}`: a
@@ -1737,9 +1739,10 @@ Covered by `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
   redraws the card from the last response without a request, and focus stays on the
   pressed button. **List** groups per-status columns (with the server's counts) into In
   progress, With employer and Closed, where Closed is a `<details>` that is folded but
-  still rendered; tiles show the title (else "Job at {host}"), a status chip, the age,
-  the fit score and, for a ghosted application, a "No reply" chip, and open the
-  approval card. Columns stack at
+  still rendered; tiles show the title (else "Job at {host}" from `apply_url`, else
+  "Untitled job" - never "Job at {company}"), the company as its own line when there
+  is one, a status chip, the age, the fit score and, for a ghosted application, a
+  "No reply" chip, and open the approval card. Columns stack at
   `(width <= 768px), (orientation: portrait)`. **Board** is `renderKanban()` from
   `hunter-board.js`. After a card moves, `moved()` announces it, reloads, and puts
   focus on that card's open button, else on the card's heading.
@@ -1778,7 +1781,7 @@ Home's Board view and the applications export (R86), both drawn by
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
 
-### `hunter-followups.js` (159 lines)
+### `hunter-followups.js` (179 lines)
 
 Home's "Follow-ups due" card (R81, R86); `createFollowups(host, {announce,
 onDenied})` returns `{load, clear}`. Covered by
@@ -2008,7 +2011,7 @@ that is not paused) calls `POST /hunter/searches/{id}/poll-now` and shows and
 announces when the next check is; `poll_too_soon` reads "This search was checked a
 few minutes ago. Try again in 10 minutes."
 
-### `hunter-vault.js` (514 lines)
+### `hunter-vault.js` (515 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's
@@ -2031,7 +2034,7 @@ render with `role="alert"` on that account's row; every async button runs throug
 `busy()`, and the add and rotate forms pass `form` to `send()`. Covered by
 `frontend/tests/hunter-vault.test.js` ("vault" and "Workday automation in the Vault").
 
-### `hunter-portal.js` (244 lines)
+### `hunter-portal.js` (259 lines)
 
 The Vault tab's Workday automation pieces (R69, R72, R74, R87), drawn by
 `hunter-vault.js`. `createPortal({user, onDenied, current, reload, root})` returns
@@ -2104,12 +2107,16 @@ states, each a card `#hunter-mail-state` with its own heading and tone:
   to copy". Disconnect goes through `confirmFirst`. When the status says
   `provider_revoked_on_disconnect` is `false` (Microsoft keeps its grant), the
   server's `disconnect_notice` (else a default line) is appended to the announcement
-  and shown once, as a warning, on the next render.
+  and shown once, as a warning, on the next render. A set `last_error_code` adds the
+  warning "The last check did not finish. {reason} Hunter tries again on its own."
+  here, because the server moves a connection to `error` only for `grant_revoked`
+  and `token_revoked`: `graph_link_refused`, `no_refresh_token`,
+  `token_refresh_failed` and any other failure leave it `active`.
 - **Needs reconnecting** (`error`, whatever `connected` says): `last_error_code` in
-  words (including `token_revoked` and `graph_link_refused` for Microsoft), else a
-  generic line. Reconnect restarts the provider's own flow: Google or Microsoft
-  sign-in, the IMAP form prefilled with the username, or a new forwarding address.
-  It never disconnects.
+  words (`grant_revoked`, or `token_revoked` for Microsoft - the two codes that set
+  this state), else a generic line. Reconnect restarts the provider's own flow:
+  Google or Microsoft sign-in, the IMAP form prefilled with the username, or a new
+  forwarding address. It never disconnects.
 
 Every async button runs through `busy()`, the IMAP form is passed to `send()`, an
 error shows inline beside its action, and success goes to `announce()`. A connect or

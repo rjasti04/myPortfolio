@@ -512,8 +512,9 @@ this order:
 2. **The unit.** `systemctl status hunter-worker`, then
    `journalctl -u hunter-worker.service -n 60`.
    - Exit status 78, "refusing to start": `worker.env` holds something the
-     worker must never see (an `AWS_*` credential, `JWT_SECRET`, a
-     `HUNTER_*_KMS_KEY_ID`; the message names the variable, never its value) or
+     worker must never see (an AWS credential variable, `JWT_SECRET` or a
+     `HUNTER_…KMS_KEY_ID`, listed in step 3 of [Set up the Hunter worker](#set-up-the-hunter-worker);
+     the message names the variable, never its value) or
      a value it cannot use (a non-integer, `HUNTER_LEASE_SECONDS` under 30, a
      malformed `HUNTER_PORTAL_CONSENT_SHA256`). `RestartPreventExitStatus=78`
      stops systemd retrying: fix the file, then restart the unit.
@@ -659,9 +660,15 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'hunter' AND t.tgname LIKE 'trg\_hunter\_worker\_%' AND NOT t.tgisinternal;
 ```
 
-Two rows are expected, `trg_hunter_worker_application_guard` on `applications`
-and `trg_hunter_worker_portal_account_guard` on `portal_accounts`, each `O`
-(enabled). Grants missing because the role was created after the migration ran
+Four rows are expected, each `O` (enabled; the script also accepts `A`):
+`trg_hunter_worker_application_guard` on `applications`,
+`trg_hunter_worker_portal_account_guard` on `portal_accounts`,
+`trg_hunter_worker_event_guard` on `application_events` and
+`trg_hunter_worker_suggestion_guard` on `status_suggestions`. The script also
+checks each trigger's event and timing (`BEFORE UPDATE` for the first two,
+`BEFORE INSERT` for the others, `FOR EACH ROW`), its function and pinned
+`search_path`, that the function is not `SECURITY DEFINER`, and that the role owns
+neither the table nor the function. Grants missing because the role was created after the migration ran
 are given by running that revision's `GRANT` block again. Render it from the
 `server` directory with `../.venv/bin/alembic upgrade
 p9e0f1a2b3c4:q0f1a2b3c4d5 --sql` (the same `DATABASE_URL` the deploy uses) and
@@ -1013,9 +1020,18 @@ then lists `ms_graph_oauth` in `providers_available`; until both client variable
 are set, connecting Outlook answers 503 `microsoft_not_configured`.
 
 Once connected, the `hunter-mail-sync` loop reads the inbox through Graph's delta
-query (`/me/mailFolders/inbox/messages/delta`), keeping the delta link as its
-cursor and refusing any link that is not on `graph.microsoft.com`, and fetches
-each message as raw MIME. It refreshes the token once on a 401; a revoked grant
+query (`/me/mailFolders/inbox/messages/delta`), refusing any link that is not on
+`graph.microsoft.com`, and fetches each message as raw MIME. The reader returns
+the messages and a cursor, and the cursor is stored only after the whole batch
+has been processed: a message that fails leaves it where it was, and the next
+pass re-reads the batch (processing is idempotent). The cursor is the round's
+delta link (`graph_delta`) or, when a pass stopped at the 50-message fetch limit
+partway through a round, its next link (`graph_next`); with neither, the first
+sync starts a round filtered to the connection's backfill date. A message fetch
+that answers 404 (deleted since the delta listed it) is skipped; any other
+non-200 answer (throttling, a 5xx) raises `graph_fetch_failed` rather than
+counting as no mail, so the cursor never moves past an unread message. It
+refreshes the token once on a 401; a revoked grant
 marks the connection as needing reconnection (`token_revoked`). Exchange Online
 writes its `Authentication-Results` verdict as the topmost header and often with
 no authserv-id, so for the `outlook` source alone `HUNTER_MAIL_AUTHSERV_IDS`
@@ -1060,7 +1076,7 @@ password stops answering `vault_not_configured`.
 The browser worker (ADR-028) is optional. Until it is set up and
 `HUNTER_WORKER_ENABLED` is on, approving an application ends in
 `awaiting_submission` and the user submits, and a deploy passes without any of
-it. It runs Chromium against employer-hosted pages, so it is its own process
+it. It runs Chromium against third-party application pages, so it is its own process
 under its own system user, database role, environment file and egress rules. It
 holds no AWS credential, no `JWT_SECRET` and no KMS key id, and asks the API's
 broker for each secret one lease at a time. The variables are in
@@ -1079,13 +1095,21 @@ put a secret in a migration:
 CREATE ROLE hunter_worker LOGIN PASSWORD '<a generated password>';
 ```
 
-Give it no other attribute: the CI check fails a role that is a superuser or can
-create roles. Create it before the deploy that brings the Phase-2 migration and
-the grants apply by themselves; created later, run the revision's `GRANT` block
-by hand ([Check the worker role's grants and guards](#check-the-worker-roles-grants-and-guards)).
-The same migration chain adds the two guard triggers that confine what the role
-may write. They act only when `current_user = 'hunter_worker'`, so the worker's
-`DATABASE_URL` must log in as this role.
+Give it no other attribute and no membership in another role. The CI check fails
+a role that is a superuser, or can create roles, bypass row security or
+replicate; that is a member of any role (`SET ROLE` would step outside the
+guards); or that can `CREATE` in schema `public` or `hunter`, or in the database.
+PostgreSQL 14 and older let `PUBLIC` create in `public`, so there the DBA also
+runs `REVOKE CREATE ON SCHEMA public FROM PUBLIC` or the check fails; CI runs
+`postgres:16` and cannot show it. Create the role before the deploy that brings
+the Phase-2 migration and the grants apply by themselves; created later, run the
+revision's `GRANT` block by hand ([Check the worker role's grants and guards](#check-the-worker-roles-grants-and-guards)).
+The same migration chain adds four guard triggers that confine what the role may
+write: `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT`
+on `application_events` and `status_suggestions`. Each function pins
+`search_path = pg_catalog, pg_temp`. They act only when
+`current_user = 'hunter_worker'`, so the worker's `DATABASE_URL` must log in as
+this role.
 
 **2. The system user and the broker group.**
 
@@ -1119,9 +1143,15 @@ HUNTER_BROKER_SOCKET=/run/hunter-broker/broker.sock
 HUNTER_BROWSER_EXECUTABLE=/opt/pw-browsers/chromium
 ```
 
-Anything from the API's environment that is a credential in this file - an
-`AWS_*` variable, `JWT_SECRET`, a `HUNTER_*_KMS_KEY_ID` - makes the worker exit 78
-and stay down. A value the API also reads (`HUNTER_MAX_ATTEMPTS`,
+A non-empty value for any of these in this file makes the worker exit 78 and stay
+down: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+`AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
+`AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`,
+`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,
+`AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`,
+`JWT_SECRET`, and any name matching `HUNTER_[A-Z0-9_]*KMS_KEY_ID`. They are
+credentials or the pointers to one (a profile, a role, a credentials file); the
+list is fixed, so `AWS_REGION` is not on it. A value the API also reads (`HUNTER_MAX_ATTEMPTS`,
 `HUNTER_CONSENT_MAX_AGE_DAYS`, `HUNTER_LEASE_SECONDS`,
 `HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS`) belongs
 here with the same value if you change it from the default
@@ -1195,10 +1225,15 @@ HUNTER_WORKER_ENABLED=true
 
 Restart `fastapi.service`. The API refuses to start with a socket and no positive
 uid. `GET /api/hunter/automation/status` then reports `worker_enabled: true` and,
-within a minute, `worker_online: true`. From here an approval in any mode but
-`copilot` hands an application on an employer-hosted Greenhouse, Lever or Ashby
-form to the worker (Workday only under its own switch); every other target still
-ends in `awaiting_submission`. Users unlock the two automatic modes themselves,
+within a minute, `worker_online: true`. From here an approval in `review_each`,
+`review_documents`, `auto_strong` or `auto_all` mode hands an application to the
+worker when its `https` apply URL is on a vendor's own host (`boards.greenhouse.io`,
+`job-boards.greenhouse.io` and their `.eu.` hostnames, `jobs.lever.co`,
+`jobs.eu.lever.co`, `jobs.ashbyhq.com`) and the posting was classified as that
+vendor (Workday only under its own switch). An employer's careers page that embeds
+a Greenhouse or Lever form is not the vendor's page and has no executor. It, every
+other target, `copilot` and a paused user all end in `awaiting_submission`
+(`adapter_not_available`), and the user submits. Users unlock the two automatic modes themselves,
 in the Profile tab, behind the terms and a step-up.
 
 To rotate the role's password, `ALTER ROLE hunter_worker PASSWORD '<new>'`,
@@ -1278,7 +1313,13 @@ podman build -f server/hunter_worker/deploy/hunter-worker.Containerfile \
 The base image is Microsoft's Playwright image for that version, whose tag moves:
 pin it by digest once you have chosen one. The image installs
 `server/requirements.txt` with `--require-hashes`, copies `server/`, runs as the
-image's unprivileged `pwuser` and starts `python -m server.hunter_worker`. It takes
+image's unprivileged `pwuser` and starts `python -m server.hunter_worker`. It holds
+no secret in any layer: `.containerignore` at the repository root (Podman;
+`.dockerignore` is the same list, for Docker) keeps `.env` and `.env.*` files,
+`.venv`, `*.pem`, `*.key` and `*.p12` out of the build context, so a `server/.env`
+in the checkout is never sent, and a `RUN` step after the `COPY` of `server/` fails
+the build if an `.env`, `.env.*`, `.venv`, `*.pem` or `*.key` is under `/app`
+anyway. It takes
 the worker's environment from `--env-file` (leave out `HUNTER_BROWSER_EXECUTABLE`,
 which names a host path) and the broker's directory bind-mounted from the host, with `HUNTER_BROKER_SOCKET` naming the socket's path inside the container. The
 same rules hold: no credential in that environment, and

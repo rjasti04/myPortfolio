@@ -304,8 +304,9 @@ look for:
 ### The `hunter_worker` role
 
 The browser worker connects as `hunter_worker`, a PostgreSQL role that holds the
-least it needs (ADR-028): its own lease and click journal on `applications`, the
-pace columns of a profile, the locked resume's bytes and an append-only ledger.
+least it needs (ADR-028): its own lease and click journal on `applications`, a
+read of a profile's pace columns, the locked resume's bytes and an append-only
+ledger.
 Whatever needs the API's logic - sealing the answers sent, releasing a
 credential, editing a plan - is a broker operation instead. The matrix is
 `server/db/worker_grants.py`; revision `q0f1a2b3c4d5` renders its `GRANT`
@@ -313,12 +314,12 @@ statements from it and a unit test holds it against the models.
 
 | Table | `SELECT` | `INSERT` | `UPDATE` |
 | :--- | :--- | :--- | :--- |
-| `hunter.applications` | every column | | `status`, `status_changed_at`, `block_reason`, `scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`, `submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`, `last_error`, `executor`, `portal_account_id`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`, `version`, `updated_at` |
+| `hunter.applications` | every column | | `status`, `status_changed_at`, `block_reason`, `scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`, `submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`, `last_error`, `executor`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`, `version`, `updated_at` |
 | `hunter.postings` | every column | | |
 | `hunter.portal_accounts` | every column | | `state`, `lease_token`, `lease_expires_at`, `last_login_at`, `last_status_check_at`, `next_status_check_at`, `updated_at` |
 | `hunter.application_events` | every column | every column | |
 | `hunter.status_suggestions` | | every column | |
-| `hunter.profiles` | `user_id`, `apply_mode`, `auto_mode_confirmed_at`, the pace columns (`pace_*`, `per_company_cap_30d`, `max_open_per_company`, `next_eligible_at`), `paused_at`, `admin_max_per_day`, `admin_suspended_at`, `portal_automation`, `portal_consent_version`, `portal_consent_at` | | `next_eligible_at`, `updated_at` |
+| `hunter.profiles` | `user_id`, `apply_mode`, `auto_mode_confirmed_at`, the pace columns (`pace_*`, `per_company_cap_30d`, `max_open_per_company`, `next_eligible_at`), `paused_at`, `admin_max_per_day`, `admin_suspended_at`, `portal_automation`, `portal_consent_version`, `portal_consent_at` | | |
 | `hunter.documents` | `id`, `user_id`, `content`, `sha256`, `mime`, `filename`, `locked_at` | | |
 | `public.users` | `id`, `is_active`, `deleted_at` | | |
 
@@ -343,18 +344,24 @@ block. The grants are the one part of the chain a later change to
 again, so a change to the matrix needs a new revision that grants or revokes the
 difference.
 
-**Two guard triggers bound the values.** A column grant says which columns the
-worker may write, not what it may write into them. Revision `r1a2b3c4d5e6` adds
-two `BEFORE UPDATE ... FOR EACH ROW` triggers that act only when
-`current_user = 'hunter_worker'`; every other role, the API above all, passes
-through. They are `SECURITY INVOKER` functions owned by the migration role, and
-the worker owns neither them nor the tables and holds no `TRIGGER` privilege, so
-it cannot drop or disable them.
+**Four guard triggers bound the values.** A column grant says which columns the
+worker may write, not what it may write into them, and says nothing of what it
+may append. Revision `r1a2b3c4d5e6` adds two `BEFORE UPDATE ... FOR EACH ROW`
+triggers on the rows the worker moves and two `BEFORE INSERT ... FOR EACH ROW`
+triggers on the tables it appends to; each acts only when
+`current_user = 'hunter_worker'`, and every other role, the API above all,
+passes through. They are `SECURITY INVOKER` functions that pin
+`SET search_path = pg_catalog, pg_temp` (so an operator or object shadowing one
+the guard calls cannot switch it off), owned by the migration role; the worker
+owns neither them nor the tables and holds no `TRIGGER` privilege, so it cannot
+drop or disable them.
 
 | Trigger (on `hunter.…`) | Function | Allows |
 | :--- | :--- | :--- |
-| `trg_hunter_worker_application_guard` on `applications` | `guard_worker_application_update` | A status change only as `scheduled` to `submitting` or `ready_for_review`, or `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain` - exactly `states.PHASE2_TRANSITIONS['worker']`, so never `submitted`. A claim needs `approved_snapshot_sha256`, a lease token and an expiry. `submitting` back to `scheduled` is refused once `submit_clicked_at` is set. A lease token cannot be replaced on a `submitting` row, and on a row that is neither `scheduled` nor `submitting` the lease, schedule, journal, `executor` and `block_reason` columns cannot change, which leaves the portal status columns the status check writes |
-| `trg_hunter_worker_portal_account_guard` on `portal_accounts` | `guard_worker_portal_account_update` | A `state` change only to `needs_attention`, and only from `pending_creation`, `awaiting_verification` or `active`; the other states are the broker's, on the API's side |
+| `trg_hunter_worker_application_guard` on `applications` (`BEFORE UPDATE`) | `guard_worker_application_update` | A status change only as `scheduled` to `submitting` or `ready_for_review`, or `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain` - exactly `states.PHASE2_TRANSITIONS['worker']`, so never `submitted`. A claim needs `approved_snapshot_sha256`, a lease token and an expiry. `submitting` back to `scheduled` is refused once `submit_clicked_at` is set. The click journal is append-only: once set, `first_click_at` cannot be changed or cleared in any state; on a `submitting` row a set `submit_clicked_at` cannot be changed either, the statement that moves the row out of `submitting` included, and `attempt_count` cannot be lowered while the row stays `submitting`. A lease token cannot be replaced on a `submitting` row, and on a row that is neither `scheduled` nor `submitting` the lease, schedule, journal, `executor` and `block_reason` columns cannot change, which leaves the portal status columns the status check writes |
+| `trg_hunter_worker_portal_account_guard` on `portal_accounts` (`BEFORE UPDATE`) | `guard_worker_portal_account_update` | A `state` change only to `needs_attention`, and only from `pending_creation`, `awaiting_verification` or `active`; the other states are the broker's, on the API's side |
+| `trg_hunter_worker_event_guard` on `application_events` (`BEFORE INSERT`) | `guard_worker_event_insert` | An event only with `actor = 'worker'` and an `event_type` of `lease_claimed`, `submit_clicked` or `transition`, for an application that belongs to the same `user_id` |
+| `trg_hunter_worker_suggestion_guard` on `status_suggestions` (`BEFORE INSERT`) | `guard_worker_suggestion_insert` | A suggestion only with `source = 'portal'`, `status = 'pending'`, `confidence` 1.00 or 0.60 and a `to_state` of `interviewing`, `offer`, `rejected` or `withdrawn`, for an application of the same `user_id` that has `portal_account_id` set and whose `status` equals the named `from_state`. The autopilot applies the exact ones by itself, so a wider insert would let the worker drive any application |
 
 A refusal is SQLSTATE `42501`. SQLite, which runs the unit tests, has neither
 roles nor triggers of this kind, so there the same rules live only in the Python
@@ -366,7 +373,9 @@ layer (`hunter_worker/store.py`, `states.py`).
 `scripts/check_hunter_worker_grants.py`, which reads the migrated database back
 against `worker_grants.py` in both directions:
 
-- `USAGE` on `hunter` and no `CREATE`;
+- `USAGE` on `hunter`, and no `CREATE` on `hunter`, on `public` or on the database
+  (a schema or operator the worker could create beside the catalog is what the
+  `search_path` pin guards against);
 - for every table in `hunter` and `public`, each table-level privilege held
   exactly when the matrix grants it on the whole table, and each column privilege
   held exactly when the matrix grants it on that column - a table the matrix does
@@ -374,9 +383,14 @@ against `worker_grants.py` in both directions:
 - on every sequence, `USAGE` only where the matrix names it and never `SELECT` or
   `UPDATE`;
 - no default privileges naming the role;
-- each guard trigger exists, is enabled, is `BEFORE UPDATE FOR EACH ROW`, runs the
-  expected function, which is not `SECURITY DEFINER`, and the worker owns neither
-  the table nor the function and is not a superuser or `CREATEROLE`.
+- each guard trigger exists, is enabled, is `FOR EACH ROW` and `BEFORE` the event
+  the matrix names (`UPDATE` for the application and portal-account guards,
+  `INSERT` for the event and suggestion guards), runs the expected function,
+  which is not `SECURITY DEFINER` and pins `search_path = pg_catalog, pg_temp`,
+  and the worker owns neither the table nor the function;
+- the role is not a superuser and has no `CREATEROLE`, `BYPASSRLS` or
+  `REPLICATION`, and belongs to no other role (`SET ROLE` to one would change
+  `current_user` and step outside the guards).
 
 It exits non-zero with one line per difference.
 
@@ -439,7 +453,7 @@ head`).
 | 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once |
 | 16 | `p9e0f1a2b3c4` | The [`hunter` schema](#the-hunter-schema) and its 17 tables, and `refresh_tokens.step_up_at`. CI also asserts all 17 landed in `hunter` and none shares a name with a `public` table |
 | 17 | `q0f1a2b3c4d5` | Hunter's follow-ups, ghost score and leases: `profiles.follow_up_after_days` (`CHECK` 1-60); `applications.follow_up_due_at`, `follow_up_count` and `follow_up_dismissed_at`; `postings.ghost_score` (`CHECK` 0-100) and `ghost_reasons`; `portal_accounts.lease_token` and `lease_expires_at`; the partial indexes `ix_hunter_applications_follow_up_due`, `_scheduled` and `_lease_expiry` and `ix_hunter_portal_accounts_status_check`; and the [`hunter_worker` grants](#the-hunter_worker-role). Every column is nullable or has a server default, so the previous release runs against it unchanged |
-| 18 | `r1a2b3c4d5e6` | The two guard triggers that confine `hunter_worker`'s values (PostgreSQL only; head) |
+| 18 | `r1a2b3c4d5e6` | The four guard triggers that confine `hunter_worker`'s values - `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT` on `application_events` and `status_suggestions`, each function with a pinned `search_path` (PostgreSQL only; head) |
 
 ---
 

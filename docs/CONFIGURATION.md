@@ -301,11 +301,11 @@ environments.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant authorises one vault reveal, export or forget |
+| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant is spent by one action: a vault reveal, export or forget; saving a typed password (a vault import or rotation); switching a Workday account's bot access on; or, when the move needs one, enabling an automatic mode (`PUT /profile`, `POST /automation/confirm`, a search's mode override) or resuming paused automation |
 | `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | KMS key (id, ARN or alias) that wraps job-portal passwords. Unset → the vault's sealing routes answer 503 `vault_not_configured` |
 | `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
 | `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
-| `HUNTER_KMS_REGION` | *(unset)* | AWS region for KMS operations when using key IDs or aliases instead of full ARNs. Defaults to ARN region, or `AWS_REGION` |
+| `HUNTER_KMS_REGION` | *(unset)* | AWS region for KMS operations. Unset → `AWS_REGION`. A key given as a full ARN always uses the ARN's own region, whatever this says |
 | `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
 | `HUNTER_RESUME_MODEL_ID` | *(unset)* | A fallback name for `HUNTER_MODEL_ID`, read only when `HUNTER_MODEL_ID` is unset. It does not select a separate model for any task |
 | `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |
@@ -335,19 +335,20 @@ AWS.
 ### Automation, discovery and export
 
 Read by the API at import. Every integer here must be a whole number greater
-than zero, or the API refuses to start.
+than zero, or the API refuses to start. The two switches are on only when their
+value is `true` (any case) - `1`, `yes` or `on` leaves them off in the API.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `HUNTER_WORKER_ENABLED` | `false` | Master switch for automatic submission. Off → the `hunter-autopilot` task is not started, `PUT /profile` and `POST /automation/confirm` refuse an automatic mode with 409 `phase_unavailable`, the profile offers only `copilot`, `review_each`, `review_documents` and `paused`, and approving an application ends in `awaiting_submission (adapter_not_available)`. On, a worker also needs the broker below |
-| `HUNTER_PORTAL_AUTOMATION_ENABLED` | `false` | The operator's switch for Workday portal automation (experimental), on top of `HUNTER_WORKER_ENABLED`. Off → every broker `portal_*` operation answers `not_available`, enabling it in `PUT /portal-automation` answers 409 `portal_automation_disabled`, and a Workday application keeps `awaiting_submission (adapter_not_available)`. On, each user still opts in separately, with a consent that lasts 30 days. *Also read by the worker*, which treats `1`, `true`, `yes` or `on` as on and claims no Workday job while its own copy is off: set `true` in both |
+| `HUNTER_PORTAL_AUTOMATION_ENABLED` | `false` | The operator's switch for Workday portal automation (experimental), on top of `HUNTER_WORKER_ENABLED`. Off → every broker `portal_*` operation answers `not_available`, enabling it in `PUT /portal-automation` answers 409 `portal_automation_disabled`, and a Workday application keeps `awaiting_submission (adapter_not_available)`. On, each user still opts in separately, with a consent that lasts 30 days. *Also read by the worker*, which claims no Workday job while its own copy is off. The two parse differently: the API accepts only `true`, the worker also `1`, `yes` and `on`, so `1` in the API's `.env` means off there and on in the worker's. Write `true` in both |
 | `HUNTER_BROKER_SOCKET` | *(unset)* | Filesystem path of the Unix socket the API serves the secrets broker on. Unset → the `hunter-broker` task is not started, so no worker job gets past its first operation. The socket's directory is created `0750` and the socket `0660`, both in `HUNTER_BROKER_GROUP`. *Also read by the worker*, whose default when unset is `/run/hunter-broker/broker.sock` |
 | `HUNTER_BROKER_GROUP` | `hunter-broker` | Group that owns the broker socket and its directory; the worker's unit lists it in `SupplementaryGroups`. A group that does not exist is logged and skipped, and an empty value makes no group change |
 | `HUNTER_BROKER_WORKER_UID` | *(unset)* | Numeric uid of the worker's system user (`id -u hunter-worker`). The broker serves only a peer whose `SO_PEERCRED` uid is this one and closes every other connection. A positive integer is required whenever `HUNTER_BROKER_SOCKET` is set - root is never a valid peer, so unset counts as 0 - and the API refuses to start without it; a non-numeric or negative value is refused in any case |
 | `HUNTER_LEASE_SECONDS` | `90` | Length of the lease the worker takes on an application or a Workday account, renewed every third of its length while the job runs. *Also read by the worker*, which takes it from its own environment and requires at least 30 (the click path needs 20 s left); the API validates its copy but does not use it |
 | `HUNTER_MAX_ATTEMPTS` | `3` | Attempts an application gets (the count restarts at each approval). At this count a lease the API's reaper finds expired, or a retry the worker would make, hands the application back as `awaiting_submission (attempts_exhausted)`. *Also read by the worker* |
 | `HUNTER_CONSENT_MAX_AGE_DAYS` | `30` | How long an automatic mode's consent lasts after the user gave it (unlocking the mode, or `POST /automation/confirm`). The last 5 days read `expiring`; after it lapses the effective mode is `review_each`, and an application the autopilot approved is handed back for review, by the API's sweep or by the worker at claim. *Also read by the worker*. The Workday opt-in's 30-day consent is fixed and has no setting |
-| `HUNTER_AUTOPILOT_INTERVAL_SECONDS` | `30` | Period of the `hunter-autopilot` pass: reap expired leases, time out Workday accounts whose verification mail never came, the pause and consent sweeps, background tailoring (one application per user per pass), auto-approval (at most 5 per user per pass), promotion of Workday applications whose account became active, and portal status suggestions |
+| `HUNTER_AUTOPILOT_INTERVAL_SECONDS` | `30` | Period of the `hunter-autopilot` pass, which runs these 12 steps in order, each isolated so one failing does not stop the next: reap expired leases; time out Workday accounts whose verification mail never came; the anomaly sweep (a `submit_uncertain` pauses automation at once, a run of anomalies pauses it too); the pause sweep; the unreported-login sweep (a spent login attempt whose result stays unreported for 15 minutes fails closed: the account goes to `needs_attention`); the portal-attention sweep (applications waiting on such an account go back to the user as `awaiting_submission (portal_login_failed)`); the consent sweep; superseding older pending portal suggestions; background tailoring (one application per user per pass); auto-approval (at most 5 per user per pass, never a row that has a first click); promotion of Workday applications whose account became active (a row already clicked goes to `awaiting_submission (confirmation_missing)`); and applying portal status suggestions - only at confidence 1.00, only `interviewing`, `offer`, `rejected` or `withdrawn`, and only to a portal application that is still in the suggestion's `from_state` |
 | `HUNTER_DISCOVERY_INTERVAL_SECONDS` | `300` | Period of the `hunter-discovery` loop. Each pass polls up to 25 due boards - the public Greenhouse, Lever or Ashby list API of a board an unpaused search of a staff user names - with one conditional GET each; a board is due again after its most frequent search's `poll_interval_minutes`. The loop has no switch of its own |
 | `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` | `50` | New postings that board polls and job-alert mail together may create for one user per local day; past it nothing more is created that day |
 | `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` | `12` | Fixed interval, with no jitter, between two Candidate Home status checks of one Workday account. *Also read by the worker*, which takes it from its own environment; the API validates its copy but does not use it |
@@ -380,8 +381,11 @@ neither required nor allowed.
   created by hand and holds column-level grants only (`docs/DATABASE.md`).
 - **It refuses to start, with exit code 78, while any of these is set and
   non-empty:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
-  `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
-  `AWS_WEB_IDENTITY_TOKEN_FILE`, `JWT_SECRET`, or any `HUNTER_*_KMS_KEY_ID`.
+  `AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
+  `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`,
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
+  `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `JWT_SECRET`,
+  or any `HUNTER_*KMS_KEY_ID` (a bare `HUNTER_KMS_KEY_ID` matches too).
   It names them, never their values, and checks before importing anything that
   touches the database. An invalid worker value below exits 78 too. The unit sets
   `RestartPreventExitStatus=78`, so systemd does not restart it.
@@ -402,7 +406,7 @@ neither required nor allowed.
 | `HUNTER_CODE_WAIT_SECONDS` | `240` | How long a job polls the broker for a mailed verification code before giving up. Added to the adapter's own job budget, 240 s for the form vendors and 600 s for Workday |
 | `HUNTER_BROWSER_EXECUTABLE` | *(unset)* | Path of the Chromium binary Playwright launches. Unset → Playwright's own browser, installed with `python -m playwright install chromium` and never by pip. Chromium always runs with its sandbox on; the worker has no setting that turns it off |
 | `HUNTER_PORTAL_CONSENT_SHA256` | *(empty)* | Comma-separated SHA-256 hex digests of the Workday consent or terms texts an operator has read and approved the worker to tick for the user. The hash is of the normalised text (NFKC, case-folded, punctuation, symbols and whitespace folded away; `portal_consent.consent_sha256` computes it). The shipped list is empty, so with this unset the worker ticks none and a tenant's create-account form ends `consent_text_unrecognised`. A malformed entry exits 78 |
-| `HUNTER_SHUTDOWN_GRACE_SECONDS` | `90` | After SIGTERM, how long a job that has already journaled its click may take to record its result; a job still running then is settled by the reaper as `submit_uncertain`. The unit's `TimeoutStopSec` is 120 |
+| `HUNTER_SHUTDOWN_GRACE_SECONDS` | `60` | After SIGTERM, how long a job that has already journaled its click may take to record its result; a larger value is lowered to 60. The completion retry is also held to a 100 s stop budget, so the whole stop fits the unit's `TimeoutStopSec` of 120. A clicked job that has not recorded its result by then is settled by the worker itself as `submit_uncertain (confirmation_missing)`, so the reaper never settles it later with an auto-pause the user did not earn |
 
 `HUNTER_REQUIRE_BROWSER` is read by the backend tests only: set, a missing or
 unlaunchable Chromium fails the browser tests instead of skipping them. CI sets

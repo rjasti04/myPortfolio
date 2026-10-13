@@ -120,7 +120,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `hunter-mail-sync` | `mail_sync.run_mail_sync` | Poll connected mailboxes (Gmail, IMAP, Microsoft Graph) and the SES queue every `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` (300) |
 | `hunter-retention` | `retention.run_retention` | Null mail excerpts and delete spent codes and retired secrets every `HUNTER_RETENTION_INTERVAL_SECONDS` (3600) |
 | `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300); has no switch of its own |
-| `hunter-autopilot` | `autopilot.run_autopilot` | Schedule, reap and pause automated submissions every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30); **started only when `HUNTER_WORKER_ENABLED` is true** |
+| `hunter-autopilot` | `autopilot.run_autopilot` | One pass every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30): reap expired leases and stale Workday verifications; pause on anomalies; fail closed on a sign-in whose result went unreported for 15 minutes (`unreported_login_sweep`); tailor, auto-approve and schedule within pace; promote verified Workday applications (a row already clicked goes to `awaiting_submission`, never a second run); apply exact portal status suggestions. **Started only when `HUNTER_WORKER_ENABLED` is true** |
 | `hunter-broker` | `broker.serve` | Serve the secrets broker on the Unix socket the worker connects to; **started only when `HUNTER_BROKER_SOCKET` is set** |
 
 On shutdown all of them are cancelled, the remaining buffer is flushed, in-flight
@@ -433,7 +433,8 @@ hunter-worker                        API process                        PostgreS
 claim_next (every 15 s) ───────────────────────────────────────────────►  oldest due row
                                                                           → `submitting` + lease token
 Chromium on the apply URL
-  guard: the vendor's hosts only
+  guard: the vendor's hosts only,
+  every redirect hop re-checked
 profile_fields · resolve_fields ───► hunter-broker (Unix socket)
 mail_code · pre_click                SO_PEERCRED uid, lease token,
                                      staff and pause checks
@@ -442,12 +443,20 @@ journal the click ────────────────────�
 click, watch for the confirmation
 complete_submission ───────────────► seal the answers sent ───────────►  `submitted` (actor system)
                                      autopilot: reap expired leases,
-                                     pause on anomalies
+                                     pause on anomalies, fail an
+                                     unreported login after 15 min
 ```
 
 The worker never records a submission: the broker's `complete_submission` does,
 and the `hunter_worker` role's guard triggers refuse the worker that move even
-with its own database credentials. The click is
+with its own database credentials. Playwright's route handler sees only the first
+URL of a redirect chain, so the browser context's `request` listener
+(`BrowserJob.on_request`) checks each hop too: one that fails the guard freezes
+the job's egress, closes the page and ends the run as a `navigation_blocked`
+retry. Adapters also type and click only while the main frame is on one of the
+vendor's apply hosts (https, port 443, no userinfo, no IP literal), and otherwise
+hand the application to the user as `awaiting_submission` (`form_changed`). The
+click is
 journaled in a committed transaction *before* it happens. A lease that expires
 before the click is rescheduled by the autopilot's reaper (up to
 `HUNTER_MAX_ATTEMPTS`); one that expires after it ends in `submit_uncertain`,

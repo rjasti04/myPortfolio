@@ -197,8 +197,11 @@ configuration.
 passes so autogenerate compares those two and ignores any other.
 
 `worker_grants.py` is the single source for what the `hunter_worker` database
-role may touch: the column-level grant matrix, the two guard triggers it is
-confined by, and the functions that render the `GRANT` / `REVOKE` statements.
+role may touch: the column-level grant matrix, the four guard triggers it is
+confined by (`BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE
+INSERT` on `application_events` and `status_suggestions`; each function pins
+`search_path = pg_catalog, pg_temp`), and the functions that render the `GRANT` /
+`REVOKE` statements.
 Standard library only, because revision `q0f1a2b3c4d5` imports it. **→ The
 matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
 
@@ -522,9 +525,9 @@ lease, and scope every query to that user.
 | `autopilot.py` | The `hunter-autopilot` loop: twelve isolated steps that reap, sweep, tailor, auto-approve and promote |
 | `broker_protocol.py`, `broker.py` | The worker's wire format; the secrets broker the API serves on a Unix socket |
 | `portal_gate.py`, `portal_accounts.py` | Whether Workday automation is available to a user, and the consent text it rests on; the Workday accounts the bot creates and signs in to |
-| `discovery.py`, `alerts.py`, `filters.py` | The `hunter-discovery` loop that polls shared boards; the job links in a job-alert mail, found without fetching anything; the pure ghost-job and salary filters |
+| `discovery.py`, `alerts.py`, `filters.py` | The `hunter-discovery` loop that polls shared boards; the job links in a job-alert mail (read only from a job-board or ATS sender domain), found without fetching anything; the pure ghost-job and salary filters |
 | `followups.py`, `export.py` | Follow-up reminders with a drafted text Hunter never sends; the CSV and XLSX applications export |
-| `mail_connect.py`, `mail_sync.py`, `mail_auth.py`, `mail_rules.py`, `mail_classify.py`, `suggestions.py` | Gmail and Microsoft Graph OAuth, IMAP and forwarding; polling (Gmail, Graph delta, IMAP) and the SES queue; DMARC-aligned DKIM; the rules, matching and redaction; the capped Bedrock fallback; status suggestions |
+| `mail_connect.py`, `mail_sync.py`, `mail_auth.py`, `mail_rules.py`, `mail_classify.py`, `suggestions.py` | Gmail and Microsoft Graph OAuth, IMAP and forwarding; polling (Gmail, Graph delta, IMAP) and the SES queue - the Gmail and Graph readers return `(found, cursor)` and the cursor (`gmail_after`, `graph_delta` / `graph_next`) is stored only after the whole batch is processed, a failed fetch raises instead of skipping a message, and IMAP advances `imap_last_uid` per message; DMARC-aligned DKIM, read from `Authentication-Results` by an RFC 8601 tokenizer (`mail_auth.dkim_pass_domains`); the rules, matching and redaction, where an exact match moves an application only from a plausible sender (`mail_rules.plausible_status_sender`: a known ATS, the inbound-forward domain or the employer, never a consumer mailbox) and is otherwise a suggestion; the capped Bedrock fallback; status suggestions |
 | `retention.py`, `lifecycle.py` | The retention sweep; pausing, unscheduling and disconnecting when an account is deleted or loses its grant |
 
 `bedrock_service.converse_json` is their one way to the model: non-streaming,
@@ -585,7 +588,7 @@ nothing else.
 
 | Loop | Interval | Does |
 | :--- | :--- | :--- |
-| `autopilot.run_autopilot` | `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30) | In order: reap expired leases and time out unverified Workday accounts; pause on an anomaly or an uncertain click, keep nothing `scheduled` while paused, fail closed on a sign-in whose result never arrived, hand work waiting on an account that needs attention to the user; return system approvals whose 30-day consent lapsed (`HUNTER_CONSENT_MAX_AGE_DAYS`) and keep one pending portal suggestion per move; tailor one queued application per user; auto-approve up to five per user; promote Workday applications whose account became `active`; apply exact portal status matches |
+| `autopilot.run_autopilot` | `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30) | In order: reap expired leases and time out unverified Workday accounts; pause on an anomaly or an uncertain click, keep nothing `scheduled` while paused, fail closed on a sign-in whose result never arrived (a spent login attempt unreported for 15 minutes), hand work waiting on an account that needs attention to the user; return system approvals whose 30-day consent lapsed (`HUNTER_CONSENT_MAX_AGE_DAYS`) and keep one pending portal suggestion per move; tailor one queued application per user; auto-approve up to five per user, never a row with a journaled click (`first_click_at`); promote Workday applications whose account became `active`, a clicked one going to `awaiting_submission (confirmation_missing)` instead of being scheduled; apply exact portal status matches, only to `interviewing`, `offer`, `rejected` or `withdrawn` and only for a portal application still in the suggestion's `from_state` |
 | `discovery.run_discovery` | `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300) | Register the shared `boards` rows that unpaused searches name, lease the due ones (`FOR UPDATE SKIP LOCKED` on PostgreSQL, a compare-and-set everywhere), poll each with a conditional GET through `fetch.py`'s guard, and match the listing per interested user. A failure backs off `min(6 h x 2^n, 24 h)` and the tenth in a row disables the board; at most `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` (50) new postings per user per local day |
 
 `autopilot.auto_approve_reason` names the first condition that keeps an
@@ -606,10 +609,10 @@ dispatched in a session of its own:
 | Operation | What it releases or records |
 | :--- | :--- |
 | `ping` | The worker's liveness (online when it pinged within 60 seconds), served by `GET /automation/status` |
-| `profile_fields`, `resolve_fields` | Identity fields from the profile; answers for the form's questions, a special-category one only when its mode is `saved` |
-| `report_needs_input` | Adds each form question outside the plan to the plan and to the answer bank as `ask`, recomputes the package hash, clears the approval and the lease, and moves `submitting` to `needs_input` (`form_question_unanswered`) |
+| `profile_fields`, `resolve_fields` | Identity fields from the profile; answers for the form's questions, a special-category one only when its mode is `saved`, and a match by wording only against answers that may speak for the application's company (`answers.hash_index`) |
+| `report_needs_input` | Adds each form question outside the plan to the plan and to the answer bank as `ask`, recomputes the package hash, clears the approval and the lease, and moves `submitting` to `needs_input` (`form_question_unanswered`); refused (`BAD_ARGS`) once `submit_clicked_at` is set, because after a click only `submit_uncertain` can follow |
 | `pre_click` | Checks the locked document and the package hash against the approved snapshot |
-| `complete_submission` | Seals the answers as sent, then `submitting` to `submitted` as actor `system` with `submitted_via = 'auto'`, merging `followups.due_values`; idempotent for the same token |
+| `complete_submission` | Seals the answers as sent (the resolved values only when they were resolved for this application, otherwise the plan alone), then `submitting` to `submitted` as actor `system` with `submitted_via = 'auto'`, merging `followups.due_values`; idempotent for the same token |
 | `mail_code` | A sealed code or link from `mail_codes`, consumed on release: an ATS's post-submit security code for the `submitting` application, or a Workday account's verification link, which is released only for the expected host |
 | `portal_credentials`, `portal_account_created`, `portal_account_verified`, `portal_login_result` | Workday: a credential released only to the tenant's own origin, and what happened on the portal |
 
@@ -724,7 +727,7 @@ for, one operation at a time, bound to a live lease.
 
 | It needs | It gets it from |
 | :--- | :--- |
-| The next application to run, its lease, the click journal, its non-secret terminal moves | The database, as the `hunter_worker` role: column-level grants plus two guard triggers ([`DATABASE.md`](DATABASE.md#the-hunter_worker-role)) |
+| The next application to run, its lease, the click journal, its non-secret terminal moves | The database, as the `hunter_worker` role: column-level grants plus four guard triggers, which also make the click journal append-only for it ([`DATABASE.md`](DATABASE.md#the-hunter_worker-role)) |
 | Identity fields, answers, a mailed code, a portal credential | The broker, which checks the lease before it releases a value |
 | Recording a submission, sealing the answers sent, appending a form question | The broker; the worker has no path to `submitted` |
 | The transition tables, the executor table, the pace calculation, the frame format | The four standard-library-only modules of `services/hunter/` ([above](#hunter-package)) |
@@ -739,18 +742,18 @@ those ended up loaded.
 
 | Module | Role |
 | :--- | :--- |
-| `__main__.py` | The entry point. Refuses to start, exit code 78, while its environment holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `JWT_SECRET` or any `HUNTER_*KMS_KEY_ID`. SIGTERM and SIGINT stop it between jobs |
-| `config.py` | The variables it reads and nothing else (`READS`): `DATABASE_URL` (naming the `hunter_worker` role), `HUNTER_BROKER_SOCKET` (default `/run/hunter-broker/broker.sock`), `HUNTER_WORKER_ID`, `HUNTER_WORKER_POLL_SECONDS` (15), `HUNTER_LEASE_SECONDS` (90, at least 30), `HUNTER_CODE_WAIT_SECONDS` (240), `HUNTER_CONSENT_MAX_AGE_DAYS` (30), `HUNTER_MAX_ATTEMPTS` (3), `HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_BROWSER_EXECUTABLE`, `HUNTER_PORTAL_CONSENT_SHA256`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` (12), `HUNTER_SHUTDOWN_GRACE_SECONDS` (90) |
+| `__main__.py` | The entry point. Refuses to start, exit code 78, while its environment holds `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `JWT_SECRET` or any `HUNTER_*KMS_KEY_ID`. SIGTERM and SIGINT stop it between jobs |
+| `config.py` | The variables it reads and nothing else (`READS`): `DATABASE_URL` (naming the `hunter_worker` role), `HUNTER_BROKER_SOCKET` (default `/run/hunter-broker/broker.sock`), `HUNTER_WORKER_ID`, `HUNTER_WORKER_POLL_SECONDS` (15), `HUNTER_LEASE_SECONDS` (90, at least 30), `HUNTER_CODE_WAIT_SECONDS` (240), `HUNTER_CONSENT_MAX_AGE_DAYS` (30), `HUNTER_MAX_ATTEMPTS` (3), `HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_BROWSER_EXECUTABLE`, `HUNTER_PORTAL_CONSENT_SHA256`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` (12), `HUNTER_SHUTDOWN_GRACE_SECONDS` (60, and a larger value is lowered to 60) |
 | `db.py` | Its own async engine: a pool of two plus one overflow, pre-ping because it idles between jobs |
 | `store.py` | Every statement it issues. Core statements that name their columns, never an ORM load of a whole `profiles` row and never `RETURNING`, so each fits the role's grants. Every write after the claim is fenced by the lease token and `status = 'submitting'` |
 | `runner.py` | The loop: ping the broker every 20 seconds, then claim one job and run it; a registry of job kinds (`application`, then the three Workday account kinds) |
 | `broker_client.py` | The worker's side of the socket: one request in flight, reconnect on demand with a short backoff, `BrokerError(code)`, whose `stop` is true for `lease_invalid`, `paused` and `not_staff` |
-| `browser.py`, `guard.py` | Chromium with its own sandbox on (nothing in the package turns it off); a fresh context per job with no stored state, downloads, service workers or permissions; every request through `guard.allowed` with the adapter's declared hosts, aborting the 16th main-frame navigation and every WebSocket. The guard is pure: `https` on the default port without userinfo, `data:` only for images and fonts, never an IP-literal host |
-| `adapters/` | One module per vendor behind an `ADAPTER` instance: `greenhouse`, `lever`, `ashby`, `workday`. `base.py` is the contract and the outcomes (`Submitted`, `NeedsInput`, `Manual`, `Retry`, `Uncertain`, `StopJob`); `form.py` is the engine the form vendors share. The vendors are exactly `executors.FORM_VENDORS` plus Workday, and a test holds the two equal |
-| `jobs.py` | Workday's account jobs, claimed under their own lease: `account_create`, `account_verify` and `status_check` |
+| `browser.py`, `guard.py` | Chromium with its own sandbox on by default (`launch(sandbox=True)`; the runner and `__main__` never pass `False`, which exists for the tests and the spike's `--unsandboxed` in a root shell), launched with `--force-webrtc-ip-handling-policy`, `--webrtc-ip-handling-policy=disable_non_proxied_udp`, `--disable-background-networking`, `--disable-sync` and `--no-pings`, so it makes no WebRTC/UDP or background request the route handler never sees; a fresh context per job with no stored state, downloads, service workers or permissions; every request through `guard.allowed` with the adapter's declared hosts, aborting the 16th main-frame navigation and every WebSocket. Playwright's route handler sees only the first URL of a redirect chain, so a context `request` listener (`BrowserJob.on_request`) re-checks each redirected request: one that fails the guard sets `navigation_limit_hit`, freezes the job's egress and closes the page. Adapters also require the main frame to be on the vendor's apply host (`guard.on_hosts`: `https`, port 443 or none, no userinfo, no IP literal; the tenant host for Workday) before typing and before the click, else `Retry('navigation_blocked')` or `Manual('form_changed')`. The guard is pure: `https` on the default port without userinfo, `data:` only for images and fonts, never an IP-literal host |
+| `adapters/` | One module per vendor behind an `ADAPTER` instance: `greenhouse`, `lever`, `ashby`, `workday`. `base.py` is the contract and the outcomes (`Submitted`, `NeedsInput`, `Manual`, `Retry`, `Uncertain`, `StopJob`); `form.py` is the engine the form vendors share: a label over `LABEL_LIMIT` (1,000) characters ends in an ellipsis, stale `data-hunter-ref` / `data-hunter-option` marks are cleared before the controls are enumerated, a form over `MAX_CONTROLS` (400) gives `Manual('form_changed')`, and the job's egress is frozen before it reports 'not sent'. The vendors are exactly `executors.FORM_VENDORS` plus Workday, and a test holds the two equal |
+| `jobs.py` | Workday's account jobs, claimed under their own lease: `account_create`, `account_verify` and `status_check`. Only for a user whose Workday opt-in and 30-day consent hold: `store._account_candidates` filters on it in SQL, so lapsed rows cannot fill the page, and `claim_account` re-checks the chosen row. The create click is journaled first (`portal_account_created`), so a creation with no visible result stays `awaiting_verification` |
 | `portal_consent.py`, `portal_status.py` | The sha256s of reviewed consent texts (the shipped list is empty on purpose); Workday's Candidate Home status phrases mapped to an application status, exact matches only |
 | `spike.py` | `python -m server.hunter_worker.spike`: launches Chromium exactly as the worker does, fills a fixture form through the request guard, and prints one JSON line. `--probe-egress` fails if a connection to the metadata service or a private range succeeds |
-| `deploy/` | `hunter-worker.service`, the systemd unit template (`IPAddressDeny` over the metadata service and every private range, `ProtectHome=tmpfs`, `RestartPreventExitStatus=78`), and `hunter-worker.Containerfile`, the rootless Podman fallback for a host whose kernel forbids unprivileged user namespaces |
+| `deploy/` | `hunter-worker.service`, the systemd unit template (`IPAddressDeny` over the metadata service and every private range, `ProtectHome=tmpfs`, `RestartPreventExitStatus=78`, `TimeoutStopSec=120`, which the stop budget is sized against), and `hunter-worker.Containerfile`, the rootless Podman fallback for a host whose kernel forbids unprivileged user namespaces. The repo-root `.containerignore` and `.dockerignore` keep every `.env` file, key and virtualenv out of its build context, and the Containerfile fails the build if a `.env`, `.venv`, `.pem` or `.key` file is in the image anyway |
 
 **One application job.** `store.claim_next` takes the oldest due `scheduled` row
 (`FOR UPDATE SKIP LOCKED` on PostgreSQL, a compare-and-set on `(status,
@@ -768,9 +771,9 @@ Then:
 
 | Outcome | Result |
 | :--- | :--- |
-| `Submitted` | The broker's `complete_submission`, retried for up to 60 seconds inside the lease; if the record cannot be made, `submit_uncertain` |
+| `Submitted` | The broker's `complete_submission`, retried for up to 60 seconds inside the lease (on a stop, cut to the 100-second stop budget less one broker call's timeout); if the record cannot be made, `submit_uncertain` |
 | `NeedsInput` before the click | The broker's `report_needs_input`: `needs_input` with the approval cleared |
-| `Manual(reason)` | `awaiting_submission` with that reason: a closed posting, a visible CAPTCHA, a form that changed |
+| `Manual(reason)` | `awaiting_submission` with that reason: a closed posting, a visible CAPTCHA, a form that changed; 'not sent' is only reported after the job's egress is frozen, and becomes `Uncertain` if a request left meanwhile |
 | `Retry(reason)` | `scheduled` again, ten minutes times the attempt later; `awaiting_submission (attempts_exhausted)` at `HUNTER_MAX_ATTEMPTS`; `submit_uncertain` once a click is journaled |
 | Anything after the click that cannot be confirmed | `submit_uncertain`, which only the user resolves and which is never retried |
 
@@ -780,7 +783,10 @@ exception is `package_changed` or `document_mismatch`, which the worker settles
 itself as `awaiting_submission`. On SIGTERM the worker
 stops claiming; a job that has not journaled its click goes back to `scheduled`
 with its attempt refunded, and one that has gets `HUNTER_SHUTDOWN_GRACE_SECONDS`
-to record what happened.
+(at most 60) to record what happened. Its completion retry is held to
+`runner.STOP_BUDGET_SECONDS` (100) less one broker call's timeout, inside the
+unit's `TimeoutStopSec=120`; a record that cannot be made in time ends
+`submit_uncertain` by the worker's own hand rather than being killed mid-retry.
 
 Logs carry ids, kinds, outcomes and reason codes, never an answer, a code, a URL's
 query string, a lease token or an exception message.
