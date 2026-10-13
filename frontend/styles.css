@@ -10408,7 +10408,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
 .act-path-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--fam-nav-soft);
+  background: var(--accent-soft);
   border-radius: inherit;
   z-index: 0;
 }
