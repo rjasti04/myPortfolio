@@ -1656,7 +1656,8 @@ the submitted `form`, a 422's field paths mark the matching labelled fields
 sent, through `textContent`. `CONFLICT_CODES` names the version conflicts,
 and `isDenied()` separates a lost role from a step-up prompt.
 
-DOM helpers: labelled `field()`, `input()`, `select()`, `button()`, `nextId()`;
+DOM helpers: labelled `field()` (its `action` option puts a button, or a list of
+them, beside the control), `input()`, `select()`, `button()`, `nextId()`;
 an inline `message()`/`showMessage()`, where only an error is `role="alert"`;
 `announce()`/`clearAnnounce()` for the visually hidden polite `#hunter-status`
 (info only). `busy(button, promise)` marks the button `aria-disabled` and
@@ -1671,29 +1672,37 @@ open one. Also `downloadBlob()`, `formatValue()`, `splitList()` and
 ### `hunter-stepup.js` (232 lines)
 
 Hunter's modal dialogs and the step-up they share. `createModal({id, title,
-onClose, className})` returns `{dialog, body, show, close, isOpen}`: a native
-`<dialog>` labelled by its `<h2>`, opened with `showModal()` (the page behind
-is inert; `openDialog`/`closeDialog` fall back to the `open` attribute where
-that is missing), closed by Escape or the `cancel` event, with Tab and
+onClose, className, canClose})` returns `{dialog, body, show, close, isOpen}`: a
+native `<dialog>` labelled by its `<h2>`, opened with `showModal()` (the page
+behind is inert; `openDialog`/`closeDialog` fall back to the `open` attribute
+where that is missing), closed by Escape or the `cancel` event, with Tab and
 Shift+Tab kept inside it and focus returned to the element that was active
-when it was built. `onClose` runs once, however it closes.
+when it was built. `onClose` runs once, however it closes. `canClose()` may
+refuse a close the user asked for (Cancel, Escape); `close(true)` overrides it,
+for sign-out and for a dialog that a newer one replaces.
 
 `stepUp(user)` asks for the account password, plus a 6-digit code when
 `user.is_totp_enabled`, and posts `POST /hunter/step-up` with the form passed
 to `send()`. A 400/401/403 answer reads "That password or code was not
 accepted." and clears the password; the server uses 400 on purpose, because a
-401 would make `authenticatedFetch` treat the session as dead. It resolves on
-a grant and rejects with `StepUpCancelled` on Cancel, Escape or a newer
-step-up: only one is open at a time, and `dismissStepUp()` (sign-out, a tab's
-`clear()`) cancels it. The fields are blanked on close.
+401 would make `authenticatedFetch` treat the session as dead. While that
+request is in flight the dialog cannot be cancelled: Cancel is `aria-disabled`
+and Escape does nothing, because a grant minted after a Cancel would sit unspent
+and let the next sensitive action through without asking. A refused answer
+makes Cancel work again. It resolves on a grant and rejects with
+`StepUpCancelled` on Cancel, Escape or a newer step-up: only one is open at a
+time, and `dismissStepUp()` (sign-out, a tab's `clear()`) cancels it even
+mid-flight. The fields are blanked on close.
 
 `withStepUp(user, request, {current})` is the pattern every caller uses: run
 `request()`; on 403 `step_up_required` ask, then run it once more (the grant
 is single-use and the retry spends it). It resolves `null` when the user
 cancels, or when `current()` says the caller was cleared or reloaded
-meanwhile, in which case nothing is retried. Callers: `hunter-vault.js`,
-`hunter-portal.js` and `hunter-profile.js`. Covered by
-`frontend/tests/hunter-vault.test.js` and `hunter-automation.test.js`.
+meanwhile, in which case nothing is retried. Callers of the step-up:
+`hunter-vault.js`, `hunter-portal.js` and `hunter-profile.js`; `createModal` also
+builds the automation terms and the follow-up draft. Covered by
+`frontend/tests/hunter-stepup.test.js` (a grant, a cancel, the in-flight lock) and
+exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
 ### `hunter-pipeline.js` (574 lines)
 
@@ -1728,8 +1737,9 @@ Covered by `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
   redraws the card from the last response without a request, and focus stays on the
   pressed button. **List** groups per-status columns (with the server's counts) into In
   progress, With employer and Closed, where Closed is a `<details>` that is folded but
-  still rendered; tiles show the title (else "Job at {host}"), a status chip, the age
-  and the fit score, and open the approval card. Columns stack at
+  still rendered; tiles show the title (else "Job at {host}"), a status chip, the age,
+  the fit score and, for a ghosted application, a "No reply" chip, and open the
+  approval card. Columns stack at
   `(width <= 768px), (orientation: portrait)`. **Board** is `renderKanban()` from
   `hunter-board.js`. After a card moves, `moved()` announces it, reloads, and puts
   focus on that card's open button, else on the card's heading.
@@ -1775,20 +1785,22 @@ onDenied})` returns `{load, clear}`. Covered by
 `frontend/tests/hunter-followups.test.js`.
 
 `load()` calls `GET /hunter/follow-ups` and draws one row per application whose
-follow-up date has come: the job, "Applied {date}" with "n follow-up(s) sent" when
-there are any, and a "Draft" button named for the job. Nothing due, or a failed
-request, empties the host: it is a reminder, not the page. A denial clears it and
-calls `onDenied`; a stale response is dropped by sequence number.
+follow-up date has come: the job ("{title} · {company}", else "Job at {company}",
+else "An application"), "Applied {date}" with "n follow-up(s) sent" when there are
+any, and a "Draft" button named for the job. Nothing due, or a failed request,
+empties the host: it is a reminder, not the page. A denial clears it and calls
+`onDenied`; a stale response is dropped by sequence number.
 
 Draft opens a wide `createModal` dialog (`#hunter-followup-draft`, "Follow-up
 draft") with the server's subject and body as text and "Hunter sends nothing. Add
 the recipient in your mail app." Its buttons are "Open in your mail app" (the
 server's `mailto:` value, used verbatim, and only when it is a `mailto:` URL -
-`safeMailto`), Copy (the subject and body through the clipboard; on failure it
-says to select the text instead), "Mark as sent" (`POST
+`safeMailto`, also exported), Copy (the subject and body through the clipboard; on
+failure it says to select the text instead), "Mark as sent" (`POST
 /hunter/follow-ups/{application_id}/sent`), Dismiss (`.../dismiss`) and Close.
 A success closes the dialog, announces, and reloads the card; an error shows inside
-the dialog. Focus starts on the first control.
+the dialog. Focus starts on the first control and, after an action removes the
+row, lands on the Draft button now where that one was, else on the card's place.
 
 ### `hunter-review.js` (739 lines)
 
@@ -1796,9 +1808,10 @@ the dialog. Focus starts on the first control.
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
 status chip and vendor under it. The next-step panel comes first: the status's
 `statusNextStep` (for `scheduled`, "Scheduled for {local time}."), then, until the
-application is submitted, one line saying who submits - "Hunter will submit this ..."
-when `executor` is `form_bot` or `portal_bot` (`data-executor="hunter"`), otherwise
-"You submit this on the employer's site." - then "Waiting on ..." (a warning, never
+application is submitted, one line saying who submits - "Hunter will submit this at
+{time}.", "... once you approve it." or "... this." when `executor` is `form_bot` or
+`portal_bot` (`data-executor="hunter"`), otherwise "You submit this on the employer's
+site." - then "Waiting on ..." (a warning, never
 an alert) only in `needs_input`, then the `allowed_actions` with this status's main
 one first and primary (`ACTION_ORDER`: `resolve_uncertain`, `approve`, `unschedule`,
 `tailor`, `applied`, `outcome`, `skip`). The tailor
@@ -1814,9 +1827,9 @@ hint ("Hunter will not try again on its own") over two buttons, "It was submitte
 and "It was not submitted", each behind a `confirmFirst` (only the first is
 non-destructive); both post `POST /hunter/applications/{id}/resolve-uncertain` with
 `{outcome: "submitted"|"not_submitted", version}`. Under a Hunter executor, Approve
-announces "Hunter will submit it at the next open slot." instead of telling the user
-to submit by hand. These are tested in `frontend/tests/hunter-review.test.js` under
-"Phase 2 states (R85)".
+announces "Approved. Hunter will submit it at the next open slot." instead of
+telling the user to submit by hand. These are tested in
+`frontend/tests/hunter-review.test.js` under "Phase 2 states (R85)".
 
 Below it: changed diff items labelled by `section_label`, unchanged ones in a closed
 `<details>`; a tick per unverified claim, with a live "x of y claims confirmed", gating
@@ -1860,7 +1873,9 @@ backlog - closed by `pacePreview`. A set `paused_at` shows "Paused since {date}:
 unless the account lifecycle set the pause.
 
 Save goes through `busy()` with the form passed to `send()`, so a 422 marks its
-fields; success is `announce()`d and invalidates `answers` and `pipeline`. Choosing an
+fields (no active day ticked is refused before sending, "Choose at least one active
+day.", with the first checkbox marked and focused); success is `announce()`d and
+invalidates `answers` and `pipeline`. Choosing an
 auto mode when the saved mode is not one (or submitting the form with it selected)
 opens `termsDialog` first; once accepted the PUT carries `automation_terms_ack: true`
 and runs through `withStepUp`, asking once and retrying once when the server wants a
@@ -2019,9 +2034,10 @@ render with `role="alert"` on that account's row; every async button runs throug
 ### `hunter-portal.js` (244 lines)
 
 The Vault tab's Workday automation pieces (R69, R72, R74, R87), drawn by
-`hunter-vault.js`. `createPortal({user, onDenied, current, reload})` returns
+`hunter-vault.js`. `createPortal({user, onDenied, current, reload, root})` returns
 `{consentCard(status), accountControls(account, slot, onUpdated)}`; `status` is the
-`GET /hunter/automation/status` body. Also exported: `consentState(expiresAt, now)`
+`GET /hunter/automation/status` body and `root` is the Vault tab's element, where
+focus is put back after a redraw. Also exported: `consentState(expiresAt, now)`
 (`ok`, `expiring` at 5 days or fewer from lapsing, `expired`; no expiry reads as
 expired) and `showsConsentCard(status)` (the operator offers Workday automation, or
 the user already opted in and so can always turn it off). Every write goes through
@@ -2031,18 +2047,26 @@ things as they were and says "Nothing changed: the confirmation was cancelled.";
 denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js`.
 
 - **`consentCard`** is a card "Workday automation" (`#hunter-portal-consent`). A chip
-  says On, "On, but not running" (the server has it switched off, or the consent
-  lapsed) or Off, with "Consent valid until {date}" or "Consent expired {date}"; a
-  plain line says what turning it on lets Hunter do. The server's
-  `portal_consent_text` is shown as text in a focusable region labelled "Workday
-  automation terms". While it is off, or the consent is not `ok`, an unchecked
-  "I have read this and accept it" checkbox (described by that text) and Enable -
-  "Confirm again" once enabled - appear; with the box empty the button marks it
-  `aria-invalid`, says "Tick the box to accept the Workday terms first." and
-  focuses it. Enable and Confirm again send `PUT /hunter/portal-automation` with
-  `{vendor: "workday", enabled: true, consent_version}`; Disable (shown while
-  enabled, needing no box and no step-up) sends `enabled: false`. Each reloads the tab
-  through `ctx.reload()` and announces.
+  says On (`portal_automation_enabled` and `portal_automation_available`), "On, but
+  not running" (chosen, but not available) or Off, with "Consent valid until {date}"
+  or "Consent expired {date}"; a plain line says what turning it on lets Hunter do.
+  A chosen-but-unavailable card adds a warning: "Your consent has lapsed or its
+  wording changed ... Read it again and confirm below." when the operator offers
+  Workday automation and the consent has expired, otherwise "Workday automation is
+  switched off on this server, so Hunter does not use it. Your choice is kept for
+  when it is back." The server's `portal_consent_text` is shown as text in a
+  focusable region labelled "Workday automation terms". While the operator offers it
+  (`portal_automation_offered` is not `false`) and it is off or the consent is not
+  `ok`, an unchecked "I have read this and accept it" checkbox (described by that
+  text) and Enable - "Confirm again" once enabled - appear; with the box empty the
+  button marks it `aria-invalid`, says "Tick the box to accept the Workday terms
+  first." and focuses it. Enable and Confirm again send `PUT
+  /hunter/portal-automation` with `{vendor: "workday", enabled: true,
+  consent_version}`; Disable (shown while enabled, needing no box and no step-up)
+  sends `enabled: false`. Each reloads the tab through `ctx.reload()` and announces
+  ("Workday automation is on.", "Workday consent confirmed for another 30 days.",
+  "Workday automation is off."), then puts focus on Disable after an enable and on
+  Enable after a disable, else on the card.
 - **`accountControls`** is `div.hunter-account-auto` on a Workday account row: two
   labelled switches, each with a hint tied by `aria-describedby`. "Let Hunter sign in"
   (`bot_access_enabled`; `POST /hunter/vault/accounts/{id}/bot-access` with
@@ -2070,7 +2094,10 @@ states, each a card `#hunter-mail-state` with its own heading and tone:
   through one `startOAuth()` that follows only the https sign-in address the server
   returns.
 - **Setup not finished** (`pending`): Continue restarts the same provider's flow;
-  Cancel sends `DELETE /hunter/mail` without a confirm.
+  "Cancel setup" sends `DELETE /hunter/mail` without a confirm, but first re-reads
+  `GET /hunter/mail` and cancels only while the state is still `pending` (a
+  mailbox that finished connecting in another tab is left alone and the tab
+  reloads).
 - **Connected** (`active`): the address, `mailProviderLabel`, last check and last
   success as dates, and for forwarding the address with Copy and the steps. Copy
   awaits the clipboard; on failure it selects the address and says "Press Ctrl+C

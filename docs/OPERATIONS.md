@@ -234,9 +234,11 @@ ruff's syntax target enforces it now.
    Playwright, checks the file is executable, and exports
    `HUNTER_BROWSER_EXECUTABLE` and `HUNTER_REQUIRE_BROWSER=1` to the steps
    after it. With `HUNTER_REQUIRE_BROWSER` set, a missing or unlaunchable
-   Chromium fails the browser tests instead of skipping them, so a broken
-   install cannot make them quietly vanish from the run (`docs/TESTING.md`,
-   "The `browser` marker and the fixture harness").
+   Chromium fails the adapter, Workday and end-to-end tests instead of skipping
+   them, so a broken install cannot make them quietly vanish from the run
+   (`docs/TESTING.md`, "The `browser` marker and the fixture harness"). The
+   tests launch Chromium unsandboxed, because the runner is root; they do not
+   prove the worker's sandbox or egress block.
 5. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
    The suite is CPU-bound (bcrypt at production cost in the auth tests), and
    run serially it was 2m32s of a roughly 3-minute pipeline.
@@ -288,7 +290,9 @@ against production. This job closes that gap:
    column or sequence in `hunter` or `public`, so a table the matrix does not
    know must show nothing at all. It also asserts `USAGE` without `CREATE` on
    the schema, no default privileges naming the role, and that the role is
-   neither a superuser nor able to create roles. Last, it checks the two guard
+   neither a superuser nor able to create roles, bypass row security or
+   replicate, and is a member of no role (a `SET ROLE` would step outside the
+   guards). Last, it checks the two guard
    triggers: each exists, is enabled, runs its declared function, is
    `BEFORE UPDATE FOR EACH ROW` and not `SECURITY DEFINER`, and the role owns
    neither the function nor its table, so it could not drop the guard
@@ -498,9 +502,9 @@ traceback in `journalctl -u fastapi.service` names the AWS error or a
 worker has not pinged the broker for 60 s. It pings from its poll loop and its
 job heartbeat, at most once every 20 s (about every 30 s at the defaults). The
 API keeps the last ping in memory, so the worker reads as offline after an API
-restart until its next ping. With the worker down nothing hands a `scheduled`
-application back: it waits, because the lease reaper only handles `submitting`
-rows. Check in this order:
+restart until its next ping. With the worker down a `scheduled` application
+simply waits, because the lease reaper handles only `submitting` rows. Check in
+this order:
 
 1. **`worker_enabled` is `false`.** `HUNTER_WORKER_ENABLED` is off in the API's
    `.env`, or the API was not restarted after it was set. The autopilot does not
@@ -549,9 +553,10 @@ minute of broker errors, and when a clicked job is still running
 `HUNTER_SHUTDOWN_GRACE_SECONDS` after SIGTERM. The API's reaper lands here when
 a clicked job's lease expires, which is a worker that was killed or lost.
 
-The user's automation pauses at the same moment (reason `auto_anomaly`), every
-`scheduled` application goes back to review, and a `hunter.worker.submit_uncertain`
-row in `audit_events` records it. The operator diagnoses; the user decides, with
+The user's automation then pauses (reason `auto_anomaly`), at once when the
+reaper made the move and within one autopilot pass (30 s) when the worker did,
+every `scheduled` application goes back to review, and a
+`hunter.worker.submit_uncertain` row in `audit_events` records it. The operator diagnoses; the user decides, with
 `POST /api/hunter/applications/{id}/resolve-uncertain` (`outcome`: `submitted`
 records it as submitted by the user, with the sealed answer snapshot;
 `not_submitted` returns it to `ready_for_review` with the approval cleared and
@@ -576,7 +581,7 @@ changed: stop approving that vendor's applications until it is fixed.
 
 | `paused_reason` | Set by | Cleared by |
 | :--- | :--- | :--- |
-| `auto_anomaly` | Three worker outcomes in a row out of `submitting` with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (any success resets the run), or any move to `submit_uncertain`. The API logs `hunter_auto_paused` | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
+| `auto_anomaly` | Three worker outcomes in a row out of `submitting` with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (a success, or an outcome with any other reason, resets the run), or any move to `submit_uncertain`. The API logs `hunter_auto_paused` | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
 | `user` | The user's own Pause | The user's Resume |
 | `account_inactive` | The account lifecycle: soft-deleted, or superuser revoked | A regrant of the role. The user cannot resume it (409 `paused`) |
 
@@ -597,10 +602,15 @@ writes either; set them in SQL.
 SIGTERM. The worker stops claiming at once. A job that has not yet clicked is
 cancelled and returned to `scheduled`, due now, with its attempt refunded. A job
 that has already journaled its click gets up to `HUNTER_SHUTDOWN_GRACE_SECONDS`
-(90) to record its result; if it is still running then, the worker records
-`submit_uncertain` (`confirmation_missing`) itself. A Workday account job holds no
-click, so it releases its lease and stops. The unit allows `TimeoutStopSec=120`,
-30 s more than the grace. If systemd does kill the worker, the clicked job's
+to record its result: 60 by default, and never more, because a larger value is
+lowered to 60. If it is still running then, the worker records `submit_uncertain`
+(`confirmation_missing`) itself. A confirmed submission the broker cannot record
+is retried for at most 60 s, and after SIGTERM only inside a 100 s stop budget,
+so the worker settles `submit_uncertain` itself instead of being killed
+mid-retry. A Workday account job holds no click, so it releases its lease and
+stops. The unit allows `TimeoutStopSec=120`, which leaves the grace and the call
+that records the result room to finish inside the deploy's restart step. If
+systemd does kill the worker, the clicked job's
 lease expires and the reaper records `submit_uncertain` (`lease_expired`) within
 one autopilot pass of that expiry; an unclicked one is rescheduled the same way.
 A stop that takes more than a few seconds usually means a job was in its
@@ -629,7 +639,7 @@ API journal names a row the reaper could not settle; the rest are unaffected.
 ### Check the worker role's grants and guards
 
 The guard triggers are what stop a worker with its own database credentials from
-marking an application `submitted` or forging a lease (`docs/DATABASE.md`, "The
+marking an application `submitted`, forging a lease or unsaying a journaled click (`docs/DATABASE.md`, "The
 `hunter_worker` role"). To check them, and the whole grant matrix, against the
 production database:
 
@@ -1270,7 +1280,7 @@ pin it by digest once you have chosen one. The image installs
 `server/requirements.txt` with `--require-hashes`, copies `server/`, runs as the
 image's unprivileged `pwuser` and starts `python -m server.hunter_worker`. It takes
 the worker's environment from `--env-file` (leave out `HUNTER_BROWSER_EXECUTABLE`,
-which names a host path) and the broker socket bind-mounted from the host. The
+which names a host path) and the broker's directory bind-mounted from the host, with `HUNTER_BROKER_SOCKET` naming the socket's path inside the container. The
 same rules hold: no credential in that environment, and
 `HUNTER_BROKER_WORKER_UID` must be the uid the API sees for the container's
 process. A container has no `IPAddressDeny`. The egress block is yours to build,

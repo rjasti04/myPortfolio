@@ -147,12 +147,13 @@
               own password;</li>
             <li>answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
               and kept only when they choose to answer rather than decline;</li>
-            <li>if they turn on automatic submission, or Workday automation, when they accepted its terms, because
+            <li>if they turn on automatic submission or Workday automation, the time they accepted its terms, because
               that consent lapses after 30 days unless they confirm it again;</li>
             <li>if they connect a mailbox, read-only access to it, never its password. Mail about nothing they applied
               for is not kept. For mail that is, Hunter keeps the sender's address, a redacted subject and a short
-              redacted excerpt, and erases the excerpt after 30 days. A job-alert email is read only for the job
-              links in it, which are added to the user's list, and no excerpt of it is kept. Verification codes and
+              redacted excerpt, and erases the excerpt after 30 days. A job-alert email from a known job site is
+              read only for the job links in it, which are added to the user's list; Hunter keeps its sender's address
+              and a redacted subject but no excerpt. Verification codes and
               links are encrypted and erased once used, or after 15 minutes. Microsoft gives Hunter no way to end a
               grant, so disconnecting a Microsoft mailbox deletes the token Hunter kept and the user removes Hunter
               from the apps allowed on their Microsoft account.</li>
@@ -164,21 +165,22 @@
             <strong>Ashby</strong> that a user's saved searches name, sending nothing about the user, and reads a
             connected mailbox through <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user
             chose.</p>
-          <p>When this site's browser worker is running, and unless a user chooses Copilot mode, Hunter submits an
-            approved application itself: a browser run by this site's server opens the employer's own form and fills
-            it in. In the automatic modes Hunter does the approving too, after the user has accepted the terms of
-            automatic submission. It works only on forms
-            hosted by Greenhouse, Lever and Ashby and, if the user also allows it, on Workday sites, and it never
-            solves a CAPTCHA. That employer's site receives what its form asks for: the contact details in the
-            profile, the resume sent for that job and the user's saved answers. A sensitive question gets the saved
-            answer only if the user chose to answer it, otherwise a decline. Hunter keeps no screenshot of the form.
-            On Workday it creates an account in the user's name, from the profile's contact details and a password it
-            generates for that site, never the user's own, and reads the verification email Workday sends to the
-            connected mailbox.</p>
+          <p>When this site's browser worker is running, and unless a user has chosen Copilot mode or paused Hunter,
+            Hunter submits an approved application itself: a browser run by this site's server opens the employer's
+            own form and fills it in. In the automatic modes Hunter does the approving too, after the user has
+            accepted the terms of automatic submission. It works only on forms hosted by Greenhouse, Lever and Ashby
+            and, if the user also allows it, on Workday sites, and it never solves a CAPTCHA. That employer's site
+            receives what its form asks for: the contact details in the profile, the resume sent for that job and the
+            user's saved answers. A sensitive question gets the saved answer only if the user chose to answer it,
+            otherwise a decline. Hunter keeps no screenshot of the form. On Workday it creates an account in the
+            user's name, from the profile's contact details and a password it generates for that site, never the
+            user's own, and reads the verification email Workday sends to the connected mailbox. If the user also
+            turns on status checks for a Workday account, Hunter signs in to it on a regular schedule and reads the
+            status of the applications listed there, to suggest status changes.</p>
           <p>Hunter never sends mail. It drafts follow-up emails for the user to send from their own mail app. A user
-            can download their applications as a CSV or Excel file: companies, titles, links, statuses, dates and
-            their own notes, with no answers, passwords, resume text or mail. Each download is logged and limited per
-            hour.</p>
+            can download their applications as a CSV or Excel file: companies, titles, links, statuses, dates, scores,
+            how each was applied and any reason they gave for skipping a job, with no answers, passwords, resume text
+            or mail. Each download is logged and limited per hour.</p>
           <p>The site owner runs the server and its encryption keys, so he can technically read what Hunter stores, and
             Hunter says so before anything is saved. Hunter's records belong to the account and are deleted with
             it.</p>
