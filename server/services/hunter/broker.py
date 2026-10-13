@@ -547,7 +547,10 @@ async def op_complete_submission(db: AsyncSession, args: dict[str, Any], now: da
         purpose=answers_service.PURPOSE, user_id=application.user_id, owner_id=application.id,
         secret_id=application.id, version=1, tenant=application.company_key,
     )
-    blob = await sealer.seal(_snapshot(plan, _resolved.get(subject.token)), context)
+    entry = _resolved.get(subject.token)
+    if entry is not None and entry.application_id != application.id:
+        entry = None  # another row's answers are never sealed under this one
+    blob = await sealer.seal(_snapshot(plan, entry), context)
     if executors.form_vendor(application.apply_url):
         executor, adapter = executors.FORM_BOT, executors.form_vendor(application.apply_url)
     elif executors.portal_vendor(application.apply_url):

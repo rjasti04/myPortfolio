@@ -39,6 +39,9 @@ class StubContext:
     def set_default_navigation_timeout(self, value):
         pass
 
+    def on(self, event, handler):
+        pass
+
     async def route(self, pattern, handler):
         if self.fail_on_route:
             raise RuntimeError("route failed")
@@ -91,6 +94,14 @@ def test_chromium_gets_a_scrubbed_environment(monkeypatch):
     assert env["PATH"] == "/usr/bin" and env["HOME"] == "/var/lib/hunter-worker"
     assert "DATABASE_URL" not in env and not any(key.startswith("HUNTER_") for key in env)
     assert stub.chromium.launched["chromium_sandbox"] is True
+
+
+def test_chromium_is_launched_without_a_path_around_the_egress_policy():
+    args = set(browser.CHROMIUM_ARGS)
+    # WebRTC would open UDP the route handler never sees and name the host's addresses.
+    assert {"--force-webrtc-ip-handling-policy", "--webrtc-ip-handling-policy=disable_non_proxied_udp"} <= args
+    assert {"--disable-background-networking", "--disable-sync", "--no-pings"} <= args
+    assert not any("sandbox" in arg for arg in args)
 
 
 def test_a_failed_new_job_closes_its_context():
@@ -214,3 +225,15 @@ async def test_the_sixteenth_main_frame_navigation_is_aborted_and_flagged():
     route = StubRoute()
     await job._route(route, StubRequest("https://form.example/api"))
     assert route.verdict == ("continue", None)
+
+
+def test_a_label_over_the_cap_can_never_equal_a_reviewed_consent_text():
+    from server.hunter_worker.adapters import form
+
+    text = "I agree " + "to the terms " * 200
+    cut = form.clean_label(text)
+    assert len(cut) <= form.LABEL_LIMIT and cut.endswith("…")
+    assert cut != text[: form.LABEL_LIMIT]
+    short = "I agree to the terms *"
+    assert form.clean_label(short) == "I agree to the terms"
+    assert form.clean_label("x" * form.LABEL_LIMIT) == "x" * form.LABEL_LIMIT

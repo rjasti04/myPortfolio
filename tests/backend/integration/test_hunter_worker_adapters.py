@@ -263,6 +263,23 @@ async def test_a_page_with_more_than_400_controls_is_not_an_application_form(ven
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("vendor", VENDOR_NAMES)
+async def test_marks_a_page_planted_never_steer_the_fill(vendor):
+    """A hidden decoy that already carries `data-hunter-ref="h1"` (a page, or a pass before this one) is
+    cleared before the controls are marked, so the first real field is the one that is typed into."""
+    planted = (
+        "<script>document.body.insertAdjacentHTML('afterbegin', '<input name=\"decoy\" type=\"text\""
+        " style=\"display:none\" data-hunter-ref=\"h1\" data-hunter-option=\"0\">');</script>"
+    )
+    outcome, site, _broker, _job, _ = await _run(vendor, extra=planted)
+    assert isinstance(outcome, Submitted), outcome
+    sent = site.fields_sent()
+    assert sent.get("decoy") in (None, [""])
+    for name, values in SENT[vendor].items():
+        assert sent.get(name) == values, name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", VENDOR_NAMES)
 async def test_an_agreement_that_mentions_a_special_category_is_still_a_consent(vendor):
     extra = (
         '<div class="field"><label><input id="q_vol" name="question_9998" type="checkbox" required>'

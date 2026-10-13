@@ -29,7 +29,17 @@ NAVIGATION_LIMIT = 15
 ACTION_TIMEOUT_MS = 30_000
 JOB_TIMEOUT_SECONDS = 240
 WORKDAY_JOB_TIMEOUT_SECONDS = 600
-CHROMIUM_ARGS = ("--disable-dev-shm-usage",)
+# Beyond the shared-memory workaround: no WebRTC path that could reach past the egress policy (it would use
+# UDP and name the host's addresses), and no background fetches (sync, field-trial and component updates,
+# pings) that the route handler never sees.
+CHROMIUM_ARGS = (
+    "--disable-dev-shm-usage",
+    "--force-webrtc-ip-handling-policy",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-pings",
+)
 REQUEST_LOG_LIMIT = 500
 # Where an operator-installed Chromium is looked for when
 # HUNTER_BROWSER_EXECUTABLE is unset (tests and the spike only; the worker

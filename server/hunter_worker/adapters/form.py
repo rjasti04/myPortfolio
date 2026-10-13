@@ -202,6 +202,11 @@ class SubmitRequest:
 # a group's members with `data-hunter-option`) so the fill finds it again.
 _ENUMERATE = r"""
 (cfg) => {
+  // A page (or an earlier pass) may carry these attributes already: only this pass's marks may steer the fill.
+  document.querySelectorAll("[data-hunter-ref], [data-hunter-option]").forEach((n) => {
+    n.removeAttribute("data-hunter-ref");
+    n.removeAttribute("data-hunter-option");
+  });
   const root = (cfg.root && document.querySelector(cfg.root)) || document.body;
   const clean = (t) => (t || "").replace(/\s+/g, " ").trim();
   const shown = (el) => {
@@ -309,9 +314,12 @@ _ENUMERATE = r"""
 
 
 def clean_label(text: Any) -> str:
-    """A label without its required-marker, whitespace-folded and capped."""
-    label = re.sub(r"\s+", " ", text if isinstance(text, str) else "").strip()
-    return _TRAILING_MARK.sub("", label)[:LABEL_LIMIT]
+    """A label without its required-marker, whitespace-folded and capped.
+
+    A label over the cap ends in an ellipsis, so cut text can never equal a reviewed consent or attestation
+    text (the hashes are of whole labels)."""
+    label = _TRAILING_MARK.sub("", re.sub(r"\s+", " ", text if isinstance(text, str) else "").strip())
+    return label if len(label) <= LABEL_LIMIT else label[: LABEL_LIMIT - 1].rstrip() + "…"
 
 
 def broker_type(kind: str, label: str, eeo: bool) -> str:

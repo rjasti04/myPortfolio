@@ -568,3 +568,26 @@ async def test_a_refused_token_releases_what_it_resolved(async_client):
                                      {"subject": subject, "lease_token": token, "fields": []})
     assert not ok and code == protocol.LEASE_INVALID
     assert token not in broker._resolved
+
+
+@pytest.mark.asyncio
+async def test_another_rows_resolved_answers_are_never_sealed_under_this_one(async_client):
+    """A token's entry that belongs to a different application contributes nothing to the sealed record."""
+    import uuid
+
+    from tests.backend.hunter_worker_helpers import session_factory
+
+    account, application_id, token = await _setup(async_client, apply_mode="auto_all")
+    subject = _subject(application_id)
+    broker._resolved[token] = broker._Resolved(uuid.uuid4(), {
+        "custom:foreign": {"question_key": "custom:foreign", "value": "someone else's answer"},
+    })
+    proof = {"method": "auto", "adapter": "greenhouse", "final_url_host": "boards.greenhouse.io",
+             "final_url_path": "/acme/jobs/123/confirmation", "confirmation_sha256": "a" * 64, "answers_count": 0}
+    ok, result = await broker.dispatch(session_factory, "complete_submission",
+                                       {"subject": subject, "lease_token": token, "proof": proof})
+    assert ok and result == {"status": "submitted"}, result
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        sealed = await applications_service.open_submitted_answers(db, user, await _app(application_id))
+    assert "someone else's answer" not in repr(sealed)
