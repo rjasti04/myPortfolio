@@ -337,7 +337,7 @@ async def process_message(
         exact_and_rule = (
             found.exact and class_source == "rule" and target != "submitted"
             and mail_rules.plausible_status_sender(
-                facts, application.company_key, settings.HUNTER_INBOUND_MAIL_DOMAIN or ""
+                facts, application.company_key, settings.HUNTER_INBOUND_MAIL_DOMAIN or "", application.apply_url
             )
         )
         if exact_and_rule and pipeline.can_transition(application.status, target):

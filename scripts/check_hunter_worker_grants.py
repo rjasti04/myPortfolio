@@ -145,9 +145,23 @@ async def check(conn, role: str = wg.ROLE) -> list[str]:
 async def _check_guards(conn, role: str) -> list[str]:
     """The triggers that confine the worker's values exist, fire, and are out of its reach."""
     failures: list[str] = []
-    attributes = await conn.fetchrow("SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = $1", role)
-    if attributes and (attributes["rolsuper"] or attributes["rolcreaterole"]):
-        failures.append(f"{role} is a superuser or can create roles; the guards would not bind it")
+    attributes = await conn.fetchrow(
+        "SELECT rolsuper, rolcreaterole, rolbypassrls, rolreplication FROM pg_roles WHERE rolname = $1", role
+    )
+    if attributes and (
+        attributes["rolsuper"] or attributes["rolcreaterole"] or attributes["rolbypassrls"] or attributes["rolreplication"]
+    ):
+        failures.append(f"{role} is a superuser, or can create roles, bypass row security or replicate; the guards would not bind it")
+    # The triggers bind `current_user = hunter_worker`. A role the worker can SET ROLE to (a membership, inherited
+    # or not) would make `current_user` something else and switch them off, whatever the privilege checks above say.
+    memberships = await conn.fetch(
+        "SELECT g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid "
+        "JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = $1",
+        role,
+    )
+    if memberships:
+        names = ", ".join(sorted(row["rolname"] for row in memberships))
+        failures.append(f"{role} is a member of {names}: SET ROLE would step outside the guards; it must have no memberships")
     for (table, trigger), function in sorted(wg.GUARD_TRIGGERS.items()):
         row = await conn.fetchrow(
             "SELECT t.tgenabled::text AS tgenabled, p.proname, p.prosecdef, pg_get_userbyid(p.proowner) AS function_owner,"

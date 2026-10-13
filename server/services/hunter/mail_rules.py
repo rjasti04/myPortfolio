@@ -21,6 +21,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from typing import Iterable, Optional
+from urllib.parse import urlsplit
 
 from server.services.hunter.links import company_key
 from server.services.hunter.mail_auth import dkim_aligned, organizational_domain
@@ -244,17 +245,54 @@ STATUS_SENDER_DOMAINS = frozenset({
 })
 
 
-def plausible_status_sender(facts: MailFacts, company_key_: Optional[str], inbound_domain: str = "") -> bool:
+# Mailbox providers anyone can sign up to: a DKIM pass for one of them proves a
+# mailbox, not an employer, whatever its name resembles.
+CONSUMER_MAIL_DOMAINS = frozenset({
+    "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "zoho.com", "fastmail.com", "gmx.com",
+    "mail.com", "yandex.com",
+})
+
+
+def employer_domain(apply_url: Optional[str]) -> Optional[str]:
+    """The organisational domain of a company-hosted apply URL, or None when the
+    link is an ATS's or a job board's (it says nothing about the employer)."""
+    host = (urlsplit(apply_url or "").hostname or "").lower().rstrip(".")
+    if not host:
+        return None
+    domain = organizational_domain(host)
+    if domain in ATS_SENDER_DOMAINS or domain in STATUS_SENDER_DOMAINS or any(
+        _on(host, {site}) for site in ("linkedin.com", "indeed.com", "glassdoor.com", "ziprecruiter.com")
+    ):
+        return None
+    return domain or None
+
+
+def plausible_status_sender(
+    facts: MailFacts, company_key_: Optional[str], inbound_domain: str = "", apply_url: Optional[str] = None,
+) -> bool:
     """The sender may move the application by itself: a known ATS or mail
-    provider (or Hunter's own inbound-forward domain), or the employer - the
-    registrable label of its domain is a word of the application's company
-    key (`acme.com` for `acme-payments`)."""
+    provider (or Hunter's own inbound-forward domain), or the employer. The
+    employer's domain label is the company key whole (`acmepayments.com`,
+    `acme-payments.com`) or its first word (`acme.com` for `acme-payments`) -
+    not any other word, which would let `payments.xyz` in - never a consumer
+    mailbox provider, and, when the application was found at a company-hosted
+    URL, that URL's own organisational domain."""
     domain = (facts.from_domain or "").lower().rstrip(".")
     allowed = STATUS_SENDER_DOMAINS | ({inbound_domain.lower()} if inbound_domain else set())
     if domain and _on(domain, allowed):
         return True
-    label = organizational_domain(domain).split(".")[0] if domain else ""
-    return bool(label) and bool(company_key_) and label in company_key_.split("-")
+    if not domain or not company_key_:
+        return False
+    sender = organizational_domain(domain)
+    if sender in CONSUMER_MAIL_DOMAINS:
+        return False
+    known = employer_domain(apply_url)
+    if known is not None and sender != known:
+        return False
+    label = sender.split(".")[0]
+    words = company_key_.split("-")
+    return label in {company_key_, "".join(words), words[0]}
 
 
 def form_code_vendor(facts: MailFacts) -> Optional[str]:

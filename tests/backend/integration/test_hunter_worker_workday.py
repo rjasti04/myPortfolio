@@ -146,6 +146,19 @@ async def test_the_review_stages_own_copy_is_not_a_confirmation():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["dedicated_no_request", "dialog_no_request"])
+async def test_a_success_page_without_a_submit_request_is_uncertain_never_submitted_or_not_sent(scenario):
+    """The dedicated element without the request is not proof (`confirmation_needs_request`); a
+    dialog that reads like a success vetoes "not sent" - neither is `Submitted`, neither tells the
+    user to submit by hand."""
+    site = WorkdaySite(scenario=scenario)
+    async with _job(site) as job:
+        outcome = await _adapter().run(_context(job, WorkdayBroker(state="active"), {consent_sha256(AGREEMENT)}))
+    assert outcome == Uncertain()
+    assert not site.posted(SUBMIT_PATH)
+
+
+@pytest.mark.asyncio
 async def test_an_unreviewed_agreement_is_not_ticked():
     site = WorkdaySite()
     broker = WorkdayBroker(state="active")
@@ -317,7 +330,7 @@ class _JournalProbe(WorkdayBroker):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "scenario, outcome_expected",
-    [("success", "awaiting_verification"), ("create_silent", "needs_attention"), ("create_error", "needs_attention")],
+    [("success", "awaiting_verification"), ("create_silent", "awaiting_verification"), ("create_error", "needs_attention")],
 )
 async def test_the_creation_click_is_journaled_before_it_happens(async_client, scenario, outcome_expected):
     """From the click the account may exist, so its generated password is promoted first

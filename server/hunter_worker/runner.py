@@ -41,7 +41,7 @@ from server.hunter_worker.adapters.base import (
     Submitted,
     Uncertain,
 )
-from server.hunter_worker.broker_client import BrokerError
+from server.hunter_worker.broker_client import CALL_TIMEOUT_SECONDS, BrokerError
 from server.hunter_worker.config import WorkerConfig
 from server.services.hunter import executors
 
@@ -52,6 +52,11 @@ PING_INTERVAL_SECONDS = 20
 # transient broker error (never past the lease) before the job settles
 # `submit_uncertain`: the click went out, and only the record is missing.
 COMPLETE_RETRY_SECONDS = 60.0
+# After SIGTERM everything a clicked job still has to do - the adapter's grace, recording its result - must
+# fit inside the unit's TimeoutStopSec=120 with room to close the browser. A completion that cannot be
+# recorded in time ends `submit_uncertain` by the worker's own hand instead of being SIGKILLed mid-retry,
+# which the reaper would later settle the same way but with an auto-pause the user did not earn.
+STOP_BUDGET_SECONDS = 100.0
 COMPLETE_BACKOFF_SECONDS = 1.0
 COMPLETE_BACKOFF_MAX_SECONDS = 15.0
 LEASE_MARGIN_SECONDS = 5.0
@@ -95,6 +100,8 @@ class Runner:
         self._last_ping = 0.0
         # Set by SIGTERM through `run_forever`'s `stop`.
         self._stop = asyncio.Event()
+        # When the stop budget runs out, from the first job that sees the stop.
+        self._stop_budget_end: Optional[float] = None
 
     async def _launch(self) -> Any:
         return await browser_module.launch(executable=self.config.browser_executable)
@@ -290,6 +297,7 @@ class Runner:
                 if lost.is_set():
                     break
                 if stop_watch in done:
+                    self._start_stop_budget()
                     if not job.clicked:
                         break
                     # Clicked: the result is worth the grace (SIGTERM, item 4).
@@ -383,6 +391,10 @@ class Runner:
         await store.finish(factory, job, "submit_uncertain", reason=reason)
         return "submit_uncertain"
 
+    def _start_stop_budget(self) -> None:
+        if self._stop_budget_end is None:
+            self._stop_budget_end = asyncio.get_running_loop().time() + STOP_BUDGET_SECONDS
+
     async def _complete(self, job: store.Job, proof: dict, lost: asyncio.Event) -> str:
         """Record a confirmed submission, retrying a transient broker error with
         backoff for up to `COMPLETE_RETRY_SECONDS`, inside the lease. The
@@ -391,6 +403,10 @@ class Runner:
         deadline = loop.time() + COMPLETE_RETRY_SECONDS
         delay = COMPLETE_BACKOFF_SECONDS
         while True:
+            if self._stop.is_set():
+                self._start_stop_budget()
+                # No new broker call may start if it could outlast the stop budget.
+                deadline = min(deadline, self._stop_budget_end - self.broker_call_allowance())
             try:
                 await self.broker.complete_submission(job.subject, job.lease_token, proof)
                 return "submitted"
@@ -406,6 +422,10 @@ class Runner:
                 log.info("hunter_worker_complete_retry subject=%s code=%s", job.subject_id, exc.code)
                 await asyncio.sleep(wait)
                 delay = min(delay * 2, COMPLETE_BACKOFF_MAX_SECONDS)
+
+    def broker_call_allowance(self) -> float:
+        """The longest one broker call can take (its own timeout)."""
+        return float(getattr(self.broker, "call_timeout", CALL_TIMEOUT_SECONDS))
 
     async def _stopped(self, job: store.Job, reason: str) -> str:
         log.info("hunter_worker_job_stopped subject=%s reason=%s clicked=%s", job.subject_id, reason, job.clicked)

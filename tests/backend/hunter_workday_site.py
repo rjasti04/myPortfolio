@@ -86,7 +86,9 @@ class WorkdaySite:
     `uncertain` (the submit answers 500), `review_copy` (as `uncertain`, and the
     review stage's own copy reads like a confirmation), `create_silent` (the
     account is created and the page shows no marker either way), `create_error`
-    (the tenant refuses the new account)."""
+    (the tenant refuses the new account), `dedicated_no_request` and
+    `dialog_no_request` (the review stage claims success, in the dedicated element
+    or in a dialog, without sending anything)."""
 
     scenario: str = "success"
     consent: str = CONSENT
@@ -114,8 +116,9 @@ class WorkdaySite:
             .replace("{{REVIEW_COPY}}", REVIEW_COPY if self.scenario == "review_copy" else "")
             .replace("{{AGREEMENT}}", html.escape(self.agreement))
         )
+        mode = self.scenario if self.scenario in ("dedicated_no_request", "dialog_no_request") else ""
         return (
-            _read("apply.html").replace("{{SIGN_IN}}", self.sign_in())
+            _read("apply.html").replace("{{SUBMIT_MODE}}", mode).replace("{{SIGN_IN}}", self.sign_in())
             .replace("{{EXTRA}}", self.extra() if host == HOST else "").replace("{{STAGES}}", stages)
         )
 

@@ -39,7 +39,10 @@ DEFAULT_CONSENT_MAX_AGE_DAYS = 30
 DEFAULT_MAX_ATTEMPTS = 3
 # R74: a fixed interval between two Candidate Home checks, no jitter.
 DEFAULT_PORTAL_STATUS_INTERVAL_HOURS = 12
-DEFAULT_SHUTDOWN_GRACE_SECONDS = 90
+DEFAULT_SHUTDOWN_GRACE_SECONDS = 60
+# The most a stopping worker waits for a clicked job's result: grace and the broker call that records it must
+# fit inside the unit's TimeoutStopSec=120 (runner.STOP_BUDGET_SECONDS). A larger setting is lowered to this.
+MAX_SHUTDOWN_GRACE_SECONDS = 60
 
 # The variables the worker reads (R48). The isolation test holds this list.
 READS = (
@@ -136,5 +139,7 @@ def load(environ: Optional[Mapping[str, str]] = None) -> WorkerConfig:
         portal_status_interval_hours=_int(
             environ, "HUNTER_PORTAL_STATUS_INTERVAL_HOURS", DEFAULT_PORTAL_STATUS_INTERVAL_HOURS
         ),
-        shutdown_grace_seconds=_int(environ, "HUNTER_SHUTDOWN_GRACE_SECONDS", DEFAULT_SHUTDOWN_GRACE_SECONDS),
+        shutdown_grace_seconds=min(
+            _int(environ, "HUNTER_SHUTDOWN_GRACE_SECONDS", DEFAULT_SHUTDOWN_GRACE_SECONDS), MAX_SHUTDOWN_GRACE_SECONDS
+        ),
     )

@@ -516,11 +516,6 @@ def _lease_free(now: datetime):
     return sa.or_(PA.lease_expires_at.is_(None), PA.lease_expires_at <= now)
 
 
-# How many due accounts one claim looks through: the ones whose user withdrew
-# Workday automation are skipped, not claimed.
-ACCOUNT_SCAN = 25
-
-
 def _account_candidates(kind: str, now: datetime, only_users=None):
     statement = (
         select(
@@ -539,8 +534,14 @@ def _account_candidates(kind: str, now: datetime, only_users=None):
             P.apply_mode != "paused",
             P.paused_at.is_(None),
             P.admin_suspended_at.is_(None),
+            # R69, in SQL so that rows of users who withdrew or whose consent lapsed cannot fill a
+            # page and starve everyone behind them. `portal_consent.automation_open` re-checks the
+            # chosen row.
+            P.portal_automation["workday"]["enabled"].as_boolean().is_(True),
+            P.portal_consent_version.is_not(None),
+            P.portal_consent_at >= now - portal_consent.CONSENT_MAX_AGE,
         )
-        .limit(ACCOUNT_SCAN)
+        .limit(1)
     )
     if kind in ("account_create", "status_check"):
         statement = statement.where(PA.bot_access_enabled == sa.true())
@@ -569,19 +570,12 @@ async def claim_account(
         statement = _account_candidates(kind, now, only_users)
         if _is_postgres(db):
             statement = statement.with_for_update(skip_locked=True, of=PA)
-        # R69: automation still on and consented. Without it the tenant is not visited at
-        # all (nothing to ask the broker for), whatever state the account is in.
-        row = next(
-            (
-                candidate for candidate in (await db.execute(statement)).all()
-                if portal_consent.automation_open(
-                    candidate.portal_automation, candidate.portal_consent_version,
-                    candidate.portal_consent_at, now,
-                )
-            ),
-            None,
-        )
-        if row is None:
+        row = (await db.execute(statement)).first()
+        # R69: automation still on and consented (also in the query; this is the belt to its braces).
+        # Without it the tenant is not visited at all, whatever state the account is in.
+        if row is None or not portal_consent.automation_open(
+            row.portal_automation, row.portal_consent_version, row.portal_consent_at, now,
+        ):
             await db.rollback()
             return None
         token = secrets.token_urlsafe(32)

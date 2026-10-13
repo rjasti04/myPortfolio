@@ -177,8 +177,24 @@ async def test_the_worker_role_cannot_make_forbidden_moves():
             " lease_expires_at=now() + interval '1 hour' WHERE id=:id", id=ready)
         assert await _refused(
             worker, "UPDATE hunter.applications SET status='scheduled' WHERE id=:id", id=ready)
-        # Once the click is journaled the row cannot go back to scheduled.
+        # Once the click is journaled the row cannot go back to scheduled ...
         assert await _refused(worker, "UPDATE hunter.applications SET status='scheduled' WHERE id=:id", id=clicked)
+        # ... and the journal cannot be unwritten first (the two-statement route to a second click).
+        async with owner() as db:
+            await db.execute(text("UPDATE hunter.applications SET first_click_at=now(), attempt_count=2 WHERE id=:id"),
+                             {"id": clicked})
+            await db.commit()
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET submit_clicked_at=NULL WHERE id=:id", id=clicked)
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET submit_clicked_at=now() - interval '1 day' WHERE id=:id", id=clicked)
+        assert await _refused(worker, "UPDATE hunter.applications SET first_click_at=NULL WHERE id=:id", id=clicked)
+        assert await _refused(worker, "UPDATE hunter.applications SET attempt_count=0 WHERE id=:id", id=clicked)
+        assert await _refused(
+            worker, "UPDATE hunter.applications SET submit_clicked_at=NULL, first_click_at=NULL, attempt_count=0"
+            " WHERE id=:id", id=clicked)
+        # (Journaling a click that is not yet journaled is the legitimate write; `store.journal_click`
+        # runs it under the role in the hardened-statements test below.)
         # A lease on a row cannot be swapped for another.
         assert await _refused(
             worker, "UPDATE hunter.applications SET lease_token='mine' WHERE id=:id", id=forged)

@@ -209,6 +209,36 @@ async def test_a_stop_code_is_not_retried(async_client, fast_retry):
     assert broker.count("complete_submission") == 1
 
 
+@pytest.mark.asyncio
+async def test_a_completion_cannot_outlast_the_stop_budget(async_client, monkeypatch):
+    """SIGTERM mid-job with the broker unreachable: the retry window shrinks to what is left of the stop
+    budget, so the worker settles `submit_uncertain` itself instead of being SIGKILLed mid-retry."""
+    monkeypatch.setattr(runner_module, "COMPLETE_BACKOFF_SECONDS", 0.05)
+    monkeypatch.setattr(runner_module, "COMPLETE_RETRY_SECONDS", 120.0)  # would run for minutes ...
+    monkeypatch.setattr(runner_module, "STOP_BUDGET_SECONDS", 2.0)  # ... but the stop budget is 2 s
+    job = await _claim(async_client)
+    broker = FakeBroker(complete=[BrokerError("unavailable")] * 100000)
+    broker.call_timeout = 0.5
+    runner = _runner(broker, ScriptedAdapter(after_click=0.6), shutdown_grace_seconds=10)
+    stopper = asyncio.ensure_future(_stop_after(runner, 0.2))
+    started = asyncio.get_running_loop().time()
+    assert await runner.run_application(job) == "submit_uncertain"
+    await stopper
+    assert asyncio.get_running_loop().time() - started < 6
+    assert broker.count("complete_submission") >= 1
+    assert (await _row(job.subject_id)).status == "submit_uncertain"
+
+
+def test_the_shutdown_grace_cannot_exceed_what_the_unit_allows():
+    from server.hunter_worker import config as worker_config
+
+    base = {"DATABASE_URL": "sqlite+aiosqlite://", "HUNTER_BROKER_SOCKET": "/run/x.sock"}
+    assert worker_config.load({**base}).shutdown_grace_seconds == 60
+    assert worker_config.load({**base, "HUNTER_SHUTDOWN_GRACE_SECONDS": "600"}).shutdown_grace_seconds == 60
+    assert worker_config.load({**base, "HUNTER_SHUTDOWN_GRACE_SECONDS": "20"}).shutdown_grace_seconds == 20
+    assert runner_module.STOP_BUDGET_SECONDS < 120  # the unit's TimeoutStopSec
+
+
 # --- 4. SIGTERM -------------------------------------------------------------------------------
 
 

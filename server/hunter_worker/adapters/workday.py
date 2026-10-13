@@ -414,6 +414,11 @@ async def create_account(
     await button.click()
     result = await _signed_in(page, CREATED, wait_seconds)
     if result == "portal_login_failed":
+        if not await any_visible(page, LOGIN_ERRORS):
+            # No marker either way before the deadline: the tenant may well have created the
+            # account. It was journaled before the click, so it waits for its verification mail
+            # (or the 24 h timeout) rather than being given up on.
+            return None, consent_hash
         result = "form_validation"
     return result, consent_hash
 
@@ -472,6 +477,9 @@ class WorkdayAdapter(FormAdapter):
     confirmation_needs_request = True
     # Workday asks for no post-submit code; a mailed code at sign-in is MFA and stops.
     code_selectors = ()
+    # Where success copy may appear on a tenant that does not use the dedicated element. It never makes
+    # a run `Submitted`; it only stops "not sent" being said while the page reads like a success.
+    confirmation_hint_selectors = ("[role='dialog']", "main")
 
     @staticmethod
     def hosts_for(apply_url: Optional[str]) -> frozenset:

@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from server.hunter_worker import portal_consent, store
 from server.models.hunter import HunterPortalAccount
@@ -75,6 +76,28 @@ async def test_a_withdrawn_account_does_not_hide_the_next_one(async_client):
                               portal_consent_version="v", portal_consent_at=store.utcnow())
     second, account_id = await _account(async_client, "acct-ok", "status_check", **_consented())
     job = await store.claim_account(session_factory, "status_check", "w", 90, only_users={first, second})
+    assert job is not None and job.subject_id == account_id
+
+
+@pytest.mark.asyncio
+async def test_many_withdrawn_accounts_ahead_do_not_starve_an_eligible_one(async_client):
+    """Rows of users whose consent lapsed are routine and sort first (their checks are overdue): the
+    predicate is in the query, so any number of them leaves the eligible account claimable."""
+    lapsed, _ = await _account(async_client, "acct-lapsed", "status_check", **_consented(40))
+    async with db_session() as db:
+        template = await db.scalar(
+            select(HunterPortalAccount).where(HunterPortalAccount.user_id == lapsed)
+        )
+        for n in range(30):
+            db.add(HunterPortalAccount(
+                id=uuid.uuid4(), user_id=lapsed, vendor="workday", tenant_id="acme", tenant_host=template.tenant_host,
+                site_path="External", portal_key=f"workday:lapsed:{n}", company_name="Acme", login_email="a@example.com",
+                login_url=template.login_url, origin="bot_created", state="active", bot_access_enabled=True,
+                status_checks_enabled=True, next_status_check_at=store.utcnow() - timedelta(days=5),
+            ))
+        await db.commit()
+    eligible, account_id = await _account(async_client, "acct-eligible", "status_check", **_consented())
+    job = await store.claim_account(session_factory, "status_check", "w", 90, only_users={lapsed, eligible})
     assert job is not None and job.subject_id == account_id
 
 

@@ -17,7 +17,10 @@ through untouched) and they allow exactly the moves
   `scheduled` (only while no click is journaled), `needs_input`,
   `awaiting_submission`, `awaiting_verification` or `submit_uncertain`. Never
   `submitted`, never out of a terminal or user-owned state, and a lease token
-  cannot be swapped on a row that already has one. The lease and scheduling
+  cannot be swapped on a row that already has one. The click journal is
+  append-only: once `first_click_at` or (on a `submitting` row)
+  `submit_clicked_at` is set the worker cannot clear or change it, nor lower
+  `attempt_count`, so a click cannot be unsaid and the row rescheduled. The lease and scheduling
   columns are frozen on a row that is neither `scheduled` nor `submitting`,
   which leaves the worker the portal status columns the status check writes.
 - `portal_accounts`: the state only ever moves to `needs_attention` (a consent
@@ -52,6 +55,23 @@ AS $fn$
 BEGIN
   IF current_user <> 'hunter_worker' THEN
     RETURN NEW;
+  END IF;
+
+  -- The click journal is append-only for the worker: a timestamp it wrote can be neither
+  -- cleared nor changed, so "a click may have reached the employer" cannot be unsaid.
+  IF OLD.first_click_at IS NOT NULL AND NEW.first_click_at IS DISTINCT FROM OLD.first_click_at THEN
+    RAISE EXCEPTION 'hunter_worker may not change a journaled first click'
+      USING ERRCODE = '42501';
+  END IF;
+  IF OLD.status = 'submitting' AND NEW.status IS NOT DISTINCT FROM OLD.status THEN
+    IF OLD.submit_clicked_at IS NOT NULL AND NEW.submit_clicked_at IS DISTINCT FROM OLD.submit_clicked_at THEN
+      RAISE EXCEPTION 'hunter_worker may not change a journaled click'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NEW.attempt_count < OLD.attempt_count THEN
+      RAISE EXCEPTION 'hunter_worker may not lower the attempt count of a submitting application'
+        USING ERRCODE = '42501';
+    END IF;
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status THEN

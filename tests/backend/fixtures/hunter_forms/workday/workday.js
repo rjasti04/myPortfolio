@@ -81,6 +81,16 @@
     }
     const stage = section.dataset.automationId;
     if (stage === "applyFlowReviewPage") {
+      // Pages that claim success without sending anything (the tests' hostile or mistaken tenants).
+      const mode = document.body.dataset.submitMode;
+      if (mode === "dedicated_no_request") {
+        app.innerHTML = '<div data-automation-id="applicationSubmitted">Application Submitted. Thank you for applying!</div>';
+        return;
+      }
+      if (mode === "dialog_no_request") {
+        app.innerHTML = '<div role="dialog">Application submitted. Thank you for applying!</div>';
+        return;
+      }
       const reply = await post("/applyManually/submit", { stage });
       if (reply.ok) app.innerHTML = '<div data-automation-id="applicationSubmitted">Application Submitted. Thank you for applying!</div>';
       return;

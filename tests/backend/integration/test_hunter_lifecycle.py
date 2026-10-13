@@ -132,3 +132,45 @@ async def test_a_regrant_lifts_only_the_inactive_pause(async_client, reason):
         assert regranted.paused_at is not None and regranted.paused_reason == reason
     else:
         assert regranted.paused_at is None and regranted.paused_reason is None
+
+
+# --- review round 3: a row racing the unscheduling cannot undo the pause or the disconnect -----------
+
+
+@pytest.mark.asyncio
+async def test_a_claim_racing_the_unscheduling_does_not_roll_back_the_pause_or_the_disconnect(
+    async_client, google, monkeypatch
+):
+    """A worker's claim lands between the lifecycle's read and its UPDATE of one row: that row's
+    compare-and-set misses and the transition rolls back. The pause, the other rows and the
+    mailbox disconnect are already committed, and the missed row is read again."""
+    from sqlalchemy import update
+
+    from server.services.hunter import lifecycle, pipeline
+
+    account, first = await _prepare(async_client, "lifecycle-race")
+    second = await make_application(
+        account.user_id, status="scheduled", approved_snapshot_sha256="b" * 64, package_sha256="b" * 64,
+    )
+    real = pipeline.transition
+    raced = []
+
+    async def racing(db, application, *args, **kwargs):
+        if not raced:
+            raced.append(application.id)
+            async with db_session() as other:  # the worker's claim bumps the version under us
+                await other.execute(
+                    update(HunterApplication).where(HunterApplication.id == application.id)
+                    .values(version=HunterApplication.version + 1)
+                )
+                await other.commit()
+        return await real(db, application, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "transition", racing)
+    async with db_session() as db:
+        await lifecycle.on_account_inactive(db, account.user_id, reason="superuser_revoked")
+
+    assert raced, "the race was not exercised"
+    await _assert_stopped(account, first, google)
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, second)).status == "ready_for_review"

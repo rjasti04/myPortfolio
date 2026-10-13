@@ -494,7 +494,11 @@ def test_the_form_code_is_extracted(body, expected):
     ("careers@acme.com", "acme.com", "Acme Payments", "transitioned"),
     ("jobs@attacker.example", "attacker.example", "Acme Payments", "suggested"),
     ("hr@notacme.com", "notacme.com", "Acme Payments", "suggested"),
-], ids=["ats", "employer", "any-signing-domain", "lookalike"])
+    ("jobs@payments.xyz", "payments.xyz", "Acme Payments", "suggested"),
+    ("careers@yahoo.com", "yahoo.com", "Yahoo", "suggested"),
+    ("careers@acmepayments.com", "acmepayments.com", "Acme Payments", "transitioned"),
+], ids=["ats", "employer", "any-signing-domain", "lookalike", "other-word-of-the-name", "consumer-mailbox",
+        "whole-name"])
 async def test_an_exact_match_moves_only_for_a_plausible_sender(async_client, model, sender, dkim, company, action):
     account = await _setup(async_client, "mail-plausible")
     application = await make_application(account.user_id, status="submitted", external_id="4012777", company=company,
@@ -511,6 +515,18 @@ async def test_an_exact_match_moves_only_for_a_plausible_sender(async_client, mo
                 select(HunterStatusSuggestion).where(HunterStatusSuggestion.application_id == application)
             )
             assert (suggestion.to_state, suggestion.status) == ("rejected", "pending")
+
+
+@pytest.mark.parametrize("sender, apply_url, plausible", [
+    ("acme.com", "https://careers.acme.com/jobs/4012777", True),
+    ("acme.xyz", "https://careers.acme.com/jobs/4012777", False),  # same word, not the employer's domain
+    ("acme.xyz", "https://boards.greenhouse.io/acme/jobs/4012777", True),  # an ATS link names no employer domain
+    ("acme.xyz", "https://www.linkedin.com/jobs/view/4012777", True),
+    ("acme.xyz", None, True),
+])
+def test_a_company_hosted_apply_url_pins_the_employers_domain(sender, apply_url, plausible):
+    raw = mail(sender=f"hr@{sender}", dkim=sender)
+    assert mail_rules.plausible_status_sender(facts(raw), "acme", "", apply_url) is plausible
 
 
 def test_the_inbound_forward_domain_is_plausible():

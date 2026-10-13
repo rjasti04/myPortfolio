@@ -627,6 +627,10 @@ class FormAdapter(Adapter):
     confirmation_path: ClassVar[Optional[Pattern]] = None
     confirmation_selectors: ClassVar[tuple[str, ...]] = ("main", "body")
     confirmation_text: ClassVar[Pattern] = re.compile(r"thank you for applying|application (has been )?(submitted|received)", re.I)
+    # Selectors whose text may read like a confirmation without being the adapter's own proof of one. A match
+    # never makes a run `Submitted`; it vetoes "not sent" (the run ends `Uncertain` instead), because a page
+    # that reads like a success is no place to tell the user to submit by hand.
+    confirmation_hint_selectors: ClassVar[tuple[str, ...]] = ()
     # True where the page's text can look like a confirmation before anything was sent.
     confirmation_needs_request: ClassVar[bool] = False
     code_selectors: ClassVar[tuple[str, ...]] = (
@@ -690,6 +694,18 @@ class FormAdapter(Adapter):
             except Exception:  # noqa: BLE001 - navigating
                 continue
         return None
+
+    async def confirmation_hinted(self, page: Any) -> bool:
+        """Whether a hint selector's visible text reads like a confirmation."""
+        for selector in self.confirmation_hint_selectors:
+            try:
+                locator = page.locator(selector).first
+                if await locator.count() and await locator.is_visible():
+                    if self.confirmation_text.search(re.sub(r"\s+", " ", await locator.inner_text())):
+                        return True
+            except Exception:  # noqa: BLE001 - navigating
+                continue
+        return False
 
     def is_submit(self, method: str, host: str, path: str) -> bool:
         """Whether this allowed request is the vendor's submit (R67)."""
@@ -797,6 +813,8 @@ class FormAdapter(Adapter):
                 # log, for the adapters whose page text alone can mislead.
                 if not self.confirmation_needs_request or sent() is True:
                     return self.submitted(page, text, proof)
+                confirmation_seen = True
+            elif not confirmation_seen and await self.confirmation_hinted(page):
                 confirmation_seen = True
             if not code_entered:
                 code_field = await _first_visible(page, self.code_selectors)
