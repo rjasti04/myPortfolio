@@ -451,8 +451,14 @@ still works while production always gets it.
   the repository.
 - **Hunter's keys have no fallback either.** An unset `HUNTER_*_KMS_KEY_ID`
   makes that purpose answer 503 rather than seal under anything else, and an
-  unset `GOOGLE_OAUTH_CLIENT_SECRET` leaves Gmail unavailable. Sealed values
-  and the client secret are never logged (see [Hunter](#hunter)).
+  unset `GOOGLE_OAUTH_CLIENT_SECRET` or `MICROSOFT_OAUTH_CLIENT_SECRET` leaves
+  that provider unavailable. Sealed values and the client secrets are never
+  logged (see [Hunter](#hunter)).
+- **The browser worker has a file of its own.** `/etc/hunter-worker/worker.env`
+  holds the `hunter_worker` role's `DATABASE_URL` and the worker's settings,
+  and must never hold an AWS credential, `JWT_SECRET` or a
+  `HUNTER_*_KMS_KEY_ID`: the worker exits 78 naming any it finds
+  (`docs/CONFIGURATION.md`, "The browser worker's environment").
 - **Reset and magic-link tokens are never logged in full** — only a 12-character
   SHA-256 prefix, enough to correlate log lines without putting a working
   account-takeover credential into the log stream.
@@ -745,10 +751,202 @@ Bedrock or a log. Every call first reserves its estimated cost in
 bounds, and a background call takes a Bedrock slot only while 2 remain for
 visitor chat.
 
+**Browser worker.** `server/hunter_worker/` (ADR-028, `hunter-worker.service`)
+drives Chromium on employer pages, so it is built to be compromised without
+losing anything that matters.
+
+- **No API credential.** The package imports neither `server.config.settings`,
+  boto3 nor the sealer (`test_hunter_worker_isolation.py` proves it in a
+  subprocess). It reads its own `EnvironmentFile`, never the API's `.env`, and
+  refuses to start - exit **78**, which the unit's
+  `RestartPreventExitStatus=78` honours, since a restart would only repeat
+  it - if its environment holds an AWS credential variable, `JWT_SECRET` or a
+  `HUNTER_*_KMS_KEY_ID`. It names the variable, never the value. Chromium
+  inherits a scrubbed environment (a short allowlist: `PATH`, `HOME`, locale,
+  cache and font settings), so a renderer exploit cannot read the worker's
+  `DATABASE_URL`.
+- **The unit.** Its own system user, `NoNewPrivileges`, an empty capability
+  set, `ProtectSystem=strict`, `PrivateTmp`, `MemoryMax=1G` and `LimitCORE=0`.
+  `ProtectHome=tmpfs` hides the deploy user's home and binds back only `server/`
+  and `.venv`, read-only, so the API's `.env` is not there to read.
+  `IPAddressDeny` refuses link-local (the metadata service), loopback and every
+  private and CGNAT range, enforced per cgroup by the kernel and so holding
+  even if the in-browser guard has a bug. The database host and the resolver
+  are allowed by an operator drop-in; without it the worker cannot work and
+  fails closed.
+- **Chromium keeps its sandbox.** `launch` passes `chromium_sandbox=True`;
+  only the tests and the spike's `--unsandboxed` flag, both as root, turn it
+  off. `RestrictNamespaces` is deliberately unset because the sandbox needs
+  unprivileged user namespaces; a host that forbids them uses the Podman
+  fallback (`hunter-worker.Containerfile`) rather than a weaker unit.
+- **A request guard in the browser.** Each job gets a fresh context: no stored
+  state, downloads off, service workers blocked, no permissions, certificate
+  errors fatal. Every request goes through `guard.allowed`: https on 443, no
+  credentials in the URL, no IP-literal host in any spelling, `data:` only for
+  images and fonts, and a host the adapter declared (`*.example.com` never
+  covers the apex). A refused request is aborted and counted, as is every
+  WebSocket and any navigation past the 15th.
+- **What the host proves.** The egress block, the sandboxed launch and the
+  unit's namespaces cannot be tested where the code is written; the operator
+  validates them on the host with `python -m server.hunter_worker.spike
+  --probe-egress` (`docs/OPERATIONS.md`).
+
+**Broker.** The worker asks the API for a secret through `services/hunter/
+broker.py`, one operation at a time.
+
+- **Peer check.** It listens on the Unix socket `HUNTER_BROKER_SOCKET` (directory
+  `0750`, socket `0660`, both in `HUNTER_BROKER_GROUP`) and closes, without a
+  reply, any connection whose `SO_PEERCRED` uid is not
+  `HUNTER_BROKER_WORKER_UID`. The API refuses to start with the socket set and no
+  positive uid: root is never a valid peer.
+- **A closed protocol.** Frames are a 4-byte length and UTF-8 JSON, at most
+  256 KiB, with a 10 s read timeout; a frame that is oversize, truncated or
+  malformed closes the connection. The 11 operations are the tuple
+  `broker_protocol.OPS`, an unknown one answers `unknown_op`, and an error reply
+  carries a code and nothing else.
+- **Bound to a lease.** Every operation but `ping` names its subject (an
+  application, or a Workday account) and the live lease token the worker holds,
+  checked in order: the token (constant-time), the lease not expired, the
+  status the operation expects, the user active and still staff, the profile
+  neither paused nor suspended. A failure answers `lease_invalid`, `paused` or
+  `not_staff`, and the worker stops the job. A reply never carries a value for
+  another subject, a sealed blob, or a special-category answer whose mode is not
+  `saved`.
+- **Logic stays in the API.** Sealing the answers sent with an application,
+  appending a form question to the plan (`report_needs_input`) and recording a
+  submission (`complete_submission`, the only path to `submitted`) are broker
+  operations, not worker writes. `pre_click` refuses unless the document is
+  locked and unchanged and the package hash still equals the approved
+  snapshot's. The submission proof is a fixed key set, its URL path loses any
+  query, and each text is cut to 200 characters.
+- **Mail codes.** A code or link is released once (the row is consumed on read)
+  and only to the application or account it was mailed for; an `origin_host` that
+  is not that vendor's or tenant's answers `code_host_mismatch`, and a link to
+  any other host is consumed and refused.
+- **Logging.** The broker logs the operation, subject id, code and duration,
+  never `args` or `result`.
+
+**Database role.** The worker connects as `hunter_worker`, with its own
+`DATABASE_URL`. `server/db/worker_grants.py` is the single source for what that
+role may touch: column-level grants on the application's lease, click journal and
+status columns, `SELECT` on the non-identity profile columns and the locked
+resume's bytes, `UPDATE` of the profile's `next_eligible_at` alone, `INSERT` on
+the append-only `application_events` and `status_suggestions`, and `SELECT` of
+`users` `id`, `is_active` and `deleted_at`. It has no privilege of any kind on
+`answers`, `portal_secrets`, `mail_*`, `ai_usage`, `boards` or `searches`, and
+never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`. Grants cannot restrict
+values, so two `BEFORE UPDATE` triggers (migration `r1a2b3c4d5e6`) that act only
+when `current_user` is `hunter_worker` allow exactly the moves
+`states.PHASE2_TRANSITIONS['worker']` allows: never `submitted`, never a second
+click on a row whose click is journaled, never a lease token forged or swapped,
+the lease and schedule columns frozen on a row that is neither `scheduled` nor
+`submitting`, and a portal account's state moved only to `needs_attention`. The
+role does not own the tables and holds no `TRIGGER`, so it cannot drop either
+trigger. Every Hunter table is in exactly one of the granted and forbidden sets
+(a test), so a new table is invisible to the worker until someone decides;
+`scripts/check_hunter_worker_grants.py` asserts the grants and triggers against a
+migrated PostgreSQL in CI. SQLite, which runs the unit tests, has neither roles
+nor this attack, and the Python layer enforces the same rules.
+
+**Submission.**
+
+- **The click is journaled first.** Before the click, the worker commits
+  `submit_clicked_at` and a `submit_clicked` ledger row, fenced on its lease and
+  only with 20 s of lease left; `version` moves with it so the API's reaper
+  cannot settle the row as unclicked. A lease that then expires, a shutdown
+  that outlasts `HUNTER_SHUTDOWN_GRACE_SECONDS`, or a missing confirmation
+  after the vendor's submit request was seen leave the browser, ends in
+  `submit_uncertain`: never retried, and left only by the user (submitted, or
+  not). "Not submitted" is claimed only after the page's egress is frozen and the
+  request log read once more.
+- **Nothing unreviewed is sent.** The approval pins a hash over the locked
+  document, rewrite level, unverified claims and answers plan. A required form
+  field outside that plan sends the application back to `needs_input` and
+  clears the approval. A CAPTCHA ends the job as manual (`captcha_present`); the
+  worker never solves one.
+- **A mistake pauses everything.** Any move into `submit_uncertain` pauses the
+  user's automation at once and writes `hunter.worker.submit_uncertain`.
+
+**Automatic modes.** `auto_strong` and `auto_all` exist only with
+`HUNTER_WORKER_ENABLED` (409 `phase_unavailable` otherwise).
+
+- **Unlock.** A complete profile, an active resume, the terms acknowledged
+  (`terms_not_acknowledged`) and a step-up for `enable_auto_mode`. A search's
+  mode override needs the same live consent and step-up.
+- **Consent.** `HUNTER_CONSENT_MAX_AGE_DAYS` (30), shown as `expiring` for the
+  last 5 days. After it the effective mode is `review_each`, and an application
+  the autopilot approved goes back for review. `POST /automation/confirm`
+  renews it with a step-up.
+- **Warm-up.** A first unlock needs 5 user approvals before the autopilot
+  approves anything; resuming from an anomaly pause restarts a warm-up of 3.
+- **What the autopilot may approve.** An application with no unverified claims,
+  a rewrite level of 2 or less, a document that passed the deterministic
+  verifier, every answer settled (none left to ask, none drafted by the model),
+  an executor, a fit score at the profile's minimum for `auto_strong`, and room
+  under the ready backlog. At most 5 per user per pass; the approval is recorded
+  as `system`. Submission is paced by the profile's daily cap, minimum interval
+  and active window, under an admin ceiling and suspension the broker also
+  honours.
+- **Auto-pause.** Three worker outcomes in a row from the anomaly set
+  (`adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`,
+  `confirmation_missing`, `captcha_present`, `login_wall`,
+  `portal_login_failed`), or any `submit_uncertain`, pause the user and hand
+  every `scheduled` application back. Pausing is free; resuming needs a
+  step-up, and the account lifecycle's pause is never the user's to clear.
+
+**Workday (experimental).** A Workday application is automated only when the
+operator's `HUNTER_PORTAL_AUTOMATION_ENABLED` is on, the user has opted in with
+`PUT /portal-automation` (a step-up and the current consent version, a hash of
+the server's own wording, so an older consent stops counting the moment the text
+changes; it lasts 30 days) and the portal account's `bot_access_enabled` is on.
+Otherwise it ends `awaiting_submission (adapter_not_available)`.
+
+- **Consent texts.** The worker ticks a tenant's consent or terms box only if
+  the SHA-256 of its normalised text (NFKC, case-folded, punctuation and
+  whitespace folded away) is in `HUNTER_PORTAL_CONSENT_SHA256`. The shipped list
+  is empty, so by default none is ticked and account creation ends
+  `consent_text_unrecognised`. An attestation in an application stage also needs
+  an answer the user saved to that exact question.
+- **Credentials.** A per-site password is generated and sealed in the vault, never
+  the account's own. The broker releases it only for the tenant's exact origin
+  (`origin_mismatch`), the worker re-checks the origin before **each** credential
+  it types and types only into the main frame, and every release writes
+  `hunter.portal.credentials_released`.
+- **One attempt.** A login counts and commits its attempt before the reply; a
+  second needs a clean failure count. The outcome is reported on every path. A
+  wrong password, an MFA prompt or a CAPTCHA turns the account's bot access off,
+  sets it `needs_attention`, and hands every application waiting on it back
+  (`portal_login_failed`); enabling it again takes a step-up.
+- **Never solved.** CAPTCHAs and one-time codes are not solved, bypassed or
+  waited out. A mailed verification link or code is released only when its mail
+  passed the DKIM-aligned check and matches the tenant's host.
+- **Reach.** The guard's hosts are the tenant's own plus declared asset hosts,
+  never every tenant; the Candidate Home reader takes at most 100 rows of title,
+  requisition id and status text, and a status it finds is a suggestion.
+
+**Export.** `GET /hunter/applications/export` (CSV or XLSX) writes a fixed column
+list: no answers, credentials, vault or portal data, resume contents or mail.
+Every text cell goes through the vault's `csv_safe` in both formats, so a title
+scraped as `=HYPERLINK(...)` is text in a spreadsheet. It holds at most 5,000
+rows (`X-Hunter-Truncated` says when it cut), is limited to
+`HUNTER_EXPORTS_PER_HOUR` counted from `audit_events` (429 `export_limit`),
+writes `hunter.export.applications`, and is served `no-store`. The XLSX writer is
+in-repo on `zipfile`, so it adds no dependency.
+
+**Discovery.** `hunter-discovery` polls the public list API of a Greenhouse,
+Lever or Ashby board that an unpaused staff search names, through `fetch.py`'s
+guard. The URL is built from a board token re-checked against the schema's
+pattern, so it can name only a path segment; the only request headers added are
+the two conditional validators, printable ASCII and bounded. A failing board
+backs off `min(6 h x 2^n, 24 h)` and is disabled on the tenth failure in a row.
+At most 500 listed jobs are considered per poll.
+
 **Logging.** Each secret Hunter handles is passed to
 `logging_config.register_secret` as soon as it is read or generated, and the
 `redact_registered_secrets` processor replaces it in every later log line.
-Fetched URLs are logged without their query strings.
+Fetched URLs are logged without their query strings. The worker logs ids,
+kinds, outcomes and reason codes, never an answer, a code, a URL query string, a
+lease token or an exception message, which may quote any of them.
 
 **Operator access.** The operator runs the service and its KMS keys, so they
 can technically decrypt what is stored. Hunter does not pretend otherwise: the
@@ -773,8 +971,15 @@ and `/privacy` says the same.
 | HIBP fails open | An HIBP outage lets a breached password through | Deliberate; failing closed would block all password changes |
 | Deploy host key is TOFU without `EC2_HOST_KEY` | A first-run MITM on the deploy channel | Set the `EC2_HOST_KEY` secret |
 | Hunter's secrets are open to the operator | Whoever runs the host and its KMS keys can decrypt the vault, mailbox tokens and special-category answers | Disclosed on the vault and mail screens and on `/privacy`; every decrypt is a CloudTrail event carrying its encryption context |
-| Any site can hand Hunter a link | The share target and the bookmarklet ingest what they are given once the staff gate passes, so a page the user visits can add a posting - fetched only from an allowlisted host, or kept as pasted text - and spend some of the daily AI budget. Its apply link is kept only on a known ATS or the posting's own host, and nothing is submitted without the user | Confirm before ingesting, if junk postings appear |
-| Hunter's background work runs in the API process | The mail sync and retention loops share the API's instance role, so a compromise of either reaches KMS | Phase 2 moves browser automation into `hunter-worker.service`, with no AWS access, before any is built (ADR-027) |
+| Any site can hand Hunter a link | The share target and the bookmarklet ingest what they are given once the staff gate passes, so a page the user visits can add a posting - fetched only from an allowlisted host, or kept as pasted text - and spend some of the daily AI budget. Its apply link is kept only on a known ATS or the posting's own host, and, outside the automatic modes, nothing is submitted without the user | Confirm before ingesting, if junk postings appear |
+| Hunter's non-browser background work runs in the API process | The mail sync, retention, autopilot, discovery and broker loops share the API's instance role, so a compromise of any reaches KMS. Only the browser is outside it | The one process that runs untrusted pages is outside it (ADR-028); a separate unit for the rest is not planned |
+| A compromised worker can still act on what is already approved | It can fill and submit applications the user has approved and scheduled, early, read the documents and plans of every user, and write junk to the ledger. It cannot approve, mark `submitted`, resubmit, read a secret or reach the API's environment | The grants and triggers bound it; an application is sent only with the user's own approval or an autopilot approval inside the auto-mode gates |
+| The worker's isolation is proven only on the host | The egress block, the sandboxed launch and the unit's namespaces cannot be tested where the code is written | `python -m server.hunter_worker.spike --probe-egress` on the host after install (`docs/OPERATIONS.md`) |
+| The broker is host-local and single-instance | Its Unix socket serves one worker on the API's host; a second API instance or a worker on another host cannot use it | Single host only, like the in-memory limiter (ADR-012) |
+| Workday automation is experimental | It drives a portal whose terms restrict automated access, its selectors model the public candidate UI and were never run against a live tenant, and the consent-text allowlist ships empty | Off unless the operator, the user and the account each opt in; every failure, CAPTCHA or unknown consent text stops it and returns the application |
+| Microsoft cannot revoke Hunter's token | Disconnecting Outlook deletes the sealed refresh token but the grant stays in Microsoft until the user removes the app there | The status says so; Gmail is revoked at Google |
+| Outlook's `Authentication-Results` may carry no id | For that source alone an id-less topmost header counts toward the DKIM-aligned check, so the check trusts that Exchange Online writes the topmost header | Accepted for `outlook`; every other source needs its configured id (`HUNTER_MAIL_AUTHSERV_IDS`) |
+| A job-alert sender's domain is not proof it sent a real alert | A job board's own mail passes the DKIM-aligned and sender-domain checks, so a link inside it is ingested; at most 25 per message and `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` per day | Each link goes through the shared-link intake and none is queued; Hunter never follows a link from mail |
 
 ---
 
@@ -823,6 +1028,32 @@ Before merging anything that touches these areas:
       egress table above; the browser stays on `connect-src 'self'`.
 - [ ] **New Hunter mail rule?** Anything that changes state or reads a code
       must require a DMARC-aligned DKIM pass, and credential or sensitive mail
-      must never reach Bedrock.
+      must never reach Bedrock. A new job-alert sender goes in
+      `mail_rules.JOB_ALERT_SENDERS`, and a new mail source needs its entry in
+      `HUNTER_MAIL_AUTHSERV_IDS`.
+- [ ] **Touching `server/hunter_worker/`?** It must still import neither
+      `server.config.settings`, boto3 nor the sealer, and read only the
+      variables in `config.READS`; `test_hunter_worker_isolation.py` holds both.
+      Never add a setting that turns the Chromium sandbox off, and a new host a
+      page may reach is declared by its adapter, not allowed globally.
+- [ ] **New broker operation?** Add it to `broker_protocol.OPS` and check it in
+      the order `_verify` runs (token, expiry, status, staff, pause).
+      It returns only the calling subject's data, never a sealed blob or a
+      special answer whose mode is not `saved`, and logs no `args` or `result`.
+- [ ] **New `hunter` table or worker-written column?** Add the table to
+      `GRANTED` or `FORBIDDEN` in `server/db/worker_grants.py` and ship a
+      revision that grants or revokes the difference; if the worker may write
+      a new status move, add it to `states.PHASE2_TRANSITIONS['worker']` and the
+      trigger in the same revision. `scripts/check_hunter_worker_grants.py` runs
+      in CI.
+- [ ] **New automatic-mode or Workday step?** Anything that widens what runs
+      without a per-application review spends a step-up and the live consent,
+      and a refusal must cost no grant (spend it last). A new condition for the
+      autopilot is one named reason in `autopilot.auto_approve_reason`. A
+      consent text is never added to `HUNTER_PORTAL_CONSENT_SHA256` unread, and
+      nothing may solve a CAPTCHA or retry a login.
+- [ ] **New export column or format?** Every text cell goes through
+      `vault.csv_safe`, and the column list stays free of answers, credentials,
+      vault or portal data and mail.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.

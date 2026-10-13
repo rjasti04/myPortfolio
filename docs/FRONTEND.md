@@ -565,7 +565,8 @@ None has an inline script, so each carries its own CSP with
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
   `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
   `index.html`. Built as its own esbuild entry with its own budget line
-  (`HUNTER_BUDGETS_KIB`), so it never spends the SPA's headroom.
+  (`HUNTER_BUDGETS_KIB`: 226 KiB of JS and 27 KiB of CSS, each the measured
+  size x 1.2 rounded up), so it never spends the SPA's headroom.
   `noindex`, absent from the sitemap, and linked from the account menu for the
   two staff roles only.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
