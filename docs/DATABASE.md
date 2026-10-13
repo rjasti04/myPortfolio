@@ -354,14 +354,14 @@ passes through. They are `SECURITY INVOKER` functions that pin
 `SET search_path = pg_catalog, pg_temp` (so an operator or object shadowing one
 the guard calls cannot switch it off), owned by the migration role; the worker
 owns neither them nor the tables and holds no `TRIGGER` privilege, so it cannot
-drop or disable them.
+drop or disable them. Revision `s2b3c4d5e6f7` later replaced the three function bodies (`CREATE OR REPLACE`; the triggers stay) to make the refusals NULL-safe and to add the `needs_input` rule below.
 
 | Trigger (on `hunter.…`) | Function | Allows |
 | :--- | :--- | :--- |
-| `trg_hunter_worker_application_guard` on `applications` (`BEFORE UPDATE`) | `guard_worker_application_update` | A status change only as `scheduled` to `submitting` or `ready_for_review`, or `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain` - exactly `states.PHASE2_TRANSITIONS['worker']`, so never `submitted`. A claim needs `approved_snapshot_sha256`, a lease token and an expiry. `submitting` back to `scheduled` is refused once `submit_clicked_at` is set. The click journal is append-only: once set, `first_click_at` cannot be changed or cleared in any state; on a `submitting` row a set `submit_clicked_at` cannot be changed either, the statement that moves the row out of `submitting` included, and `attempt_count` cannot be lowered while the row stays `submitting`. A lease token cannot be replaced on a `submitting` row, and on a row that is neither `scheduled` nor `submitting` the lease, schedule, journal, `executor` and `block_reason` columns cannot change, which leaves the portal status columns the status check writes |
+| `trg_hunter_worker_application_guard` on `applications` (`BEFORE UPDATE`) | `guard_worker_application_update` | A status change only as `scheduled` to `submitting` or `ready_for_review`, or `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain` - exactly `states.PHASE2_TRANSITIONS['worker']`, so never `submitted`. A claim needs `approved_snapshot_sha256`, a lease token and an expiry. `submitting` back to `scheduled`, or to `needs_input`, is refused once `submit_clicked_at` is set (the second is revision `s2b3c4d5e6f7`; the broker refuses the same question). The click journal is append-only: once set, `first_click_at` cannot be changed or cleared in any state; on a `submitting` row a set `submit_clicked_at` cannot be changed either, the statement that moves the row out of `submitting` included, and `attempt_count` cannot be lowered while the row stays `submitting`. A lease token cannot be replaced on a `submitting` row, and on a row that is neither `scheduled` nor `submitting` the lease, schedule, journal, `executor` and `block_reason` columns cannot change, which leaves the portal status columns the status check writes |
 | `trg_hunter_worker_portal_account_guard` on `portal_accounts` (`BEFORE UPDATE`) | `guard_worker_portal_account_update` | A `state` change only to `needs_attention`, and only from `pending_creation`, `awaiting_verification` or `active`; the other states are the broker's, on the API's side |
 | `trg_hunter_worker_event_guard` on `application_events` (`BEFORE INSERT`) | `guard_worker_event_insert` | An event only with `actor = 'worker'` and an `event_type` of `lease_claimed`, `submit_clicked` or `transition`, for an application that belongs to the same `user_id` |
-| `trg_hunter_worker_suggestion_guard` on `status_suggestions` (`BEFORE INSERT`) | `guard_worker_suggestion_insert` | A suggestion only with `source = 'portal'`, `status = 'pending'`, `confidence` 1.00 or 0.60 and a `to_state` of `interviewing`, `offer`, `rejected` or `withdrawn`, for an application of the same `user_id` that has `portal_account_id` set and whose `status` equals the named `from_state`. The autopilot applies the exact ones by itself, so a wider insert would let the worker drive any application |
+| `trg_hunter_worker_suggestion_guard` on `status_suggestions` (`BEFORE INSERT`) | `guard_worker_suggestion_insert` | A suggestion only with `source = 'portal'`, `status = 'pending'`, `confidence` 1.00 or 0.60 (a NULL one is refused too) and a `to_state` of `interviewing`, `offer`, `rejected` or `withdrawn`, for an application of the same `user_id` that has `portal_account_id` set and whose `status` equals the named `from_state`. The autopilot applies the exact ones by itself, so a wider insert would let the worker drive any application |
 
 A refusal is SQLSTATE `42501`. SQLite, which runs the unit tests, has neither
 roles nor triggers of this kind, so there the same rules live only in the Python
@@ -429,7 +429,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Eighteen revisions, a single linear chain, one head (`r1a2b3c4d5e6`). CI asserts exactly one head,
+Nineteen revisions, a single linear chain, one head (`s2b3c4d5e6f7`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -453,7 +453,8 @@ head`).
 | 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once |
 | 16 | `p9e0f1a2b3c4` | The [`hunter` schema](#the-hunter-schema) and its 17 tables, and `refresh_tokens.step_up_at`. CI also asserts all 17 landed in `hunter` and none shares a name with a `public` table |
 | 17 | `q0f1a2b3c4d5` | Hunter's follow-ups, ghost score and leases: `profiles.follow_up_after_days` (`CHECK` 1-60); `applications.follow_up_due_at`, `follow_up_count` and `follow_up_dismissed_at`; `postings.ghost_score` (`CHECK` 0-100) and `ghost_reasons`; `portal_accounts.lease_token` and `lease_expires_at`; the partial indexes `ix_hunter_applications_follow_up_due`, `_scheduled` and `_lease_expiry` and `ix_hunter_portal_accounts_status_check`; and the [`hunter_worker` grants](#the-hunter_worker-role). Every column is nullable or has a server default, so the previous release runs against it unchanged |
-| 18 | `r1a2b3c4d5e6` | The four guard triggers that confine `hunter_worker`'s values - `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT` on `application_events` and `status_suggestions`, each function with a pinned `search_path` (PostgreSQL only; head) |
+| 18 | `r1a2b3c4d5e6` | The four guard triggers that confine `hunter_worker`'s values - `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT` on `application_events` and `status_suggestions`, each function with a pinned `search_path` (PostgreSQL only) |
+| 19 | `s2b3c4d5e6f7` | Tightens the three guard functions with `CREATE OR REPLACE` (the triggers are untouched): no move to `needs_input` once the click is journaled, and a NULL `confidence` / `to_state` / `actor` / `event_type` no longer slips past a refusal; the downgrade restores the earlier bodies (PostgreSQL only; head) |
 
 ---
 
@@ -523,7 +524,7 @@ alike. A PostgreSQL test run (`TEST_DATABASE_URL`) keeps the schema and creates
 it first. `alembic/env.py` compares the default schema and `hunter` and ignores
 any other (`include_schemas=True` with `server/db/schemas.py::include_name`).
 The `hunter_worker` grants and guard triggers are PostgreSQL-only: revisions
-`q0f1a2b3c4d5` and `r1a2b3c4d5e6` skip them on any other dialect.
+`q0f1a2b3c4d5`, `r1a2b3c4d5e6` and `s2b3c4d5e6f7` skip them on any other dialect.
 
 Note the asymmetry this creates: the pytest suite builds its schema with
 `Base.metadata.create_all`, so **migrations are never executed by any test**.

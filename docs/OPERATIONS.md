@@ -311,6 +311,13 @@ against production. This job closes that gap:
    - The second `check` is what makes the round trip a comparison. A downgrade
      that leaves something behind (a table, an index, a column no later upgrade
      recreates) does not make the re-upgrade fail; it shows up only as drift.
+8. **Prove the `hunter_worker` guards refuse** — installs the dev lock and runs
+   `tests/backend/integration/test_hunter_worker_pg.py` with
+   `HUNTER_TEST_PG_URL` at the job's own `postgres:16` and
+   `HUNTER_TEST_PG_ROLE=hunter_worker`. Step 6 says what the role holds; this
+   runs the statements the worker issues, and the ones it must not, under
+   `SET ROLE hunter_worker`, so a regression in the trigger SQL fails here. It is
+   last because it seeds rows. The suite's own database stays SQLite.
 
 ---
 

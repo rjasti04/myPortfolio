@@ -476,3 +476,23 @@ jobs:
           PYTHONPATH=.. alembic downgrade base
           PYTHONPATH=.. alembic upgrade head
           PYTHONPATH=.. alembic check
+
+      # R50: the guard triggers' refusals, proven under the real role. The privilege
+      # check above says what hunter_worker holds; this runs the statements the
+      # worker issues (and the ones it must not) as `SET ROLE hunter_worker`, so a
+      # regression in the trigger SQL cannot ship green. Last, because it seeds rows.
+      # The suite's own SQLite database is untouched: only HUNTER_TEST_PG_URL is PostgreSQL.
+      - name: Prove the hunter_worker Guards Refuse
+        timeout-minutes: 5
+        run: |
+          pip install --require-hashes -r server/requirements-dev.txt
+          pytest tests/backend/integration/test_hunter_worker_pg.py -q -p no:cacheprovider
+        env:
+          PYTHONPATH: .
+          TESTING: 'true'
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          AWS_REGION: 'us-east-1'
+          DEFAULT_MODEL_ID: 'google.gemma-3-4b-it'
+          JWT_SECRET: 'ci-only-jwt-secret-not-used-by-any-deployment'
+          HUNTER_TEST_PG_URL: postgresql+asyncpg://rjwebapp:rjwebapp@localhost:5432/rjwebapp
+          HUNTER_TEST_PG_ROLE: hunter_worker

@@ -214,6 +214,9 @@ async def test_the_worker_role_cannot_make_forbidden_moves():
         assert await _allowed(worker, "UPDATE hunter.applications SET scheduled_at=now() WHERE id=:id", id=scheduled)
         assert await _allowed(
             worker, "UPDATE hunter.applications SET lease_expires_at=now() + interval '2 hours' WHERE id=:id", id=forged)
+        # A question after the click would send the user back through an approval and a second click: the
+        # broker refuses it, and so does the database for a worker that talks to it directly.
+        assert await _refused(worker, "UPDATE hunter.applications SET status='needs_input' WHERE id=:id", id=clicked)
         assert await _allowed(
             worker, "UPDATE hunter.applications SET status='submit_uncertain' WHERE id=:id", id=clicked)
         assert await _allowed(
@@ -308,6 +311,8 @@ async def test_the_worker_role_cannot_forge_ledger_rows_or_portal_suggestions():
             {"source": "mail"},
             {"status": "auto_applied"},
             {"confidence": 0.99},
+            {"confidence": None},  # `NULL NOT IN (...)` is NULL, which is no refusal unless named
+            {"to_state": None},
             {"from_state": "responded"},  # not the state the application is in
             {"app": plain_app},  # no portal account behind it
             {"app": other_app},  # another user's application
