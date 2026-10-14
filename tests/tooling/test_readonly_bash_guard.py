@@ -107,6 +107,13 @@ REFUSED = [
     ("awk running a command", "awk 'BEGIN { system(\"date\") }'"),
     ("a repo file run directly", "./scripts/check_docs.py"),
     ("unbalanced quoting", "grep 'x docs/API.md"),
+    # claude: only a mod's two gates, with one operand and no flags.
+    ("claude -p", "claude -p 'edit the files'"),
+    ("claude plugin install", "claude plugin install x@y"),
+    ("claude plugin validate with a flag", "claude plugin validate --fix ./mod"),
+    ("claude plugin test with two operands", "claude plugin test ./mod ./other"),
+    ("bare claude", "claude"),
+    ("claude -v", "claude -v"),
 ]
 
 VERIFIER_GATES = [
@@ -150,6 +157,10 @@ ALLOWED = [
     ("command -v", "command -v jq"),
     ("resume check", "npm run check:resume"),
     ("a comment line", "# where are the routes?\ngrep -rn 'APIRouter' server/routes"),
+    # A Claude Code mod's gates, which the verifier re-runs (2026-10-13-claude-mods R24).
+    ("claude plugin validate", "cd ~/.claude/dev-mods/s/rj-mods && claude plugin validate ."),
+    ("claude plugin test", "claude plugin test /tmp/rj-mods"),
+    ("claude --version", "claude --version"),
 ]
 
 
