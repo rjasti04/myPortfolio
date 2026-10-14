@@ -15,7 +15,9 @@ let hamburger, navMenu, navLinks, sections;
 function isModalOpen() {
   return Boolean(
     document.querySelector(".pdf-modal.active") ||
-      document.querySelector("#auth-modal:not(.hidden)")
+      document.querySelector("#auth-modal:not(.hidden)") ||
+      document.querySelector("#keyboard-overlay.active") ||
+      document.querySelector(".confirm-modal.active")
   );
 }
 
@@ -559,14 +561,23 @@ export function initNavigation() {
   const closeBtn = document.getElementById("close-overlay-btn");
 
   if (overlay && closeBtn) {
+    let lastFocusedElement = null;
+
     const toggleOverlay = () => {
       const isActive = overlay.classList.contains("active");
       if (isActive) {
         overlay.classList.remove("active");
         overlay.setAttribute("aria-hidden", "true");
+        unlockBodyScroll();
+        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+          lastFocusedElement.focus();
+        }
       } else {
+        lastFocusedElement = document.activeElement;
         overlay.classList.add("active");
         overlay.setAttribute("aria-hidden", "false");
+        lockBodyScroll();
+        closeBtn.focus();
       }
     };
 
@@ -584,6 +595,12 @@ export function initNavigation() {
       if (event.key === "Escape" && overlay.classList.contains("active")) {
         event.preventDefault();
         toggleOverlay();
+      }
+    });
+
+    overlay.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        handleFocusTrap(overlay, e);
       }
     });
 

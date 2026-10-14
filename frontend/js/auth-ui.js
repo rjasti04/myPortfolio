@@ -453,21 +453,22 @@ export async function initAuthUI() {
 
         if (pwStrengthBar && pwStrengthText) {
             pwStrengthBar.className = 'password-strength-meter';
+            pwStrengthText.className = 'password-strength-text';
             if (val.length === 0) {
                 pwStrengthText.textContent = '';
             } else {
                 if (score <= 2) {
                     pwStrengthBar.classList.add('weak');
+                    pwStrengthText.classList.add('weak');
                     pwStrengthText.textContent = 'Strength: Weak';
-                    pwStrengthText.style.color = 'var(--color-error)';
                 } else if (score === 3) {
                     pwStrengthBar.classList.add('medium');
+                    pwStrengthText.classList.add('medium');
                     pwStrengthText.textContent = 'Strength: Medium';
-                    pwStrengthText.style.color = 'var(--color-warning)';
                 } else if (score === 4) {
                     pwStrengthBar.classList.add('strong');
+                    pwStrengthText.classList.add('strong');
                     pwStrengthText.textContent = 'Strength: Strong';
-                    pwStrengthText.style.color = 'var(--color-success)';
                 }
             }
         }

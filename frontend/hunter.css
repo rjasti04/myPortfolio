@@ -974,7 +974,6 @@
 }
 
 .hunter-board-row > legend {
-  float: left;
   grid-column: 1 / -1;
   width: 100%;
 }
