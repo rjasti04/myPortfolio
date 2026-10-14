@@ -1,0 +1,739 @@
+/**
+ * The approval card for one application (`GET /hunter/applications/{id}`),
+ * spec R35.
+ *
+ * Top to bottom: the job title as the heading, the company and status under
+ * it, then the next-step panel - what to do now, "Waiting on ..." when the
+ * application is parked in `needs_input`, and the actions for this status with
+ * its main one first. Below that, what Hunter would send and why: the changed
+ * bullets of the tailored resume, each labelled by its resume section, with
+ * the unchanged ones folded into a closed <details>; every claim the verifier
+ * could not trace to the master, each needing its own tick before Approve
+ * unlocks ("x of y claims confirmed"); and the planned answers, each badged by
+ * its source. Special-category answers are never in the plan's payload; a
+ * click fetches them from `GET /hunter/answers`.
+ *
+ * The buttons are the card's `allowed_actions` and nothing else, and the
+ * outcome list is its `allowed_outcomes`. Every write carries the
+ * application's `version`, so a change made elsewhere is a 409 here rather
+ * than a silent overwrite; on one the card reloads. A failed tailoring reloads
+ * too, because the server parks the application in `needs_input`.
+ *
+ * Phase 2 (R85): a `scheduled` card says when ("Scheduled for {local time}")
+ * and offers Unschedule; a `submit_uncertain` one explains itself and offers
+ * "It was submitted" and "It was not submitted", each behind a confirm; and
+ * until submission the card says who submits, from `executor`.
+ *
+ * Esc is handled on the card itself, never on `document`, so it does not
+ * fight the page's other Esc handlers, and focus goes back to the tile or
+ * next-step button for this application, looked up afresh by its
+ * `data-application-id` because the board has re-rendered since.
+ */
+
+import { API_BASE } from "../analytics.js";
+import { el, icon, badge, card, formatDate, timeCell } from "../admin-ui.js";
+import {
+  CONFLICT_CODES,
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  downloadBlob,
+  field,
+  formatValue,
+  isDenied,
+  message,
+  safeHref,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
+import {
+  ANSWER_SOURCES,
+  EVENT_TYPES,
+  blockReasonLabel,
+  claimReasons,
+  flagLabel,
+  label,
+  rewriteLevelLabel,
+  statusLabel,
+  statusNextStep,
+  statusTone,
+  vendorLabel,
+} from "./hunter-labels.js";
+
+/* The four kinds `tailor.py` writes into a diff item, and the event types and
+   actors `pipeline.record_event()` stores. Local until hunter-labels.js
+   carries them; `label()` still falls back to humanize for anything new. */
+const DIFF_KINDS = {
+  kept: { label: "Kept", tone: "muted" },
+  reworded: { label: "Reworded", tone: "warn" },
+  added: { label: "Added", tone: "ok" },
+  removed: { label: "Removed", tone: "danger" },
+};
+const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hunter's browser" };
+
+/* `pipeline.OUTCOMES`: the fallback when a detail carries no allowed_outcomes. */
+const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];
+const CONFIRMED_OUTCOMES = new Set(["rejected", "withdrawn"]);
+const OUTCOME_STATUSES = new Set(["submitted", "responded", "interviewing", "offer"]);
+const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "skip"];
+/* `ApplicationDetailOut.executor` values for which Hunter submits (R55). */
+const BOT_EXECUTORS = new Set(["form_bot", "portal_bot"]);
+/* Statuses where who submits is still ahead. */
+const BEFORE_SUBMIT = new Set([
+  "queued", "tailoring", "needs_input", "ready_for_review", "awaiting_submission", "scheduled", "submitting",
+  "awaiting_verification",
+]);
+const REWRITE_OPTIONS = [["", "Profile default"], ...[0, 1, 2, 3].map((level) => [String(level), rewriteLevelLabel(level)])];
+
+/** The posting's host without "www.", or "" for anything that is not http(s). */
+function hostOf(url) {
+  const href = safeHref(url);
+  if (!href) return "";
+  return new URL(href).hostname.replace(/^www\./, "");
+}
+
+/** ["New number", "Not supported by your resume"] ->
+ *  "New number and not supported by your resume". */
+function joinWords(parts) {
+  const words = parts.map((part, index) => (index ? part.charAt(0).toLowerCase() + part.slice(1) : part));
+  if (words.length < 2) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** The action this status is waiting on, which the panel shows first. */
+function primaryAction(status, allowed) {
+  if (status === "submit_uncertain" && allowed.includes("resolve_uncertain")) return "resolve_uncertain";
+  if (status === "ready_for_review" && allowed.includes("approve")) return "approve";
+  if (status === "awaiting_submission" && allowed.includes("applied")) return "applied";
+  if (OUTCOME_STATUSES.has(status) && allowed.includes("outcome")) return "outcome";
+  if (allowed.includes("tailor")) return "tailor";
+  return null;
+}
+
+/** `ctx`: { announce, onDenied, onChanged, invalidate } */
+export function createReview(root, ctx) {
+  let seq = 0;
+  let detail = null;
+  let currentId = null;
+  let documents = [];
+  /** The class of the element the card was opened from, so focus goes back
+   *  to the same kind of control (tile or next-step button). */
+  let originClass = null;
+  const messages = el("div", "hunter-msg-slot");
+
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || root.hidden) return;
+    event.preventDefault();
+    const jd = root.querySelector('textarea[name="jd_text"]');
+    if (jd && jd.value.trim()) {
+      jd.focus();
+      return;
+    }
+    close();
+  });
+
+  function returnFocus(id) {
+    const matches = [...document.querySelectorAll("[data-application-id]")].filter(
+      (node) => node.dataset.applicationId === id && !node.closest("[hidden]")
+    );
+    const target = matches.find((node) => node.className === originClass) || matches[0];
+    if (target) {
+      target.focus();
+      if (document.activeElement === target) return;
+    }
+    const heading = document.querySelector("#hunter-board .admin-card-title");
+    if (!heading) return;
+    if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    heading.focus();
+  }
+
+  function close() {
+    seq += 1;
+    const id = currentId;
+    const active = document.activeElement;
+    // Only pull focus back when it was in the card (or already lost); a
+    // sign-out or a tab switch has put it somewhere on purpose.
+    const owned = !root.hidden && (!active || active === document.body || root.contains(active));
+    detail = null;
+    currentId = null;
+    originClass = null;
+    root.replaceChildren();
+    root.removeAttribute("aria-busy");
+    root.hidden = true;
+    if (owned && id) returnFocus(id);
+  }
+
+  function closeButton() {
+    const node = button("Close", { iconName: "times", label: "Close the review card" });
+    node.addEventListener("click", close);
+    return node;
+  }
+
+  /** The card's frame: the heading (focusable, so focus can land on it) and
+   *  a Close button beside it. */
+  function frame(title) {
+    const built = card({ title, iconName: "briefcase", meta: closeButton(), className: "hunter-review-card" });
+    const heading = built.node.querySelector(".admin-card-title");
+    heading.classList.add("hunter-review-title");
+    heading.tabIndex = -1;
+    return { ...built, heading };
+  }
+
+  /** Loading and error both keep Close and offer Retry, which refetches. */
+  function renderState(kind, text = "") {
+    const id = currentId;
+    const { node, body, heading } = frame(kind === "loading" ? "Loading the application" : "Could not open this application");
+    if (kind === "loading") body.appendChild(el("p", "hunter-hint", "Loading the job, its resume changes and its answers."));
+    else body.appendChild(message(text, "error"));
+    const retry = button("Retry", { iconName: "rotate-right", label: "Retry loading the application" });
+    retry.addEventListener("click", () => busy(retry, () => open(id)));
+    const row = el("div", "hunter-action-row");
+    row.appendChild(retry);
+    body.appendChild(row);
+    root.replaceChildren(node);
+    heading.focus();
+  }
+
+  async function open(id, { note = null, tone = "info" } = {}) {
+    const mine = ++seq;
+    const fresh = id !== currentId || !detail;
+    const from = document.activeElement;
+    if (fresh && from?.dataset?.applicationId) originClass = from.className;
+    currentId = id;
+    root.hidden = false;
+    root.setAttribute("aria-busy", "true");
+    if (fresh) {
+      detail = null;
+      renderState("loading");
+    }
+    const [result, docsResult] = await Promise.all([
+      send(`${API_BASE}/hunter/applications/${id}`),
+      send(`${API_BASE}/hunter/documents`),
+    ]);
+    if (mine !== seq) return false;
+    root.removeAttribute("aria-busy");
+    if (isDenied(result)) {
+      close();
+      ctx.onDenied?.();
+      return false;
+    }
+    if (!result.ok) {
+      detail = null;
+      renderState("error", result.message);
+      return false;
+    }
+    if (docsResult.ok) documents = docsResult.data?.items || [];
+    detail = result.data;
+    render();
+    if (note) showMessage(messages, note, tone);
+    root.querySelector(".hunter-review-title")?.focus();
+    return true;
+  }
+
+  /** Home's board shows the new status too. */
+  function changed() {
+    if (ctx.onChanged) ctx.onChanged();
+    else ctx.invalidate?.("pipeline");
+  }
+
+  /**
+   * One write, with `btn` busy while it runs. On success the board and the
+   * card reload; on a conflict the card reloads with the reason. With
+   * `reload` (tailoring) any other refusal reloads too, because the server
+   * has parked the application; a 422 or a network failure stays put so the
+   * form keeps what was typed. Anything else is said beside the buttons.
+   */
+  function act(url, body, done, { form = null, btn = null, reload = false } = {}) {
+    return busy(btn, async () => {
+      const result = await send(url, { method: "POST", json: body, form });
+      if (isDenied(result)) {
+        close();
+        ctx.onDenied?.();
+        return result;
+      }
+      if (result.ok) {
+        (ctx.announce || announce)(done, "ok");
+        changed();
+        await open(currentId, { note: done, tone: "ok" });
+        return result;
+      }
+      if (result.status === 409 && (CONFLICT_CODES.has(result.code) || !result.code)) {
+        await open(currentId, { note: result.message, tone: "error" });
+        return result;
+      }
+      if (reload && result.status !== 422 && result.status !== 0) {
+        await open(currentId, { note: result.message, tone: "error" });
+        changed();
+        return result;
+      }
+      const errRow = el("div", "hunter-action-row");
+      const retry = button("Retry", { iconName: "rotate-right", label: "Retry the last action" });
+      retry.addEventListener("click", () => act(url, body, done, { form, btn: retry, reload }));
+      errRow.append(message(result.message, "error"), retry);
+      messages.replaceChildren(errRow);
+      return result;
+    });
+  }
+
+  function buildDiffList(items) {
+    const list = el("ol", "hunter-diff");
+    for (const item of items) {
+      const kind = DIFF_KINDS[item.kind];
+      const row = el("li", `hunter-diff-item hunter-diff-item--${item.kind}`);
+      const head = el("div", "hunter-diff-head");
+      head.append(
+        badge(label(DIFF_KINDS, item.kind), kind?.tone || "muted"),
+        el("span", "hunter-diff-section", item.section_label || item.section || "")
+      );
+      for (const flag of item.flags || []) head.appendChild(badge(flagLabel(flag), "warn"));
+      row.appendChild(head);
+      if (item.kind === "reworded" && item.master_text) {
+        const was = el("p", "hunter-diff-was");
+        was.append(el("span", "sr-only", "Master wording: "), el("del", "", item.master_text));
+        row.appendChild(was);
+      }
+      const now = el("p", "hunter-diff-text");
+      if (item.kind === "removed") now.append(el("span", "sr-only", "Removed: "), el("del", "", item.text));
+      else if (item.kind === "kept") now.textContent = item.text;
+      else now.append(el("span", "sr-only", item.kind === "added" ? "Added: " : "New wording: "), el("ins", "", item.text));
+      row.appendChild(now);
+      list.appendChild(row);
+    }
+    return list;
+  }
+
+  function renderDiff(pkg) {
+    const section = el("section", "hunter-review-section");
+    section.append(
+      el("h3", "hunter-subtitle", "Resume changes"),
+      el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`)
+    );
+    const download = button("Download tailored resume", { iconName: "download" });
+    download.addEventListener("click", () =>
+      busy(download, async () => {
+        const result = await send(`${API_BASE}/hunter/documents/${pkg.document_id}/file`, { as: "blob" });
+        if (result.ok) downloadBlob(result.data, pkg.filename || "resume");
+        else if (isDenied(result)) ctx.onDenied?.();
+        else showMessage(messages, result.message, "error");
+      })
+    );
+    section.appendChild(download);
+    const diff = pkg.diff || [];
+    if (!diff.length) {
+      section.appendChild(el("p", "admin-muted", "No changes from the base resume."));
+      return section;
+    }
+    const changedItems = diff.filter((item) => item.kind !== "kept");
+    const kept = diff.filter((item) => item.kind === "kept");
+    section.appendChild(
+      changedItems.length ? buildDiffList(changedItems) : el("p", "admin-muted", "No bullets changed.")
+    );
+    if (kept.length) {
+      const details = el("details", "hunter-details hunter-diff-kept");
+      details.append(el("summary", "", `Show unchanged (${kept.length})`), buildDiffList(kept));
+      section.appendChild(details);
+    }
+    return section;
+  }
+
+  function renderClaims(pkg) {
+    const boxes = [];
+    const claims = pkg.unverified_claims || [];
+    if (!claims.length) return { node: null, boxes, countId: null };
+    const fieldset = el("fieldset", "hunter-claims");
+    fieldset.appendChild(el("legend", "hunter-subtitle", "Unverified claims"));
+    fieldset.appendChild(
+      el(
+        "p",
+        "hunter-hint",
+        "Hunter could not trace these to your base resume. Tick each one you can stand behind; Approve unlocks when all are ticked."
+      )
+    );
+    const count = el("p", "hunter-claims-count");
+    count.id = `hunter-claims-count-${detail.application.id}`;
+    count.setAttribute("aria-live", "polite");
+    const sync = () => {
+      count.textContent = `${boxes.filter((box) => box.checked).length} of ${boxes.length} claims confirmed`;
+    };
+    for (const claim of claims) {
+      const row = el("div", "hunter-check");
+      const box = el("input");
+      box.type = "checkbox";
+      box.id = `hunter-claim-${claim.id}`;
+      box.value = claim.id;
+      box.addEventListener("change", sync);
+      const text = el("label", "hunter-check-label");
+      text.htmlFor = box.id;
+      text.appendChild(el("span", "hunter-claim-text", claim.text));
+      const reasons = claimReasons(claim.reason);
+      if (reasons.length) text.appendChild(el("span", "hunter-hint", joinWords(reasons)));
+      row.append(box, text);
+      fieldset.appendChild(row);
+      boxes.push(box);
+    }
+    sync();
+    fieldset.appendChild(count);
+    return { node: fieldset, boxes, countId: count.id };
+  }
+
+  function revealButton(row) {
+    const reveal = button("Show answer", { iconName: "eye", label: `Show answer: ${row.question_text}` });
+    reveal.addEventListener("click", () =>
+      busy(reveal, async () => {
+        const result = await send(`${API_BASE}/hunter/answers`);
+        if (isDenied(result)) {
+          ctx.onDenied?.();
+          return;
+        }
+        if (!result.ok) {
+          showMessage(messages, result.message, "error");
+          return;
+        }
+        const items = (result.data?.items || []).filter((answer) => answer.question_key === row.question_key);
+        const answer = items.find((item) => item.scope === "global") || items[0];
+        reveal.replaceWith(el("span", "hunter-answer-value", answer ? formatValue(answer.value) : "No saved answer"));
+      })
+    );
+    return reveal;
+  }
+
+  function renderAnswers(plan) {
+    const section = el("section", "hunter-review-section");
+    section.appendChild(el("h3", "hunter-subtitle", "Planned answers"));
+    if (!plan.length) {
+      section.appendChild(el("p", "admin-muted", "No application questions were found."));
+      return section;
+    }
+    const list = el("ul", "hunter-answers");
+    for (const row of plan) {
+      const item = el("li", "hunter-answer");
+      const head = el("div", "hunter-answer-head");
+      head.append(
+        el("span", "hunter-answer-question", row.question_text),
+        badge(label(ANSWER_SOURCES, row.source), ANSWER_SOURCES[row.source]?.tone || "muted")
+      );
+      if (row.required) head.appendChild(badge("Required", "info"));
+      item.appendChild(head);
+      const body = el("div", "hunter-answer-body");
+      if (row.answer_mode === "decline") body.appendChild(el("span", "admin-muted", "Declined to answer"));
+      else if (row.sensitivity === "special" || row.masked) {
+        body.append(el("span", "hunter-masked", "••••••"), revealButton(row));
+      } else if (row.answer_mode === "ask") body.appendChild(el("span", "admin-muted", "You answer this on the form"));
+      else body.appendChild(el("span", "hunter-answer-value", formatValue(row.value)));
+      item.appendChild(body);
+      list.appendChild(item);
+    }
+    section.appendChild(list);
+    return section;
+  }
+
+  /** The next-step panel: what to do now, then the actions, main one first. */
+  function renderNextStep(claims) {
+    const { application, package: pkg, allowed_actions: allowed = [] } = detail;
+    const { id, version, status } = application;
+    const primary = primaryAction(status, allowed);
+    const variant = (name) => (name === primary ? "primary" : "quiet");
+    const section = el("section", "hunter-review-section hunter-actions hunter-next");
+    section.appendChild(el("h3", "hunter-subtitle", "Next step"));
+    const bot = BOT_EXECUTORS.has(detail.executor);
+    const step =
+      status === "scheduled" && detail.scheduled_at
+        ? `Scheduled for ${formatDate(detail.scheduled_at)}.`
+        : statusNextStep(status);
+    if (step) section.appendChild(el("p", "hunter-next-text", step));
+    if (BEFORE_SUBMIT.has(status)) {
+      let who = "You submit this on the employer's site.";
+      if (bot && detail.scheduled_at) who = `Hunter will submit this at ${formatDate(detail.scheduled_at)}.`;
+      else if (bot) who = status === "ready_for_review" ? "Hunter will submit this once you approve it." : "Hunter will submit this.";
+      const line = el("p", "hunter-executor", who);
+      line.dataset.executor = bot ? "hunter" : "user";
+      section.appendChild(line);
+    }
+    if (status === "needs_input" && application.block_reason) {
+      section.appendChild(message(`Waiting on: ${blockReasonLabel(application.block_reason)}`, "warn"));
+    }
+
+    const builders = {
+      approve() {
+        if (!pkg) return null;
+        const approve = button("Approve", { variant: variant("approve"), iconName: "check" });
+        approve.id = "hunter-approve";
+        if (claims.countId) approve.setAttribute("aria-describedby", claims.countId);
+        const sync = () => {
+          approve.disabled = claims.boxes.some((box) => !box.checked);
+        };
+        claims.boxes.forEach((box) => box.addEventListener("change", sync));
+        sync();
+        approve.addEventListener("click", () =>
+          act(
+            `${API_BASE}/hunter/applications/${id}/approve`,
+            {
+              package_sha256: pkg.package_sha256,
+              accepted_claims: claims.boxes.filter((box) => box.checked).map((box) => box.value),
+              version,
+            },
+            bot
+              ? "Approved. Hunter will submit it at the next open slot."
+              : "Approved. Submit it on the employer's site, then mark it applied.",
+            { btn: approve }
+          )
+        );
+        return approve;
+      },
+
+      unschedule() {
+        const off = button("Unschedule", { variant: variant("unschedule"), iconName: "pause" });
+        off.id = "hunter-unschedule";
+        off.addEventListener("click", () =>
+          act(
+            `${API_BASE}/hunter/applications/${id}/unschedule`,
+            { version },
+            "Taken off the schedule. It is back in Ready for review.",
+            { btn: off }
+          )
+        );
+        return off;
+      },
+
+      resolve_uncertain() {
+        const wrap = el("div", "hunter-resolve");
+        wrap.appendChild(
+          el(
+            "p",
+            "hunter-hint",
+            "Look for a confirmation email from the employer, or sign in to their site, then say what happened. Hunter will not try again on its own."
+          )
+        );
+        const row = el("div", "hunter-action-row");
+        const yes = button("It was submitted", { variant: "primary", iconName: "check" });
+        const no = button("It was not submitted", { iconName: "times" });
+        const resolve = async (btn, outcome) => {
+          const submitted = outcome === "submitted";
+          const ok = await confirmFirst(
+            submitted
+              ? {
+                  title: "Mark it as submitted?",
+                  body: "This records the application as sent and keeps its resume as the record.",
+                  confirmLabel: "It was submitted",
+                  destructive: false,
+                }
+              : {
+                  title: "Mark it as not submitted?",
+                  body: "It goes back to Ready for review, so you can approve it again or submit it yourself.",
+                  confirmLabel: "It was not submitted",
+                }
+          );
+          if (!ok) return;
+          act(
+            `${API_BASE}/hunter/applications/${id}/resolve-uncertain`,
+            { outcome, version },
+            submitted ? "Marked as submitted." : "Back in Ready for review.",
+            { btn }
+          );
+        };
+        yes.addEventListener("click", () => resolve(yes, "submitted"));
+        no.addEventListener("click", () => resolve(no, "not_submitted"));
+        row.append(yes, no);
+        wrap.appendChild(row);
+        return wrap;
+      },
+
+      tailor() {
+        const form = el("form", "hunter-form hunter-grid hunter-tailor");
+        const masters = documents.filter((doc) => doc.kind === "master_resume");
+        let base = null;
+        if (masters.length) {
+          // Always "" by default: the server picks the default resume, and the
+          // body carries master_document_id only when the user chose one.
+          base = select(
+            [["", "Default resume"], ...masters.map((doc) => [doc.id, `${doc.label || doc.filename}${doc.active ? " (default)" : ""}`])],
+            "",
+            { name: "master_document_id" }
+          );
+          form.appendChild(field("Base resume", base));
+        }
+        const level = select(REWRITE_OPTIONS, application.rewrite_level ?? "", { name: "rewrite_level" });
+        form.appendChild(field("Rewrite level", level));
+        let jd = null;
+        if (application.block_reason === "jd_text_required") {
+          jd = el("textarea", "hunter-input hunter-textarea");
+          jd.name = "jd_text";
+          jd.rows = 6;
+          jd.minLength = 50;
+          jd.maxLength = 200000;
+          jd.required = true;
+          form.appendChild(
+            field("Job description", jd, { hint: "Hunter could not fetch this posting. Paste its description (50 characters or more)." })
+          );
+        }
+        const submitBtn = button(pkg ? "Re-tailor" : "Tailor resume", {
+          variant: variant("tailor"),
+          iconName: "wand-magic-sparkles",
+          type: "submit",
+        });
+        form.appendChild(submitBtn);
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const body = { version };
+          if (base?.value) body.master_document_id = base.value;
+          if (level.value !== "") body.rewrite_level = Number(level.value);
+          if (jd) {
+            const text = jd.value.trim();
+            if (text.length < 50) {
+              showMessage(messages, "Paste at least 50 characters of the job description.", "error");
+              jd.setAttribute("aria-invalid", "true");
+              jd.focus();
+              return;
+            }
+            jd.removeAttribute("aria-invalid");
+            body.jd_text = text;
+          }
+          act(`${API_BASE}/hunter/applications/${id}/tailor`, body, "Tailoring started. The card updates when the package is ready.", {
+            form,
+            btn: submitBtn,
+            reload: true,
+          });
+        });
+        return form;
+      },
+
+      applied() {
+        const applied = button("I applied", { variant: variant("applied"), iconName: "paper-plane" });
+        applied.addEventListener("click", async () => {
+          const ok = await confirmFirst({
+            title: "Mark as applied?",
+            body: "This records the application as sent and keeps this resume as the record.",
+            confirmLabel: "Mark applied",
+            destructive: false,
+          });
+          if (!ok) return;
+          act(`${API_BASE}/hunter/applications/${id}/applied`, { version }, "Marked as applied.", { btn: applied });
+        });
+        return applied;
+      },
+
+      outcome() {
+        const values = Array.isArray(detail.allowed_outcomes) ? detail.allowed_outcomes : OUTCOMES;
+        if (!values.length) return null;
+        const form = el("form", "hunter-form hunter-form--inline hunter-outcome");
+        const outcome = select(values.map((value) => [value, statusLabel(value)]), values[0], { name: "outcome" });
+        const record = button("Record outcome", { variant: variant("outcome"), iconName: "check", type: "submit" });
+        form.append(field("Outcome", outcome), record);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const value = outcome.value;
+          const name = statusLabel(value);
+          if (CONFIRMED_OUTCOMES.has(value)) {
+            const ok = await confirmFirst({
+              title: `Record "${name}"?`,
+              body: "This closes the application. It moves to Closed.",
+              confirmLabel: `Record ${name}`,
+            });
+            if (!ok) return;
+          }
+          act(`${API_BASE}/hunter/applications/${id}/outcome`, { outcome: value, version }, `Outcome recorded: ${name}.`, {
+            form,
+            btn: record,
+          });
+        });
+        return form;
+      },
+
+      skip() {
+        const skip = button("Skip", { iconName: "times" });
+        skip.addEventListener("click", async () => {
+          const ok = await confirmFirst({ title: "Skip this job?", body: "It moves to Closed.", confirmLabel: "Skip" });
+          if (!ok) return;
+          act(`${API_BASE}/hunter/applications/${id}/skip`, { version }, "Skipped. It is now under Closed.", { btn: skip });
+        });
+        return skip;
+      },
+    };
+
+    const order = primary ? [primary, ...ACTION_ORDER.filter((name) => name !== primary)] : ACTION_ORDER;
+    const row = el("div", "hunter-action-row");
+    for (const name of order) {
+      if (!allowed.includes(name)) continue;
+      const node = builders[name]();
+      if (!node) continue;
+      if (name === primary || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
+      else row.appendChild(node);
+    }
+    if (row.childNodes.length) section.appendChild(row);
+    section.appendChild(messages);
+    return section;
+  }
+
+  function renderEvents(events) {
+    if (!events.length) return null;
+    const details = el("details", "hunter-details");
+    details.appendChild(el("summary", "", `History (${events.length})`));
+    const list = el("ol", "hunter-events");
+    for (const event of events) {
+      const item = el("li", "");
+      let what = label(EVENT_TYPES, event.event_type);
+      if (event.to_status) {
+        what = event.from_status
+          ? `${statusLabel(event.from_status)} → ${statusLabel(event.to_status)}`
+          : statusLabel(event.to_status);
+      }
+      const who = event.actor ? ` · by ${ACTORS[event.actor] || label(null, event.actor)}` : "";
+      item.append(timeCell(event.created_at), el("span", "", ` ${what}${who}`));
+      if (event.reason_code) item.appendChild(el("span", "admin-muted", ` (${blockReasonLabel(event.reason_code)})`));
+      list.appendChild(item);
+    }
+    details.appendChild(list);
+    return details;
+  }
+
+  function render() {
+    const { application, posting, package: pkg, answers_plan: plan = [], events = [] } = detail;
+    const href = safeHref(posting?.apply_url || application.apply_url) || safeHref(posting?.canonical_url) || safeHref(posting?.shared_url);
+    const host = hostOf(href);
+    const title = posting?.title || application.title || (host ? `Job at ${host}` : "Untitled job");
+    const { node, body } = frame(title);
+
+    const facts = el("p", "hunter-facts");
+    const company = posting?.company || application.company;
+    if (company) facts.appendChild(el("span", "hunter-company", company));
+    facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
+    if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
+    if (application.fit_score !== null && application.fit_score !== undefined) {
+      facts.appendChild(el("span", "", `Fit ${application.fit_score}`));
+    }
+    if (application.ghosted) facts.appendChild(badge("Ghosted", "muted"));
+    if (href) {
+      const link = el("a", "hunter-link");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.append(el("span", "", "Open posting"), icon("arrow-up-right-from-square"));
+      facts.appendChild(link);
+    }
+    body.appendChild(facts);
+
+    const claims = pkg ? renderClaims(pkg) : { node: null, boxes: [], countId: null };
+    body.appendChild(renderNextStep(claims));
+    if (pkg) {
+      body.appendChild(renderDiff(pkg));
+      if (claims.node) body.appendChild(claims.node);
+    } else {
+      body.appendChild(el("p", "admin-muted", "No tailored resume yet."));
+    }
+    body.appendChild(renderAnswers(plan));
+    const history = renderEvents(events);
+    if (history) body.appendChild(history);
+    root.replaceChildren(node);
+  }
+
+  return {
+    open,
+    close,
+    clear: close,
+    get currentId() {
+      return currentId;
+    },
+  };
+}

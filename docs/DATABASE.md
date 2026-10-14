@@ -6,6 +6,7 @@ Schema changes ship as Alembic migrations under `server/alembic/versions/`.
 - [Connection](#connection)
 - [Entity relationships](#entity-relationships)
 - [Tables](#tables)
+- [The `hunter` schema](#the-hunter-schema)
 - [Indexes](#indexes)
 - [Migrations](#migrations)
 - [Working with migrations](#working-with-migrations)
@@ -147,6 +148,7 @@ payload filtering needs.
 | `user_agent` | `VARCHAR(512)` | yes | Raw header at sign-in, truncated |
 | `device_type` | `VARCHAR(50)` | yes | `desktop` / `mobile` / `tablet`, derived from the header |
 | `last_used_at` | `TIMESTAMPTZ` | yes | Bumped on rotation |
+| `step_up_at` | `TIMESTAMPTZ` | yes | When this session last re-entered its password (and TOTP) for a Hunter vault action. Spent - cleared - by the first action that uses it; see [SECURITY.md](SECURITY.md#hunter) |
 
 Refresh tokens are **rotated**: a successful `/auth/refresh` revokes the
 presented `jti` and issues a new row. The claim and the revocation are one
@@ -166,8 +168,8 @@ shipped have no request to read them from.
 | `id` | `UUID` | no | PK |
 | `user_id` | `UUID` | no | FK → `users.id`, `ON DELETE CASCADE`, indexed |
 | `jti` | `VARCHAR(64)` | no | Unique, indexed |
-| `purpose` | `VARCHAR(32)` | no | `password_reset` · `magic_link` · `2fa_pre_auth` |
-| `expires_at` | `TIMESTAMPTZ` | no | 15 / 10 / 5 minutes respectively |
+| `purpose` | `VARCHAR(32)` | no | `password_reset` · `magic_link` · `2fa_pre_auth` · `email_verify` · `hunter_google_oauth` |
+| `expires_at` | `TIMESTAMPTZ` | no | 15 / 10 / 5 minutes, 24 hours, and 10 minutes respectively |
 | `used_at` | `TIMESTAMPTZ` | yes | Set on redemption — a timestamp, not a boolean, so the audit trail keeps *when* |
 | `created_at` | `TIMESTAMPTZ` | no | `now()` |
 
@@ -228,6 +230,172 @@ analytics session (ADR-015).
 
 ---
 
+## The `hunter` schema
+
+Hunter, the job-application copilot for staff users ([ADR-027](ADR.md)), keeps
+its 17 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
+`public`: the boundary is visible in every query, the browser worker's role is
+granted `USAGE` on `hunter` alone ([below](#the-hunter_worker-role)), and Hunter
+can be backed up or purged without touching the site's tables. Revision
+`p9e0f1a2b3c4` runs `CREATE SCHEMA IF NOT EXISTS hunter` and creates every table;
+its downgrade drops them and then the schema, without `CASCADE`. The models are
+in `server/models/hunter/`.
+
+Shared shape, every table:
+
+- `id UUID` primary key (except `application_events`, a `BIGINT` ledger id),
+  `created_at` and `updated_at TIMESTAMPTZ`.
+- `user_id UUID NOT NULL` → `public.users.id ON DELETE CASCADE` (except
+  `boards`, shared by every user). Deleting the account deletes its Hunter data.
+- A child references its user-owned parent by the composite `(parent_id,
+  user_id) → parent(id, user_id)`, never by `parent_id` alone, and every such
+  parent carries `UNIQUE(id, user_id)`: code holding the wrong user's id cannot
+  attach a row to someone else's parent. Required parents cascade; optional
+  ones are `NO ACTION`, and the owning service clears the reference in the same
+  transaction before deleting the parent - `SET NULL` on a composite key would
+  null `user_id` too. `tests/backend/unit/test_hunter_schema.py` walks every pair.
+- No PostgreSQL `ENUM`s: `VARCHAR` plus a `CHECK` naming the values.
+- Sealed columns (`ciphertext`, `nonce`, `wrapped_dek`, `kms_key_arn`, `alg`,
+  `enc_context`) hold a KMS envelope ([SECURITY.md](SECURITY.md#hunter)). The
+  encryption context is rebuilt from the row's own columns on open; the stored
+  copy is only compared.
+
+| Table | Holds | Key constraints |
+| :--- | :--- | :--- |
+| `profiles` | One per user: legal and preferred name, `contact_email`, phone, address, links, current employer and title; `apply_mode` (`review_each` default; also `copilot`, `review_documents`, `auto_strong`, `auto_all`, `paused`), `default_rewrite_level` (1), `cover_letter_mode`; pace (`pace_max_per_day` 10, `pace_min_interval_minutes` 60, active window 540-1080 minutes, `pace_timezone`, `pace_active_days` bitmask 31, `per_company_cap_30d` 2, `max_open_per_company` 3, `max_ready_backlog` 15, `next_eligible_at`); automation (`auto_min_fit_score` 75, `auto_mode_confirmed_at` - the consent that lapses after `HUNTER_CONSENT_MAX_AGE_DAYS` -, `automation_terms_ack_at`, `warmup_remaining` 5, `paused_at`/`paused_reason`, the admin ceilings `admin_max_per_day` and `admin_suspended_at`); the Workday opt-in (`portal_automation` JSON, `portal_consent_version`, `portal_consent_at`); `follow_up_after_days` 7; `ai_daily_budget_usd` `NUMERIC(6,2)` 1.00, `ghost_after_days` 30, `skills_inventory`, `regions`, `use_plus_alias` | `UNIQUE(user_id)`; a `CHECK` for every bound (`apply_mode` values, rewrite level 0-3, auto fit score 0-100, pace 1-25 / 15-1440 / 0-1380 / 60-1440, start before end, days 1-127, company cap 1-5, open cap 1-10, backlog 1-100, budget 0-100, ghost days 7-180, follow-up days 1-60) |
+| `answers` | The answer bank: `question_key`, `scope` (`global` or `company:<key>`), `answer_mode` (`saved`/`ask`/`decline`), `sensitivity` (`normal`/`special`), `value_json` (`{"value": ...}`), the question's own text and options, `match_hash` (sha256 of the folded text), use counts; sealed columns, nullable | `UNIQUE(user_id, question_key, scope)`; index `(user_id, match_hash)`; `CHECK`: normal ⇒ `value_json` set and `ciphertext` NULL, special ⇒ `ciphertext` set and `value_json` NULL - the database refuses special-category plaintext |
+| `documents` | Master and tailored resumes: `kind`, `label`, `parent_id` (the master a tailored copy came from), `mime`, `filename`, `content` (`BYTEA`), `size_bytes` (≤ 921,600), `sha256`, the parsed `structured` JSON, `immutable_fingerprint`, `text_plain`, `rewrite_level`, `verification`, `active_since`, `archived_at`, `locked_at` | `UNIQUE(id, user_id)`; partial `UNIQUE(user_id) WHERE active_since IS NOT NULL` (one active master); index `(user_id, kind)`; `CHECK`s: active ⇒ master and not archived, tailored ⇒ parent. A locked row is never updated (an ORM `before_update` guard) |
+| `searches` | Saved searches: `name`, `criteria` JSON (roles, keywords, locations, workplace and employment types, seniority, salary), `auto_queue`, `master_document_id`, per-search rewrite-level and apply-mode overrides, `poll_interval_minutes` (360) | `UNIQUE(user_id, name)`, `UNIQUE(id, user_id)`; composite FK to `documents`; `CHECK` interval 60-1440 |
+| `boards` | Greenhouse, Lever and Ashby boards the discovery loop polls: `ats`, `region`, `board_token`, company, ETag and Last-Modified, poll and lease times, `last_http_status`, failure count, `disabled_at` | `UNIQUE(ats, region, board_token)`; partial index `(next_poll_at) WHERE disabled_at IS NULL` |
+| `postings` | One job as this user found it: `canonical_key`, `source`/`source_kind`, `target` ATS, `external_id`, shared/canonical/apply URLs, title, company, `company_key`, locations, workplace and employment type, salary, `jd_text` (≤ 200,000 characters) and its sha256 and source, `extracted`, `form_schema`, `fit_score` (0-100) and `fit_detail`, `ghost_score` (0-100, NULL until labelled) and `ghost_reasons`, and `first_seen_at`, `last_seen_at` and `closed_at` (the last two moved by board polling) | `UNIQUE(user_id, canonical_key)`, `UNIQUE(id, user_id)`; composite FKs to `postings` (`duplicate_of_id`), `searches` and `mail_messages` (`source_message_id`, added after both tables exist - the three-table cycle); `board_id` → `boards` `SET NULL`; index `(board_id, external_id)` |
+| `applications` | One per posting: `status` and `status_changed_at`, `block_reason`, `target`, `executor`, `apply_mode_at_decision`, `rewrite_level`, fit, `document_id`, `answers_plan` (never a special value), `unverified_claims`, `package_sha256`, the approval, the schedule and the worker's lease (`scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`), the click journal (`submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`), the submission (`submitted_at`, `submitted_via`, `submitted_document_id` and its sha256, the sealed `submitted_answers_*` snapshot, `submission_proof`), portal fields (`portal_account_id`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`), follow-ups (`follow_up_due_at`, `follow_up_count`, `follow_up_dismissed_at`), outcome times, `last_error`, `notes`, `version` | `UNIQUE(posting_id)`, `UNIQUE(id, user_id)`; composite FKs to `postings` (cascade), `searches`, `documents` (three) and `portal_accounts`; indexes `(user_id, status)` and four partial ones ([below](#hunter-indexes)), one of them `UNIQUE(user_id) WHERE status = 'submitting'`; `CHECK`s: the status list (19 states, the four Phase-2 ones included), executor (`user`, `form_bot`, `portal_bot`), submitting ⇒ lease, scheduled/submitting ⇒ approved hash, an outcome ⇒ `submitted_at`, `version ≥ 1` |
+| `application_events` | The append-only ledger: `event_type` (`created`, `prepared`, `transition`, `lease_claimed`, `lease_expired`, `submit_clicked`, `auto_approved`, `unscheduled`, `auto_paused`, `consent_expired`), `from_status`, `to_status`, `actor` (`user`, `system`, `mail`, `worker`, `admin`), `actor_ref`, `reason_code`, `details` (allowlisted keys only) | composite FK to `applications` (cascade); indexes `(application_id, id)`, `(user_id, created_at)`, and partial `(user_id, created_at)` and `(created_at)` `WHERE event_type = 'submit_clicked'` for the Phase-2 pace counts |
+| `ai_usage` | Bedrock spend per user per local day: `usage_date`, `reserved_micro_usd`, `spent_micro_usd`, `calls`, tokens in and out | `UNIQUE(user_id, usage_date)`; `CHECK` both amounts ≥ 0 |
+| `portal_accounts` | Job-portal logins: `vendor`, tenant, `portal_key`, company, `login_url`, `auth_kind`, `login_email`, `username`, `origin`, `state` (`pending_creation`, `awaiting_verification`, `active`, `needs_attention`, `locked_out`, `user_managed`, `deletion_requested`, `purged`), `bot_access_enabled`, `status_checks_enabled`, `rotation_recommended`, login fields (`consecutive_login_failures`, `locked_until`, `last_login_at`), status-check fields (`last_status_check_at`, `next_status_check_at`), the worker's lease (`lease_token`, `lease_expires_at`), `password_policy`, `details_used`, `purged_at` | `UNIQUE(user_id, portal_key)`, `UNIQUE(id, user_id)`; partial index `(next_status_check_at) WHERE status_checks_enabled` ([below](#hunter-indexes)); `CHECK`s on origin, state and auth kind. "Forget" keeps the row as a `purged` tombstone |
+| `portal_secrets` | A sealed secret for an account: `kind`, `label`, `version`, `status` (`pending`/`current`/`retired`), `created_by`, `retired_at`, `purge_after` | composite FK to `portal_accounts` (cascade); partial `UNIQUE(account_id, kind, label) WHERE status = 'current'`; index `(user_id, account_id)` |
+| `mail_connections` | The one connected mailbox (v1): `provider` (`gmail_oauth`, `ms_graph_oauth`, `imap_app_password`, `fastmail_jmap`, `forward_inbound`), `address`, IMAP host and port, `state`, `scopes_granted`, `sync_cursor` (JSON: the Gmail, IMAP or Graph delta position, and the day's Bedrock-fallback count), backfill and sync times, `last_error_code`, `inbound_address` | `UNIQUE(user_id)`, `UNIQUE(id, user_id)`, `UNIQUE(inbound_address)`; `CHECK`s on provider and state |
+| `mail_secrets` | The sealed refresh token or app password: `kind`, `version`, `status`, `retired_at` | composite FK to `mail_connections` (cascade); index `(user_id, connection_id)` |
+| `mail_codes` | A sealed verification code or link from a portal's mail: `kind`, sender domain, link host, `received_at`, `expires_at` (+900 s), `consumed_at` | composite FKs to `portal_accounts` and `applications` (no action); indexes `(expires_at)`, `(user_id, received_at)` |
+| `mail_messages` | A message that matched something, minimised: ids, `thread_key`, `received_at`, sender, `to_tag`, `subject_redacted` (≤ 200), `class`, `class_source`, `confidence`, `application_id`, `portal_account_id`, `extracted`, `excerpt_redacted`, `sensitive_flag`, `dkim_aligned` | `UNIQUE(user_id, internet_message_id)`, `UNIQUE(id, user_id)`; composite FKs to `mail_connections`, `applications` and `portal_accounts` (no action); index `(application_id)` |
+| `mail_sender_rules` | A user's own track/ignore rule per sender `pattern` | `UNIQUE(user_id, pattern)` |
+| `status_suggestions` | A status change Hunter could not prove: `source` (`mail`, `portal` or `derived`), `source_ref`, `from_state`, `to_state`, `confidence`, `rule_id`, `status` (`pending`/`approved`/`declined`/`auto_applied`/`superseded`) | composite FK to `applications` (cascade); indexes `(user_id, status)`, `(application_id)` |
+
+Index and constraint names are prefixed `ix_hunter_` / `uq_hunter_` /
+`ck_hunter_` / `fk_hunter_`: names are per-schema in PostgreSQL but global in
+SQLite, where the test suite maps `hunter` onto the main database (see
+[Dialect variants](#dialect-variants)).
+
+### Hunter indexes
+
+The scheduler, the worker and the discovery loop each read a few rows out of
+tables that grow, so their indexes are partial, over the rows in the state they
+look for:
+
+| Index | Table | Definition | Why |
+| :--- | :--- | :--- | :--- |
+| `uq_hunter_applications_one_submitting` | `applications` | `(user_id)` unique `WHERE status = 'submitting'` | One browser submission per user at a time. A second claim for a user who has one raises an integrity error, which `store.claim_next` reads as "not claimable now" and skips |
+| `ix_hunter_applications_scheduled` | `applications` | `(scheduled_at) WHERE status = 'scheduled'` | The worker's claim of the oldest due row |
+| `ix_hunter_applications_lease_expiry` | `applications` | `(lease_expires_at) WHERE status = 'submitting'` | The reaper's sweep for expired leases |
+| `ix_hunter_applications_follow_up_due` | `applications` | `(user_id, follow_up_due_at) WHERE follow_up_due_at IS NOT NULL` | The follow-ups due |
+| `ix_hunter_application_events_user_clicks`, `ix_hunter_application_events_clicks` | `application_events` | `(user_id, created_at)` and `(created_at)`, both `WHERE event_type = 'submit_clicked'` | The pace counts, which are read from the ledger: clicks in a user's local day and the latest click |
+| `ix_hunter_portal_accounts_status_check` | `portal_accounts` | `(next_status_check_at) WHERE status_checks_enabled` | The status-check job's pick of due accounts |
+| `ix_hunter_boards_next_poll` | `boards` | `(next_poll_at) WHERE disabled_at IS NULL` | The boards due for a poll |
+
+### The `hunter_worker` role
+
+The browser worker connects as `hunter_worker`, a PostgreSQL role that holds the
+least it needs (ADR-028): its own lease and click journal on `applications`, a
+read of a profile's pace columns, the locked resume's bytes and an append-only
+ledger.
+Whatever needs the API's logic - sealing the answers sent, releasing a
+credential, editing a plan - is a broker operation instead. The matrix is
+`server/db/worker_grants.py`; revision `q0f1a2b3c4d5` renders its `GRANT`
+statements from it and a unit test holds it against the models.
+
+| Table | `SELECT` | `INSERT` | `UPDATE` |
+| :--- | :--- | :--- | :--- |
+| `hunter.applications` | every column | | `status`, `status_changed_at`, `block_reason`, `scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`, `submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`, `last_error`, `executor`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`, `version`, `updated_at` |
+| `hunter.postings` | every column | | |
+| `hunter.portal_accounts` | every column | | `state`, `lease_token`, `lease_expires_at`, `last_login_at`, `last_status_check_at`, `next_status_check_at`, `updated_at` |
+| `hunter.application_events` | every column | every column | |
+| `hunter.status_suggestions` | | every column | |
+| `hunter.profiles` | `user_id`, `apply_mode`, `auto_mode_confirmed_at`, the pace columns (`pace_*`, `per_company_cap_30d`, `max_open_per_company`, `next_eligible_at`), `paused_at`, `admin_max_per_day`, `admin_suspended_at`, `portal_automation`, `portal_consent_version`, `portal_consent_at` | | |
+| `hunter.documents` | `id`, `user_id`, `content`, `sha256`, `mime`, `filename`, `locked_at` | | |
+| `public.users` | `id`, `is_active`, `deleted_at` | | |
+
+`USAGE` on schema `hunter` (never `CREATE`) and on the sequence behind
+`application_events.id`. `updated_at` is in every `UPDATE` list because the
+models' `onupdate` sets it on every statement. The role holds **no privilege of
+any kind** on `answers`, `portal_secrets`, `mail_connections`, `mail_secrets`,
+`mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards` or
+`searches`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
+no default privileges: every `hunter` table is in exactly one of the granted and
+forbidden sets in `worker_grants.py`, so a new table is invisible to the role
+until someone decides.
+
+**The role is created by a DBA, not by a migration.** `CREATE ROLE hunter_worker
+LOGIN PASSWORD ...` needs `CREATEROLE` and would put a secret in a revision. The
+revision's `GRANT` statements run in one PL/pgSQL `DO` block, on PostgreSQL only,
+guarded by `IF EXISTS (SELECT 1 FROM pg_roles ...)`: a database without the role
+migrates cleanly and grants nothing, and `alembic upgrade --sql` renders the same
+guard. A role created after the revision ran gets its grants by re-running that
+block. The grants are the one part of the chain a later change to
+`worker_grants.py` cannot alter in place: a migration that has run does not run
+again, so a change to the matrix needs a new revision that grants or revokes the
+difference.
+
+**Four guard triggers bound the values.** A column grant says which columns the
+worker may write, not what it may write into them, and says nothing of what it
+may append. Revision `r1a2b3c4d5e6` adds two `BEFORE UPDATE ... FOR EACH ROW`
+triggers on the rows the worker moves and two `BEFORE INSERT ... FOR EACH ROW`
+triggers on the tables it appends to; each acts only when
+`current_user = 'hunter_worker'`, and every other role, the API above all,
+passes through. They are `SECURITY INVOKER` functions that pin
+`SET search_path = pg_catalog, pg_temp` (so an operator or object shadowing one
+the guard calls cannot switch it off), owned by the migration role; the worker
+owns neither them nor the tables and holds no `TRIGGER` privilege, so it cannot
+drop or disable them. Revision `s2b3c4d5e6f7` later replaced the three function bodies (`CREATE OR REPLACE`; the triggers stay) to make the refusals NULL-safe and to add the `needs_input` rule below.
+
+| Trigger (on `hunter.…`) | Function | Allows |
+| :--- | :--- | :--- |
+| `trg_hunter_worker_application_guard` on `applications` (`BEFORE UPDATE`) | `guard_worker_application_update` | A status change only as `scheduled` to `submitting` or `ready_for_review`, or `submitting` to `scheduled`, `needs_input`, `awaiting_submission`, `awaiting_verification` or `submit_uncertain` - exactly `states.PHASE2_TRANSITIONS['worker']`, so never `submitted`. A claim needs `approved_snapshot_sha256`, a lease token and an expiry. `submitting` back to `scheduled`, or to `needs_input`, is refused once `submit_clicked_at` is set (the second is revision `s2b3c4d5e6f7`; the broker refuses the same question). The click journal is append-only: once set, `first_click_at` cannot be changed or cleared in any state; on a `submitting` row a set `submit_clicked_at` cannot be changed either, the statement that moves the row out of `submitting` included, and `attempt_count` cannot be lowered while the row stays `submitting`. A lease token cannot be replaced on a `submitting` row, and on a row that is neither `scheduled` nor `submitting` the lease, schedule, journal, `executor` and `block_reason` columns cannot change, which leaves the portal status columns the status check writes |
+| `trg_hunter_worker_portal_account_guard` on `portal_accounts` (`BEFORE UPDATE`) | `guard_worker_portal_account_update` | A `state` change only to `needs_attention`, and only from `pending_creation`, `awaiting_verification` or `active`; the other states are the broker's, on the API's side |
+| `trg_hunter_worker_event_guard` on `application_events` (`BEFORE INSERT`) | `guard_worker_event_insert` | An event only with `actor = 'worker'` and an `event_type` of `lease_claimed`, `submit_clicked` or `transition`, for an application that belongs to the same `user_id` |
+| `trg_hunter_worker_suggestion_guard` on `status_suggestions` (`BEFORE INSERT`) | `guard_worker_suggestion_insert` | A suggestion only with `source = 'portal'`, `status = 'pending'`, `confidence` 1.00 or 0.60 (a NULL one is refused too) and a `to_state` of `interviewing`, `offer`, `rejected` or `withdrawn`, for an application of the same `user_id` that has `portal_account_id` set and whose `status` equals the named `from_state`. The autopilot applies the exact ones by itself, so a wider insert would let the worker drive any application |
+
+A refusal is SQLSTATE `42501`. SQLite, which runs the unit tests, has neither
+roles nor triggers of this kind, so there the same rules live only in the Python
+layer (`hunter_worker/store.py`, `states.py`).
+
+**CI asserts all of it** in the `migration-check` job: the job creates the role
+(`CREATE ROLE hunter_worker LOGIN PASSWORD` with a throwaway password) before
+`alembic upgrade head`, and after `alembic check` runs
+`scripts/check_hunter_worker_grants.py`, which reads the migrated database back
+against `worker_grants.py` in both directions:
+
+- `USAGE` on `hunter`, and no `CREATE` on `hunter`, on `public` or on the database
+  (a schema or operator the worker could create beside the catalog is what the
+  `search_path` pin guards against);
+- for every table in `hunter` and `public`, each table-level privilege held
+  exactly when the matrix grants it on the whole table, and each column privilege
+  held exactly when the matrix grants it on that column - a table the matrix does
+  not know is held to nothing at all, so any widening is a failure line;
+- on every sequence, `USAGE` only where the matrix names it and never `SELECT` or
+  `UPDATE`;
+- no default privileges naming the role;
+- each guard trigger exists, is enabled, is `FOR EACH ROW` and `BEFORE` the event
+  the matrix names (`UPDATE` for the application and portal-account guards,
+  `INSERT` for the event and suggestion guards), runs the expected function,
+  which is not `SECURITY DEFINER` and pins `search_path = pg_catalog, pg_temp`,
+  and the worker owns neither the table nor the function;
+- the role is not a superuser and has no `CREATEROLE`, `BYPASSRLS` or
+  `REPLICATION`, and belongs to no other role (`SET ROLE` to one would change
+  `current_user` and step outside the guards).
+
+It exits non-zero with one line per difference.
+
+---
+
 ## Indexes
 
 | Index | Table | Definition | Why |
@@ -261,7 +429,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Fifteen revisions, a single linear chain, one head. CI asserts exactly one head,
+Nineteen revisions, a single linear chain, one head (`s2b3c4d5e6f7`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -282,7 +450,11 @@ head`).
 | 12 | `l5a6b7c8d9e0` | The code tally (`totp_failed_attempts`, `totp_locked_until`) and `totp_last_step` |
 | 13 | `m6b7c8d9e0f1` | Drops the GIN index and four single-column indexes a composite already led; adds `ix_events_created_type` and `ix_user_sessions_started_at` |
 | 14 | `n7c8d9e0f1a2` | Roles: `users.superuser_granted_at`, the `audit_events` table and `ix_user_sessions_ip_started` |
-| 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once (head) |
+| 15 | `o8d9e0f1a2b3` | `user_activity_events.client_event_id` and `ux_events_session_client_id`, so a replayed ingest batch is stored once |
+| 16 | `p9e0f1a2b3c4` | The [`hunter` schema](#the-hunter-schema) and its 17 tables, and `refresh_tokens.step_up_at`. CI also asserts all 17 landed in `hunter` and none shares a name with a `public` table |
+| 17 | `q0f1a2b3c4d5` | Hunter's follow-ups, ghost score and leases: `profiles.follow_up_after_days` (`CHECK` 1-60); `applications.follow_up_due_at`, `follow_up_count` and `follow_up_dismissed_at`; `postings.ghost_score` (`CHECK` 0-100) and `ghost_reasons`; `portal_accounts.lease_token` and `lease_expires_at`; the partial indexes `ix_hunter_applications_follow_up_due`, `_scheduled` and `_lease_expiry` and `ix_hunter_portal_accounts_status_check`; and the [`hunter_worker` grants](#the-hunter_worker-role). Every column is nullable or has a server default, so the previous release runs against it unchanged |
+| 18 | `r1a2b3c4d5e6` | The four guard triggers that confine `hunter_worker`'s values - `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT` on `application_events` and `status_suggestions`, each function with a pinned `search_path` (PostgreSQL only) |
+| 19 | `s2b3c4d5e6f7` | Tightens the three guard functions with `CREATE OR REPLACE` (the triggers are untouched): no move to `needs_input` once the click is journaled, and a NULL `confidence` / `to_state` / `actor` / `event_type` no longer slips past a refusal; the downgrade restores the earlier bodies (PostgreSQL only; head) |
 
 ---
 
@@ -345,6 +517,15 @@ SQLite only autoincrements `INTEGER PRIMARY KEY`, so a `BIGINT` column comes
 back `NULL` on insert; and SQLite has no `JSONB`. The variants keep PostgreSQL
 on the types it should have while the suite stays fast and dependency-free.
 
+The `hunter` schema needs one more: SQLite has no schemas, so the test engine
+maps `hunter` onto the main database with
+`execution_options(schema_translate_map={"hunter": None})` - DDL and queries
+alike. A PostgreSQL test run (`TEST_DATABASE_URL`) keeps the schema and creates
+it first. `alembic/env.py` compares the default schema and `hunter` and ignores
+any other (`include_schemas=True` with `server/db/schemas.py::include_name`).
+The `hunter_worker` grants and guard triggers are PostgreSQL-only: revisions
+`q0f1a2b3c4d5`, `r1a2b3c4d5e6` and `s2b3c4d5e6f7` skip them on any other dialect.
+
 Note the asymmetry this creates: the pytest suite builds its schema with
 `Base.metadata.create_all`, so **migrations are never executed by any test**.
 That gap is exactly what the separate `migration-check` CI job against real
@@ -354,8 +535,11 @@ PostgreSQL exists to close.
 
 ## Retention and lifecycle
 
-One scheduled job: `account-purger` (`auth_service.run_account_purger`), at
-start and every 24 hours. Growth and lifecycle today:
+Scheduled jobs that touch the data: `account-purger`
+(`auth_service.run_account_purger`), at start and every 24 hours; and Hunter's
+`hunter-retention` (hourly), `hunter-mail-sync` and `hunter-discovery` (each every
+five minutes) and, with the worker switched on, `hunter-autopilot` (every 30
+seconds). Growth and lifecycle today:
 
 | Data | Lifecycle |
 | :--- | :--- |
@@ -367,6 +551,13 @@ start and every 24 hours. Growth and lifecycle today:
 | `ai_conversations` | Retained until the owner deletes the conversation or the account |
 | `audit_events` | Retained; a purged account's rows as subject cascade with it, and its rows as actor keep a `NULL` actor |
 | Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations. Before the purge existed they were kept for good unless the address registered again |
+| `hunter.mail_messages` | Only messages that matched an application or portal account are stored at all; `excerpt_redacted` is nulled 30 days after `received_at` (`hunter-retention`) |
+| `hunter.mail_codes` | Deleted once consumed or 900 seconds after arrival |
+| `hunter.portal_secrets`, `hunter.mail_secrets` | A retired version is deleted 30 days after it was retired |
+| `hunter.boards` | Shared by every user and never deleted; one that fails ten polls in a row gets `disabled_at` and is no longer polled |
+| Worker leases | An expired lease on `hunter.applications` is settled and one on `hunter.portal_accounts` is cleared by the autopilot's reaper (`leases.reap`) |
+| `one_time_tokens` (`hunter_google_oauth`) | An unused OAuth state is deleted once it expires (10 minutes) |
+| Hunter, on account deletion or a superuser revoke | Paused at once (`profiles.paused_reason = account_inactive`), nothing left `scheduled`, the Gmail grant revoked at Google and its token deleted; the rows themselves go with the account's purge |
 
 If event volume becomes a problem, partitioning `user_activity_events` by
 `created_at` or adding a retention sweep is the natural next step — neither is

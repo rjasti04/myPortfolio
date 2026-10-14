@@ -1,8 +1,10 @@
 import json
+import re
 import time
 import logging
 import asyncio
 import threading
+from dataclasses import dataclass
 from typing import AsyncGenerator, Callable, Dict, Any, Iterable, List, Optional
 
 import boto3
@@ -13,6 +15,7 @@ from server.config.settings import (
     BEDROCK_QUEUE_PUT_TIMEOUT_SECONDS,
     CHAT_STREAM_QUEUE_SIZE,
     DEFAULT_MODEL_ID,
+    HUNTER_MODEL_ID,
 )
 from server.utils.role_utils import ensure_alternating_roles
 
@@ -336,6 +339,84 @@ class BedrockService:
         except Exception as e:
             logger.error(f"Error in stream_chat_response for model {target_model}: {e}")
             yield {"type": "error", "error": str(e)}
+
+    async def converse_json(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        max_tokens: int,
+        documents: Optional[List[Dict[str, Any]]] = None,
+        system: Optional[str] = None,
+    ) -> "ConverseJSONResult":
+        """One non-streaming Converse call whose answer is a JSON document.
+
+        Hunter's resume parsing, tailoring and mail fallback (ADR-027). The
+        model is the server's - HUNTER_MODEL_ID - as every prompt and ceiling
+        is (ADR-023): callers pass content and a `max_tokens` they own, never a
+        model or a temperature. `documents` (`{"format", "name", "bytes"}`) are
+        attached to the first user message as Converse DocumentBlocks.
+
+        Runs on a worker thread, like the streaming path, so the call never
+        holds the event loop. Raises ValueError when the answer is not JSON.
+        """
+        converse_messages = [
+            {"role": message.get("role", "user"), "content": [{"text": str(message.get("content", ""))}]}
+            for message in ensure_alternating_roles(messages)
+        ]
+        if documents:
+            first_user = next(m for m in converse_messages if m["role"] == "user")
+            first_user["content"] = [
+                {"document": {"format": doc["format"], "name": doc["name"], "source": {"bytes": doc["bytes"]}}}
+                for doc in documents
+            ] + first_user["content"]
+        request: Dict[str, Any] = {
+            "modelId": HUNTER_MODEL_ID,
+            "messages": converse_messages,
+            "inferenceConfig": {"maxTokens": max_tokens, "temperature": 0.2},
+        }
+        if system:
+            request["system"] = [{"text": system}]
+        response = await asyncio.to_thread(self.client.converse, **request)
+        blocks = response.get("output", {}).get("message", {}).get("content", [])
+        text = "".join(block.get("text", "") for block in blocks)
+        usage = response.get("usage", {})
+        return ConverseJSONResult(
+            data=extract_json(text),
+            input_tokens=int(usage.get("inputTokens", 0) or 0),
+            output_tokens=int(usage.get("outputTokens", 0) or 0),
+            model_id=HUNTER_MODEL_ID,
+        )
+
+
+@dataclass(frozen=True)
+class ConverseJSONResult:
+    data: Any
+    input_tokens: int
+    output_tokens: int
+    model_id: str
+
+
+_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
+
+
+def extract_json(text: str) -> Any:
+    """The JSON document in a model answer, fenced or bare."""
+    cleaned = _FENCE.sub("", text.strip())
+    try:
+        return json.loads(cleaned)
+    except ValueError:
+        pass
+    starts = [i for i in (cleaned.find("{"), cleaned.find("[")) if i >= 0]
+    if starts:
+        start = min(starts)
+        end = max(cleaned.rfind("}"), cleaned.rfind("]"))
+        if end > start:
+            try:
+                return json.loads(cleaned[start : end + 1])
+            except ValueError:
+                pass
+    raise ValueError("the model's answer was not JSON")
+
 
 bedrock_service = BedrockService()
 

@@ -99,7 +99,11 @@ function clearAllFieldErrors(form) {
 }
 
 function setSubmitState(form, submitBtn, isSubmitting) {
-  form.toggleAttribute("aria-busy", isSubmitting);
+  if (isSubmitting) {
+    form.setAttribute("aria-busy", "true");
+  } else {
+    form.removeAttribute("aria-busy");
+  }
   if (!submitBtn) return;
 
   submitBtn.disabled = isSubmitting;

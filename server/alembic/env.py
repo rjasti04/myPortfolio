@@ -22,17 +22,25 @@ import os
 import sys
 
 # Ensure server is in path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, _repo_root)
 
 from dotenv import load_dotenv
 
-from server.models import Base
-target_metadata = Base.metadata
-
 # Safely load environment from .env files without shell sourcing
-_repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 load_dotenv(os.path.join(_repo_root, ".env"))
 load_dotenv(os.path.join(_repo_root, "server", ".env"))
+
+from server.config.env import normalise_database_url
+from server.models import Base
+from server.db.schemas import include_name
+target_metadata = Base.metadata
+
+# Hunter's tables live in their own `hunter` schema (ADR-027). Without
+# include_schemas autogenerate compares the default schema only and would never
+# see them; with it alone it would compare every schema in the database.
+# include_name narrows that to the two this project owns, offline and online.
+SCHEMA_OPTIONS = {"include_schemas": True, "include_name": include_name}
 
 # Set database URL dynamically from env
 # No fallback: a migration run against a placeholder DSN is worse than one that
@@ -40,7 +48,11 @@ load_dotenv(os.path.join(_repo_root, "server", ".env"))
 _database_url = os.environ.get("DATABASE_URL", "").strip()
 if not _database_url:
     raise RuntimeError("DATABASE_URL must be set to run migrations")
-config.set_main_option("sqlalchemy.url", _database_url)
+# The same normalisation as the app's engine, so a hosted console's
+# `postgresql://` URL migrates as pasted. The config parser treats `%` as
+# interpolation, so a percent-encoded password is escaped to reach the engine
+# intact rather than failing with "invalid interpolation syntax".
+config.set_main_option("sqlalchemy.url", normalise_database_url(_database_url).replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -66,6 +78,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        **SCHEMA_OPTIONS,
     )
 
     with context.begin_transaction():
@@ -73,7 +86,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, **SCHEMA_OPTIONS)
 
     with context.begin_transaction():
         context.run_migrations()

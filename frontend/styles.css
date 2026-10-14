@@ -2926,6 +2926,11 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   box-shadow: none !important;
 }
 
+.terminal-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .terminal-input::placeholder {
   color: var(--terminal-muted);
   opacity: 0.85;
@@ -5983,7 +5988,7 @@ body.dark-theme .skill-group:hover {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
-.btn:hover::before {
+.btn:hover:not(:disabled)::before {
   animation: sheen-sweep var(--motion-slow) var(--ease-standard) forwards;
 }
 
@@ -5997,15 +6002,21 @@ body.dark-theme .skill-group:hover {
   }
 }
 
-.btn:hover::after {
+.btn:hover:not(:disabled)::after {
   opacity: 1;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--accent-hover);
   color: var(--on-accent-hover);
   box-shadow: var(--glow-lg);
   transform: translateY(-3px) scale(1.02);
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .btn:active {
@@ -6017,7 +6028,7 @@ body.dark-theme .skill-group:hover {
   color: var(--on-accent);
 }
 
-.btn.btn-accent:hover {
+.btn.btn-accent:hover:not(:disabled) {
   background: var(--accent-hover);
   color: var(--on-accent-hover);
 }
@@ -6037,10 +6048,17 @@ body.dark-theme .skill-group:hover {
   box-shadow: none;
 }
 
-.btn.btn-outline:hover {
+.btn.btn-outline:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-text);
   border-color: var(--accent-fill);
+}
+
+.btn.btn-outline:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 /* NOTE: .hero-buttons .btn is also declared in HERO & TERMINAL PANEL - change both. */
@@ -6572,7 +6590,7 @@ header.scrolled .logo-text:hover {
   position: fixed;
   bottom: 90px;
   right: 20px;
-  z-index: 3000;
+  z-index: 12000;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -6684,13 +6702,13 @@ header.scrolled .logo-text:hover {
 }
 
 .toast.toast-success .toast-icon {
-  background: var(--color-success);
-  color: white;
+  background: var(--color-success-fill);
+  color: #fff;
 }
 
 .toast.toast-error .toast-icon {
-  background: var(--color-error);
-  color: white;
+  background: var(--color-error-fill);
+  color: #fff;
 }
 
 .toast.toast-info .toast-icon {
@@ -6711,7 +6729,7 @@ header.scrolled .logo-text:hover {
 .confirm-modal {
   position: fixed;
   inset: 0;
-  z-index: 2100;
+  z-index: 11000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -10153,7 +10171,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   margin-bottom: var(--space-lg);
 }
 
-@media (width >=900px) {
+@media (width >=901px) {
   .act-shape {
     grid-template-columns: minmax(0, 1fr) 300px;
   }
@@ -14053,6 +14071,11 @@ body.dark-theme .mobile-bottom-nav {
   font-size: var(--text-body-sm);
   caret-color: var(--terminal-green);
   box-shadow: none !important;
+}
+
+.cmd-palette-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .cmd-palette-input::placeholder {

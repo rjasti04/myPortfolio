@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Software Engineer at Acme</title>
+<script src="/static/fixture.js" defer></script></head>
+<body>
+<!-- Approximates Greenhouse's job-boards posting page with its application
+     form. Not captured from a live board. -->
+<main data-fixture-root>
+  <h1>Software Engineer</h1>
+  <div class="job__description"><p>Build things.</p></div>
+  <form id="application-form" data-fixture-form data-submit-url="{{SUBMIT_URL}}" novalidate {{FORM_ATTRS}}>
+    <div class="field"><label for="first_name">First Name<span class="required">*</span></label>
+      <input id="first_name" name="first_name" type="text" autocomplete="given-name" required></div>
+    <div class="field"><label for="last_name">Last Name<span class="required">*</span></label>
+      <input id="last_name" name="last_name" type="text" autocomplete="family-name" required></div>
+    <div class="field"><label for="email">Email<span class="required">*</span></label>
+      <input id="email" name="email" type="email" required></div>
+    <div class="field"><label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel"></div>
+    <div class="field"><label for="resume">Resume/CV<span class="required">*</span></label>
+      <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" required style="position:absolute;opacity:0;width:1px;height:1px"></div>
+    <div class="field"><label for="question_1001">LinkedIn Profile</label>
+      <input id="question_1001" name="question_1001" type="text"></div>
+    <div class="field"><label for="question_1002">What are your salary expectations?<span class="required">*</span></label>
+      <input id="question_1002" name="question_1002" type="text" required></div>
+    <div class="field"><label for="question_1003">Why do you want to work here?<span class="required">*</span></label>
+      <textarea id="question_1003" name="question_1003" required></textarea></div>
+    <div class="select"><span class="label" id="question_1004-label">How many years of Python experience do you have?<span class="required">*</span></span>
+      <select id="question_1004" name="question_1004" aria-labelledby="question_1004-label" aria-required="true">
+        <option value="">Select...</option><option value="1">Less than 2 years</option>
+        <option value="2">2-5 years</option><option value="3">More than 5 years</option></select></div>
+    <fieldset class="field"><legend>Which office would you prefer?<span class="required">*</span></legend>
+      <label><input type="radio" name="question_1005" value="austin" required> Austin</label>
+      <label><input type="radio" name="question_1005" value="remote"> Remote</label></fieldset>
+    <fieldset class="field"><legend>Are you legally authorized to work in the United States?<span class="required">*</span></legend>
+      <label><input type="radio" name="question_1006" value="1" required> Yes</label>
+      <label><input type="radio" name="question_1006" value="0"> No</label></fieldset>
+    <fieldset class="field" aria-required="true"><legend>Which languages do you speak?<span class="required">*</span></legend>
+      <label><input type="checkbox" name="question_1007[]" value="en"> English</label>
+      <label><input type="checkbox" name="question_1007[]" value="es"> Spanish</label>
+      <label><input type="checkbox" name="question_1007[]" value="fr"> French</label></fieldset>
+    <div class="field"><label for="question_1008">How did you hear about us?</label>
+      <input id="question_1008" name="question_1008" type="text"></div>
+    {{EXTRA}}
+    <section id="demographic-questions">
+      <h3>Voluntary Self-Identification</h3>
+      <div class="select"><label for="gender">Gender</label>
+        <select id="gender" name="gender"><option value="">Select...</option><option value="1">Male</option>
+          <option value="2">Female</option><option value="3">Decline to self-identify</option></select></div>
+      <fieldset class="field"><legend>Veteran status</legend>
+        <label><input type="radio" name="veteran_status" value="1"> I am a veteran</label>
+        <label><input type="radio" name="veteran_status" value="2"> I am not a veteran</label>
+        <label><input type="radio" name="veteran_status" value="3"> I don't wish to answer</label></fieldset>
+    </section>
+    <div class="checkbox"><label><input type="checkbox" name="gdpr_consent" value="1" required>
+      I agree to the processing of my personal data as described in the privacy notice.</label></div>
+    <p class="helper-text--error" data-fixture-error hidden>Please complete the required fields.</p>
+    <button type="submit">Submit application</button>
+  </form>
+  <iframe title="Embedded" src="https://evil.example/embed" width="300" height="80"></iframe>
+  <iframe id="widget" title="Widget" src="{{WIDGET_URL}}" width="300" height="80"></iframe>
+</main>
+<div class="grecaptcha-badge"><iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?k=fixture&amp;size=invisible" width="256" height="60"></iframe></div>
+{{PAGE_EXTRA}}
+</body>
+</html>

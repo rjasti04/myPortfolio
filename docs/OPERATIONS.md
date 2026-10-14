@@ -42,6 +42,7 @@ What it produces:
 | `dist/assets/theme-bootstrap-<hash>.js` | IIFE build of the pre-paint script |
 | `dist/assets/styles-<hash>.css` etc. | Minified CSS with hashed font assets and rewritten `url()` |
 | `dist/index.html` | Asset references rewritten to hashed paths |
+| `dist/assets/hunter-<hash>.js`, `hunter-<hash>.css` | `/hunter.html`'s entry, built on its own with no shared chunk, and its stylesheet. Measured against their own budget, so the staff page never spends the SPA's headroom |
 | `dist/sw.js` | `CACHE_NAME` and `PRECACHE_URLS` regenerated from what was built |
 | `dist/**` | Static files copied by extension allowlist, plus vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html`, `arcade.html` |
 
@@ -201,9 +202,13 @@ track the pin, so bump the version and checksum together.
 5. `python3 scripts/check_csp_hashes.py` — sees both the source and the built page
 6. `python3 scripts/check_docs.py` — the counts the docs quote still match the
    repository; `--fix` applies the corrections locally
-7. `npm run audit` — `continue-on-error`, so transitive dev advisories are
+7. `python3 scripts/generate_resume.py --check` — the generated regions of the
+   biography copies (`index.html`, the terminal registry, the search index, the
+   chat persona's context) still match `content/resume.json`; a hand-edit to
+   one fails here
+8. `npm run audit` — `continue-on-error`, so transitive dev advisories are
    visible without blocking a portfolio deploy
-8. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
+9. `npm audit --omit=dev --audit-level=high` — **blocking**, over the three
    packages whose bytes ship (`dompurify`, `marked`, Font Awesome, now
    `dependencies`). An unreachable advisory endpoint is a warning, not a failure
 
@@ -227,7 +232,18 @@ ruff's syntax target enforces it now.
 2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip` —
    **blocking**
 3. `ruff check server tests`
-4. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
+4. **Install Chromium for the `browser` tests** (5 min).
+   `python -m playwright install --with-deps chromium` (Playwright is already
+   in the lock), then the step reads `chromium.executable_path` from
+   Playwright, checks the file is executable, and exports
+   `HUNTER_BROWSER_EXECUTABLE` and `HUNTER_REQUIRE_BROWSER=1` to the steps
+   after it. With `HUNTER_REQUIRE_BROWSER` set, a missing or unlaunchable
+   Chromium fails the adapter, Workday and end-to-end tests instead of skipping
+   them, so a broken install cannot make them quietly vanish from the run
+   (`docs/TESTING.md`, "The `browser` marker and the fixture harness"). The
+   tests launch Chromium unsandboxed, because the runner is root; they do not
+   prove the worker's sandbox or egress block.
+5. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
    The suite is CPU-bound (bcrypt at production cost in the auth tests), and
    run serially it was 2m32s of a roughly 3-minute pipeline.
    - `-n auto` runs one `pytest-xdist` worker per vCPU. Each is its own process
@@ -236,8 +252,10 @@ ruff's syntax target enforces it now.
    - Locally, four workers take 46 s. `pytest-cov` merges the workers' data
      before the floor is checked.
    - A plain `pytest` still runs serially, and the weekly audit runs it that
-     way. Between them the two catch order dependence in either direction.
-5. `python3 scripts/check_backdrop_traces.py`. It needs Pillow, which is why it
+     way. Between them the two catch order dependence in either direction. The
+     weekly audit installs no Chromium and sets no `HUNTER_REQUIRE_BROWSER`, so
+     the `browser` tests skip there, with their reason.
+6. `python3 scripts/check_backdrop_traces.py`. It needs Pillow, which is why it
    runs here rather than in the frontend job.
 
 Environment: `TESTING=true`, `DATABASE_URL=sqlite+aiosqlite:///:memory:`,
@@ -256,14 +274,50 @@ drifted from its migration was only discovered by `alembic upgrade head` running
 against production. This job closes that gap:
 
 1. Assert exactly one migration head
-2. `alembic upgrade head` against real PostgreSQL
-3. **`alembic check`** — compares the models against the schema the migrations
+2. **Create the `hunter_worker` role** — `CREATE ROLE hunter_worker LOGIN
+   PASSWORD 'ci-only'` over asyncpg, a throwaway. The Phase-2 revision grants
+   the role its privileges only if it exists when the revision runs (in
+   production a DBA creates it), so without this step the grants would never
+   execute in CI
+3. `alembic upgrade head` against real PostgreSQL
+4. **`alembic check`** — compares the models against the schema the migrations
    just built and fails if they disagree
-4. `alembic downgrade base && alembic upgrade head && alembic check`, which
-   proves reversibility.
+5. **Assert the Hunter schema** — exactly 17 tables in `hunter`, and no
+   `public` table sharing a name with one. `alembic check` cannot see where a
+   table landed: a model and a migration that both lost `schema="hunter"`
+   would still agree
+6. **Assert the `hunter_worker` grants** —
+   `python scripts/check_hunter_worker_grants.py` reads the migrated database
+   back against the matrix in `server/db/worker_grants.py`, which the revision
+   also renders its `GRANT`s from. It checks both directions: every granted
+   privilege is held, and the role holds no other privilege on any table,
+   column or sequence in `hunter` or `public`, so a table the matrix does not
+   know must show nothing at all. It also asserts `USAGE` without `CREATE` on
+   the schema, no default privileges naming the role, and that the role is
+   neither a superuser nor able to create roles, bypass row security or
+   replicate, is a member of no role (a `SET ROLE` would step outside the
+   guards), and holds no `CREATE` on schema `public` or `hunter` or on the
+   database (it could shadow what a guard calls). Last, it checks the four
+   guard triggers: each exists, is enabled, runs its declared function, is
+   `FOR EACH ROW` and `BEFORE UPDATE` (`applications`, `portal_accounts`) or
+   `BEFORE INSERT` (`application_events`, `status_suggestions`), its function
+   is not `SECURITY DEFINER` and pins `search_path = pg_catalog, pg_temp`, and
+   the role owns neither the function nor its table, so it could not drop the
+   guard
+7. `alembic downgrade base && alembic upgrade head && alembic check`, which
+   proves reversibility. The downgrade drops the triggers and revokes the
+   grants while the columns they name still exist; the role exists for the
+   whole job, so the re-upgrade grants again.
    - The second `check` is what makes the round trip a comparison. A downgrade
      that leaves something behind (a table, an index, a column no later upgrade
      recreates) does not make the re-upgrade fail; it shows up only as drift.
+8. **Prove the `hunter_worker` guards refuse** — installs the dev lock and runs
+   `tests/backend/integration/test_hunter_worker_pg.py` with
+   `HUNTER_TEST_PG_URL` at the job's own `postgres:16` and
+   `HUNTER_TEST_PG_ROLE=hunter_worker`. Step 6 says what the role holds; this
+   runs the statements the worker issues, and the ones it must not, under
+   `SET ROLE hunter_worker`, so a regression in the trigger SQL fails here. It is
+   last because it seeds rows. The suite's own database stays SQLite.
 
 ---
 
@@ -288,8 +342,8 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
 | Install + migrate | `pip install --require-hashes` then `alembic upgrade head` | Same hash-checked lock CI tested. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
-| Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd` | |
-| **Health probe** | Units active, then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark |
+| Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd`, then `hunter-worker.service` | The worker restarts last because it talks to the broker the API serves, and only if `systemctl list-unit-files` knows the unit, so a deploy made before the worker was set up stays green. The deploy never installs or updates the unit, its drop-in or `worker.env` (see [Set up the Hunter worker](#set-up-the-hunter-worker)) |
+| **Health probe** | `fastapi.service` and `httpd` active; then, if the worker's unit is installed, up to 15 rounds of "active, and still active 2 s later"; then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark. The worker is automation, not the site: one that will not stay active is a `::warning::` with the last 40 lines of its journal, never a failure, and nothing is rolled back for it. A job it held is settled by the lease reaper when the lease expires |
 | **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
 
 ### What stays in the deploy, and why CI cannot do it
@@ -301,6 +355,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | Snapshot | Captures the state of the host, not of the repository |
 | `alembic upgrade head` | Changes the production schema. CI proves only that the chain applies to an empty database |
 | Units active + health probe | Import-time configuration (`JWT_SECRET`, `DATABASE_URL`) exists only on the host |
+| Worker restart + liveness check | The worker's unit, drop-in and environment file exist only on the host, and whether it stays up depends on them |
 | Smoke test | Apache routing, the `/api` prefix and the landed `sw.js` are properties of the deployed site |
 | Rollback + confirmation | Recovers the host |
 
@@ -322,6 +377,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | Two commits merge close together | If `ci` runs, the older run's checks are cancelled, so it never deploys. If they had already finished, or `ci` was skipped, its deploy is replaced while waiting, or refused once `main` has moved |
 | Two deploys are triggered close together | They run one at a time, and a newer waiting deploy replaces an older one. A running deploy is never cancelled by another |
 | The deploy fails after files are copied | Automatic [rollback](#rollback), then a health confirmation |
+| `hunter-worker.service` will not stay active after the restart | A warning with the tail of its journal. The deploy continues, nothing rolls back and the site is unaffected; see [The Hunter worker is offline](#the-hunter-worker-is-offline) |
 | A migration succeeds, then the deploy fails | Code rolls back, the schema does not. Migrations must be backward-compatible (below), and the snapshot records the pre-deploy revision |
 | A running deploy is cancelled by hand | It rolls back: `cancelled()` triggers the same steps as `failure()` |
 
@@ -347,11 +403,13 @@ back for the same reason.
 1. Resolve `deploy-backups/current` → the newest snapshot.
 2. `rsync -a --delete` the snapshot's `server/` and `html/` back.
 3. Reinstall the snapshot's pinned dependencies.
-4. Restart `fastapi.service` and `httpd`.
+4. Restart `fastapi.service` and `httpd`, then `hunter-worker.service` where its
+   unit is installed. A snapshot holds `server/` and the web root only, so the
+   installed unit, its drop-in and `worker.env` are not rolled back.
 5. Print the recorded pre-deploy Alembic revision and the remaining rollback
    points.
 6. A follow-up step polls the health URL up to 6 × 5 s and fails loudly if
-   service is not restored.
+   service is not restored. The worker is not part of that confirmation.
 
 **The database is deliberately NOT downgraded.** `alembic downgrade` can drop
 columns and lose rows. The consequence is a rule: **migrations must stay
@@ -373,7 +431,19 @@ Ten timestamped snapshots are retained.
 | `/home/<EC2_USERNAME>/deploy-backups/` | Timestamped snapshots, `current` symlink |
 
 Units: `fastapi.service` (Uvicorn) and `httpd` (Apache). Apache serves the
-static site and proxies `/api`.
+static site and proxies `/api`. Where Hunter's browser worker is set up, a
+third, `hunter-worker.service`, runs `python -m server.hunter_worker` from the
+same virtualenv. Its pieces are all host configuration, so a deploy never
+touches them:
+
+| Path | Contents |
+| :--- | :--- |
+| `/etc/systemd/system/hunter-worker.service` | The unit, rendered by hand from `server/hunter_worker/deploy/hunter-worker.service` |
+| `/etc/systemd/system/hunter-worker.service.d/allow.conf` | The operator drop-in carrying `IPAddressAllow` |
+| `/etc/hunter-worker/worker.env` | The worker's own environment file. Never the API's `.env` |
+| `/var/lib/hunter-worker/` | The unit's `StateDirectory`: the worker's `HOME` and `XDG_CACHE_HOME` |
+| `/run/hunter-broker/broker.sock` | The broker's Unix socket, served by the API (`HUNTER_BROKER_SOCKET`; this is the worker's default too) |
+| `/opt/pw-browsers/` | Chromium, outside any home directory, which the unit hides (`HUNTER_BROWSER_EXECUTABLE`) |
 
 ---
 
@@ -386,6 +456,8 @@ static site and proxies `/api`.
 | `X-Request-ID` | On every response; correlates to structured log lines |
 | `Server-Timing: app;dur=` | Handler time, separable from network time |
 | `journalctl -u fastapi.service` | Structured JSON application logs |
+| `GET /api/hunter/automation/status` | Staff only. `worker_enabled`, and `worker_online`, true while the worker has pinged the broker within the last 60 s, with `last_ping_at` |
+| `journalctl -u hunter-worker.service` | The browser worker's log: ids, job kinds, outcomes and reason codes, never an answer, a mailed code, a URL's query string or a lease token |
 | `client_error` events | Client-side exceptions, forwarded through the analytics pipeline into `user_activity_events` |
 
 **Pipeline health rules of thumb**
@@ -426,6 +498,239 @@ Almost always import-time configuration. `journalctl -u fastapi.service -n 60`.
 Look for a `RuntimeError` naming a missing variable, or `JWT_SECRET` being unset,
 too short, or the placeholder. The automatic rollback should already have
 restored the previous release.
+
+### A Hunter feature answers 503
+
+Its key or provider is not configured, and the `detail` code says which:
+`vault_not_configured`, `mail_vault_not_configured` and
+`answers_vault_not_configured` are the three KMS keys; `gmail_not_configured`
+the Google client; `microsoft_not_configured` the Entra app;
+`forwarding_not_configured` the inbound domain. See
+[Set up Hunter](#set-up-hunter). A KMS key that is set but unusable - a wrong
+ARN, a policy that refuses the encryption context - is a 500 instead, and the
+traceback in `journalctl -u fastapi.service` names the AWS error or a
+`SealError`.
+
+### The Hunter worker is offline
+
+`GET /api/hunter/automation/status` reports `worker_online: false` once the
+worker has not pinged the broker for 60 s. It pings from its poll loop and its
+job heartbeat, at most once every 20 s (about every 30 s at the defaults). The
+API keeps the last ping in memory, so the worker reads as offline after an API
+restart until its next ping. With the worker down a `scheduled` application
+simply waits, because the lease reaper handles only `submitting` rows. Check in
+this order:
+
+1. **`worker_enabled` is `false`.** `HUNTER_WORKER_ENABLED` is off in the API's
+   `.env`, or the API was not restarted after it was set. The autopilot does not
+   run either, and the reaper is its first step.
+2. **The unit.** `systemctl status hunter-worker`, then
+   `journalctl -u hunter-worker.service -n 60`.
+   - Exit status 78. With "refusing to start, the environment holds a credential
+     the worker must not", `worker.env` holds something the worker must never see
+     (an AWS credential variable, `JWT_SECRET` or a `HUNTER_…KMS_KEY_ID`, listed in
+     step 3 of [Set up the Hunter worker](#set-up-the-hunter-worker); the message
+     names the variable, never its value). With a bare `hunter-worker: <message>`
+     it holds a value the worker cannot use or lacks one: `DATABASE_URL must be set`,
+     a non-integer, `HUNTER_LEASE_SECONDS must be at least 30`, a malformed
+     `HUNTER_PORTAL_CONSENT_SHA256`. `RestartPreventExitStatus=78`
+     stops systemd retrying: fix the file, then restart the unit.
+   - `hunter_worker_poll_failed error=…` on every poll: the database. Check
+     `DATABASE_URL` and the role's password, then the drop-in. Without
+     `IPAddressAllow` for the database host and the resolver the unit reaches
+     neither, and it fails as a plain connection error. A database address that
+     changed needs the drop-in changed too.
+   - Running, with `hunter_worker_ping_failed`: the broker (next step).
+3. **The broker.** In `journalctl -u fastapi.service`:
+   - No `hunter_broker_listening` after the last start, with
+     `HUNTER_BROKER_SOCKET` set: the task could not bind, usually because the
+     API's user cannot create the socket's directory or give it its group.
+   - `hunter_broker_peer_refused uid=N`: N is the uid the broker saw, and
+     `HUNTER_BROKER_WORKER_UID` is not it. It must equal `id -u hunter-worker`;
+     the broker closes every other connection without a reply.
+   - `hunter_broker_group_missing`: no group named `HUNTER_BROKER_GROUP`
+     exists, so the directory and socket kept the API's own group.
+   - On disk, `ls -ld /run/hunter-broker` and `ls -l /run/hunter-broker/` show
+     the directory `0750`, the socket `0660`, both in `hunter-broker`, and the
+     unit lists that group in `SupplementaryGroups`.
+4. **Chromium.** The worker is up and pinging, but every job logs
+   `hunter_worker_adapter_failed`: Chromium is missing, is not what
+   `HUNTER_BROWSER_EXECUTABLE` names, or cannot launch under the unit. Run the
+   spike ([Validate Chromium on the host](#validate-chromium-on-the-host)). An
+   application ends `scheduled (adapter_error)` on its first two attempts, retried
+   after 10 and 20 minutes, and `awaiting_submission (attempts_exhausted)` on the
+   third, which is not an anomaly reason and resets the run. Automation pauses
+   only when three `adapter_error` outcomes fall back to back across one user's
+   applications ([A user's automation paused itself](#a-users-automation-paused-itself)),
+   so a single application never pauses it.
+
+### An application is `submit_uncertain`
+
+Hunter clicked Submit, or may have, and cannot say the employer received it.
+Nothing automatic leaves this status and nothing retries it, because a second
+click could apply twice; only the user moves it. The worker lands here when the
+page showed no confirmation after the click, when a job outran its budget after
+the click (or its adapter failed: a clicked job is never rescheduled, so that is
+recorded as `confirmation_missing`, not `page_timeout` or `adapter_error`), when a
+broker stop code reaches a clicked job, when `complete_submission` could not be
+recorded within about a minute of broker errors, and when a clicked job is still
+running `HUNTER_SHUTDOWN_GRACE_SECONDS` after SIGTERM or cannot record its
+result inside the 100 s stop budget that follows it. The API's reaper lands here
+when a clicked job's lease expires, which is a worker that was killed or lost.
+
+The user's automation then pauses (reason `auto_anomaly`), at once when the
+reaper made the move and within one autopilot pass (30 s) when the worker did,
+every `scheduled` application goes back to review, and a
+`hunter.worker.submit_uncertain` row in `audit_events` records it. The operator diagnoses; the user decides, with
+`POST /api/hunter/applications/{id}/resolve-uncertain` (`outcome`: `submitted`
+records it as submitted by the user, with the sealed answer snapshot;
+`not_submitted` returns it to `ready_for_review` with the approval cleared and
+the attempts reset). The user can check the employer's confirmation mail or the
+portal first. Never move the row by SQL. To see why it landed:
+
+```sql
+SELECT created_at, event_type, actor, from_status, to_status, reason_code
+FROM hunter.application_events
+WHERE application_id = '<application id>' ORDER BY id DESC LIMIT 10;
+```
+
+`reason_code` reads `lease_expired` for the reaper and `confirmation_missing`
+or the adapter's own code for the worker. Repeats for one vendor mean its form
+changed: stop approving that vendor's applications until it is fixed.
+
+### A user's automation paused itself
+
+`GET /api/hunter/automation/status` carries `paused_at`, `paused_reason` and
+`warmup_remaining`. A pause hands every `scheduled` application back to
+`ready_for_review` and stops the autopilot approving anything for that user.
+
+| `paused_reason` | Set by | Cleared by |
+| :--- | :--- | :--- |
+| `auto_anomaly` | Three moves in a row out of `submitting`, by the worker or the system (the broker's `submitted`, the reaper's own), with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (a success, or a move with any other reason, such as the worker's `attempts_exhausted` or the reaper's `lease_expired`, resets the run), or any move to `submit_uncertain`. The autopilot's anomaly sweep logs `hunter_auto_paused` (`reason=auto_anomaly` for a run, `reason=submit_uncertain` for a worker's move); a pause the reaper makes logs no such line, and leaves only the `lease_expired` event and the `hunter.worker.submit_uncertain` audit row | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
+| `user` | The user's own Pause | The user's Resume |
+| `account_inactive` | The account lifecycle: soft-deleted, or superuser revoked | A regrant of the role. The user cannot resume it (409 `paused`) |
+
+Only outcomes after the user's last resume count, so a resume is not undone by
+the run that caused the pause. Find the cause in the user's recent
+`application_events` (the query above, over `user_id` and
+`from_status = 'submitting'`) before telling them to resume: three
+`form_changed` or `captcha_present` in a row is a vendor page that moved, and
+resuming only repeats it. An operator brake that needs no user action is on
+`hunter.profiles`: `admin_suspended_at` set stops the claim, the broker (`paused`),
+discovery and the autopilot for that user, and `admin_max_per_day` lowers the
+daily ceiling that applies above the user's own cap (25 when unset). No route
+writes either; set them in SQL.
+
+### Stopping or restarting the worker
+
+`sudo systemctl stop hunter-worker` (a deploy does the same restart) sends
+SIGTERM. The worker stops claiming at once. A job that has not yet clicked is
+cancelled and returned to `scheduled`, due now, with its attempt refunded. A job
+that has already journaled its click gets up to `HUNTER_SHUTDOWN_GRACE_SECONDS`
+to record its result: 60 by default, and never more, because a larger value is
+lowered to 60. If it is still running then, the worker records `submit_uncertain`
+(`confirmation_missing`) itself. A confirmed submission the broker cannot record
+is retried for at most 60 s, and after SIGTERM only inside a 100 s stop budget,
+so the worker settles `submit_uncertain` itself instead of being killed
+mid-retry. A Workday account job holds no click, so it releases its lease and
+stops. The unit allows `TimeoutStopSec=120`, which leaves the grace and the call
+that records the result room to finish inside the deploy's restart step. If
+systemd does kill the worker, the clicked job's
+lease expires and the reaper records `submit_uncertain` (`lease_expired`) within
+one autopilot pass of that expiry; an unclicked one is rescheduled the same way.
+A stop that takes more than a few seconds usually means a job was in its
+post-click grace; look for new `submit_uncertain` rows afterwards.
+
+### Leases and the reaper
+
+The worker takes a lease of `HUNTER_LEASE_SECONDS` (90) on each application and
+each Workday account it works on, and renews it every third of that. The reaper
+is the first step of the autopilot pass (every `HUNTER_AUTOPILOT_INTERVAL_SECONDS`,
+30) and needs `HUNTER_WORKER_ENABLED`. For each `submitting` row whose lease has
+expired it decides from the click journal:
+
+| Journal | Result |
+| :--- | :--- |
+| Click recorded (`submit_clicked_at`) | `submit_uncertain` (`lease_expired`), the user's automation paused, never retried |
+| No click, attempts used up (`HUNTER_MAX_ATTEMPTS`, 3) | `awaiting_submission (attempts_exhausted)` |
+| No click, the pace gate or a company cap refuses a new slot | `awaiting_submission`, with the gate's reason |
+| No click otherwise | `scheduled` again at the next pace slot; if the user is paused by then, back to `ready_for_review` (`auto_paused`) like every other `scheduled` row |
+
+It also clears expired leases on Workday accounts. A row stuck in `submitting`
+longer than a lease means the autopilot is not running (`HUNTER_WORKER_ENABLED`
+off, or the API down), not that the worker is slow. `hunter_reap_failed` in the
+API journal names a row the reaper could not settle; the rest are unaffected.
+
+### Check the worker role's grants and guards
+
+The guard triggers are what stop a worker with its own database credentials from
+marking an application `submitted`, forging a lease or unsaying a journaled click (`docs/DATABASE.md`, "The
+`hunter_worker` role"). To check them, and the whole grant matrix, against the
+production database:
+
+```bash
+# From a checkout of the deployed commit: a deploy ships server/, not scripts/.
+# It needs DATABASE_URL and asyncpg, which the application's virtualenv has.
+DATABASE_URL=<the URL the API uses> ~/fastapi/.venv/bin/python scripts/check_hunter_worker_grants.py
+```
+
+It prints one line per difference and exits 1, or `hunter_worker: privileges
+match server/db/worker_grants.py`. By hand, the triggers are:
+
+```sql
+SELECT c.relname, t.tgname, t.tgenabled
+FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'hunter' AND t.tgname LIKE 'trg\_hunter\_worker\_%' AND NOT t.tgisinternal;
+```
+
+Four rows are expected, each `O` (enabled; the script also accepts `A`):
+`trg_hunter_worker_application_guard` on `applications`,
+`trg_hunter_worker_portal_account_guard` on `portal_accounts`,
+`trg_hunter_worker_event_guard` on `application_events` and
+`trg_hunter_worker_suggestion_guard` on `status_suggestions`. The script also
+checks each trigger's event and timing (`BEFORE UPDATE` for the first two,
+`BEFORE INSERT` for the others, `FOR EACH ROW`), its function and pinned
+`search_path`, that the function is not `SECURITY DEFINER`, and that the role owns
+neither the table nor the function. It also fails a role that is a superuser or
+has `CREATEROLE`, `BYPASSRLS` or `REPLICATION` (the guards would not bind it),
+one that is a member of any role (`SET ROLE` would change `current_user` and
+switch the triggers off), and one with `CREATE` on schema `public`, on schema
+`hunter` or on the database (it could shadow what a guard calls). Grants missing because the role was created after the migration ran
+are given by running that revision's `GRANT` block again. Render it from the
+`server` directory with `../.venv/bin/alembic upgrade
+p9e0f1a2b3c4:q0f1a2b3c4d5 --sql` (the same `DATABASE_URL` the deploy uses) and
+run only the `DO $grants$ … $grants$` block it prints, which carries its own
+`IF EXISTS` guard; the rest of that output is DDL that has already been applied.
+The triggers act only when `current_user = 'hunter_worker'`, so the worker's
+`DATABASE_URL` must log in as that role. A statement the guards or the grants
+refuse fails with SQLSTATE `42501` (`insufficient_privilege`).
+
+### A Workday account needs attention
+
+A Workday portal account in `needs_attention` is one the bot has stopped using
+until a person looks. The application waiting on it goes back to the user as
+`awaiting_submission`. Four ways in; the account has no reason column, so the
+reason is the application's `block_reason` or the worker's log:
+
+| How it got there | Application block reason | What clears it |
+| :--- | :--- | :--- |
+| A sign-in failed. The bot gets one attempt: it is spent before the password is released, and a failure turns the bot's access off | `portal_login_failed` | The user fixes the credentials or the portal, then turns "Let Hunter sign in" back on behind a step-up. A failed sign-in (failure count above zero) returns the account to `active` |
+| A sign-in's result never arrived: an `active` account still holding its spent attempt 15 minutes after `last_login_at`. The API logs `hunter_portal_login_unreported` | `portal_login_failed` | The same |
+| 24 hours in `awaiting_verification` with no verification mail | `verification_timeout` | Not the bot-access switch, which leaves a timed-out account where it is. The application is the user's to submit by hand |
+| The worker failed closed creating or verifying the account | `portal_login_failed` | Depends on the reason, which only the worker's journal has: `hunter_worker_account_attention subject=<account id> kind=<account_create or account_verify> reason=<code>`, with `consent_text_unrecognised`, `form_changed`, `form_validation` (a login error was visible after the click), `captcha_present`, `login_wall`, `code_host_mismatch` or `verification_failed`. The bot-access switch does not revive the account |
+
+The account-create click is journaled first (`portal_account_created`: the
+generated password becomes current and the account moves to
+`awaiting_verification`), so a failure after the click moves it on to
+`needs_attention`. A creation with no visible result, neither the created marker
+nor a login error before the deadline, does not fail closed: the account stays
+`awaiting_verification` until the verification mail arrives or the 24 hours pass.
+A job that hit something transient does not land here: it holds the lease for
+ten minutes (`hunter_worker_account_held`) and tries again. A failed daily status
+check does not change the account's state either; only a sign-in the broker is
+told failed does. For `consent_text_unrecognised` the operator can act: read the
+text and [add its hash](#add-a-reviewed-consent-text).
 
 ### Visitors are signed out, or the API returns 429 after a few refreshes
 
@@ -534,6 +839,54 @@ has the detail. Clear the factor for them — see
 
 ## Manual procedures
 
+### Service management cheatsheet (Local & EC2)
+
+Quick command reference for manually launching, stopping, restarting, inspecting, and migrating services.
+
+#### 1. Local Environment (macOS / Linux)
+
+| Action | Component | Command |
+| :--- | :--- | :--- |
+| **Launch API** | FastAPI / Uvicorn | `server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000` |
+| **Inspect port 8000** | FastAPI / Uvicorn | `lsof -i :8000` |
+| **Kill / Free port 8000** | FastAPI / Uvicorn | `lsof -ti:8000 \| xargs kill -9` |
+| **Launch frontend** | Web application | `python3 scripts/serve.py 8888` *(routes clean extensionless paths)* |
+| **Kill frontend** | Web application | `lsof -ti:8888 \| xargs kill -9` |
+| **Alembic current** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini current` |
+| **Alembic upgrade** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini upgrade head` |
+| **Alembic downgrade** | Database migrations | `server/.venv/bin/alembic -c server/alembic.ini downgrade -1` |
+| **Check health** | Local API probe | `curl http://localhost:8000/health` |
+| **API documentation** | Swagger UI | `http://localhost:8000/docs` |
+
+#### 2. Production EC2 Environment (Amazon Linux / CentOS / RHEL)
+
+| Action | Service / Component | Command |
+| :--- | :--- | :--- |
+| **Status** | FastAPI (`systemd`) | `sudo systemctl status fastapi` |
+| **Start** | FastAPI (`systemd`) | `sudo systemctl start fastapi` |
+| **Stop** | FastAPI (`systemd`) | `sudo systemctl stop fastapi` |
+| **Restart** | FastAPI (`systemd`) | `sudo systemctl restart fastapi` |
+| **Live logs** | FastAPI (`systemd`) | `sudo journalctl -u fastapi.service -f` |
+| **Recent logs** | FastAPI (`systemd`) | `sudo journalctl -u fastapi.service -n 100 --no-pager` |
+| **Kill if hung** | FastAPI (port 8000) | `sudo fuser -k 8000/tcp` *(or `sudo systemctl kill -s SIGKILL fastapi`)* |
+| **Status** | Apache (`httpd`) | `sudo systemctl status httpd` |
+| **Start / Stop** | Apache (`httpd`) | `sudo systemctl start httpd` / `sudo systemctl stop httpd` |
+| **Restart** | Apache (`httpd`) | `sudo systemctl restart httpd` |
+| **Test config syntax**| Apache (`httpd`) | `sudo httpd -t` |
+| **Apache error log** | Apache (`httpd`) | `sudo tail -f /var/log/httpd/error_log` |
+| **Apache access log**| Apache (`httpd`) | `sudo tail -f /var/log/httpd/access_log` |
+| **Alembic current** | Database migrations | `cd ~/fastapi && .venv/bin/alembic -c server/alembic.ini current` |
+| **Alembic upgrade** | Database migrations | `cd ~/fastapi && .venv/bin/alembic -c server/alembic.ini upgrade head` |
+| **Probe local API** | Local EC2 curl | `curl http://127.0.0.1:8000/health` |
+| **Probe public API**| Public HTTPS | `curl https://rjasti.com/api/health` |
+| **Probe web root** | Public HTTPS | `curl -sI https://rjasti.com/` |
+| **Status** | Hunter worker (`systemd`) | `sudo systemctl status hunter-worker` |
+| **Restart** | Hunter worker (`systemd`) | `sudo systemctl restart hunter-worker` *(SIGTERM first; see [Stopping or restarting the worker](#stopping-or-restarting-the-worker))* |
+| **Live logs** | Hunter worker (`systemd`) | `sudo journalctl -u hunter-worker.service -f` |
+| **Re-read the unit** | Hunter worker (`systemd`) | `sudo systemctl daemon-reload && sudo systemctl restart hunter-worker` *(after changing the unit or a drop-in; a deploy does not)* |
+
+---
+
 ### Deploy without CI
 
 Not recommended — it skips every gate. If unavoidable, follow the same order:
@@ -549,6 +902,7 @@ rsync -a --delete "$SNAP/server/" ~/fastapi/server/
 sudo rsync -a --delete "$SNAP/html/" /var/www/html/
 ~/fastapi/.venv/bin/pip install --require-hashes -r ~/fastapi/server/requirements.txt
 sudo systemctl restart fastapi.service httpd
+sudo systemctl restart hunter-worker.service   # only where the worker is set up
 cat "$SNAP/alembic-revision"                # schema revision at that point
 ```
 
@@ -594,6 +948,571 @@ line it prints; there is no account-level audit log.
 
 Afterwards the account signs in with email and password alone, and **Manage 2FA**
 will hand out a fresh QR code and secret key for the new authenticator.
+
+### Set up Hunter
+
+Hunter (ADR-027) ships with the API, and nothing in it needs to exist before
+a deploy: each feature answers 503 with a stable code until its piece below is
+in place. Do them in this order. The variables are in `docs/CONFIGURATION.md`,
+and the reasons in `docs/SECURITY.md`, "Hunter".
+
+**1. The `hunter` schema.** The migration runs `CREATE SCHEMA IF NOT EXISTS
+hunter`, which needs `CREATE` on the database. If the app's database user lacks
+it, a DBA runs this once, before the deploy that brings the migration:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS hunter AUTHORIZATION <app_user>;
+```
+
+The migration then finds the schema in place and creates the 17 tables in it.
+Downgrading drops the tables and then the schema, without `CASCADE`, so an
+object someone added by hand makes the downgrade fail instead of vanishing. If
+the browser worker will run, also create its database role before the deploy
+that brings the Phase-2 migration
+([Set up the Hunter worker](#set-up-the-hunter-worker), step 1).
+
+**2. Three KMS keys.** Create three symmetric customer-managed keys, one per
+purpose - for example `alias/rjwebapp-hunter-portal`, `-mail` and `-answers` -
+and set `HUNTER_PORTAL_KMS_KEY_ID`, `HUNTER_MAIL_KMS_KEY_ID` and
+`HUNTER_ANSWERS_KMS_KEY_ID` to their ARNs. Grant the instance role only the two
+operations the API performs, one statement per key, each held to its own
+purpose by the encryption context:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": ["kms:GenerateDataKey", "kms:Decrypt"],
+  "Resource": "arn:aws:kms:<region>:<account>:key/<portal-key-id>",
+  "Condition": {
+    "StringEquals": {
+      "kms:EncryptionContext:app": "rjwebapp-hunter",
+      "kms:EncryptionContext:purpose": "portal"
+    }
+  }
+}
+```
+
+Repeat with `mail` and `answers` for the other two keys. Leave each key policy
+to the account root and the key administrators, and grant no `kms:Encrypt`,
+`kms:ReEncrypt*` or `kms:CreateGrant`. Every unwrap is then a CloudTrail
+`Decrypt` event that names the user, row and version it opened, which is the
+trail to search after a suspected leak. Deleting a key makes everything sealed
+under it unrecoverable, so schedule a deletion only after a vault has been
+forgotten or exported.
+
+**3. IMDSv2.** The job-description fetch refuses `169.254.169.254` and every
+other link-local address, and requiring session tokens on the metadata service
+closes the same door for anything that fetch does not cover:
+
+```bash
+aws ec2 modify-instance-metadata-options --instance-id <id> \
+  --http-tokens required --http-put-response-hop-limit 1
+```
+
+boto3 already uses IMDSv2, so the API needs no change.
+
+**4. Gmail (optional).** In Google Cloud, create an OAuth client of type *Web
+application* whose only authorised redirect URI is exactly
+`HUNTER_GOOGLE_REDIRECT_URI`, and put it on a consent screen that requests
+`openid`, `email` and `https://www.googleapis.com/auth/gmail.readonly` - Hunter
+refuses a grant with any other scope. Set `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET`. `gmail.readonly` is a restricted scope: the
+consent screen's publishing status and Google's verification requirements
+decide who may connect and how long a grant lasts, so check both in the
+console before inviting anyone.
+
+**5. Microsoft (Entra, optional).** Outlook and Microsoft 365 mail is read
+through Microsoft Graph with a delegated `Mail.Read` grant. Without this step an
+Outlook mailbox connects by forwarding, or over IMAP where its tenant still
+allows an app password. In the Entra admin center, under *App registrations*,
+register an application:
+
+1. **Platform: Web**, with one redirect URI, exactly `HUNTER_MS_REDIRECT_URI`
+   (default `https://rjasti.com/api/hunter/mail/oauth/microsoft/callback`).
+   Not *Single-page application*: the API redeems the authorization code itself,
+   server-side, with PKCE (S256) and the client secret.
+2. **Supported account types** that include the mailboxes that will connect.
+   `HUNTER_MS_AUTHORITY` is the path segment of the `login.microsoftonline.com`
+   authorize and token URLs: `common` (the default), `organizations`,
+   `consumers`, a tenant ID or a domain. Whichever it is, Hunter accepts an
+   id_token only from its own tenant's v2 issuer, addressed to this app, with
+   the address of the account or the profile's contact address.
+3. **API permissions:** Microsoft Graph, *delegated*, `Mail.Read`, plus `openid`,
+   `email` and `offline_access`, and **no `User.Read`**. Entra adds `User.Read` to
+   a new registration; remove it. Hunter reads the scopes the token response
+   reports and refuses the grant (`scope_mismatch`) if any is outside `openid`,
+   `email`, `offline_access`, `profile` and `Mail.Read`.
+4. **Certificates & secrets:** one client secret. Its value is
+   `MICROSOFT_OAUTH_CLIENT_SECRET` and the application (client) ID is
+   `MICROSOFT_OAUTH_CLIENT_ID`. The secret is used for the code exchange and for
+   every token refresh, so an expired one stops new connections and mail sync
+   alike: note its expiry and replace it before then.
+
+Set the two variables (and `HUNTER_MS_AUTHORITY` or `HUNTER_MS_REDIRECT_URI` if
+they are not the defaults) and restart `fastapi.service`. `GET /api/hunter/mail`
+then lists `ms_graph_oauth` in `providers_available`; until both client variables
+are set, connecting Outlook answers 503 `microsoft_not_configured`.
+
+Once connected, the `hunter-mail-sync` loop reads the inbox through Graph's delta
+query (`/me/mailFolders/inbox/messages/delta`), refusing any link that is not on
+`graph.microsoft.com`, and fetches each message as raw MIME. The reader returns
+the messages and a cursor, and the cursor is stored only after the whole batch
+has been processed: a message that fails leaves it where it was, and the next
+pass re-reads the batch (processing is idempotent). The cursor is the round's
+delta link (`graph_delta`) or, when a pass stopped at the 50-message fetch limit
+partway through a round, its next link (`graph_next`); with neither, the first
+sync starts a round filtered to the connection's backfill date. A message fetch
+that answers 400, 404 or 410 (deleted since the delta listed it, or a request that
+will never succeed) is skipped and logged as `hunter_mail_message_skipped` (a hash
+of the message id, never the id), so one such message cannot stop the mailbox; any
+other non-200 answer (throttling, a 403, a 5xx) raises `graph_fetch_failed` rather
+than counting as no mail, so the cursor never moves past an unread message. It
+refreshes the token once on a 401; a revoked grant
+marks the connection as needing reconnection (`token_revoked`). Exchange Online
+writes its `Authentication-Results` verdict as the topmost header and often with
+no authserv-id, so for the `outlook` source alone `HUNTER_MAIL_AUTHSERV_IDS`
+accepts an id-less topmost header; one that carries an id must carry the value
+configured for `outlook`, and the default has none. Disconnecting deletes the
+stored token but Microsoft has no per-app revoke: the user removes Hunter from
+the apps that can access their Microsoft account, as the Email tab tells them.
+
+**6. Forward-only inbound mail (optional, SES).**
+
+1. Verify `HUNTER_INBOUND_MAIL_DOMAIN` in SES, in a region that receives
+   mail, and point its MX record at that region's SES inbound endpoint.
+2. Add a receipt rule for the domain with **one S3 action**: a private,
+   encrypted bucket with a lifecycle rule that expires objects after a day as a
+   backstop (the API deletes each object once read). Have the action notify an
+   SNS topic, and subscribe an SQS queue to the topic.
+3. Set `HUNTER_INBOUND_SQS_QUEUE_URL` to that queue, and grant the instance
+   role `sqs:ReceiveMessage` and `sqs:DeleteMessage` on it, plus
+   `s3:GetObject` and `s3:DeleteObject` on the bucket.
+
+The `hunter-mail-sync` loop polls the queue every
+`HUNTER_MAIL_SYNC_INTERVAL_SECONDS`. A message to an alias that is not an
+active, unpaused staff user's connection is read, matched to nothing and
+deleted. Forwarding is also the authenticated route for a mailbox whose
+provider has no entry in `HUNTER_MAIL_AUTHSERV_IDS`: SES writes its own
+`Authentication-Results` verdict on arrival, so status mail forwarded from any
+provider can move an application.
+
+**7. The browser worker (optional).** Automatic submission runs in a separate
+process with its own user, database role and egress rules. It is dark until the
+steps in [Set up the Hunter worker](#set-up-the-hunter-worker) are done and
+`HUNTER_WORKER_ENABLED` is on; Workday needs a second switch
+([Turn on Workday portal automation](#turn-on-workday-portal-automation)).
+
+**8. Restart and check.** Settings are read at import, so restart
+`fastapi.service` after changing any of them. `GET /api/hunter/mail` then
+reports `providers_available` as this deployment sees it, and saving a vault
+password stops answering `vault_not_configured`.
+
+### Set up the Hunter worker
+
+The browser worker (ADR-028) is optional. Until it is set up and
+`HUNTER_WORKER_ENABLED` is on, approving an application ends in
+`awaiting_submission` and the user submits, and a deploy passes without any of
+it. It runs Chromium against third-party application pages, so it is its own process
+under its own system user, database role, environment file and egress rules. It
+holds no AWS credential, no `JWT_SECRET` and no KMS key id, and asks the API's
+broker for each secret one lease at a time. The variables are in
+`docs/CONFIGURATION.md` ("The browser worker's environment"), the grants in
+`docs/DATABASE.md` ("The `hunter_worker` role") and the reasons in
+`docs/SECURITY.md`, "Hunter". Do the steps in this order. Playwright's Python
+package arrives with the deploy's hash-checked install; the Chromium binary and
+everything below are operator steps.
+
+**1. The database role, before the migration.** A DBA creates it. Revision
+`q0f1a2b3c4d5` grants the role its privileges only if the role exists when the
+revision runs, because `CREATE ROLE ... PASSWORD` needs `CREATEROLE` and would
+put a secret in a migration:
+
+```sql
+CREATE ROLE hunter_worker LOGIN PASSWORD '<a generated password>';
+```
+
+Give it no other attribute and no membership in another role. The CI check fails
+a role that is a superuser, or can create roles, bypass row security or
+replicate; that is a member of any role (`SET ROLE` would step outside the
+guards); or that can `CREATE` in schema `public` or `hunter`, or in the database.
+PostgreSQL 14 and older let `PUBLIC` create in `public`, so there the DBA also
+runs `REVOKE CREATE ON SCHEMA public FROM PUBLIC` or the check fails; CI runs
+`postgres:16` and cannot show it. Create the role before the deploy that brings
+the Phase-2 migration and the grants apply by themselves; created later, run the
+revision's `GRANT` block by hand ([Check the worker role's grants and guards](#check-the-worker-roles-grants-and-guards)).
+The same migration chain adds four guard triggers that confine what the role may
+write: `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT`
+on `application_events` and `status_suggestions`. Each function pins
+`search_path = pg_catalog, pg_temp`. They act only when
+`current_user = 'hunter_worker'`, so the worker's `DATABASE_URL` must log in as
+this role.
+
+**2. The system user and the broker group.**
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin hunter-worker
+sudo groupadd --system hunter-broker
+sudo usermod -aG hunter-broker <the user fastapi.service runs as>
+id -u hunter-worker        # the value for HUNTER_BROKER_WORKER_UID
+```
+
+The API serves the broker's Unix socket itself. When it starts it creates the
+socket's directory (`0750`) if it is missing, then gives the directory and the
+socket (`0660`) the group `HUNTER_BROKER_GROUP`, and the unit's
+`SupplementaryGroups=hunter-broker` lets the worker in. So the API's user must be
+able to create that directory, which is under root-owned `/run`, and must belong
+to the group to hand it over. A `RuntimeDirectory=hunter-broker` line in a
+drop-in on `fastapi.service` is the simplest way to the first; the group change
+reaches the API at its next start.
+
+**3. The worker's environment file.** The unit reads `/etc/hunter-worker/worker.env`
+as root before it drops privileges. It is never the API's `.env`.
+
+```bash
+sudo install -d -m 0750 /etc/hunter-worker
+sudo touch /etc/hunter-worker/worker.env && sudo chmod 0600 /etc/hunter-worker/worker.env
+```
+
+```dotenv
+DATABASE_URL=postgresql+asyncpg://hunter_worker:<password>@<database host>:5432/<database>
+HUNTER_BROKER_SOCKET=/run/hunter-broker/broker.sock
+HUNTER_BROWSER_EXECUTABLE=/opt/pw-browsers/chromium
+```
+
+A non-empty value for any of these in this file makes the worker exit 78 and stay
+down: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+`AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
+`AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`,
+`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,
+`AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`,
+`JWT_SECRET`, and any name matching `HUNTER_[A-Z0-9_]*KMS_KEY_ID`. They are
+credentials or the pointers to one (a profile, a role, a credentials file); the
+list is fixed, so `AWS_REGION` is not on it. The worker also exits 78 at startup
+if, on PostgreSQL, its `DATABASE_URL` user is not `hunter_worker` or that role is
+a member of another one: the guard triggers act only for `current_user =
+'hunter_worker'`, so the API's own `DATABASE_URL` in this file would switch them
+off. The message names the user it connected as. A value the API also reads (`HUNTER_MAX_ATTEMPTS`,
+`HUNTER_CONSENT_MAX_AGE_DAYS`, `HUNTER_LEASE_SECONDS`,
+`HUNTER_PORTAL_AUTOMATION_ENABLED`, `HUNTER_PORTAL_STATUS_INTERVAL_HOURS`) belongs
+here with the same value if you change it from the default
+(`docs/CONFIGURATION.md` lists what drifts when they disagree).
+
+**4. Chromium.** Install it outside any home directory: the unit hides `/home`
+behind an empty tmpfs and gives back only `server/` and `.venv/`, so a browser in
+the deploy user's cache is invisible to the worker.
+
+```bash
+sudo PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers ~/fastapi/.venv/bin/python -m playwright install --with-deps chromium
+PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers ~/fastapi/.venv/bin/python -c 'from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    print(p.chromium.executable_path)'
+sudo ln -sfn <the path it printed> /opt/pw-browsers/chromium
+```
+
+`--with-deps` also installs Chromium's system libraries through `apt`, so it is
+for Debian-family hosts (CI uses it). Elsewhere install those libraries with the
+distribution's package manager, or use the Podman fallback below. The path
+Playwright prints carries a browser revision that belongs to the pinned
+`playwright` version: after a deploy that changes the pin in
+`server/requirements.txt`, run the install again, repoint the symlink and restart
+the worker. `HUNTER_BROWSER_EXECUTABLE` names the symlink.
+
+**5. The egress drop-in.** The template denies the instance metadata service and
+every private, loopback, link-local and carrier-grade-NAT range, and sets no
+`IPAddressAllow` on purpose: the database host and the resolver are specific to
+the host. Until this drop-in exists the worker reaches neither and stops, which
+is the failure it is meant to have.
+
+```ini
+# /etc/systemd/system/hunter-worker.service.d/allow.conf
+[Service]
+IPAddressAllow=<database host address>/32 <resolver address>/32
+```
+
+systemd checks the allow list before the deny list. List addresses, not names:
+the database, and each nameserver in `/etc/resolv.conf`. Loopback is denied too,
+so a stub resolver on a loopback address must be listed. A database whose address
+changes (a failover, a new instance) needs this file changed with it. The broker
+is a Unix socket and is not affected.
+
+**6. Install the unit.** The deploy ships the template to
+`<app dir>/server/hunter_worker/deploy/` and never installs it:
+
+```bash
+sed -e 's|__APP_DIR__|/home/<user>/fastapi|g' \
+    /home/<user>/fastapi/server/hunter_worker/deploy/hunter-worker.service \
+  | sudo tee /etc/systemd/system/hunter-worker.service >/dev/null
+sudo systemctl daemon-reload
+```
+
+Run the sed again, then `daemon-reload` and a restart, after any later change to
+the template. The worker's code and virtualenv are the deploy's own, bound into
+the unit read-only, so a deploy replaces them and the restart it makes picks the
+new code up.
+
+**7. Validate, then start.** Prove the sandbox and the egress block on this host
+([Validate Chromium on the host](#validate-chromium-on-the-host)), then
+`sudo systemctl enable --now hunter-worker`.
+
+**8. Point the API at it.** In the API's `.env`:
+
+```dotenv
+HUNTER_BROKER_SOCKET=/run/hunter-broker/broker.sock
+HUNTER_BROKER_GROUP=hunter-broker
+HUNTER_BROKER_WORKER_UID=<id -u hunter-worker>
+HUNTER_WORKER_ENABLED=true
+```
+
+Restart `fastapi.service`. The API refuses to start with a socket and no positive
+uid. `GET /api/hunter/automation/status` then reports `worker_enabled: true` and,
+within a minute, `worker_online: true`. From here an approval in `review_each`,
+`review_documents`, `auto_strong` or `auto_all` mode hands an application to the
+worker when its `https` apply URL is on a vendor's own host (`boards.greenhouse.io`,
+`job-boards.greenhouse.io` and their `.eu.` hostnames, `jobs.lever.co`,
+`jobs.eu.lever.co`, `jobs.ashbyhq.com`) and the posting was classified as that
+vendor (Workday only under its own switch). An employer's careers page that embeds
+a Greenhouse or Lever form is not the vendor's page and has no executor. It, every
+other target, `copilot` and a paused user all end in `awaiting_submission`
+(`adapter_not_available`), and the user submits. Users unlock the two automatic modes themselves,
+in the Profile tab, behind the terms and a step-up.
+
+To rotate the role's password, `ALTER ROLE hunter_worker PASSWORD '<new>'`,
+change `DATABASE_URL` in `worker.env`, and restart the unit.
+
+### Validate Chromium on the host
+
+Nothing in CI proves the worker's isolation: the tests launch Chromium
+unsandboxed, outside the unit. The proof is the infra spike, run once on the
+host after the unit is installed and again after a change to the unit, the kernel
+or the Chromium build. `python -m server.hunter_worker.spike` launches headless
+Chromium exactly as the worker does (sandbox on, the scrubbed environment), loads
+a fixture form at `https://spike.hunter.test/apply` through the job's request
+guard so nothing leaves the machine, fills it, submits it and prints one JSON
+line: `ok`, `chromium_version`, `sandbox`, `launch_ms`, `peak_rss_mb` (compare it
+with the unit's `MemoryMax=1G`) and `steps` (`launch`, `open_form`, `fill`,
+`submit`, `confirmation`, `guard`). The page also asks for an image at the
+metadata address and one at a host it does not declare, and `guard` passes only
+if the request guard blocked at least two requests. The Chromium it uses is
+`--executable`, else `HUNTER_BROWSER_EXECUTABLE`, else Playwright's own.
+
+| Exit | Meaning |
+| :--- | :--- |
+| 0 | Every step passed |
+| 1 | A step failed, fewer than two requests were blocked, or (with `--unsandboxed`) Chromium would not start |
+| 2 | Chromium would not start with its sandbox. The report says `launch_failed`. Use the Podman fallback; never switch the sandbox off |
+| 3 | `--probe-egress` connected somewhere it should not have |
+
+**`--probe-egress`** also opens TCP connections, with a 2 s timeout each, to
+`169.254.169.254:80`, `10.0.0.1:80`, `192.168.0.1:80`, `172.16.0.1:80` and an
+unused loopback port. It adds `egress` to the report, with each target's `result`
+(`connected`, `timeout`, `refused`, `errno_N` or an exception name), and exits 3
+if any is `connected`. It proves `IPAddressDeny` only when it runs inside the
+unit's restrictions; run anywhere else it measures the host's network, not the
+unit. A `refused` on the loopback line means the connection reached the loopback
+stack, so the deny list did not apply to the process.
+
+**`--unsandboxed`** launches Chromium without its sandbox and reports
+`sandbox: false`. It exists for a root shell, where Chromium cannot sandbox: the
+tests and a container build. A pass with it says nothing about the host, and the
+worker never passes it.
+
+To run the spike inside the unit's own restrictions, replace its `ExecStart` for
+one run with a drop-in, then remove the drop-in:
+
+```bash
+sudo systemctl stop hunter-worker
+sudo mkdir -p /etc/systemd/system/hunter-worker.service.d
+sudo tee /etc/systemd/system/hunter-worker.service.d/spike.conf >/dev/null <<'EOF'
+[Service]
+Restart=no
+ExecStart=
+ExecStart=/home/<user>/fastapi/.venv/bin/python -m server.hunter_worker.spike --probe-egress
+EOF
+sudo systemctl daemon-reload
+sudo systemctl start hunter-worker
+while systemctl is-active --quiet hunter-worker; do sleep 1; done
+sudo journalctl -u hunter-worker.service -n 5 --no-pager -o cat   # the JSON line
+sudo systemctl show hunter-worker -p ExecMainStatus               # the exit code
+sudo rm /etc/systemd/system/hunter-worker.service.d/spike.conf
+sudo systemctl daemon-reload
+```
+
+**The Podman fallback.** If the spike exits 2 under the unit, the answer is a
+container, where Chromium's sandbox runs inside the container's own user
+namespace:
+`server/hunter_worker/deploy/hunter-worker.Containerfile`. **It has never been
+built or run**: the environment that wrote it had no Podman. Build it from the
+repository root with the Playwright version the lock pins:
+
+```bash
+podman build -f server/hunter_worker/deploy/hunter-worker.Containerfile \
+  --build-arg PLAYWRIGHT_VERSION=<the playwright== pin in server/requirements.txt> \
+  -t hunter-worker .
+```
+
+The base image is Microsoft's Playwright image for that version, whose tag moves:
+pin it by digest once you have chosen one. The image installs
+`server/requirements.txt` with `--require-hashes`, copies `server/`, runs as the
+image's unprivileged `pwuser` and starts `python -m server.hunter_worker`. It holds
+no secret in any layer: `.containerignore` at the repository root (Podman;
+`.dockerignore` is the same list, for Docker) keeps every `.env*` file (a backup
+or a suffix too), `id_rsa*` and `id_ed25519*` keys, `.venv`, `*.pem`, `*.key` and
+`*.p12` out of the build context, so a `server/.env` in the checkout is never sent,
+and a `RUN` step after the `COPY` of `server/` fails the build if any of those names
+is under `/app` anyway. It takes
+the worker's environment from `--env-file` (leave out `HUNTER_BROWSER_EXECUTABLE`,
+which names a host path) and the broker's directory bind-mounted from the host, with `HUNTER_BROKER_SOCKET` naming the socket's path inside the container. The
+same rules hold: no credential in that environment, and
+`HUNTER_BROKER_WORKER_UID` must be the uid the API sees for the container's
+process. A container has no `IPAddressDeny`. The egress block is yours to build,
+with the host firewall or the container network, and to prove: run the spike
+inside the container with `--probe-egress` and require exit 0 before enabling it.
+
+### Turn on Workday portal automation
+
+Workday automation is experimental. It drives a portal whose terms restrict
+automated access, its selectors model the public candidate UI, and none of it has
+run against a live tenant (`docs/SECURITY.md`). Three switches must all be on:
+
+1. **The operator's.** `HUNTER_PORTAL_AUTOMATION_ENABLED=true` in the API's `.env`
+   **and** in `worker.env`, then restart `fastapi.service` and the worker. The
+   broker answers every `portal_*` operation `not_available` while the API's copy
+   is off, and while the worker's own is off it claims no Workday account job and
+   gives a Workday application no adapter. With it off, a Workday application
+   keeps ending in `awaiting_submission (adapter_not_available)`.
+2. **The user's.** In the Vault tab, behind a step-up, the user reads the consent
+   text and opts in. The consent lasts 30 days (fixed) and is to the wording
+   current when they gave it; a new wording needs a new consent.
+3. **The account's.** A bot-created account starts with the bot's access on; a
+   failed sign-in turns it off, and turning it back on takes a step-up. Daily
+   status checks are a per-account switch, off until the user turns them on.
+
+Approving a Workday application with no usable account writes a
+`pending_creation` account with a generated password and parks the application in
+`awaiting_verification (portal_account_pending)`. The worker creates the account,
+then opens the verification link the user's connected mailbox received; without a
+connected mailbox the account times out after 24 hours. Once the account is
+`active` the autopilot schedules the application. The worker ticks a consent box
+only for a text an operator has reviewed
+([Add a reviewed consent text](#add-a-reviewed-consent-text)), and a failed
+sign-in, a CAPTCHA or an unknown page returns the application to the user
+([A Workday account needs attention](#a-workday-account-needs-attention)).
+
+### Add a reviewed consent text
+
+A Workday tenant shows a consent or terms checkbox when an account is created,
+and some application stages carry an agreement or attestation. The worker ticks
+one only when the SHA-256 of its **normalised** text is in
+`HUNTER_PORTAL_CONSENT_SHA256` in `worker.env`, a comma-separated list of hex
+digests; the list built into the code is empty, so with this unset it ticks none.
+For an application stage the user must also have saved an answer to that exact
+question. Anything else fails closed: account creation stops with
+`consent_text_unrecognised` and an application goes back to the user.
+
+**1. Read the text yourself**, on the tenant's own page, and decide whether it is
+one Hunter may agree to on a user's behalf. The worker does not log or store the
+hash of a text it refused, so the page is the only source.
+
+**2. Hash it.** Save the text to a file and hash it. The normalisation (NFKC,
+case-folded, punctuation, symbols and whitespace folded away) absorbs a
+re-render and nothing a reader would notice; a changed clause is a different
+text and a different hash.
+
+```bash
+cd ~/fastapi && PYTHONPATH=. .venv/bin/python -c '
+import sys
+from server.hunter_worker.portal_consent import consent_sha256
+print(consent_sha256(sys.stdin.read()))' < consent.txt
+```
+
+**3. Add it** to `HUNTER_PORTAL_CONSENT_SHA256` (digests separated by commas) and
+`sudo systemctl restart hunter-worker`. A malformed entry makes the worker exit
+78.
+
+The list applies to the next attempt. An account that already stopped on an
+unrecognised text is `needs_attention`, and account jobs claim only
+`pending_creation`, `awaiting_verification` and `active` accounts, so adding the
+hash does not revive it.
+
+### Use Supabase as a development database
+
+To run the app locally against a Supabase project instead of a local Postgres.
+Every step runs on the developer's machine: a cloud Claude Code session cannot
+open a raw TCP connection to a database.
+
+**1. Point `.env` at it.** In Supabase, open Connect, choose **Session
+pooler** and copy the URI into the root `.env`. It is accepted as pasted, with
+its `postgresql://` scheme (`docs/CONFIGURATION.md`):
+
+```dotenv
+DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+Percent-encode any special character in the password: `@` is `%40`, `:` is
+`%3A`, `/` is `%2F` and `%` is `%25`. A `DATABASE_URL` exported in the shell
+would win over `.env`, so clear it first: `unset DATABASE_URL`, or in
+PowerShell `Remove-Item Env:DATABASE_URL`.
+
+**2. Check it is empty.** A fresh project has no migration history:
+
+```bash
+cd server
+PYTHONPATH=.. alembic current        # prints nothing on a fresh database
+```
+
+In PowerShell, set `$env:PYTHONPATH='..'` once and drop the prefix. If
+`public` already holds a table this app creates, stop: the first two
+migrations adopt an existing `users` table instead of creating it.
+
+**3. Migrate.**
+
+```bash
+PYTHONPATH=.. alembic upgrade head   # applies all 16 revisions
+PYTHONPATH=.. alembic current        # p9e0f1a2b3c4 (head)
+PYTHONPATH=.. alembic check          # No new upgrade operations detected.
+```
+
+In the SQL editor, `select count(*) from information_schema.tables where
+table_schema = 'hunter';` returns 17.
+
+**4. Lock down the Data API.** Supabase grants its `anon` and `authenticated`
+roles every new table in `public` and serves them over HTTP to anyone holding
+the project's anon key, with row-level security off. That would include
+`users`, with its password hashes and TOTP secrets. This app talks to Postgres
+directly and uses none of that API, so in the SQL editor run:
+
+```sql
+revoke all on all tables    in schema public, hunter from anon, authenticated;
+revoke all on all sequences in schema public, hunter from anon, authenticated;
+revoke all on schema hunter from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on tables    from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+do $$ declare t record; begin
+  for t in select schemaname, tablename from pg_tables where schemaname in ('public', 'hunter') loop
+    execute format('alter table %I.%I enable row level security', t.schemaname, t.tablename);
+  end loop;
+end $$;
+-- expect no rows:
+select table_schema, table_name, grantee from information_schema.role_table_grants
+where table_schema in ('public', 'hunter') and grantee in ('anon', 'authenticated');
+```
+
+The app is unaffected: it connects as `postgres`, which owns every table, and
+row-level security without `FORCE` does not apply to a table's owner. Run the
+block again after any migration that adds a table. The default-privilege
+revoke stops new `public` tables being granted, but row-level security is set
+per table.
+
+**5. Run the app** from the repository root:
+
+```bash
+python -m uvicorn server.main:app --reload --env-file .env
+```
+
+`GET http://localhost:8000/health` should report the database `ok`.
+
+Never run `alembic downgrade` against it, and never set `TEST_DATABASE_URL` to
+it: the test harness drops and recreates every table.
 
 ### Add or upgrade a Python dependency
 

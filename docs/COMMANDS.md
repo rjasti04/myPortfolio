@@ -6,7 +6,7 @@ This guide collects all commands required to start local services, run the FastA
 
 ## Kill Process on Port
 ```bash
-lsof -ti :8080 | xargs kill
+lsof -ti :8000 | xargs kill -9
 ```
 
 ## ⚡ 1. Daily Development Quickstart

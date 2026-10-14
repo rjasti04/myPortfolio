@@ -13,10 +13,15 @@ from server.routes import (
     session_routes,
     event_routes,
     auth_routes,
+    hunter_automation_routes,
+    hunter_discovery_routes,
+    hunter_export_routes,
+    hunter_routes,
     system_routes,
     dev_routes,
 )
-from server.config.settings import origins
+from server.config import settings
+from server.config.settings import origins, CORS_ORIGIN_REGEX
 from server.db.database import engine
 from server.middlewares.body_size import BodySizeLimitMiddleware
 from server.middlewares.rate_limit import RateLimitMiddleware
@@ -24,6 +29,11 @@ from server.middlewares.request_id import RequestIDMiddleware
 from server.middlewares.server_timing import ServerTimingMiddleware
 from server.services import kafka_stream
 from server.services.auth_service import run_account_purger
+from server.services.hunter import autopilot as hunter_autopilot
+from server.services.hunter import broker as hunter_broker
+from server.services.hunter import discovery as hunter_discovery
+from server.services.hunter import mail_sync as hunter_mail_sync
+from server.services.hunter import retention as hunter_retention
 from server.utils.logging_config import setup_logging
 
 # Every module logs through structlog, but nothing ever called this, so the
@@ -58,6 +68,18 @@ async def lifespan(app: FastAPI):
         # Soft-deleted accounts past their reactivation window. Nothing ran this
         # before, so "scheduled for deletion" deleted nothing.
         background.append(asyncio.create_task(run_account_purger(), name="account-purger"))
+        # Hunter (ADR-027): mailbox polling for connected staff users, and the
+        # retention sweeps that null mail excerpts and delete spent codes.
+        background.append(asyncio.create_task(hunter_mail_sync.run_mail_sync(), name="hunter-mail-sync"))
+        background.append(asyncio.create_task(hunter_retention.run_retention(), name="hunter-retention"))
+        # Hunter Phase 2, delivered dark: the scheduler runs only with the
+        # worker switched on, and the secrets broker only with a socket to
+        # serve (R51, R62). Board polling has no switch of its own (R77).
+        if settings.HUNTER_WORKER_ENABLED:
+            background.append(asyncio.create_task(hunter_autopilot.run_autopilot(), name="hunter-autopilot"))
+        if settings.HUNTER_BROKER_SOCKET:
+            background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
+        background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
         logger.info("Pipeline workers started: %s", [t.get_name() for t in background])
 
     try:
@@ -97,12 +119,14 @@ app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    allow_origin_regex=CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
     # Server-Timing is not a CORS-safelisted response header, so the browser
-    # cannot read it cross-origin unless it is explicitly exposed.
-    expose_headers=["Server-Timing", "X-Request-ID"],
+    # cannot read it cross-origin unless it is explicitly exposed. The two
+    # Hunter ones are the export's filename and its "cut at 5,000 rows" flag.
+    expose_headers=["Server-Timing", "X-Request-ID", "Content-Disposition", "X-Hunter-Truncated"],
 )
 
 # Outermost, so every response - including one rejected by the limiter - is
@@ -119,6 +143,13 @@ routers = [
     session_routes.router,
     event_routes.router,
     auth_routes.router,
+    # Before `hunter_routes`: its `GET /applications/{application_id}` would
+    # otherwise take `GET /applications/export`.
+    hunter_export_routes.router,
+    hunter_routes.router,
+    hunter_routes.callback_router,
+    hunter_automation_routes.router,
+    hunter_discovery_routes.router,
     system_routes.router,
     dev_routes.router,
 ]

@@ -357,6 +357,12 @@ save that did nothing.
 three `android-chrome-*` icons — the 192 and 512 as `purpose: "any"`, plus
 `android-chrome-maskable-512x512.png` as `purpose: "maskable"`.
 
+`share_target` makes the installed app a target of the system share sheet: a
+`GET` to `/hunter.html` with `title`, `text` and `url`. `js/hunter/hunter-share.js`
+takes the first https URL among the three (apps disagree on which one carries
+the link), posts it once the role gate admits the account, and strips the
+params.
+
 `theme_color` matches the light-theme `--accent-fill` and the `<meta
 name="theme-color">` in `index.html`; `syncThemeColorMeta()` retargets that meta
 tag on every palette paint — a theme flip, a randomised roll, a panel preview,
@@ -527,13 +533,13 @@ any of them to the web root.
 
 ---
 
-## `/admin` and `/privacy`
+## `/admin`, `/hunter` and `/privacy`
 
-Two standalone pages that wear the **SPA's** look rather than the Dev Tools
-chrome: both load `styles.css` for its tokens, fonts, backdrop and header, and
+Three standalone pages that wear the **SPA's** look rather than the Dev Tools
+chrome: each loads `styles.css` for its tokens, fonts, backdrop and header, and
 `theme-prepaint.js` then `theme-bootstrap.js` from the top of `<body>`, which
 sets the theme class, the saved palette and `js-enabled` before first paint.
-Neither has an inline script, so each carries its own CSP with
+None has an inline script, so each carries its own CSP with
 `script-src 'self'` and no pinned hashes.
 
 - **`/admin`** (`admin.html`, `admin.css`, the `js/admin*.js` entry) carries a
@@ -546,6 +552,23 @@ Neither has an inline script, so each carries its own CSP with
   `disabled` - so it is not fetched - until the Activity section's App activity
   tab, which draws the same Overview, switches it on. `noindex`, and absent
   from the sitemap.
+- **`/hunter`** (`hunter.html`, `hunter.css` on top of `admin.css`, the
+  `js/hunter/*` entry) is the staff-only job-application copilot. It wears
+  `admin.html`'s header byte for byte (`frontend/tests/hunter-gate.test.js`
+  checks) and the same role gate: only `admin` and `superuser` get past
+  `/auth/me`, and nobody else causes a single `/hunter` request. Its eight tabs
+  (Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights) follow
+  the job-hunt workflow and give way to a labelled select at
+  `(width <= 768px), (orientation: portrait)`.
+  Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
+  `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
+  `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
+  `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
+  `index.html`. Built as its own esbuild entry with its own budget line
+  (`HUNTER_BUDGETS_KIB`: 226 KiB of JS and 27 KiB of CSS, each the measured
+  size x 1.2 rounded up), so it never spends the SPA's headroom.
+  `noindex`, absent from the sitemap, and linked from the account menu for the
+  two staff roles only.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or
@@ -553,7 +576,7 @@ Neither has an inline script, so each carries its own CSP with
   registration form, `/admin` and `sitemap.xml`.
 
 Because `styles.css` hides `main > section` once `js-enabled` is set (the
-section router's rule), neither page puts a `<section>` directly in `<main>`.
+section router's rule), none of them puts a `<section>` directly in `<main>`.
 
 ## App chrome
 
@@ -978,6 +1001,7 @@ file from an unchanged one.
 | CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
+| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` instead of the SPA's `BUDGETS_KIB`. The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
 
 Two invariants the script protects:

@@ -130,6 +130,64 @@
           </ul>
         </div>
 
+        <!-- server/routes/hunter_routes.py (require_superuser), server/models/hunter/,
+             server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
+             mail_sync.py, mail_rules.py, mail_connect.py, alerts.py, retention.py,
+             tailor.py, fetch.py, discovery.py, executors.py, broker.py,
+             portal_gate.py, followups.py, export.py), server/hunter_worker/ -->
+        <div class="privacy-card">
+          <h2 id="hunter">If you use Hunter</h2>
+          <p>Hunter is a job-search tool open only to the site owner and the people he makes superusers. It collects
+            nothing from visitors. For the people who use it, it keeps what they give it to apply for jobs:</p>
+          <ul>
+            <li>their profile, resumes and saved searches, the answers they save for application forms, and each
+              application with the exact resume and answers sent and every change of status;</li>
+            <li>passwords for job-site accounts they choose to save, or that Hunter creates for them if they turn on
+              Workday automation, encrypted with keys held in AWS KMS and shown back only after they re-enter their
+              own password;</li>
+            <li>answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
+              and kept only when they choose to answer rather than decline;</li>
+            <li>if they turn on automatic submission or Workday automation, the time they accepted its terms, because
+              that consent lapses after 30 days unless they confirm it again;</li>
+            <li>if they connect a mailbox through Google or Microsoft, read-only access to it and never its password;
+              through another mail provider, an app password they create for Hunter, encrypted the same way and used
+              only to read the inbox. Disconnecting deletes it. Mail about nothing they applied
+              for is not kept. For mail that is, Hunter keeps the sender's address, a redacted subject and a short
+              redacted excerpt, and erases the excerpt after 30 days. A job-alert email from a known job site is
+              read only for the job links in it, which are added to the user's list; Hunter keeps its sender's address
+              and a redacted subject but no excerpt. Verification codes and
+              links are encrypted and erased once used, or after 15 minutes. Microsoft gives Hunter no way to end a
+              grant, so disconnecting a Microsoft mailbox deletes the token Hunter kept and the user removes Hunter
+              from the apps allowed on their Microsoft account.</li>
+          </ul>
+          <p>To do its work, Hunter sends <strong>Amazon Bedrock</strong> each resume once, to read its structure; then,
+            without contact details, the resume and job description it is tailoring; and occasionally a job-related
+            email its own rules could not sort. Sensitive answers are never sent. It fetches job descriptions from the job site a link points to,
+            checks the public job boards on <strong>Greenhouse</strong>, <strong>Lever</strong> and
+            <strong>Ashby</strong> that a user's saved searches name, sending nothing about the user, and reads a
+            connected mailbox through <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user
+            chose.</p>
+          <p>When this site's browser worker is running, and unless a user has chosen Copilot mode or paused Hunter,
+            Hunter submits an approved application itself: a browser run by this site's server opens the employer's
+            own form and fills it in. In the automatic modes Hunter does the approving too, after the user has
+            accepted the terms of automatic submission. It works only on forms hosted by Greenhouse, Lever and Ashby
+            and, if the user also allows it, on Workday sites, and it never solves a CAPTCHA. That employer's site
+            receives what its form asks for: the contact details in the profile, the resume sent for that job and the
+            user's saved answers. A sensitive question gets the saved answer only if the user chose to answer it,
+            otherwise a decline. Hunter keeps no screenshot of the form. On Workday it creates an account in the
+            user's name, from the profile's contact details and a password it generates for that site, never the
+            user's own, and reads the verification email Workday sends to the connected mailbox. If the user also
+            turns on status checks for a Workday account, Hunter signs in to it on a regular schedule and reads the
+            status of the applications listed there, to suggest status changes.</p>
+          <p>Hunter never sends mail. It drafts follow-up emails for the user to send from their own mail app. A user
+            can download their applications as a CSV or Excel file: companies, titles, links, statuses, dates, scores,
+            how each was applied and any reason they gave for skipping a job, with no answers, passwords, resume text
+            or mail. Each download is logged and limited per hour.</p>
+          <p>The site owner runs the server and its encryption keys, so he can technically read what Hunter stores, and
+            Hunter says so before anything is saved. Hunter's records belong to the account and are deleted with
+            it.</p>
+        </div>
+
         <!-- server/services/bedrock_service.py, hibp_service.py (range API,
              first 5 characters), notification_service.py (SMTP),
              js/form.js (FormSubmit fallback) -->
@@ -142,8 +200,8 @@
             <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
               reached. Otherwise the site's server emails your message straight to me.</li>
           </ul>
-          <p>That is the whole list. Fonts, icons and scripts are served by this site itself, and no other service is
-            contacted while you browse.</p>
+          <p>That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts, icons
+            and scripts are served by this site itself, and no other service is contacted while you browse.</p>
         </div>
 
         <!-- server/auth/dependencies.py (require_admin, require_superuser,
@@ -164,13 +222,15 @@
         </div>
 
         <!-- server/services/auth_service.py (ACCOUNT_REACTIVATION_WINDOW,
-             purge_deleted_accounts, ON DELETE CASCADE foreign keys) -->
+             purge_deleted_accounts, ON DELETE CASCADE foreign keys),
+             server/services/hunter/lifecycle.py (on_account_inactive) -->
         <div class="privacy-card">
           <h2 id="retention">How long it is kept</h2>
           <p>IP addresses are stored in full, and visit records do not expire.</p>
           <p>If you delete your account, you have 30 days to change your mind: signing in again restores it. After
-            that the account is deleted, together with its sign-in history, devices, password history and saved
-            conversations. Visit records were never linked to the account, so they are not affected.</p>
+            that the account is deleted, together with its sign-in history, devices, password history, saved
+            conversations and any Hunter records. Deleting the account also stops Hunter at once, takes anything it
+            had scheduled off the schedule and disconnects its mailbox. Visit records were never linked to the account, so they are not affected.</p>
         </div>
 
         <div class="privacy-card">

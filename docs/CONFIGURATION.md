@@ -13,6 +13,7 @@ this is the exhaustive list.
 - [Server-sent events](#server-sent-events)
 - [Multi-instance fan-out](#multi-instance-fan-out)
 - [Outbound email](#outbound-email)
+- [Hunter](#hunter)
 - [Logging and test mode](#logging-and-test-mode)
 - [AWS credentials](#aws-credentials)
 - [CI/CD secrets and variables](#cicd-secrets-and-variables)
@@ -34,6 +35,10 @@ this is the exhaustive list.
   or is the published placeholder, and any integer setting that is non-numeric
   or ≤ 0 (`config/env.py::env_int`). There are no fallbacks.
 - Booleans are read as case-insensitive `"true"`; anything else is false.
+- **Hunter's browser worker is a separate process** with its own environment
+  file and its own validation (`server/hunter_worker/config.py`); it never reads
+  this file's `.env`. Its variables are under
+  [Hunter](#the-browser-workers-environment).
 
 ---
 
@@ -43,7 +48,7 @@ The service refuses to start without all four.
 
 | Variable | Example | Notes |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/db` | The `+asyncpg` driver marker is required. Also read by Alembic and (with the marker stripped) by the `LISTEN/NOTIFY` fan-out |
+| `DATABASE_URL` | `postgresql+asyncpg://user:pass@host:5432/db` | A hosted console's `postgres://` or `postgresql://` URL is accepted as pasted: the app and Alembic rewrite it to the `+asyncpg` driver, and libpq's `sslmode=` to asyncpg's `ssl=` (`config/env.py::normalise_database_url`). Percent-encode special characters in the password. The `LISTEN/NOTIFY` fan-out reads the variable as written, with `+asyncpg` stripped |
 | `AWS_REGION` | `us-east-1` | Region for both Bedrock clients |
 | `DEFAULT_MODEL_ID` | `us.anthropic.claude-3-5-sonnet-20241022-v2:0` | Default chat model; always added to the allowlist |
 | `JWT_SECRET` | `openssl rand -hex 32` | Signs **every** token: access, refresh, password reset, magic link, 2FA pre-auth — **and** the HMAC analytics session tokens |
@@ -57,18 +62,36 @@ its old placeholder was 35 characters and passed every check. **Rotating it inva
 outstanding token, logs everyone out, and invalidates every live analytics
 session token.**
 
+**A hosted Postgres for local development (Supabase).** Use the **Session
+pooler** connection string (Dashboard → Connect → Session pooler, port 5432).
+The transaction pooler on port 6543 cannot keep asyncpg's prepared statements,
+and the direct `db.<ref>.supabase.co` host is IPv6-only unless the project has
+the IPv4 add-on. Three traps:
+
+- The API never reads `.env` itself: start it with `--env-file .env`
+  (`README.md`). Alembic does read `.env`, but a `DATABASE_URL` already
+  exported in the shell wins over it, for both.
+- Never point `TEST_DATABASE_URL` at it: the test harness drops and recreates
+  every table.
+- Supabase serves new `public` tables through its Data API. Run the lock-down
+  in `docs/OPERATIONS.md` ("Use Supabase as a development database") after
+  migrating.
+
 ---
 
 ## Networking and CORS
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `CORS_ORIGINS` | a localhost dev list | Comma-separated allowed browser origins. `https://rjasti.com` and `https://www.rjasti.com` are **always** appended |
+| `CORS_ORIGINS` | a localhost dev list | Comma-separated allowed browser origins. **Production must set it**: unset means development, which allows the localhost list below and the localhost regex, and logs a warning at startup. When set, exactly these origins apply and no localhost is added. `https://rjasti.com` and `https://www.rjasti.com` are **always** appended |
+| `CORS_ORIGIN_REGEX` | the localhost regex only when `CORS_ORIGINS` is unset; otherwise none | An origin regex, `^https?://(localhost\|127\.0\.0\.1)(:[0-9]+)?$` by default in development. An explicitly set value wins either way, and setting it to an empty string disables the regex |
 | `TRUSTED_PROXY_IPS` | `127.0.0.1,::1` | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is honoured. Invalid entries are logged and skipped |
 
 When `CORS_ORIGINS` is unset the default list is
-`http://localhost:{1111,8080,8000,3000,5173,5500}` and the matching `127.0.0.1`
-forms.
+`http://localhost:{1111,8080,8000,3000,5173,5500,8888,8889}` and the matching
+`127.0.0.1` forms (except 3000 and 5173, which are `localhost` only).
+`cors_policy()` in `server/config/settings.py` is the one place that decides
+this.
 
 `TRUSTED_PROXY_IPS` matters for two things: the `ip_address` stored on a session
 row, and the key the rate limiter buckets by. With it empty, both use the direct
@@ -259,12 +282,144 @@ separates them; the general 60/min budget would have allowed 3,600 an hour.
 
 ---
 
+## Hunter
+
+Hunter (ADR-027) reads the variables below at import, and none is required for
+the API to start. A feature whose key or provider is unset answers **503** with
+a stable code until it is configured, and the rest of Hunter works without it.
+The keys, the Google and Microsoft clients, SES inbound and the browser
+worker's user, database role and environment file are provisioned by hand;
+`docs/OPERATIONS.md` has the steps and the IAM policy, and
+`docs/SECURITY.md#hunter` the threat model.
+
+Automatic submission (ADR-028) is **dark** until two switches are turned on:
+with `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED` both false,
+no browser automation runs and approving an application ends in
+`awaiting_submission`, with the user submitting. Variables the worker also reads
+are marked *Also read by the worker*; set them to the same value in both
+environments.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant is spent by one action: a vault reveal, export or forget; saving a typed password (a vault import or rotation); switching a Workday account's bot access on; or, when the move needs one, enabling an automatic mode (`PUT /profile`, `POST /automation/confirm`, a search's mode override) or resuming paused automation |
+| `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | KMS key (id, ARN or alias) that wraps job-portal passwords. Unset → the vault's sealing routes answer 503 `vault_not_configured` |
+| `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
+| `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
+| `HUNTER_KMS_REGION` | *(unset)* | AWS region for KMS operations. Unset → `AWS_REGION`. A key given as a full ARN always uses the ARN's own region, whatever this says |
+| `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
+| `HUNTER_RESUME_MODEL_ID` | *(unset)* | A fallback name for `HUNTER_MODEL_ID`, read only when `HUNTER_MODEL_ID` is unset. It does not select a separate model for any task |
+| `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |
+| `HUNTER_AI_INPUT_MICRO_USD_PER_1K` | `3000` | What the budget ledger charges per 1,000 input tokens, in micro-dollars |
+| `HUNTER_AI_OUTPUT_MICRO_USD_PER_1K` | `15000` | The same for output tokens. Both defaults price high, so the ledger over-counts rather than under-counts |
+| `HUNTER_LINKS_PER_HOUR` | `60` | Links one user may submit an hour; over it → 429 |
+| `HUNTER_REVEALS_PER_HOUR` | `10` | Vault reveals one user may make an hour; over it → 429 |
+| `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Unmatched job mails per user per day that may be sent to Bedrock for classification |
+| `HUNTER_IMAP_ALLOWED_HOSTS` | the Gmail, Office 365, Yahoo, Fastmail, iCloud, Zoho and AOL IMAP hosts | Comma-separated. The only hosts an app password may be used against, on port 993 |
+| `HUNTER_MAIL_AUTHSERV_IDS` | `gmail=mx.google.com,imap.gmail.com=mx.google.com,forward=amazonses.com` | Comma-separated `source=authserv-id` pairs, one per mail source: `gmail` (OAuth), `outlook` (Microsoft Graph), `forward` (SES inbound) or an IMAP host. For the DMARC-aligned DKIM check, Hunter believes only a message's topmost `Authentication-Results` header, and only when it carries exactly its source's id. A source with no entry fails closed, so its status-changing mail, job alerts and login codes are ignored; add an IMAP host only with the id its provider is known to write on every message. `outlook` is the one exception: Exchange Online often writes its verdict with no id, so for that source alone an id-less topmost header counts, while one that carries an id must carry the configured `outlook` value (the default has none, so such a header is refused) |
+| `HUNTER_INBOUND_MAIL_DOMAIN` | *(unset)* | The domain forward-only aliases live on (SES inbound). Unset → forward-only answers 503 `forwarding_not_configured` |
+| `HUNTER_INBOUND_SQS_QUEUE_URL` | *(unset)* | The SQS queue SES notifies for that domain. Unset → nothing is polled |
+| `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | The Google Cloud OAuth client for Gmail. Unset, or without its secret → 503 `gmail_not_configured` |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | **Secret.** That client's secret. Never logged |
+| `HUNTER_GOOGLE_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/google/callback` | Must be registered on the OAuth client exactly as written. Its path also scopes the transaction cookie |
+| `HUNTER_APP_URL` | `https://rjasti.com/hunter.html` | Where the OAuth callback sends the browser back to |
+| `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` | `300` | Period of the `hunter-mail-sync` loop: Gmail, Microsoft Graph and IMAP polling, and the SES queue |
+| `HUNTER_RETENTION_INTERVAL_SECONDS` | `3600` | Period of the `hunter-retention` loop: excerpts, used or expired codes, and retired secrets |
+
+Three loops start from the lifespan whatever the switches say -
+`hunter-mail-sync`, `hunter-retention` and `hunter-discovery` - and two more
+only when configured: `hunter-autopilot` with `HUNTER_WORKER_ENABLED`, and
+`hunter-broker` with `HUNTER_BROKER_SOCKET`. All are skipped under `TESTING`,
+which also swaps the KMS sealer for a throwaway local key so the suite needs no
+AWS.
+
+### Automation, discovery and export
+
+Read by the API at import. Every integer here must be a whole number greater
+than zero, or the API refuses to start. The two switches are on only when their
+value is `true` (any case) - `1`, `yes` or `on` leaves them off in the API.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `HUNTER_WORKER_ENABLED` | `false` | Master switch for automatic submission. Off → the `hunter-autopilot` task is not started, `PUT /profile` and `POST /automation/confirm` refuse an automatic mode with 409 `phase_unavailable`, the profile offers only `copilot`, `review_each`, `review_documents` and `paused`, and approving an application ends in `awaiting_submission (adapter_not_available)`. On, a worker also needs the broker below |
+| `HUNTER_PORTAL_AUTOMATION_ENABLED` | `false` | The operator's switch for Workday portal automation (experimental), on top of `HUNTER_WORKER_ENABLED`. Off → every broker `portal_*` operation answers `not_available`, enabling it in `PUT /portal-automation` answers 409 `portal_automation_disabled`, and a Workday application keeps `awaiting_submission (adapter_not_available)`. On, each user still opts in separately, with a consent that lasts 30 days. *Also read by the worker*, which claims no Workday job while its own copy is off. The two parse differently: the API accepts only `true`, the worker also `1`, `yes` and `on`, so `1` in the API's `.env` means off there and on in the worker's. Write `true` in both |
+| `HUNTER_BROKER_SOCKET` | *(unset)* | Filesystem path of the Unix socket the API serves the secrets broker on. Unset → the `hunter-broker` task is not started, so no worker job gets past its first operation. The socket's directory is created `0750` and the socket `0660`, both in `HUNTER_BROKER_GROUP`. *Also read by the worker*, whose default when unset is `/run/hunter-broker/broker.sock` |
+| `HUNTER_BROKER_GROUP` | `hunter-broker` | Group that owns the broker socket and its directory; the worker's unit lists it in `SupplementaryGroups`. A group that does not exist is logged and skipped, and an empty value makes no group change |
+| `HUNTER_BROKER_WORKER_UID` | *(unset)* | Numeric uid of the worker's system user (`id -u hunter-worker`). The broker serves only a peer whose `SO_PEERCRED` uid is this one and closes every other connection. A positive integer is required whenever `HUNTER_BROKER_SOCKET` is set - root is never a valid peer, so unset counts as 0 - and the API refuses to start without it; a non-numeric or negative value is refused in any case |
+| `HUNTER_LEASE_SECONDS` | `90` | Length of the lease the worker takes on an application or a Workday account, renewed every third of its length while the job runs. *Also read by the worker*, which takes it from its own environment and requires at least 30 (the click path needs 20 s left); the API validates its copy but does not use it |
+| `HUNTER_MAX_ATTEMPTS` | `3` | Attempts an application gets (the count restarts at each approval). At this count a lease the API's reaper finds expired, or a retry the worker would make, hands the application back as `awaiting_submission (attempts_exhausted)`. *Also read by the worker* |
+| `HUNTER_CONSENT_MAX_AGE_DAYS` | `30` | How long an automatic mode's consent lasts after the user gave it (unlocking the mode, or `POST /automation/confirm`). The last 5 days read `expiring`; after it lapses the effective mode is `review_each`, and an application the autopilot approved is handed back for review, by the API's sweep or by the worker at claim. *Also read by the worker*. The Workday opt-in's 30-day consent is fixed and has no setting |
+| `HUNTER_AUTOPILOT_INTERVAL_SECONDS` | `30` | Period of the `hunter-autopilot` pass, which runs these 12 steps in order, each isolated so one failing does not stop the next: reap expired leases; time out Workday accounts whose verification mail never came; the anomaly sweep (a `submit_uncertain` pauses automation at once, a run of anomalies pauses it too); the pause sweep; the unreported-login sweep (a spent login attempt whose result stays unreported for 15 minutes fails closed: the account goes to `needs_attention`); the portal-attention sweep (applications waiting on such an account go back to the user as `awaiting_submission (portal_login_failed)`); the consent sweep; superseding older pending portal suggestions; background tailoring (one application per user per pass); auto-approval (at most 5 per user per pass, never a row that has a first click); promotion of Workday applications whose account became active (a row already clicked goes to `awaiting_submission (confirmation_missing)`); and applying portal status suggestions - only at confidence 1.00, only `interviewing`, `offer`, `rejected` or `withdrawn`, and only to a portal application that is still in the suggestion's `from_state` |
+| `HUNTER_DISCOVERY_INTERVAL_SECONDS` | `300` | Period of the `hunter-discovery` loop. Each pass polls up to 25 due boards - the public Greenhouse, Lever or Ashby list API of a board an unpaused search of a staff user names - with one conditional GET each; a board is due again after its most frequent search's `poll_interval_minutes`. The loop has no switch of its own |
+| `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` | `50` | New postings that board polls and job-alert mail together may create for one user per local day; past it nothing more is created that day |
+| `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` | `12` | Fixed interval, with no jitter, between two Candidate Home status checks of one Workday account. *Also read by the worker*, which takes it from its own environment; the API validates its copy but does not use it |
+| `HUNTER_EXPORTS_PER_HOUR` | `10` | Application exports (CSV or XLSX) one user may make an hour, counted from `audit_events`; over it → 429 `export_limit` |
+
+### Microsoft Graph mail
+
+Outlook and Microsoft 365 mail, read through Graph with the delegated
+`Mail.Read` scope (plus `openid email offline_access`). The Entra app is
+registered by hand. Unset, or without its secret, connecting Outlook answers 503
+`microsoft_not_configured`.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `MICROSOFT_OAUTH_CLIENT_ID` | *(unset)* | The Entra app's application (client) ID. A sign-in whose id_token is not addressed to it is refused |
+| `MICROSOFT_OAUTH_CLIENT_SECRET` | *(unset)* | **Secret.** That app's client secret. Never logged |
+| `HUNTER_MS_REDIRECT_URI` | `https://rjasti.com/api/hunter/mail/oauth/microsoft/callback` | Must be registered on the Entra app exactly as written. Its path also scopes the transaction cookie |
+| `HUNTER_MS_AUTHORITY` | `common` | The path segment of the `login.microsoftonline.com` authorize and token URLs, with surrounding slashes stripped: `common`, `organizations`, `consumers`, a tenant ID or a domain. Whatever it is, the id_token's issuer must be its own tenant's |
+
+### The browser worker's environment
+
+`python -m server.hunter_worker` (`hunter-worker.service`, ADR-028) reads its own
+`EnvironmentFile`, `/etc/hunter-worker/worker.env`, and never the API's `.env`.
+`server/hunter_worker/config.py` is the whole list. The worker does not import
+`server.config.settings`, so `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` are
+neither required nor allowed.
+
+- **`DATABASE_URL` is required and is the `hunter_worker` role's**, not the API's;
+  it is normalised the way the API's is (see [Required](#required)). The role is
+  created by hand and holds column-level grants only (`docs/DATABASE.md`).
+- **It refuses to start, with exit code 78, while any of these is set and
+  non-empty:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+  `AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
+  `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`,
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
+  `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `JWT_SECRET`,
+  or any `HUNTER_*KMS_KEY_ID` (a bare `HUNTER_KMS_KEY_ID` matches too).
+  It names them, never their values, and checks before importing anything that
+  touches the database. An invalid worker value below exits 78 too. The unit sets
+  `RestartPreventExitStatus=78`, so systemd does not restart it.
+- **Integers** are whole numbers of at least 1 (`HUNTER_LEASE_SECONDS`, at least
+  30). Unset or blank means the default; anything else non-numeric or too small
+  is fatal. The variables marked *Also read by the worker* above belong in this
+  file too, with the same values.
+- **Chromium does not inherit this environment.** Playwright's default hands the
+  browser the whole process environment, which here holds `DATABASE_URL`; the
+  worker passes it only `PATH`, `HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`,
+  `XDG_RUNTIME_DIR`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, `PLAYWRIGHT_BROWSERS_PATH`,
+  `FONTCONFIG_PATH` and `FONTCONFIG_FILE`.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `HUNTER_WORKER_ID` | `hunter-worker@<hostname>` | The name the worker takes leases under and reports to the broker, cut to 64 characters |
+| `HUNTER_WORKER_POLL_SECONDS` | `15` | Seconds between claim attempts when there is nothing to run |
+| `HUNTER_CODE_WAIT_SECONDS` | `240` | How long a job polls the broker for a mailed verification code before giving up. Added to the adapter's own job budget, 240 s for the form vendors and 600 s for Workday |
+| `HUNTER_BROWSER_EXECUTABLE` | *(unset)* | Path of the Chromium binary Playwright launches. Unset → Playwright's own browser, installed with `python -m playwright install chromium` and never by pip. Chromium always runs with its sandbox on; the worker has no setting that turns it off |
+| `HUNTER_PORTAL_CONSENT_SHA256` | *(empty)* | Comma-separated SHA-256 hex digests of the Workday consent or terms texts an operator has read and approved the worker to tick for the user. The hash is of the normalised text (NFKC, case-folded, punctuation, symbols and whitespace folded away; `portal_consent.consent_sha256` computes it). The shipped list is empty, so with this unset the worker ticks none and a tenant's create-account form ends `consent_text_unrecognised`. A malformed entry exits 78 |
+| `HUNTER_SHUTDOWN_GRACE_SECONDS` | `60` | After SIGTERM, how long a job that has already journaled its click may take to record its result; a larger value is lowered to 60. The completion retry is also held to a 100 s stop budget, so the whole stop fits the unit's `TimeoutStopSec` of 120. A clicked job that has not recorded its result by then is settled by the worker itself as `submit_uncertain (confirmation_missing)`, so the reaper never settles it later with an auto-pause the user did not earn |
+
+`HUNTER_REQUIRE_BROWSER` is read by the backend tests only: set, a missing or
+unlaunchable Chromium fails the browser tests instead of skipping them. CI sets
+it.
+
+---
+
 ## Logging and test mode
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`. Applied by `setup_logging()`, called from `main.py`. `DEBUG` adds a line per ingested event (`broadcasting_event`, `kafka_message_received`, `simulated_event_generated`); at `INFO` the pipeline counters in `GET /system/pipeline` carry those figures |
-| `TESTING` | *(unset)* | `true` disables rate limiting **and** stops the three background pipeline tasks from starting |
+| `TESTING` | *(unset)* | `true` disables rate limiting, stops the three background pipeline tasks and Hunter's loops (mail sync, retention, discovery, and the autopilot and broker when enabled) from starting, and lets Hunter seal with a local test key instead of KMS |
 | `TEST_DATABASE_URL` | `sqlite+aiosqlite:///:memory:?cache=shared` | Read by `tests/backend/conftest.py` only |
 
 **Never set `TESTING=true` in production.** It disables the rate limiter
@@ -287,6 +442,14 @@ Required permissions:
 | :--- | :--- |
 | `bedrock:InvokeModelWithResponseStream` | Anthropic models on `/chat/stream` |
 | `bedrock:InvokeModel` / Converse stream | Non-Anthropic models on `/chat/stream` |
+| `bedrock:InvokeModel` (Converse) | Hunter's resume parse, tailoring and mail fallback, on `HUNTER_MODEL_ID` |
+| `kms:GenerateDataKey`, `kms:Decrypt` | Hunter's vault, mailbox secrets and sealed answers - on the three Hunter keys only, conditioned on the encryption context (`docs/OPERATIONS.md`) |
+| `sqs:ReceiveMessage`, `sqs:DeleteMessage`; `s3:GetObject`, `s3:DeleteObject` | Hunter's forward-only inbound mail, on its queue and bucket only |
+
+These are the API's. Hunter's browser worker holds no AWS credential: it refuses
+to start if one reaches its environment, and its unit denies it the instance
+metadata service (ADR-028). It asks the API's broker for the one secret a job
+needs.
 
 ---
 
@@ -340,7 +503,8 @@ JSON-LD structured data, the connect menu and the FormSubmit `action`. Changing
 it means changing both.
 
 Adding a new API origin also requires adding it to the `connect-src` directive
-of the CSP in `index.html`.
+of the CSP in `index.html`, and in each standalone page that calls the API
+(`admin.html` and `hunter.html` among them).
 
 ---
 
@@ -354,3 +518,6 @@ of the CSP in `index.html`.
 | Event type strings emitted by the frontend | `EVENT_TYPES` in `schemas/event.py` | The event is counted in `rejected[]` and lost; the rest of the batch survives |
 | API origins in `getApiBaseUrl()` | `CORS_ORIGINS` + the always-appended production domains | The browser blocks the request |
 | API origins in `getApiBaseUrl()` | `connect-src` in the `index.html` CSP | The browser blocks the request before it is sent |
+| The worker's `HUNTER_BROKER_SOCKET` | The API's `HUNTER_BROKER_SOCKET` | The worker cannot reach the broker, so no job gets past its first operation |
+| The worker's real uid | `HUNTER_BROKER_WORKER_UID` | The broker closes every connection from the worker without a reply |
+| The worker's `HUNTER_MAX_ATTEMPTS`, `HUNTER_CONSENT_MAX_AGE_DAYS` and `HUNTER_PORTAL_AUTOMATION_ENABLED` | The API's | The worker's retry and claim disagree with the API's reaper and sweep, or it claims no Workday job the API scheduled |

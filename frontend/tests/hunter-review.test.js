@@ -1,0 +1,553 @@
+import { describe, it, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { useHunterDom, settle, dom, ok, fail, bodyOf, find, route, container, click, submit, byText, DETAIL } from './hunter-test-helpers.js';
+
+/* R27 and R35 (.claude/specs/2026-10-03-hunter.md): the approval card, driven
+   against a stubbed fetch. Moved from hunter-ui.test.js; shared setup is in
+   hunter-test-helpers.js. */
+
+useHunterDom();
+
+let createReview;
+before(async () => {
+  ({ createReview } = await import('../js/hunter/hunter-review.js'));
+});
+
+describe('approval card', () => {
+  it('shows the diff, gates Approve on every claim, and posts the snapshot', async () => {
+    route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+    route('POST /api/hunter/applications/app1/approve', ok({}));
+    const root = container();
+    await createReview(root, {}).open('app1');
+
+    const items = root.querySelectorAll('.hunter-diff-item');
+    assert.equal(items.length, 4);
+    assert.equal(root.querySelector('.hunter-diff-item--reworded del').textContent, 'Worked on Kafka');
+    assert.equal(root.querySelector('.hunter-diff-item--reworded ins').textContent, 'Led Kafka migration');
+    assert.equal(root.querySelector('.hunter-diff-item--added ins').textContent, 'Flink');
+    assert.equal(root.querySelector('.hunter-diff-item--removed del').textContent, 'Perl');
+    // A javascript: apply URL is never made a link.
+    assert.equal(root.querySelector('a[href^="javascript"]'), null);
+
+    const approve = root.querySelector('#hunter-approve');
+    const boxes = root.querySelectorAll('.hunter-claims input[type="checkbox"]');
+    assert.equal(boxes.length, 2);
+    assert.equal(approve.disabled, true);
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new dom.window.Event('change'));
+    assert.equal(approve.disabled, true, 'one tick of two is not enough');
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new dom.window.Event('change'));
+    assert.equal(approve.disabled, false);
+
+    click(approve);
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/approve')[0]), {
+      package_sha256: 'a'.repeat(64),
+      accepted_claims: ['c1', 'c2'],
+      version: 3,
+    });
+  });
+
+  it('badges each answer by source and unmasks a special one only on click', async () => {
+    route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+    route('GET /api/hunter/answers', ok({ items: [
+      { question_key: 'eeo_disability', scope: 'global', answer_mode: 'saved', sensitivity: 'special', value_kind: 'select',
+        value: 'Prefer not to say', question_text: null, source: 'user', use_count: 0, last_used_at: null, updated_at: null },
+    ] }));
+    const root = container();
+    await createReview(root, {}).open('app1');
+
+    const answers = [...root.querySelectorAll('.hunter-answer')];
+    assert.equal(answers.length, 3);
+    assert.match(answers[0].querySelector('.admin-badge').textContent, /Saved answer/);
+    assert.match(answers[1].querySelector('.admin-badge').textContent, /AI draft/);
+    assert.equal(answers[0].querySelector('.hunter-answer-value').textContent, 'Yes');
+    assert.equal(find('GET', '/api/hunter/answers').length, 0, 'nothing special is fetched up front');
+    assert.ok(!root.textContent.includes('Prefer not to say'));
+
+    click(answers[2].querySelector('button'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/answers').length, 1);
+    assert.equal(answers[2].querySelector('.hunter-answer-value').textContent, 'Prefer not to say');
+  });
+
+  it('reloads on snapshot_mismatch and says why', async () => {
+    route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+    route('POST /api/hunter/applications/app1/approve', fail(409, 'snapshot_mismatch'));
+    const root = container();
+    await createReview(root, {}).open('app1');
+    for (const box of root.querySelectorAll('.hunter-claims input')) {
+      box.checked = true;
+      box.dispatchEvent(new dom.window.Event('change'));
+    }
+    click(root.querySelector('#hunter-approve'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, 2, 'the card reloaded');
+    assert.match(root.querySelector('[role="alert"]').textContent, /package changed/);
+    assert.equal(root.querySelector('#hunter-approve').disabled, true, 'the ticks start again');
+  });
+
+  for (const [status, code, pattern] of [
+    [429, 'ai_budget_exhausted', /AI budget is spent/],
+    [429, 'ai_busy', /busy/],
+    [409, 'l3_claims_unacknowledged', /Tick every unverified claim/],
+  ]) {
+    it(`says ${code} in words`, async () => {
+      route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+      route('POST /api/hunter/applications/app1/tailor', fail(status, code));
+      const root = container();
+      await createReview(root, {}).open('app1');
+      submit(root.querySelector('.hunter-actions form'));
+      await settle();
+      assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/tailor')[0]), { version: 3, rewrite_level: 3 });
+      assert.match(root.querySelector('[role="alert"]').textContent, pattern);
+    });
+  }
+
+  it('asks for the job description when Hunter could not fetch it, and offers the other actions', async () => {
+    const detail = DETAIL();
+    detail.application.status = 'needs_input';
+    detail.application.block_reason = 'jd_text_required';
+    detail.package = null;
+    detail.allowed_actions = ['tailor', 'applied', 'outcome', 'skip'];
+    route('GET /api/hunter/applications/app1', () => ok(detail));
+    route('POST /api/hunter/applications/app1/tailor', ok({}));
+    route('POST /api/hunter/applications/app1/applied', ok({}));
+    route('POST /api/hunter/applications/app1/outcome', ok({}));
+    route('POST /api/hunter/applications/app1/skip', ok({}));
+    const root = container();
+    await createReview(root, {}).open('app1');
+
+    const jd = root.querySelector('textarea[name="jd_text"]');
+    assert.ok(jd);
+    jd.value = 'x'.repeat(60);
+    submit(root.querySelector('.hunter-actions form'));
+    await settle();
+    assert.equal(bodyOf(find('POST', '/api/hunter/applications/app1/tailor')[0]).jd_text, 'x'.repeat(60));
+
+    click(byText(root, 'button', 'I applied'));
+    click(document.body.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/applied')[0]), { version: 3 });
+
+    root.querySelector('select[name="outcome"]').value = 'interviewing';
+    click(byText(root, 'button', 'Record outcome'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/outcome')[0]), { outcome: 'interviewing', version: 3 });
+
+    click(byText(root, 'button', 'Skip'));
+    click(document.body.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/skip').length, 1);
+  });
+});
+
+/* R35: the review card as Revision 2 lays it out. The fixture gains the two
+   fields the backend now sends, locally rather than in the shared helper. */
+
+const LABELS = ['Summary', 'Data Engineer · Acme', 'Skills', 'Skills'];
+
+function detail(edit = () => {}) {
+  const value = DETAIL();
+  value.package.diff.forEach((item, index) => {
+    item.section_label = LABELS[index];
+  });
+  value.allowed_outcomes = [];
+  edit(value);
+  return value;
+}
+
+const MASTERS = { items: [
+  { id: 'm1', kind: 'master_resume', label: 'Data resume', filename: 'data.pdf', active: true },
+  { id: 'm2', kind: 'master_resume', label: null, filename: 'platform.pdf', active: false },
+  { id: 'doc9', kind: 'tailored_resume', label: null, filename: 'tailored.pdf', active: false },
+] };
+
+const confirmButton = () => document.body.querySelector('.confirm-modal-confirm');
+const cancelButton = () => document.body.querySelector('.confirm-modal-cancel');
+const escape = (target, { handled = false } = {}) => {
+  const event = new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  if (handled) event.preventDefault();
+  target.dispatchEvent(event);
+};
+
+async function openCard(value, ctx = {}) {
+  route('GET /api/hunter/applications/app1', () => ok(value));
+  const root = container();
+  const review = createReview(root, ctx);
+  await review.open('app1');
+  return { root, review };
+}
+
+describe('review card layout (R35)', () => {
+  it('titles the card with the job, then puts the next step before the resume changes', async () => {
+    const { root } = await openCard(detail());
+    assert.equal(root.querySelector('.hunter-review-title').textContent, 'Staff Data Engineer');
+    const facts = root.querySelector('.hunter-facts');
+    assert.match(facts.textContent, /Acme/);
+    assert.match(facts.textContent, /Ready for review/);
+    assert.match(facts.textContent, /Greenhouse/);
+    assert.doesNotMatch(facts.textContent, /greenhouse/, 'never the raw target');
+
+    const next = byText(root, 'h3', 'Next step');
+    const changes = byText(root, 'h3', 'Resume changes');
+    assert.ok(next.compareDocumentPosition(changes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.match(next.parentElement.textContent, /Review the resume changes and approve them/);
+    const primary = next.parentElement.querySelector('.admin-btn--primary');
+    assert.equal(primary.id, 'hunter-approve', 'Approve is the main action in ready_for_review');
+  });
+
+  it('falls back to "Job at {host}" when the posting has no title', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.posting.title = null;
+      value.application.title = null;
+      value.posting.apply_url = 'https://www.boards.greenhouse.io/acme/jobs/1';
+    }));
+    assert.equal(root.querySelector('.hunter-review-title').textContent, 'Job at boards.greenhouse.io');
+  });
+
+  it('says "Waiting on" only in needs_input, as a warning that does not alert', async () => {
+    const ready = await openCard(detail((value) => {
+      value.application.block_reason = 'ai_busy';
+    }));
+    assert.doesNotMatch(ready.root.textContent, /Waiting on/);
+
+    const parked = await openCard(detail((value) => {
+      value.application.status = 'needs_input';
+      value.application.block_reason = 'ai_busy';
+    }));
+    const warning = byText(parked.root, '.hunter-msg', 'Waiting on');
+    assert.equal(warning.textContent, 'Waiting on: The AI was busy: tailor it again');
+    assert.ok(warning.classList.contains('hunter-msg--warn'));
+    assert.equal(warning.getAttribute('role'), null);
+  });
+});
+
+describe('resume changes (R35)', () => {
+  it('labels each item by section, changed first, unchanged in a closed <details>', async () => {
+    const { root } = await openCard(detail());
+    const sections = [...root.querySelectorAll('.hunter-diff-section')].map((node) => node.textContent);
+    assert.deepEqual(sections, ['Data Engineer · Acme', 'Skills', 'Skills', 'Summary']);
+
+    const kept = root.querySelector('details.hunter-diff-kept');
+    assert.equal(kept.open, false, 'closed by default');
+    assert.equal(kept.querySelector('summary').textContent, 'Show unchanged (1)');
+    assert.equal(kept.querySelectorAll('.hunter-diff-item').length, 1, 'still in the DOM');
+    assert.match(kept.textContent, /Built pipelines/);
+    const first = root.querySelector('.hunter-diff-item');
+    assert.ok(first.classList.contains('hunter-diff-item--reworded'), 'a changed bullet comes first');
+  });
+
+  it('falls back to the bare section when an item has no section_label', async () => {
+    const { root } = await openCard(detail((value) => {
+      delete value.package.diff[1].section_label;
+    }));
+    assert.equal(root.querySelector('.hunter-diff-item--reworded .hunter-diff-section').textContent, 'Experience');
+  });
+
+  it('counts confirmed claims as boxes are ticked', async () => {
+    const { root } = await openCard(detail());
+    const count = root.querySelector('.hunter-claims-count');
+    assert.equal(count.textContent, '0 of 2 claims confirmed');
+    const boxes = root.querySelectorAll('.hunter-claims input[type="checkbox"]');
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new dom.window.Event('change'));
+    assert.equal(count.textContent, '1 of 2 claims confirmed');
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new dom.window.Event('change'));
+    assert.equal(count.textContent, '2 of 2 claims confirmed');
+    assert.equal(root.querySelector('#hunter-approve').getAttribute('aria-describedby'), count.id);
+  });
+
+  it('words flags and claim reasons, never showing a raw code', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.package.diff[1].flags = ['number:40%', 'scope_verb:Led'];
+      value.package.unverified_claims[0].reason = 'new_number_scope_verb;not_in_source';
+    }));
+    const flags = [...root.querySelectorAll('.hunter-diff-item--reworded .admin-badge')].map((node) => node.textContent);
+    assert.ok(flags.includes('New number: 40%'));
+    assert.ok(flags.includes('New scope verb: Led'));
+    const claim = root.querySelector('.hunter-claims .hunter-check-label').textContent;
+    assert.match(claim, /New number, new scope verb and not supported by your resume/);
+    assert.doesNotMatch(root.textContent, /number:40%|scope_verb|not_in_source|new_number/);
+  });
+});
+
+describe('tailoring (R35)', () => {
+  it('lists the masters under Base resume, defaults to "", and keeps the body exact', async () => {
+    route('GET /api/hunter/documents', ok(MASTERS));
+    route('POST /api/hunter/applications/app1/tailor', ok({}));
+    const { root } = await openCard(detail((value) => {
+      value.application.master_document_id = 'm2';
+    }));
+    const form = root.querySelector('.hunter-actions form');
+    const base = form.querySelector('select[name="master_document_id"]');
+    assert.deepEqual([...base.options].map((option) => [option.value, option.textContent]), [
+      ['', 'Default resume'], ['m1', 'Data resume (default)'], ['m2', 'platform.pdf'],
+    ]);
+    assert.equal(base.value, '', 'never preselects the app\'s master or the active one');
+    submit(form);
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/tailor')[0]), { version: 3, rewrite_level: 3 });
+  });
+
+  it('sends master_document_id only when a master is picked', async () => {
+    route('GET /api/hunter/documents', ok(MASTERS));
+    route('POST /api/hunter/applications/app1/tailor', ok({}));
+    const { root } = await openCard(detail());
+    const form = root.querySelector('.hunter-actions form');
+    form.querySelector('select[name="master_document_id"]').value = 'm2';
+    form.querySelector('select[name="rewrite_level"]').value = '1';
+    submit(form);
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/tailor')[0]), {
+      version: 3, master_document_id: 'm2', rewrite_level: 1,
+    });
+  });
+
+  it('labels the rewrite levels in words', async () => {
+    const { root } = await openCard(detail());
+    const level = root.querySelector('select[name="rewrite_level"]');
+    assert.equal(level.querySelector('option[value="2"]').textContent, 'L2 · Reword to the posting');
+  });
+
+  it('says a failed tailoring inline, reloads the card and tells Home', async () => {
+    let changes = 0;
+    route('POST /api/hunter/applications/app1/tailor', fail(502, 'tailoring_failed'));
+    const { root } = await openCard(detail(), { onChanged: () => { changes += 1; } });
+    submit(root.querySelector('.hunter-actions form'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, 2, 'the card reloaded');
+    assert.match(root.querySelector('[role="alert"]').textContent, /Tailoring failed/);
+    assert.equal(changes, 1, 'Home reloads to show the parked status');
+  });
+});
+
+describe('outcomes and confirms (R35)', () => {
+  const submitted = (outcomes) => detail((value) => {
+    value.application.status = 'submitted';
+    value.package = null;
+    value.allowed_actions = ['outcome', 'skip'];
+    if (outcomes === undefined) delete value.allowed_outcomes;
+    else value.allowed_outcomes = outcomes;
+  });
+
+  it('offers only allowed_outcomes, with status labels', async () => {
+    const { root } = await openCard(submitted(['interviewing', 'rejected']));
+    const options = [...root.querySelectorAll('select[name="outcome"] option')].map((option) => [option.value, option.textContent]);
+    assert.deepEqual(options, [['interviewing', 'Interviewing'], ['rejected', 'Rejected']]);
+    assert.ok(root.querySelector('.hunter-outcome .admin-btn--primary'), 'Record outcome is the main action once submitted');
+  });
+
+  it('offers every outcome when the field is absent, and none when it is empty', async () => {
+    const all = await openCard(submitted(undefined));
+    assert.equal(all.root.querySelectorAll('select[name="outcome"] option').length, 5);
+    const none = await openCard(submitted([]));
+    assert.equal(none.root.querySelector('select[name="outcome"]'), null);
+    assert.equal(byText(none.root, 'button', 'Record outcome'), undefined);
+  });
+
+  it('confirms a rejected outcome, and a cancel sends nothing', async () => {
+    route('POST /api/hunter/applications/app1/outcome', ok({}));
+    const { root } = await openCard(submitted(['interviewing', 'rejected']));
+    root.querySelector('select[name="outcome"]').value = 'rejected';
+    click(byText(root, 'button', 'Record outcome'));
+    assert.match(document.querySelector('.confirm-modal').textContent, /Rejected/);
+    click(cancelButton());
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/outcome').length, 0);
+
+    click(byText(root, 'button', 'Record outcome'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/outcome')[0]), { outcome: 'rejected', version: 3 });
+  });
+
+  it('confirms Skip, and a cancel sends nothing', async () => {
+    route('POST /api/hunter/applications/app1/skip', ok({}));
+    const { root } = await openCard(detail());
+    click(byText(root, 'button', 'Skip'));
+    assert.match(document.querySelector('.confirm-modal').textContent, /Skip this job\?/);
+    assert.match(document.querySelector('.confirm-modal').textContent, /It moves to Closed/);
+    assert.ok(confirmButton().classList.contains('is-destructive'));
+    click(cancelButton());
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/skip').length, 0);
+
+    click(byText(root, 'button', 'Skip'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/skip')[0]), { version: 3 });
+  });
+
+  it('confirms "I applied" without the destructive styling', async () => {
+    route('POST /api/hunter/applications/app1/applied', ok({}));
+    const { root } = await openCard(detail((value) => {
+      value.application.status = 'awaiting_submission';
+      value.allowed_actions = ['applied', 'skip'];
+    }));
+    const applied = byText(root, 'button', 'I applied');
+    assert.ok(applied.classList.contains('admin-btn--primary'));
+    click(applied);
+    assert.match(document.querySelector('.confirm-modal').textContent, /keeps this resume as the record/);
+    assert.equal(confirmButton().classList.contains('is-destructive'), false);
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/applied')[0]), { version: 3 });
+  });
+});
+
+describe('loading, errors and Esc (R35)', () => {
+  it('offers Close and Retry while loading', async () => {
+    let release;
+    route('GET /api/hunter/applications/app1', () => new Promise((resolve) => { release = () => resolve(ok(detail())); }));
+    const root = container();
+    const opening = createReview(root, {}).open('app1');
+    await settle();
+    assert.ok(byText(root, 'button', 'Close'));
+    assert.ok(byText(root, 'button', 'Retry'));
+    release();
+    await opening;
+  });
+
+  it('offers Close and Retry on an error, and Retry refetches', async () => {
+    route('GET /api/hunter/applications/app1', [fail(500), ok(detail())]);
+    const root = container();
+    const review = createReview(root, {});
+    await review.open('app1');
+    assert.ok(root.querySelector('[role="alert"]'));
+    assert.ok(byText(root, 'button', 'Close'));
+    click(byText(root, 'button', 'Retry'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, 2);
+    assert.match(root.textContent, /Resume changes/);
+
+    click(byText(root, 'button', 'Close'));
+    assert.equal(root.hidden, true);
+  });
+
+  it('closes on Esc from inside the card and returns focus to the re-rendered tile', async () => {
+    const board = container();
+    const tile = document.createElement('button');
+    tile.className = 'hunter-tile-btn';
+    tile.dataset.applicationId = 'app1';
+    board.appendChild(tile);
+    tile.focus();
+    const { root } = await openCard(detail());
+    assert.equal(document.activeElement, root.querySelector('.hunter-review-title'));
+
+    // The board re-renders while the card is open: the old tile is gone.
+    const fresh = tile.cloneNode(true);
+    tile.replaceWith(fresh);
+
+    escape(document.body);
+    assert.equal(root.hidden, false, 'Esc is handled on the card, not the document');
+    escape(document.activeElement, { handled: true });
+    assert.equal(root.hidden, false, 'an Esc another handler took is ignored');
+
+    escape(document.activeElement);
+    assert.equal(root.hidden, true);
+    assert.equal(document.activeElement, fresh);
+    board.remove();
+  });
+
+  it('stays open on Esc while the job-description box has text, and focuses it', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.application.status = 'needs_input';
+      value.application.block_reason = 'jd_text_required';
+      value.package = null;
+      value.allowed_actions = ['tailor', 'skip'];
+    }));
+    const jd = root.querySelector('textarea[name="jd_text"]');
+    jd.value = 'Some pasted text';
+    root.querySelector('.hunter-review-title').focus();
+    escape(document.activeElement);
+    assert.equal(root.hidden, false);
+    assert.equal(document.activeElement, jd);
+
+    jd.value = '';
+    escape(jd);
+    assert.equal(root.hidden, true);
+  });
+});
+
+describe('Phase 2 states (R85)', () => {
+  it('says when a scheduled card goes, that Hunter submits it, and offers Unschedule', async () => {
+    route('POST /api/hunter/applications/app1/unschedule', ok({}));
+    const value = detail((v) => {
+      v.application.status = 'scheduled';
+      v.allowed_actions = ['unschedule', 'skip'];
+      v.executor = 'form_bot';
+      v.scheduled_at = '2026-10-08T14:30:00Z';
+    });
+    const { root } = await openCard(value);
+    const next = root.querySelector('.hunter-next');
+    assert.match(next.querySelector('.hunter-next-text').textContent, /^Scheduled for .+2026/);
+    const who = next.querySelector('.hunter-executor');
+    assert.equal(who.dataset.executor, 'hunter');
+    assert.match(who.textContent, /^Hunter will submit this at .+2026/);
+
+    click(root.querySelector('#hunter-unschedule'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/unschedule')[0]), { version: 3 });
+    assert.equal(document.getElementById('hunter-status').textContent, 'Taken off the schedule. It is back in Ready for review.');
+  });
+
+  it('says "You submit" when the executor is the user', async () => {
+    const { root } = await openCard(detail());
+    const who = root.querySelector('.hunter-executor');
+    assert.equal(who.dataset.executor, 'user');
+    assert.match(who.textContent, /^You submit/);
+  });
+
+  it('explains submit_uncertain and resolves it either way behind a confirm', async () => {
+    route('POST /api/hunter/applications/app1/resolve-uncertain', ok({}));
+    const value = detail((v) => {
+      v.application.status = 'submit_uncertain';
+      v.allowed_actions = ['resolve_uncertain'];
+      v.executor = 'form_bot';
+    });
+    const { root } = await openCard(value);
+    assert.match(root.querySelector('.hunter-next-text').textContent, /saw no confirmation/);
+    assert.equal(root.querySelector('.hunter-executor'), null, 'past submission, nobody is named');
+
+    click(byText(root, 'button', 'It was submitted'));
+    assert.match(document.querySelector('.confirm-modal').textContent, /Mark it as submitted\?/);
+    assert.equal(confirmButton().classList.contains('is-destructive'), false, 'not styled as destructive');
+    click(cancelButton());
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/resolve-uncertain').length, 0);
+
+    click(byText(root, 'button', 'It was not submitted'));
+    assert.ok(confirmButton().classList.contains('is-destructive'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/resolve-uncertain')[0]), { outcome: 'not_submitted', version: 3 });
+
+    route('GET /api/hunter/applications/app1', () => ok(value));
+    click(byText(root, 'button', 'It was submitted'));
+    click(confirmButton());
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/resolve-uncertain')[1]), { outcome: 'submitted', version: 3 });
+  });
+
+  it('labels the new event types and the worker actor in the history', async () => {
+    const value = detail((v) => {
+      v.events = [
+        { id: 1, event_type: 'auto_approved', from_status: null, to_status: null, actor: 'system', reason_code: null, created_at: '2026-10-07T10:00:00Z' },
+        { id: 2, event_type: 'lease_claimed', from_status: null, to_status: null, actor: 'worker', reason_code: null, created_at: '2026-10-07T11:00:00Z' },
+        { id: 3, event_type: 'submit_clicked', from_status: null, to_status: null, actor: 'worker', reason_code: null, created_at: '2026-10-07T11:01:00Z' },
+        { id: 4, event_type: 'transition', from_status: 'submitting', to_status: 'submit_uncertain', actor: 'worker', reason_code: 'confirmation_missing', created_at: '2026-10-07T11:02:00Z' },
+      ];
+    });
+    const { root } = await openCard(value);
+    const text = root.querySelector('.hunter-events').textContent;
+    assert.match(text, /Approved automatically · by Hunter/);
+    assert.match(text, /Hunter started submitting · by Hunter's browser/);
+    assert.match(text, /Hunter clicked submit/);
+    assert.match(text, /Submitting → Submission unconfirmed/);
+    assert.match(text, /The employer showed no confirmation/);
+    assert.doesNotMatch(text, /lease_claimed|submit_clicked|auto_approved|worker\b/);
+  });
+});

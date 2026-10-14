@@ -453,21 +453,22 @@ export async function initAuthUI() {
 
         if (pwStrengthBar && pwStrengthText) {
             pwStrengthBar.className = 'password-strength-meter';
+            pwStrengthText.className = 'password-strength-text';
             if (val.length === 0) {
                 pwStrengthText.textContent = '';
             } else {
                 if (score <= 2) {
                     pwStrengthBar.classList.add('weak');
+                    pwStrengthText.classList.add('weak');
                     pwStrengthText.textContent = 'Strength: Weak';
-                    pwStrengthText.style.color = 'var(--color-error)';
                 } else if (score === 3) {
                     pwStrengthBar.classList.add('medium');
+                    pwStrengthText.classList.add('medium');
                     pwStrengthText.textContent = 'Strength: Medium';
-                    pwStrengthText.style.color = 'var(--color-warning)';
                 } else if (score === 4) {
                     pwStrengthBar.classList.add('strong');
+                    pwStrengthText.classList.add('strong');
                     pwStrengthText.textContent = 'Strength: Strong';
-                    pwStrengthText.style.color = 'var(--color-success)';
                 }
             }
         }
@@ -1506,10 +1507,14 @@ async function setupNavUI() {
                    that cannot take it. */
                 // Both staff roles reach /admin: a superuser sees the traffic
                 // and AI tabs there, the admin sees all of it. The page asks
-                // the API again before it shows anything.
+                // the API again before it shows anything. Hunter, the job
+                // copilot, is for the same two roles and gates the same way.
                 const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
+                        </a>
+                        <a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
+                            <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
                         </a>`
                     : '';
                 authContainer.innerHTML = `

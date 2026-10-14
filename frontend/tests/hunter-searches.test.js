@@ -1,0 +1,333 @@
+import { describe, it, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { useHunterDom, settle, ok, fail, find, bodyOf, route, container, click, submit, byText } from './hunter-test-helpers.js';
+
+/* R41 (.claude/specs/2026-10-03-hunter.md, Revision 2): Searches tell the
+   truth about Phase 1 (they score the jobs you add; nothing checks job
+   boards), list first with "New search" folded below, workplaces in words,
+   an inline edit that PATCHes only what changed, and no base-resume field. */
+
+useHunterDom();
+
+let createSearches;
+
+before(async () => {
+  ({ createSearches } = await import('../js/hunter/hunter-searches.js'));
+});
+
+const SEARCH = () => ({
+  id: 's1', name: 'Data roles',
+  criteria: {
+    roles: ['Data engineer'], keywords: ['Spark', 'Kafka'], exclude_keywords: ['Perl'], locations: ['London'],
+    workplace_types: ['onsite', 'remote'], employment_types: [], seniority: [], min_salary: 120000, salary_currency: 'USD',
+  },
+  auto_queue: false, master_document_id: null, rewrite_level_override: null, apply_mode_override: null,
+  poll_interval_minutes: 360, last_matched_at: '2026-09-30T12:00:00Z', paused_at: null, created_at: '2026-09-01T00:00:00Z',
+});
+
+async function mount(items = [SEARCH()]) {
+  route('GET /api/hunter/searches', ok({ items }));
+  const root = container();
+  const tab = createSearches(root, {});
+  assert.equal(await tab.load(), true);
+  return root;
+}
+
+const row = (root) => root.querySelector('.hunter-search[data-search-id="s1"]');
+const openEdit = async (root) => {
+  click(row(root).querySelector('.hunter-search-edit'));
+  await settle();
+  return row(root).querySelector('form');
+};
+
+describe('Hunter Searches (R41)', () => {
+  it('says what a search does now that boards are polled, not "Saved for later" (R87)', async () => {
+    const root = await mount();
+    const note = root.querySelector('.hunter-searches-note');
+    assert.equal(note.textContent.trim(),
+      'Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.');
+    assert.doesNotMatch(root.textContent, /doesn't check job boards yet/);
+    assert.notEqual(note.getAttribute('role'), 'alert');
+    assert.doesNotMatch(root.textContent, /Saved for later/);
+  });
+
+  it('lists saved searches before the collapsible New search', async () => {
+    const root = await mount();
+    const list = root.querySelector('.hunter-searches-list');
+    const details = root.querySelector('details.hunter-searches-new');
+    assert.ok(list && details);
+    assert.match(details.querySelector('summary').textContent, /New search/);
+    assert.ok(list.compareDocumentPosition(details) & document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(details.open, false, 'folded while searches exist');
+  });
+
+  it('describes a row in words: workplace labels, salary, paused state and the last match as a date', async () => {
+    const root = await mount([SEARCH(), { ...SEARCH(), id: 's2', name: 'Paused one', paused_at: '2026-10-01T00:00:00Z', last_matched_at: null }]);
+    const text = row(root).textContent;
+    assert.match(text, /On-site or Remote/);
+    assert.doesNotMatch(text, /onsite/);
+    assert.match(text, /Keywords: Spark, Kafka/);
+    assert.match(text, /Excluding Perl/);
+    assert.match(text, /From \$120,000/);
+    assert.match(text, /Active/);
+    assert.match(text, /Last matched .*2026/);
+    const paused = root.querySelector('.hunter-search[data-search-id="s2"]').textContent;
+    assert.match(paused, /Paused/);
+    assert.match(paused, /Not matched yet/);
+    const labels = [...root.querySelectorAll('.hunter-check-label')].map((node) => node.textContent);
+    assert.ok(labels.includes('On-site') && !labels.includes('onsite'));
+  });
+
+  it('inline edit PATCHes only the changed fields; Cancel sends nothing and restores the row', async () => {
+    const root = await mount();
+    let form = await openEdit(root);
+    assert.equal(form.querySelector('[name="name"]').value, 'Data roles');
+    assert.equal(form.querySelector('[name="keywords"]').value, 'Spark, Kafka');
+    click(byText(form, 'button', 'Cancel'));
+    await settle();
+    assert.equal(find('PATCH', '/api/hunter/searches/s1').length, 0);
+    assert.ok(row(root).querySelector('.hunter-search-edit'), 'the row is back');
+
+    route('PATCH /api/hunter/searches/s1', ok(SEARCH()));
+    form = await openEdit(root);
+    form.querySelector('[name="name"]').value = 'Data platform roles';
+    form.querySelector('[name="paused"]').checked = true;
+    submit(form);
+    await settle();
+    const patches = find('PATCH', '/api/hunter/searches/s1');
+    assert.equal(patches.length, 1);
+    assert.deepEqual(bodyOf(patches[0]), { name: 'Data platform roles', paused: true });
+  });
+
+  it('sends the whole criteria object when one criterion changes', async () => {
+    const root = await mount();
+    route('PATCH /api/hunter/searches/s1', ok(SEARCH()));
+    const form = await openEdit(root);
+    form.querySelector('[name="keywords"]').value = 'Spark, Flink';
+    submit(form);
+    await settle();
+    const body = bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]);
+    assert.deepEqual(Object.keys(body), ['criteria']);
+    assert.deepEqual(body.criteria.keywords, ['Spark', 'Flink']);
+    assert.deepEqual(body.criteria.workplace_types, ['remote', 'onsite']);
+  });
+
+  it('shows search_name_taken inline on the name field', async () => {
+    const root = await mount();
+    route('PATCH /api/hunter/searches/s1', fail(409, 'search_name_taken'));
+    const form = await openEdit(root);
+    const name = form.querySelector('[name="name"]');
+    name.value = 'Taken';
+    submit(form);
+    await settle();
+    assert.equal(name.getAttribute('aria-invalid'), 'true');
+    const error = document.getElementById(name.getAttribute('aria-describedby').split(' ')[0]);
+    assert.equal(error.textContent, 'Choose another name: a saved search already uses that one.');
+    assert.equal(error.querySelector('[role="alert"]') !== null, true);
+    assert.doesNotMatch(root.textContent, /search_name_taken/);
+  });
+
+  it('has no base-resume field in either form, and never sends one', async () => {
+    const root = await mount();
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    await openEdit(root);
+    assert.equal(root.querySelectorAll('[name="master_document_id"]').length, 0);
+    assert.doesNotMatch(root.textContent, /Base resume/);
+    assert.equal(find('GET', '/api/hunter/documents').length, 0);
+
+    const create = root.querySelector('details.hunter-searches-new form');
+    create.querySelector('[name="name"]').value = 'New one';
+    submit(create);
+    await settle();
+    const body = bodyOf(find('POST', '/api/hunter/searches')[0]);
+    assert.equal(body.name, 'New one');
+    assert.equal('master_document_id' in body, false);
+    assert.equal('master_document_id' in body.criteria, false);
+  });
+
+  it('confirms before deleting', async () => {
+    const root = await mount();
+    route('DELETE /api/hunter/searches/s1', { ok: true, status: 204, json: async () => null });
+    click(row(root).querySelector('.admin-btn--danger'));
+    await settle();
+    assert.equal(find('DELETE', '/api/hunter/searches/s1').length, 0);
+    click(document.body.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.equal(find('DELETE', '/api/hunter/searches/s1').length, 1);
+  });
+});
+
+describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
+  const BOARDED = () => ({
+    ...SEARCH(),
+    criteria: { ...SEARCH().criteria, boards: [{ ats: 'lever', token: 'acme', region: 'eu' }, { ats: 'ashby', token: 'beta', region: 'global' }], hide_ghost: true, require_salary: false },
+  });
+  const STATUS = (over = {}) => ({
+    search_id: 's1', name: 'Data roles', paused: false, boards: 2, last_polled_at: '2026-10-07T10:00:00Z',
+    next_poll_at: '2026-10-07T16:00:00Z', last_error: null, found_last_24h: 3, last_matched_at: null, ...over,
+  });
+  async function mountWith(items, status) {
+    if (status !== undefined) route('GET /api/hunter/discovery/status', status);
+    return mount(items);
+  }
+
+  it('shows each search\'s polling status as chips in words, and the last error with what to do', async () => {
+    const root = await mountWith([BOARDED()], ok({ items: [STATUS({ last_error: 'board_http_error' })] }));
+    const status = row(root).querySelector('.hunter-search-status');
+    const text = status.textContent;
+    assert.match(text, /2 boards/);
+    assert.match(text, /Last checked /);
+    assert.match(text, /Next check /);
+    assert.match(text, /3 found in the last 24 hours/);
+    assert.match(text, /A board refused the request/);
+    assert.match(text, /Check the board's type and token in Edit/);
+    assert.doesNotMatch(text, /board_http_error/);
+  });
+
+  it('labels every discovery error code', async () => {
+    const { DISCOVERY_ERRORS } = await import('../js/hunter/hunter-labels.js');
+    for (const code of ['board_disabled', 'board_http_error', 'board_unreachable']) {
+      assert.ok(DISCOVERY_ERRORS[code].label && DISCOVERY_ERRORS[code].help, code);
+    }
+  });
+
+  it('says a search with no boards only scores added jobs, and opens its editor at the boards', async () => {
+    const root = await mountWith([SEARCH()], ok({ items: [STATUS({ boards: 0, last_polled_at: null, next_poll_at: null, found_last_24h: 0 })] }));
+    assert.match(row(root).textContent, /No job boards: Hunter only scores the jobs you add/);
+    assert.equal(byText(row(root), 'button', 'Poll now'), undefined, 'nothing to poll');
+    click(byText(row(root), 'button', 'Add a job board'));
+    await settle();
+    const form = row(root).querySelector('form');
+    assert.ok(form, 'the editor opened');
+    assert.equal(document.activeElement, form.querySelector('.hunter-board-add'));
+  });
+
+  it('keeps the searches when the status request fails', async () => {
+    const root = await mountWith([BOARDED()], fail(500));
+    assert.match(row(root).textContent, /2 boards/);
+    assert.match(row(root).textContent, /Polling status unavailable/);
+    assert.equal(root.querySelector('[role="alert"]'), null);
+  });
+
+  it('polls now under busy(), says when the next check is, and words a 429', async () => {
+    route('POST /api/hunter/searches/s1/poll-now', [
+      { ok: true, status: 202, json: async () => ({ search_id: 's1', boards: 2, next_poll_at: '2026-10-07T12:05:00Z' }) },
+      fail(429, 'poll_too_soon'),
+    ]);
+    const root = await mountWith([BOARDED()], ok({ items: [STATUS()] }));
+    const poll = byText(row(root), 'button', 'Poll now');
+    assert.equal(poll.getAttribute('aria-label'), 'Poll Data roles now');
+    click(poll);
+    assert.equal(poll.getAttribute('aria-busy'), 'true');
+    await settle();
+    assert.equal(find('POST', '/api/hunter/searches/s1/poll-now').length, 1);
+    assert.equal(poll.getAttribute('aria-busy'), null);
+    assert.match(row(root).querySelector('.hunter-msg--ok').textContent, /checks “Data roles” next at /);
+    assert.match(document.getElementById('hunter-status').textContent, /next at/);
+
+    click(poll);
+    await settle();
+    assert.match(row(root).querySelector('[role="alert"]').textContent, /Try again in 10 minutes/);
+  });
+
+  it('edits boards: region only for Greenhouse and Lever, add and remove rows, and sends them in criteria', async () => {
+    const root = await mountWith([BOARDED()], ok({ items: [STATUS()] }));
+    route('PATCH /api/hunter/searches/s1', ok(BOARDED()));
+    const form = await openEdit(root);
+    const rows = () => [...form.querySelectorAll('.hunter-board-row')];
+    assert.equal(rows().length, 2);
+    assert.deepEqual(rows().map((node) => node.querySelector('legend').textContent), ['Board 1', 'Board 2']);
+    const regionOf = (node) => node.querySelector('[name="board_region"]').closest('.hunter-field');
+    assert.equal(regionOf(rows()[0]).hidden, false);
+    assert.equal(rows()[0].querySelector('[name="board_region"]').value, 'eu');
+    assert.equal(regionOf(rows()[1]).hidden, true, 'Ashby has no region');
+    for (const control of form.querySelectorAll('.hunter-board-row select, .hunter-board-row input')) {
+      assert.ok(document.querySelector(`label[for="${control.id}"]`), control.name);
+    }
+
+    // Unchanged boards send nothing.
+    submit(form);
+    await settle();
+    assert.equal(find('PATCH', '/api/hunter/searches/s1').length, 0);
+
+    const again = await openEdit(root);
+    click(byText(again, 'button', 'Add a job board'));
+    const added = [...again.querySelectorAll('.hunter-board-row')][2];
+    assert.equal(document.activeElement, added.querySelector('[name="board_ats"]'));
+    added.querySelector('[name="board_ats"]').value = 'lever';
+    added.querySelector('[name="board_ats"]').dispatchEvent(new window.Event('change'));
+    added.querySelector('[name="board_token"]').value = 'gamma';
+    click([...again.querySelectorAll('.hunter-board-row')][1].querySelector('button'));
+    assert.deepEqual([...again.querySelectorAll('.hunter-board-row legend')].map((node) => node.textContent), ['Board 1', 'Board 2']);
+    submit(again);
+    await settle();
+    const body = bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]);
+    assert.deepEqual(Object.keys(body), ['criteria']);
+    assert.deepEqual(body.criteria.boards, [
+      { ats: 'lever', token: 'acme', region: 'eu' },
+      { ats: 'lever', token: 'gamma', region: 'global' },
+    ]);
+  });
+
+  it('checks a token against the server\'s pattern before sending, with a clear message', async () => {
+    const root = await mountWith([SEARCH()], ok({ items: [] }));
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    create.querySelector('[name="name"]').value = 'Boards';
+    click(byText(create, 'button', 'Add a job board'));
+    const token = create.querySelector('[name="board_token"]');
+    token.value = '-acme/jobs';
+    submit(create);
+    await settle();
+    assert.equal(find('POST', '/api/hunter/searches').length, 0);
+    assert.equal(token.getAttribute('aria-invalid'), 'true');
+    assert.equal(document.activeElement, token);
+    assert.match(create.querySelector('.hunter-boards [role="alert"]').textContent, /Board 1: A token uses only letters, digits, - and _/);
+
+    token.value = '';
+    submit(create);
+    await settle();
+    assert.match(create.querySelector('.hunter-boards [role="alert"]').textContent, /Enter the board's token, or remove the row/);
+
+    token.value = 'acme-corp_1';
+    submit(create);
+    await settle();
+    const body = bodyOf(find('POST', '/api/hunter/searches')[0]);
+    assert.deepEqual(body.criteria.boards, [{ ats: 'greenhouse', token: 'acme-corp_1', region: 'global' }]);
+    assert.equal(token.hasAttribute('aria-invalid'), false);
+  });
+
+  it('caps the editor at 50 boards and says so', async () => {
+    const many = { ...SEARCH(), criteria: { ...SEARCH().criteria, boards: Array.from({ length: 50 }, (_, i) => ({ ats: 'ashby', token: `co${i}`, region: 'global' })) } };
+    const root = await mountWith([many], ok({ items: [] }));
+    const form = await openEdit(root);
+    const add = byText(form, 'button', 'Add a job board');
+    assert.equal(add.disabled, true);
+    assert.match(form.querySelector('.hunter-boards').textContent, /At most 50 boards/);
+  });
+
+  it('offers min salary, "only jobs with a pay range" and "hide ghost jobs" with help, and sends them', async () => {
+    const root = await mountWith([SEARCH()], ok({ items: [] }));
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    const ghost = create.querySelector('[name="hide_ghost"]');
+    const pay = create.querySelector('[name="require_salary"]');
+    assert.equal(ghost.checked, true, 'on by default');
+    assert.equal(pay.checked, false);
+    assert.equal(document.querySelector(`label[for="${ghost.id}"]`).textContent, 'Hide jobs that look like they are not really open');
+    assert.ok(document.getElementById(ghost.getAttribute('aria-describedby')).textContent.length > 10);
+    create.querySelector('[name="name"]').value = 'Paid only';
+    create.querySelector('[name="min_salary"]').value = '90000';
+    create.querySelector('[name="salary_currency"]').value = 'eur';
+    pay.checked = true;
+    ghost.checked = false;
+    submit(create);
+    await settle();
+    const { criteria } = bodyOf(find('POST', '/api/hunter/searches')[0]);
+    assert.equal(criteria.min_salary, 90000);
+    assert.equal(criteria.salary_currency, 'EUR');
+    assert.equal(criteria.require_salary, true);
+    assert.equal(criteria.hide_ghost, false);
+    assert.deepEqual(criteria.boards, []);
+  });
+});

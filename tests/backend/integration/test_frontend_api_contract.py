@@ -22,7 +22,70 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js"))
+FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js")) + sorted(
+    (REPO / "frontend" / "js" / "hunter").glob("*.js")
+)
+
+# Every /api/hunter path the Hunter page calls (spec R26). Listed rather than
+# derived, so a new call has to be added here on purpose, and the set must
+# match the frontend exactly: a call nobody listed fails as surely as a
+# listed route the backend does not serve.
+HUNTER_PATHS = [
+    "/hunter/profile",
+    "/hunter/catalog",
+    "/hunter/answers",
+    "/hunter/answers/{}",
+    "/hunter/setup",
+    "/hunter/documents",
+    "/hunter/documents/{}",
+    "/hunter/documents/{}/activate",
+    "/hunter/documents/{}/file",
+    "/hunter/searches",
+    "/hunter/searches/{}",
+    "/hunter/links",
+    "/hunter/applications",
+    "/hunter/applications/{}",
+    "/hunter/applications/{}/tailor",
+    "/hunter/applications/{}/approve",
+    "/hunter/applications/{}/applied",
+    "/hunter/applications/{}/outcome",
+    "/hunter/applications/{}/skip",
+    "/hunter/step-up",
+    "/hunter/vault/accounts",
+    "/hunter/vault/accounts/{}",
+    "/hunter/vault/accounts/{}/reveal",
+    "/hunter/vault/accounts/{}/rotate",
+    "/hunter/vault/export",
+    "/hunter/mail",
+    "/hunter/mail/google/start",
+    "/hunter/mail/imap",
+    "/hunter/mail/forward",
+    "/hunter/mail/messages",
+    "/hunter/suggestions",
+    "/hunter/suggestions/{}/approve",
+    "/hunter/suggestions/{}/decline",
+    "/hunter/metrics",
+    # Phase 2 (R88): automation, pipeline moves, follow-ups, export, Microsoft mail.
+    "/hunter/automation/status",
+    "/hunter/automation/confirm",
+    "/hunter/automation/pause",
+    "/hunter/automation/resume",
+    "/hunter/applications/{}/unschedule",
+    "/hunter/applications/{}/resolve-uncertain",
+    "/hunter/applications/{}/move",
+    "/hunter/follow-ups",
+    "/hunter/follow-ups/{}/sent",
+    "/hunter/follow-ups/{}/dismiss",
+    "/hunter/applications/export",
+    "/hunter/mail/microsoft/start",
+    # Phase 2 discovery (R79, R87).
+    "/hunter/discovery/status",
+    "/hunter/searches/{}/poll-now",
+    # Phase 2 Workday (R69, R72, R74, R87).
+    "/hunter/portal-automation",
+    "/hunter/vault/accounts/{}/bot-access",
+    "/hunter/vault/accounts/{}/status-checks",
+]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.
 API_PREFIX = "/api"
@@ -117,3 +180,16 @@ def test_logout_revokes_tokens_rather_than_only_clearing_the_client(app):
     # end to end in test_auth.py; this only pins that the service still writes.
     service = inspect.getsource(auth_service.logout_user)
     assert "update(RefreshToken)" in service and "is_revoked=True" in service
+
+
+def test_every_hunter_path_the_frontend_calls_is_listed():
+    called = {path for path in _frontend_endpoints() if path.startswith("/hunter")}
+    assert called == set(HUNTER_PATHS), (
+        f"unlisted: {sorted(called - set(HUNTER_PATHS))}; listed but not called: "
+        f"{sorted(set(HUNTER_PATHS) - called)}"
+    )
+
+
+@pytest.mark.parametrize("path", HUNTER_PATHS)
+def test_every_hunter_path_is_served(app, path):
+    assert API_PREFIX + path in _backend_paths(app)

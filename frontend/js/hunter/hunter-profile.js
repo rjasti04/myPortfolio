@@ -1,0 +1,604 @@
+/**
+ * The Profile tab (`GET`/`PUT /hunter/profile`, R38): one form in three
+ * fieldsets.
+ *
+ * - About you: identity, contact, address (a country select), links and the
+ *   regions you apply in (checkboxes holding the question catalog's codes).
+ * - How Hunter works: the automation section (hunter-automation.js, fed by
+ *   `GET /hunter/automation/status`), the mode picker, the rewrite level, the
+ *   auto fit score, cover letters. The auto modes are selectable only when
+ *   the server's worker is enabled; otherwise they sit disabled under
+ *   "Coming later (Phase 2)". Choosing one opens the terms dialog, then saves
+ *   with `automation_terms_ack` and, when the server asks, a step-up.
+ * - Pace & budget: the AI budget, the no-reply and follow-up windows, the
+ *   pace and per-company limits, and a preview of the next slot.
+ *
+ * A pause reads in words (`PAUSE_REASONS`), with Resume unless the account
+ * lifecycle set it. Unsaved
+ * edits hold Refresh behind a confirm (`ctx.setBeforeRefresh`) and arm a
+ * `beforeunload` guard for as long as they last.
+ */
+
+import { API_BASE } from "../analytics.js";
+import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
+import {
+  announce,
+  busy,
+  button,
+  confirmFirst,
+  field,
+  input,
+  isDenied,
+  select,
+  send,
+  showMessage,
+} from "./hunter-api.js";
+import { APPLY_MODES, REWRITE_LEVELS, applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
+import { automationPanel, isAutoMode, pacePreview, termsDialog } from "./hunter-automation.js";
+import { dismissStepUp, withStepUp } from "./hunter-stepup.js";
+
+/** `APPLY_MODES` in display order, Phase 1 first. */
+export const MODES = Object.keys(APPLY_MODES);
+export const PHASE_2_MODES = new Set(MODES.filter((mode) => APPLY_MODES[mode].phase === 2));
+
+const COVER = [
+  ["off", "Never"],
+  ["when_required", "Only when the form requires one"],
+  ["always", "Always"],
+];
+
+/* ISO 3166-1 alpha-2, the format `ProfileFields.country` accepts. */
+const COUNTRY_CODES = (
+  "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV " +
+  "BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES " +
+  "ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE " +
+  "IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY " +
+  "MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU " +
+  "NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM " +
+  "SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE " +
+  "VG VI VN VU WF WS YE YT ZA ZM ZW"
+).split(" ");
+
+/* The region codes `question_catalog.json` tags questions with, less
+   `GLOBAL` (which applies everywhere, so there is nothing to choose). The
+   grouping codes come first; the countries follow by name. */
+const REGION_GROUPS = {
+  REMOTE: "Remote roles",
+  EU: "European Union",
+  EEA: "European Economic Area",
+  LATAM: "Latin America",
+};
+export const REGION_CODES = [
+  ...Object.keys(REGION_GROUPS),
+  ..."AE AT AU BE BH BR CA CH CN DE DK ES FI FR GB HK IE IL IN IT JP KR KW LU NL NZ OM PH PL PT QA SA SE SG TR TW US ZA".split(
+    " "
+  ),
+];
+
+/* Bit i of `pace_active_days` is weekday i, Monday = 1 ... Sunday = 64. */
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+const ABOUT_FIELDS = [
+  ["legal_first_name", "Legal first name", "text", "given-name"],
+  ["legal_middle_name", "Legal middle name", "text", "additional-name"],
+  ["legal_last_name", "Legal last name", "text", "family-name"],
+  ["preferred_name", "Preferred name", "text", "nickname"],
+  ["contact_email", "Contact email", "email", "email"],
+  ["phone_e164", "Phone", "tel", "tel"],
+  ["city", "City", "text", "address-level2"],
+  ["region", "State or province", "text", "address-level1"],
+  ["postal_code", "Postal code", "text", "postal-code"],
+  ["current_employer", "Current employer", "text", "organization"],
+  ["current_title", "Current title", "text", "organization-title"],
+];
+const HINTS = {
+  phone_e164: 'International format with the country code, e.g. "+1 617 555 0100".',
+};
+
+const regionNames = (() => {
+  try {
+    return new Intl.DisplayNames(undefined, { type: "region" });
+  } catch {
+    return null;
+  }
+})();
+
+/** "US" -> "United States", else the code itself. */
+function placeName(code) {
+  if (REGION_GROUPS[code]) return REGION_GROUPS[code];
+  try {
+    return regionNames?.of(code) || code;
+  } catch {
+    return code;
+  }
+}
+
+function byName(codes) {
+  return codes.map((code) => [code, placeName(code)]).sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+function usd(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) ? `$${amount.toFixed(2)}` : String(value ?? "");
+}
+
+function toClock(minutes) {
+  const value = Math.max(0, Math.min(1439, Number(minutes) || 0));
+  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+}
+
+function fromClock(text, fallback) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text || "");
+  return match ? Number(match[1]) * 60 + Number(match[2]) : fallback;
+}
+
+/** "GitHub https://github.com/you" per line: the last word is the address. */
+function linksText(links) {
+  return (links || []).map((link) => `${link.label} ${link.url}`).join("\n");
+}
+
+function parseLinks(text) {
+  const links = [];
+  for (const line of String(text || "").split("\n")) {
+    const match = /^(.*?)\s*(\S+)$/.exec(line.trim());
+    if (!match) continue;
+    let name = match[1].trim();
+    if (!name) {
+      try {
+        name = new URL(match[2]).hostname.replace(/^www\./, "");
+      } catch {
+        name = "Link";
+      }
+    }
+    links.push({ label: name.slice(0, 40), url: match[2] });
+  }
+  return links;
+}
+
+/** A labelled checkbox, the whole row its 44px target. */
+function checkbox(name, value, text, checked) {
+  const row = el("label", "hunter-check");
+  const box = el("input");
+  box.type = "checkbox";
+  box.name = name;
+  box.value = String(value);
+  box.checked = Boolean(checked);
+  row.append(box, el("span", "hunter-check-label", text));
+  return row;
+}
+
+function fieldset(title, className = "") {
+  const node = el("fieldset", `hunter-fieldset${className ? ` ${className}` : ""}`);
+  node.appendChild(el("legend", "hunter-subtitle", title));
+  return node;
+}
+
+function modeRow(value, current, allowed, autoOn) {
+  const row = el("div", "hunter-mode");
+  const radio = el("input");
+  radio.type = "radio";
+  radio.name = "apply_mode";
+  radio.value = value;
+  radio.id = `hunter-mode-${value}`;
+  radio.checked = value === current;
+  const later = PHASE_2_MODES.has(value) && !autoOn;
+  radio.disabled = later || (!allowed.has(value) && !(autoOn && PHASE_2_MODES.has(value)));
+  const text = el("label", "hunter-mode-label");
+  text.htmlFor = radio.id;
+  const name = el("span", "hunter-mode-name", APPLY_MODES[value].label);
+  if (later) name.appendChild(badge("Phase 2", "muted"));
+  else if (!allowed.has(value)) name.appendChild(badge("Unavailable", "muted"));
+  text.append(name, el("span", "hunter-hint", APPLY_MODES[value].description));
+  row.append(radio, text);
+  return row;
+}
+
+/** The mode radios. With `autoOn` (the worker is enabled) all six sit in one
+ *  group; otherwise the auto modes are disabled under "Coming later
+ *  (Phase 2)". The checked radio is the value. */
+export function modePicker(current, available, autoOn = false) {
+  const allowed = new Set(available || []);
+  const group = fieldset("Mode", "hunter-modes");
+  if (autoOn) {
+    for (const value of MODES) group.appendChild(modeRow(value, current, allowed, true));
+    return group;
+  }
+  const later = el("div", "hunter-modes-later");
+  const heading = el("p", "hunter-modes-later-title", "Coming later (Phase 2)");
+  heading.id = "hunter-modes-later-title";
+  later.setAttribute("role", "group");
+  later.setAttribute("aria-labelledby", heading.id);
+  later.appendChild(heading);
+  for (const value of MODES) {
+    (PHASE_2_MODES.has(value) ? later : group).appendChild(modeRow(value, current, allowed, false));
+  }
+  group.appendChild(later);
+  return group;
+}
+
+/** `ctx`: { onDenied, onProfile(profile), invalidate(tabId), setBeforeRefresh(fn) } */
+export function createProfile(root, ctx = {}) {
+  let seq = 0;
+  let dirty = false;
+
+  function onBeforeUnload(event) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  /* The unload guard lives exactly as long as the unsaved edits. */
+  function setDirty(next) {
+    if (next === dirty) return;
+    dirty = next;
+    if (dirty) window.addEventListener("beforeunload", onBeforeUnload);
+    else window.removeEventListener("beforeunload", onBeforeUnload);
+  }
+
+  async function beforeRefresh(activeTab) {
+    if (activeTab !== "profile" || !dirty) return true;
+    const discard = await confirmFirst({
+      title: "Discard changes?",
+      body: "Discard your unsaved changes?",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    });
+    if (discard) setDirty(false);
+    return discard;
+  }
+
+  function render(profile, automation) {
+    const { node, body } = card({ title: "Profile", iconName: "sliders" });
+    const form = el("form", "hunter-form hunter-profile-form");
+    form.noValidate = true;
+    const status = el("div", "hunter-msg-slot");
+    const controls = {};
+    const number = (name, value, min, max, step = null) =>
+      (controls[name] = input("number", { name, value, min, max, step, inputmode: step ? "decimal" : "numeric" }));
+
+    // --- About you -----------------------------------------------------------
+    const about = fieldset("About you");
+    const aboutGrid = el("div", "hunter-grid");
+    for (const [name, text, type, autocomplete] of ABOUT_FIELDS) {
+      controls[name] = input(type, { name, value: profile[name] ?? "", autocomplete });
+      aboutGrid.appendChild(field(text, controls[name], { hint: HINTS[name] || null }));
+    }
+    const country = (profile.country || "").toUpperCase();
+    const countries = byName(COUNTRY_CODES.includes(country) || !country ? COUNTRY_CODES : [...COUNTRY_CODES, country]);
+    controls.country = select([["", "Not set"], ...countries], country, { name: "country" });
+    controls.country.setAttribute("autocomplete", "country");
+    aboutGrid.appendChild(field("Country", controls.country));
+    about.appendChild(aboutGrid);
+
+    controls.links = el("textarea", "hunter-input hunter-textarea");
+    controls.links.name = "links";
+    controls.links.value = linksText(profile.links);
+    about.appendChild(
+      field("Links", controls.links, {
+        hint: "One per line, a name then the address, e.g. GitHub https://github.com/you. Up to 10.",
+      })
+    );
+
+    const current = (profile.regions || []).map((code) => String(code).toUpperCase());
+    const regions = fieldset("Where you apply", "hunter-regions");
+    regions.appendChild(el("p", "hunter-hint", "Decides which application questions Answers asks you."));
+    const regionList = el("div", "hunter-check-grid");
+    const offered = [...REGION_CODES, ...current.filter((code) => !REGION_CODES.includes(code))];
+    const groups = offered.filter((code) => REGION_GROUPS[code]);
+    for (const [code, text] of [...groups.map((code) => [code, placeName(code)]), ...byName(offered.filter((code) => !REGION_GROUPS[code]))]) {
+      regionList.appendChild(checkbox("regions", code, text, current.includes(code)));
+    }
+    regions.appendChild(regionList);
+    about.appendChild(regions);
+
+    // --- How Hunter works ----------------------------------------------------
+    const how = fieldset("How Hunter works");
+    const autoOn = Boolean(automation?.worker_enabled);
+    how.appendChild(
+      automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain })
+    );
+    how.appendChild(modePicker(profile.apply_mode, profile.available_modes, autoOn));
+    const howGrid = el("div", "hunter-grid");
+    const levels = Object.keys(REWRITE_LEVELS).map((level) => [level, rewriteLevelLabel(level)]);
+    controls.default_rewrite_level = select(levels, profile.default_rewrite_level, { name: "default_rewrite_level" });
+    howGrid.appendChild(
+      field("Rewrite level", controls.default_rewrite_level, {
+        hint: "How far Hunter may change your resume for a posting.",
+      })
+    );
+    if (profile.cover_letter_mode !== undefined) {
+      controls.cover_letter_mode = select(COVER, profile.cover_letter_mode, { name: "cover_letter_mode" });
+      howGrid.appendChild(field("Cover letters", controls.cover_letter_mode));
+    }
+    if (profile.auto_min_fit_score !== undefined) {
+      howGrid.appendChild(
+        field("Minimum fit score for Auto (strong fits)", number("auto_min_fit_score", profile.auto_min_fit_score, 0, 100), {
+          hint: "0 to 100. Auto (strong fits) submits only jobs that score at least this.",
+        })
+      );
+    }
+    how.appendChild(howGrid);
+
+    // --- Pace & budget -------------------------------------------------------
+    const pace = fieldset("Pace & budget");
+    const now = el("div", "hunter-grid");
+    now.append(
+      field("Daily AI budget (USD)", number("ai_daily_budget_usd", Number(profile.ai_daily_budget_usd).toFixed(2), 0,
+        Number(profile.ai_daily_budget_ceiling_usd) || 100, "0.01"), {
+        hint: `What Hunter may spend on AI each day, up to ${usd(profile.ai_daily_budget_ceiling_usd)} a day.`,
+      }),
+      field("Mark as no reply after (days)", number("ghost_after_days", profile.ghost_after_days, 7, 180), {
+        hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
+      })
+    );
+    if (profile.follow_up_after_days !== undefined) {
+      now.appendChild(
+        field("Suggest a follow-up after (days)", number("follow_up_after_days", profile.follow_up_after_days, 1, 60), {
+          hint: "Home lists a follow-up draft this many days after you apply. 1 to 60.",
+        })
+      );
+    }
+    pace.appendChild(now);
+
+    const later = fieldset("Pace and limits", "hunter-pace");
+    const laterGrid = el("div", "hunter-grid");
+    controls.pace_active_start_min = input("time", { name: "pace_active_start_min", value: toClock(profile.pace_active_start_min) });
+    controls.pace_active_end_min = input("time", {
+      name: "pace_active_end_min",
+      value: toClock(Math.min(profile.pace_active_end_min, 1439)),
+    });
+    const zone = profile.pace_timezone || "UTC";
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : null;
+    if (zones) {
+      const listed = zones.includes("UTC") ? zones : ["UTC", ...zones];
+      controls.pace_timezone = select((listed.includes(zone) ? listed : [zone, ...listed]).map((z) => [z, z]), zone, {
+        name: "pace_timezone",
+      });
+    } else {
+      controls.pace_timezone = input("text", { name: "pace_timezone", value: zone, autocomplete: "off", spellcheck: "false" });
+    }
+    laterGrid.append(
+      field("Applications per day", number("pace_max_per_day", profile.pace_max_per_day, 1, 25)),
+      field("Minutes between applications", number("pace_min_interval_minutes", profile.pace_min_interval_minutes, 15, 1440)),
+      field("Active from", controls.pace_active_start_min),
+      field("Active until", controls.pace_active_end_min),
+      field("Time zone", controls.pace_timezone, { hint: zones ? null : 'An IANA time zone, e.g. "America/New_York".' }),
+      field("Applications per company in 30 days", number("per_company_cap_30d", profile.per_company_cap_30d, 1, 5)),
+      field("Open applications per company", number("max_open_per_company", profile.max_open_per_company, 1, 10)),
+      field("Ready-to-submit backlog", number("max_ready_backlog", profile.max_ready_backlog, 1, 100))
+    );
+    later.appendChild(laterGrid);
+    const days = fieldset("Active days", "hunter-days");
+    const dayList = el("div", "hunter-inline-checks");
+    DAYS.forEach((day, bit) => {
+      dayList.appendChild(checkbox("pace_active_days", 1 << bit, day, (Number(profile.pace_active_days) >> bit) & 1));
+    });
+    days.appendChild(dayList);
+    later.appendChild(days);
+    later.appendChild(pacePreview(automation, profile));
+    pace.appendChild(later);
+
+    const save = button("Save profile", { variant: "primary", iconName: "check", type: "submit" });
+    form.append(about, how, pace, save, status);
+
+    form.addEventListener("input", () => setDirty(true));
+    form.addEventListener("change", () => setDirty(true));
+
+    function payload() {
+      const data = {};
+      for (const [name] of ABOUT_FIELDS) {
+        let value = controls[name].value.trim();
+        if (name === "phone_e164") value = value.replace(/[\s().-]/g, "");
+        data[name] = value || null;
+      }
+      if (!data.contact_email) delete data.contact_email;
+      data.country = controls.country.value || null;
+      data.links = parseLinks(controls.links.value);
+      data.regions = [...form.querySelectorAll('input[name="regions"]:checked')].map((box) => box.value);
+      const mode = form.querySelector('input[name="apply_mode"]:checked');
+      if (mode) data.apply_mode = mode.value;
+      data.default_rewrite_level = Number(controls.default_rewrite_level.value);
+      if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
+      for (const name of [
+        "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
+        "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
+      ]) {
+        if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
+      }
+      if (controls.ai_daily_budget_usd.value !== "") {
+        data.ai_daily_budget_usd = Number(controls.ai_daily_budget_usd.value).toFixed(2);
+      }
+      data.pace_active_start_min = fromClock(controls.pace_active_start_min.value, profile.pace_active_start_min);
+      const end = controls.pace_active_end_min.value;
+      data.pace_active_end_min = end === "23:59" ? 1440 : fromClock(end, profile.pace_active_end_min);
+      data.pace_timezone = controls.pace_timezone.value.trim();
+      data.pace_active_days = [...form.querySelectorAll('input[name="pace_active_days"]:checked')].reduce(
+        (mask, box) => mask | Number(box.value),
+        0
+      );
+      return data;
+    }
+
+    const modeRadio = (mode) => form.querySelector(`input[name="apply_mode"][value="${mode}"]`);
+
+    /** PUT the form. With `ack`, the terms were accepted: the body says so
+     *  and a step-up refusal asks once and retries once. */
+    async function saveProfile({ ack = false } = {}) {
+      showMessage(status, "");
+      const data = payload();
+      if (!data.pace_active_days) {
+        const first = form.querySelector('input[name="pace_active_days"]');
+        first.setAttribute("aria-invalid", "true");
+        first.focus();
+        showMessage(status, "Choose at least one active day.", "error");
+        return false;
+      }
+      if (ack) data.automation_terms_ack = true;
+      const request = () => send(`${API_BASE}/hunter/profile`, { method: "PUT", json: data, form });
+      const mine = seq;
+      const result = await busy(save, () =>
+        ack ? withStepUp(ctx.user, request, { current: () => mine === seq }) : request()
+      );
+      if (mine !== seq) return false;
+      if (result === null) {
+        showMessage(status, "Nothing was saved: the confirmation was cancelled.", "info");
+        return false;
+      }
+      if (isDenied(result)) {
+        ctx.onDenied?.();
+        return false;
+      }
+      if (!result.ok) {
+        showMessage(status, result.message, "error");
+        return false;
+      }
+      for (const node of form.querySelectorAll('[aria-invalid="true"]')) node.removeAttribute("aria-invalid");
+      const before = profile.apply_mode;
+      profile = result.data || profile;
+      setDirty(false);
+      ctx.onProfile?.(result.data);
+      // Regions decide which questions apply; the setup checklist counts them.
+      ctx.invalidate?.("answers");
+      ctx.invalidate?.("pipeline");
+      if (profile.apply_mode !== before) {
+        // The automation section and the preview follow the new mode.
+        await load();
+        announce(`Profile saved. Mode: ${applyModeLabel(profile.apply_mode)}.`, "ok");
+        root.querySelector(`#hunter-mode-${profile.apply_mode}`)?.focus();
+      } else {
+        announce("Profile saved.", "ok");
+      }
+      return true;
+    }
+
+    /** Turning an auto mode on: the terms, then the save (and step-up). A
+     *  cancel or a refusal puts the saved mode back. */
+    async function enableAuto(mode) {
+      const accepted = await termsDialog({ mode });
+      if (accepted && (await saveProfile({ ack: true }))) return;
+      if (!form.isConnected) return;
+      const previous = modeRadio(profile.apply_mode);
+      if (previous) previous.checked = true;
+      if (!accepted) announce("Automatic submission was not turned on.");
+    }
+
+    form.addEventListener("change", (event) => {
+      const target = event.target;
+      if (target?.name !== "apply_mode" || !target.checked) return;
+      if (isAutoMode(target.value) && !isAutoMode(profile.apply_mode)) enableAuto(target.value);
+    });
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const mode = form.querySelector('input[name="apply_mode"]:checked')?.value;
+      if (isAutoMode(mode) && !isAutoMode(profile.apply_mode)) enableAuto(mode);
+      else saveProfile();
+    });
+
+    body.appendChild(form);
+    root.replaceChildren(node);
+    setDirty(false);
+  }
+
+  // --- Automation actions (R61, R84) ----------------------------------------
+
+  /** One automation POST, `btn` busy; on success the tab reloads and says
+   *  `done`. Errors sit in the automation section's slot. */
+  async function automationAction(btn, slot, request, done) {
+    const mine = seq;
+    const result = await busy(btn, request);
+    if (mine !== seq) return;
+    if (result === null) {
+      showMessage(slot, "Nothing changed: the confirmation was cancelled.", "info");
+      return;
+    }
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (!result.ok) {
+      showMessage(slot, result.message, "error");
+      return;
+    }
+    await load();
+    announce(done, "ok");
+    const heading = root.querySelector("#hunter-automation-title");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }
+
+  function pauseAll(btn, slot) {
+    return automationAction(
+      btn,
+      slot,
+      () => send(`${API_BASE}/hunter/automation/pause`, { method: "POST" }),
+      "Hunter is paused. Nothing is submitted until you resume."
+    );
+  }
+
+  function resumeAll(btn, slot) {
+    const mine = seq;
+    return automationAction(
+      btn,
+      slot,
+      () =>
+        withStepUp(ctx.user, () => send(`${API_BASE}/hunter/automation/resume`, { method: "POST" }), {
+          current: () => mine === seq,
+        }),
+      "Hunter resumed."
+    );
+  }
+
+  async function confirmAgain(btn, slot) {
+    if (!(await termsDialog({ again: true }))) return;
+    const mine = seq;
+    await automationAction(
+      btn,
+      slot,
+      () =>
+        withStepUp(
+          ctx.user,
+          () => send(`${API_BASE}/hunter/automation/confirm`, { method: "POST", json: { automation_terms_ack: true } }),
+          { current: () => mine === seq }
+        ),
+      "Consent to automatic submission confirmed for another 30 days."
+    );
+  }
+
+  async function load() {
+    const mine = ++seq;
+    ctx.setBeforeRefresh?.(beforeRefresh);
+    if (!root.childNodes.length) root.replaceChildren(skeleton(6));
+    const [result, automation] = await Promise.all([
+      send(`${API_BASE}/hunter/profile`),
+      send(`${API_BASE}/hunter/automation/status`),
+    ]);
+    if (mine !== seq) return false;
+    if (isDenied(result) || isDenied(automation)) {
+      clear();
+      ctx.onDenied?.();
+      return false;
+    }
+    if (!result.ok) {
+      root.replaceChildren(failureCard("Profile", "sliders", () => load()));
+      return false;
+    }
+    ctx.onProfile?.(result.data);
+    // A failed status only keeps the auto modes unavailable: it is not the page.
+    render(result.data, automation.ok ? automation.data : null);
+    return true;
+  }
+
+  /* Sign-out or a lost role: the edits go, and with them the unload guard.
+     The next edit after a reload arms it again. */
+  function clear() {
+    seq += 1;
+    dismissStepUp();
+    setDirty(false);
+    root.replaceChildren();
+  }
+
+  return { load, clear };
+}

@@ -1,0 +1,1553 @@
+/*
+ * /hunter - the job-application copilot (hunter.html, js/hunter/*).
+ *
+ * Layered on admin.css, which hunter.html also links: the access states, the
+ * tabs, cards, badges, buttons, tables and bars are the admin page's, so the
+ * two staff pages read as one product. This file adds only what Hunter has
+ * and the dashboard does not - forms, the status board, the resume diff, the
+ * vault's secrets and the step-up dialog. Never linked from the SPA, so none
+ * of it is on a visitor's critical path.
+ *
+ * Tokens only (docs/DESIGN.md): no new colour, size or duration literal
+ * beyond the layout widths a grid needs.
+ */
+
+.hunter-main,
+.hunter-dialog {
+  --hunter-gap: var(--space-md);
+  --admin-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  --admin-compact-target: var(--min-touch-target);
+}
+
+.hunter-shell [hidden],
+.hunter-dialog [hidden] {
+  display: none !important;
+}
+
+.hunter-lede {
+  margin: var(--space-sm) 0 0;
+  color: var(--muted);
+  line-height: var(--leading-relaxed);
+}
+
+/* The page's one polite live region (info only; errors sit inline with
+   role="alert"). Visually hidden: it speaks, it does not paint. */
+.hunter-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip-path: inset(50%);
+}
+
+.hunter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.hunter-main .admin-badge--info {
+  --badge-ink: var(--accent-text);
+}
+
+.hunter-main .admin-badge--muted {
+  --badge-ink: var(--muted);
+}
+
+/* --- Messages --------------------------------------------------------------- */
+
+.hunter-msg {
+  margin: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  border-left: 3px solid var(--accent-fill);
+  border-radius: var(--radius-xs);
+  background: var(--wash-sink);
+}
+
+.hunter-msg--ok {
+  border-left-color: var(--color-success);
+}
+
+.hunter-msg--warn {
+  border-left-color: var(--color-warning);
+}
+
+.hunter-msg--error {
+  color: var(--color-error);
+  border-left-color: var(--color-error);
+}
+
+.hunter-msg-slot:empty {
+  display: none;
+}
+
+/* The operator-access disclosure: before the form, never behind a toggle. */
+.hunter-notice {
+  padding: var(--space-md) var(--space-lg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  background: var(--wash-sink);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+/* --- Forms ------------------------------------------------------------------ */
+
+.hunter-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hunter-gap);
+}
+
+.hunter-form--inline {
+  flex-flow: row wrap;
+  align-items: flex-end;
+}
+
+.hunter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--hunter-gap);
+  align-items: end;
+}
+
+/* The Profile and Searches forms hold fields where several have a hint under
+   them: align them to the top so each row's labels and inputs line up and a hint
+   hangs below its own field instead of lifting it out of line. */
+.hunter-profile-form .hunter-grid,
+.hunter-search-form {
+  align-items: start;
+}
+
+.hunter-fieldset {
+  margin: 0;
+  padding: var(--space-md) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.hunter-fieldset > legend {
+  padding: 0 var(--space-sm) 0 0;
+}
+
+.hunter-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.hunter-field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-field-row > .hunter-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hunter-field-row > .admin-btn {
+  flex-shrink: 0;
+}
+
+.hunter-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.hunter-input {
+  width: 100%;
+  min-height: var(--min-touch-target);
+  padding: var(--space-xs) var(--space-md);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-input[type="checkbox"],
+.hunter-input[type="radio"] {
+  width: auto;
+  min-height: 0;
+}
+
+.hunter-textarea {
+  min-height: calc(var(--min-touch-target) * 3);
+  resize: vertical;
+}
+
+.hunter-input:disabled,
+.hunter-mode input:disabled + label {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hunter-subtitle {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+}
+
+.hunter-check input,
+.hunter-mode input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: var(--space-2xs) 0 0;
+  accent-color: var(--accent-fill);
+}
+
+.hunter-check-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+}
+
+.hunter-inline-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.hunter-details summary {
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) 0;
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.hunter-details[open] > :not(summary) {
+  margin-top: var(--space-sm);
+}
+
+.hunter-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* --- Lists and the status board --------------------------------------------- */
+
+.hunter-inboxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.hunter-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-list-item:last-child {
+  border-bottom: 0;
+}
+
+.hunter-list-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.hunter-list-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+/* The board: three groups (In progress, With employer, and Closed folded
+   in a <details>), each a row of per-status columns. */
+.hunter-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.hunter-board-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.hunter-board-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+/* Columns wrap onto a new row rather than scrolling sideways, so a group
+   with five live statuses never hides its last column off the card. */
+.hunter-board-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-md);
+  padding-bottom: var(--space-sm);
+}
+
+.hunter-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-column-title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-count {
+  color: var(--muted);
+}
+
+.hunter-column-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-tile-btn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  width: 100%;
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.hunter-tile-btn:hover {
+  border-color: var(--control-accent-border);
+}
+
+.hunter-tile-title {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hunter-tile-meta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.hunter-tile-age {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Board tools: the List / Board toggle and the downloads, one wrapping row. */
+.hunter-board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-md);
+}
+
+.hunter-view-toggle {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.hunter-export {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.hunter-kanban-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.hunter-move .hunter-field {
+  margin: 0;
+}
+
+.hunter-move .hunter-label {
+  font-size: var(--text-xs);
+}
+
+/* The review card: who submits, and the two answers to an unconfirmed one. */
+.hunter-executor {
+  margin: 0;
+  color: var(--muted);
+}
+
+.hunter-resolve {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* Columns stack on phones and any portrait screen. */
+@media (width <= 768px), (orientation: portrait) {
+  .hunter-board-columns {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hunter-column {
+    width: 100%;
+  }
+}
+
+.hunter-tile-tags,
+.hunter-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  margin: 0;
+}
+
+/* --- Approval card ---------------------------------------------------------- */
+
+.hunter-review-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--min-touch-target);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-diff,
+.hunter-answers,
+.hunter-events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-diff-item {
+  padding: var(--space-sm) var(--space-md);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--wash-sink);
+}
+
+.hunter-diff-item--reworded {
+  border-left-color: var(--color-warning);
+}
+
+.hunter-diff-item--added {
+  border-left-color: var(--color-success);
+}
+
+.hunter-diff-item--removed {
+  border-left-color: var(--color-error);
+}
+
+.hunter-diff-head,
+.hunter-answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-diff-section {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.hunter-diff-was,
+.hunter-diff-text {
+  margin: var(--space-xs) 0 0;
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-diff-was {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.hunter-diff ins {
+  text-decoration: none;
+}
+
+.hunter-claims {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-claim-text {
+  color: var(--text);
+}
+
+/* "x of y claims confirmed": the progress Approve waits on. */
+.hunter-claims-count {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* The next-step panel leads the card, so its sentence reads as the lead. */
+.hunter-next-text {
+  margin: 0;
+  color: var(--text);
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-company {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-answer-question {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-answer-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-masked {
+  color: var(--muted);
+  letter-spacing: var(--tracking-caps);
+}
+
+.hunter-events li {
+  font-size: var(--text-sm);
+}
+
+/* --- Profile (R38) ---------------------------------------------------------- */
+
+.hunter-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-sm) var(--hunter-gap);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.hunter-modes > legend {
+  margin-bottom: var(--space-sm);
+}
+
+.hunter-mode {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-mode:has(input:checked) {
+  border-color: var(--control-accent-border);
+  background: var(--accent-soft);
+}
+
+.hunter-mode-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+}
+
+.hunter-mode-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: var(--weight-semibold);
+}
+
+/* The auto modes, under their "Coming later (Phase 2)" heading, span the row. */
+.hunter-modes-later {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-sm) var(--hunter-gap);
+}
+
+.hunter-modes-later-title {
+  grid-column: 1 / -1;
+  margin: var(--space-xs) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-profile-form > .hunter-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hunter-gap);
+}
+
+/* Nested groups (regions, mode, Phase 2, days) sit inside a section's
+   fieldset, so they drop the section rule. */
+.hunter-profile-form .hunter-fieldset .hunter-fieldset {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.hunter-profile-form .hunter-fieldset .hunter-fieldset > legend {
+  margin-bottom: var(--space-xs);
+  font-size: var(--text-sm);
+}
+
+/* Pace and limits: one nested group, then the next-slot preview. */
+.hunter-profile-form .hunter-pace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hunter-gap);
+}
+
+.hunter-pace-preview p {
+  margin: 0;
+}
+
+/* --- Automation (R84): chips, the paused banner, the terms ------------------- */
+
+.hunter-automation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--wash-sink);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-automation > .hunter-subtitle {
+  margin: 0;
+}
+
+.hunter-auto-chips,
+.hunter-auto-chip,
+.hunter-paused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-auto-chips {
+  gap: var(--space-sm) var(--space-lg);
+}
+
+.hunter-paused .hunter-msg {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.hunter-terms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-inline-start: var(--space-lg);
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 0 var(--space-lg);
+}
+
+/* --- Resumes, vault, mail ----------------------------------------------------- */
+
+.hunter-doc {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.hunter-secret,
+.hunter-secret-slot {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.hunter-secret-value,
+.hunter-forward-address code {
+  padding: var(--space-3xs) var(--space-xs);
+  font-family: var(--admin-mono);
+  font-size: var(--text-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.hunter-once {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--wash-sink);
+}
+
+.hunter-once p {
+  margin: 0;
+}
+
+.hunter-rotate-host:empty {
+  display: none;
+}
+
+.hunter-rotate-host {
+  flex-basis: 100%;
+}
+
+/* Vault (R40): purpose line, row details, the row's own error slot and the
+   visible (never announced) reveal countdown. */
+.hunter-vault-purpose {
+  font-size: var(--text-sm);
+}
+
+.hunter-account-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-md);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.hunter-account-host {
+  font-family: var(--admin-mono);
+}
+
+.hunter-account > .hunter-msg-slot {
+  flex-basis: 100%;
+}
+
+.hunter-account > .hunter-msg-slot .hunter-msg {
+  margin: 0;
+}
+
+.hunter-countdown {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.hunter-providers,
+.hunter-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.hunter-provider-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.hunter-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.hunter-window {
+  align-self: flex-start;
+}
+
+/* Workday automation (R69, R87): the consent text, kept as written, and an
+   account's two switches. */
+.hunter-consent-text {
+  max-height: 40vh;
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  overflow-y: auto;
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-account-auto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+/* --- Searches (R41) and Insights (R42) ----------------------------------- */
+
+/* A plain note, not a warning: no warning border. */
+.hunter-searches-note {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-md) var(--space-lg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-search-criteria {
+  color: var(--text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A row's own error, and the row's edit form, take the full row. */
+.hunter-search > .hunter-msg-slot,
+.hunter-search > .hunter-search-form {
+  flex: 1 1 100%;
+}
+
+.hunter-search-form > .hunter-fieldset,
+.hunter-search-form > .hunter-msg-slot,
+.hunter-search-form > .hunter-action-row {
+  grid-column: 1 / -1;
+}
+
+/* Phase 2 (R87): polling status chips, the filters and the boards editor. */
+.hunter-search-status,
+.hunter-search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-search-status {
+  margin-top: var(--space-xs);
+}
+
+.hunter-search-status .hunter-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.hunter-check--hinted {
+  flex-wrap: wrap;
+}
+
+.hunter-check--hinted .hunter-hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.hunter-boards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-boards .hunter-board-add {
+  align-self: flex-start;
+}
+
+.hunter-board-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-search-form .hunter-board-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  align-items: end;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.hunter-board-row > legend {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+/* Old figures stay on screen, dimmed, while a new window loads. */
+.hunter-dashboard[aria-busy="true"] > * {
+  opacity: 0.6;
+}
+
+.hunter-insights-empty .admin-btn {
+  align-self: flex-start;
+  margin-top: var(--space-sm);
+}
+
+/* --- Email (R39): four states, forwarding box, recent mail ------------------ */
+
+/* The state card's edge carries its tone; the badge in its head says it in words. */
+.hunter-mail-state {
+  border-left: 3px solid var(--border);
+}
+
+.hunter-mail-state--ok {
+  border-left-color: var(--color-success);
+}
+
+.hunter-mail-state--warn {
+  border-left-color: var(--color-warning);
+}
+
+.hunter-mail-state--danger {
+  border-left-color: var(--color-error);
+}
+
+.hunter-mail-state .admin-card-title:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.hunter-mail-state .admin-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-mail-state .admin-card-body > p {
+  margin: 0;
+}
+
+.hunter-provider--off {
+  opacity: 0.75;
+}
+
+.hunter-mail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-sm) var(--space-lg);
+  margin: 0;
+}
+
+.hunter-mail-fact dt {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.hunter-mail-fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hunter-mail-actions,
+.hunter-forward-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-forward-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--wash-sink);
+}
+
+.hunter-forward-row .hunter-forward-address {
+  margin: 0;
+}
+
+.hunter-mail-steps {
+  margin: 0;
+  padding-left: var(--space-lg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-mail-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+}
+
+.hunter-mail-form-host:empty {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .hunter-mail-state,
+  .hunter-forward-box {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* --- Step-up dialog --------------------------------------------------------- */
+
+.hunter-dialog {
+  width: min(420px, calc(100vw - 2 * var(--space-lg)));
+  padding: var(--space-xl);
+  color: var(--text);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-2);
+}
+
+.hunter-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.hunter-dialog-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.hunter-dialog--wide {
+  width: min(640px, calc(100vw - 2 * var(--space-lg)));
+}
+
+/* The follow-up draft: plain text, its line breaks kept. */
+.hunter-draft-subject,
+.hunter-draft-body {
+  margin: 0;
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.hunter-draft-body {
+  max-height: 40vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.hunter-dialog-body .hunter-label {
+  margin: 0;
+}
+
+a.hunter-mailto {
+  text-decoration: none;
+}
+
+@keyframes hunter-spin {
+  to { transform: rotate(360deg); }
+}
+
+.admin-btn.is-busy {
+  position: relative;
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.admin-btn.is-busy::after {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-left: var(--space-xs);
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: hunter-spin 0.6s linear infinite;
+  vertical-align: middle;
+}
+
+/* The one focus ring for Hunter. The step-up dialog is appended to <body>,
+   outside the shell, so it is named too. The tab strip scrolls and clips, so
+   its tabs draw the same ring inset. */
+.hunter-shell :focus-visible,
+.hunter-dialog :focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.hunter-shell .admin-tabs .admin-tab:focus-visible {
+  outline-offset: -3px;
+}
+
+.hunter-tab-select-wrap {
+  display: none;
+  width: 100%;
+  margin-bottom: var(--space-md);
+}
+
+.hunter-tab-select {
+  width: 100%;
+  height: var(--min-touch-target);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+
+/* --- Setup checklist (R33) -------------------------------------------------- */
+
+.hunter-setup-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-setup-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-setup-item.is-done {
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
+}
+
+.hunter-setup-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.hunter-setup-item .admin-btn {
+  align-self: flex-start;
+}
+
+/* --- Next steps and the add-a-job confirmation (R34) --------------------- */
+
+.hunter-linked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+
+/* --- Resumes cards & tailored grouping (R31, R32) --------------------------- */
+
+.hunter-resumes-purpose {
+  margin: 0;
+}
+
+.hunter-resume-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: var(--space-md);
+}
+
+.hunter-resume-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-md);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.hunter-resume-card.is-active {
+  border-color: var(--accent-fill);
+  box-shadow: 0 0 0 1px var(--accent-fill);
+}
+
+.hunter-resume-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.hunter-resume-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.hunter-resume-name {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hunter-resume-count {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.hunter-resume-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.hunter-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: auto;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-resume-actions .admin-btn {
+  flex: 0 0 auto;
+}
+
+.hunter-delete-blocked {
+  margin: 0;
+}
+
+.hunter-rename-slot:empty {
+  display: none;
+}
+
+.hunter-rename-form .hunter-field {
+  flex: 1 1 14rem;
+}
+
+.hunter-rename-form .hunter-msg-slot {
+  flex-basis: 100%;
+}
+
+.hunter-tailored-group {
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-tailored-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-tailored-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-tailored-text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.hunter-tailored-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.hunter-tailored-job {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.hunter-tailored-item > .hunter-msg-slot {
+  flex-basis: 100%;
+}
+
+.hunter-resumes-other {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-lg);
+}
+
+.hunter-resumes-other > p {
+  margin: 0;
+}
+
+.hunter-upload-card .hunter-msg-slot {
+  margin-top: var(--space-sm);
+}
+
+/* --- Answers (R37): key questions, category chips, one form per question ---- */
+
+.hunter-answers-done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-answers-done .fas {
+  color: var(--color-success);
+}
+
+.hunter-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hunter-gap);
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-question + .hunter-question {
+  padding-top: var(--hunter-gap);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-question > .hunter-label,
+.hunter-question .hunter-fieldset > legend {
+  font-size: var(--text-base);
+}
+
+.hunter-answer-form {
+  max-width: 640px;
+}
+
+/* Wide screens: the answer, "How to answer" and Save share one row, with the
+   tags and the message slot full width below, so a page of questions reads as
+   a list rather than three stacked rows each. `dense` lets the mode field and
+   Save fill the first row even though the tags come before them in the DOM. */
+@media (width > 768px) and (orientation: landscape) {
+  .hunter-answer-form {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr) auto;
+    grid-auto-flow: row dense;
+    align-items: end;
+    gap: var(--space-sm) var(--space-md);
+    max-width: none;
+  }
+
+  .hunter-answer-form > :first-child {
+    grid-column: 1;
+  }
+
+  .hunter-answer-form > .hunter-field:not(:first-child) {
+    grid-column: 2;
+  }
+
+  .hunter-answer-form > .hunter-action-row {
+    grid-column: 3;
+  }
+
+  .hunter-answer-form > .hunter-facts,
+  .hunter-answer-form > .hunter-msg-slot {
+    grid-column: 1 / -1;
+  }
+}
+
+.hunter-answer-form > .hunter-fieldset {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.hunter-answer-sealed {
+  margin: var(--space-2xs) 0 var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+/* Category chips: interactive, so 44px tall. */
+.hunter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.hunter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: var(--min-touch-target);
+  padding: var(--space-2xs) var(--space-md);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  border-radius: var(--radius-full);
+  line-height: var(--leading-normal);
+  background: var(--wash-sink);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.hunter-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--control-accent-border);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-chip-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hunter-chip.is-active .hunter-chip-count {
+  color: var(--text);
+}
+
+.hunter-category-panel {
+  margin-top: var(--space-md);
+}
+
+/* --- Responsive & mobile stacking ------------------------------------------- */
+
+/* Eight tabs overflow the strip on a tablet as well as a phone, so the
+   labelled select takes over there, and on any portrait screen. */
+@media (width <= 768px), (orientation: portrait) {
+  .hunter-tab-select-wrap {
+    display: block;
+  }
+
+  .hunter-shell .admin-tabs {
+    display: none;
+  }
+}
+
+@media (width <= 640px) {
+  .hunter-form--inline {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (forced-colors: active) {
+  .hunter-notice,
+  .hunter-msg,
+  .hunter-diff-item,
+  .hunter-claims,
+  .hunter-once,
+  .hunter-mode {
+    border: 1px solid CanvasText;
+  }
+}

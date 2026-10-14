@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Software Engineer @ Acme</title>
+<script src="/static/fixture.js" defer></script></head>
+<body>
+<!-- Approximates Ashby's jobs.ashbyhq.com/{org}/{posting}/application tab.
+     Custom questions carry readable names here; the real ones are ids. Not
+     captured from a live posting. -->
+<div id="root"><div class="ashby-job-posting-right-pane" data-fixture-root>
+<form class="ashby-application-form-container" data-fixture-form data-submit-url="{{SUBMIT_URL}}" novalidate {{FORM_ATTRS}}>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_name">Name *</label>
+    <input id="_systemfield_name" name="_systemfield_name" type="text" required></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_email">Email *</label>
+    <input id="_systemfield_email" name="_systemfield_email" type="email" required></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="phone">Phone Number</label>
+    <input id="phone" name="phone" type="tel" autocomplete="tel"></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="_systemfield_resume">Resume *</label>
+    <input id="_systemfield_resume" name="_systemfield_resume" type="file" required hidden></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="linkedin">LinkedIn Profile</label>
+    <input id="linkedin" name="linkedin" type="text"></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="salary">What are your salary expectations? *</label>
+    <input id="salary" name="salary" type="text" aria-required="true"></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="why">Why do you want to work here? *</label>
+    <textarea id="why" name="why" aria-required="true"></textarea></div>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="python_years">How many years of Python experience do you have? *</label>
+    <select id="python_years" name="python_years" aria-required="true"><option value="">Select...</option>
+      <option>Less than 2 years</option><option>2-5 years</option><option>More than 5 years</option></select></div>
+  <div class="ashby-application-form-field-entry"><span class="ashby-application-form-question-title" id="office-title">Which office would you prefer? *</span>
+    <div role="radiogroup" aria-labelledby="office-title" aria-required="true">
+      <label><input type="radio" name="office" value="Austin"> Austin</label>
+      <label><input type="radio" name="office" value="Remote"> Remote</label></div></div>
+  <div class="ashby-application-form-field-entry"><span class="ashby-application-form-question-title" id="auth-title">Are you legally authorized to work in the United States? *</span>
+    <div role="radiogroup" aria-labelledby="auth-title" aria-required="true">
+      <label><input type="radio" name="work_auth" value="Yes" aria-required="true"> Yes</label>
+      <label><input type="radio" name="work_auth" value="No"> No</label></div></div>
+  <fieldset class="ashby-application-form-field-entry" aria-required="true"><legend class="ashby-application-form-question-title">Which languages do you speak? *</legend>
+    <label><input type="checkbox" name="languages" value="English"> English</label>
+    <label><input type="checkbox" name="languages" value="Spanish"> Spanish</label>
+    <label><input type="checkbox" name="languages" value="French"> French</label></fieldset>
+  <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="referral">How did you hear about us?</label>
+    <input id="referral" name="referral" type="text"></div>
+  {{EXTRA}}
+  <div class="ashby-eeoc-survey"><h3>U.S. Equal Employment Opportunity Survey</h3>
+    <div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title" for="eeo_gender">Gender</label>
+      <select id="eeo_gender" name="eeo_gender"><option value="">Select...</option><option>Male</option><option>Female</option>
+        <option>Decline to self-identify</option></select></div>
+    <div class="ashby-application-form-field-entry"><span class="ashby-application-form-question-title" id="vet-title">Veteran status</span>
+      <div role="radiogroup" aria-labelledby="vet-title">
+        <label><input type="radio" name="eeo_veteran" value="I am a veteran"> I am a veteran</label>
+        <label><input type="radio" name="eeo_veteran" value="I am not a veteran"> I am not a veteran</label>
+        <label><input type="radio" name="eeo_veteran" value="I don't wish to answer"> I don't wish to answer</label></div></div>
+  </div>
+  <div class="ashby-application-form-field-entry"><label><input type="checkbox" name="consent" aria-required="true">
+    I agree to the processing of my personal data as described in the privacy notice.</label></div>
+  <p class="ashby-application-form-error" data-fixture-error hidden>Your form needs corrections.</p>
+  <button type="submit" class="ashby-application-form-submit-button">Submit Application</button>
+</form>
+<iframe title="Embedded" src="https://evil.example/embed" width="300" height="80"></iframe>
+<iframe id="widget" title="Widget" src="{{WIDGET_URL}}" width="300" height="80"></iframe>
+{{PAGE_EXTRA}}
+</div></div>
+</body>
+</html>

@@ -1,0 +1,236 @@
+import { describe, it, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { useHunterDom, settle, ok, fail, bodyOf, find, route, container, click, submit, byText } from './hunter-test-helpers.js';
+
+/* R86 (.claude/specs/2026-10-03-hunter.md, Revision 3): Home's List / Board
+   toggle, the eight-column board with its "Move to" select, and the CSV and
+   XLSX downloads, driven against a stubbed fetch. */
+
+useHunterDom();
+
+let createPipeline;
+let createShare;
+let labels;
+let board;
+before(async () => {
+  ({ createPipeline } = await import('../js/hunter/hunter-pipeline.js'));
+  ({ createShare } = await import('../js/hunter/hunter-share.js'));
+  labels = await import('../js/hunter/hunter-labels.js');
+  board = await import('../js/hunter/hunter-board.js');
+});
+
+const app = (overrides) => ({
+  id: 'a', posting_id: 'p', status: 'queued', block_reason: null, target: 'greenhouse', title: 'Role',
+  company: 'Co', apply_url: null, fit_score: null, rewrite_level: 1, apply_mode_at_decision: null,
+  submitted_at: null, status_changed_at: '2026-10-01T12:00:00Z', ghosted: false, version: 4, allowed_moves: [], ...overrides,
+});
+
+async function mountHome(items, counts = {}) {
+  route('GET /api/hunter/applications', ok({ items, counts }));
+  route('GET /api/hunter/suggestions', ok({ items: [] }));
+  const root = container();
+  const ctx = { announce: (text) => (document.getElementById('hunter-status').textContent = text) };
+  let pipeline = null;
+  ctx.share = createShare({ openReview: (id) => pipeline.openReview(id), onLinked: () => pipeline.load() });
+  ctx.share.admit();
+  pipeline = createPipeline(root, ctx);
+  await pipeline.load();
+  return { root, pipeline };
+}
+
+const toBoard = async (root) => {
+  click(root.querySelector('[data-view="board"]'));
+  await settle();
+};
+
+describe('List / Board toggle (R86)', () => {
+  it('defaults to List, switches to Board with aria-pressed, and stores nothing', async () => {
+    const { root } = await mountHome([app({ id: 'a1' })], { queued: 1 });
+    const list = root.querySelector('[data-view="list"]');
+    const boardBtn = root.querySelector('[data-view="board"]');
+    assert.equal(list.closest('[role="group"]').getAttribute('aria-label'), 'Show the jobs as');
+    assert.equal(list.getAttribute('aria-pressed'), 'true');
+    assert.equal(root.querySelector('#hunter-board').dataset.layout, 'list');
+    assert.ok(root.querySelector('.hunter-board-group'), 'the grouped list');
+
+    const before = { local: localStorage.length, session: sessionStorage.length };
+    await toBoard(root);
+    assert.equal(root.querySelector('#hunter-board').dataset.layout, 'board');
+    assert.equal(root.querySelector('[data-view="board"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(document.activeElement, root.querySelector('[data-view="board"]'), 'focus stays on the toggle');
+    assert.equal(boardBtn.isConnected, false, 'the card re-rendered');
+    assert.deepEqual({ local: localStorage.length, session: sessionStorage.length }, before);
+  });
+});
+
+describe('board columns (R86)', () => {
+  it('maps every status to one of the eight columns, in order', () => {
+    assert.deepEqual(labels.BOARD_COLUMNS.map((column) => column.title),
+      ['Discovered', 'To prepare', 'Ready for review', 'Applying', 'Applied', 'Responded', 'Offer', 'Closed']);
+    const ids = new Set(labels.BOARD_COLUMNS.map((column) => column.id));
+    for (const status of Object.keys(labels.STATUSES)) {
+      assert.ok(ids.has(labels.boardColumn(status)), status);
+    }
+    assert.equal(labels.boardColumn('scheduled'), 'applying');
+    assert.equal(labels.boardColumn('submit_uncertain'), 'applying');
+    assert.equal(labels.boardColumn('interviewing'), 'responded');
+    assert.equal(labels.boardColumn('filtered_out'), 'closed');
+  });
+
+  it('shows each card with its title (else "Job at {host}"), a status chip and the age, counted from the server', async () => {
+    const { root } = await mountHome([
+      app({ id: 'a1', status: 'scheduled', title: 'Data Engineer' }),
+      app({ id: 'a2', status: 'ready_for_review', title: null, company: null, apply_url: 'https://boards.greenhouse.io/acme/jobs/1' }),
+      app({ id: 'a3', status: 'interviewing', title: '<img src=x onerror=alert(1)>' }),
+    ], { scheduled: 1, ready_for_review: 4, interviewing: 1, responded: 2 });
+    await toBoard(root);
+    const columns = [...root.querySelectorAll('.hunter-kanban [data-column]')];
+    assert.deepEqual(columns.map((column) => column.querySelector('.hunter-column-title span').textContent),
+      ['Discovered', 'To prepare', 'Ready for review', 'Applying', 'Applied', 'Responded', 'Offer', 'Closed']);
+    const count = (id) => root.querySelector(`[data-column="${id}"] .hunter-count`).textContent;
+    assert.equal(count('review'), '4');
+    assert.equal(count('responded'), '3', 'responded + interviewing');
+
+    const scheduled = root.querySelector('[data-column="applying"] .hunter-kanban-card');
+    assert.equal(scheduled.querySelector('.hunter-tile-title').textContent, 'Data Engineer');
+    assert.match(scheduled.textContent, /Scheduled/);
+    assert.ok(scheduled.querySelector('time.hunter-tile-age'));
+    assert.equal(root.querySelector('[data-column="review"] .hunter-tile-title').textContent, 'Job at boards.greenhouse.io');
+    const markup = root.querySelector('[data-column="responded"] .hunter-tile-title');
+    assert.equal(markup.textContent, '<img src=x onerror=alert(1)>');
+    assert.equal(root.querySelector('.hunter-kanban img'), null, 'text, never markup');
+  });
+
+  it('moves a card through a labelled "Move to" select filled from allowed_moves, then reloads', async () => {
+    route('POST /api/hunter/applications/a1/move', ok({}));
+    const { root } = await mountHome([app({ id: 'a1', status: 'submitted', allowed_moves: ['responded', 'interviewing', 'rejected'] })], { submitted: 1 });
+    await toBoard(root);
+    const card = root.querySelector('[data-column="applied"] .hunter-kanban-card');
+    const choice = card.querySelector('select[name="to"]');
+    assert.equal(document.querySelector(`label[for="${choice.id}"]`).textContent, 'Move to');
+    assert.deepEqual([...choice.options].map((option) => option.textContent), ['Choose a status', 'Responded', 'Interviewing', 'Rejected']);
+    assert.equal(find('POST', '/api/hunter/applications/a1/move').length, 0, 'choosing alone sends nothing');
+
+    submit(card.querySelector('form'));
+    assert.equal(choice.getAttribute('aria-invalid'), 'true');
+    assert.match(card.querySelector('[role="alert"]').textContent, /Choose a status/);
+
+    const loads = find('GET', '/api/hunter/applications').length;
+    choice.value = 'interviewing';
+    submit(card.querySelector('form'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/a1/move')[0]), { to: 'interviewing', version: 4 });
+    assert.equal(find('GET', '/api/hunter/applications').length, loads + 1, 'reloaded');
+    assert.match(document.getElementById('hunter-status').textContent, /Moved Role to Interviewing/);
+    assert.equal(root.querySelector('#hunter-board').dataset.layout, 'board', 'the view survives the reload');
+  });
+
+  it('confirms a closing move, sends nothing on cancel, and offers no select without allowed_moves', async () => {
+    route('POST /api/hunter/applications/a1/move', fail(409, 'move_not_allowed'));
+    const { root } = await mountHome([
+      app({ id: 'a1', status: 'ready_for_review', allowed_moves: ['skipped', 'queued'] }),
+      app({ id: 'a2', status: 'submitting', allowed_moves: [] }),
+    ]);
+    await toBoard(root);
+    assert.equal(root.querySelector('[data-column="applying"] select'), null);
+    const card = root.querySelector('[data-column="review"] .hunter-kanban-card');
+    card.querySelector('select').value = 'skipped';
+    submit(card.querySelector('form'));
+    assert.match(document.querySelector('.confirm-modal').textContent, /Move to Skipped\?/);
+    click(document.querySelector('.confirm-modal-cancel'));
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/a1/move').length, 0);
+
+    card.querySelector('select').value = 'queued';
+    submit(card.querySelector('form'));
+    await settle();
+    assert.match(card.querySelector('[role="alert"]').textContent, /That move is not available/);
+  });
+});
+
+describe('export (R83, R86)', () => {
+  function stubDownloads() {
+    const saved = [];
+    const revoked = [];
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = (blob) => {
+      saved.push({ blob });
+      return 'blob:hunter-test';
+    };
+    URL.revokeObjectURL = (url) => revoked.push(url);
+    const click = window.HTMLAnchorElement.prototype.click;
+    window.HTMLAnchorElement.prototype.click = function capture() {
+      saved[saved.length - 1].name = this.download;
+      saved[saved.length - 1].inDocument = this.isConnected;
+    };
+    return {
+      saved,
+      revoked,
+      restore() {
+        URL.createObjectURL = create;
+        URL.revokeObjectURL = revoke;
+        window.HTMLAnchorElement.prototype.click = click;
+      },
+    };
+  }
+
+  const fileResponse = (headers) => ({
+    ok: true, status: 200, headers: { get: (name) => headers[name] ?? null }, blob: async () => new Blob(['a,b']),
+    json: async () => ({}),
+  });
+
+  it('downloads the CSV under the server\'s filename and revokes the URL', async () => {
+    const stub = stubDownloads();
+    try {
+      route('GET /api/hunter/applications/export', fileResponse({ 'Content-Disposition': 'attachment; filename="hunter-applications-20261007.csv"' }));
+      const { root } = await mountHome([app({ id: 'a1' })]);
+      click(byText(root, 'button', 'Download CSV'));
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const call = find('GET', '/api/hunter/applications/export')[0];
+      assert.equal(call.url.searchParams.get('format'), 'csv');
+      assert.equal(call.init.headers?.Authorization ?? call.init.headers?.get?.('Authorization'), 'Bearer staff-token');
+      assert.equal(stub.saved[0].name, 'hunter-applications-20261007.csv');
+      assert.equal(stub.saved[0].inDocument, true, 'through a temporary <a download>');
+      assert.equal(document.querySelector('a[download]'), null, 'the link is gone');
+      assert.deepEqual(stub.revoked, ['blob:hunter-test']);
+      assert.match(document.getElementById('hunter-status').textContent, /Downloaded hunter-applications-20261007\.csv/);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('builds the XLSX name when the header is missing, and says when the export was cut', async () => {
+    const stub = stubDownloads();
+    try {
+      route('GET /api/hunter/applications/export', fileResponse({ 'X-Hunter-Truncated': 'true' }));
+      const { root } = await mountHome([app({ id: 'a1' })]);
+      click(byText(root, 'button', 'Download XLSX'));
+      await settle();
+      assert.equal(find('GET', '/api/hunter/applications/export')[0].url.searchParams.get('format'), 'xlsx');
+      assert.match(stub.saved[0].name, /^hunter-applications-\d{8}\.xlsx$/);
+      assert.match(document.getElementById('hunter-status').textContent, /Export cut at 5,000 rows/);
+      const note = root.querySelector('.hunter-export .hunter-msg');
+      assert.match(note.textContent, /5,000 rows/);
+      assert.equal(note.getAttribute('role'), null, 'a warning never alerts');
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('says the 429 export_limit inline', async () => {
+    route('GET /api/hunter/applications/export', fail(429, 'export_limit'));
+    const { root } = await mountHome([app({ id: 'a1' })]);
+    click(byText(root, 'button', 'Download CSV'));
+    await settle();
+    assert.match(root.querySelector('.hunter-export [role="alert"]').textContent, /Too many downloads this hour/);
+  });
+
+  it('reads filename* and strips path parts from a Content-Disposition', () => {
+    assert.equal(board.filenameFrom("attachment; filename*=UTF-8''report%20one.csv"), 'report one.csv');
+    assert.equal(board.filenameFrom('attachment; filename="../../etc/passwd"'), 'passwd');
+    assert.equal(board.filenameFrom(null), null);
+    assert.equal(board.fallbackFilename('csv', new Date('2026-10-07T23:00:00Z')), 'hunter-applications-20261007.csv');
+  });
+});

@@ -46,6 +46,11 @@ Two independently deployable tiers, plus three external dependencies.
        │    batch-flusher           │
        │    pg-fanout               │
        │    account-purger          │
+       │    hunter-mail-sync        │
+       │    hunter-retention        │
+       │    hunter-discovery        │
+       │    hunter-autopilot (opt.) │
+       │    hunter-broker (opt.)    │
        └──┬──────────┬──────────┬───┘
           │          │          │
           ▼          ▼          ▼
@@ -64,6 +69,15 @@ client-side; the service worker provides the offline shell.
 three in-memory structures that are deliberately per-process: the rate limiter's
 sliding windows, the SSE listener registry, and the ingest write buffer.
 
+**Hunter's browser worker** — an optional second backend process,
+`hunter-worker.service`, that drives headless Chromium through employer-hosted
+application forms. It shares no code path with the API's secrets: it connects to
+PostgreSQL as its own least-privilege role (`hunter_worker`) and asks the API's
+`hunter-broker` task, over a Unix socket, for each secret one lease at a time.
+Off by default (`HUNTER_WORKER_ENABLED`); with it off, approving an application
+ends in `awaiting_submission` and the user submits. See
+[data flow 7](#7-hunter-scheduled-submission-and-discovery).
+
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
 works, and only the activity dashboard, chat and account UI go quiet.
@@ -79,6 +93,7 @@ works, and only the activity dashboard, chat and account UI go quiet.
 | API base seen by the browser | `https://rjasti.com/api` | `http://localhost:8000` |
 | Database | PostgreSQL | PostgreSQL (SQLite in tests only) |
 | Kafka | Optional; absent by default | Absent |
+| Hunter browser worker | Optional `hunter-worker.service` under `systemd`, its own user and database role | Absent by default |
 
 ### Dual-prefix router mounting
 
@@ -102,9 +117,16 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `batch-flusher` | `kafka_stream.periodic_flusher` | Drain the write buffer on a timer and prune expired SSE replay rings |
 | `pg-fanout` | `kafka_stream.run_pg_fanout` | Hold a `LISTEN` connection for cross-instance SSE relay (no-op unless `ENABLE_PG_FANOUT=true`) |
 | `account-purger` | `auth_service.run_account_purger` | Delete accounts soft-deleted more than 30 days ago, at start and every 24 hours |
+| `hunter-mail-sync` | `mail_sync.run_mail_sync` | Poll connected mailboxes (Gmail, IMAP, Microsoft Graph) and the SES queue every `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` (300) |
+| `hunter-retention` | `retention.run_retention` | Null mail excerpts and delete spent codes and retired secrets every `HUNTER_RETENTION_INTERVAL_SECONDS` (3600) |
+| `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300); has no switch of its own |
+| `hunter-autopilot` | `autopilot.run_autopilot` | One pass every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30): reap expired leases and stale Workday verifications; pause on anomalies; fail closed on a sign-in whose result went unreported for 15 minutes (`unreported_login_sweep`); tailor, auto-approve and schedule within pace; promote verified Workday applications (a row already clicked goes to `awaiting_submission`, never a second run); apply exact portal status suggestions. **Started only when `HUNTER_WORKER_ENABLED` is true** |
+| `hunter-broker` | `broker.serve` | Serve the secrets broker on the Unix socket the worker connects to; **started only when `HUNTER_BROKER_SOCKET` is set** |
 
-On shutdown all four are cancelled, the remaining buffer is flushed, in-flight
-fire-and-forget tasks are awaited, and the SQLAlchemy engine is disposed.
+On shutdown all of them are cancelled, the remaining buffer is flushed, in-flight
+fire-and-forget tasks are awaited, and the SQLAlchemy engine is disposed. The
+browser worker is not one of these tasks: it is its own process, and the API
+never starts or stops it.
 
 ---
 
@@ -142,16 +164,17 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | :--- | :--- |
 | `main.py` | App construction, middleware stack, lifespan, dual-prefix router mounting |
 | `config/` | `env.py` (side-effect-free readers), `settings.py` (validated configuration), `bedrock.py` (tuned boto3 clients + the concurrency semaphore) |
-| `db/database.py` | Async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency |
-| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken` |
+| `db/` | `database.py` (async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency), `schemas.py` (the Postgres schemas Alembic compares) and `worker_grants.py` (the `hunter_worker` role's grant matrix, standard library only) |
+| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, and `hunter/`: Hunter's 17 models, every table in the `hunter` schema |
 | `schemas/` | Pydantic v2 request/response models with the size and vocabulary ceilings |
-| `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes` |
+| `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes` |
 | `controllers/` | `session_controller`, `event_controller` (including the SSE endpoint), `system_controller` |
-| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service` |
+| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop |
 | `auth/` | `security.py` (JWT + password hashing), `dependencies.py` (current-user resolution), `session_token.py` (anonymous capability tokens) |
 | `middlewares/` | `request_id`, `body_size`, `rate_limit`, `server_timing` — all pure ASGI |
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |
-| `alembic/` | Nine migrations, single head; `env.py` loads `.env` and reads only `DATABASE_URL` |
+| `alembic/` | Eighteen migrations, single head; `env.py` loads `.env` and reads only `DATABASE_URL` |
+| `hunter_worker/` | Hunter's browser worker, a separate process rather than a layer of the API: the claim and lease loop, headless Chromium behind a request guard, one adapter per form vendor, and the broker client. It may import only the standard library, SQLAlchemy and asyncpg, Playwright, `db.database`, `models.hunter`, `config.env` and four standard-library-only `services/hunter` modules. `deploy/` holds its systemd unit and a Podman fallback |
 
 **→ Package-by-package detail: [`BACKEND.md`](BACKEND.md)**
 
@@ -197,7 +220,8 @@ layer. Reading `server/main.py` innermost-first:
 1. **`RequestIDMiddleware`** — assigns `scope["request_id"]`, appends
    `X-Request-ID`. Outermost so even a rate-limited 429 is correlatable.
 2. **`CORSMiddleware`** — origins from `settings.origins` (production domains
-   always appended). Exposes `Server-Timing` and `X-Request-ID`, which are not
+   always appended). Exposes `Server-Timing`, `X-Request-ID` and, for Hunter's
+   export, `Content-Disposition` and `X-Hunter-Truncated`, none of which is
    CORS-safelisted. Sits above the limiter so rejections are readable by the
    browser rather than surfacing as opaque network errors.
 3. **`RateLimitMiddleware`** — three separate sliding windows keyed by client IP:
@@ -398,6 +422,56 @@ third-party endpoint the page actually calls. It carries a honeypot field, a
 10-second timeout, an offline guard, and falls back to a native form POST if the
 AJAX path is unavailable. No backend involvement.
 
+### 7. Hunter: scheduled submission and discovery
+
+```
+hunter-worker                        API process                        PostgreSQL
+─────────────                        ───────────                        ──────────
+                                     approve (a request), or the
+                                     autopilot's auto_approve (30 s)
+                                     pace.next_slot ─────────────────►  `scheduled`, scheduled_at
+claim_next (every 15 s) ───────────────────────────────────────────────►  oldest due row
+                                                                          → `submitting` + lease token
+Chromium on the apply URL
+  guard: the vendor's hosts only,
+  every redirect hop re-checked
+profile_fields · resolve_fields ───► hunter-broker (Unix socket)
+mail_code · pre_click                SO_PEERCRED uid, lease token,
+                                     staff and pause checks
+                       ◄──────────── the values for this lease only
+journal the click ─────────────────────────────────────────────────────►  submit_clicked_at + event
+click, watch for the confirmation
+complete_submission ───────────────► seal the answers sent ───────────►  `submitted` (actor system)
+                                     autopilot: reap expired leases,
+                                     pause on anomalies, fail an
+                                     unreported login after 15 min
+```
+
+The worker never records a submission: the broker's `complete_submission` does,
+and the `hunter_worker` role's guard triggers refuse the worker that move even
+with its own database credentials. Playwright's route handler sees only the first
+URL of a redirect chain, so the browser context's `request` listener
+(`BrowserJob.on_request`) checks each hop too: one that fails the guard freezes
+the job's egress, closes the page and ends the run as a `navigation_blocked`
+retry. Adapters also type and click only while the main frame is on one of the
+vendor's apply hosts (https, port 443, no userinfo, no IP literal), and otherwise
+hand the application to the user as `awaiting_submission` (`form_changed`). The
+click is
+journaled in a committed transaction *before* it happens. A lease that expires
+before the click is rescheduled by the autopilot's reaper (up to
+`HUNTER_MAX_ATTEMPTS`); one that expires after it ends in `submit_uncertain`,
+which pauses the user's automation and which only the user resolves. With no
+worker running nothing is lost: rows stay `scheduled` and
+`GET /hunter/automation/status` reports it offline.
+
+`hunter-discovery` is independent of the worker. It polls each shared Greenhouse,
+Lever or Ashby board once for every user whose saved searches name it, through
+the same SSRF-guarded fetch as link intake, and turns new matches into postings
+and applications - `discovered`, `queued` when the search auto-queues, or
+`filtered_out` by the ghost-job and salary filters; it submits nothing. See
+[`BACKEND.md`](BACKEND.md#hunter-package) for the loops, the broker's operations
+and the worker.
+
 ---
 
 ## Cross-cutting conventions
@@ -444,3 +518,4 @@ output installed with `--require-hashes`. Edit the `.in` files.
 | `POST /sessions` is unauthenticated | Session tokens are free to obtain | `MAX_STREAMS_PER_SESSION` caps open streams; chat has its own rate budget and free-message cap |
 | Bedrock concurrency is per process | `CHAT_MAX_CONCURRENCY` is not a cluster-wide budget | Acceptable at current scale; revisit with more than one instance |
 | `alembic downgrade` is never run by the deploy | A rollback restores code but not schema | Migrations must stay backward-compatible with the previous release (expand now, contract later) |
+| Hunter's broker is per process and per host | Its socket is local to the API's host, and the answers `resolve_fields` released under a lease (kept for the sealed snapshot) and the worker's liveness are held in the API process's memory | One API instance and one worker host, as for the rate limiter |

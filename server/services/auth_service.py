@@ -1089,6 +1089,13 @@ async def delete_user_account(
     await db.commit()
     logger.info("user_account_soft_deleted", user_id=str(user.id))
 
+    # Hunter (ADR-027) stops at once: paused, nothing left scheduled, the Gmail
+    # grant revoked at Google. Imported here because Hunter's services import
+    # this module. It logs rather than raises, so it cannot undo the deletion.
+    from server.services.hunter import lifecycle
+
+    await lifecycle.on_account_inactive(db, user.id)
+
     return {
         "message": "Account successfully scheduled for deletion. Logging back in within 30 days will automatically reactivate your account."
     }

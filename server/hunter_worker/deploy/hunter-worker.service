@@ -1,0 +1,101 @@
+# Hunter's browser worker (ADR-028, spec R49).
+#
+# A TEMPLATE. Install it once on the host (docs/OPERATIONS.md, "Set up the
+# Hunter worker"):
+#
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin hunter-worker
+#   sed -e 's|__APP_DIR__|/home/<user>/fastapi|g' \
+#       /home/<user>/fastapi/server/hunter_worker/deploy/hunter-worker.service \
+#     | sudo tee /etc/systemd/system/hunter-worker.service >/dev/null
+#   sudo systemctl daemon-reload && sudo systemctl enable --now hunter-worker
+#
+# What this unit is for: Chromium runs untrusted pages, so it runs here and not
+# inside the API. The worker holds no AWS credential, no JWT secret and no
+# access to any secret table; it asks the API's broker for a secret one lease
+# at a time (server/services/hunter/broker.py). The controls below bound what a
+# compromised browser could reach anyway.
+
+[Unit]
+Description=Hunter browser worker (isolated Chromium automation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hunter-worker
+Group=hunter-worker
+# The group that owns the API's broker socket (HUNTER_BROKER_GROUP).
+SupplementaryGroups=hunter-broker
+WorkingDirectory=__APP_DIR__
+# The worker's own file: DATABASE_URL for the least-privilege `hunter_worker`
+# role, HUNTER_BROKER_SOCKET, HUNTER_WORKER_ID. Never the API's .env, which
+# holds the JWT secret and the KMS key ids; the worker refuses to start if
+# those reach it (exit 78).
+EnvironmentFile=/etc/hunter-worker/worker.env
+Environment=HOME=/var/lib/hunter-worker
+Environment=XDG_CACHE_HOME=/var/lib/hunter-worker/cache
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=hunter-worker
+ExecStart=__APP_DIR__/.venv/bin/python -m server.hunter_worker
+Restart=on-failure
+RestartSec=10
+# On SIGTERM the worker stops claiming work, abandons a job that has not clicked
+# (the reaper requeues it) and gives one that has clicked a short while to record
+# its result. A stop must fit inside the deploy's restart step, so this is bounded
+# well below the job budget; a job still running then is settled by the reaper as
+# `submit_uncertain`, which asks the user instead of guessing.
+TimeoutStopSec=120
+# 78 is "refused to start: the environment holds a credential it must not".
+# Restarting would only repeat it.
+RestartPreventExitStatus=78
+
+# --- Egress -------------------------------------------------------------------
+# The browser must not be able to reach the instance metadata service or the
+# private network, whatever a page makes it request (SSRF). This is enforced by
+# the kernel per cgroup, so it holds even if the in-browser request guard has a
+# bug. IPAddressAllow is deliberately NOT set here: the database host and the
+# DNS resolver are host-specific, and go in an operator drop-in
+# (/etc/systemd/system/hunter-worker.service.d/allow.conf). Without it the
+# worker cannot reach either and stops, which fails closed.
+IPAddressDeny=169.254.0.0/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 127.0.0.0/8 0.0.0.0/8 fe80::/10 fc00::/7 ::1/128
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# --- Resources ----------------------------------------------------------------
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=512
+CPUQuota=100%
+LimitCORE=0
+
+# --- Privileges and filesystem ------------------------------------------------
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+ProtectSystem=strict
+# The deploy user's home holds the API's .env (the JWT secret, the KMS key ids and
+# a full-privilege DATABASE_URL), its ssh keys and cloud credentials. Read-only is
+# not enough: the worker runs a browser on untrusted pages, so the home is hidden
+# (an empty tmpfs) and only the code and the virtualenv it runs from are given back,
+# read-only. `server/.env`, which alembic also reads, stays unreachable even there.
+# Everything the worker is not bound to see is simply not there.
+ProtectHome=tmpfs
+BindReadOnlyPaths=__APP_DIR__/server __APP_DIR__/.venv
+InaccessiblePaths=-__APP_DIR__/server/.env
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UMask=0077
+# Not set on purpose: RestrictNamespaces. Chromium's sandbox needs unprivileged
+# user namespaces, and the worker never turns the sandbox off. If the host kernel
+# forbids them, use the Podman fallback (Containerfile) instead of weakening this.
+
+[Install]
+WantedBy=multi-user.target

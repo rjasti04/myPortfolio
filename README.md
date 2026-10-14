@@ -199,17 +199,24 @@ simulated mode and browser events still reach PostgreSQL through
 
 ## Quick start
 
-### 1. Install dependencies
+### 1. Install dependencies & set up Python virtual environment
 
 ```bash
+# Install frontend dev dependencies (linters, test runner, esbuild)
 npm install
 
-# Runtime only (what the production host installs):
-python -m pip install --require-hashes -r server/requirements.txt
+# Create Python virtual environment for the backend
+python3 -m venv server/.venv
 
-# Runtime + test/lint tooling (what CI installs):
-python -m pip install --require-hashes -r server/requirements-dev.txt
+# Activate the virtual environment:
+source server/.venv/bin/activate
+
+# Install pinned dependencies (runtime + test/lint tooling)
+pip install --require-hashes -r server/requirements-dev.txt
 ```
+
+> **Tip:** You can also run commands directly using the virtual environment binaries without activating it:
+> `server/.venv/bin/pip install --require-hashes -r server/requirements-dev.txt`
 
 `requirements.txt` and `requirements-dev.txt` are **generated** locks: every
 package is pinned to an exact version with hashes, so CI, your machine and the
@@ -246,39 +253,82 @@ DEFAULT_MODEL_ID=us.anthropic.claude-3-5-sonnet-20241022-v2:0
 JWT_SECRET=<openssl rand -hex 32>
 ```
 
+A hosted database works too. Supabase's Session pooler URL is accepted as
+pasted - `postgresql://` and all - and `docs/OPERATIONS.md` ("Use Supabase as
+a development database") has the steps.
+
 `JWT_SECRET` has **no fallback**. The app refuses to start if it is unset,
 shorter than 32 characters, or set to the placeholder that once shipped in this
 repository. See `docs/CONFIGURATION.md` for the complete variable reference.
 
-### 3. Apply database migrations
+### 3. Apply database migrations (Alembic)
+
+From the repository root, specify the config file path (`-c server/alembic.ini`):
 
 ```bash
-cd server && PYTHONPATH=.. alembic upgrade head
+server/.venv/bin/alembic -c server/alembic.ini upgrade head
+# Or with virtual environment activated:
+alembic -c server/alembic.ini upgrade head
+```
+
+Or from inside `server/`:
+
+```bash
+cd server && PYTHONPATH=.. ../server/.venv/bin/alembic upgrade head
 ```
 
 `server/alembic/env.py` loads `.env` itself via python-dotenv and reads only
 `DATABASE_URL`, so migrations run without Bedrock or JWT configuration.
 
-### 4. Run the API
+### 4. Run the API (FastAPI / Uvicorn)
+
+From the repository root:
 
 ```bash
-python -m uvicorn server.main:app --reload      # http://localhost:8000
+server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000
+# Or with virtual environment activated:
+uvicorn server.main:app --reload --env-file .env --port 8000
 ```
 
-Interactive OpenAPI docs are at `http://localhost:8000/docs`.
+- `--reload`: Enables hot-reloading when backend code changes.
+- `--env-file .env`: Hands Uvicorn the root environment file containing `DATABASE_URL` and `JWT_SECRET`.
+- `--port 8000`: Local API port targeted by the frontend.
 
-### 5. Run the frontend
+Check service status:
+- Health check: `http://localhost:8000/health` (returns `{"status":"ok","db":"connected"}`)
+- Interactive OpenAPI docs: `http://localhost:8000/docs`
 
-Serve `frontend/` as the document root so absolute paths (`/sw.js`,
-`start_url: "/"`) and normal browser security rules apply:
+### 5. Run the frontend web application
+
+Use `scripts/serve.py` to serve `frontend/`. It transparently resolves extensionless routes
+(e.g., `/hunter`, `/ucl`, `/arcade`, `/cron`, `/crypto`, `/diff`, `/json`) to `.html`,
+mirroring Apache rewrite rules in production:
 
 ```bash
-python -m http.server 8080 --directory frontend   # http://localhost:8080
+python3 scripts/serve.py 8888     # http://localhost:8888 (or 8080)
 ```
 
-On `localhost` / `127.0.0.1` the frontend targets `http://localhost:8000`
-automatically and falls back to the production API if the local health check
-fails (`frontend/js/analytics.js`). No edit is required to develop locally.
+Alternatively, standard Python HTTP server works if you navigate with explicit `.html` extensions:
+
+```bash
+python3 -m http.server 8080 --directory frontend   # http://localhost:8080
+```
+
+On `localhost` / `127.0.0.1` the frontend automatically routes API requests to `http://localhost:8000`
+and falls back to the production API if the local health check fails (`frontend/js/analytics.js`).
+No configuration changes are required to develop locally.
+
+---
+
+### Local Development Cheatsheet
+
+| Component | Command | Local URL |
+| :--- | :--- | :--- |
+| **Migrations** | `server/.venv/bin/alembic -c server/alembic.ini upgrade head` | *(Database schema)* |
+| **Backend API** | `server/.venv/bin/uvicorn server.main:app --reload --env-file .env --port 8000` | `http://localhost:8000` |
+| **Frontend SPA** | `python3 scripts/serve.py 8888` | `http://localhost:8888` |
+| **OpenAPI Docs** | *(Served by FastAPI)* | `http://localhost:8000/docs` |
+
 
 ---
 

@@ -210,9 +210,21 @@ async def set_superuser(
             await db.rollback()
             raise
 
-    return SuperuserGrantResponse(
+    result = SuperuserGrantResponse(
         user_id=target.id,
         role=resolve_role(target),
         superuser_granted_at=target.superuser_granted_at,
         changed=changed,
     )
+    if changed:
+        # Hunter (ADR-027) is superuser-only: a revoke stops it at once - paused,
+        # nothing scheduled, the Gmail grant revoked - and a new grant lifts
+        # only the pause a revoke set. After the answer is built: the hook
+        # commits or rolls back its own work and must not touch this one.
+        from server.services.hunter import lifecycle
+
+        if payload.enabled:
+            await lifecycle.on_account_active(db, result.user_id)
+        else:
+            await lifecycle.on_account_inactive(db, result.user_id)
+    return result

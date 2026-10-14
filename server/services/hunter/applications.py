@@ -1,0 +1,802 @@
+"""What the user does to an application: tailor, approve, "I applied", record
+an outcome, skip (R16-R18).
+
+Phase 1 has no worker, so Hunter prepares and the user submits:
+
+- `copilot`: a tailored package with nothing to confirm is "prepared" and goes
+  straight to `awaiting_submission (user_mode_copilot)`.
+- `review_each` / `review_documents`: the user approves the package - echoing
+  its hash, ticking every unverified claim - and it waits in
+  `awaiting_submission (adapter_not_available)`.
+- "I applied" records the exact locked document and a sealed snapshot of the
+  answers sent, and moves it to `submitted`.
+
+Phase 2 (R55): with `HUNTER_WORKER_ENABLED` and a target the worker can
+submit, an approval in any mode but `copilot` schedules the application at the
+next slot the pace allows instead; the user can unschedule it, resolve a
+`submit_uncertain` one, or move a card on the board (R67, R82).
+"""
+
+import hashlib
+import json
+import re
+import uuid
+from datetime import timedelta
+from typing import Optional
+
+import structlog
+from fastapi import HTTPException, status
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from server.models.hunter import (
+    HunterApplication,
+    HunterApplicationEvent,
+    HunterDocument,
+    HunterPosting,
+    HunterProfile,
+    HunterSearch,
+)
+from server.models.hunter.document import MAX_DOCUMENT_BYTES
+from server.config import settings
+from server.models.user import User
+from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UnscheduleIn
+from server.schemas.hunter import (
+    AppliedIn,
+    ApplicationDetailOut,
+    ApplicationEventOut,
+    ApplicationSummary,
+    ApplicationsOut,
+    ApproveIn,
+    OutcomeIn,
+    PackageOut,
+    PlannedAnswer,
+    SkipIn,
+    TailorIn,
+)
+from server.services import bedrock_service as bedrock_module
+from server.services.hunter import answers as answers_service
+from server.services.hunter import budget, pipeline, render, states, tailor, verify
+from server.services.hunter import documents as documents_service
+from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
+from server.services.hunter import profile as profile_service
+from server.services.hunter.common import (
+    CLAIMS_UNACKNOWLEDGED,
+    SNAPSHOT_MISMATCH,
+    VERSION_CONFLICT,
+    conflict,
+    not_found,
+    unavailable,
+    utcnow,
+)
+from server.services.hunter.postings import posting_out, score_fit, set_jd
+from server.services.hunter.vault_crypto import SealerUnavailable, build_context, sealer_for
+
+logger = structlog.get_logger(__name__)
+
+TAILORABLE = frozenset({"discovered", "filtered_out", "queued", "needs_input", "ready_for_review"})
+SKIPPABLE = frozenset({"discovered", "filtered_out", "ready_for_review", "needs_input", "awaiting_submission"})
+
+
+# --- reading --------------------------------------------------------------------------
+
+
+async def _owned(db: AsyncSession, user_id, application_id) -> tuple[HunterApplication, HunterPosting]:
+    row = (
+        await db.execute(
+            select(HunterApplication, HunterPosting)
+            .join(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+            .where(HunterApplication.id == application_id, HunterApplication.user_id == user_id)
+        )
+    ).first()
+    if row is None:
+        raise not_found()
+    return row[0], row[1]
+
+
+def _ghosted(application: HunterApplication, ghost_after_days: int, now) -> bool:
+    submitted = application.submitted_at
+    if application.status != "submitted" or submitted is None:
+        return False
+    submitted = submitted if submitted.tzinfo else submitted.replace(tzinfo=now.tzinfo)
+    return now - submitted > timedelta(days=ghost_after_days)
+
+
+def _summary(application: HunterApplication, posting: HunterPosting, ghost_after_days: int) -> ApplicationSummary:
+    return ApplicationSummary(
+        id=application.id,
+        posting_id=application.posting_id,
+        status=application.status,
+        status_changed_at=application.status_changed_at,
+        block_reason=application.block_reason,
+        target=application.target,
+        title=posting.title,
+        company=posting.company,
+        apply_url=application.apply_url,
+        fit_score=application.fit_score,
+        rewrite_level=application.rewrite_level,
+        apply_mode_at_decision=application.apply_mode_at_decision,
+        submitted_at=application.submitted_at,
+        ghosted=_ghosted(application, ghost_after_days, utcnow()),
+        version=application.version,
+        allowed_moves=allowed_moves(application),
+    )
+
+
+def allowed_actions(application: HunterApplication) -> list[str]:
+    status_ = application.status
+    actions = []
+    if status_ in TAILORABLE:
+        actions.append("tailor")
+    if status_ == "ready_for_review" and application.document_id is not None:
+        actions.append("approve")
+    if status_ == "awaiting_submission":
+        actions.append("applied")
+    if pipeline.TRANSITIONS.get(status_, frozenset()) & set(pipeline.OUTCOMES):
+        actions.append("outcome")
+    if status_ in SKIPPABLE:
+        actions.append("skip")
+    if status_ == "scheduled":
+        actions.append("unschedule")
+    if status_ == "submit_uncertain":
+        actions.append("resolve_uncertain")
+    return actions
+
+
+# R82: the board's "Move to" targets besides the outcomes and `skipped`.
+REQUEUE_FROM = frozenset({"filtered_out", "ready_for_review", "needs_input"})
+
+
+def allowed_moves(application: HunterApplication) -> list[str]:
+    """What the board may move a card to (R82): back to `queued` from the
+    review states, the outcomes the table allows, and `skipped` where the
+    user may skip. Never `scheduled`, `awaiting_submission` or `submitted`:
+    those need an approval or a submission, not a drag."""
+    status_ = application.status
+    moves = ["queued"] if status_ in REQUEUE_FROM else []
+    moves += [o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status_, frozenset())]
+    if "skipped" in states.allowed_moves("user").get(status_, frozenset()):
+        moves.append("skipped")
+    return moves
+
+
+_ENTRY_SECTION = re.compile(r"^([ep])([0-9]+)$")
+
+
+def section_label(section: Optional[str], structured: Optional[dict]) -> Optional[str]:
+    """A diff item's heading, from the tailored resume's own structure (R35).
+
+    Computed at read time, so packages tailored before labels existed get them
+    too and the stored diff never changes. A diff `section` is `summary` or
+    the id of the role (`e<n>`) or project (`p<n>`) a bullet sits in - the
+    positional ids `documents.assign_ids` gives, which tailoring keeps.
+    """
+    if section == "summary":
+        return "Summary"
+    match = _ENTRY_SECTION.match(section or "")
+    if match is None:
+        return None
+    kind, number = match.group(1), int(match.group(2))
+    entries = (structured or {}).get("experience" if kind == "e" else "projects") or []
+    entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == section), None) or {}
+    if kind == "e":
+        title, employer = (entry.get("title") or "").strip(), (entry.get("employer") or "").strip()
+        return f"{title} · {employer}" if title and employer else f"Experience {number}"
+    name = (entry.get("name") or "").strip()
+    return f"Project · {name}" if name else f"Project {number}"
+
+
+async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDetailOut:
+    application, posting = await _owned(db, user.id, application_id)
+    profile = await profile_service.get_or_create(db, user)
+    package = None
+    if application.document_id is not None:
+        document = await db.get(HunterDocument, application.document_id)
+        if document is not None and document.user_id == user.id:
+            verification = document.verification or {}
+            package = PackageOut(
+                document_id=document.id,
+                filename=document.filename,
+                sha256=document.sha256,
+                rewrite_level=document.rewrite_level or 0,
+                package_sha256=application.package_sha256 or "",
+                diff=[
+                    {**item, "section_label": section_label(item.get("section"), document.structured)}
+                    for item in verification.get("diff") or []
+                ],
+                unverified_claims=[
+                    {"id": c["id"], "bullet_id": c.get("bullet_id"), "text": c["text"], "reason": c["reason"]}
+                    for c in application.unverified_claims or []
+                ],
+                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags")},
+            )
+    events = (
+        await db.execute(
+            select(HunterApplicationEvent)
+            .where(
+                HunterApplicationEvent.application_id == application.id,
+                HunterApplicationEvent.user_id == user.id,
+            )
+            .order_by(HunterApplicationEvent.id)
+        )
+    ).scalars().all()
+    return ApplicationDetailOut(
+        application=_summary(application, posting, profile.ghost_after_days),
+        posting=posting_out(posting),
+        notes=application.notes,
+        approved_at=application.approved_at,
+        submitted_document_id=application.submitted_document_id,
+        package=package,
+        answers_plan=[PlannedAnswer(**item) for item in application.answers_plan or []],
+        events=[
+            ApplicationEventOut(
+                id=event.id, event_type=event.event_type, from_status=event.from_status,
+                to_status=event.to_status, actor=event.actor, reason_code=event.reason_code,
+                created_at=event.created_at,
+            )
+            for event in events
+        ],
+        allowed_actions=allowed_actions(application),
+        allowed_outcomes=[
+            o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(application.status, frozenset())
+        ],
+        executor=application.executor or "user",
+        scheduled_at=application.scheduled_at,
+    )
+
+
+async def list_applications(db: AsyncSession, user: User, status_filter: Optional[str]) -> ApplicationsOut:
+    profile = await profile_service.get_or_create(db, user)
+    statement = (
+        select(HunterApplication, HunterPosting)
+        .join(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+        .where(HunterApplication.user_id == user.id)
+    )
+    if status_filter:
+        statement = statement.where(HunterApplication.status == status_filter)
+    rows = (
+        await db.execute(statement.order_by(HunterApplication.status_changed_at.desc(), HunterApplication.id).limit(500))
+    ).all()
+    counts = dict(
+        (
+            await db.execute(
+                select(HunterApplication.status, func.count())
+                .where(HunterApplication.user_id == user.id)
+                .group_by(HunterApplication.status)
+            )
+        ).all()
+    )
+    return ApplicationsOut(
+        items=[_summary(app, posting, profile.ghost_after_days) for app, posting in rows],
+        counts={key: int(value) for key, value in counts.items()},
+    )
+
+
+# --- tailoring ------------------------------------------------------------------------
+
+
+async def _master_for(
+    db: AsyncSession, user: User, application: HunterApplication, requested: Optional[uuid.UUID]
+) -> HunterDocument:
+    document_id = requested
+    if document_id is None and application.search_id is not None:
+        document_id = await db.scalar(
+            select(HunterSearch.master_document_id).where(
+                HunterSearch.id == application.search_id, HunterSearch.user_id == user.id
+            )
+        )
+    if document_id is not None:
+        master = await documents_service.owned(db, user.id, document_id)
+    else:
+        master = await documents_service.active_master(db, user.id)
+    if master is None or master.kind != "master_resume" or master.archived_at is not None:
+        raise conflict("no_master_resume")
+    return master
+
+
+async def _level_for(db: AsyncSession, application: HunterApplication, profile: HunterProfile, requested) -> int:
+    if requested is not None:
+        return requested
+    if application.search_id is not None:
+        override = await db.scalar(
+            select(HunterSearch.rewrite_level_override).where(HunterSearch.id == application.search_id)
+        )
+        if override is not None:
+            return override
+    return profile.default_rewrite_level
+
+
+async def _block(db: AsyncSession, application: HunterApplication, reason: str) -> None:
+    """Park the application in `needs_input` from wherever tailoring left it."""
+    if application.status == "queued":
+        await pipeline.transition(db, application, "tailoring", actor="system")
+    if application.status != "needs_input":
+        await pipeline.transition(db, application, "needs_input", actor="system", block_reason=reason)
+    await db.commit()
+
+
+async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
+    system, prompt = tailor.build_prompt(master, jd_text, level, [s.get("name", "") for s in profile.skills_inventory or []])
+
+    async def call():
+        return await bedrock_module.bedrock_service.converse_json(
+            [{"role": "user", "content": prompt}], max_tokens=tailor.TAILOR_MAX_TOKENS, system=system
+        )
+
+    result = await budget.run_metered(
+        db, profile, budget.estimate_micro(len(system) + len(prompt), tailor.TAILOR_MAX_TOKENS), call
+    )
+    return tailor.assemble(master, result.data, jd_text)
+
+
+async def tailor_application(db: AsyncSession, user: User, application_id, data: TailorIn) -> ApplicationDetailOut:
+    application, posting = await _owned(db, user.id, application_id)
+    if application.status not in TAILORABLE:
+        raise conflict("invalid_transition")
+    if data.version is not None and data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    profile = await profile_service.get_or_create(db, user)
+    level = await _level_for(db, application, profile, data.rewrite_level)
+    if data.jd_text:
+        set_jd(posting, data.jd_text.strip(), "user_text")
+        await score_fit(db, user, posting, application)
+    master = await _master_for(db, user, application, data.master_document_id)
+
+    if level >= 1 and not posting.jd_text:
+        if application.status != "needs_input":
+            await _block(db, application, "jd_text_required")
+        return await detail(db, user, application.id)
+
+    path = (["queued"] if application.status != "queued" else []) + ["tailoring"]
+    await pipeline.walk(db, application, path, actor="user", details={"rewrite_level": level})
+    await db.commit()
+
+    try:
+        master_struct = await documents_service.ensure_parsed(db, user, master) if (level >= 1 or master.structured) else None
+        if level == 0:
+            content, mime, filename = master.content, master.mime, master.filename
+            output_struct = master_struct
+            result = verify.verify_bytes(master.content, content)
+        else:
+            if level == 1:
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+            else:
+                output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+            result = verify.verify(
+                master_struct,
+                output_struct,
+                level,
+                skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
+                master_fingerprint=master.immutable_fingerprint,
+            )
+            content = render.render_docx(output_struct)
+            mime, filename = documents_service.DOCX_MIME, "resume.docx"
+    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+        reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
+        await _block(db, application, reason)
+        raise budget.as_http(exc) from None
+    except HTTPException as exc:
+        await _block(db, application, str(exc.detail)[:48])
+        raise
+    except tailor.TailoringRejected:
+        await _block(db, application, "tailoring_failed")
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="tailoring_failed") from None
+    except Exception as exc:  # noqa: BLE001 - a model or transport failure
+        logger.warning("hunter_tailoring_failed", user_id=str(user.id), error=type(exc).__name__)
+        await _block(db, application, "tailoring_failed")
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="tailoring_failed") from None
+
+    if result.status == verify.REJECTED:
+        application.last_error = ("verification_rejected: " + ", ".join(result.violations))[:500]
+        await _block(db, application, "tailoring_rejected")
+        return await detail(db, user, application.id)
+    if len(content) > MAX_DOCUMENT_BYTES:
+        await _block(db, application, "document_too_large")
+        return await detail(db, user, application.id)
+
+    company = (posting.company_key or "resume")[:40]
+    verification_json = result.to_json()
+    verification_json["diff"] = tailor.diff(master_struct, output_struct, result) if master_struct else []
+    document = HunterDocument(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        kind="tailored_resume",
+        label=f"{posting.title or 'Tailored resume'}"[:120],
+        parent_id=master.id,
+        mime=mime,
+        filename=f"{company}-{filename}" if level else filename,
+        content=content,
+        size_bytes=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+        structured=output_struct.model_dump(mode="json") if output_struct else None,
+        immutable_fingerprint=master.immutable_fingerprint,
+        rewrite_level=level,
+        verification=verification_json,
+    )
+    db.add(document)
+    await db.flush()
+    previous = application.document_id
+    claims = [
+        {"id": claim.id, "bullet_id": claim.bullet_id, "text": claim.text, "reason": claim.reason}
+        for claim in result.claims
+    ]
+    plan = [
+        item.model_dump(mode="json")
+        for item in await answers_service.plan(
+            db, user.id, posting.company_key, posting.form_schema, regions=profile.regions
+        )
+    ]
+    package = tailor.package_sha256(document.sha256, level, claims, plan)
+    await pipeline.transition(
+        db,
+        application,
+        "ready_for_review",
+        actor="system",
+        details={"rewrite_level": level, "verification_status": result.status, "package_sha256": package},
+        values={
+            "document_id": document.id,
+            "rewrite_level": level,
+            "answers_plan": plan,
+            "unverified_claims": claims,
+            "package_sha256": package,
+            "approved_snapshot_sha256": None,
+            "apply_mode_at_decision": profile.apply_mode,
+            "last_error": None,
+        },
+    )
+    await _discard_unlocked(db, user.id, previous)
+
+    if profile.apply_mode == "copilot" and not claims:
+        # Copilot: nothing for the user to confirm, so the package is prepared
+        # and handed over for the user to submit themselves.
+        pipeline.record_event(db, application, "prepared", actor="system", details={"package_sha256": package})
+        document.locked_at = utcnow()
+        await pipeline.transition(
+            db, application, "awaiting_submission", actor="system", block_reason="user_mode_copilot",
+            details={"apply_mode": "copilot"},
+        )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def _discard_unlocked(db: AsyncSession, user_id, document_id) -> None:
+    """A superseded, never-locked tailored document is just clutter."""
+    if document_id is None:
+        return
+    await db.execute(
+        delete(HunterDocument)
+        .where(
+            HunterDocument.id == document_id,
+            HunterDocument.user_id == user_id,
+            HunterDocument.kind == "tailored_resume",
+            HunterDocument.locked_at.is_(None),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+# --- decisions ----------------------------------------------------------------------------
+
+
+async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn) -> ApplicationDetailOut:
+    application, posting = await _owned(db, user.id, application_id)
+    if application.status != "ready_for_review" or application.document_id is None:
+        raise conflict("invalid_transition")
+    if data.version is not None and data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    if data.package_sha256 != application.package_sha256:
+        raise conflict(SNAPSHOT_MISMATCH)
+    required = {claim["id"] for claim in application.unverified_claims or []}
+    if not required <= set(data.accepted_claims):
+        raise conflict(CLAIMS_UNACKNOWLEDGED)
+    document = await db.get(HunterDocument, application.document_id)
+    if document.locked_at is None:
+        document.locked_at = utcnow()
+    now = utcnow()
+    profile = await profile_service.get_or_create(db, user)
+    mode = leases.effective_mode(profile, now, await _mode_override(db, application))
+    schedulable = settings.HUNTER_WORKER_ENABLED and mode in SCHEDULING_MODES
+    executor = _executor(application, posting) if schedulable else None
+    portal_values: dict = {}
+    waiting = False
+    if schedulable and executor is None:
+        executor, portal_values, waiting = await _workday_route(db, user, application, posting, profile, now)
+    slot = await leases.slot_for(db, profile, application, now) if executor is not None and not waiting else None
+    approval = {
+        "approved_snapshot_sha256": application.package_sha256,
+        "approved_at": now,
+        "approved_by": "user",
+        # A fresh approval gets its retries back (review #19).
+        "attempt_count": 0,
+    }
+    details = {"claims_accepted": len(required), "package_sha256": application.package_sha256}
+    if waiting:
+        # R70: the Workday account is still to be created or verified; the
+        # autopilot schedules this once it is `active` (`promote_verified`).
+        await pipeline.transition(
+            db, application, "awaiting_verification", actor="user", block_reason="portal_account_pending",
+            details={**details, "executor": executor},
+            values={**approval, **portal_values, "executor": executor},
+        )
+    elif isinstance(slot, pace.Slot):
+        await pipeline.transition(
+            db, application, "scheduled", actor="user",
+            details={**details, "executor": executor, "scheduled_at": slot.at.isoformat()},
+            values={**approval, **portal_values, "executor": executor, "scheduled_at": slot.at},
+        )
+    elif isinstance(slot, pace.Refusal):
+        await pipeline.transition(
+            db, application, "awaiting_submission", actor="user", block_reason=leases.refusal_block(slot),
+            details=details, values=approval,
+        )
+    else:
+        await pipeline.transition(
+            db,
+            application,
+            "awaiting_submission",
+            actor="user",
+            # No worker, `copilot`, a pause, or a target the worker cannot
+            # submit: the user does (the Phase-1 result).
+            block_reason="adapter_not_available",
+            details=details,
+            values=approval,
+        )
+    if mode in profile_service.AUTO_MODES and (profile.warmup_remaining or 0) > 0:
+        # R63: every user approval under an auto mode counts toward the warm-up.
+        profile.warmup_remaining -= 1
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+# R55: the modes in which an approval hands the submission to the worker.
+SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all"})
+
+
+async def _mode_override(db: AsyncSession, application: HunterApplication) -> Optional[str]:
+    if application.search_id is None:
+        return None
+    return await db.scalar(
+        select(HunterSearch.apply_mode_override).where(
+            HunterSearch.id == application.search_id, HunterSearch.user_id == application.user_id
+        )
+    )
+
+
+def _executor(application: HunterApplication, posting: Optional[HunterPosting]) -> Optional[str]:
+    """`form_bot` for a vendor form the worker can fill, else None.
+
+    Workday is never answered here: it needs its portal account, which only
+    the user's own approval creates (`_workday_route`, R70). The autopilot's
+    auto-approval reads this too, so it never approves a Workday application.
+    """
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    return executors.executor_for(application.target, apply_url, portal_automation=False)
+
+
+async def _workday_route(
+    db: AsyncSession, user: User, application: HunterApplication, posting: Optional[HunterPosting],
+    profile: HunterProfile, now,
+) -> tuple[Optional[str], dict, bool]:
+    """`(executor, values, waiting)` for a Workday application (R69, R70).
+
+    With portal automation available: an `active` account the bot may use
+    schedules it like a form (`portal_bot`); no account yet creates one and
+    the application waits for it (`waiting`); any other account - imported,
+    needing attention, bot access off - or no portal key keeps the Phase-1
+    result, as does a gate that is closed.
+    """
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    available = portal_gate.available(profile, now)
+    if executors.executor_for(application.target, apply_url, portal_automation=available) != executors.PORTAL_BOT:
+        return None, {}, False
+    try:
+        account = await portal_accounts.ensure_for_application(db, user, application, posting)
+    except SealerUnavailable:
+        return None, {}, False
+    if portal_accounts.usable(account):
+        return executors.PORTAL_BOT, {"portal_account_id": account.id}, False
+    if portal_accounts.waiting_on(account):
+        return executors.PORTAL_BOT, {"portal_account_id": account.id}, True
+    return None, {}, False
+
+
+async def mark_applied(db: AsyncSession, user: User, application_id, data: AppliedIn) -> ApplicationDetailOut:
+    application, _ = await _owned(db, user.id, application_id)
+    if application.status != "awaiting_submission" or application.document_id is None:
+        raise conflict("invalid_transition")
+    if data.version is not None and data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    await seal_submission(
+        db, user.id, application,
+        proof={"method": "user_reported", "note": (data.note or "")[:500] or None},
+        submitted_via="user", executor="user",
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def record_outcome(db: AsyncSession, user: User, application_id, data: OutcomeIn) -> ApplicationDetailOut:
+    application, _ = await _owned(db, user.id, application_id)
+    await pipeline.transition(
+        db,
+        application,
+        data.outcome,
+        actor="user",
+        expected_version=data.version,
+        details={"outcome": data.outcome},
+        values={f"{data.outcome}_at": utcnow()},
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def skip(db: AsyncSession, user: User, application_id, data: SkipIn) -> ApplicationDetailOut:
+    application, _ = await _owned(db, user.id, application_id)
+    if application.status not in SKIPPABLE:
+        raise conflict("invalid_transition")
+    await pipeline.transition(
+        db, application, "skipped", actor="user", expected_version=data.version, reason_code="user_skipped",
+        values={"notes": (data.reason or application.notes)},
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def open_submitted_answers(db: AsyncSession, user: User, application: HunterApplication) -> dict:
+    """The sealed answers snapshot, for the owner - and for tests proving it
+    round-trips."""
+    from server.services.hunter.vault_crypto import SealedBlob
+
+    context = build_context(
+        purpose=answers_service.PURPOSE, user_id=user.id, owner_id=application.id,
+        secret_id=application.id, version=1, tenant=application.company_key,
+    )
+    sealer = sealer_for(answers_service.PURPOSE)
+    plaintext = await sealer.open(SealedBlob.from_row(application, prefix="submitted_answers_"), context)
+    return json.loads(plaintext)
+
+
+
+# --- Phase 2: unschedule, resolve an uncertain submission, board moves ----------------------
+
+
+# An approval that no longer stands: re-approving is what schedules again.
+_APPROVAL_CLEARED = {
+    "approved_snapshot_sha256": None,
+    "approved_at": None,
+    "approved_by": None,
+    "scheduled_at": None,
+    "executor": "user",
+}
+
+
+async def unschedule(db: AsyncSession, user: User, application_id, data: UnscheduleIn) -> ApplicationDetailOut:
+    """`scheduled -> ready_for_review` (R55). Any other status - `submitting`
+    above all, where the worker already holds the lease - is 409."""
+    application, _ = await _owned(db, user.id, application_id)
+    if application.status != "scheduled":
+        raise conflict("not_scheduled")
+    await pipeline.transition(
+        db, application, "ready_for_review", actor="user", expected_version=data.version,
+        reason_code="unscheduled", values=dict(_APPROVAL_CLEARED),
+    )
+    pipeline.record_event(db, application, "unscheduled", actor="user")
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def resolve_uncertain(
+    db: AsyncSession, user: User, application_id, data: ResolveUncertainIn
+) -> ApplicationDetailOut:
+    """The user says whether a click Hunter could not confirm reached the
+    employer (R67). Nothing automatic ever leaves `submit_uncertain`."""
+    application, _ = await _owned(db, user.id, application_id)
+    if application.status != "submit_uncertain":
+        raise conflict("not_uncertain")
+    if data.version is not None and data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    if data.outcome == "not_submitted":
+        await pipeline.transition(
+            db, application, "ready_for_review", actor="user", reason_code="not_submitted",
+            details={"outcome": "not_submitted"}, values={**_APPROVAL_CLEARED, "submit_clicked_at": None, "attempt_count": 0},
+        )
+        await db.commit()
+        return await detail(db, user, application.id)
+    await seal_submission(
+        db, user.id, application,
+        proof={"method": "user_resolved_uncertain", "note": (data.note or "")[:500] or None},
+        submitted_via="user",
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+async def seal_submission(
+    db: AsyncSession,
+    user_id,
+    application: HunterApplication,
+    *,
+    proof: dict,
+    submitted_via: str,
+    actor: str = "user",
+    executor: Optional[str] = None,
+) -> None:
+    """Move `application` to `submitted` with its locked document and a sealed
+    snapshot of the answers sent, and schedule the first follow-up (R13, R81).
+
+    The one sealing path every submission shares: the user's "I applied",
+    "it was submitted" on a `submit_uncertain` row, and the broker's
+    `complete_submission` (actor `system`). `executor` replaces the row's own
+    when given. The caller checks the starting status and commits; a move the
+    actor may not make is 409 from `pipeline.transition`.
+    """
+    if application.document_id is None:
+        raise conflict("invalid_transition")
+    document = await db.get(HunterDocument, application.document_id)
+    if document is None or document.user_id != user_id:
+        raise conflict("invalid_transition")
+    if document.locked_at is None:
+        document.locked_at = utcnow()
+    try:
+        sealer = sealer_for(answers_service.PURPOSE)
+    except SealerUnavailable:
+        raise unavailable("answers_vault_not_configured") from None
+    snapshot = await answers_service.snapshot(db, user_id, application.answers_plan or [])
+    context = build_context(
+        purpose=answers_service.PURPOSE, user_id=user_id, owner_id=application.id,
+        secret_id=application.id, version=1, tenant=application.company_key,
+    )
+    blob = await sealer.seal(snapshot, context)
+    source = await db.scalar(select(HunterPosting.source).where(HunterPosting.id == application.posting_id))
+    follow_up_after_days = await db.scalar(
+        select(HunterProfile.follow_up_after_days).where(HunterProfile.user_id == user_id)
+    )
+    now = utcnow()
+    values = {
+        "submitted_at": now,
+        "submitted_via": submitted_via,
+        "submitted_document_id": document.id,
+        "submitted_document_sha256": document.sha256,
+        "submission_proof": proof,
+        **blob.columns(prefix="submitted_answers_"),
+        **followups.due_values(follow_up_after_days or followups.DEFAULT_AFTER_DAYS, now),
+    }
+    if executor is not None:
+        values["executor"] = executor
+    await pipeline.transition(
+        db,
+        application,
+        "submitted",
+        actor=actor,
+        details={
+            "apply_mode": application.apply_mode_at_decision,
+            "rewrite_level": application.rewrite_level,
+            "source": source,
+            "master_document_id": document.parent_id,
+            "document_id": document.id,
+            "executor": executor or application.executor,
+        },
+        values=values,
+    )
+
+
+async def move(db: AsyncSession, user: User, application_id, data: MoveIn) -> ApplicationDetailOut:
+    """One board move (R82), or 409 `move_not_allowed`. A move never
+    approves, schedules or submits."""
+    application, _ = await _owned(db, user.id, application_id)
+    if data.to not in allowed_moves(application):
+        raise conflict("move_not_allowed")
+    values: dict = {}
+    reason = None
+    if data.to in pipeline.OUTCOMES:
+        values[f"{data.to}_at"] = utcnow()
+    elif data.to == "skipped":
+        reason = "user_skipped"
+    elif data.to == "queued":
+        values.update(_APPROVAL_CLEARED)
+    await pipeline.transition(
+        db, application, data.to, actor="user", expected_version=data.version, reason_code=reason,
+        details={"outcome": data.to} if data.to in pipeline.OUTCOMES else None, values=values,
+    )
+    await db.commit()
+    return await detail(db, user, application.id)

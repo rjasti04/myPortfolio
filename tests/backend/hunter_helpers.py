@@ -1,0 +1,205 @@
+"""Shared helpers for the Hunter suites.
+
+Not in conftest.py, for the reason `helpers.py` gives: a module that imports
+conftest runs it twice and rebinds the database override.
+"""
+
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from server.db.database import get_db
+from server.main import app
+from server.models.user import User
+from tests.backend.helpers import register_verified_account
+
+PASSWORD = "Str0ngPassw0rd!"
+
+
+def unique_email(label: str) -> str:
+    return f"{label}-{uuid.uuid4().hex[:8]}@example.com"
+
+
+@asynccontextmanager
+async def db_session():
+    """A session on the test database - the same override the app uses."""
+    generator = app.dependency_overrides[get_db]()
+    db = await generator.__anext__()
+    try:
+        yield db
+    finally:
+        await generator.aclose()
+
+
+@dataclass
+class Account:
+    email: str
+    user_id: uuid.UUID
+    access_token: str
+    refresh_token: str
+
+    @property
+    def headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.access_token}"}
+
+
+async def login(async_client, email: str, password: str = PASSWORD) -> dict:
+    response = await async_client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def make_account(async_client, label: str = "hunter", role: str = "superuser", monkeypatch=None) -> Account:
+    """A verified, signed-in account with the given role.
+
+    `admin` needs `monkeypatch`: the admin is whoever ADMIN_EMAIL names, so the
+    test points it at this account's address for its own duration.
+    """
+    email = unique_email(label)
+    await register_verified_account(async_client, email, PASSWORD)
+    async with db_session() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        if role == "superuser":
+            user.superuser_granted_at = datetime.now(timezone.utc)
+        await db.commit()
+        user_id = user.id
+    if role == "admin":
+        assert monkeypatch is not None, "an admin account needs monkeypatch"
+        from server.auth import dependencies as auth_dependencies
+
+        monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", email)
+    tokens = await login(async_client, email)
+    return Account(email, user_id, tokens["access_token"], tokens["refresh_token"])
+
+
+async def step_up(async_client, account: Account, password: str = PASSWORD, code=None):
+    body = {"password": password}
+    if code is not None:
+        body["code"] = code
+    return await async_client.post("/api/hunter/step-up", json=body, headers=account.headers)
+
+
+SAMPLE_RESUME = {
+    "contact": {"name": "Ada Example", "email": "ada@example.com", "phone": None, "location": "Austin, TX", "links": []},
+    "summary": [{"text": "Backend engineer focused on payments infrastructure."}],
+    "experience": [
+        {
+            "employer": "Acme Payments",
+            "title": "Senior Software Engineer",
+            "location": "Austin, TX",
+            "start": "Jan 2021",
+            "end": "Present",
+            "bullets": [
+                {"text": "Built a Kafka ingestion pipeline handling 40,000 events per second."},
+                {"text": "Reduced p99 latency of the ledger API by 35% with PostgreSQL index tuning."},
+                {"text": "Mentored four engineers through on-call rotations."},
+            ],
+        },
+        {
+            "employer": "Initech",
+            "title": "Software Engineer",
+            "location": None,
+            "start": "2018",
+            "end": "2020",
+            "bullets": [
+                {"text": "Maintained Python services for billing."},
+                {"text": "Wrote integration tests with pytest."},
+            ],
+        },
+    ],
+    "education": [{"institution": "State University", "degree": "BS", "field": "Computer Science", "start": None, "end": "2018"}],
+    "certifications": [{"name": "AWS Certified Developer", "issuer": "Amazon", "date": "2022"}],
+    "skills": ["Python", "Kafka", "PostgreSQL", "AWS"],
+    "projects": [],
+}
+
+
+def stub_converse(monkeypatch, responder):
+    """Replace Bedrock with `responder(messages, **kwargs) -> data`. Returns the
+    list of calls, for asserting how often (and with what) Bedrock was asked."""
+    from server.services import bedrock_service as bedrock_module
+
+    calls = []
+
+    async def converse_json(messages, *, max_tokens, documents=None, system=None):
+        calls.append({"messages": messages, "max_tokens": max_tokens, "documents": documents, "system": system})
+        data = responder(messages, documents=documents, system=system)
+        return bedrock_module.ConverseJSONResult(data=data, input_tokens=1000, output_tokens=500, model_id="test-model")
+
+    monkeypatch.setattr(bedrock_module.bedrock_service, "converse_json", converse_json)
+    return calls
+
+
+def docx_bytes(paragraphs=("Ada Example", "Senior Software Engineer at Acme Payments")) -> bytes:
+    import io
+
+    from docx import Document
+
+    document = Document()
+    for text in paragraphs:
+        document.add_paragraph(text)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+PDF_BYTES = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n"
+
+
+JD_TEXT = (
+    "Acme Payments is hiring a Senior Backend Engineer to build our payments platform. "
+    "You will design Kafka pipelines, tune PostgreSQL, and ship Python services on AWS. "
+    "We value ownership, clear writing and mentoring. Requirements: 5+ years of backend "
+    "experience, Python, Kafka, PostgreSQL. Nice to have: Kubernetes and Terraform."
+)
+
+
+async def make_application(
+    user_id,
+    *,
+    status: str = "queued",
+    company: str = "Acme Payments",
+    title: str = "Senior Backend Engineer",
+    external_id: str = None,
+    jd_text: str = JD_TEXT,
+    target: str = "greenhouse",
+    source: str = "link",
+    **application_values,
+):
+    """A posting and its application, written straight to the database.
+    Returns the application's id."""
+    from server.models.hunter import HunterApplication, HunterPosting
+    from server.services.hunter.common import utcnow
+    from server.services.hunter.links import company_key
+
+    posting_id, application_id = uuid.uuid4(), uuid.uuid4()
+    now = utcnow()
+    async with db_session() as db:
+        db.add(HunterPosting(
+            id=posting_id, user_id=user_id, canonical_key=f"url:{uuid.uuid4().hex}", source=source,
+            target=target, external_id=external_id, title=title, company=company, company_key=company_key(company),
+            jd_text=jd_text, locations=["Austin, TX"], created_at=now,
+        ))
+        await db.flush()
+        db.add(HunterApplication(
+            id=application_id, user_id=user_id, posting_id=posting_id, status=status, status_changed_at=now,
+            target=target, company_key=company_key(company), version=1, **application_values,
+        ))
+        await db.commit()
+    return application_id
+
+
+async def make_master(async_client, account):
+    """Upload and activate a DOCX master; parse it through whatever Bedrock
+    stub the test installed. Returns the document id."""
+    response = await async_client.post(
+        "/api/hunter/documents",
+        files={"file": ("master.docx", docx_bytes(), "application/octet-stream")},
+        data={"activate": "true", "label": "Main"},
+        headers=account.headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]

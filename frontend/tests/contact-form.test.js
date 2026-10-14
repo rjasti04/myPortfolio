@@ -235,7 +235,7 @@ test("contact form exposes loading state and resets after successful ajax submis
 
   const submitBtn = form.querySelector('button[type="submit"]');
   assert.equal(submitBtn.disabled, true);
-  assert.equal(form.getAttribute("aria-busy"), "");
+  assert.equal(form.getAttribute("aria-busy"), "true");
   assert.match(submitBtn.textContent, /Sending/i);
 
   resolveFetch();

@@ -1,0 +1,322 @@
+"""The job-description fetch, and the only outbound HTTP a shared link can
+cause (R15). It is a server-side request to an address a user chose, so it is
+built as an SSRF guard first and a fetcher second:
+
+- Only allowlisted hosts (the ATS posting APIs and a few career-site domains),
+  over https on 443, with no credentials in the URL.
+- Every address the host resolves to must be public: private, loopback,
+  link-local - 169.254.169.254, the instance metadata service, among them -
+  multicast, reserved and carrier-grade NAT ranges are refused. The connection
+  is then pinned to the address that was checked, so a DNS answer that changes
+  between the check and the connect (rebinding) cannot reach an internal host.
+- Redirects are followed by hand, at most three, each hop re-checked against
+  the allowlist and the resolver.
+- The body is capped at 2 MB as sent and again as decoded - a compressed
+  body is inflated under the same cap, never past it - and the whole fetch at
+  10 seconds.
+
+LinkedIn gets exactly one GET of its public guest posting endpoint; a 999,
+429, 403 or a sign-in wall ends it with `jd_text_required` and no retry. An
+indeed.com URL is never fetched at all. Hunter never signs in to either.
+"""
+
+import asyncio
+import ipaddress
+import socket
+import zlib
+from dataclasses import dataclass
+from typing import Awaitable, Callable, Optional
+from urllib.parse import urljoin, urlsplit
+
+import httpcore
+import httpx
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+EXACT_HOSTS = frozenset({
+    "boards-api.greenhouse.io",
+    "api.lever.co",
+    "api.eu.lever.co",
+    "api.ashbyhq.com",
+    "api.smartrecruiters.com",
+})
+SUFFIX_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com", ".icims.com", ".taleo.net")
+LINKEDIN_HOST = "www.linkedin.com"
+LINKEDIN_GUEST_PATH = "/jobs-guest/jobs/api/jobPosting/"
+NEVER_FETCHED = ("indeed.com",)
+
+MAX_BODY_BYTES = 2 * 1024 * 1024
+TIMEOUT_SECONDS = 10.0
+MAX_REDIRECTS = 3
+USER_AGENT = "rjWebApp-Hunter/1.0 (+https://rjasti.com/privacy)"
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+# IPv6 forms that carry an IPv4 address: the NAT64 well-known prefix (RFC 6052)
+# routes to the IPv4 address in its last 32 bits, and the local-use one (RFC
+# 8215) to an operator's own translator.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
+
+Resolver = Callable[[str], Awaitable[list[str]]]
+
+
+class FetchRefused(Exception):
+    """The guard refused the request before or during it. Never retried."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class FetchFailed(Exception):
+    """The destination answered, but not usefully (status, timeout, wall)."""
+
+    def __init__(self, reason: str, status: Optional[int] = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+@dataclass
+class FetchResult:
+    status: int
+    url: str
+    body: bytes
+    content_type: str
+    # The validators a conditional re-poll sends back (board discovery, R77).
+    etag: Optional[str] = None
+    last_modified: Optional[str] = None
+
+
+# Only these request headers may be added to a guarded GET: the two that make
+# it conditional. A value is printable ASCII, bounded, or it is dropped.
+CONDITIONAL_HEADERS = ("If-None-Match", "If-Modified-Since")
+VALIDATOR_MAX_CHARS = 255
+
+
+def _validator(value: Optional[str]) -> Optional[str]:
+    if not value or len(value) > VALIDATOR_MAX_CHARS:
+        return None
+    if not all(32 <= ord(char) < 127 for char in value):
+        return None
+    return value
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower().rstrip(".")
+
+
+def _on_domain(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain)
+
+
+def never_fetched(url: str) -> bool:
+    host = _host(url)
+    return any(_on_domain(host, domain) for domain in NEVER_FETCHED)
+
+
+def host_allowed(url: str) -> bool:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password:
+        return False
+    try:
+        if parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    host = _host(url)
+    if not host or never_fetched(url):
+        return False
+    if host in EXACT_HOSTS:
+        return True
+    if host == LINKEDIN_HOST:
+        return parts.path.startswith(LINKEDIN_GUEST_PATH)
+    return any(host.endswith(suffix) and len(host) > len(suffix) for suffix in SUFFIX_HOSTS)
+
+
+def ip_is_public(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        # Tunnels (6to4, Teredo) and a local translator are refused outright:
+        # no posting host has a reason to resolve to one. A mapped or NAT64
+        # form is judged by the IPv4 address it reaches, so 64:ff9b::10.0.0.1
+        # is as private as 10.0.0.1 - Python alone calls it global.
+        if ip in _NAT64_LOCAL or ip.sixtofour is not None or ip.teredo is not None:
+            return False
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:
+        return False
+    return not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+        or getattr(ip, "is_site_local", False)
+    )
+
+
+def _decoded(body: bytes, encoding: str) -> bytes:
+    """The body as the page meant it, inflated under the same cap as the bytes
+    on the wire. Hunter asks for `identity`; a server that compresses anyway is
+    decoded here, a chunk at a time, never past MAX_BODY_BYTES."""
+    encoding = encoding.strip().lower()
+    if encoding in ("", "identity"):
+        return body
+    if encoding in ("gzip", "x-gzip"):
+        wbits = 16 + zlib.MAX_WBITS
+    elif encoding == "deflate":
+        wbits = zlib.MAX_WBITS
+    else:
+        raise FetchRefused("unsupported_encoding")
+    inflater = zlib.decompressobj(wbits)
+    try:
+        decoded = inflater.decompress(body, MAX_BODY_BYTES + 1)
+    except zlib.error:
+        raise FetchRefused("bad_encoding") from None
+    if len(decoded) > MAX_BODY_BYTES or inflater.unconsumed_tail:
+        raise FetchRefused("body_too_large")
+    return decoded
+
+
+async def system_resolver(host: str) -> list[str]:
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    return sorted({info[4][0] for info in infos})
+
+
+async def check_destination(url: str, resolver: Resolver) -> list[str]:
+    """The checked public addresses for `url`, or FetchRefused."""
+    if never_fetched(url):
+        raise FetchRefused("never_fetched")
+    if not host_allowed(url):
+        raise FetchRefused("host_not_allowed")
+    try:
+        addresses = await resolver(_host(url))
+    except (OSError, UnicodeError):
+        raise FetchRefused("unresolvable") from None
+    if not addresses or not all(ip_is_public(address) for address in addresses):
+        raise FetchRefused("private_address")
+    return addresses
+
+
+class _PinnedBackend(httpcore.AsyncNetworkBackend):
+    """Resolves and checks again at connect time, then connects to the checked
+    address. TLS still verifies the certificate against the hostname: httpcore
+    takes the SNI and verification name from the request, not the socket."""
+
+    def __init__(self, resolver: Resolver):
+        self._resolver = resolver
+        self._inner = httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        addresses = await self._resolver(host)
+        if not addresses or not all(ip_is_public(address) for address in addresses):
+            raise httpcore.ConnectError(f"{host} resolves to a non-public address")
+        return await self._inner.connect_tcp(
+            addresses[0], port, timeout=timeout, local_address=local_address, socket_options=socket_options
+        )
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise httpcore.ConnectError("unix sockets are not reachable from a job link")
+
+    async def sleep(self, seconds):
+        await self._inner.sleep(seconds)
+
+
+def pinned_transport(resolver: Resolver) -> httpx.AsyncHTTPTransport:
+    """An httpx transport whose connections go only to checked addresses.
+
+    httpx does not expose httpcore's network backend, so the pool is rebuilt
+    with the same TLS context and the pinned backend. A transport passed to
+    AsyncClient also turns off environment proxies, which a guard must not
+    route through.
+    """
+    transport = httpx.AsyncHTTPTransport(retries=0)
+    pool = getattr(transport, "_pool", None)
+    if pool is None:  # pragma: no cover - a future httpx; fail closed
+        raise RuntimeError("httpx transport internals changed; refusing an unpinned fetch")
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=pool._ssl_context,
+        max_connections=4,
+        keepalive_expiry=5.0,
+        network_backend=_PinnedBackend(resolver),
+    )
+    return transport
+
+
+async def guarded_get(
+    url: str,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    resolver: Optional[Resolver] = None,
+    accept: str = "application/json, text/html;q=0.9",
+    conditional: Optional[dict[str, Optional[str]]] = None,
+) -> FetchResult:
+    """GET `url` under every rule in the module docstring. `conditional` may
+    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
+    resolver = resolver or system_resolver
+    extra = {
+        name: checked
+        for name, value in (conditional or {}).items()
+        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
+    }
+
+    async def run() -> FetchResult:
+        async with httpx.AsyncClient(
+            transport=transport or pinned_transport(resolver),
+            follow_redirects=False,
+            timeout=httpx.Timeout(TIMEOUT_SECONDS),
+            headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity", **extra},
+        ) as client:
+            current = url
+            for hop in range(MAX_REDIRECTS + 1):
+                await check_destination(current, resolver)
+                async with client.stream("GET", current) as response:
+                    # httpx counts a 304 as a redirect; for a conditional GET it
+                    # is the answer.
+                    if response.is_redirect and response.status_code != 304:
+                        location = response.headers.get("location")
+                        if not location or hop == MAX_REDIRECTS:
+                            raise FetchRefused("too_many_redirects" if location else "bad_redirect")
+                        current = urljoin(current, location)
+                        continue
+                    # A compressed body is read raw and counted as it arrives: a
+                    # decoded stream would inflate each chunk before the cap
+                    # could see it. `_decoded` then inflates it under the cap.
+                    encoding = response.headers.get("content-encoding", "").strip().lower()
+                    chunks = response.aiter_bytes() if encoding in ("", "identity") else response.aiter_raw()
+                    body = bytearray()
+                    async for chunk in chunks:
+                        body.extend(chunk)
+                        if len(body) > MAX_BODY_BYTES:
+                            raise FetchRefused("body_too_large")
+                    return FetchResult(
+                        status=response.status_code,
+                        url=current,
+                        body=_decoded(bytes(body), encoding),
+                        content_type=response.headers.get("content-type", ""),
+                        etag=_validator(response.headers.get("etag")),
+                        last_modified=_validator(response.headers.get("last-modified")),
+                    )
+        raise FetchRefused("too_many_redirects")  # pragma: no cover - loop always returns or raises
+
+    try:
+        return await asyncio.wait_for(run(), timeout=TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        raise FetchFailed("timeout") from None
+    except httpx.HTTPError as exc:
+        raise FetchFailed(type(exc).__name__) from None
+
+
+def loggable(url: str) -> str:
+    """A URL with its query string and fragment removed, for logs (spec §5)."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.hostname or ''}{parts.path}"

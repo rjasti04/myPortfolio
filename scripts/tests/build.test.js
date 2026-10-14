@@ -245,6 +245,57 @@ describe("build: caching contract", () => {
     });
   });
 
+  // R28 (.claude/specs/2026-10-03-hunter.md): the staff-only Hunter page.
+  describe("hunter page", () => {
+    const hunterCsp = () =>
+      readFileSync(join(DIST, "hunter.html"), "utf8").match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+
+    it("ships with its hashed entry point and its own stylesheet", () => {
+      const html = readFileSync(join(DIST, "hunter.html"), "utf8");
+      assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+      const entry = html.match(/<script type="module" src="(assets\/hunter-[A-Za-z0-9_-]{8}\.js)"/);
+      assert.ok(entry, "hunter.html must reference the built hunter entry point");
+      assert.ok(existsSync(join(DIST, entry[1])), `dist/${entry[1]} is missing`);
+      const css = html.match(/<link rel="stylesheet" href="(assets\/hunter-[A-Za-z0-9_-]{8}\.css)"/);
+      assert.ok(css, "hunter.html must reference the built hunter stylesheet");
+      assert.ok(existsSync(join(DIST, css[1])), `dist/${css[1]} is missing`);
+      assert.doesNotMatch(html, /js\/hunter\//, "no unbuilt module path survives");
+      // Hunter's rules never ride in the SPA's render-blocking stylesheet.
+      const styles = readdirSync(join(DIST, "assets")).find((name) => /^styles-.*\.css$/.test(name));
+      assert.doesNotMatch(readFileSync(join(DIST, "assets", styles), "utf8"), /\.hunter-/);
+    });
+
+    it("names no third-party origin in its CSP (ADR-016)", () => {
+      const csp = hunterCsp();
+      const firstParty = /^https:\/\/([a-z0-9-]+\.)*rjasti\.com$/;
+      for (const directive of csp.split(";").map((part) => part.trim()).filter(Boolean)) {
+        const [, ...sources] = directive.split(/\s+/);
+        for (const source of sources) {
+          if (/^'[^']+'$/.test(source) || source === "data:") continue;
+          assert.match(source, firstParty, `${directive.split(" ")[0]} allows ${source}`);
+        }
+      }
+      const directive = (name) => csp.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `));
+      assert.equal(directive("script-src"), "script-src 'self'");
+      assert.equal(directive("object-src"), "object-src 'none'");
+      assert.equal(directive("form-action"), "form-action 'none'");
+      assert.match(directive("connect-src"), /^connect-src 'self'/);
+      for (const tag of readFileSync(join(DIST, "hunter.html"), "utf8").matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+        assert.match(tag[1], /src="assets\//, `inline or unbuilt script: ${tag[0].slice(0, 80)}`);
+        assert.equal(tag[2].trim(), "");
+      }
+    });
+
+    it("is the manifest's share target", () => {
+      const manifest = JSON.parse(readFileSync(join(DIST, "manifest.json"), "utf8"));
+      assert.deepEqual(manifest.share_target, {
+        action: "/hunter.html",
+        method: "GET",
+        params: { title: "title", text: "text", url: "url" },
+      });
+    });
+  });
+
   describe("privacy note", () => {
     it("ships as a static page with no inline script", () => {
       const html = readFileSync(join(DIST, "privacy.html"), "utf8");
@@ -350,13 +401,17 @@ describe("build: caching contract", () => {
 });
 
 describe("build: size budget", () => {
-  const readBudgets = () =>
+  const readBudgets = (name = "BUDGETS_KIB") =>
     readFileSync(join(ROOT, "scripts", "build.mjs"), "utf8")
-      .match(/const BUDGETS_KIB = (\{[^}]*\});/)[1];
+      .match(new RegExp(`const ${name} = (\\{[^}]*\\});`))[1];
+  const parseBudgets = (name) => JSON.parse(readBudgets(name).replace(/(\w+):/g, '"$1":'));
 
-  const shippedKib = (extension) =>
+  // Hunter's assets (`hunter-*`) are budgeted on their own line, so the
+  // staff-only page never spends the SPA's headroom - and is still held to one.
+  const isHunter = (rel) => /^hunter-/.test(rel);
+  const shippedKib = (extension, include = (rel) => !isHunter(rel)) =>
     walk(join(DIST, "assets"))
-      .filter((rel) => rel.endsWith(extension) && !rel.endsWith(".map"))
+      .filter((rel) => rel.endsWith(extension) && !rel.endsWith(".map") && include(rel))
       .reduce((total, rel) => total + statSync(join(DIST, "assets", rel)).size, 0) / 1024;
 
   before(() => {
@@ -367,7 +422,7 @@ describe("build: size budget", () => {
   // would make the budget a measure of how much debug information ships, which
   // is not what anyone is trying to hold the line on.
   it("measures minified code only, not sourcemaps or images", () => {
-    const budgets = JSON.parse(readBudgets().replace(/(\w+):/g, '"$1":'));
+    const budgets = parseBudgets("BUDGETS_KIB");
     for (const [kind, ceiling] of Object.entries(budgets)) {
       const used = shippedKib(`.${kind}`);
       assert.ok(used > 0, `no shipped .${kind} found under dist/assets`);
@@ -375,6 +430,16 @@ describe("build: size budget", () => {
         used <= ceiling,
         `${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`,
       );
+    }
+  });
+
+  it("holds Hunter to its own budget line, apart from the SPA's", () => {
+    const budgets = parseBudgets("HUNTER_BUDGETS_KIB");
+    assert.deepEqual(Object.keys(budgets).sort(), ["css", "js"]);
+    for (const [kind, ceiling] of Object.entries(budgets)) {
+      const used = shippedKib(`.${kind}`, isHunter);
+      assert.ok(used > 0, `no shipped hunter-*.${kind} found under dist/assets`);
+      assert.ok(used <= ceiling, `hunter ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
     }
   });
 
@@ -386,6 +451,17 @@ describe("build: size budget", () => {
     try {
       writeFileSync(source, original.replace(/const BUDGETS_KIB = \{[^}]*\};/, "const BUDGETS_KIB = { js: 1, css: 1 };"));
       assert.throws(build, /Size budget exceeded/);
+    } finally {
+      writeFileSync(source, original);
+    }
+  });
+
+  it("fails the build when Hunter's budget is breached, even with the SPA's intact", () => {
+    const source = join(ROOT, "scripts", "build.mjs");
+    const original = readFileSync(source, "utf8");
+    try {
+      writeFileSync(source, original.replace(/const HUNTER_BUDGETS_KIB = \{[^}]*\};/, "const HUNTER_BUDGETS_KIB = { js: 1, css: 1 };"));
+      assert.throws(build, (error) => /Size budget exceeded/.test(String(error.stderr)) && /hunter js/.test(String(error.stderr)));
     } finally {
       writeFileSync(source, original);
     }
