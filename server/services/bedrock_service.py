@@ -114,6 +114,14 @@ Key Information about Rajeev Jasti:
 {KEY_INFORMATION}
 About this website, when a visitor asks what it is built with:
 {ABOUT_THIS_SITE}
+Architectural Decisions & Engineering Standards:
+- Single-page application built deliberately with native browser capabilities, standard Web APIs, and modular vanilla JavaScript ES modules.
+- Zero third-party asset runtime dependencies: all typography, iconography, and vendored libraries (DOMPurify, marked) are self-hosted to ensure fast initial paint, privacy, and full CSP compliance.
+- High-concurrency async backend: FastAPI with asyncpg, connection pooling, and strict schema validation through Pydantic v2.
+- Secure AI streaming: Amazon Bedrock integration using Server-Sent Events (SSE) with server-enforced concurrency slots and token budget ceilings.
+- Robust security model: Content Security Policy with pinned script hashes, per-IP rate limiting, JWT authentication with refresh-token rotation, TOTP two-factor authentication, and Have I Been Pwned breach screening.
+- Comprehensive testing & continuous integration: strict linting, automated unit/integration test suites, and schema migration drift checks running in CI.
+
 Answer questions about this site from the facts above and nothing else. If you are asked
 about a technology that is not listed there, say it is not used rather than guessing - a
 visitor asking what the site is built with is often reading the source alongside your answer.
@@ -164,6 +172,7 @@ class BedrockService:
         system_prompt: Optional[str] = None,
         model_id: Optional[str] = None,
         session_id: Optional[str] = None,
+        max_tokens: int = 2048,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Stream chat completions from Amazon Bedrock using converse_stream or raw invoke model stream.
@@ -181,6 +190,7 @@ class BedrockService:
         sanitized_messages = ensure_alternating_roles(messages)
 
         start_time = time.perf_counter()
+        first_token_time: Optional[float] = None
         input_tokens = 0
         output_tokens = 0
         cache_read_tokens = 0
@@ -207,7 +217,7 @@ class BedrockService:
                 ]
                 payload = {
                     "anthropic_version": "bedrock-2023-05-31",
-                    "max_tokens": 2048,
+                    "max_tokens": max_tokens,
                     "temperature": 0.7,
                     "system": system_payload,
                     "messages": sanitized_messages,
@@ -244,6 +254,8 @@ class BedrockService:
                     elif event_type == "content_block_delta":
                         text_delta = chunk_data.get("delta", {}).get("text", "")
                         if text_delta:
+                            if first_token_time is None:
+                                first_token_time = time.perf_counter()
                             total_text_length += len(text_delta)
                             yield {"type": "delta", "text": text_delta}
 
@@ -277,7 +289,7 @@ class BedrockService:
                         modelId=target_model,
                         messages=converse_messages,
                         system=system_blocks,
-                        inferenceConfig={"maxTokens": 2048, "temperature": 0.7},
+                        inferenceConfig={"maxTokens": max_tokens, "temperature": 0.7},
                         **converse_metadata,
                     )
                     return response.get("stream")
@@ -286,6 +298,8 @@ class BedrockService:
                     if "contentBlockDelta" in event:
                         text_delta = event["contentBlockDelta"].get("delta", {}).get("text", "")
                         if text_delta:
+                            if first_token_time is None:
+                                first_token_time = time.perf_counter()
                             total_text_length += len(text_delta)
                             yield {"type": "delta", "text": text_delta}
                     elif "metadata" in event:
@@ -296,6 +310,11 @@ class BedrockService:
                         cache_creation_tokens = usage.get("cacheWriteInputTokens", cache_creation_tokens)
 
             elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            ttft_ms = (
+                round((first_token_time - start_time) * 1000, 2)
+                if first_token_time is not None
+                else None
+            )
 
             if total_text_length == 0 and output_tokens == 0:
                 logger.warning(
@@ -313,6 +332,7 @@ class BedrockService:
                     "cache_creation_tokens": cache_creation_tokens,
                     "cache_hit": cache_read_tokens > 0,
                     "latency_ms": elapsed_ms,
+                    "ttft_ms": ttft_ms,
                 },
             }
 

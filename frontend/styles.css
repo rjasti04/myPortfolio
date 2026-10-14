@@ -3773,6 +3773,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background: var(--accent-fill);
   border-color: var(--accent-fill);
   color: var(--on-accent);
+  box-shadow: var(--elev-1);
 }
 
 /* --on-accent-hover on the hover face: white on the light theme (4.73:1,
@@ -3782,8 +3783,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
   color: var(--on-accent-hover);
-  box-shadow: var(--glass-rim), var(--glow-md);
   transform: translateY(-2px);
+}
+
+.home-btn--solid:hover {
+  box-shadow: var(--glow-md);
 }
 
 /* ── The outline pill stays the secondary while hovered ──
@@ -3856,8 +3860,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 
 .home-social:hover {
   background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--on-accent);
-  box-shadow: var(--glass-rim), var(--glow-md);
+  box-shadow: var(--glow-md);
   transform: translateY(-2px);
 }
 
@@ -6055,7 +6060,7 @@ body.dark-theme .skill-group:hover {
   background: var(--accent-fill);
   border-color: transparent;
   color: var(--on-accent);
-  box-shadow: var(--glass-rim), var(--elev-2);
+  box-shadow: var(--elev-2);
 }
 
 /* Shine effect pseudo-element. Primary only - a sweep on both read as two
@@ -6073,7 +6078,7 @@ body.dark-theme .skill-group:hover {
 
 .hero-buttons .btn:not(.btn-outline):hover {
   background: var(--accent-hover);
-  box-shadow: var(--glass-rim), var(--glow-lg);
+  box-shadow: var(--glow-lg);
   transform: translateY(-2px);
   color: var(--on-accent-hover);
 }
@@ -6248,6 +6253,10 @@ header.scrolled .logo-text:hover {
   background: var(--accent-soft);
   font-size: var(--text-xs);
   flex-shrink: 0;
+}
+
+.skill-tags + .skill-group-label {
+  margin-top: var(--space-md);
 }
 
 .skill-tags {
@@ -8346,7 +8355,11 @@ body:not(.dark-theme) .site-backdrop::before {
   color: var(--on-accent);
   background: var(--accent-fill);
   border-color: var(--control-accent-border);
-  box-shadow: var(--glass-rim), var(--elev-1);
+  box-shadow: var(--elev-1);
+}
+
+.app-filter-chip[aria-pressed='true']:hover {
+  box-shadow: var(--elev-1);
 }
 
 .app-filter-count {
@@ -8424,7 +8437,7 @@ a.app-tile:active {
    --elev-1's hairline ring; a third line across the middle turned every tile
    into two stacked boxes. The scrim's dark edge does that dividing now. */
 .app-tile-media {
-  display: block;
+  display: none;
   position: relative;
   aspect-ratio: 1200 / 630;
   overflow: hidden;
@@ -9836,7 +9849,7 @@ nav a:focus-visible .nav-shortcut {
   font-weight: var(--weight-bold);
   color: var(--on-accent);
   background: var(--accent-fill);
-  border: 1px solid transparent;
+  border: 1px solid var(--accent-fill);
   border-radius: var(--radius-full);
   box-shadow: var(--glass-rim);
   cursor: pointer;
@@ -9844,17 +9857,29 @@ nav a:focus-visible .nav-shortcut {
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
     opacity var(--motion-fast) var(--ease-standard);
 }
 
 .act-refresh:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
   color: var(--on-accent-hover);
 }
 
 .act-refresh:disabled {
   cursor: progress;
   opacity: 0.65;
+}
+
+body:not(.dark-theme) .act-refresh {
+  border-color: var(--accent-fill);
+  box-shadow: var(--elev-1);
+}
+
+body:not(.dark-theme) .act-refresh:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  box-shadow: var(--glow-md);
 }
 
 /* At rest Refresh wears the outline. The stream keeps this page current, so
@@ -9877,6 +9902,16 @@ nav a:focus-visible .nav-shortcut {
 
 #activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh:hover:not(:disabled) {
   background: var(--accent-soft);
+}
+
+body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh {
+  border-color: var(--control-accent-border);
+  box-shadow: none;
+}
+
+body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-state="error"])) .act-refresh:hover:not(:disabled) {
+  border-color: var(--control-accent-border);
+  box-shadow: none;
 }
 
 /* Tier 3. */
@@ -10373,7 +10408,7 @@ nav a:focus-visible .nav-shortcut {
 .act-path-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--fam-nav-soft);
+  background: var(--accent-soft);
   border-radius: inherit;
   z-index: 0;
 }

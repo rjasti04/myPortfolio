@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-/* The Activity section's two tabs, on the real index.html markup: Session
-   activity by default, and App activity - the admin page's Overview over the
-   /analytics/app routes - accessible to all visitors without login. */
+/* The Activity section's two tabs, on the real index.html markup: App
+   activity by default, and Session activity - the visitor's own visit
+   log - accessible to all visitors without login. */
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -34,7 +34,14 @@ describe('Activity tabs', () => {
     new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true })
   );
 
+  const realSetInterval = globalThis.setInterval;
+
   before(async () => {
+    globalThis.setInterval = (...args) => {
+      const timer = realSetInterval(...args);
+      timer.unref?.();
+      return timer;
+    };
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     dom = new JSDOM(html, { url: 'https://rjasti.com/', pretendToBeVisual: true });
     global.window = dom.window;
@@ -60,6 +67,7 @@ describe('Activity tabs', () => {
   });
 
   after(() => {
+    globalThis.setInterval = realSetInterval;
     dom.window.close();
     for (const name of ['window', 'document', 'localStorage', 'sessionStorage', 'getComputedStyle',
       'requestAnimationFrame', 'MutationObserver', 'HTMLElement', 'Element', 'Event', 'fetch']) {
@@ -72,12 +80,12 @@ describe('Activity tabs', () => {
     respond = reports;
   });
 
-  it('opens on Session activity, with App activity hidden', () => {
-    assert.equal($('act-tab-session').getAttribute('aria-selected'), 'true');
-    assert.equal(visible('act-panel-session'), true);
-    assert.equal(visible('act-panel-app'), false);
-    assert.equal($('act-tab-app').tabIndex, -1);
-    assert.equal($('admin-css').hasAttribute('disabled'), true, 'the report styles wait for the tab');
+  it('opens on App activity as the default tab, with Session activity hidden', () => {
+    assert.equal($('act-tab-app').getAttribute('aria-selected'), 'true');
+    assert.equal(visible('act-panel-app'), true);
+    assert.equal(visible('act-panel-session'), false);
+    assert.equal($('act-tab-session').tabIndex, -1);
+    assert.equal($('admin-css').hasAttribute('disabled'), true, 'the report styles wait for the tab to load');
   });
 
   it('loads the overview without requiring sign-in when App activity tab is opened', async () => {
@@ -111,13 +119,26 @@ describe('Activity tabs', () => {
     assert.equal($('app-act-window').querySelector('[data-days="7"]').getAttribute('aria-pressed'), 'true');
 
     calls.length = 0;
-    key('ArrowLeft');
+    key('ArrowRight');
     assert.equal(document.activeElement, $('act-tab-session'));
     assert.equal(visible('act-panel-session'), true);
-    key('End');
+    key('Home');
     await settle();
     assert.equal(document.activeElement, $('act-tab-app'));
     assert.deepEqual(appCalls(), [], 'figures already on screen are not refetched');
+  });
+
+  it('switches views when clicking tabs', async () => {
+    $('act-tab-session').click();
+    assert.equal($('act-tab-session').getAttribute('aria-selected'), 'true');
+    assert.equal(visible('act-panel-session'), true);
+    assert.equal(visible('act-panel-app'), false);
+
+    $('act-tab-app').click();
+    await settle();
+    assert.equal($('act-tab-app').getAttribute('aria-selected'), 'true');
+    assert.equal(visible('act-panel-app'), true);
+    assert.equal(visible('act-panel-session'), false);
   });
 
   it('refresh button forces a reload of the current window', async () => {

@@ -18,6 +18,7 @@ from server.routes import (
     hunter_export_routes,
     hunter_routes,
     system_routes,
+    dev_routes,
 )
 from server.config import settings
 from server.config.settings import origins, CORS_ORIGIN_REGEX
@@ -150,6 +151,7 @@ routers = [
     hunter_automation_routes.router,
     hunter_discovery_routes.router,
     system_routes.router,
+    dev_routes.router,
 ]
 
 for router in routers:

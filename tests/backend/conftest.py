@@ -69,6 +69,12 @@ async def async_client(setup_db):
         yield client
 
 
+@pytest_asyncio.fixture
+async def db_session(setup_db):
+    async with TestingSessionLocal() as session:
+        yield session
+
+
 # --- email verification -----------------------------------------------------
 # Registration now issues a verification link and login refuses an unconfirmed
 # address. The mail helper is patched once here to record the token rather than

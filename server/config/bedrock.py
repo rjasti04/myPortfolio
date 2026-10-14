@@ -14,6 +14,7 @@ bedrock_config = Config(
     connect_timeout=10,
     read_timeout=BEDROCK_TIMEOUT_SECONDS,
     retries={"max_attempts": 2, "mode": "standard"},
+    max_pool_connections=max(10, CHAT_MAX_CONCURRENCY * 2),
 )
 
 # Boto3 Bedrock client. Inference only: nothing here calls the control plane.
@@ -62,9 +63,10 @@ class BedrockSlot:
 
 async def acquire_bedrock_slot(
     busy_message: str = "AI service is busy. Try again shortly.",
+    timeout: float = 0.5,
 ) -> BedrockSlot:
     try:
-        await asyncio.wait_for(bedrock_semaphore.acquire(), timeout=0.1)
+        await asyncio.wait_for(bedrock_semaphore.acquire(), timeout=timeout)
     except asyncio.TimeoutError:
         raise HTTPException(429, busy_message) from None
     return BedrockSlot()
