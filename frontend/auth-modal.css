@@ -244,7 +244,9 @@
   transition: border-color var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard), color var(--motion-base) var(--ease-standard);
 }
 
-.nav-user-profile:hover {
+/* Open reads like hover held down, so the avatar shows which menu is up. */
+.nav-user-profile:hover,
+.nav-user-profile[aria-expanded="true"] {
   border-color: var(--accent-mild);
   background-color: var(--accent-soft);
   box-shadow: var(--glass-rim);
@@ -283,9 +285,9 @@
   -webkit-backdrop-filter: var(--glass-filter);
   border: 1px solid var(--sheen-edge-strong);
   border-radius: var(--radius-lg);
-  min-width: 200px;
+  min-width: 220px;
   box-shadow: var(--glass-rim), var(--elev-4);
-  padding: 12px;
+  padding: var(--space-xs);
   opacity: 0;
   visibility: hidden;
   transform: translateY(-8px);
@@ -308,8 +310,9 @@
   gap: 8px;
   width: 100%;
   text-align: left;
-  padding: 10px 16px;
-  border-radius: 8px;
+  min-height: 40px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
   background: transparent;
   border: none;
   color: var(--text);
@@ -334,6 +337,44 @@
 .nav-dropdown-item:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+/* One icon column, so the labels start on one line whatever the glyph. */
+.nav-dropdown-item i {
+  width: 1.25em;
+  text-align: center;
+}
+
+.nav-dropdown-item--danger {
+  color: var(--color-error);
+}
+
+.nav-dropdown-item--danger:hover,
+.nav-dropdown-item--danger:focus-visible {
+  background-color: color-mix(in srgb, var(--color-error) 12%, transparent);
+  color: var(--color-error);
+}
+
+.nav-dropdown-head {
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.nav-dropdown-head strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.nav-dropdown-sep {
+  margin: var(--space-2xs) var(--space-xs);
+  border: 0;
+  border-top: 1px solid var(--sheen-edge-strong);
 }
 
 /* --- Auth Modal Enhancement Styles --- */
@@ -868,7 +909,9 @@
 }
 
 .btn-revoke-session:hover:not(:disabled) {
-  background: var(--color-error);
+  /* -fill, not --color-error, which turns lighter in dark (COL-1). */
+  background: var(--color-error-fill);
+  border-color: var(--color-error-fill);
   color: var(--on-error);
 }
 

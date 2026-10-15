@@ -188,7 +188,7 @@ describe('Two-factor authentication UI', () => {
 
     const btn = $('nav-2fa-btn');
     assert.ok(btn, 'the nav dropdown should carry a 2FA control');
-    assert.match(btn.textContent, /Setup 2FA/);
+    assert.match(btn.textContent, /Set up 2FA/);
 
     calls = [];
     await settle(async () => {

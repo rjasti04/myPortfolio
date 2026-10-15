@@ -1872,9 +1872,11 @@ body:not(.dark-theme) .token-number {
    divider goes red with it rather than staying a grey seam through the fill. */
 .theme-chip-remove:hover,
 .theme-chip-remove:focus-visible {
-  border-left-color: var(--color-error);
-  background: var(--color-error);
-  color: var(--on-accent-inverse);
+  /* The -fill token: --color-error turns lighter in dark (COL-1), and white
+     on it fell under 4.5:1. */
+  border-left-color: var(--color-error-fill);
+  background: var(--color-error-fill);
+  color: var(--on-error);
 }
 
 /* ── Naming a theme ──
@@ -8638,6 +8640,16 @@ a.app-tile:focus-visible .app-tile-cta {
   box-shadow: var(--glass-rim), var(--glow-md);
 }
 
+/* Light only, as .act-refresh: the light rim is a 90%-white inset top line,
+   which on a solid fill reads as the fill stopping short of the edge. */
+body:not(.dark-theme) .app-tile-cta {
+  box-shadow: var(--elev-1);
+}
+
+body:not(.dark-theme) :is(a.app-tile:hover, a.app-tile:focus-visible) .app-tile-cta {
+  box-shadow: var(--glow-md);
+}
+
 .app-tile-cta i {
   transition: transform var(--motion-base) var(--ease-standard);
 }
@@ -9798,10 +9810,6 @@ nav a:focus-visible .nav-shortcut {
 .act-live[data-status="connected"] .act-live-dot {
   background: var(--color-success);
   animation: actBeat 2.4s var(--ease-standard) infinite;
-}
-
-.act-live[data-status="connecting"] .act-live-dot {
-  background: var(--color-warning-fill);
 }
 
 /* The stream used to map onerror back to "connecting", so a permanently dead
@@ -11822,7 +11830,8 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  padding: var(--space-sm) 10px;
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-sm);
   background: none;
   border: none;
   border-radius: var(--radius-xs);
@@ -11838,9 +11847,25 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   background: var(--accent-soft);
 }
 
+.session-dropdown-menu .dropdown-item i {
+  width: 1.25em;
+  text-align: center;
+}
+
+/* Delete reads as destructive before the pointer reaches it, as in the
+   account menu, not only on hover. */
+.session-dropdown-menu .dropdown-item.danger {
+  color: var(--color-error);
+}
+
 .session-dropdown-menu .dropdown-item.danger:hover {
   background: color-mix(in srgb, var(--color-error) 12%, transparent);
-  color: var(--color-error);
+}
+
+@media (pointer: coarse) {
+  .session-dropdown-menu .dropdown-item {
+    min-height: var(--min-touch-target);
+  }
 }
 
 .session-rename-input {

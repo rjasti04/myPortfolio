@@ -24,7 +24,7 @@ window.addEventListener('unhandledrejection', (event) => {
 
   const message = String(event.reason?.message ?? event.reason ?? '');
   if (/fetch|network/i.test(message)) {
-    showToast('Network error. Please check your connection.', 'error');
+    showToast("Can't reach the server. Check your connection and try again.", 'error');
     event.preventDefault();
   }
 });

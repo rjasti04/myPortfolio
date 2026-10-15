@@ -6,8 +6,8 @@ import { triggerConfetti, confettiPresets } from "./confetti.js";
 // Constants
 const SUBMIT_TIMEOUT_MS = 10000;
 const CONTACT_FIELD_SELECTOR = '.floating-label-group input[id], .floating-label-group textarea[id]';
-const CONTACT_FORM_SUBMIT_LABEL = 'Send Message <i class="fas fa-paper-plane"></i>';
-const CONTACT_FORM_SENDING_LABEL = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+const CONTACT_FORM_SUBMIT_LABEL = 'Send message <i class="fas fa-paper-plane"></i>';
+const CONTACT_FORM_SENDING_LABEL = '<i class="fas fa-spinner fa-spin"></i> Sending…';
 const COPY_RESET_MS = 2000;
 const COUNTER_WARN_RATIO = 0.9;
 
@@ -129,7 +129,7 @@ function copyEmailToClipboard() {
   copyText(CONTACT_EMAIL)
     .then(() => {
       if (statusText) {
-        statusText.textContent = "Copied!";
+        statusText.textContent = "Copied";
         copyEmailBtn.dataset.copied = "true";
         clearTimeout(copyEmailResetTimer);
         copyEmailResetTimer = setTimeout(() => {
@@ -139,12 +139,12 @@ function copyEmailToClipboard() {
       }
       // The toast is visual-first; this is what a screen reader hears.
       if (liveRegion) liveRegion.textContent = `${CONTACT_EMAIL} copied to clipboard.`;
-      showToast("Email copied to clipboard.", "success");
+      showToast("Email address copied.", "success");
       trackEvent("copy_email", { success: true });
     })
     .catch(() => {
-      if (liveRegion) liveRegion.textContent = "Copy failed. Please copy the address manually.";
-      showToast("Clipboard copy failed. Please copy the email manually.", "error");
+      if (liveRegion) liveRegion.textContent = "Couldn't copy. Select the address and copy it yourself.";
+      showToast("Couldn't copy. Select the address and copy it yourself.", "error");
       trackEvent("copy_email", { success: false, reason: "exception" });
     });
 }
@@ -161,7 +161,7 @@ function copyPhoneToClipboard() {
   copyText(CONTACT_PHONE)
     .then(() => {
       if (statusText) {
-        statusText.textContent = "Copied!";
+        statusText.textContent = "Copied";
         copyPhoneBtn.dataset.copied = "true";
         clearTimeout(copyPhoneResetTimer);
         copyPhoneResetTimer = setTimeout(() => {
@@ -170,12 +170,12 @@ function copyPhoneToClipboard() {
         }, COPY_RESET_MS);
       }
       if (liveRegion) liveRegion.textContent = `${CONTACT_PHONE} copied to clipboard.`;
-      showToast("Phone number copied to clipboard.", "success");
+      showToast("Phone number copied.", "success");
       trackEvent("copy_phone", { success: true });
     })
     .catch(() => {
-      if (liveRegion) liveRegion.textContent = "Copy failed. Please copy the phone number manually.";
-      showToast("Clipboard copy failed. Please copy the phone number manually.", "error");
+      if (liveRegion) liveRegion.textContent = "Couldn't copy. Select the number and copy it yourself.";
+      showToast("Couldn't copy. Select the number and copy it yourself.", "error");
       trackEvent("copy_phone", { success: false, reason: "exception" });
     });
 }
@@ -220,7 +220,7 @@ function initContactPrompts() {
       if (!isReplaceable) {
         messageField.focus();
         messageField.setSelectionRange(current.length, current.length);
-        showToast("Your draft is kept - add to it below.", "info");
+        showToast("Your draft is still here.", "info");
         return;
       }
 
@@ -313,14 +313,14 @@ export function initContactForm() {
     if (typeof window.fetch !== "function") return;
     event.preventDefault();
     if (!validateAllFields(contactForm)) {
-      setFormStatus(contactStatus, "Please check the highlighted fields.", "error");
+      setFormStatus(contactStatus, "Fix the highlighted fields, then send again.", "error");
       return;
     }
 
     // Check network status
     if (!isNetworkOnline()) {
-      setFormStatus(contactStatus, "You appear to be offline. Please check your connection.", "error");
-      showToast("No internet connection detected.", "error");
+      setFormStatus(contactStatus, "You're offline. Reconnect and try again.", "error");
+      showToast("You're offline. Reconnect and try again.", "error");
       return;
     }
 
@@ -416,8 +416,8 @@ export function initContactForm() {
         native_fallback: false,
         transport: viaFirstParty ? "first_party" : "formsubmit",
       });
-      setFormStatus(contactStatus, "Message sent successfully. Thanks for reaching out.", "success");
-      showToast("Message sent successfully.", "success");
+      setFormStatus(contactStatus, "Message sent. Thanks for reaching out.", "success");
+      showToast("Message sent.", "success");
       
       // Trigger confetti celebration
       try {
@@ -449,22 +449,22 @@ export function initContactForm() {
 
       const MESSAGES = {
         timeout: [
-          "That took longer than expected. Your message may still have arrived - "
-            + "check before resending, or email me directly.",
-          "Send timed out - check before resending.",
+          "That took longer than expected. Your message may still have arrived. "
+            + "Check your inbox before you resend, or email me directly.",
+          "Sending timed out. Check your inbox before you resend.",
         ],
         rate_limited: [
-          "You have sent several messages recently. Please try again later, "
+          "Too many messages. Wait a few minutes, then send again, "
             + "or email me directly.",
-          "Too many messages - try again later.",
+          "Too many messages. Wait a few minutes, then send again.",
         ],
         rejected: [
-          "That message was not accepted. Please check the fields and try again.",
-          "Message not accepted - check the fields.",
+          "Check your name, email and message, then send again.",
+          "Check your name, email and message.",
         ],
         network: [
-          "Could not reach the mail service. Please try again, or email me directly.",
-          "Could not send. Please try again.",
+          "Your message didn't send. Try again, or email inboxtorj@gmail.com.",
+          "Your message didn't send. Try again.",
         ],
       };
       const [statusMessage, toastMessage] = MESSAGES[reason];

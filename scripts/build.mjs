@@ -275,7 +275,22 @@ const SKIP_DIRS = new Set(["tests"]);
    sheen, specular rim bevels, vibrancy filters, and dense fills) across
    containers, cards, pills, modals, and control surfaces. Measured 324.6 KiB,
    leaving 1.4 KiB of CSS headroom; JS stays inside 426. */
-const BUDGETS_KIB = { js: 426, css: 326 };
+/* CSS raised 326 -> 328 for the dropdown pass (2026-10-14). Native selects
+   on /cron, /crypto, /json and /diff took the OS chevron at 26-40px with no
+   focus ring on two of them; one drawn chevron, hover, disabled and focus
+   rule now lives once in app-shared.css, and once more in admin.css for the
+   admin and Hunter selects, with a hover edge for both. The account menu
+   gains a who-is-signed-in head, grouped sections and a danger item; the
+   chat menu's Delete reads red at rest. +2.0 KiB, 325.2 -> 327.2 KiB. The
+   only CSS trim was the dead .act-live connecting-dot rule (~0.1 KiB;
+   paintLive sets connected or error only) - the account menu's removed
+   inline tint was JS, not CSS. Nothing else trims without dropping one of
+   the fixes. Leaves 0.8 KiB of CSS headroom; JS stays inside 426. The
+   button-fill pass the same day spent +0.4 KiB of it, unraised: light-only
+   elevation for .admin-btn--primary, .app-tile-cta and the pressed
+   .admin-window-btn, the primary's edge following its hover fill, and -fill
+   error tokens on two red hovers. 327.7 KiB, leaving 0.3 KiB. */
+const BUDGETS_KIB = { js: 426, css: 328 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

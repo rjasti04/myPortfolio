@@ -278,6 +278,11 @@
   box-shadow: var(--glass-rim), var(--elev-1);
 }
 
+/* Light only, as .admin-btn--primary: no white rim line on the solid fill. */
+body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
+  box-shadow: var(--elev-1);
+}
+
 .admin-updated {
   color: var(--muted);
   font-size: var(--text-xs);
@@ -1066,6 +1071,28 @@
   outline: none;
 }
 
+/* The OS chevron differed per browser and vanished on some fills. One drawn
+   in the text colour, for the admin filters and every Hunter select
+   (select.hunter-input outranks hunter.css's later background shorthand). */
+.admin-select,
+select.hunter-input {
+  appearance: none;
+  padding-right: var(--space-2xl);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+/* The admin select is borderless inside its pill, so the pill takes the edge. */
+.admin-field:hover,
+select.hunter-input:hover {
+  border-color: var(--accent-mild);
+}
+
 .admin-btn {
   display: inline-flex;
   align-items: center;
@@ -1101,9 +1128,21 @@
   border-color: var(--accent-fill);
 }
 
+/* The edge follows the fill; it stayed --accent-fill round the darker hover. */
 .admin-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
   color: var(--on-accent-hover);
+}
+
+/* Light only, as .act-refresh: the light rim's 90%-white inset top line read
+   as the fill stopping short of the edge. */
+body:not(.dark-theme) .admin-btn--primary {
+  box-shadow: var(--elev-1);
+}
+
+body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
+  box-shadow: var(--glow-md);
 }
 
 .admin-btn--accent {

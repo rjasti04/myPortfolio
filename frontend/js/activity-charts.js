@@ -169,8 +169,8 @@ export function renderPaths(
     // failure indistinguishable from an empty session, on a panel whose whole
     // job is to report what happened.
     root.innerHTML = failed
-      ? `<p class="act-paths-empty" data-state="error">Could not load where you went.
-           <span>Use Refresh to try again &mdash; your events keep recording either way.</span></p>`
+      ? `<p class="act-paths-empty" data-state="error">Couldn't load where you went.
+           <span>Select Refresh to try again. Your events are still being recorded.</span></p>`
       : `<p class="act-paths-empty">${escapeHTML(emptyText)}</p>`;
     return;
   }

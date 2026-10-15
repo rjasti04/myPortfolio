@@ -52,7 +52,7 @@ function setSubmitReadiness(btn, ready, reason) {
 
 function blockedBeforeSubmit(btn, errorEl, focusTarget) {
     if (!btn || btn.dataset.ready !== 'false') return false;
-    if (errorEl) errorEl.textContent = btn.dataset.blockedReason || 'Please complete every field.';
+    if (errorEl) errorEl.textContent = btn.dataset.blockedReason || 'Fill in every field.';
     if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
     return true;
 }
@@ -238,7 +238,7 @@ export async function initAuthUI() {
             if (container) container.hidden = false;
         } catch (e) {
             const errEl = document.getElementById('2fa-enable-error');
-            if (errEl) errEl.textContent = e.message || 'Failed to initialize 2FA setup.';
+            if (errEl) errEl.textContent = e.message || 'Couldn\'t start 2FA setup. Try again.';
         }
     });
 
@@ -548,7 +548,7 @@ export async function initAuthUI() {
             window.dispatchEvent(new Event('auth-changed'));
 
         } catch (err) {
-            loginError.textContent = err.message || 'Login failed. Please try again.';
+            loginError.textContent = err.message || "Couldn't sign you in. Try again.";
             // An unconfirmed address is a state the visitor can do something
             // about. Telling them why without offering the fix is how a
             // verification flow becomes a dead end.
@@ -576,7 +576,7 @@ export async function initAuthUI() {
         button.addEventListener('click', async () => {
             button.disabled = true;
             const original = button.textContent;
-            button.textContent = 'Sending...';
+            button.textContent = 'Sending…';
             try {
                 await resendVerification(email);
             } catch {
@@ -632,7 +632,7 @@ export async function initAuthUI() {
             const magicSuccess = document.getElementById('magic-link-success');
 
             try {
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Sending...';
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Sending…';
                 btn.disabled = true;
                 if (magicError) magicError.textContent = '';
                 if (magicSuccess) { magicSuccess.textContent = ''; magicSuccess.style.display = 'none'; }
@@ -645,7 +645,7 @@ export async function initAuthUI() {
                 }
                 magicLinkForm.reset();
             } catch (err) {
-                if (magicError) magicError.textContent = err.message || 'Failed to send magic link.';
+                if (magicError) magicError.textContent = err.message || 'Couldn\'t send the sign-in link. Try again.';
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -688,7 +688,7 @@ export async function initAuthUI() {
                 switchTab('login');
                 if (loginError) {
                     loginError.textContent =
-                        `${err.message || 'Invalid 2FA code.'} Please sign in again.`;
+                        `${err.message || 'Invalid 2FA code.'} Sign in again.`;
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -717,7 +717,7 @@ export async function initAuthUI() {
                 await enable2FA(currentPassword, code);
 
                 if (enableSuccess) {
-                    enableSuccess.textContent = '2FA successfully enabled!';
+                    enableSuccess.textContent = 'Two-factor authentication is on.';
                     enableSuccess.style.display = 'block';
                 }
                 twoFactorEnableForm.reset();
@@ -726,7 +726,7 @@ export async function initAuthUI() {
                     window.dispatchEvent(new Event('auth-changed'));
                 }, 1500);
             } catch (err) {
-                if (enableError) enableError.textContent = err.message || 'Failed to enable 2FA.';
+                if (enableError) enableError.textContent = err.message || 'Couldn\'t turn on 2FA. Try again.';
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -783,11 +783,11 @@ export async function initAuthUI() {
                 twoFactorDisableForm.reset();
                 updateTwoFactorDisableValidation();
                 closeAuthModal();
-                showToast('Two-factor authentication disabled.', 'success');
+                showToast('Two-factor authentication is off.', 'success');
                 window.dispatchEvent(new Event('auth-changed'));
             } catch (err) {
                 if (twoFactorDisableError) {
-                    twoFactorDisableError.textContent = err.message || 'Failed to disable 2FA.';
+                    twoFactorDisableError.textContent = err.message || 'Couldn\'t turn off 2FA. Try again.';
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -834,8 +834,8 @@ export async function initAuthUI() {
         revokeBtn.type = 'button';
         revokeBtn.className = 'btn-revoke-session';
         revokeBtn.dataset.sessionId = session.session_id;
-        revokeBtn.textContent = 'Revoke';
-        revokeBtn.setAttribute('aria-label', `Revoke the session on ${deviceType}`);
+        revokeBtn.textContent = 'Sign out';
+        revokeBtn.setAttribute('aria-label', `Sign out ${deviceType}`);
         revokeBtn.addEventListener('click', () => onRevoke(session, revokeBtn, deviceType));
 
         row.append(details, revokeBtn);
@@ -875,7 +875,7 @@ export async function initAuthUI() {
             renderSkeleton();
             const sessions = await fetchActiveSessions();
             if (!sessions || sessions.length === 0) {
-                note('No active sessions found.');
+                note('No other devices are signed in.');
                 return;
             }
 
@@ -884,22 +884,22 @@ export async function initAuthUI() {
                 // happen on a single click, in the same dialog where deleting
                 // the account correctly demands a password and a typed phrase.
                 const ok = await confirmAction({
-                    title: 'Revoke this session?',
+                    title: 'Sign out this device?',
                     body: `The session on ${deviceType} will be signed out immediately.`,
-                    confirmLabel: 'Revoke',
+                    confirmLabel: 'Sign out',
                 });
                 if (!ok) return;
 
                 const originalText = btn.textContent;
                 btn.disabled = true;
-                btn.textContent = 'Revoking...';
+                btn.textContent = 'Signing out…';
                 try {
                     await revokeSpecificSession(session.session_id);
                     await loadActiveSessionsUI();
-                    showToast('Session revoked.', 'success');
+                    showToast('Device signed out.', 'success');
                 } catch (e) {
-                    if (errEl) errEl.textContent = e.message || 'Failed to revoke session.';
-                    // Without this the row stayed disabled reading "Revoking..."
+                    if (errEl) errEl.textContent = e.message || 'Couldn\'t sign out that device. Try again.';
+                    // Without this the row stayed disabled reading "Signing out…"
                     // until the modal was closed and reopened - every other
                     // async handler in this file restores its button.
                     btn.disabled = false;
@@ -909,8 +909,8 @@ export async function initAuthUI() {
 
             container.replaceChildren(...sessions.map((session) => buildSessionRow(session, onRevoke)));
         } catch (e) {
-            if (errEl) errEl.textContent = e.message || 'Failed to load active sessions.';
-            note('Could not load your active sessions.');
+            if (errEl) errEl.textContent = e.message || 'Couldn\'t load your devices. Try again.';
+            note('Couldn\'t load your devices.');
         }
     }
 
@@ -919,21 +919,21 @@ export async function initAuthUI() {
         revokeOthersBtn.addEventListener('click', async () => {
             const errEl = document.getElementById('sessions-error');
             const ok = await confirmAction({
-                title: 'Log out all other devices?',
-                body: 'Every session except this one will be signed out immediately.',
+                title: 'Sign out other devices?',
+                body: 'Every device except this one will be signed out now.',
                 confirmLabel: 'Log them out',
             });
             if (!ok) return;
             try {
                 revokeOthersBtn.disabled = true;
-                revokeOthersBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Logging out...';
+                revokeOthersBtn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Signing out…';
                 await revokeOtherSessions();
                 await loadActiveSessionsUI();
             } catch (e) {
-                if (errEl) errEl.textContent = e.message || 'Failed to revoke other sessions.';
+                if (errEl) errEl.textContent = e.message || 'Couldn\'t sign out your other devices. Try again.';
             } finally {
                 revokeOthersBtn.disabled = false;
-                revokeOthersBtn.innerHTML = 'Log Out All Other Devices <i class="fas fa-right-from-bracket" aria-hidden="true"></i>';
+                revokeOthersBtn.innerHTML = 'Sign out other devices <i class="fas fa-right-from-bracket" aria-hidden="true"></i>';
             }
         });
     }
@@ -986,7 +986,7 @@ export async function initAuthUI() {
                 }
 
             } catch (err) {
-                registerError.textContent = err.message || 'Registration failed. Please try again.';
+                registerError.textContent = err.message || "Couldn't create your account. Try again.";
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1003,7 +1003,7 @@ export async function initAuthUI() {
             const originalText = btn.innerHTML;
 
             try {
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Sending...';
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Sending…';
                 btn.disabled = true;
                 forgotError.textContent = '';
                 forgotSuccess.textContent = '';
@@ -1016,7 +1016,7 @@ export async function initAuthUI() {
                 forgotSuccess.style.display = 'block';
                 forgotForm.reset();
             } catch (err) {
-                forgotError.textContent = err.message || 'Failed to send reset link. Please try again.';
+                forgotError.textContent = err.message || "Couldn't send the reset link. Try again.";
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1150,7 +1150,7 @@ export async function initAuthUI() {
                 await changePassword(currentPassword, newPassword);
 
                 if (changePwSuccess) {
-                    changePwSuccess.textContent = 'Password changed successfully!';
+                    changePwSuccess.textContent = 'Password changed.';
                     changePwSuccess.style.display = 'block';
                 }
                 changePasswordForm.reset();
@@ -1161,7 +1161,7 @@ export async function initAuthUI() {
                 }, 1500);
             } catch (err) {
                 if (changePwError) {
-                    changePwError.textContent = err.message || 'Failed to change password. Please try again.';
+                    changePwError.textContent = err.message || "Your password wasn't changed. Try again.";
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1302,7 +1302,7 @@ export async function initAuthUI() {
             const originalText = btn.innerHTML;
 
             try {
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Resetting...';
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Saving…';
                 btn.disabled = true;
                 if (resetPwError) resetPwError.textContent = '';
                 if (resetPwSuccess) {
@@ -1313,7 +1313,7 @@ export async function initAuthUI() {
                 const result = await resetPassword(token, newPassword);
 
                 if (resetPwSuccess) {
-                    resetPwSuccess.textContent = result.message || 'Password reset successfully!';
+                    resetPwSuccess.textContent = result.message || 'Password saved. Sign in with your new password.';
                     resetPwSuccess.style.display = 'block';
                 }
                 resetPasswordForm.reset();
@@ -1324,7 +1324,7 @@ export async function initAuthUI() {
                 }, 2000);
             } catch (err) {
                 if (resetPwError) {
-                    resetPwError.textContent = err.message || 'Failed to reset password. Please try again.';
+                    resetPwError.textContent = err.message || "Your password wasn't changed. Try again, or request a new reset link.";
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1372,7 +1372,7 @@ export async function initAuthUI() {
             const originalText = btn.innerHTML;
 
             try {
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Deleting...';
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Deleting…';
                 btn.disabled = true;
                 if (deleteAccountError) deleteAccountError.textContent = '';
                 if (deleteAccountSuccess) {
@@ -1383,7 +1383,7 @@ export async function initAuthUI() {
                 const result = await deleteAccount(currentPassword, phrase);
 
                 if (deleteAccountSuccess) {
-                    deleteAccountSuccess.textContent = result.message || 'Account scheduled for deletion!';
+                    deleteAccountSuccess.textContent = result.message || 'Account deactivated. Sign in within 30 days to restore it.';
                     deleteAccountSuccess.style.display = 'block';
                 }
                 deleteAccountForm.reset();
@@ -1395,7 +1395,7 @@ export async function initAuthUI() {
                 }, 1800);
             } catch (err) {
                 if (deleteAccountError) {
-                    deleteAccountError.textContent = err.message || 'Failed to delete account. Please try again.';
+                    deleteAccountError.textContent = err.message || "Your account wasn't deleted. Try again.";
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1424,7 +1424,7 @@ export async function initAuthUI() {
             } catch (e) {
                 if (modal) openAuthModal('login');
                 if (loginError) {
-                    loginError.textContent = e.message || 'Could not confirm that email address.';
+                    loginError.textContent = e.message || 'Couldn\'t confirm that email address. Request a new confirmation link.';
                 }
             }
             // Strip the token from the address bar either way: it is a
@@ -1451,7 +1451,7 @@ export async function initAuthUI() {
                 }
             } catch (e) {
                 switchTab('login');
-                if (loginError) loginError.textContent = e.message || 'Magic link verification failed.';
+                if (loginError) loginError.textContent = e.message || "This sign-in link didn't work. Request a new one.";
             }
             const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
             window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
@@ -1511,35 +1511,44 @@ async function setupNavUI() {
                 // copilot, is for the same two roles and gates the same way.
                 const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
-                            <i class="fas fa-chart-line" aria-hidden="true"></i> Admin Panel
+                            <i class="fas fa-chart-line" aria-hidden="true"></i> Admin
                         </a>
                         <a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
                             <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
-                        </a>`
+                        </a>
+                        <hr class="nav-dropdown-sep">`
                     : '';
+                /* Grouped by what each item does: go somewhere, secure the
+                   account, leave. Delete sat between Change password and
+                   Sign out, one slip from the everyday exit; it is last now,
+                   behind its own rule. The head says whose menu this is. */
                 authContainer.innerHTML = `
                     <button type="button" class="nav-user-profile" id="nav-user-btn" aria-expanded="false" aria-controls="nav-user-dropdown">
                         <span class="nav-user-icon" aria-hidden="true">${escapeHTML(initial)}</span>
                     </button>
                     <div class="nav-user-dropdown" id="nav-user-dropdown">
+                        <p class="nav-dropdown-head">Signed in as <strong id="nav-user-email"></strong></p>
                         ${adminItem}
+                        <button type="button" class="nav-dropdown-item" id="nav-change-pw-btn">
+                            <i class="fas fa-key" aria-hidden="true"></i> Change password
+                        </button>
                         <button type="button" class="nav-dropdown-item" id="nav-2fa-btn">
-                            <i class="fas fa-shield-halved" aria-hidden="true"></i> ${user.is_totp_enabled ? 'Manage 2FA' : 'Setup 2FA'}
+                            <i class="fas fa-shield-halved" aria-hidden="true"></i> ${user.is_totp_enabled ? 'Manage 2FA' : 'Set up 2FA'}
                         </button>
                         <button type="button" class="nav-dropdown-item" id="nav-sessions-btn">
-                            <i class="fas fa-laptop" aria-hidden="true"></i> Active Devices
+                            <i class="fas fa-laptop" aria-hidden="true"></i> Signed-in devices
                         </button>
-                        <button type="button" class="nav-dropdown-item" id="nav-change-pw-btn">
-                            <i class="fas fa-key" aria-hidden="true"></i> Change Password
-                        </button>
-                        <button type="button" class="nav-dropdown-item nav-dropdown-item--danger" id="nav-delete-account-btn" style="color: var(--color-error, #f38ba8);">
-                            <i class="fas fa-trash-can" aria-hidden="true" style="color: var(--color-error, #f38ba8);"></i> Delete Account
-                        </button>
+                        <hr class="nav-dropdown-sep">
                         <button type="button" class="nav-dropdown-item" id="nav-logout-btn">
-                            <i class="fas fa-right-from-bracket" aria-hidden="true"></i> Logout
+                            <i class="fas fa-right-from-bracket" aria-hidden="true"></i> Sign out
+                        </button>
+                        <hr class="nav-dropdown-sep">
+                        <button type="button" class="nav-dropdown-item nav-dropdown-item--danger" id="nav-delete-account-btn">
+                            <i class="fas fa-trash-can" aria-hidden="true"></i> Delete account
                         </button>
                     </div>
                 `;
+                document.getElementById('nav-user-email').textContent = user.username || user.email;
 
                 const profileBtn = document.getElementById('nav-user-btn');
                 const dropdown = document.getElementById('nav-user-dropdown');
@@ -1685,7 +1694,7 @@ async function setupNavUI() {
 
     // Logged out state
     authContainer.innerHTML = `
-        <button class="header-icon-btn nav-auth-btn" id="nav-login-btn" title="Log In" aria-label="Log In">
+        <button class="header-icon-btn nav-auth-btn" id="nav-login-btn" title="Sign in" aria-label="Sign in">
             <i class="fas fa-right-to-bracket" aria-hidden="true"></i>
         </button>
     `;

@@ -15,7 +15,7 @@
       content="Client-side code difference checker. Compare two files with character-level highlighting, read and render unified patches, and copy the result as a standard patch. Nothing you paste leaves the tab."
     />
     <meta name="theme-color" content="#0b0f1a" />
-    <title>Code Difference Checker</title>
+    <title>Diff Checker | Rajeev Jasti</title>
     <link rel="canonical" href="https://rjasti.com/diff" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="Rajeev Jasti" />
@@ -76,8 +76,8 @@
             <a
               href="/"
               class="action-btn back-btn"
-              title="Back to Rajeev Jasti Portfolio"
-              aria-label="Back to Portfolio"
+              title="Back to portfolio"
+              aria-label="Back to portfolio"
             >
               <i class="fas fa-arrow-left" aria-hidden="true"></i>
               <span class="back-label"
@@ -89,7 +89,7 @@
               type="button"
               id="btn-clear-all"
               class="action-btn text-danger"
-              title="Wipe both panes and anything stored in this browser"
+              title="Clear both panes and anything saved in this browser"
               aria-label="Clear both panes and stored data"
             >
               <i class="fas fa-trash-can" aria-hidden="true"></i>
@@ -99,8 +99,8 @@
               type="button"
               id="theme-toggle-btn"
               class="action-btn action-btn-icon"
-              title="Toggle Light / Dark theme"
-              aria-label="Toggle theme"
+              title="Switch between light and dark theme"
+              aria-label="Switch theme"
             >
               <i class="fas fa-sun" aria-hidden="true"></i>
             </button>
@@ -270,10 +270,10 @@
             >
             <span class="algo-note" id="diff-algo" hidden></span>
             <span class="result-actions">
-              <button type="button" class="btn-sm" id="btn-prev-change" disabled>
+              <button type="button" class="btn-sm" id="btn-prev-change" aria-label="Previous change" title="Previous change" disabled>
                 <i class="fas fa-chevron-up" aria-hidden="true"></i>Prev
               </button>
-              <button type="button" class="btn-sm" id="btn-next-change" disabled>
+              <button type="button" class="btn-sm" id="btn-next-change" aria-label="Next change" title="Next change" disabled>
                 <i class="fas fa-chevron-down" aria-hidden="true"></i>Next
               </button>
               <button type="button" class="btn-sm" id="btn-copy-patch" disabled>
@@ -327,10 +327,10 @@
               >Paste a patch to render it.</span
             >
             <span class="result-actions">
-              <button type="button" class="btn-sm" id="btn-patch-prev" disabled>
+              <button type="button" class="btn-sm" id="btn-patch-prev" aria-label="Previous change" title="Previous change" disabled>
                 <i class="fas fa-chevron-up" aria-hidden="true"></i>Prev
               </button>
-              <button type="button" class="btn-sm" id="btn-patch-next" disabled>
+              <button type="button" class="btn-sm" id="btn-patch-next" aria-label="Next change" title="Next change" disabled>
                 <i class="fas fa-chevron-down" aria-hidden="true"></i>Next
               </button>
             </span>
@@ -418,7 +418,7 @@
         </p>
         <p>
           <a href="/" class="footer-link">Rajeev Jasti &mdash; Portfolio</a> &bull;
-          <a href="/#apps" class="footer-link">Apps Shelf</a> &bull;
+          <a href="/#apps" class="footer-link">Apps</a> &bull;
           <a href="/json" class="footer-link">JSON Workbench</a> &bull;
           <a href="/crypto" class="footer-link">Crypto &amp; Encoders</a>
         </p>

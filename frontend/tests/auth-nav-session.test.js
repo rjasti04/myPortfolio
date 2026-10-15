@@ -187,14 +187,14 @@ describe('Header session handling', () => {
       }
     });
 
-    it('shows an accessible Admin Panel link to both staff roles only', async () => {
+    it('shows an accessible Admin link to both staff roles only', async () => {
       for (role of ['admin', 'superuser']) {
         await renderHeader();
         const link = document.getElementById('nav-admin-btn');
         assert.ok(link, `${role} must see the link`);
         assert.equal(link.tagName, 'A');
         assert.equal(link.getAttribute('href'), '/admin');
-        assert.equal(link.textContent.trim(), 'Admin Panel');
+        assert.equal(link.textContent.trim(), 'Admin');
       }
 
       role = 'user';
@@ -202,7 +202,7 @@ describe('Header session handling', () => {
       assert.equal(document.getElementById('nav-admin-btn'), null, 'a user must not see the link');
     });
 
-    it('shows the Hunter link beside Admin Panel to both staff roles only', async () => {
+    it('shows the Hunter link beside Admin to both staff roles only', async () => {
       for (role of ['admin', 'superuser']) {
         await renderHeader();
         const link = document.getElementById('nav-hunter-btn');
@@ -222,6 +222,9 @@ describe('Header session handling', () => {
       await renderHeader();
       const container = document.getElementById('nav-auth-container');
       assert.equal(container.querySelector('img'), null);
+      const signedInAs = document.getElementById('nav-user-email');
+      assert.equal(signedInAs.textContent, username, 'the menu head shows it verbatim');
+      assert.equal(signedInAs.children.length, 0);
       assert.equal(
         document.getElementById('nav-user-btn').getAttribute('aria-label'),
         `Account menu for ${username}`,
@@ -238,16 +241,16 @@ describe('Header session handling', () => {
 
       assert.equal(btn.getAttribute('aria-expanded'), 'true');
       assert.ok(dropdown.classList.contains('show'));
-      assert.equal(document.activeElement.id, 'nav-2fa-btn');
+      assert.equal(document.activeElement.id, 'nav-change-pw-btn');
 
       for (let i = 0; i < 5; i += 1) key(document.activeElement, 'ArrowDown');
-      assert.equal(document.activeElement.id, 'nav-2fa-btn', 'ArrowDown wraps after the last item');
+      assert.equal(document.activeElement.id, 'nav-change-pw-btn', 'ArrowDown wraps after the last item');
       key(document.activeElement, 'ArrowUp');
-      assert.equal(document.activeElement.id, 'nav-logout-btn', 'ArrowUp wraps before the first');
+      assert.equal(document.activeElement.id, 'nav-delete-account-btn', 'ArrowUp wraps before the first');
       key(document.activeElement, 'Home');
-      assert.equal(document.activeElement.id, 'nav-2fa-btn');
+      assert.equal(document.activeElement.id, 'nav-change-pw-btn');
       key(document.activeElement, 'End');
-      assert.equal(document.activeElement.id, 'nav-logout-btn');
+      assert.equal(document.activeElement.id, 'nav-delete-account-btn');
 
       key(document.activeElement, 'Escape');
       assert.equal(btn.getAttribute('aria-expanded'), 'false');
