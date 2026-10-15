@@ -283,7 +283,7 @@ export function describeEvent(event) {
     case "ai_llm_telemetry":
       return { text: "Used the AI assistant", aside: "usage recorded" };
     case "client_error":
-      return { text: `Something went wrong on ${path}`, aside: "reported to the site" };
+      return { text: `Hit an error on ${path}`, aside: "reported to the site" };
     default:
       return { text: `${escapeHTML(String(event.event_type).replace(/_/g, " "))} on ${path}` };
   }
@@ -434,19 +434,19 @@ function describeHttpFailure(status) {
   }
   if (status === 429) {
     return {
-      message: "Too many requests for the moment.",
-      detail: "Wait a few seconds, then use Refresh - your events keep recording either way.",
+      message: "Too many refreshes in a row.",
+      detail: "Wait a few seconds, then select Refresh. Your events are still being recorded.",
     };
   }
   if (status >= 500) {
     return {
-      message: "The activity API is having trouble right now.",
-      detail: "Use Refresh to try again - your events keep recording either way.",
+      message: "Activity data isn't loading right now.",
+      detail: "Select Refresh to try again. Your events are still being recorded.",
     };
   }
   return {
-    message: "Could not load your events.",
-    detail: "Use Refresh to try again - your events keep recording either way.",
+    message: "Couldn't load your events.",
+    detail: "Select Refresh to try again. Your events are still being recorded.",
   };
 }
 
@@ -456,7 +456,7 @@ export async function loadActivity() {
 
   if (!isApiConfigured()) {
     loadState = "error";
-    loadMessage = "The activity API is not configured.";
+    loadMessage = "Activity tracking is off on this site.";
     loadDetail = "Nothing is being recorded, so there is nothing to show yet.";
     render();
     return;
@@ -498,8 +498,8 @@ export async function loadActivity() {
   } catch (error) {
     console.error("Activity load error", error);
     loadState = "error";
-    loadMessage = "Could not reach the activity API.";
-    loadDetail = "Check your connection, then use Refresh - your events keep recording either way.";
+    loadMessage = "Couldn't reach the server.";
+    loadDetail = "Check your connection, then select Refresh. Your events are still being recorded.";
     render();
   } finally {
     setBusy(false);
@@ -877,6 +877,7 @@ function render() {
   paintActiveFilters();
   paintStream();
   paintChain();
+  paintLive();
   restoreFocus(mark);
 }
 
@@ -948,24 +949,22 @@ function paintChain() {
 
 // ── Live status ──
 
+// The pill reports whether the dashboard is working - its last load came back
+// - not whether the real-time stream is up. The stream only speeds new events
+// in; when it drops, Refresh still brings the page up to date. So the
+// stream's state is kept on data-stream and never shown.
 function setLiveStatus(status) {
+  const node = document.getElementById("act-live");
+  if (node) node.dataset.stream = status;
+}
+
+function paintLive() {
   const node = document.getElementById("act-live");
   const label = document.getElementById("act-live-label");
   if (!node || !label) return;
-
-  node.dataset.status = status;
-  if (status === "connected") {
-    const newest = sessionEvents.length ? eventTime(sessionEvents[0]) : null;
-    label.textContent = newest ? `Live · ${formatRelativeTime(newest)}` : "Live";
-  } else if (status === "connecting") {
-    label.textContent = "Connecting…";
-  } else if (status === "error") {
-    // Names the way out. "Not streaming" on its own left the reader with a
-    // red dot and no next step.
-    label.textContent = "Not live · use Refresh";
-  } else {
-    label.textContent = "Not streaming";
-  }
+  const working = loadState !== "error";
+  node.dataset.status = working ? "connected" : "error";
+  label.textContent = working ? "Live" : "Disconnected";
 }
 
 function tickClocks() {
@@ -974,7 +973,6 @@ function tickClocks() {
   });
   paintHeadline();
   paintTimeline();
-  setLiveStatus(document.getElementById("act-live")?.dataset.status || "disconnected");
 }
 
 /**
@@ -1213,8 +1211,8 @@ function spanOf(row) {
  * own only when it does not.
  *
  * No breakpoint can make that call: the status label alone runs from "Live"
- * to "Not live · use Refresh", which moved the width where everything fits
- * from about 1030 to 1145px. So below 1280px the CSS stacks the bar unless
+ * to "Disconnected", and the chain and session pill vary too, so the width
+ * where everything fits moves. So below 1280px the CSS stacks the bar unless
  * `data-chain-inline` says it fits, and this sets it from measurements.
  *
  * The observer is disconnected across the toggle and re-armed on the next
@@ -1353,7 +1351,7 @@ function setCopyButtonState(button, state) {
   const defaultLabel = button.dataset.defaultLabel || label?.textContent || "Copy";
   button.dataset.defaultLabel = defaultLabel;
   button.dataset.copyState = state;
-  if (label) label.textContent = state === "copied" ? "Copied" : "Failed";
+  if (label) label.textContent = state === "copied" ? "Copied" : "Couldn't copy";
 
   const existing = copyResetTimers.get(button);
   if (existing) clearTimeout(existing);
@@ -1492,7 +1490,7 @@ export function initActivity() {
     } catch (error) {
       console.error("Session ID copy failed", error);
       sessionPill.dataset.copyState = "failed";
-      if (label) label.textContent = "Failed";
+      if (label) label.textContent = "Couldn't copy";
     }
     setTimeout(() => {
       delete sessionPill.dataset.copyState;

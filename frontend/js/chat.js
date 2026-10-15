@@ -60,7 +60,7 @@ if (typeof marked !== 'undefined') {
         const code = decodeURIComponent(btn.getAttribute('data-code'));
         await copyText(code);
         btn.classList.add('copied');
-        btn.innerHTML = '<i class="fas fa-check"></i> <span>Copied!</span>';
+        btn.innerHTML = '<i class="fas fa-check"></i> <span>Copied</span>';
         setTimeout(() => {
           btn.classList.remove('copied');
           btn.innerHTML = '<i class="fas fa-copy"></i> <span>Copy</span>';
@@ -346,7 +346,7 @@ export function initChat() {
         // cssText that used to be here restated them as literals off the ramp.
         aiPageInput.parentElement.appendChild(errorMsg);
       }
-      errorMsg.textContent = `Message exceeds the ${TOKEN_LIMIT} token limit. Please shorten it.`;
+      errorMsg.textContent = `This message is over the ${TOKEN_LIMIT}-token limit. Shorten it to send.`;
       errorMsg.setAttribute('data-active', 'true');
     } else {
       aiPageInput.removeAttribute('aria-invalid');
@@ -849,7 +849,7 @@ export function initChat() {
       icon.setAttribute('aria-hidden', 'true');
       empty.appendChild(icon);
       empty.appendChild(document.createTextNode(
-        searchQuery ? 'No chats match that search.' : 'No conversations yet.'
+        searchQuery ? 'No chats match that search.' : 'No chats yet. Select New chat to start one.'
       ));
       aiSidebarHistory.appendChild(empty);
       return;
@@ -915,7 +915,7 @@ export function initChat() {
       renameItem.type = 'button';
       renameItem.setAttribute('role', 'menuitem');
       renameItem.className = 'dropdown-item';
-      renameItem.innerHTML = '<i class="fas fa-pen"></i> Rename';
+      renameItem.innerHTML = '<i class="fas fa-pen" aria-hidden="true"></i> Rename';
       // Nothing dismissed this by keyboard, and focus was neither moved into
       // the menu nor returned when it closed.
       dropdown.addEventListener('keydown', (e) => {
@@ -939,7 +939,7 @@ export function initChat() {
         input.type = 'text';
         input.className = 'session-rename-input';
         input.value = session.title;
-        input.setAttribute('aria-label', 'Rename conversation');
+        input.setAttribute('aria-label', 'Rename chat');
         item.replaceChild(input, openBtn);
         input.focus();
         input.select();
@@ -968,7 +968,7 @@ export function initChat() {
       deleteItem.type = 'button';
       deleteItem.setAttribute('role', 'menuitem');
       deleteItem.className = 'dropdown-item danger';
-      deleteItem.innerHTML = '<i class="fas fa-trash"></i> Delete';
+      deleteItem.innerHTML = '<i class="fas fa-trash" aria-hidden="true"></i> Delete';
       deleteItem.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (isGenerating) return;
@@ -1103,8 +1103,8 @@ export function initChat() {
     // the conversation straight back. Same notice as Delete all.
     if (!removed) {
       renderTranscriptNotice({
-        text: 'Deleted on this device. The saved copy could not be removed from your '
-          + 'account and may reappear - try again in a moment.',
+        text: 'Deleted on this device. The saved copy couldn\'t be removed from your '
+          + 'account and may reappear. Try again in a moment.',
         className: 'chat-transcript-error',
       });
     }
@@ -1167,7 +1167,7 @@ export function initChat() {
     if (!isSignedIn()) {
       // A stub only this account can fetch. Returning quietly left it painted
       // as "Loading…" with no request behind it.
-      session.loadError = 'Sign in to load this conversation.';
+      session.loadError = 'Sign in to load this chat.';
       return true;
     }
 
@@ -1200,7 +1200,7 @@ export function initChat() {
     } catch (e) {
       // Reported, not swallowed: a conversation that renders as empty is
       // indistinguishable from one the visitor never had.
-      session.loadError = 'This conversation could not be loaded.';
+      session.loadError = 'This chat couldn\'t be loaded. Try again.';
       return true;
     } finally {
       session.hydrating = false;
@@ -1237,13 +1237,13 @@ export function initChat() {
       if (isGenerating) return;
       const signedIn = isSignedIn();
       const ok = await confirmAction({
-        title: 'Delete all chat history?',
-        body: `All ${sessions.length} conversation${sessions.length === 1 ? '' : 's'} `
+        title: 'Delete all chats?',
+        body: `All ${sessions.length} chat${sessions.length === 1 ? '' : 's'} `
           + (signedIn
             ? 'will be removed from this browser and from your account on every device.'
             : 'will be removed from this browser.')
           + ' This cannot be undone.',
-        confirmLabel: 'Delete all',
+        confirmLabel: 'Delete all chats',
       });
       if (ok) {
         // Local first: the clear is what the visitor asked for and must not
@@ -1256,8 +1256,8 @@ export function initChat() {
         createNewSession();
         if (signedIn && !(await deleteAllRemoteConversations())) {
           renderTranscriptNotice({
-            text: 'Cleared on this device. Your saved conversations could not be '
-              + 'deleted from the server and may reappear - try again in a moment.',
+            text: 'Cleared on this device. Your saved chats couldn\'t be '
+              + 'deleted from the server and may reappear. Try again in a moment.',
             className: 'chat-transcript-error',
           });
         }
@@ -1378,7 +1378,7 @@ export function initChat() {
     if (!tooltip) {
       tooltip = document.createElement('span');
       tooltip.className = 'copy-tooltip';
-      tooltip.textContent = 'Copied!';
+      tooltip.textContent = 'Copied';
       targetBtn.appendChild(tooltip);
     }
     void tooltip.offsetWidth;
@@ -1636,7 +1636,7 @@ export function initChat() {
     if (session.hydrating || (session.remote && !session.hydrated && !session.loadError)) {
       if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
       renderTranscriptNotice({
-        text: 'Loading this conversation…',
+        text: 'Loading this chat…',
         className: 'chat-transcript-loading',
         busy: true
       });
@@ -1663,7 +1663,7 @@ export function initChat() {
 
     if (session.messages.length === 0) {
       if (aiPageContainer) aiPageContainer.classList.add('empty-state');
-      appendMessage("Ask anything!", 'bot', { save: false, showCopy: false, target: 'widget' });
+      appendMessage("Ask about Rajeev's work, or anything else.", 'bot', { save: false, showCopy: false, target: 'widget' });
     } else {
       if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
       // Temporarily disable auto-scroll to avoid jumping while rendering
@@ -1903,11 +1903,11 @@ export function initChat() {
         return 'That message could not be sent. It may be too long - try shortening it.';
       case 401:
       case 403:
-        return 'Sign in to continue this conversation.';
+        return 'Sign in to continue this chat.';
       default:
         return response.status >= 500
           ? 'The assistant is temporarily unavailable. Try again in a moment.'
-          : 'Something went wrong sending that message. Try again.';
+          : "That message didn't send. Try again.";
     }
   }
 
@@ -1919,7 +1919,7 @@ export function initChat() {
     indicator.setAttribute('aria-label', 'Assistant is responding');
 
     if (prefersReducedMotion.matches) {
-      indicator.textContent = 'Assistant is responding...';
+      indicator.textContent = 'Replying…';
       return indicator;
     }
 
@@ -1948,7 +1948,7 @@ export function initChat() {
 
   async function handleChatSubmit(text, { regenerate = false } = {}) {
     if (!isApiConfigured()) {
-      appendMessage("AI service is not configured.", 'bot', { save: false, showCopy: false });
+      appendMessage("The AI chat isn't available here. Use the contact form instead.", 'bot', { save: false, showCopy: false });
       return;
     }
 
@@ -1975,7 +1975,7 @@ export function initChat() {
         setInputState(false);
       }
       if (!controller.signal.aborted) {
-        appendMessage("AI service is not available.", 'bot', { save: false, showCopy: false });
+        appendMessage("The AI chat is offline right now. Try again in a few minutes.", 'bot', { save: false, showCopy: false });
       }
       return;
     }
@@ -2047,7 +2047,7 @@ export function initChat() {
       currentAbortController = null;
       setInputState(false);
       window.dispatchEvent(new Event('request-login-modal'));
-      appendMessage("Please log in to continue chatting with the AI. You have reached the free message limit.", 'bot', { save: false, showCopy: false });
+      appendMessage("You've used your free messages. Sign in to keep chatting.", 'bot', { save: false, showCopy: false });
       return;
     }
 
@@ -2334,15 +2334,15 @@ export function initChat() {
         const emptyErrorMsg = `
           <div class="chat-error-boundary">
             <i class="fas fa-exclamation-triangle"></i>
-            <span>The assistant did not return a response. Try again.</span>
+            <span>No reply came back.</span>
             <button type="button" class="btn btn-outline retry-btn" data-retry-text="${escapeHTML(retryText)}">
-              <i class="fas fa-sync-alt"></i> Retry
+              <i class="fas fa-sync-alt"></i> Try again
             </button>
           </div>
         `;
         if (widgetMsgEl) widgetMsgEl.innerHTML = emptyErrorMsg;
         if (aiMsgEl) aiMsgEl.innerHTML = emptyErrorMsg;
-        announceToScreenReader('The assistant did not return a response.');
+        announceToScreenReader('No reply came back.');
       } else {
         announceToScreenReader('Response received');
         // Widget answers get no toolbar - see appendMessage().
@@ -2415,7 +2415,7 @@ export function initChat() {
         '<i class="fas fa-exclamation-triangle"></i>' +
         `<span>${escapeHTML(detail)}</span>` +
         `<button type="button" class="btn btn-outline retry-btn" data-retry-text="${escapeHTML(retryText)}">` +
-        '<i class="fas fa-sync-alt"></i> Retry' +
+        '<i class="fas fa-sync-alt"></i> Try again' +
         '</button>' +
         '</div>';
       appendMessage(errorMsg, 'bot', { save: false, showCopy: false });

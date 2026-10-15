@@ -136,7 +136,7 @@ const ROUTE_META = {
   home: { title: "Rajeev Jasti | Principal Data Engineer", label: "Home" },
   about: { title: "About | Rajeev Jasti", label: "About" },
   resume: { title: "Experience | Rajeev Jasti", label: "Experience" },
-  hobbies: { title: "Interests & Hobbies | Rajeev Jasti", label: "Interests & Hobbies" },
+  hobbies: { title: "Hobbies | Rajeev Jasti", label: "Hobbies" },
   apps: { title: "Apps | Rajeev Jasti", label: "Apps" },
   activity: { title: "Activity | Rajeev Jasti", label: "Activity" },
   contact: { title: "Contact | Rajeev Jasti", label: "Contact" },

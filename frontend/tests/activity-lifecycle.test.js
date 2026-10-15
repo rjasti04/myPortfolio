@@ -41,6 +41,7 @@ describe('Activity section lifecycle', () => {
   let dom;
   let held = [];
   let holdEvents = false;
+  let failEvents = false;
   let intervalsSince = null;
   const realSetInterval = globalThis.setInterval;
 
@@ -75,6 +76,9 @@ describe('Activity section lifecycle', () => {
     global.fetch = async (url) => {
       if (holdEvents && String(url).includes('/events')) {
         await new Promise((resolve) => held.push(resolve));
+      }
+      if (failEvents && String(url).includes('/events')) {
+        return { ok: false, status: 500, json: async () => ({}) };
       }
       return { ok: true, status: 200, json: async () => ({ events: [], total: 0 }) };
     };
@@ -121,7 +125,7 @@ describe('Activity section lifecycle', () => {
     intervalsSince = null;
   });
 
-  it('reports an error at once when the browser closes the stream for good', async () => {
+  it('keeps the pill on Live when only the stream dies, since the dashboard still works', async () => {
     FakeEventSource.instances = [];
     section().classList.add('active');
     await tick();
@@ -131,8 +135,8 @@ describe('Activity section lifecycle', () => {
     source.readyState = FakeEventSource.CLOSED; // an HTTP error answer
     source.onerror();
 
-    assert.equal(live().dataset.status, 'error', 'one fatal error is enough to say so');
-    assert.match(label().textContent, /Refresh/);
+    assert.equal(live().dataset.stream, 'error', 'one fatal error is enough to record it');
+    assert.equal(label().textContent, 'Live', 'the pill reports the dashboard, not the stream');
   });
 
   it('Refresh reopens a dead stream', async () => {
@@ -141,7 +145,7 @@ describe('Activity section lifecycle', () => {
     await tick();
 
     assert.equal(FakeEventSource.instances.length, 2, 'the button the error names must do something');
-    assert.equal(live().dataset.status, 'connecting');
+    assert.equal(live().dataset.stream, 'connecting');
   });
 
   it('Refresh leaves a healthy stream alone', async () => {
@@ -155,6 +159,23 @@ describe('Activity section lifecycle', () => {
 
     assert.equal(FakeEventSource.instances.length, 2, 'no reconnect when nothing is wrong');
     assert.notEqual(current.readyState, FakeEventSource.CLOSED);
+    section().classList.remove('active');
+    await tick();
+  });
+
+  it('says Disconnected when the dashboard cannot load, and Live once it can', async () => {
+    failEvents = true;
+    section().classList.add('active');
+    await tick();
+    assert.equal(label().textContent, 'Disconnected');
+    assert.equal(live().dataset.status, 'error');
+
+    failEvents = false;
+    document.getElementById('activity-refresh-btn')
+      .dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    await tick();
+    assert.equal(label().textContent, 'Live');
+    assert.equal(live().dataset.status, 'connected');
     section().classList.remove('active');
     await tick();
   });

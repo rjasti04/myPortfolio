@@ -62,7 +62,7 @@ export async function loginUser(email, password) {
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        const error = new Error(getErrorMessage(errorData, 'Login failed'));
+        const error = new Error(getErrorMessage(errorData, "Couldn't sign you in. Try again."));
         // 403 is only ever "confirm your email" on this route. Tagged rather
         // than string-matched so the UI can offer a resend without depending on
         // the wording of a server message.
@@ -86,7 +86,7 @@ export async function setup2FA() {
   const res = await authenticatedFetch(`${API_BASE}/auth/2fa/setup`, { method: 'POST' });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to setup 2FA'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t start 2FA setup. Try again.'));
   }
   return await res.json();
 }
@@ -99,7 +99,7 @@ export async function enable2FA(currentPassword, code) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to enable 2FA'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t turn on 2FA. Try again.'));
   }
   return await res.json();
 }
@@ -112,7 +112,7 @@ export async function disable2FA(currentPassword, code) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to disable 2FA'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t turn off 2FA. Try again.'));
   }
   return await res.json();
 }
@@ -143,7 +143,7 @@ export async function requestMagicLink(email) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to send magic link'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t send the sign-in link. Try again.'));
   }
   return await res.json();
 }
@@ -156,7 +156,7 @@ export async function verifyEmail(token) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Could not confirm that email address'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t confirm that email address. Request a new confirmation link.'));
   }
   return await res.json();
 }
@@ -170,7 +170,7 @@ export async function resendVerification(email) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Could not send a new confirmation link'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t send a new confirmation link. Try again.'));
   }
   return await res.json();
 }
@@ -183,7 +183,7 @@ export async function verifyMagicLink(token) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to verify magic link'));
+    throw new Error(getErrorMessage(err, "This sign-in link didn't work. Request a new one."));
   }
   const data = await res.json();
   if (!data.requires_2fa && data.access_token && data.refresh_token) {
@@ -196,7 +196,7 @@ export async function fetchActiveSessions() {
   const res = await authenticatedFetch(`${API_BASE}/auth/sessions`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to fetch sessions'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t load your devices. Try again.'));
   }
   return await res.json();
 }
@@ -205,7 +205,7 @@ export async function revokeOtherSessions() {
   const res = await authenticatedFetch(`${API_BASE}/auth/sessions/revoke-others`, { method: 'POST' });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to revoke other sessions'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t sign out your other devices. Try again.'));
   }
   return await res.json();
 }
@@ -214,7 +214,7 @@ export async function revokeSpecificSession(sessionId) {
   const res = await authenticatedFetch(`${API_BASE}/auth/sessions/${sessionId}`, { method: 'DELETE' });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(getErrorMessage(err, 'Failed to revoke session'));
+    throw new Error(getErrorMessage(err, 'Couldn\'t sign out that device. Try again.'));
   }
   return await res.json();
 }
@@ -230,7 +230,7 @@ export async function registerUser(email, password) {
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(getErrorMessage(errorData, 'Registration failed'));
+        throw new Error(getErrorMessage(errorData, "Couldn't create your account. Try again."));
     }
 
     /* No auto-login. This used to call loginUser() here, which was right when
@@ -269,7 +269,7 @@ export async function requestPasswordReset(email) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(getErrorMessage(errorData, 'Failed to request password reset'));
+      throw new Error(getErrorMessage(errorData, "Couldn't send the reset link. Try again."));
     }
 
     return await response.json();
@@ -289,7 +289,7 @@ export async function resetPassword(token, newPassword) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(getErrorMessage(errorData, 'Failed to reset password'));
+      throw new Error(getErrorMessage(errorData, "Your password wasn't changed. Try again, or request a new reset link."));
     }
 
     return await response.json();
@@ -309,7 +309,7 @@ export async function changePassword(currentPassword, newPassword) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(getErrorMessage(errorData, 'Failed to change password'));
+      throw new Error(getErrorMessage(errorData, "Your password wasn't changed. Try again."));
     }
 
     return await response.json();
@@ -329,7 +329,7 @@ export async function deleteAccount(currentPassword, confirmationPhrase) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(getErrorMessage(errorData, 'Failed to delete account'));
+      throw new Error(getErrorMessage(errorData, "Your account wasn't deleted. Try again."));
     }
 
     return await response.json();

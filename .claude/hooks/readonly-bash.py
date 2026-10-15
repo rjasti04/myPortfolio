@@ -446,13 +446,34 @@ def check_alembic(args: list[str], root: Path) -> None:
            + (" (its `--sql` form only prints the SQL)" if args[i] in ALEMBIC_OFFLINE_ONLY else ""))
 
 
+def check_claude(args: list[str], root: Path) -> None:
+    """`claude plugin validate <dir>`, `claude plugin test <dir>` and
+    `claude --version` only.
+
+    The first two are a Claude Code mod's gates (a plugin of function hooks),
+    which the verifier re-runs. `validate` reads the plugin's manifest and
+    source; `test` runs its `*.test.ts` files in an environment with no fs,
+    network or process, so, like an allowed `npm test`, it runs code but writes
+    no file of the repo. One operand and no other flag: anything else, from
+    `claude -p` to `plugin install`, starts a session or changes the installed
+    plugins.
+    """
+    if args == ["--version"]:
+        return
+    if len(args) == 3 and args[0] == "plugin" and args[1] in ("validate", "test") \
+            and not args[2].startswith("-"):
+        return
+    refuse("claude may run only `claude plugin validate <dir>`, `claude plugin test <dir>` "
+           "or `claude --version` here")
+
+
 CONDITIONAL = {
     "sort": check_sort, "uniq": check_uniq, "xxd": check_xxd, "rg": check_rg,
     "tree": check_tree, "base64": check_base64, "file": check_file,
     "sed": check_sed, "awk": check_awk, "gawk": check_awk, "find": check_find,
     "git": check_git, "npm": check_npm, "pytest": check_pytest,
     "python": check_python, "python3": check_python, "node": check_node,
-    "ruff": check_ruff, "alembic": check_alembic,
+    "ruff": check_ruff, "alembic": check_alembic, "claude": check_claude,
 }
 
 

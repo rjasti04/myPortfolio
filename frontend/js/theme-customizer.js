@@ -1155,7 +1155,7 @@ export function initThemeCustomizer() {
     // A roll is a new palette, not an edit of the loaded theme - same reasoning
     // as the built-in presets above.
     setActiveTheme(themeIdMatchingControls());
-    announce(`Random palette applied. Primary ${next.primary}, secondary ${next.secondary}, highlight ${next.accent}.`);
+    announce(`Random colors applied. Primary ${next.primary}, secondary ${next.secondary}, highlight ${next.accent}.`);
   });
 
   applyBtn?.addEventListener('click', () => {
@@ -1174,7 +1174,7 @@ export function initThemeCustomizer() {
     // with it - Apply is no longer the only thing that moves the browser bar.
     applyPaletteVariables(palette, document.body.classList.contains('dark-theme'));
     closeModal();
-    showToast('Theme palette applied.', 'success');
+    showToast('Colors applied.', 'success');
   });
 
   resetBtn?.addEventListener('click', () => {
@@ -1188,6 +1188,6 @@ export function initThemeCustomizer() {
     setActiveTheme(null);
     clearCustomPalette();
     closeModal();
-    showToast('Theme reset to defaults.', 'info');
+    showToast('Colors reset.', 'info');
   });
 }

@@ -15,7 +15,7 @@ export const CONTENT_INDEX = [
   },
   {
     "section": "hobbies",
-    "title": "Interests & Hobbies",
+    "title": "Hobbies",
     "text": "",
     "kind": "section"
   },

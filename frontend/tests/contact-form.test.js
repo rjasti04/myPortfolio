@@ -46,7 +46,7 @@ function createContactMarkup() {
         </div>
         <p class="form-counter" id="contact-message-count" data-max="1200">0 / 1200</p>
       </div>
-      <button type="submit" class="btn contact-submit-btn">Send Message <i class="fas fa-paper-plane"></i></button>
+      <button type="submit" class="btn contact-submit-btn">Send message <i class="fas fa-paper-plane"></i></button>
       <p id="contact-status" class="form-status" role="status" aria-live="polite"></p>
     </form>
   `;
@@ -455,7 +455,7 @@ test("copy-email-btn copies email address to clipboard with feedback", async () 
     await flushPromises();
 
     assert.equal(copiedText, CONTACT_EMAIL);
-    assert.equal(label.textContent, "Copied!");
+    assert.equal(label.textContent, "Copied");
     assert.equal(btn.dataset.copied, "true");
     assert.equal(live.textContent, `${CONTACT_EMAIL} copied to clipboard.`);
   } finally {
@@ -492,7 +492,7 @@ test("copy-phone-btn copies phone number to clipboard with feedback", async () =
     await flushPromises();
 
     assert.equal(copiedText, CONTACT_PHONE);
-    assert.equal(label.textContent, "Copied!");
+    assert.equal(label.textContent, "Copied");
     assert.equal(btn.dataset.copied, "true");
     assert.equal(live.textContent, `${CONTACT_PHONE} copied to clipboard.`);
   } finally {
@@ -529,7 +529,7 @@ test("copy button reports failure when copyText rejects", async () => {
 
     assert.notEqual(btn.dataset.copied, "true");
     assert.equal(label.textContent, "Copy");
-    assert.equal(live.textContent, "Copy failed. Please copy the phone number manually.");
+    assert.equal(live.textContent, "Couldn't copy. Select the number and copy it yourself.");
   } finally {
     Object.defineProperty(global, "navigator", {
       configurable: true,
