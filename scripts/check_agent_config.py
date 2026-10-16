@@ -44,8 +44,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The skills this repository authors and mirrors into .agents/skills/.
 PROJECT_SKILLS = [
-    "alembic-guard", "frontend-module", "intent-planner",
-    "security-audit", "testing", "review", "verify",
+    "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
+    "intent-planner", "security-audit", "testing", "review", "verify",
     "tier-trivial", "tier-small", "tier-complex",
 ]
 
@@ -161,7 +161,7 @@ def check_skills(errors):
 # a second planner would arrive.
 EXPECTED_AGENTS = [
     "verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer",
-    "backend-implementer", "frontend-implementer",
+    "backend-implementer", "frontend-implementer", "performance-reviewer",
 ]
 
 
