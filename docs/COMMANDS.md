@@ -216,3 +216,42 @@ server/.venv/bin/python scripts/vendor_fonts.py
 | **Supabase Studio** | [http://127.0.0.1:54323](http://127.0.0.1:54323) | Local Supabase web UI (tables, auth, SQL) |
 | **Supabase API Gateway** | [http://127.0.0.1:54321](http://127.0.0.1:54321) | PostgREST & Auth local endpoint |
 | **PostgreSQL Database** | `127.0.0.1:54322` | Direct local Postgres connection (`postgres/postgres`) |
+
+---
+
+## 🧩 6. Claude Code Plugin & Skill Management
+
+### List Installed Plugins
+```bash
+claude plugin list
+```
+
+### Inspect Plugin Inventory & Projected Token Cost
+Shows the plugin component inventory (skills, agents, hooks, MCP/LSP servers) and token estimates:
+```bash
+claude plugin details <plugin-name>
+
+# Examples:
+claude plugin details claude-code-setup
+claude plugin details superpowers
+```
+
+### Inspect Plugin Skills on Disk
+Plugins are cached under `~/.claude/plugins/cache/<marketplace>/<plugin-name>/<version>/skills/`. Omit the `@marketplace` suffix when locating by plugin directory name:
+```bash
+# List skills contributed by a plugin
+ls ~/.claude/plugins/cache/*/<plugin-name>/*/skills/
+
+# Example for claude-code-setup:
+ls ~/.claude/plugins/cache/*/claude-code-setup/*/skills/
+
+# Inspect a skill's instructions and prompt definition
+cat ~/.claude/plugins/cache/*/<plugin-name>/*/skills/<skill-name>/SKILL.md
+```
+
+### Interactive Session Slash Commands
+Inside an active `claude` session prompt:
+- `/plugin` — Open the interactive plugin manager (enable, disable, or install plugins).
+- `/skills` — List all loaded skills currently available to Claude.
+- `/context` (or `/context all`) — Inspect session token usage and list loaded skills.
+

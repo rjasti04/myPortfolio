@@ -82,6 +82,12 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/readonly-bash.py",
             "timeout": 15,
             "statusMessage": "Holding read-only subagents to read-only commands"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-lockfiles.py",
+            "timeout": 15,
+            "statusMessage": "Verifying package lockfile protection"
           }
         ]
       }
@@ -101,6 +107,12 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/verify-docs.sh",
             "timeout": 60,
             "statusMessage": "Verifying documented counts"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/auto-lint.py",
+            "timeout": 30,
+            "statusMessage": "Checking code linting on modified files"
           }
         ]
       },
@@ -156,11 +168,27 @@
     ]
   },
   "enabledPlugins": {
-    "aws-agents@claude-plugins-official": false,
-    "playwright@claude-plugins-official": false,
-    "code-simplifier@claude-plugins-official": true,
+    "playwright@claude-plugins-official": true,
     "pyright-lsp@claude-plugins-official": true,
-    "supabase@claude-plugins-official": false
+    "code-simplifier@claude-plugins-official": true,
+    "github@claude-plugins-official": true,
+    "rj-mods@rj-mods": true,
+    "aws-agents@claude-plugins-official": false,
+    "supabase@claude-plugins-official": false,
+    "claude-code-setup@anthropic-plugin-directory": false,
+    "claude-md-management@anthropic-plugin-directory": false,
+    "code-review-anthropics@anthropic-plugin-directory": false,
+    "frontend-design@anthropic-plugin-directory": true,
+    "superpowers@anthropic-plugin-directory": false,
+    "typescript-lsp@claude-plugins-official": true,
+    "session-report@claude-plugins-official": true,
+    "streaming-skills-plugin@claude-plugins-official": true,
+    "chrome-devtools-mcp@claude-plugins-official": true,
+    "logfire@claude-plugins-official": true,
+    "figma@claude-plugins-official": true,
+    "hyperframes@claude-plugins-official": true,
+    "playground@claude-plugins-official": true,
+    "superdesign@claude-plugins-official": true
   },
   "effortLevel": "medium"
 }

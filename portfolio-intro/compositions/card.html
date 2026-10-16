@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="card.css" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  </head>
+  <body>
+    <div
+      id="card-comp-root"
+      data-composition-id="card"
+      data-start="0"
+      data-duration="7"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div id="cardWrapper" class="card-wrapper">
+        <!-- Ambient Shadow Glow behind Card -->
+        <div id="cardAmbient" class="card-ambient-shadow"></div>
+
+        <!-- Glowing Animated Border SVG -->
+        <svg
+          class="border-glow-svg"
+          viewBox="0 0 1064 604"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <linearGradient id="beamGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#36c987" stop-opacity="0" />
+              <stop offset="25%" stop-color="#36c987" stop-opacity="0.9" />
+              <stop offset="60%" stop-color="#ffd166" stop-opacity="1" />
+              <stop offset="90%" stop-color="#d88d31" stop-opacity="1" />
+              <stop offset="100%" stop-color="#ffaa40" stop-opacity="1" />
+            </linearGradient>
+            <filter id="beamGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="blur1" />
+              <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur2" />
+              <feMerge>
+                <feMergeNode in="blur2" />
+                <feMergeNode in="blur1" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <rect
+            class="border-path-base"
+            x="2"
+            y="2"
+            width="1060"
+            height="600"
+            rx="28"
+          />
+          <rect
+            id="beamPath"
+            class="border-path-beam"
+            x="2"
+            y="2"
+            width="1060"
+            height="600"
+            rx="28"
+            stroke-dasharray="1100 2200"
+            stroke-dashoffset="3300"
+            filter="url(#beamGlow)"
+          />
+        </svg>
+
+        <!-- Glassmorphism Card Surface -->
+        <div id="glassCard" class="glass-card">
+          <!-- Light sweep shimmer -->
+          <div id="shimmer" class="card-shimmer" data-layout-allow-overflow="true"></div>
+
+          <!-- Top Header Row -->
+          <div class="card-header">
+            <div id="badgeSystem" class="badge-system">
+              <span class="status-dot"></span>
+              <span>Portfolio // Core Systems</span>
+            </div>
+            <div id="badgeEdition" class="badge-edition">
+              <span>2026 // Release</span>
+            </div>
+          </div>
+
+          <!-- Center Identity & Title Reveal -->
+          <div class="card-body">
+            <div id="kicker" class="greeting-kicker">
+              <span>Enterprise Architect & Engineer</span>
+            </div>
+
+            <div class="title-container">
+              <h1 id="titleName" class="main-title">
+                Rajeev Jasti
+              </h1>
+            </div>
+
+            <div id="roleText" class="role-kicker">
+              <span>Principal Data Engineer</span>
+              <span style="opacity: 0.35;">/</span>
+              <span class="role-accent">Distributed Cloud</span>
+            </div>
+
+            <!-- Technical Discipline Pills -->
+            <div id="tagsRow" class="tags-row">
+              <div class="tech-pill">
+                <span class="pill-dot"></span>
+                <span>Data Pipelines</span>
+              </div>
+              <div class="tech-pill">
+                <span class="pill-dot" style="background: var(--accent-emerald);"></span>
+                <span>Enterprise OLTP / OLAP</span>
+              </div>
+              <div class="tech-pill">
+                <span class="pill-dot" style="background: var(--accent-violet);"></span>
+                <span>Async Python & APIs</span>
+              </div>
+              <div class="tech-pill">
+                <span class="pill-dot" style="background: #38bdf8;"></span>
+                <span>Bedrock & AI Systems</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Footer Row -->
+          <div class="card-footer">
+            <div id="footerUrl" class="footer-url">
+              <span>TERMINAL //</span>
+              <span class="footer-url-highlight">rjasti.com</span>
+            </div>
+            <div id="footerMetrics" class="footer-metrics">
+              <span>1080P &bull; 60FPS &bull; HYPERFRAMES</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="card.js"></script>
+  </body>
+</html>
