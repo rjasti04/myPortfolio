@@ -3021,6 +3021,8 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
    `.hero` in #about - that one is a two-column grid built around the terminal
    panel, and every metric in it is tuned to that panel's height. */
 .home-hero {
+  position: relative;
+  isolation: isolate;
   display: grid;
 
   /* Both tracks size to their content so `justify-content` can centre the pair
@@ -3087,6 +3089,266 @@ body:has(main > #ai.active) .chat-widget:not(.is-visible) {
   width: 100%;
   min-height: 0;
   padding-block: 0;
+  animation: hero-card-entrance 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── Home Hero Cinematic Entrance (portfolio-intro reference) ── */
+.home-hero-ambient,
+.home-hero-beam,
+.home-hero-shimmer {
+  display: none;
+  pointer-events: none;
+}
+
+@media (width >=901px) {
+  /* Ambient shadow aura bloom behind glass card */
+  .home-hero-ambient {
+    --hero-ambient-opacity: 0.55;
+
+    display: block;
+    position: absolute;
+    inset: -28px;
+    border-radius: calc(var(--radius-2xl) + 24px);
+    background: radial-gradient(
+      ellipse at 50% 50%,
+      color-mix(in srgb, var(--accent-fill) 32%, transparent) 0%,
+      color-mix(in srgb, var(--accent-fill) 18%, transparent) 35%,
+      color-mix(in srgb, var(--secondary-fill) 14%, transparent) 65%,
+      transparent 85%
+    );
+    filter: blur(48px);
+    opacity: 0;
+    z-index: -2;
+    transform-origin: center center;
+  }
+
+  body:not(.dark-theme) .home-hero-ambient {
+    --hero-ambient-opacity: 0.22;
+
+    filter: blur(36px);
+  }
+
+  .js-enabled #home.active .home-hero-ambient {
+    animation: hero-ambient-bloom 2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Glowing animated border beam circuit */
+  .home-hero-beam {
+    display: block;
+    position: absolute;
+    inset: -1.5px;
+    border-radius: inherit;
+    padding: 2.5px;
+    z-index: 10;
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    overflow: hidden;
+    opacity: 0;
+    filter:
+      drop-shadow(0 0 6px color-mix(in srgb, var(--accent-fill) 85%, transparent))
+      drop-shadow(0 0 14px color-mix(in srgb, var(--secondary-fill) 65%, transparent));
+  }
+
+  .home-hero-beam::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 250%;
+    height: 250%;
+    transform: translate(-50%, -50%) rotate(0deg);
+    background: conic-gradient(
+      from 0deg,
+      transparent 0deg,
+      transparent 270deg,
+      var(--secondary-fill) 310deg,
+      color-mix(in srgb, var(--accent-fill) 60%, var(--secondary-fill)) 338deg,
+      var(--accent-fill) 355deg,
+      var(--accent-text) 360deg
+    );
+  }
+
+  .js-enabled #home.active .home-hero-beam {
+    animation: hero-beam-fade 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .js-enabled #home.active .home-hero-beam::after {
+    animation: hero-beam-spin 2.6s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  }
+
+  /* Specular shimmer light sweep across glass surface */
+  .home-hero-shimmer {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    z-index: 5;
+  }
+
+  .home-hero-shimmer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -100%;
+    width: 100%;
+    background: linear-gradient(
+      115deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.08) 42%,
+      color-mix(in srgb, var(--accent-text) 18%, transparent) 48%,
+      color-mix(in srgb, var(--accent-fill) 20%, transparent) 52%,
+      color-mix(in srgb, var(--secondary-fill) 14%, transparent) 58%,
+      transparent 70%
+    );
+    opacity: 0;
+    transform: translateX(0);
+  }
+
+  .js-enabled #home.active .home-hero-shimmer::after {
+    animation: hero-shimmer-sweep 1.8s cubic-bezier(0.2, 0.8, 0.25, 1) 0.6s both;
+  }
+}
+
+/* Choreographed entrance for hero content elements */
+.js-enabled #home.active .home-portrait {
+  animation: hero-portrait-enter 1s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+.js-enabled #home.active .home-greeting {
+  animation: hero-greeting-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
+}
+
+.js-enabled #home.active .home-role {
+  animation: hero-item-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.45s both;
+}
+
+.js-enabled #home.active .hero-kicker.home-kicker {
+  animation: hero-item-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.65s both;
+}
+
+.js-enabled #home.active .home-actions {
+  animation: hero-item-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.8s both;
+}
+
+.js-enabled #home.active .home-socials {
+  animation: hero-item-rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.95s both;
+}
+
+@keyframes hero-card-entrance {
+  0% {
+    opacity: 0;
+    transform: perspective(1200px) translateY(28px) rotateX(5deg) scale(0.95);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-ambient-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+
+  45% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+
+  100% {
+    opacity: var(--hero-ambient-opacity, 0.55);
+    transform: scale(1);
+  }
+}
+
+@keyframes hero-beam-fade {
+  0% {
+    opacity: 0;
+  }
+
+  12% {
+    opacity: 1;
+  }
+
+  78% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-beam-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  100% {
+    transform: translate(-50%, -50%) rotate(540deg);
+  }
+}
+
+@keyframes hero-shimmer-sweep {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateX(250%);
+    opacity: 0;
+  }
+}
+
+@keyframes hero-portrait-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.95);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-greeting-enter {
+  0% {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-item-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .js-enabled #contact.active .contact-section {
@@ -3461,7 +3723,7 @@ body.dark-theme .home-portrait picture {
    clear of the silhouette: the card's box is mostly transparent air, so a
    ring drawn tight to it reads as a rectangle appearing from nowhere. */
 .home-portrait-flip:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--control-accent-border, var(--accent-fill));
   outline-offset: 6px;
   border-radius: 12px;
 }
@@ -7681,11 +7943,27 @@ header.scrolled .logo-text:hover {
 
   .js-enabled section.active,
   .pdf-modal.active .pdf-modal-panel,
-  .hero-char {
+  .hero-char,
+  .home-hero,
+  .home-hero-ambient,
+  .home-hero-beam,
+  .home-hero-shimmer,
+  .home-portrait,
+  .home-greeting,
+  .home-role,
+  .hero-kicker.home-kicker,
+  .home-actions,
+  .home-socials {
     animation: none !important;
     transform: none !important;
     opacity: 1 !important;
     filter: none !important;
+  }
+
+  .home-hero-ambient,
+  .home-hero-beam,
+  .home-hero-shimmer {
+    display: none !important;
   }
 
   /* The spring physics on the glass controls and cards - lifts, swells,

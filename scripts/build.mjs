@@ -290,7 +290,11 @@ const SKIP_DIRS = new Set(["tests"]);
    elevation for .admin-btn--primary, .app-tile-cta and the pressed
    .admin-window-btn, the primary's edge following its hover fill, and -fill
    error tokens on two red hovers. 327.7 KiB, leaving 0.3 KiB. */
-const BUDGETS_KIB = { js: 426, css: 328 };
+/* CSS raised 328 -> 350 for the home-hero cinematic entrance animation and
+   future styling headroom (ambient shadow bloom, animated glowing border beam
+   circuit, specular light sweep shimmer, and choreographed entrance sequence).
+   Measured 331.6 KiB, leaving 18.4 KiB of CSS headroom; JS stays inside 426. */
+const BUDGETS_KIB = { js: 426, css: 350 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
