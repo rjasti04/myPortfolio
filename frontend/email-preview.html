@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rjasti.com - Email Notification Preview Gallery</title>
+  <link rel="stylesheet" href="/fonts.css">
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card-bg: #1e293b;
+      --border: #334155;
+      --accent: #d88d31;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      color: var(--accent);
+      text-transform: uppercase;
+      background: rgba(216, 141, 49, 0.12);
+      border: 1px solid rgba(216, 141, 49, 0.3);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .tabs {
+      display: flex;
+      background: #1e293b;
+      padding: 4px;
+      border-radius: 8px;
+      gap: 4px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover {
+      color: #fff;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(216, 141, 49, 0.3);
+    }
+    .view-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .size-btn {
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .size-btn.active {
+      background: #334155;
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .preview-container {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px;
+      overflow-y: auto;
+      background: #090e17;
+    }
+    .frame-wrapper {
+      width: 100%;
+      max-width: 680px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+      overflow: hidden;
+      transition: max-width 0.25s ease;
+    }
+    iframe {
+      width: 100%;
+      height: 720px;
+      border: none;
+      display: block;
+      background: #f1f5f9;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">rjasti.com</div>
+      <h1>Email Preview Inspector</h1>
+    </div>
+    <div class="tabs" id="email-tabs">
+      <button class="tab-btn active" data-key="contact">Contact Message</button>
+      <button class="tab-btn" data-key="reset">Password Reset</button>
+      <button class="tab-btn" data-key="magic">Magic Link</button>
+      <button class="tab-btn" data-key="security">Security Alert</button>
+    </div>
+    <div class="view-controls">
+      <button class="size-btn active" data-width="680px">Desktop (Email Client)</button>
+      <button class="size-btn" data-width="400px">Mobile (Phone)</button>
+      <a href="/email-contact.html" target="_blank" class="size-btn" style="text-decoration:none; color:#e5a954;">Open Raw HTML ↗</a>
+    </div>
+  </header>
+  <div class="preview-container">
+    <div class="frame-wrapper" id="frame-wrapper">
+      <iframe id="email-frame" title="Email Preview"></iframe>
+    </div>
+  </div>
+  <script>
+    const emails = {"contact": {"name": "Portfolio Contact Message", "badge": "Contact Form", "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <title>New contact message from Rajeev Jasti</title>\n  </head>\n  <body style=\"margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;\">\n    <div style=\"display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;\">Hi Rajeev, I was reviewing your portfolio on rjasti.com and wanted to reach out regarding an exciting Senior Engineering</div>\n    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#f1f5f9; padding:36px 16px;\">\n      <tr>\n        <td align=\"center\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);\">\n            <!-- Branded Header -->\n            <tr>\n              <td style=\"background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;\">\n                      RJASTI.COM &bull; PORTFOLIO INQUIRY\n                    </td>\n                  </tr>\n                </table>\n                <div style=\"font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;\">\n                  New Contact Message\n                </div>\n                <div style=\"font-size:13px; color:#94a3b8; margin-top:5px;\">\n                  Received directly via the visitor contact form\n                </div>\n              </td>\n            </tr>\n            <!-- Sender Profile Card -->\n            <tr>\n              <td style=\"padding:28px 36px 10px;\">\n                <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px 20px;\">\n                  <tr>\n                    <td width=\"52\" valign=\"middle\">\n                      <div style=\"width:48px; height:48px; border-radius:24px; background:linear-gradient(135deg, #fbeedd 0%, #fef3c7 100%); border:2px solid #ffffff; color:#a1661f; font-size:20px; font-weight:800; text-align:center; line-height:48px; box-shadow:0 2px 8px rgba(216, 141, 49, 0.18);\">R</div>\n                    </td>\n                    <td valign=\"middle\" style=\"padding-left:14px;\">\n                      <div style=\"font-size:17px; font-weight:700; color:#0f172a; line-height:1.2;\">Rajeev Jasti</div>\n                      <div style=\"font-size:14px; margin-top:4px;\">\n                        <a href=\"mailto:inboxtorj@gmail.com?subject=Re%3A%20your%20message%20on%20rjasti.com\" style=\"color:#a1661f; text-decoration:none; font-weight:600;\">inboxtorj@gmail.com &rarr;</a>\n                      </div>\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n            <!-- Message Content -->\n            <tr>\n              <td style=\"padding:16px 36px 24px;\">\n                <div style=\"font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:#64748b; margin-bottom:8px;\">\n                  Message Content\n                </div>\n                <div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-left:4px solid #d88d31; border-radius:8px; padding:20px 22px; font-size:15px; line-height:1.7; color:#1e293b;\">\n                  Hi Rajeev,<br><br>I was reviewing your portfolio on rjasti.com and wanted to reach out regarding an exciting Senior Engineering opportunity with our team.<br><br>Looking forward to connecting!\n                </div>\n              </td>\n            </tr>\n            <!-- Reply Action -->\n            <tr>\n              <td style=\"padding:0 36px 30px;\">\n                <a href=\"mailto:inboxtorj@gmail.com?subject=Re%3A%20your%20message%20on%20rjasti.com\" style=\"display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 26px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;\">Reply to Rajeev Jasti &rarr;</a>\n              </td>\n            </tr>\n            <!-- Footer -->\n            <tr>\n              <td style=\"padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;\">\n                Received 16 Oct 2026, 00:46 UTC via the contact form on <a href=\"https://rjasti.com\" style=\"color:#0f172a; text-decoration:none; font-weight:600;\">rjasti.com</a>. Replying to this email also reaches the sender directly.\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n    </table>\n  </body>\n</html>\n"}, "reset": {"name": "Password Reset Request", "badge": "Account Recovery", "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <title>Password Reset Request</title>\n  </head>\n  <body style=\"margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;\">\n    <div style=\"display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;\">Reset your password for rjasti.com</div>\n    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#f1f5f9; padding:36px 16px;\">\n      <tr>\n        <td align=\"center\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);\">\n            <tr>\n              <td style=\"background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;\">\n                      RJASTI.COM &bull; ACCOUNT RECOVERY\n                    </td>\n                  </tr>\n                </table>\n                <div style=\"font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;\">\n                  Password Reset Request\n                </div>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:32px 36px; font-size:15px; line-height:1.7; color:#334155;\">\n                <p style=\"margin:0 0 16px; font-size:16px; color:#0f172a;\">We received a request to reset the password for your account.</p><p style=\"margin:0 0 24px; color:#475569;\">Click the button below to choose a new password:</p><p style=\"margin:24px 0;\"><a href=\"https://rjasti.com/#reset_token=sample-reset-token-preview-12345\" style=\"display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;\">Reset Password &rarr;</a></p><div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;\"><span style=\"display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;\">Direct Link</span><a href=\"https://rjasti.com/#reset_token=sample-reset-token-preview-12345\" style=\"color:#a1661f; text-decoration:underline;\">https://rjasti.com/#reset_token=sample-reset-token-preview-12345</a></div><div style=\"background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; font-size:13px; color:#92400e; margin-top:24px; line-height:1.6;\"><strong>Notice:</strong> This link will expire in <strong>15 minutes</strong>. If you did not request this reset, you can safely ignore this email; your account remains secure.</div>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;\">\n                <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td>\n                      Sent from <a href=\"https://rjasti.com\" style=\"color:#0f172a; text-decoration:none; font-weight:600;\">rjasti.com</a>. If you have questions or did not expect this message, reach out to <a href=\"mailto:inboxtorj@gmail.com\" style=\"color:#a1661f; text-decoration:none; font-weight:600;\">inboxtorj@gmail.com</a>.\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n    </table>\n  </body>\n</html>\n"}, "magic": {"name": "Passwordless Magic Link", "badge": "Auth", "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <title>Passwordless Login Link</title>\n  </head>\n  <body style=\"margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;\">\n    <div style=\"display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;\">Your instant login link for rjasti.com</div>\n    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#f1f5f9; padding:36px 16px;\">\n      <tr>\n        <td align=\"center\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);\">\n            <tr>\n              <td style=\"background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;\">\n                      RJASTI.COM &bull; MAGIC LOGIN\n                    </td>\n                  </tr>\n                </table>\n                <div style=\"font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;\">\n                  Passwordless Login Link\n                </div>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:32px 36px; font-size:15px; line-height:1.7; color:#334155;\">\n                <p style=\"margin:0 0 16px; font-size:16px; color:#0f172a;\">You requested a passwordless login link for your account.</p><p style=\"margin:0 0 24px; color:#475569;\">Click the button below to log in instantly without a password:</p><p style=\"margin:24px 0;\"><a href=\"https://rjasti.com/#magic_token=sample-magic-token-preview-67890\" style=\"display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;\">Log In Instantly &rarr;</a></p><div style=\"background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;\"><span style=\"display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;\">Direct Link</span><a href=\"https://rjasti.com/#magic_token=sample-magic-token-preview-67890\" style=\"color:#a1661f; text-decoration:underline;\">https://rjasti.com/#magic_token=sample-magic-token-preview-67890</a></div><div style=\"background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; font-size:13px; color:#92400e; margin-top:24px; line-height:1.6;\"><strong>Notice:</strong> This link will expire in <strong>10 minutes</strong>. If you did not request this link, please ignore this email.</div>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;\">\n                <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td>\n                      Sent from <a href=\"https://rjasti.com\" style=\"color:#0f172a; text-decoration:none; font-weight:600;\">rjasti.com</a>. If you have questions or did not expect this message, reach out to <a href=\"mailto:inboxtorj@gmail.com\" style=\"color:#a1661f; text-decoration:none; font-weight:600;\">inboxtorj@gmail.com</a>.\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n    </table>\n  </body>\n</html>\n"}, "security": {"name": "Security Advisory Alert", "badge": "Security", "html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <title>Your password was changed</title>\n  </head>\n  <body style=\"margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;\">\n    <div style=\"display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;\">The password for your rjasti.com account was just changed.</div>\n    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#f1f5f9; padding:36px 16px;\">\n      <tr>\n        <td align=\"center\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);\">\n            <tr>\n              <td style=\"background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;\">\n                <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td style=\"background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;\">\n                      RJASTI.COM &bull; SECURITY ALERT\n                    </td>\n                  </tr>\n                </table>\n                <div style=\"font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;\">\n                  Your password was changed\n                </div>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:32px 36px; font-size:15px; line-height:1.7; color:#334155;\">\n                <p style=\"margin:0 0 16px; font-size:16px; color:#0f172a; font-weight:600;\">The password for your rjasti.com account was just changed.</p><p style=\"margin:0 0 20px; color:#475569;\">If you made this change, you can safely ignore this notification.</p><div style=\"background:#fef2f2; border:1px solid #fee2e2; border-left:4px solid #ef4444; border-radius:8px; padding:16px 20px; margin:20px 0; color:#991b1b; line-height:1.6;\"><strong style=\"display:block; font-size:14px; margin-bottom:6px; color:#7f1d1d;\">Urgent Security Advisory:</strong>If you did not perform this action, your account may be compromised: <strong>reset your password immediately at https://rjasti.com/ and review your active sessions.</strong></div><p style=\"margin:24px 0 0;\"><a href=\"https://rjasti.com/\" style=\"display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;\">Manage Account &rarr;</a></p>\n              </td>\n            </tr>\n            <tr>\n              <td style=\"padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;\">\n                <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">\n                  <tr>\n                    <td>\n                      Sent from <a href=\"https://rjasti.com\" style=\"color:#0f172a; text-decoration:none; font-weight:600;\">rjasti.com</a>. If you have questions or did not expect this message, reach out to <a href=\"mailto:inboxtorj@gmail.com\" style=\"color:#a1661f; text-decoration:none; font-weight:600;\">inboxtorj@gmail.com</a>.\n                    </td>\n                  </tr>\n                </table>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n    </table>\n  </body>\n</html>\n"}};
+    const frame = document.getElementById('email-frame');
+    const tabs = document.querySelectorAll('.tab-btn');
+    const sizeBtns = document.querySelectorAll('.size-btn[data-width]');
+    const wrapper = document.getElementById('frame-wrapper');
+
+    function renderEmail(key) {
+      const doc = frame.contentWindow.document;
+      doc.open();
+      doc.write(emails[key].html);
+      doc.close();
+    }
+
+    tabs.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabs.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderEmail(btn.dataset.key);
+      });
+    });
+
+    sizeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        sizeBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        wrapper.style.maxWidth = btn.dataset.width;
+      });
+    });
+
+    renderEmail('contact');
+  </script>
+</body>
+</html>

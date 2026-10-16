@@ -131,6 +131,7 @@ async def test_the_message_body_is_escaped_into_the_html_part():
     assert "<img src=x onerror" not in html
     assert "&lt;img src=x onerror" in html
     assert "&lt;script&gt;" in html
+    assert 'href="mailto:ada@example.com?subject=Re%3A%20your%20message' in html
     # Reply goes to the visitor; From stays this server's own address, because
     # sending as their domain is what SPF and DMARC exist to reject.
     # Quoted, not interpolated: "Ada <script> <ada@example.com>" would parse as
