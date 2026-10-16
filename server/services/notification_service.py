@@ -5,6 +5,8 @@ import structlog
 import aiosmtplib
 from email.message import EmailMessage
 from email.utils import formataddr
+from datetime import datetime, timezone
+from urllib.parse import quote
 
 # Where the contact form delivers. Read through settings rather than os.getenv
 # here so every tunable stays on one configuration surface.
@@ -88,15 +90,176 @@ async def _send(subject: str, recipient: str, plain: str, html: str, log_event: 
         return False
 
 
-def _wrap_html(heading: str, body_html: str) -> str:
-    return f"""
-    <html>
-      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-        <h2>{heading}</h2>
-        {body_html}
-      </body>
-    </html>
+def _wrap_html(
+    heading: str,
+    body_html: str,
+    badge: str = "NOTIFICATION",
+    preview_text: str = "",
+) -> str:
+    """Master responsive email shell with rjasti.com branding and inline styles.
+
+    Email clients (Outlook, Gmail, Apple Mail) render HTML inconsistently and
+    strip `<style>` sheets, so structure relies on presentation tables, inline
+    styles, and system-native typography with high contrast.
     """
+    safe_badge = html_escape.escape(badge)
+    safe_heading = html_escape.escape(heading)
+    preheader_html = (
+        f'<div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;">{html_escape.escape(preview_text)}</div>'
+        if preview_text
+        else ""
+    )
+
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{safe_heading}</title>
+  </head>
+  <body style="margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;">
+    {preheader_html}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9; padding:36px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);">
+            <tr>
+              <td style="background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;">
+                      RJASTI.COM &bull; {safe_badge}
+                    </td>
+                  </tr>
+                </table>
+                <div style="font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;">
+                  {safe_heading}
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:32px 36px; font-size:15px; line-height:1.7; color:#334155;">
+                {body_html}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td>
+                      Sent from <a href="https://rjasti.com" style="color:#0f172a; text-decoration:none; font-weight:600;">rjasti.com</a>. If you have questions or did not expect this message, reach out to <a href="mailto:inboxtorj@gmail.com" style="color:#a1661f; text-decoration:none; font-weight:600;">inboxtorj@gmail.com</a>.
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"""
+
+
+def _contact_html(name: str, email: str, message: str, received: datetime) -> str:
+    """The contact form's HTML part: an executive card layout in tables and inline styles.
+
+    Tables and inline styles because Gmail and Outlook strip `<style>` blocks
+    and ignore flexbox. Every value but `received` is a stranger's input, so
+    each is escaped where it lands - the `mailto:` href included, where it is
+    percent-encoded first so a `?` or `&` in the address cannot add a header.
+    """
+    safe_name = html_escape.escape(name)
+    safe_email = html_escape.escape(email)
+    initial = html_escape.escape(name.strip()[:1].upper() or "?")
+    reply_href = html_escape.escape(
+        f"mailto:{quote(email, safe='@')}?subject={quote('Re: your message on rjasti.com')}"
+    )
+    preview = html_escape.escape(" ".join(message.split())[:120])
+    body = html_escape.escape(message).replace("\n", "<br>")
+    when = received.strftime("%d %b %Y, %H:%M UTC")
+
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>New contact message from {safe_name}</title>
+  </head>
+  <body style="margin:0; padding:0; background-color:#f1f5f9; font-family:'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; color:#1e293b;">
+    <div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px;">{preview}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9; padding:36px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);">
+            <!-- Branded Header -->
+            <tr>
+              <td style="background-color:#0f172a; border-top:4px solid #d88d31; padding:30px 36px 26px;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="background:rgba(216, 141, 49, 0.15); border:1px solid rgba(216, 141, 49, 0.35); border-radius:20px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:#e5a954;">
+                      RJASTI.COM &bull; PORTFOLIO INQUIRY
+                    </td>
+                  </tr>
+                </table>
+                <div style="font-size:23px; font-weight:800; color:#ffffff; margin-top:14px; letter-spacing:-0.4px; line-height:1.25;">
+                  New Contact Message
+                </div>
+                <div style="font-size:13px; color:#94a3b8; margin-top:5px;">
+                  Received directly via the visitor contact form
+                </div>
+              </td>
+            </tr>
+            <!-- Sender Profile Card -->
+            <tr>
+              <td style="padding:28px 36px 10px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px 20px;">
+                  <tr>
+                    <td width="52" valign="middle">
+                      <div style="width:48px; height:48px; border-radius:24px; background:linear-gradient(135deg, #fbeedd 0%, #fef3c7 100%); border:2px solid #ffffff; color:#a1661f; font-size:20px; font-weight:800; text-align:center; line-height:48px; box-shadow:0 2px 8px rgba(216, 141, 49, 0.18);">{initial}</div>
+                    </td>
+                    <td valign="middle" style="padding-left:14px;">
+                      <div style="font-size:17px; font-weight:700; color:#0f172a; line-height:1.2;">{safe_name}</div>
+                      <div style="font-size:14px; margin-top:4px;">
+                        <a href="{reply_href}" style="color:#a1661f; text-decoration:none; font-weight:600;">{safe_email} &rarr;</a>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <!-- Message Content -->
+            <tr>
+              <td style="padding:16px 36px 24px;">
+                <div style="font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:#64748b; margin-bottom:8px;">
+                  Message Content
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-left:4px solid #d88d31; border-radius:8px; padding:20px 22px; font-size:15px; line-height:1.7; color:#1e293b;">
+                  {body}
+                </div>
+              </td>
+            </tr>
+            <!-- Reply Action -->
+            <tr>
+              <td style="padding:0 36px 30px;">
+                <a href="{reply_href}" style="display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 26px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;">Reply to {safe_name} &rarr;</a>
+              </td>
+            </tr>
+            <!-- Footer -->
+            <tr>
+              <td style="padding:20px 36px; background-color:#f8fafc; border-top:1px solid #e2e8f0; font-size:12px; line-height:1.6; color:#64748b;">
+                Received {when} via the contact form on <a href="https://rjasti.com" style="color:#0f172a; text-decoration:none; font-weight:600;">rjasti.com</a>. Replying to this email also reaches the sender directly.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"""
+
 
 async def send_contact_email(name: str, email: str, message: str) -> bool:
     """Delivers one contact-form submission to CONTACT_EMAIL.
@@ -115,13 +278,7 @@ async def send_contact_email(name: str, email: str, message: str) -> bool:
         f"From: {name} <{email}>\n\n"
         f"{message}\n"
     )
-    body = html_escape.escape(message).replace("\n", "<br>")
-    rendered = _wrap_html(
-        "New message from rjasti.com",
-        f"<p><strong>From:</strong> {html_escape.escape(name)} "
-        f"&lt;{html_escape.escape(email)}&gt;</p>"
-        f"<hr><p>{body}</p>",
-    )
+    rendered = _contact_html(name, email, message, datetime.now(timezone.utc))
 
     msg = EmailMessage()
     msg["Subject"] = f"Portfolio message from {name}"
@@ -208,11 +365,18 @@ async def send_security_notification_email(
         f"If it was not, your account may be compromised: {if_not}"
     )
     html = _wrap_html(
-        heading,
-        f"<p>{html_escape.escape(what)}</p>"
-        "<p>If this was you, no action is needed.</p>"
-        "<p><strong>If it was not</strong>, your account may be compromised: "
-        f"{html_escape.escape(if_not)}</p>",
+        heading=heading,
+        badge="SECURITY ALERT",
+        preview_text=what,
+        body_html=(
+            f'<p style="margin:0 0 16px; font-size:16px; color:#0f172a; font-weight:600;">{html_escape.escape(what)}</p>'
+            '<p style="margin:0 0 20px; color:#475569;">If you made this change, you can safely ignore this notification.</p>'
+            '<div style="background:#fef2f2; border:1px solid #fee2e2; border-left:4px solid #ef4444; border-radius:8px; padding:16px 20px; margin:20px 0; color:#991b1b; line-height:1.6;">'
+            '<strong style="display:block; font-size:14px; margin-bottom:6px; color:#7f1d1d;">Urgent Security Advisory:</strong>'
+            f'If you did not perform this action, your account may be compromised: <strong>{html_escape.escape(if_not)}</strong>'
+            '</div>'
+            '<p style="margin:24px 0 0;"><a href="https://rjasti.com/" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Manage Account &rarr;</a></p>'
+        ),
     )
     await _send(
         subject=subject,
@@ -249,14 +413,32 @@ async def send_2fa_change_notification(email: str, user_id: str, enabled: bool) 
         "If it was not, your account may be compromised: reset your password "
         "immediately at https://rjasti.com/ and review your active sessions."
     )
+    if enabled:
+        alert_box = (
+            '<div style="background:#f0fdf4; border:1px solid #dcfce7; border-left:4px solid #16a34a; border-radius:8px; padding:16px 20px; margin:20px 0; color:#166534; line-height:1.6;">'
+            '<strong style="display:block; font-size:14px; margin-bottom:4px; color:#14532d;">Two-Factor Authentication Active:</strong>'
+            'Your account is now protected by an additional verification factor.'
+            '</div>'
+        )
+    else:
+        alert_box = (
+            '<div style="background:#fef2f2; border:1px solid #fee2e2; border-left:4px solid #ef4444; border-radius:8px; padding:16px 20px; margin:20px 0; color:#991b1b; line-height:1.6;">'
+            '<strong style="display:block; font-size:14px; margin-bottom:4px; color:#7f1d1d;">Security Warning:</strong>'
+            'Two-factor authentication was disabled. If this was not you, your account may be compromised: '
+            '<a href="https://rjasti.com/" style="color:#b91c1c; font-weight:700; text-decoration:underline;">reset your password immediately</a> and review your active sessions.'
+            '</div>'
+        )
+
     html = _wrap_html(
-        f"Two-factor authentication {action}",
-        f"<p>Two-factor authentication was just <strong>{action}</strong> on your "
-        "rjasti.com account.</p>"
-        "<p>If this was you, no action is needed.</p>"
-        "<p><strong>If it was not</strong>, your account may be compromised: "
-        '<a href="https://rjasti.com/">reset your password</a> immediately and '
-        "review your active sessions.</p>",
+        heading=f"Two-factor authentication {action}",
+        badge="2FA UPDATE",
+        preview_text=f"Two-factor authentication was just {action} on your rjasti.com account.",
+        body_html=(
+            f'<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">Two-factor authentication was just <strong>{action}</strong> on your rjasti.com account.</p>'
+            f'{alert_box}'
+            '<p style="margin:0 0 20px; color:#475569;">If this was you, no action is needed.</p>'
+            '<p style="margin:24px 0 0;"><a href="https://rjasti.com/" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Account Settings &rarr;</a></p>'
+        ),
     )
     await _send(
         subject=f"Security alert: two-factor authentication {action} - rjasti.com",
@@ -290,14 +472,21 @@ async def send_password_reset_email(email: str, reset_token: str) -> None:
         f"This link will expire in 15 minutes. If you did not request this, please ignore this email."
     )
     html = _wrap_html(
-        "Password Reset Request",
-        "<p>You requested a password reset for your account.</p>"
-        f'<p><a href="{reset_link}" style="background-color: #6c5ce7; color: white; padding: 10px 18px; '
-        'text-decoration: none; border-radius: 6px; display: inline-block;">Reset Password</a></p>'
-        "<p>Or copy and paste this link into your browser:</p>"
-        f'<p><a href="{reset_link}">{reset_link}</a></p>'
-        "<p><em>This link will expire in 15 minutes. If you did not request this, "
-        "please ignore this email.</em></p>",
+        heading="Password Reset Request",
+        badge="ACCOUNT RECOVERY",
+        preview_text="Reset your password for rjasti.com",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">We received a request to reset the password for your account.</p>'
+            '<p style="margin:0 0 24px; color:#475569;">Click the button below to choose a new password:</p>'
+            f'<p style="margin:24px 0;"><a href="{reset_link}" style="display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;">Reset Password &rarr;</a></p>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;">'
+            '<span style="display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;">Direct Link</span>'
+            f'<a href="{reset_link}" style="color:#a1661f; text-decoration:underline;">{reset_link}</a>'
+            '</div>'
+            '<div style="background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; font-size:13px; color:#92400e; margin-top:24px; line-height:1.6;">'
+            '<strong>Notice:</strong> This link will expire in <strong>15 minutes</strong>. If you did not request this reset, you can safely ignore this email; your account remains secure.'
+            '</div>'
+        ),
     )
     await _send(
         subject="Password Reset Request - rjasti.com",
@@ -326,13 +515,21 @@ async def send_email_verification_email(email: str, verify_token: str) -> None:
         "set up, and the address will not be used again."
     )
     html = _wrap_html(
-        "Confirm your email address",
-        "<p>Welcome to rjasti.com. Confirm this address to finish setting up "
-        "your account.</p>"
-        f'<p><a href="{link}">Confirm my email address</a></p>'
-        "<p>The link is valid for 24 hours.</p>"
-        "<p>If you did not create an account, ignore this message - nothing "
-        "was set up, and the address will not be used again.</p>",
+        heading="Confirm your email address",
+        badge="ACCOUNT VERIFICATION",
+        preview_text="Confirm your email to finish setting up your account.",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">Welcome to <strong>rjasti.com</strong>!</p>'
+            '<p style="margin:0 0 24px; color:#475569;">Please confirm this email address to complete your account setup:</p>'
+            f'<p style="margin:24px 0;"><a href="{link}" style="display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;">Confirm Email Address &rarr;</a></p>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;">'
+            '<span style="display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;">Direct Link</span>'
+            f'<a href="{link}" style="color:#a1661f; text-decoration:underline;">{link}</a>'
+            '</div>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 16px; font-size:13px; color:#64748b; margin-top:24px; line-height:1.6;">'
+            'This link is valid for <strong>24 hours</strong>. If you did not create an account, ignore this message - nothing was set up, and the address will not be used again.'
+            '</div>'
+        ),
     )
     await _send(
         subject="Confirm your email address - rjasti.com",
@@ -362,13 +559,17 @@ async def send_existing_account_email(email: str) -> None:
         "changed."
     )
     html = _wrap_html(
-        "You already have an account",
-        "<p>Someone tried to create an rjasti.com account with this address, "
-        "but it already has one.</p>"
-        '<p>If that was you, <a href="https://rjasti.com/">sign in</a> - or use '
-        "<em>Forgot password</em> there if you no longer remember it.</p>"
-        "<p>If it was not you, ignore this message. Nothing about your account "
-        "has changed.</p>",
+        heading="You already have an account",
+        badge="ACCOUNT NOTICE",
+        preview_text="Someone tried to register an existing email on rjasti.com",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">Someone tried to create an <strong>rjasti.com</strong> account using this email address, but an account already exists.</p>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:20px; margin:22px 0;">'
+            '<p style="margin:0 0 16px; font-size:14px; color:#334155;">If that was you, you can sign in directly or recover your password if you forgot it:</p>'
+            '<a href="https://rjasti.com/" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Sign In to rjasti.com &rarr;</a>'
+            '</div>'
+            '<p style="margin:20px 0 0; font-size:13px; color:#64748b; line-height:1.6;">If it was not you, you can safely ignore this message. Nothing about your account has changed, and your data remains secure.</p>'
+        ),
     )
     await _send(
         subject="You already have an account - rjasti.com",
@@ -394,14 +595,21 @@ async def send_magic_link_email(email: str, magic_token: str) -> None:
         f"This link will expire in 10 minutes."
     )
     html = _wrap_html(
-        "Passwordless Login Link",
-        "<p>Click the button below to log in to your account instantly:</p>"
-        f'<p><a href="{magic_link}" style="background-color: #6c5ce7; color: white; padding: 10px 18px; '
-        'text-decoration: none; border-radius: 6px; display: inline-block;">Log In Instantly</a></p>'
-        "<p>Or copy and paste this link into your browser:</p>"
-        f'<p><a href="{magic_link}">{magic_link}</a></p>'
-        "<p><em>This link will expire in 10 minutes. If you did not request this, "
-        "please ignore this email.</em></p>",
+        heading="Passwordless Login Link",
+        badge="MAGIC LOGIN",
+        preview_text="Your instant login link for rjasti.com",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">You requested a passwordless login link for your account.</p>'
+            '<p style="margin:0 0 24px; color:#475569;">Click the button below to log in instantly without a password:</p>'
+            f'<p style="margin:24px 0;"><a href="{magic_link}" style="display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;">Log In Instantly &rarr;</a></p>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;">'
+            '<span style="display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;">Direct Link</span>'
+            f'<a href="{magic_link}" style="color:#a1661f; text-decoration:underline;">{magic_link}</a>'
+            '</div>'
+            '<div style="background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; font-size:13px; color:#92400e; margin-top:24px; line-height:1.6;">'
+            '<strong>Notice:</strong> This link will expire in <strong>10 minutes</strong>. If you did not request this link, please ignore this email.'
+            '</div>'
+        ),
     )
     # Via _send, which sets validate_certs for any non-loopback relay. This path
     # used to omit it entirely while the reset path set it deliberately - and a
