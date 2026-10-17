@@ -92,6 +92,13 @@ export const ctx = {
   },
   selectTab: (tabId) => selectTab(tabId, { history: "push" }),
   openReview: (id) => openApplication(id),
+  setTabBadge: (tabId, count) => {
+    const tab = $(`hunter-tab-${tabId}`);
+    if (!tab) return;
+    const num = Number(count) || 0;
+    if (num > 0) tab.dataset.badge = String(num);
+    else delete tab.dataset.badge;
+  },
 };
 
 function $(id) {
@@ -144,7 +151,19 @@ function clearPrivateContent() {
   dismissConfirm();
   loaded.clear();
   getShare().clear();
-  for (const name of TABS) getTabs()[name].clear();
+  for (const name of TABS) {
+    getTabs()[name].clear();
+    const tab = $(`hunter-tab-${name}`);
+    if (tab) delete tab.dataset.badge;
+  }
+  const kpiActive = $("kpi-active");
+  if (kpiActive) kpiActive.textContent = "—";
+  const kpiAttention = $("kpi-attention");
+  if (kpiAttention) kpiAttention.textContent = "—";
+  const kpiInterviews = $("kpi-interviews");
+  if (kpiInterviews) kpiInterviews.textContent = "—";
+  const kpiBudget = $("kpi-budget");
+  if (kpiBudget) kpiBudget.textContent = "Active";
   const status = $("hunter-status");
   if (status) status.textContent = "";
   const badgeNode = $("hunter-role-badge");

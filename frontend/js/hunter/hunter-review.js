@@ -134,6 +134,17 @@ export function createReview(root, ctx) {
     close();
   });
 
+  root.addEventListener("click", (event) => {
+    if (event.target === root) {
+      const jd = root.querySelector('textarea[name="jd_text"]');
+      if (jd && jd.value.trim()) {
+        jd.focus();
+        return;
+      }
+      close();
+    }
+  });
+
   function returnFocus(id) {
     const matches = [...document.querySelectorAll("[data-application-id]")].filter(
       (node) => node.dataset.applicationId === id && !node.closest("[hidden]")
@@ -374,6 +385,19 @@ export function createReview(root, ctx) {
       boxes.push(box);
     }
     sync();
+    if (claims.length > 1) {
+      const verifyAll = button("Confirm all claims", { iconName: "circle-check", variant: "quiet" });
+      verifyAll.className = "hunter-claims-all admin-btn admin-btn--quiet";
+      verifyAll.addEventListener("click", () => {
+        for (const box of boxes) {
+          if (!box.checked) {
+            box.checked = true;
+            box.dispatchEvent(new Event("change"));
+          }
+        }
+      });
+      fieldset.appendChild(verifyAll);
+    }
     fieldset.appendChild(count);
     return { node: fieldset, boxes, countId: count.id };
   }
