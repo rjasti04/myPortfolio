@@ -45,8 +45,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # The skills this repository authors and mirrors into .agents/skills/.
 PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
-    "intent-planner", "security-audit", "testing", "review", "verify",
-    "tier-trivial", "tier-small", "tier-complex",
+    "intent-planner", "kafka-stream", "security-audit", "testing", "review",
+    "verify", "tier-trivial", "tier-small", "tier-complex",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill
@@ -631,7 +631,13 @@ def check_rules(errors):
         errors.append(".claude/rules directory missing.")
         return
 
-    expected_rules = ["navigation.md", "reference-docs.md"]
+    expected_rules = [
+        "navigation.md",
+        "reference-docs.md",
+        "database.md",
+        "hunter-worker.md",
+        "python-async.md",
+    ]
     for name in expected_rules:
         rule_file = rules_dir / name
         if not rule_file.exists():
@@ -738,6 +744,40 @@ def check_vendored_ecc(errors):
                         )
 
 
+PERMITTED_PROJECT_PLUGINS = {
+    "playwright@claude-plugins-official",
+    "pyright-lsp@claude-plugins-official",
+    "code-simplifier@claude-plugins-official",
+    "frontend-design@anthropic-plugin-directory",
+    "session-report@claude-plugins-official",
+    "rj-mods@rj-mods",
+}
+
+
+def check_plugins(errors):
+    """Plugins enabled in .claude/settings.json must stay within the budgeted set.
+
+    Multi-skill plugins inject unbudgeted always-loaded context (e.g. streaming,
+    hyperframes, figma). Any enabled plugin must be in PERMITTED_PROJECT_PLUGINS.
+    """
+    settings_file = ROOT / ".claude" / "settings.json"
+    if not settings_file.exists():
+        return
+    try:
+        data = json.loads(settings_file.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    plugins = data.get("enabledPlugins", {})
+    for plugin, enabled in plugins.items():
+        if enabled and plugin not in PERMITTED_PROJECT_PLUGINS:
+            errors.append(
+                f"Plugin '{plugin}' is enabled in .claude/settings.json but not in "
+                "PERMITTED_PROJECT_PLUGINS. Multi-skill plugins inject unbudgeted "
+                "always-loaded context. Disable it or explicitly permit it in "
+                "scripts/check_agent_config.py."
+            )
+
+
 def main():
     errors = []
     check_entrypoint(errors)
@@ -752,6 +792,7 @@ def main():
     check_mirror_drift(errors)
     check_templates(errors)
     check_rules(errors)
+    check_plugins(errors)
     check_prohibited_config(errors)
     check_vendored_ecc(errors)
 
