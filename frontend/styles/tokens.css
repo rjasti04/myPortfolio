@@ -105,13 +105,13 @@
   --code-action: #0f172a; /* n=1 @styles.css:13471 */
   --code-action-hover: #020617; /* n=1 @styles.css:13480 */
 
-  /* Colour: activity event families - styles.css:143-152 */
-  --fam-nav: hsl(32, 88%, 34%); /* n=6 @styles.css:10176 */
-  --fam-tap: #0f766e; /* n=3 @styles.css:10245 */
-  --fam-pref: #6d28d9; /* n=3 @styles.css:10250 */
-  --fam-reach: #4d7c0f; /* n=3 @styles.css:10255 */
+  /* Colour: activity event families - styles.css:145 (:root), 659-664 (body) */
+  --fam-nav: var(--accent-text); /* on body */
+  --fam-tap: var(--secondary-text); /* on body */
+  --fam-pref: var(--data-text); /* on body */
+  --fam-reach: oklch(0.48 0.13 var(--fam-reach-hue, 230)); /* on body; hue set by activity.js */
   --fam-sys: #475569; /* n=3 @styles.css:10260 */
-  --fam-nav-soft: hsla(32, 88%, 45%, 0.14); /* n=1 @styles.css:10303 */
+  --fam-nav-soft: var(--accent-soft); /* on body */
 
   /* Colour: status - styles.css:155-163 */
   --color-success: #047857; /* n=25 @styles.css:5227 js=3 */
@@ -323,13 +323,13 @@ body.dark-theme {
   --color-warning: #fbbf24;
   --color-error: #fb7185;
 
-  /* Colour: activity event families - styles.css:522-531 */
-  --fam-nav: #f0a22e;
-  --fam-tap: #2dd4bf;
-  --fam-pref: #a78bfa;
-  --fam-reach: #a3e635;
+  /* Colour: activity event families - styles.css:565-570 */
+  --fam-nav: var(--accent-text);
+  --fam-tap: var(--secondary-text);
+  --fam-pref: var(--data-text);
+  --fam-reach: oklch(0.8 0.12 var(--fam-reach-hue, 230));
   --fam-sys: #94a3b8;
-  --fam-nav-soft: rgba(240, 162, 46, 0.18);
+  --fam-nav-soft: var(--accent-soft);
 
   /* Colour: terminal and code - styles.css:532-533 */
   --code-action: #93c5fd;
