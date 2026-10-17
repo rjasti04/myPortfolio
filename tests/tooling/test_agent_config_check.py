@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -73,7 +76,7 @@ def test_repository_passes_its_own_validator():
                  "check_readonly_guard", "check_workflow_gate", "check_model_pin",
                  "check_tier_skills", "check_mirror_drift",
                  "check_templates",
-                 "check_rules", "check_prohibited_config", "check_vendored_ecc"]:
+                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc"]:
         getattr(module, name)(errors)
     assert errors == []
 
@@ -95,16 +98,19 @@ def test_prohibited_paths_still_rejected(checker, tmp_path, name):
 
 
 def test_missing_rules_file_is_an_error(checker, tmp_path):
-    (rules_dir(tmp_path) / "navigation.md").write_text(RULE_FILE, encoding="utf-8")
+    d = rules_dir(tmp_path)
+    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md"):
+        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
-    assert len(errors) == 1 and "reference-docs.md" in errors[0]
+    assert len(errors) == 1 and "python-async.md" in errors[0]
 
 
 def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
     d = rules_dir(tmp_path)
     d.joinpath("navigation.md").write_text("# no frontmatter\n", encoding="utf-8")
-    d.joinpath("reference-docs.md").write_text(RULE_FILE, encoding="utf-8")
+    for name in ("reference-docs.md", "database.md", "hunter-worker.md", "python-async.md"):
+        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
     assert len(errors) == 1 and "paths" in errors[0]
@@ -112,7 +118,7 @@ def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
 
 def test_well_formed_rules_pass(checker, tmp_path):
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md"):
+    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md"):
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
@@ -609,3 +615,47 @@ def test_an_agent_without_a_valid_effort_is_rejected(checker, tmp_path, effort):
     write_role_agent(tmp_path, "verifier", extra=extra)
     errors = pin_errors(checker)
     assert len(errors) == 1 and "verifier" in errors[0] and "effort" in errors[0]
+
+
+def test_permitted_plugins_pass(checker, tmp_path):
+    write_settings(tmp_path, {
+        "enabledPlugins": {
+            "playwright@claude-plugins-official": True,
+            "pyright-lsp@claude-plugins-official": True,
+            "streaming-skills-plugin@claude-plugins-official": False,
+        }
+    })
+    errors = []
+    checker.check_plugins(errors)
+    assert errors == []
+
+
+def test_unpermitted_plugin_is_rejected(checker, tmp_path):
+    write_settings(tmp_path, {
+        "enabledPlugins": {
+            "hyperframes@claude-plugins-official": True,
+        }
+    })
+    errors = []
+    checker.check_plugins(errors)
+    assert len(errors) == 1 and "hyperframes@claude-plugins-official" in errors[0]
+
+
+def test_pre_compact_hook_executes_cleanly():
+    hook_script = ROOT / ".claude" / "hooks" / "pre-compact.py"
+    assert hook_script.exists()
+    assert os.access(hook_script, os.X_OK)
+
+    res = subprocess.run(
+        [sys.executable, str(hook_script)],
+        input=json.dumps({"transcript_path": ""}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0
+    data = json.loads(res.stdout)
+    hook_output = data.get("hookSpecificOutput", {})
+    assert hook_output.get("hookEventName") == "PreCompact"
+    assert "additionalContext" in hook_output
+

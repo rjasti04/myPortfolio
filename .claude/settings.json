@@ -165,30 +165,42 @@
           }
         ]
       }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-compact.py",
+            "timeout": 15,
+            "statusMessage": "Capturing session state snapshot before compaction"
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {
     "playwright@claude-plugins-official": true,
     "pyright-lsp@claude-plugins-official": true,
     "code-simplifier@claude-plugins-official": true,
-    "github@claude-plugins-official": true,
+    "frontend-design@anthropic-plugin-directory": true,
+    "session-report@claude-plugins-official": true,
     "rj-mods@rj-mods": true,
     "aws-agents@claude-plugins-official": false,
     "supabase@claude-plugins-official": false,
     "claude-code-setup@anthropic-plugin-directory": false,
     "claude-md-management@anthropic-plugin-directory": false,
     "code-review-anthropics@anthropic-plugin-directory": false,
-    "frontend-design@anthropic-plugin-directory": true,
     "superpowers@anthropic-plugin-directory": false,
-    "typescript-lsp@claude-plugins-official": true,
-    "session-report@claude-plugins-official": true,
-    "streaming-skills-plugin@claude-plugins-official": true,
-    "chrome-devtools-mcp@claude-plugins-official": true,
-    "logfire@claude-plugins-official": true,
-    "figma@claude-plugins-official": true,
-    "hyperframes@claude-plugins-official": true,
-    "playground@claude-plugins-official": true,
-    "superdesign@claude-plugins-official": true
+    "typescript-lsp@claude-plugins-official": false,
+    "github@claude-plugins-official": false,
+    "streaming-skills-plugin@claude-plugins-official": false,
+    "chrome-devtools-mcp@claude-plugins-official": false,
+    "logfire@claude-plugins-official": false,
+    "figma@claude-plugins-official": false,
+    "hyperframes@claude-plugins-official": false,
+    "playground@claude-plugins-official": false,
+    "superdesign@claude-plugins-official": false
   },
   "effortLevel": "medium"
 }

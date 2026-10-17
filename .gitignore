@@ -37,3 +37,4 @@ dist/
 # task list was committed from here and outlived the code it described. The
 # .antigravity/ stubs that point at AGENTS.md stay tracked.
 .antigravity/antigravity-ide/
+.claude/scratch/

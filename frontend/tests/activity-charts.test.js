@@ -307,4 +307,47 @@ describe('Activity chart widgets', () => {
       assert.ok(root.querySelector('.act-paths-empty'));
     });
   });
+
+  describe('contact hue', () => {
+    const gap = (a, b) => {
+      const d = Math.abs(a - b) % 360;
+      return Math.min(d, 360 - d);
+    };
+
+    it('reads OKLCH hues that separate the theme colours', async () => {
+      const { oklchHue } = await import('../js/activity-charts.js');
+      const amber = oklchHue(129, 82, 25); // hsl(33, 68%, 30%)
+      const emerald = oklchHue(30, 113, 75); // hsl(153, 58%, 28%)
+      const violet = oklchHue(108, 37, 177); // hsl(273, 65%, 42%)
+      assert.ok(amber > 40 && amber < 80, `amber ${amber}`);
+      assert.ok(emerald > 140 && emerald < 180, `emerald ${emerald}`);
+      assert.ok(violet > 280 && violet < 320, `violet ${violet}`);
+    });
+
+    it('never lands within the gap of a taken hue, across the whole draw range', async () => {
+      const { pickDistinctHue } = await import('../js/activity-charts.js');
+      const taken = [60, 160, 305];
+      const seen = new Set();
+      for (let i = 0; i < 200; i++) {
+        const hue = pickDistinctHue(taken, 45, () => i / 200);
+        for (const t of taken) assert.ok(gap(hue, t) >= 45 - 1e-9, `${hue} vs ${t}`);
+        seen.add(Math.round(hue / 10));
+      }
+      assert.ok(seen.size > 5, 'draws should spread over the free arcs');
+    });
+
+    it('follows the theme hues when they change, wrapping past 360', async () => {
+      const { pickDistinctHue } = await import('../js/activity-charts.js');
+      const taken = [350, 20, 200];
+      for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+        const hue = pickDistinctHue(taken, 45, () => r);
+        for (const t of taken) assert.ok(gap(hue, t) >= 45 - 1e-9, `${hue} vs ${t}`);
+      }
+    });
+
+    it('falls back to the middle of the widest gap when nothing is free', async () => {
+      const { pickDistinctHue } = await import('../js/activity-charts.js');
+      assert.strictEqual(pickDistinctHue([0, 120, 240], 90, () => 0.5), 60);
+    });
+  });
 });

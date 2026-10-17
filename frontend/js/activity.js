@@ -28,7 +28,9 @@ import {
   bucketSession,
   latencyBand,
   moveTimelineFocus,
+  oklchHue,
   percentile,
+  pickDistinctHue,
   renderPaths,
   renderTimeline,
 } from "./activity-charts.js";
@@ -94,6 +96,33 @@ const FAMILY_IDS = Object.keys(FAMILY_META);
 
 function familyOf(eventType) {
   return EVENT_FAMILY[eventType] || "nav";
+}
+
+/* Contact is the one family without a theme colour of its own. It gets a
+   random hue on each load, kept clear of the three theme colours as they
+   resolve right now, so editing those tokens can never make Contact collide
+   with them. The CSS sets lightness and chroma per theme; only the hue is
+   set here. */
+const THEME_FAMILY_TOKENS = ["--accent-text", "--secondary-text", "--data-text"];
+
+let contactHueKey = "";
+
+export function paintContactHue() {
+  // Under body, so the probe inherits dark-theme and customiser overrides.
+  const probe = document.createElement("span");
+  probe.hidden = true;
+  document.body.appendChild(probe);
+  const hues = THEME_FAMILY_TOKENS.flatMap((token) => {
+    probe.style.color = `var(${token})`;
+    const rgb = window.getComputedStyle?.(probe).color?.match(/[\d.]+/g);
+    return rgb && rgb.length >= 3 ? [oklchHue(+rgb[0], +rgb[1], +rgb[2])] : [];
+  });
+  probe.remove();
+  // body.style also carries scroll locks; redraw only when the hues moved.
+  const key = hues.map(Math.round).join();
+  if (key === contactHueKey) return;
+  contactHueKey = key;
+  document.documentElement.style.setProperty("--fam-reach-hue", pickDistinctHue(hues).toFixed(1));
 }
 
 // ── State ──
@@ -1366,6 +1395,12 @@ function setCopyButtonState(button, state) {
 }
 
 export function initActivity() {
+  paintContactHue();
+  new MutationObserver(paintContactHue).observe(document.body, {
+    attributes: true,
+    attributeFilter: ["class", "style"],
+  });
+
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   prefersReducedMotion = motionQuery.matches;
   motionQuery.addEventListener("change", (event) => {

@@ -8,8 +8,8 @@
 - **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; ruff, pytest (+ pytest-asyncio, pytest-cov), Alembic
 - **Backend stack**: FastAPI, Pydantic v2, asyncpg, boto3/botocore, orjson, structlog; Playwright for the Hunter worker only (the package is pinned in `server/requirements.txt`; its Chromium is installed by an operator step, not pip)
 - **Frontend stack**: Vanilla JS modules, a CSS-painted static backdrop (the animated 2D-canvas background has been removed), service worker, web app manifest, DOMPurify and marked (vendored from npm), Font Awesome and Plus Jakarta Sans (self-hosted, subset - no Google Fonts or cdnjs request)
-- **Key integrations**: Amazon Bedrock chat API, PostgreSQL activity tracking, Kafka ingest pipeline (`server/services/kafka_stream.py`, falling back to a simulator when unconfigured), HIBP range API (`server/services/hibp_service.py` -> `api.pwnedpasswords.com`) for password screening, FormSubmit as the contact form's fallback only, browser `localStorage`/`sessionStorage`, PWA cache storage; for Hunter (staff-only), AWS KMS envelope encryption, Gmail and Microsoft Graph read-only OAuth, allowlisted IMAP hosts, SES inbound via SQS/S3, the allowlisted ATS job-description and board-polling hosts in `server/services/hunter/fetch.py`, and a Playwright/Chromium worker for employer-hosted Greenhouse, Lever, Ashby and Workday pages that reaches secrets only through the Unix-socket broker (`server/services/hunter/broker.py`, ADR-028)
-- **Database expectations**: PostgreSQL tables `users`, `refresh_tokens`, `one_time_tokens`, `password_history`, `user_sessions`, `user_activity_events`, `ai_conversations`, `audit_events` in `public`, plus Hunter's 17 tables in a dedicated `hunter` schema (`server/models/hunter/`, ADR-027) - all defined by the `__tablename__` values under `server/models/` and documented in `docs/DATABASE.md`, which wins if this list and the models ever disagree. Schemas/migrations are managed in-repo via Alembic under `server/alembic/` (raw SQL files are excluded). CI applies the full chain against Postgres and runs `alembic check`, so a model changed without a migration fails before deploy; Alembic compares the `hunter` schema too (`server/db/schemas.py::include_name`), and the SQLite tests map it onto the main database; the browser worker connects as its own least-privilege `hunter_worker` role (`server/db/worker_grants.py`)
+- **Key integrations**: Amazon Bedrock chat API, PostgreSQL activity tracking, Kafka ingest pipeline (`server/services/kafka_stream.py`, falling back to a simulator when unconfigured), HIBP range API (`server/services/hibp_service.py` -> `api.pwnedpasswords.com`) for password screening, FormSubmit as the contact form's fallback only, browser `localStorage`/`sessionStorage`, PWA cache storage; for Hunter (staff-only), AWS KMS envelope encryption, Gmail and Microsoft Graph read-only OAuth, allowlisted IMAP hosts, SES inbound via SQS/S3, allowlisted ATS hosts, and a Playwright/Chromium worker reaching secrets through the Unix-socket broker (see `.claude/rules/hunter-worker.md`, ADR-028)
+- **Database expectations**: PostgreSQL tables in `public` and dedicated `hunter` schema, with Alembic migrations under `server/alembic/` (see `.claude/rules/database.md` and `docs/DATABASE.md`). CI runs `alembic check` against Postgres. The browser worker connects under least-privilege `hunter_worker` role
 - **Constraints**: SQLAlchemy ORM (async engine + asyncpg driver); the API refuses to start without `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` - all validated at import in `server/config/settings.py`; the browser worker, by contrast, exits 78 if an AWS credential, `JWT_SECRET` or a KMS key id reaches its environment (ADR-028); the frontend API base is resolved at runtime from `window.location.hostname` by `getApiBaseUrl()` in `js/analytics.js`, with no build-time configuration for it (ADR-008)
 - **Deployment considerations**: the API *does* enforce app-level auth - JWT bearer through `get_current_user` (`server/auth/dependencies.py`), plus 2FA, refresh-token rotation and account lockout. Two endpoints are deliberately anonymous: `POST /chat` (which uses `get_optional_current_user`) and `POST /sessions`. Those two are what the reverse proxy, security groups, CORS and trusted-proxy settings are there to shield; see `docs/SECURITY.md` for the full model
 - **Scalability considerations**: In-memory rate limiting is single-instance only; use shared storage such as Redis before running multiple API instances; the worker's broker socket is host-local, so it is single-instance too
@@ -62,13 +62,16 @@ precedent for the SPA.
 
 ## Navigating This Repo Without Burning Context
 
-Two rules files carry this, so they load only when you actually touch the code
+Five path-scoped rules files carry domain details, so they load only when you actually touch the code
 or docs they describe rather than on every session:
 
 - `.claude/rules/navigation.md` — the five files never to read end-to-end, the
   grep recipe that replaces each one, and the `server/.venv/` search trap.
 - `.claude/rules/reference-docs.md` — per-doc token costs and the heading-map
   recipe that turns a whole-document read into a section read.
+- `.claude/rules/database.md` — PostgreSQL table schemas, Alembic migration invariants, and worker role grants.
+- `.claude/rules/hunter-worker.md` — Hunter browser worker architecture, Unix-socket broker, and secret isolation.
+- `.claude/rules/python-async.md` — structured async concurrency, session lifecycle, cancellation safety, and non-blocking I/O.
 
 `scripts/check_docs.py` recomputes the figures in both, and both are still the
 source of truth for them — do not restate a count here.
@@ -135,7 +138,14 @@ when the tier is not obvious:
     Subagents work to their brief and never write a competing plan, intent or spec. An
     implementer that finds a spec gap reports it back. Roles and contracts are in
     `.claude/agents/`:
-    *   `*-implementer` edits inside its area, for a delegated COMPLEX step;
+    *   `*-implementer` edits inside its area, for a delegated COMPLEX step:
+        *   `backend-implementer`: models, migrations, and backend Python code;
+        *   `frontend-implementer`: SPA components, DOM logic, styles, and accessibility;
+        *   `readme-implementer`: must be dispatched whenever implementation steps touch
+            repository structure, styling line counts, migrations, npm scripts, or tooling,
+            so `README.md` stays synchronized before verification;
+        *   `docs-implementer`: must be dispatched whenever changes alter API contracts,
+            models, schemas, configuration, architecture, or test suites (`docs/*.md`).
     *   `*-reviewer` is read-only and returns findings;
     *   `verifier` is read-only and returns the verdict.
 

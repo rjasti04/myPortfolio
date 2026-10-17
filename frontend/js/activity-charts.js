@@ -202,3 +202,46 @@ export function renderPaths(
     })
     .join("");
 }
+
+/** OKLCH hue (0-360) of an sRGB colour given as 0-255 channels. */
+export function oklchHue(r, g, b) {
+  const lin = (c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const [lr, lg, lb] = [lin(r), lin(g), lin(b)];
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * A random hue at least `minGap` degrees (round the wheel) from every hue in
+ * `taken`. The free arcs are sampled in proportion to their length, so every
+ * admissible hue is equally likely; if nothing is admissible, the midpoint of
+ * the widest gap is the best that can be done.
+ */
+export function pickDistinctHue(taken, minGap = 45, random = Math.random) {
+  const sorted = [...taken].map((h) => ((h % 360) + 360) % 360).sort((x, y) => x - y);
+  if (!sorted.length) return random() * 360;
+  const arcs = sorted.map((h, i) => {
+    const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 360;
+    return { start: h, span: next - h };
+  });
+  const free = arcs
+    .map(({ start, span }) => ({ start: start + minGap, span: span - 2 * minGap }))
+    .filter(({ span }) => span > 0);
+  if (!free.length) {
+    const widest = arcs.reduce((best, arc) => (arc.span > best.span ? arc : best));
+    return (widest.start + widest.span / 2) % 360;
+  }
+  let pick = random() * free.reduce((sum, { span }) => sum + span, 0);
+  for (const { start, span } of free) {
+    if (pick < span) return (start + pick) % 360;
+    pick -= span;
+  }
+  return free[0].start % 360;
+}
