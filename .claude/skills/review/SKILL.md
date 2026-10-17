@@ -1,6 +1,6 @@
 ---
 name: review
-description: Code review orchestration skill that delegates to specialist subagents and consolidates structured review findings according to .claude/REVIEW.md.
+description: Use for /review, PR review or audit requests: delegates to frontend, backend and security reviewers and consolidates findings per REVIEW.md.
 ---
 
 # Code Review Protocol (/review)

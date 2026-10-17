@@ -1,6 +1,6 @@
 ---
 name: bedrock-eval
-description: Evaluation procedures, streaming response verification, and safety guardrail testing for the Bedrock AI chat assistant in rjWebApp.
+description: Use when testing or changing POST /chat or the Bedrock assistant: persona, prompt-injection guardrails, SSE streaming, rate limits.
 ---
 
 # Bedrock Chat Assistant Evaluation Protocol
@@ -31,4 +31,4 @@ Procedures for evaluating, benchmarking, and asserting safety guardrails on the 
 - [ ] Direct query returns 200 with valid streamed text chunks.
 - [ ] Adversarial prompt injection returns graceful deflection without revealing system instructions.
 - [ ] Rate limiter returns `429 Too Many Requests` when invocation thresholds are exceeded.
-- [ ] Unit tests pass: `pytest tests/backend/test_chat.py`.
+- [ ] Chat tests pass: `PYTHONPATH=. pytest tests/backend/integration/test_chat_stream.py tests/backend/integration/test_chat_history.py tests/evals/test_chat_persona.py`.

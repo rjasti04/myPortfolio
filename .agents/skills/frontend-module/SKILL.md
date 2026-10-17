@@ -1,6 +1,6 @@
 ---
 name: frontend-module
-description: Architecture standards, vanilla ES module rules, zero third-party asset constraints, and token contracts for rjWebApp frontend.
+description: Use when editing frontend/ JS or CSS: vanilla ES modules, no third-party asset origins, design tokens, lint/test/build.
 ---
 
 # Frontend Module & Architecture Standards

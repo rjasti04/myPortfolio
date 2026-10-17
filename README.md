@@ -148,6 +148,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── kafka-stream/        # Event streaming pipeline, batch flushing & in-memory queue fallback
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
+│   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
 │   │   ├── testing/             # Canonical test-runner protocol across frontend/backend
 │   │   ├── tier-trivial/        # Effort level controller for TRIVIAL tasks (low effort)
 │   │   ├── tier-small/          # Effort level controller for SMALL tasks (medium effort)

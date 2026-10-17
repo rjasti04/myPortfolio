@@ -1,6 +1,6 @@
 ---
 name: alembic-guard
-description: Mandatory rules, safety invariants, and verification steps for creating and reviewing SQLAlchemy and Alembic schema migrations in rjWebApp.
+description: Use when changing server/models/ or writing Alembic migrations: single head, model parity, nullable new columns, rollback safety.
 ---
 
 # Alembic Schema Migration Safety Protocol
