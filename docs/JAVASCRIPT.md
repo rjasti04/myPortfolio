@@ -93,7 +93,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,721 lines)
+### `auth-ui.js` (1,832 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -295,7 +295,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (538 lines)
+### `auth.js` (573 lines)
 
 Token storage and every authenticated call.
 
@@ -1585,7 +1585,7 @@ not a `<dialog>`. `hunter-automation.js` and `hunter-portal.js` are not tabs: th
 hold the pieces `hunter-profile.js` and `hunter-vault.js` draw, and `hunter-board.js`
 and `hunter-followups.js` hold the pieces Home draws.
 
-### `hunter.js` (462 lines)
+### `hunter.js` (481 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
@@ -1706,7 +1706,7 @@ builds the automation terms and the follow-up draft. Covered by
 `frontend/tests/hunter-stepup.test.js` (a grant, a cancel, the in-flight lock) and
 exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
-### `hunter-pipeline.js` (574 lines)
+### `hunter-pipeline.js` (602 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake, the approval card, the checklist, the inboxes, "Follow-ups due" and the
@@ -1805,7 +1805,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (739 lines)
+### `hunter-review.js` (763 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1955,7 +1955,7 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (443 lines)
+### `hunter-resumes.js` (460 lines)
 
 `createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line, then each
 `master_resume` from `GET /hunter/documents` as a card: name, a "Default" chip on the
@@ -2011,7 +2011,7 @@ that is not paused) calls `POST /hunter/searches/{id}/poll-now` and shows and
 announces when the next check is; `poll_too_soon` reads "This search was checked a
 few minutes ago. Try again in 10 minutes."
 
-### `hunter-vault.js` (515 lines)
+### `hunter-vault.js` (516 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's

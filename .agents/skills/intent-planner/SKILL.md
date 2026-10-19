@@ -1,6 +1,6 @@
 ---
 name: intent-planner
-description: The COMPLEX-tier route from AGENTS.md §2. Captures requirements, writes one intent and one spec from the repo templates (never overwriting them), and reviews the plan before implementation. Also used whenever the user asks to plan, design or draft an intent or spec.
+description: Use for COMPLEX-tier work or when asked to plan, design or draft an intent or spec: interviews, writes one intent and one spec (never overwriting templates), reviews the plan.
 ---
 
 # Feature Planning, Intent & Spec Protocol

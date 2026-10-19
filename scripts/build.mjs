@@ -294,7 +294,10 @@ const SKIP_DIRS = new Set(["tests"]);
    future styling headroom (ambient shadow bloom, animated glowing border beam
    circuit, specular light sweep shimmer, and choreographed entrance sequence).
    Measured 331.6 KiB, leaving 18.4 KiB of CSS headroom; JS stays inside 426. */
-const BUDGETS_KIB = { js: 426, css: 350 };
+/* JS raised 426 -> 432 for username registration, live debounced availability
+   checking, change-username modal pane, and login with identifier (2026-10-18).
+   Measured at 429.5 KiB, leaving 2.5 KiB of JS headroom. */
+const BUDGETS_KIB = { js: 432, css: 350 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
@@ -309,7 +312,13 @@ const BUDGETS_KIB = { js: 426, css: 350 };
    step-up, the Searches boards and polling status, Workday in the Vault)
    measured 187.7 KiB JS and 22.2 KiB CSS; each ceiling is that measure x 1.2,
    rounded up. */
-const HUNTER_BUDGETS_KIB = { js: 226, css: 27 };
+/* CSS raised 27 -> 30 for the Hunter Webapp UI/UX Liquid Glass Copilot overhaul
+   (2026-10-17). Adds the 4-KPI metric header, slide-over drawer with glass
+   backdrop, kanban column accents, drag-and-drop dropzone, rich selectable
+   apply mode glass cards, and vault vendor accents. Measured at 190.7 KiB JS
+   and 28.0 KiB CSS, leaving 35.3 KiB JS and 2.0 KiB CSS of maintenance headroom.
+   Does not affect the public SPA budget. */
+const HUNTER_BUDGETS_KIB = { js: 226, css: 30 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

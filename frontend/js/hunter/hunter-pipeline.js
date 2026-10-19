@@ -279,7 +279,11 @@ export function createPipeline(root, ctx) {
       row.append(text, go);
       list.appendChild(row);
     }
-    body.appendChild(list);
+    const progress = el("div", "hunter-setup-progress-bar");
+    const fill = el("div", "hunter-setup-progress-fill");
+    fill.style.width = `${Math.round((doneCount / items.length) * 100)}%`;
+    progress.appendChild(fill);
+    body.append(progress, list);
     return node;
   }
 
@@ -551,6 +555,30 @@ export function createPipeline(root, ctx) {
     inboxHost.replaceChildren(renderNextSteps(applications.data.items || []), renderSuggestions(suggestions));
     lastData = applications.data;
     boardHost.replaceChildren(renderBoard(applications.data));
+
+    const items = applications.data.items || [];
+    const counts = applications.data.counts || {};
+    const pendingSuggestions = (suggestions.data?.items || []).filter((item) => !item.status || item.status === "pending").length;
+    const attentionStatuses = new Set(["needs_input", "ready_for_review", "awaiting_submission", "submit_uncertain", "queued"]);
+    const attentionApps = Object.entries(counts).reduce((sum, [st, cnt]) => attentionStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => attentionStatuses.has(i.status)).length;
+    const attentionTotal = attentionApps + pendingSuggestions;
+    ctx.setTabBadge?.("pipeline", attentionTotal);
+
+    const kpiActive = document.getElementById("kpi-active");
+    const kpiAttention = document.getElementById("kpi-attention");
+    const kpiInterviews = document.getElementById("kpi-interviews");
+    const kpiBudget = document.getElementById("kpi-budget");
+
+    const closedStatuses = new Set(["rejected", "withdrawn", "skipped", "failed", "filtered_out"]);
+    const activeTotal = Object.entries(counts).reduce((sum, [st, cnt]) => !closedStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => !closedStatuses.has(i.status)).length;
+    const employerStatuses = new Set(["submitted", "responded", "interviewing", "offer"]);
+    const employerTotal = Object.entries(counts).reduce((sum, [st, cnt]) => employerStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => employerStatuses.has(i.status)).length;
+
+    if (kpiActive) kpiActive.textContent = String(activeTotal);
+    if (kpiAttention) kpiAttention.textContent = String(attentionTotal);
+    if (kpiInterviews) kpiInterviews.textContent = String(employerTotal);
+    if (kpiBudget) kpiBudget.textContent = "Ready";
+
     return true;
   }
 

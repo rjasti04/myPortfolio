@@ -8,7 +8,7 @@ from server.schemas.auth import (
     ForgotPasswordRequest, ResetPasswordRequest, DeleteAccountRequest,
     Setup2FAResponse, Enable2FARequest, Disable2FARequest, Verify2FARequest,
     MagicLinkRequest, MagicLinkVerifyRequest, UserSessionResponse, TokenResponseOr2FA,
-    VerifyEmailRequest, ResendVerificationRequest
+    VerifyEmailRequest, ResendVerificationRequest, UsernameAvailabilityResponse, UsernameChangeRequest
 )
 from server.services import auth_service
 from server.auth.dependencies import (
@@ -73,6 +73,32 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         email_verified_at=current_user.email_verified_at,
         role=resolve_role(current_user),
     )
+
+
+@router.get("/username-available", response_model=UsernameAvailabilityResponse)
+async def check_username_available(u: str = "", db: AsyncSession = Depends(get_db)):
+    return await auth_service.check_username_available(db, u)
+
+
+@router.patch("/username", response_model=UserResponse)
+async def change_username(
+    data: UsernameChangeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user = await auth_service.change_username(db, current_user, data, request)
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        username=user.username,
+        created_at=user.created_at,
+        is_active=user.is_active,
+        is_totp_enabled=user.is_totp_enabled,
+        email_verified_at=user.email_verified_at,
+        role=resolve_role(user),
+    )
+
 
 @router.post("/2fa/setup", response_model=Setup2FAResponse)
 async def setup_2fa(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):

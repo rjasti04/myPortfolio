@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Canonical decision protocol and commands for running targeted and full test suites across frontend, backend, database, and documentation layers.
+description: Use after edits to pick and run the test gates for the layers changed: lint, pytest, npm test, alembic check, check_docs and CSP-hash checks.
 ---
 
 # Testing Strategy & Decision Procedure

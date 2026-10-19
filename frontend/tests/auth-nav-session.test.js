@@ -241,14 +241,14 @@ describe('Header session handling', () => {
 
       assert.equal(btn.getAttribute('aria-expanded'), 'true');
       assert.ok(dropdown.classList.contains('show'));
-      assert.equal(document.activeElement.id, 'nav-change-pw-btn');
+      assert.equal(document.activeElement.id, 'nav-username-btn');
 
-      for (let i = 0; i < 5; i += 1) key(document.activeElement, 'ArrowDown');
-      assert.equal(document.activeElement.id, 'nav-change-pw-btn', 'ArrowDown wraps after the last item');
+      for (let i = 0; i < 6; i += 1) key(document.activeElement, 'ArrowDown');
+      assert.equal(document.activeElement.id, 'nav-username-btn', 'ArrowDown wraps after the last item');
       key(document.activeElement, 'ArrowUp');
       assert.equal(document.activeElement.id, 'nav-delete-account-btn', 'ArrowUp wraps before the first');
       key(document.activeElement, 'Home');
-      assert.equal(document.activeElement.id, 'nav-change-pw-btn');
+      assert.equal(document.activeElement.id, 'nav-username-btn');
       key(document.activeElement, 'End');
       assert.equal(document.activeElement.id, 'nav-delete-account-btn');
 

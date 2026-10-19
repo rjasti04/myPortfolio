@@ -1,6 +1,6 @@
 ---
 name: kafka-stream
-description: Patterns for the aiokafka event streaming pipeline, batch flushing to PostgreSQL, and the in-memory fallback simulator in server/services/kafka_stream.py.
+description: Use when editing server/services/kafka_stream.py: aiokafka producer/consumer, in-memory simulator, buffer caps, batched flush to PostgreSQL.
 ---
 
 # Kafka Streaming Service (`kafka-stream`)
@@ -15,7 +15,7 @@ Guidance for maintaining and testing the async Kafka ingest pipeline in `server/
 
 2. **Buffer Safety**:
    - `MAX_BUFFERED_EVENTS`: Hard ceiling (default 10,000) on pending writes. When the buffer is full, oldest events are dropped rather than exhausting process memory during database outages.
-   - `STREAM_QUEUE_MAXSIZE`: Drops oldest SSE frames for slow readers to avoid lagging tails.
+   - `STREAM_QUEUE_MAXSIZE` (env `SSE_QUEUE_MAXSIZE`): Drops oldest SSE frames for slow readers to avoid lagging tails.
 
 3. **Batch Flushing**:
    - Batches flush to `user_activity_events` based on `KAFKA_BATCH_SIZE` or `KAFKA_BATCH_TIMEOUT`.
@@ -23,11 +23,8 @@ Guidance for maintaining and testing the async Kafka ingest pipeline in `server/
 
 ## Verification Commands
 
-- Run standalone Kafka POC tests:
+- Run the ingest buffer, simulator and activity-event tests (a failure must fail the run):
   ```bash
-  python3 -m unittest scripts/tests/test_kafka_poc.py 2>/dev/null || true
+  PYTHONPATH=. pytest tests/backend/unit/test_ingest_buffer.py tests/backend/unit/test_pipeline_simulation.py tests/backend/integration/test_activity_events.py
   ```
-- Run backend integration tests:
-  ```bash
-  PYTHONPATH=. pytest tests/backend/integration/
-  ```
+- Manual broker experiments live in `scripts/tests/kafka-poc.ipynb` and `scripts/tests/kafka-commands.md`; they are not part of the suite.

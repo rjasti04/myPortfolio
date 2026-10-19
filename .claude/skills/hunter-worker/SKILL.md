@@ -1,6 +1,6 @@
 ---
 name: hunter-worker
-description: Operational protocols, Unix-socket broker verification, and Playwright scraping procedures for Hunter in rjWebApp.
+description: Use when touching server/hunter_worker/ or Hunter broker: env scrub (exit 78), Unix-socket broker, ATS adapters.
 ---
 
 # Hunter Browser Worker Protocol
@@ -21,27 +21,26 @@ Operating and verification protocol for Hunter Phase 2's headless Chromium brows
 ### A. Testing the Environment Sanitizer
 Verify that the worker fails fast when secrets are present in its execution environment:
 ```bash
-AWS_SECRET_ACCESS_KEY="dummy" python3 -m server.hunter_worker.main
+AWS_SECRET_ACCESS_KEY="dummy" python3 -m server.hunter_worker
 # Expected exit code: 78
 ```
 
 ### B. Testing the Unix-Socket Broker
-1. Ensure the broker process is started or mocked.
-2. Verify communication across the Unix domain socket path:
+The broker protocol and its socket handling are covered by tests; run them rather than a one-off script:
 ```bash
-python3 -c "from server.services.hunter.broker import test_broker_connection; test_broker_connection()"
+PYTHONPATH=. pytest tests/backend/unit/test_hunter_broker_protocol.py tests/backend/integration/test_hunter_broker.py
 ```
 
 ### C. Validating ATS Scraper Playwright Selectors
 When testing or updating form field parsers for Greenhouse, Lever, Ashby, or Workday:
-1. Verify selector definitions in `server/services/hunter/fetch.py`.
+1. Verify selector definitions in the per-ATS adapters under `server/hunter_worker/adapters/` (`greenhouse.py`, `lever.py`, `ashby.py`, `workday.py`, `form.py`).
 2. Run targeted Hunter worker unit tests:
 ```bash
-pytest tests/backend/hunter/test_worker.py tests/backend/hunter/test_broker.py
+PYTHONPATH=. pytest tests/backend/integration/test_hunter_worker_adapters.py tests/backend/integration/test_hunter_worker_workday.py tests/backend/unit/test_hunter_worker_unit.py
 ```
 
 ## 3. Worker Checklist
 - [ ] Worker exits with status 78 when `AWS_SECRET_ACCESS_KEY` is set.
 - [ ] Worker communicates with the host solely over the Unix domain socket.
 - [ ] No public schema tables are accessible by the `hunter_worker` role.
-- [ ] All Hunter unit tests pass under `pytest tests/backend/hunter/`.
+- [ ] All Hunter tests pass under `PYTHONPATH=. pytest tests/backend -k hunter`.

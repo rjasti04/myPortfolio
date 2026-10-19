@@ -933,3 +933,23 @@
 .auth-form button[type="submit"][aria-disabled="true"] {
   opacity: 0.6;
 }
+
+/* Live username availability feedback */
+.field-feedback {
+  font-size: 0.78rem;
+  margin-top: 4px;
+  min-height: 1.1em;
+  transition: color var(--motion-base) var(--ease-standard);
+}
+
+.field-feedback--available {
+  color: var(--color-success);
+}
+
+.field-feedback--taken {
+  color: var(--color-error);
+}
+
+.field-feedback--checking {
+  color: var(--muted);
+}

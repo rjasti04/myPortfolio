@@ -29,6 +29,7 @@ async def register_verified_account(
     async_client,
     email: str,
     password: str = "Str0ngPassw0rd!",
+    username: str | None = None,
 ):
     """Register, confirm the address, and return the credentials.
 
@@ -37,8 +38,12 @@ async def register_verified_account(
     so the verification round trip is exercised by every auth test rather than
     bypassed with a direct database write.
     """
+    if not username:
+        import uuid
+        username = f"u{uuid.uuid4().hex[:10]}"
     response = await async_client.post(
-        "/api/auth/register", json={"email": email, "password": password}
+        "/api/auth/register",
+        json={"email": email, "password": password, "username": username},
     )
     assert response.status_code == 202, response.text
     await verify_registered_email(async_client, email)

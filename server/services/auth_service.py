@@ -25,7 +25,7 @@ from server.schemas.auth import (
     ForgotPasswordRequest, ResetPasswordRequest, DeleteAccountRequest,
     Setup2FAResponse, Enable2FARequest, Disable2FARequest, Verify2FARequest,
     MagicLinkRequest, MagicLinkVerifyRequest, UserSessionResponse, TokenResponseOr2FA,
-    ResendVerificationRequest
+    ResendVerificationRequest, UsernameChangeRequest, RESERVED_USERNAMES, USERNAME_REGEX
 )
 from server.auth.security import (
     get_password_hash,
@@ -63,6 +63,8 @@ PASSWORD_HISTORY_LIMIT = 5
 # One constant for the three places that read it - registration, login and the
 # purge - so they cannot drift apart.
 ACCOUNT_REACTIVATION_WINDOW = timedelta(days=30)
+# How long an unverified account holds a username before another registrant can take it over.
+SQUATTING_WINDOW = timedelta(days=7)
 # How often the purge runs, on top of once at every start (and so every deploy).
 ACCOUNT_PURGE_INTERVAL_SECONDS = 24 * 60 * 60
 
@@ -392,17 +394,59 @@ async def consume_one_time_token(db: AsyncSession, jti: Optional[str], purpose: 
 REGISTER_ACCEPTED = {"message": "Check your inbox to finish setting up your account."}
 
 
+async def check_username_available(db: AsyncSession, username: str) -> dict:
+    cleaned = username.strip().lower()
+    if len(cleaned) < 3 or len(cleaned) > 30:
+        return {"available": False, "reason": "Username must be between 3 and 30 characters"}
+    if not USERNAME_REGEX.match(cleaned):
+        return {
+            "available": False,
+            "reason": (
+                "Username must start with a letter or digit and contain only "
+                "lowercase letters, digits, underscores, dots, or hyphens"
+            ),
+        }
+    if cleaned in RESERVED_USERNAMES:
+        return {"available": False, "reason": "This username is reserved"}
+
+    result = await db.execute(select(User).where(User.username == cleaned))
+    holder = result.scalars().first()
+    if not holder:
+        return {"available": True}
+
+    now = datetime.now(timezone.utc)
+    if holder.email_verified_at is None and (now - _as_utc(holder.created_at) > SQUATTING_WINDOW):
+        return {"available": True}
+
+    return {"available": False, "reason": "Username is already taken"}
+
+
 async def register_user(
     db: AsyncSession,
     user_data: UserCreate,
     background_tasks: Optional[BackgroundTasks] = None,
 ) -> dict:
     email_normalized = user_data.email.strip().lower()
+    username_normalized = user_data.username.strip().lower() if user_data.username else None
+    now = datetime.now(timezone.utc)
+
+    # Check username availability and anti-squatting policy
+    stale_holder_to_evict = None
+    if username_normalized:
+        u_res = await db.execute(select(User).where(User.username == username_normalized))
+        holder = u_res.scalars().first()
+        if holder:
+            if holder.email_verified_at is not None or (now - _as_utc(holder.created_at) <= SQUATTING_WINDOW):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Username is already taken",
+                )
+            stale_holder_to_evict = holder
+
     # Check if user already exists
     result = await db.execute(select(User).where(User.email == email_normalized))
     existing_user = result.scalars().first()
     if existing_user:
-        now = datetime.now(timezone.utc)
         deleted_at = existing_user.deleted_at
         if deleted_at and now - _as_utc(deleted_at) > ACCOUNT_REACTIVATION_WINDOW:
             await db.delete(existing_user)
@@ -417,13 +461,18 @@ async def register_user(
                 background_tasks.add_task(send_existing_account_email, existing_user.email)
             return REGISTER_ACCEPTED
 
+    # Evict stale unverified holder if taking over expired username
+    if stale_holder_to_evict:
+        stale_holder_to_evict.username = None
+        db.add(stale_holder_to_evict)
+
     # Hash the password
     hashed_password = await run_bcrypt(get_password_hash, user_data.password)
 
     # Create new user
     db_user = User(
         email=email_normalized,
-        username=user_data.username,
+        username=username_normalized,
         hashed_password=hashed_password
     )
 
@@ -431,19 +480,25 @@ async def register_user(
     try:
         await db.commit()
         await db.refresh(db_user)
-        logger.info("user_registered", user_id=str(db_user.id), email=db_user.email)
+        logger.info("user_registered", user_id=str(db_user.id), email=db_user.email, username=db_user.username)
         await _issue_email_verification(db, db_user, background_tasks)
         return REGISTER_ACCEPTED
     except IntegrityError:
-        # Raced another registration of the same address, which sends the mail.
+        # Raced another registration of the same address or handle.
         await db.rollback()
         return REGISTER_ACCEPTED
+
 
 async def authenticate_user(
     db: AsyncSession, user_data: UserLogin, request: Optional[Request] = None
 ) -> TokenResponseOr2FA:
-    email_normalized = user_data.email.strip().lower()
-    result = await db.execute(select(User).where(User.email == email_normalized))
+    ident_raw = (user_data.identifier or user_data.email or "").strip()
+    ident_normalized = ident_raw.lower()
+
+    if "@" in ident_raw:
+        result = await db.execute(select(User).where(User.email == ident_normalized))
+    else:
+        result = await db.execute(select(User).where(User.username == ident_normalized))
     user = result.scalars().first()
 
     # Every refusal below looks the same from outside: one status, one body,
@@ -453,7 +508,7 @@ async def authenticate_user(
     # attacker which addresses have accounts even where the body did not.
     if not user:
         await run_bcrypt(spend_verification_time, 2)
-        logger.warning("login_failed", email=email_normalized)
+        logger.warning("login_failed", identifier=ident_normalized)
         raise login_failed()
 
     now = datetime.now(timezone.utc)
@@ -487,12 +542,12 @@ async def authenticate_user(
 
     # Automatic reactivation if account was soft deleted within 30 days
     if user.deleted_at:
-        logger.info("account_auto_reactivated", user_id=str(user.id), email=email_normalized)
+        logger.info("account_auto_reactivated", user_id=str(user.id), email=user.email)
         user.deleted_at = None
         user.is_active = True
 
     if not user.is_active:
-        logger.warning("login_failed_inactive", email=email_normalized)
+        logger.warning("login_failed_inactive", email=user.email)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Inactive user"
@@ -825,6 +880,58 @@ async def change_user_password(
     logger.info("password_changed_successfully", user_id=str(user.id))
 
     return {"message": "Password changed successfully"}
+
+
+async def change_username(
+    db: AsyncSession,
+    current_user: User,
+    data: UsernameChangeRequest,
+    request: Optional[Request] = None,
+) -> User:
+    new_username = data.username.strip().lower()
+    if current_user.username == new_username:
+        return current_user
+
+    result = await db.execute(select(User).where(User.username == new_username))
+    holder = result.scalars().first()
+    now = datetime.now(timezone.utc)
+
+    if holder and holder.id != current_user.id:
+        if holder.email_verified_at is not None or (now - _as_utc(holder.created_at) <= SQUATTING_WINDOW):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username is already taken",
+            )
+        # Stale unverified holder older than 7 days: clear username
+        holder.username = None
+        db.add(holder)
+
+    old_username = current_user.username
+    current_user.username = new_username
+    db.add(current_user)
+
+    ctx = _session_context(request)
+    db.add(AuditEvent(
+        event_type="username_changed",
+        subject_user_id=current_user.id,
+        actor_user_id=current_user.id,
+        ip_address=ctx["ip_address"],
+        user_agent=ctx["user_agent"],
+        details={"old_username": old_username, "new_username": new_username},
+    ))
+
+    try:
+        await db.commit()
+        await db.refresh(current_user)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username is already taken",
+        ) from None
+
+    logger.info("username_changed", user_id=str(current_user.id), old=old_username, new=new_username)
+    return current_user
 
 
 async def _issue_email_verification(

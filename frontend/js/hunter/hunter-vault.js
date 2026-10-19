@@ -386,6 +386,7 @@ export function createVault(root, ctx) {
   function accountRow(account) {
     const row = el("li", "hunter-list-item hunter-account");
     row.dataset.id = account.id;
+    if (account.vendor) row.dataset.vendor = account.vendor;
     const text = el("div", "hunter-list-text");
     const vendor = vendorLabel(account.vendor);
     const title = el("span", "hunter-list-title", account.company_name || account.tenant_host || vendor);

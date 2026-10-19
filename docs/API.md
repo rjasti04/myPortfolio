@@ -85,7 +85,8 @@ for the whole site rather than one per client.
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
 | Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **12/min**) | yes |
-| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/hunter/step-up` | **5/min** | no (hardcoded) |
+| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
+| Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
 | General | everything else | `RATE_LIMIT_PER_MINUTE` (default **1000/min**) | yes |
 
@@ -187,6 +188,8 @@ access token.
 | :--- | :--- | :--- | :--- |
 | POST | `/auth/register` | — | Create an account |
 | POST | `/auth/login` | — | Password sign-in; may return a 2FA challenge |
+| GET | `/auth/username-available` | — | Check if a username is available |
+| PATCH | `/auth/username` | 🔒 | Change the current account's username |
 | POST | `/auth/refresh` | refresh token in body | Rotate the token pair |
 | GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) |
 | POST | `/auth/logout` | refresh token in body (🔒 fallback) | End this device's session |
@@ -243,8 +246,33 @@ login. `auth.js` did, and painted the resulting 403 as a registration failure.
 > `j3e4f5a6b7c8`.
 
 ```json
-{ "email": "you@example.com", "password": "…" }
+{ "identifier": "you@example.com or username", "password": "…" }
 ```
+*(Accepts either `identifier` or legacy `email`).*
+
+### `GET /auth/username-available` → 200 `UsernameAvailabilityResponse`
+
+Anonymous query to check username availability:
+`GET /auth/username-available?u=myhandle`
+
+```json
+{ "available": true, "reason": null }
+```
+
+When unavailable:
+```json
+{ "available": false, "reason": "Username is already taken" }
+```
+*(Unverified accounts created > 7 days ago yield `available: true` per the anti-squatting takeover policy).*
+
+### `PATCH /auth/username` 🔒 → 200 `UserResponse`
+
+Updates the authenticated user's handle.
+```json
+{ "username": "new_handle" }
+```
+Returns 409 if the username is taken by a verified user or a fresh unverified account (<= 7 days).
+
 
 Without 2FA:
 ```json

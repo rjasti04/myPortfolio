@@ -372,6 +372,23 @@ export function createResumes(root, ctx) {
       check,
       submitBtn
     );
+    node.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      node.classList.add("is-dragover");
+    });
+    node.addEventListener("dragleave", () => node.classList.remove("is-dragover"));
+    node.addEventListener("drop", (event) => {
+      event.preventDefault();
+      node.classList.remove("is-dragover");
+      if (event.dataTransfer?.files?.length) {
+        try {
+          file.files = event.dataTransfer.files;
+          file.dispatchEvent(new Event("change", { bubbles: true }));
+        } catch {
+          // jsdom or security restriction fallback
+        }
+      }
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const chosen = file.files && file.files[0];

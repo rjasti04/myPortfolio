@@ -2232,9 +2232,9 @@
         <form class="auth-form" id="login-form">
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="email" id="login-email" name="email" placeholder=" " required />
-              <label class="form-label" for="login-email">Email</label>
-              <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
+              <input type="text" id="login-email" name="identifier" autocomplete="username" placeholder=" " required />
+              <label class="form-label" for="login-email">Email or username</label>
+              <i class="fas fa-user input-icon" aria-hidden="true"></i>
             </div>
           </div>
           <div class="form-group floating-label-group">
@@ -2264,6 +2264,14 @@
         <h3 id="auth-title-register">Create an account</h3>
         <p class="auth-modal-subtitle">Create an account for unlimited AI chat.</p>
         <form class="auth-form" id="register-form">
+          <div class="form-group floating-label-group">
+            <div class="input-wrapper">
+              <input type="text" id="register-username" name="username" placeholder=" " autocomplete="username" minlength="3" maxlength="30" required />
+              <label class="form-label" for="register-username">Username</label>
+              <i class="fas fa-user input-icon" aria-hidden="true"></i>
+            </div>
+            <div class="field-feedback" id="register-username-feedback" aria-live="polite"></div>
+          </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
               <input type="email" id="register-email" name="email" placeholder=" " required />
@@ -2647,6 +2655,27 @@
           <button type="submit" class="btn auth-submit-btn auth-btn-danger" id="delete-account-submit-btn"
             aria-disabled="true">
             Delete account <i class="fas fa-trash-can" aria-hidden="true"></i>
+          </button>
+        </form>
+      </div>
+
+      <!-- Change Username Tab -->
+      <div class="auth-tab-content" id="auth-tab-username" role="tabpanel" aria-labelledby="auth-title-username">
+        <h3 id="auth-title-username">Change username</h3>
+        <p class="auth-modal-subtitle">Pick a unique handle for your account.</p>
+        <form class="auth-form" id="username-form">
+          <div class="form-group floating-label-group">
+            <div class="input-wrapper">
+              <input type="text" id="username-input" name="username" placeholder=" " autocomplete="username" minlength="3" maxlength="30" required />
+              <label class="form-label" for="username-input">New username</label>
+              <i class="fas fa-user input-icon" aria-hidden="true"></i>
+            </div>
+            <div class="field-feedback" id="username-feedback" aria-live="polite"></div>
+          </div>
+          <div class="auth-error" role="alert" id="username-error"></div>
+          <div class="auth-success" role="status" id="username-success"></div>
+          <button type="submit" class="btn btn-accent auth-submit-btn" id="username-submit-btn">
+            Save username <i class="fas fa-check" aria-hidden="true"></i>
           </button>
         </form>
       </div>

@@ -51,13 +51,17 @@ export function getErrorMessage(errorData, fallback) {
   return fallback;
 }
 
-export async function loginUser(email, password) {
+export async function loginUser(identifier, password) {
   try {
-    const cleanEmail = typeof email === 'string' ? email.trim() : email;
+    const cleanIdent = typeof identifier === 'string' ? identifier.trim() : identifier;
+    const bodyPayload = { identifier: cleanIdent, password };
+    if (typeof cleanIdent === 'string' && cleanIdent.includes('@')) {
+      bodyPayload.email = cleanIdent;
+    }
     const response = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password })
+      body: JSON.stringify(bodyPayload)
     });
 
     if (!response.ok) {
@@ -219,13 +223,14 @@ export async function revokeSpecificSession(sessionId) {
   return await res.json();
 }
 
-export async function registerUser(email, password) {
+export async function registerUser(email, password, username) {
   try {
     const cleanEmail = typeof email === 'string' ? email.trim() : email;
+    const cleanUsername = typeof username === 'string' ? username.trim().toLowerCase() : username;
     const response = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password })
+      body: JSON.stringify({ email: cleanEmail, password, username: cleanUsername })
     });
 
     if (!response.ok) {
@@ -256,6 +261,36 @@ export async function registerUser(email, password) {
     console.error('Registration error:', err);
     throw err;
   }
+}
+
+export async function checkUsernameAvailable(username) {
+  try {
+    const clean = typeof username === 'string' ? username.trim().toLowerCase() : '';
+    const response = await fetch(`${API_BASE}/auth/username-available?u=${encodeURIComponent(clean)}`);
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return { available: false, reason: getErrorMessage(errorData, "Unable to check username.") };
+    }
+    return await response.json();
+  } catch (err) {
+    console.error('Username check error:', err);
+    return { available: false, reason: "Network error checking username." };
+  }
+}
+
+export async function changeUsername(username) {
+  const clean = typeof username === 'string' ? username.trim().toLowerCase() : '';
+  const response = await authenticatedFetch(`${API_BASE}/auth/username`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: clean })
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(getErrorMessage(errorData, "Couldn't update username. Try again."));
+  }
+  return await response.json();
 }
 
 export async function requestPasswordReset(email) {

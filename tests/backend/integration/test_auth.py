@@ -2138,3 +2138,244 @@ async def test_mailed_links_carry_their_token_in_the_fragment(monkeypatch):
     ):
         assert f"https://rjasti.com/#{kind}={token}" in body
         assert f"?{kind}=" not in body
+
+
+# --- username registration, login, availability, and change -------------------
+
+
+@pytest.mark.asyncio
+async def test_register_and_login_with_username(async_client):
+    uid = uuid.uuid4().hex[:8]
+    email = f"user_{uid}@example.com"
+    username = f"testuser_{uid}"
+    password = "Str0ngPassw0rd!"
+
+    # 1. Register with username
+    reg_res = await async_client.post(
+        "/api/auth/register",
+        json={"email": email, "password": password, "username": username},
+    )
+    assert reg_res.status_code == 202, reg_res.text
+    await verify_registered_email(async_client, email)
+
+    # 2. Login using username as identifier
+    login_user_res = await async_client.post(
+        "/api/auth/login",
+        json={"identifier": username, "password": password},
+    )
+    assert login_user_res.status_code == 200, login_user_res.text
+    tokens = login_user_res.json()
+    assert "access_token" in tokens
+
+    # 3. Login using email as identifier
+    login_email_res = await async_client.post(
+        "/api/auth/login",
+        json={"identifier": email, "password": password},
+    )
+    assert login_email_res.status_code == 200, login_email_res.text
+
+    # 4. Login using legacy email field
+    login_legacy_res = await async_client.post(
+        "/api/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert login_legacy_res.status_code == 200, login_legacy_res.text
+
+    # 5. GET /auth/me returns the username
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    me_res = await async_client.get("/api/auth/me", headers=headers)
+    assert me_res.status_code == 200, me_res.text
+    assert me_res.json()["username"] == username
+
+
+@pytest.mark.asyncio
+async def test_register_rejects_invalid_and_reserved_usernames(async_client):
+    # Reserved name
+    res = await async_client.post(
+        "/api/auth/register",
+        json={"email": _email(), "password": "Str0ngPassw0rd!", "username": "admin"},
+    )
+    assert res.status_code in (400, 422)
+    assert "reserved" in res.text.lower()
+
+    # Invalid patterns
+    for bad_name in ("ab", "-leadingdash", "has space", "has@symbol", "a" * 31):
+        res = await async_client.post(
+            "/api/auth/register",
+            json={"email": _email(), "password": "Str0ngPassw0rd!", "username": bad_name},
+        )
+        assert res.status_code in (400, 422), f"expected rejection for {bad_name}, got {res.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_register_duplicate_username_conflict(async_client):
+    uid = uuid.uuid4().hex[:8]
+    username = f"dupuser_{uid}"
+    email1 = f"u1_{uid}@example.com"
+    email2 = f"u2_{uid}@example.com"
+
+    res1 = await async_client.post(
+        "/api/auth/register",
+        json={"email": email1, "password": "Str0ngPassw0rd!", "username": username},
+    )
+    assert res1.status_code == 202
+
+    # Second user attempts same username
+    res2 = await async_client.post(
+        "/api/auth/register",
+        json={"email": email2, "password": "Str0ngPassw0rd!", "username": username},
+    )
+    assert res2.status_code == 409
+    assert "already taken" in res2.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_username_available_endpoint(async_client):
+    uid = uuid.uuid4().hex[:8]
+    free_username = f"free_{uid}"
+    taken_username = f"taken_{uid}"
+
+    # Taken username
+    await async_client.post(
+        "/api/auth/register",
+        json={"email": _email(), "password": "Str0ngPassw0rd!", "username": taken_username},
+    )
+
+    # 1. Available username
+    res = await async_client.get(f"/api/auth/username-available?u={free_username}")
+    assert res.status_code == 200
+    assert res.json() == {"available": True, "reason": None}
+
+    # 2. Taken username
+    res = await async_client.get(f"/api/auth/username-available?u={taken_username}")
+    assert res.status_code == 200
+    assert res.json()["available"] is False
+    assert "taken" in res.json()["reason"].lower()
+
+    # 3. Reserved username
+    res = await async_client.get("/api/auth/username-available?u=admin")
+    assert res.status_code == 200
+    assert res.json()["available"] is False
+    assert "reserved" in res.json()["reason"].lower()
+
+    # 4. Invalid format
+    res = await async_client.get("/api/auth/username-available?u=-bad")
+    assert res.status_code == 200
+    assert res.json()["available"] is False
+    assert "start with" in res.json()["reason"].lower()
+
+
+@pytest.mark.asyncio
+async def test_change_username_flow_and_conflict(async_client):
+    uid = uuid.uuid4().hex[:8]
+    orig_username = f"orig_{uid}"
+    new_username = f"new_{uid}"
+    email = f"user_{uid}@example.com"
+    password = "Str0ngPassw0rd!"
+
+    await async_client.post(
+        "/api/auth/register",
+        json={"email": email, "password": password, "username": orig_username},
+    )
+    await verify_registered_email(async_client, email)
+    login_res = await async_client.post(
+        "/api/auth/login",
+        json={"identifier": orig_username, "password": password},
+    )
+    token = login_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Change to new_username
+    patch_res = await async_client.patch(
+        "/api/auth/username",
+        headers=headers,
+        json={"username": new_username},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    assert patch_res.json()["username"] == new_username
+
+    # No-op change to same username
+    noop_res = await async_client.patch(
+        "/api/auth/username",
+        headers=headers,
+        json={"username": new_username},
+    )
+    assert noop_res.status_code == 200
+
+    # Old username is now freed up
+    avail_res = await async_client.get(f"/api/auth/username-available?u={orig_username}")
+    assert avail_res.status_code == 200
+    assert avail_res.json()["available"] is True
+
+    # Login with new username works, old username fails
+    login_new = await async_client.post(
+        "/api/auth/login",
+        json={"identifier": new_username, "password": password},
+    )
+    assert login_new.status_code == 200
+
+    login_old = await async_client.post(
+        "/api/auth/login",
+        json={"identifier": orig_username, "password": password},
+    )
+    assert login_old.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_unverified_squatting_takeover(async_client):
+    from server.db.database import get_db
+    from server.main import app
+    from server.models.user import User
+
+    uid = uuid.uuid4().hex[:8]
+    squatted = f"squat_{uid}"
+    email1 = f"squatter_{uid}@example.com"
+    email2 = f"real_{uid}@example.com"
+    password = "Str0ngPassw0rd!"
+
+    # 1. User 1 registers squatted handle, remains unverified
+    res1 = await async_client.post(
+        "/api/auth/register",
+        json={"email": email1, "password": password, "username": squatted},
+    )
+    assert res1.status_code == 202
+
+    # While fresh (<= 7 days), handle is taken
+    avail_fresh = await async_client.get(f"/api/auth/username-available?u={squatted}")
+    assert avail_fresh.json()["available"] is False
+    assert "taken" in avail_fresh.json()["reason"].lower()
+
+    # Age User 1's created_at by 8 days
+    sessions = app.dependency_overrides[get_db]()
+    session = await sessions.__anext__()
+    try:
+        await session.execute(
+            update(User)
+            .where(User.email == email1)
+            .values(created_at=datetime.now(timezone.utc) - timedelta(days=8))
+        )
+        await session.commit()
+    finally:
+        await sessions.aclose()
+
+    # Now handle is available due to squatting policy
+    avail_aged = await async_client.get(f"/api/auth/username-available?u={squatted}")
+    assert avail_aged.json() == {"available": True, "reason": None}
+
+    # User 2 registers with the squatted handle
+    res2 = await async_client.post(
+        "/api/auth/register",
+        json={"email": email2, "password": password, "username": squatted},
+    )
+    assert res2.status_code == 202
+
+    # Verify User 1's username was cleared to NULL
+    sessions = app.dependency_overrides[get_db]()
+    session = await sessions.__anext__()
+    try:
+        from sqlalchemy import select
+        u1 = (await session.execute(select(User).where(User.email == email1))).scalar_one()
+        assert u1.username is None
+    finally:
+        await sessions.aclose()
+

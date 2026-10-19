@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: Security verification checklist covering authentication boundaries, Content Security Policy (CSP) hashes, rate limits, and DOM sanitization in rjWebApp.
+description: Use before finishing changes to auth, session tokens, rate limits, API routes, CSP or user-controlled DOM output: guard tiers, hashes.
 ---
 
 # Security Audit Protocol
