@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "supabase-db": {
+      "command": "python3",
+      "args": [
+        ".agents/scripts/run_postgres_mcp.py"
+      ]
+    }
+  }
+}

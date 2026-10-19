@@ -1,0 +1,1 @@
+../../.claude/rules/navigation.md
