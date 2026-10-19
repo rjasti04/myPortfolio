@@ -4,6 +4,11 @@ This guide collects all commands required to start local services, run the FastA
 
 ---
 
+## SSH to EC2 Instance
+```bash
+ssh -i ~/Downloads/rjt-ec2-key.pem ec2-user@54.235.220.179
+```
+
 ## Kill Process on Port
 ```bash
 lsof -ti :8000 | xargs kill -9

@@ -131,3 +131,61 @@ test("the password toggle is a full touch target, and its field makes room", asy
     /\.input-wrapper:has\(> \.password-toggle-btn\) input\s*\{[^}]*padding-right:\s*calc\(var\(--min-touch-target\)/,
   );
 });
+
+test("registerUser passes trimmed lowercase username in request body", async () => {
+  installServerStub();
+
+  await auth.registerUser("someone@example.com", "Str0ngPassw0rd!", "  MyCoolUser  ");
+
+  assert.equal(sentBodies[0].username, "mycooluser");
+});
+
+test("checkUsernameAvailable queries /auth/username-available", async () => {
+  global.fetch = async (url) => {
+    calls.push(String(url).replace(/^.*\/api/, ""));
+    return { ok: true, status: 200, json: async () => ({ available: true, reason: null }) };
+  };
+
+  const res = await auth.checkUsernameAvailable("test_handle");
+  assert.equal(res.available, true);
+  assert.equal(calls[0], "/auth/username-available?u=test_handle");
+});
+
+test("changeUsername sends PATCH /auth/username with normalized username", async () => {
+  let patchBody = null;
+  global.fetch = async (url, options = {}) => {
+    calls.push(String(url).replace(/^.*\/api/, ""));
+    patchBody = JSON.parse(options.body);
+    return { ok: true, status: 200, json: async () => ({ id: "123", username: patchBody.username }) };
+  };
+
+  const res = await auth.changeUsername("  NewHandle  ");
+  assert.equal(calls[0], "/auth/username");
+  assert.equal(patchBody.username, "newhandle");
+  assert.equal(res.username, "newhandle");
+});
+
+test("loginUser sends identifier for username login", async () => {
+  let loginBody = null;
+  global.fetch = async (url, options = {}) => {
+    calls.push(String(url).replace(/^.*\/api/, ""));
+    loginBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: "mock-acc", refresh_token: "mock-ref" }),
+    };
+  };
+
+  await auth.loginUser("my_username", "Str0ngPassw0rd!");
+  assert.equal(calls[0], "/auth/login");
+  assert.equal(loginBody.identifier, "my_username");
+  assert.equal(loginBody.email, undefined);
+
+  // Email login includes both identifier and email for compatibility
+  calls = [];
+  await auth.loginUser("user@example.com", "Str0ngPassw0rd!");
+  assert.equal(calls[0], "/auth/login");
+  assert.equal(loginBody.identifier, "user@example.com");
+  assert.equal(loginBody.email, "user@example.com");
+});

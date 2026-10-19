@@ -235,8 +235,9 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
 
 | Surface | Defence |
 | :--- | :--- |
-| `/auth/login` | One 401 and one body (`LOGIN_FAILED_DETAIL`) for an unknown address, a wrong password, a soft-deleted account past its window **and a locked account**, and **two** bcrypt verifications on every one of those paths - which is what a wrong password costs (the prehash check, then the legacy one). The locked and purged paths used to burn none and the unknown path one, so response time told them apart |
-| `/auth/register` | One 202 and one body whether or not the address has an account, at the cost of one bcrypt hash either way. An existing address is mailed a "you already have an account" note instead of a link. "Email already registered" was a direct oracle |
+| `/auth/login` | One 401 and one body (`LOGIN_FAILED_DETAIL`) for an unknown address or username, a wrong password, a soft-deleted account past its window **and a locked account**, and **two** bcrypt verifications on every one of those paths - which is what a wrong password costs (the prehash check, then the legacy one). Both email and username logins share this identical timing parity |
+| `/auth/register` | One 202 and one body whether or not the address has an account, at the cost of one bcrypt hash either way. An existing address is mailed a "you already have an account" note instead of a link. "Email already registered" was a direct oracle. Username availability is validated upfront or upon form submission |
+| `/auth/username-available` | Public endpoint returning boolean availability. Rate-limited to 20/min/IP to prevent handle scraping. Unverified accounts hold handles for 7 days before squatting takeover is permitted |
 | `/auth/forgot-password` | One generic 200 for every outcome: unknown address, inactive user, success |
 | `/auth/magic-link/request` | Same generic 200 contract |
 | Email delivery failures | Logged, never surfaced — "your mail server is down" through that channel would also leak which addresses are real |
@@ -297,7 +298,8 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 
 | Control | Value | Guards |
 | :--- | :--- | :--- |
-| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication routes (change-password, delete-account, 2FA enable/disable) |
+| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
+| Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
 | Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (12/min) | The only endpoint that spends money per call and takes no authentication |
 | General budget | `RATE_LIMIT_PER_MINUTE` (1000/min) per client | Everything else |
 | Free-message cap | `CHAT_FREE_MESSAGE_LIMIT` (6) | Unlimited anonymous inference. The browser enforced this first; the server now does too, because calling the API directly bypassed it entirely |

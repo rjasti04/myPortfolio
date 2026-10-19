@@ -1,4 +1,4 @@
-import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens } from './auth.js';
+import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
 import { API_BASE } from './analytics.js';
 import { closeAllDropdowns } from './navigation.js';
 import { closeModal, openModal } from './modal.js';
@@ -145,6 +145,7 @@ export async function initAuthUI() {
         '2fa-manage': 'auth-title-2fa-manage',
         sessions: 'auth-title-sessions',
         'delete-account': 'auth-title-delete-account',
+        username: 'auth-title-username',
     };
 
     function firstFieldOf(tabId) {
@@ -199,6 +200,10 @@ export async function initAuthUI() {
 
     window.addEventListener('request-change-password-modal', () => {
         openAuthModal('change-password');
+    });
+
+    window.addEventListener('request-change-username-modal', () => {
+        openAuthModal('username');
     });
 
     window.addEventListener('request-delete-account-modal', () => {
@@ -279,7 +284,7 @@ export async function initAuthUI() {
     }
 
     // Tab switching
-    const hiddenTabIds = ['forgot', 'change-password', 'reset-password', 'delete-account', 'magic-link', '2fa-verify', '2fa-setup', '2fa-manage', 'sessions'];
+    const hiddenTabIds = ['forgot', 'change-password', 'reset-password', 'delete-account', 'magic-link', '2fa-verify', '2fa-setup', '2fa-manage', 'sessions', 'username'];
     function switchTab(tabId) {
         resetPasswordVisibility();
         tabs.forEach(t => t.classList.remove('active'));
@@ -519,7 +524,7 @@ export async function initAuthUI() {
     // Handle Login
     loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = (document.getElementById('login-email')?.value || '').trim();
+        const identifier = (document.getElementById('login-email')?.value || '').trim();
         const password = document.getElementById('login-password')?.value || '';
         const btn = loginForm.querySelector('button[type="submit"]');
         const originalText = btn.innerHTML;
@@ -530,7 +535,7 @@ export async function initAuthUI() {
             loginError.textContent = '';
             document.getElementById('login-resend-verification')?.remove();
 
-            const res = await loginUser(email, password);
+            const res = await loginUser(identifier, password);
 
             if (res && res.requires_2fa) {
                 const preInput = document.getElementById('2fa-pre-auth-token-input');
@@ -552,7 +557,9 @@ export async function initAuthUI() {
             // An unconfirmed address is a state the visitor can do something
             // about. Telling them why without offering the fix is how a
             // verification flow becomes a dead end.
-            if (err.needsEmailVerification) offerVerificationResend(email);
+            if (err.needsEmailVerification && identifier.includes('@')) {
+                offerVerificationResend(identifier);
+            }
         } finally {
             btn.innerHTML = originalText;
             btn.disabled = false;
@@ -938,10 +945,61 @@ export async function initAuthUI() {
         });
     }
 
+    function setupUsernameAvailability(inputEl, feedbackEl) {
+        if (!inputEl || !feedbackEl) return;
+        const USERNAME_REGEX = /^[a-z0-9][a-z0-9._-]{2,29}$/;
+        let timer = null;
+
+        inputEl.addEventListener('input', () => {
+            clearTimeout(timer);
+            const val = inputEl.value.trim().toLowerCase();
+            feedbackEl.className = 'field-feedback';
+            if (!val) {
+                feedbackEl.textContent = '';
+                return;
+            }
+            if (val.length < 3 || val.length > 30) {
+                feedbackEl.className = 'field-feedback field-feedback--taken';
+                feedbackEl.textContent = '3–30 characters required.';
+                return;
+            }
+            if (!USERNAME_REGEX.test(val)) {
+                feedbackEl.className = 'field-feedback field-feedback--taken';
+                feedbackEl.textContent = 'Must start with a letter/number and use letters, numbers, ., _, or -';
+                return;
+            }
+
+            feedbackEl.className = 'field-feedback field-feedback--checking';
+            feedbackEl.textContent = 'Checking availability...';
+
+            timer = setTimeout(async () => {
+                const res = await checkUsernameAvailable(val);
+                if (inputEl.value.trim().toLowerCase() !== val) return;
+                if (res.available) {
+                    feedbackEl.className = 'field-feedback field-feedback--available';
+                    feedbackEl.textContent = 'Username is available!';
+                } else {
+                    feedbackEl.className = 'field-feedback field-feedback--taken';
+                    feedbackEl.textContent = res.reason || 'Username is taken.';
+                }
+            }, 400);
+        });
+    }
+
+    setupUsernameAvailability(
+        document.getElementById('register-username'),
+        document.getElementById('register-username-feedback')
+    );
+    setupUsernameAvailability(
+        document.getElementById('username-input'),
+        document.getElementById('username-feedback')
+    );
+
     // Handle Register
     if (registerForm) {
         registerForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const username = (document.getElementById('register-username')?.value || '').trim();
             const email = (document.getElementById('register-email')?.value || '').trim();
             const password = document.getElementById('register-password')?.value || '';
             const btn = registerForm.querySelector('button[type="submit"]');
@@ -958,7 +1016,7 @@ export async function initAuthUI() {
                 }
                 document.getElementById('register-resend-verification')?.remove();
 
-                await registerUser(email, password);
+                await registerUser(email, password, username);
 
                 /* Not signed in: the address has to be confirmed before
                    `authenticate_user` will issue a token. This used to toast
@@ -971,6 +1029,11 @@ export async function initAuthUI() {
                    for an address that already has an account, and mails that
                    address a reminder instead of a link. The copy covers both. */
                 registerForm.reset();
+                const uFeedback = document.getElementById('register-username-feedback');
+                if (uFeedback) {
+                    uFeedback.textContent = '';
+                    uFeedback.className = 'field-feedback';
+                }
                 if (typeof updatePasswordValidation === 'function') {
                     updatePasswordValidation();
                 }
@@ -987,6 +1050,44 @@ export async function initAuthUI() {
 
             } catch (err) {
                 registerError.textContent = err.message || "Couldn't create your account. Try again.";
+            } finally {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        });
+    }
+
+    // Handle Change / Set Username Form Submit
+    const usernameForm = document.getElementById('username-form');
+    if (usernameForm) {
+        usernameForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const uInput = document.getElementById('username-input');
+            const uError = document.getElementById('username-error');
+            const btn = usernameForm.querySelector('button[type="submit"]');
+            const val = (uInput?.value || '').trim();
+            if (!val) return;
+            const originalText = btn.innerHTML;
+
+            try {
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Saving...';
+                btn.disabled = true;
+                if (uError) uError.textContent = '';
+
+                const updatedUser = await changeUsername(val);
+                usernameForm.reset();
+                const uFeedback = document.getElementById('username-feedback');
+                if (uFeedback) {
+                    uFeedback.textContent = '';
+                    uFeedback.className = 'field-feedback';
+                }
+                closeAuthModal();
+                showToast('Username updated.', 'success');
+                const navEmail = document.getElementById('nav-user-email');
+                if (navEmail) navEmail.textContent = updatedUser.username || updatedUser.email;
+                window.dispatchEvent(new Event('auth-changed'));
+            } catch (err) {
+                if (uError) uError.textContent = err.message || "Couldn't update username. Try again.";
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1529,6 +1630,9 @@ async function setupNavUI() {
                     <div class="nav-user-dropdown" id="nav-user-dropdown">
                         <p class="nav-dropdown-head">Signed in as <strong id="nav-user-email"></strong></p>
                         ${adminItem}
+                        <button type="button" class="nav-dropdown-item" id="nav-username-btn">
+                            <i class="fas fa-user" aria-hidden="true"></i> ${user.username ? 'Change username' : 'Set username'}
+                        </button>
                         <button type="button" class="nav-dropdown-item" id="nav-change-pw-btn">
                             <i class="fas fa-key" aria-hidden="true"></i> Change password
                         </button>
@@ -1552,6 +1656,7 @@ async function setupNavUI() {
 
                 const profileBtn = document.getElementById('nav-user-btn');
                 const dropdown = document.getElementById('nav-user-dropdown');
+                const usernameBtn = document.getElementById('nav-username-btn');
                 const btn2FA = document.getElementById('nav-2fa-btn');
                 const sessionsBtn = document.getElementById('nav-sessions-btn');
                 const changePwBtn = document.getElementById('nav-change-pw-btn');
@@ -1647,6 +1752,7 @@ async function setupNavUI() {
                 // enrolment panel and the server's refusal to reissue a live
                 // secret - an empty QR frame, an empty "Secret Key:" and an
                 // error naming a Disable control that did not exist.
+                usernameBtn?.addEventListener('click', menuAction('request-change-username-modal'));
                 btn2FA?.addEventListener('click', menuAction(
                     user.is_totp_enabled ? 'request-2fa-manage-modal' : 'request-2fa-setup-modal'
                 ));
@@ -1665,6 +1771,11 @@ async function setupNavUI() {
                         document.getElementById('nav-login-btn')?.focus();
                     });
                 });
+
+                if (!user.username && typeof sessionStorage !== 'undefined' && !sessionStorage.getItem('username_nudge_shown')) {
+                    sessionStorage.setItem('username_nudge_shown', '1');
+                    showToast('Add a username in your account menu to sign in faster.', 'info');
+                }
 
                 return; // Successfully setup logged-in state
             } else if (isRejectedResponse(res)) {

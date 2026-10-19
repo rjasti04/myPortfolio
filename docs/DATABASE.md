@@ -70,7 +70,7 @@ signed-in user, which is what `GET /auth/sessions` lists.
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | no | PK, `uuid4()` default |
 | `email` | `VARCHAR(255)` | no | Unique, indexed, stored lowercase |
-| `username` | `VARCHAR(50)` | yes | Optional display name |
+| `username` | `VARCHAR(30)` | yes | Unique, indexed lowercase handle; optional display/login identifier |
 | `hashed_password` | `VARCHAR(255)` | no | bcrypt over a SHA-256 hex digest |
 | `created_at` | `TIMESTAMPTZ` | no | `now()` |
 | `updated_at` | `TIMESTAMPTZ` | yes | `onupdate` |

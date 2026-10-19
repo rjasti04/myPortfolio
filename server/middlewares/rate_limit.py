@@ -46,10 +46,19 @@ AUTH_RATE_LIMITED_PATHS = frozenset({
     "/auth/change-password",
     "/auth/delete-account",
     "/auth/account",
+    # Signed-in username rename/set. Sits in the strict auth bucket.
+    "/auth/username",
     # Hunter's step-up re-checks the password and TOTP before a vault reveal,
     # export or forget - the same guessing surface as the routes above.
     "/hunter/step-up",
 })
+
+# Dedicated sliding-window limit for live username availability queries (~20/min/IP).
+USERNAME_CHECK_PATHS = frozenset({
+    "/auth/username-available",
+    "/auth/username-available/",
+})
+USERNAME_CHECK_RATE_LIMIT_PER_MINUTE = 20
 
 # Bedrock inference. These sat on the general 60/min budget, which is far too
 # generous for the only endpoint on the service that spends money per call and
@@ -139,6 +148,7 @@ class RateLimitMiddleware:
         self._auth_hits: dict[str, list[float]] = defaultdict(list)
         self._chat_hits: dict[str, list[float]] = defaultdict(list)
         self._contact_hits: dict[str, list[float]] = defaultdict(list)
+        self._username_hits: dict[str, list[float]] = defaultdict(list)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or os.getenv("TESTING") == "true":
@@ -151,11 +161,25 @@ class RateLimitMiddleware:
         is_auth_route = normalised_path in AUTH_RATE_LIMITED_PATHS
         is_chat_route = normalised_path in CHAT_RATE_LIMITED_PATHS
         is_contact_route = normalised_path in CONTACT_RATE_LIMITED_PATHS
+        is_username_check = normalised_path in USERNAME_CHECK_PATHS
         client_ip = _rate_bucket(client_ip_from_request(request, TRUSTED_PROXY_NETWORKS))
 
         now = time.time()
 
-        if is_chat_route:
+        if is_username_check:
+            window = 60
+            self._username_hits[client_ip] = [
+                t for t in self._username_hits[client_ip] if now - t < window
+            ]
+            if len(self._username_hits[client_ip]) >= USERNAME_CHECK_RATE_LIMIT_PER_MINUTE:
+                response = JSONResponse(
+                    {"detail": "Too many username checks. Try again in a minute."},
+                    status_code=429,
+                )
+                await response(scope, receive, send)
+                return
+            self._username_hits[client_ip].append(now)
+        elif is_chat_route:
             chat_window = 60
             self._chat_hits[client_ip] = [
                 t for t in self._chat_hits[client_ip] if now - t < chat_window

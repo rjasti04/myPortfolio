@@ -1,16 +1,75 @@
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
-from typing import Optional
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator, model_validator
+from typing import Any, Optional
 import datetime
+import re
 from uuid import UUID
+
+RESERVED_USERNAMES = frozenset({
+    "admin", "root", "support", "rjasti", "api", "system",
+    "help", "moderator", "staff", "superuser",
+})
+USERNAME_REGEX = re.compile(r"^[a-z0-9][a-z0-9._-]{2,29}$")
+
+
+def validate_username(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Username must be a string")
+    cleaned = value.strip().lower()
+    if len(cleaned) < 3 or len(cleaned) > 30:
+        raise ValueError("Username must be between 3 and 30 characters")
+    if not USERNAME_REGEX.match(cleaned):
+        raise ValueError(
+            "Username must start with a letter or digit and contain only "
+            "lowercase letters, digits, underscores, dots, or hyphens"
+        )
+    if cleaned in RESERVED_USERNAMES:
+        raise ValueError("This username is reserved")
+    return cleaned
+
 
 class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, description="Password must be at least 8 characters long")
-    username: Optional[str] = Field(None, min_length=3, max_length=50)
+    username: Optional[str] = Field(None, min_length=3, max_length=30)
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_username(v)
+
 
 class UserLogin(BaseModel):
-    email: EmailStr
+    identifier: Optional[str] = Field(None, min_length=1, max_length=255)
+    email: Optional[EmailStr] = None
     password: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_identifier(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            ident = data.get("identifier") or data.get("email")
+            if not ident or not str(ident).strip():
+                raise ValueError("Email or username is required")
+            data["identifier"] = str(ident).strip()
+            if not data.get("email") and "@" in data["identifier"]:
+                data["email"] = data["identifier"]
+        return data
+
+
+class UsernameChangeRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=30)
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: str) -> str:
+        return validate_username(v)
+
+
+class UsernameAvailabilityResponse(BaseModel):
+    available: bool
+    reason: Optional[str] = None
 
 class Token(BaseModel):
     access_token: str
