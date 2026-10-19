@@ -121,3 +121,25 @@ async def test_the_cache_is_bounded_and_drops_its_oldest_answer():
     assert calls.count(1) == 2, "the first window was evicted, so it is computed again"
     await cached(days=APP_CACHE_MAX_ENTRIES + 1, db=None)
     assert calls.count(APP_CACHE_MAX_ENTRIES + 1) == 1, "the newest window is still cached"
+
+
+@pytest.mark.asyncio
+async def test_custom_date_ranges_are_cached_distinctly():
+    calls = []
+
+    async def report(days=30, start_date=None, end_date=None, db=None):
+        calls.append((days, start_date, end_date))
+        return {"days": days, "start": start_date, "end": end_date}
+
+    cached = _cached_for_app(report)
+
+    # First call computes
+    ans1 = await cached(days=30, start_date="2026-10-01", end_date="2026-10-15", db=None)
+    # Second call hits cache
+    ans2 = await cached(days=30, start_date="2026-10-01", end_date="2026-10-15", db=None)
+    # Different range computes
+    ans3 = await cached(days=30, start_date="2026-10-02", end_date="2026-10-15", db=None)
+
+    assert len(calls) == 2
+    assert ans1 == ans2
+    assert ans3 != ans1

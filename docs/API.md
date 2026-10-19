@@ -821,8 +821,11 @@ gate; account management remains configured-admin-only through `require_admin`.
 from every `/admin` route in the OpenAPI schema, so a new route without a gate
 fails CI.
 
-Every route takes `days` (1–365, default 30). The ceiling is deliberate: these
-are aggregates over a table that never shrinks: `ix_events_created_type` and
+Every route takes `days` (1–365, default 30) or an explicit custom range via
+`start_date` and `end_date` (ISO `YYYY-MM-DD`). Supplying custom dates requires
+both parameters, enforces `start_date <= end_date`, disallows future dates, and
+caps the span at 365 days (`MAX_WINDOW_DAYS = 365`). The ceiling is deliberate:
+these are aggregates over a table that never shrinks: `ix_events_created_type` and
 `ix_user_sessions_started_at` let each one skip what falls before the window,
 but a year-long window is still a year-long scan, and an unbounded range is the
 query that eventually times out.

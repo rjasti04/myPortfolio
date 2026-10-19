@@ -148,4 +148,49 @@ describe('Activity tabs', () => {
     assert.equal(appCalls().length, 4);
     assert.ok(appCalls().every((url) => url.searchParams.get('days') === '7'));
   });
+
+  it('custom date range picker opens, applies selection, and reloads with dates', async () => {
+    calls.length = 0;
+    const customBtn = $('app-act-custom-btn');
+    assert.ok(customBtn, 'custom button exists in controls');
+    customBtn.click();
+    await settle();
+
+    const popover = document.querySelector('.admin-calendar-popover');
+    assert.ok(popover, 'calendar popover is in DOM');
+    assert.equal(popover.hidden, false);
+    assert.equal(customBtn.getAttribute('aria-expanded'), 'true');
+
+    const days1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    assert.ok(days1.length >= 2, 'calendar renders selectable days');
+
+    // Pick first and second selectable days
+    days1[0].click();
+    const days2 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    days2[1].click();
+
+    const applyBtn = popover.querySelector('.admin-calendar-btn--apply');
+    assert.equal(applyBtn.disabled, false);
+    applyBtn.click();
+    await settle();
+
+    assert.equal(popover.hidden, true);
+    assert.equal(customBtn.getAttribute('aria-pressed'), 'true');
+    assert.notEqual(customBtn.textContent.trim(), 'Custom');
+    assert.equal($('app-act-window').querySelector('[data-days="7"]').getAttribute('aria-pressed'), 'false');
+
+    assert.equal(appCalls().length, 4);
+    assert.ok(appCalls().every((url) => url.searchParams.has('start_date') && url.searchParams.has('end_date')));
+
+    // Clicking a preset button resets custom button
+    calls.length = 0;
+    $('app-act-window').querySelector('[data-days="30"]').click();
+    await settle();
+
+    assert.equal(customBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(customBtn.textContent.trim(), 'Custom');
+    assert.equal($('app-act-window').querySelector('[data-days="30"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(appCalls().length, 4);
+    assert.ok(appCalls().every((url) => url.searchParams.get('days') === '30'));
+  });
 });

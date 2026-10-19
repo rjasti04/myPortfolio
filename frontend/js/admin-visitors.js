@@ -98,7 +98,6 @@ function devicesCell(row) {
 }
 
 export function createVisitors(root, { onDenied = () => {} } = {}) {
-  let days = 30;
   let q = "";
   let sort = "last_seen";
   let offset = 0;
@@ -150,8 +149,16 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
     root.appendChild(resultsHost);
   }
 
+  let currentWindow = 30;
+
   function url() {
-    const params = new URLSearchParams({ days: String(days), sort, offset: String(offset), limit: String(PAGE_SIZE) });
+    const params = new URLSearchParams({ sort, offset: String(offset), limit: String(PAGE_SIZE) });
+    if (currentWindow && typeof currentWindow === "object" && (currentWindow.startDate || currentWindow.start_date)) {
+      params.set("start_date", currentWindow.startDate || currentWindow.start_date);
+      params.set("end_date", currentWindow.endDate || currentWindow.end_date);
+    } else {
+      params.set("days", String(typeof currentWindow === "number" ? currentWindow : 30));
+    }
     if (q) params.set("q", q);
     return `${API_BASE}/admin/analytics/ip-activity?${params}`;
   }
@@ -236,9 +243,12 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
 
   return {
     /** Load for a window; a new window starts again from the first page. */
-    load(nextDays) {
-      if (nextDays !== days) offset = 0;
-      days = nextDays;
+    load(nextWindow) {
+      const changed = typeof nextWindow === "object"
+        ? (nextWindow?.startDate !== currentWindow?.startDate || nextWindow?.endDate !== currentWindow?.endDate)
+        : nextWindow !== currentWindow;
+      if (changed) offset = 0;
+      currentWindow = nextWindow;
       return fetchPage();
     },
     clear,

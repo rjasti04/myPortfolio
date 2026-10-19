@@ -294,10 +294,10 @@ const SKIP_DIRS = new Set(["tests"]);
    future styling headroom (ambient shadow bloom, animated glowing border beam
    circuit, specular light sweep shimmer, and choreographed entrance sequence).
    Measured 331.6 KiB, leaving 18.4 KiB of CSS headroom; JS stays inside 426. */
-/* JS raised 426 -> 432 for username registration, live debounced availability
-   checking, change-username modal pane, and login with identifier (2026-10-18).
-   Measured at 429.5 KiB, leaving 2.5 KiB of JS headroom. */
-const BUDGETS_KIB = { js: 432, css: 350 };
+/* JS raised 432 -> 442 for custom date range calendar picker module,
+   interactive month popover, and date bounds querying (2026-10-19).
+   Measured at 438.3 KiB, leaving 3.7 KiB of JS headroom. */
+const BUDGETS_KIB = { js: 442, css: 350 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
