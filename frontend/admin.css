@@ -255,6 +255,10 @@
 }
 
 .admin-window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
   min-height: var(--admin-compact-target);
   padding: 0 var(--space-md);
   color: var(--muted);
@@ -281,6 +285,223 @@
 /* Light only, as .admin-btn--primary: no white rim line on the solid fill. */
 body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   box-shadow: var(--elev-1);
+}
+
+/* Custom Calendar Date Range Picker */
+.admin-calendar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.admin-calendar-popover {
+  position: fixed;
+  z-index: 1450;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  padding: var(--space-md);
+  color: var(--text);
+  background: var(--surface-overlay, var(--surface-soft));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-3), var(--glass-rim);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.admin-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-sm);
+}
+
+.admin-calendar-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.admin-calendar-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.admin-calendar-nav:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.admin-calendar-nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.admin-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: var(--space-2xs);
+  text-align: center;
+}
+
+.admin-calendar-weekday {
+  font-size: var(--text-2xs, 0.75rem);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.admin-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: var(--space-sm);
+}
+
+.admin-calendar-spacer {
+  height: 32px;
+}
+
+.admin-calendar-day {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-normal);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.admin-calendar-day:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.admin-calendar-day.is-today {
+  font-weight: var(--weight-bold);
+  border: 1px solid var(--accent);
+}
+
+.admin-calendar-day.is-in-range {
+  color: var(--text);
+  background: var(--accent-subtle, rgba(99, 102, 241, 0.15));
+  border-radius: 0;
+}
+
+.admin-calendar-day.is-selected-start {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.admin-calendar-day.is-selected-end {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.admin-calendar-day.is-selected-start.is-selected-end {
+  border-radius: var(--radius-sm);
+}
+
+.admin-calendar-day:disabled,
+.admin-calendar-day.is-disabled {
+  color: var(--muted);
+  opacity: 0.35;
+  cursor: not-allowed;
+  background: transparent !important;
+}
+
+.admin-calendar-summary {
+  margin-bottom: var(--space-sm);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+  text-align: center;
+}
+
+.admin-calendar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2xs);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
+.admin-calendar-btn {
+  min-height: 28px;
+  padding: 0 var(--space-sm);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+.admin-calendar-btn--reset {
+  margin-right: auto;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.admin-calendar-btn--reset:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.admin-calendar-btn--cancel {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.admin-calendar-btn--cancel:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.admin-calendar-btn--apply {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border: 0;
+  box-shadow: var(--elev-1);
+}
+
+.admin-calendar-btn--apply:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .admin-updated {
@@ -1573,6 +1794,16 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   .admin-window-btn {
     flex: 1 1 0;
     padding: 0 var(--space-xs);
+  }
+
+  .admin-calendar-popover {
+    top: auto !important;
+    right: var(--space-md) !important;
+    bottom: var(--space-md) !important;
+    left: var(--space-md) !important;
+    width: auto !important;
+    max-width: 360px;
+    margin: 0 auto;
   }
 
   .admin-card {

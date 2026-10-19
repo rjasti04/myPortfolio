@@ -125,7 +125,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (434 lines)
+### `admin.js` (482 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -164,7 +164,16 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `admin-overview.js` (588 lines)
+### `date-range-picker.js` (426 lines)
+
+`createDateRangePicker({anchor, onApply, onReset, initialRange})` - interactive
+popover calendar for custom date range selection across App activity and the Admin
+overview. Exports `toIsoDate(d)`, `parseIsoDate(str)` and `formatRangeLabel(start, end)`.
+Supports two-click range selection (start, then end with hover preview), month navigation,
+disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
+on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
+
+### `admin-overview.js` (627 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -184,7 +193,7 @@ with Retry, never zeroes - zeroes would report a measurement nobody took
 `onDenied`. Replaces `owner-analytics.js`; it no longer borrows
 `renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
-### `admin-visitors.js` (246 lines)
+### `admin-visitors.js` (256 lines)
 
 `createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
 superusers, over `GET /admin/analytics/ip-activity`: per address, first and last
@@ -494,7 +503,7 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (131 lines, lazy)
+### `app-activity.js` (175 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,

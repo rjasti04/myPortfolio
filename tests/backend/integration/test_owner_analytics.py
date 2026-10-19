@@ -494,3 +494,69 @@ async def test_the_funnel_is_one_statement(async_client, owner_configured):
 
     assert response.status_code == 200, response.text
     assert len(statements) == 1, f"{len(statements)} statements read user_activity_events"
+
+
+@pytest.mark.asyncio
+async def test_analytics_custom_date_range_queries(async_client, owner_configured):
+    """Endpoints accept start_date and end_date and return the computed window_days."""
+    await _seed()
+    owner = await _headers(async_client, OWNER_EMAIL)
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=10)
+    end = today
+
+    resp = await async_client.get(
+        f"/api/analytics/app/overview?start_date={start.isoformat()}&end_date={end.isoformat()}"
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["window_days"] == 11
+    assert data["start_date"] == start.isoformat()
+    assert data["end_date"] == end.isoformat()
+
+    staff_resp = await async_client.get(
+        f"/api/admin/analytics/overview?start_date={start.isoformat()}&end_date={end.isoformat()}",
+        headers=owner,
+    )
+    assert staff_resp.status_code == 200
+    assert staff_resp.json()["window_days"] == 11
+
+
+@pytest.mark.asyncio
+async def test_analytics_custom_date_range_validation(async_client):
+    """Validation rejects partial ranges, inverted dates, future dates, and ranges > 365 days."""
+    today = datetime.now(timezone.utc).date()
+    past = today - timedelta(days=5)
+    future = today + timedelta(days=2)
+    way_past = today - timedelta(days=400)
+
+    # Missing start_date
+    r1 = await async_client.get(f"/api/analytics/app/overview?end_date={today.isoformat()}")
+    assert r1.status_code == 422
+    assert "Both start_date and end_date must be provided" in r1.json()["detail"]
+
+    # Missing end_date
+    r2 = await async_client.get(f"/api/analytics/app/overview?start_date={past.isoformat()}")
+    assert r2.status_code == 422
+    assert "Both start_date and end_date must be provided" in r2.json()["detail"]
+
+    # start_date > end_date
+    r3 = await async_client.get(
+        f"/api/analytics/app/overview?start_date={today.isoformat()}&end_date={past.isoformat()}"
+    )
+    assert r3.status_code == 422
+    assert "start_date must be before or equal to end_date" in r3.json()["detail"]
+
+    # end_date in future
+    r4 = await async_client.get(
+        f"/api/analytics/app/overview?start_date={today.isoformat()}&end_date={future.isoformat()}"
+    )
+    assert r4.status_code == 422
+    assert "end_date cannot be in the future" in r4.json()["detail"]
+
+    # span > 365 days
+    r5 = await async_client.get(
+        f"/api/analytics/app/overview?start_date={way_past.isoformat()}&end_date={today.isoformat()}"
+    )
+    assert r5.status_code == 422
+    assert "Date range cannot exceed 365 days" in r5.json()["detail"]

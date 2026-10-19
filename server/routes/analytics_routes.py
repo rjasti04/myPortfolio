@@ -30,10 +30,10 @@ import asyncio
 import functools
 import ipaddress
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +56,44 @@ STAFF = [Depends(require_superuser)]
 # window, but a year-long window is still a year-long scan of a table that
 # never shrinks, and an unbounded range is the query that eventually times out.
 MAX_WINDOW_DAYS = 365
+
+
+def _resolve_window(
+    days: int,
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[datetime, datetime, int]:
+    """Resolves start/end boundaries and span days from either explicit dates or a rolling window."""
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Both start_date and end_date must be provided for a custom date range",
+        )
+    if start_date is not None and end_date is not None:
+        if start_date > end_date:
+            raise HTTPException(
+                status_code=422,
+                detail="start_date must be before or equal to end_date",
+            )
+        today_utc = datetime.now(timezone.utc).date()
+        if end_date > today_utc:
+            raise HTTPException(
+                status_code=422,
+                detail="end_date cannot be in the future",
+            )
+        span = (end_date - start_date).days + 1
+        if span > MAX_WINDOW_DAYS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Date range cannot exceed {MAX_WINDOW_DAYS} days",
+            )
+        since = datetime.combine(start_date, dt_time.min, tzinfo=timezone.utc)
+        until = datetime.combine(end_date, dt_time.max, tzinfo=timezone.utc)
+        return since, until, span
+
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(days=days)
+    return since, until, days
 
 
 def _since(days: int) -> datetime:
@@ -131,9 +169,11 @@ def _public(route):
 @_public(app_router.get("/overview", summary="Sessions, visitors and event mix over a window"))
 async def overview(
     days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    since = _since(days)
+    since, until, span_days = _resolve_window(days, start_date, end_date)
 
     sessions = (
         await db.execute(
@@ -141,14 +181,14 @@ async def overview(
                 func.count(UserSession.session_id).label("sessions"),
                 func.count(func.distinct(UserSession.ip_address)).label("visitors"),
                 func.sum(case((UserSession.is_active.is_(True), 1), else_=0)).label("active"),
-            ).where(UserSession.started_at >= since)
+            ).where(UserSession.started_at >= since, UserSession.started_at <= until)
         )
     ).one()
 
     devices = (
         await db.execute(
             select(UserSession.device_type, func.count().label("count"))
-            .where(UserSession.started_at >= since)
+            .where(UserSession.started_at >= since, UserSession.started_at <= until)
             .group_by(UserSession.device_type)
             .order_by(desc("count"))
         )
@@ -157,7 +197,7 @@ async def overview(
     event_types = (
         await db.execute(
             select(UserActivityEvent.event_type, func.count().label("count"))
-            .where(UserActivityEvent.created_at >= since)
+            .where(UserActivityEvent.created_at >= since, UserActivityEvent.created_at <= until)
             .group_by(UserActivityEvent.event_type)
             .order_by(desc("count"))
         )
@@ -169,14 +209,16 @@ async def overview(
                 func.date(UserActivityEvent.created_at).label("day"),
                 func.count().label("count"),
             )
-            .where(UserActivityEvent.created_at >= since)
+            .where(UserActivityEvent.created_at >= since, UserActivityEvent.created_at <= until)
             .group_by("day")
             .order_by("day")
         )
     ).all()
 
     return {
-        "window_days": days,
+        "window_days": span_days,
+        "start_date": start_date.isoformat() if start_date else None,
+        "end_date": end_date.isoformat() if end_date else None,
         "sessions": sessions.sessions or 0,
         # Distinct IPs, which is a floor on people, not a count of them: one
         # office NATs to one address and one phone roams across several.
@@ -192,10 +234,12 @@ async def overview(
 @_public(app_router.get("/funnel", summary="Which paths visitors reach, and where they go next"))
 async def funnel(
     days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     limit: int = Query(default=10, ge=1, le=25),
     db: AsyncSession = Depends(get_db),
 ):
-    since = _since(days)
+    since, until, span_days = _resolve_window(days, start_date, end_date)
 
     # LEAD partitioned BY session: without the partition the last event of one
     # session would pair with the first of the next, inventing a transition
@@ -214,6 +258,7 @@ async def funnel(
         )
         .where(
             UserActivityEvent.created_at >= since,
+            UserActivityEvent.created_at <= until,
             UserActivityEvent.page_path.isnot(None),
         )
         .cte("ordered")
@@ -278,7 +323,9 @@ async def funnel(
     total = next((r.n for r in rows if r.kind == "total"), 0) or 0
 
     return {
-        "window_days": days,
+        "window_days": span_days,
+        "start_date": start_date.isoformat() if start_date else None,
+        "end_date": end_date.isoformat() if end_date else None,
         "total_hits": total,
         "steps": [
             {
@@ -300,6 +347,8 @@ async def funnel(
 @_public(app_router.get("/commands", summary="Which terminal commands visitors actually run"))
 async def commands(
     days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
@@ -312,7 +361,7 @@ async def commands(
     SQLAlchemy renders the same access as `json_extract` under SQLite, which
     is what the test harness runs on.
     """
-    since = _since(days)
+    since, until, span_days = _resolve_window(days, start_date, end_date)
     name = UserActivityEvent.event_data["command"].as_string()
 
     rows = (
@@ -331,6 +380,7 @@ async def commands(
             .where(
                 UserActivityEvent.event_type == "terminal_command",
                 UserActivityEvent.created_at >= since,
+                UserActivityEvent.created_at <= until,
                 name.isnot(None),
             )
             .group_by(name)
@@ -340,7 +390,9 @@ async def commands(
     ).all()
 
     return {
-        "window_days": days,
+        "window_days": span_days,
+        "start_date": start_date.isoformat() if start_date else None,
+        "end_date": end_date.isoformat() if end_date else None,
         "commands": [
             {
                 "command": row.command,
@@ -359,6 +411,8 @@ async def commands(
 @_public(app_router.get("/llm", summary="Bedrock token spend and cache efficiency"))
 async def llm_usage(
     days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
     """`ai_llm_telemetry` events carry per-turn tokens, cache hits and latency.
@@ -368,7 +422,7 @@ async def llm_usage(
     per-conversation totals from its own metrics frames, so the monthly figure
     existed only in this table.
     """
-    since = _since(days)
+    since, until, span_days = _resolve_window(days, start_date, end_date)
     data = UserActivityEvent.event_data
 
     totals = (
@@ -386,6 +440,7 @@ async def llm_usage(
             ).where(
                 UserActivityEvent.event_type == "ai_llm_telemetry",
                 UserActivityEvent.created_at >= since,
+                UserActivityEvent.created_at <= until,
             )
         )
     ).one()
@@ -401,6 +456,7 @@ async def llm_usage(
             .where(
                 UserActivityEvent.event_type == "ai_llm_telemetry",
                 UserActivityEvent.created_at >= since,
+                UserActivityEvent.created_at <= until,
             )
             .group_by("model_id")
             .order_by(desc("turns"))
@@ -409,7 +465,9 @@ async def llm_usage(
 
     turns = totals.turns or 0
     return {
-        "window_days": days,
+        "window_days": span_days,
+        "start_date": start_date.isoformat() if start_date else None,
+        "end_date": end_date.isoformat() if end_date else None,
         "turns": turns,
         "input_tokens": int(totals.input_tokens or 0),
         "output_tokens": int(totals.output_tokens or 0),
@@ -448,6 +506,8 @@ def _is_loopback(address: str) -> bool:
 @router.get("/ip-activity", response_model=IpActivityResponse, dependencies=STAFF)
 async def ip_activity(
     days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
     q: str | None = Query(default=None, max_length=64, pattern=r"^[0-9A-Fa-f:.]+$"),
     sort: IpSort = Query(default="last_seen"),
     offset: int = Query(default=0, ge=0, le=1_000_000),
@@ -462,10 +522,14 @@ async def ip_activity(
     statement; devices and sign-ins are then read for the page's addresses
     only, so their cost does not grow with the window.
     """
-    since = _since(days)
+    since, until, span_days = _resolve_window(days, start_date, end_date)
     anonymous = UserSession.user_id.is_(None)
 
-    window_filters = [anonymous, UserSession.started_at >= since]
+    window_filters = [
+        anonymous,
+        UserSession.started_at >= since,
+        UserSession.started_at <= until,
+    ]
     if q:
         window_filters.append(UserSession.ip_address.startswith(q, autoescape=True))
     in_window = (
@@ -496,7 +560,11 @@ async def ip_activity(
             func.count(UserActivityEvent.event_id).label("events"),
         )
         .join(UserActivityEvent, UserActivityEvent.session_id == UserSession.session_id)
-        .where(anonymous, UserActivityEvent.created_at >= since)
+        .where(
+            anonymous,
+            UserActivityEvent.created_at >= since,
+            UserActivityEvent.created_at <= until,
+        )
         .group_by(UserSession.ip_address)
         .subquery("events_by_ip")
     )
@@ -514,7 +582,11 @@ async def ip_activity(
     total_events = await db.scalar(
         select(func.count(UserActivityEvent.event_id))
         .join(UserSession, UserSession.session_id == UserActivityEvent.session_id)
-        .where(anonymous, UserActivityEvent.created_at >= since)
+        .where(
+            anonymous,
+            UserActivityEvent.created_at >= since,
+            UserActivityEvent.created_at <= until,
+        )
     ) or 0
     rows = (
         await db.execute(
@@ -549,6 +621,7 @@ async def ip_activity(
                 .where(
                     anonymous,
                     UserSession.started_at >= since,
+                    UserSession.started_at <= until,
                     UserSession.ip_address.in_(addresses),
                 )
                 .group_by(UserSession.ip_address, UserSession.device_type)
@@ -565,7 +638,16 @@ async def ip_activity(
             await db.execute(
                 select(
                     AuditEvent.ip_address,
-                    func.sum(case((AuditEvent.created_at >= since, 1), else_=0)).label("count"),
+                    func.sum(
+                        case(
+                            (
+                                (AuditEvent.created_at >= since)
+                                & (AuditEvent.created_at <= until),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ).label("count"),
                     func.max(AuditEvent.created_at).label("latest"),
                 )
                 .where(AuditEvent.event_type == "sign_in", AuditEvent.ip_address.in_(addresses))
@@ -575,7 +657,7 @@ async def ip_activity(
         sign_ins = {row.ip_address: (int(row.count or 0), row.latest) for row in sign_in_rows}
 
     return IpActivityResponse(
-        window_days=days,
+        window_days=span_days,
         total_events=total_events,
         total_ips=total_ips or 0,
         offset=offset,

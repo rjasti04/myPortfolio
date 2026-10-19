@@ -16,25 +16,27 @@
  */
 
 import { API_BASE } from "./analytics.js";
-import { createOverview } from "./admin-overview.js";
+import { createOverview, toWindowQuery } from "./admin-overview.js";
+import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
 /* Each URL written out in full, for test_frontend_api_contract.py (see the
    same note in admin-overview.js). */
 const PANELS = [
-  { key: "overview", url: (days) => `${API_BASE}/analytics/app/overview?days=${days}` },
-  { key: "funnel", url: (days) => `${API_BASE}/analytics/app/funnel?days=${days}` },
-  { key: "commands", url: (days) => `${API_BASE}/analytics/app/commands?days=${days}` },
-  { key: "llm", url: (days) => `${API_BASE}/analytics/app/llm?days=${days}` },
+  { key: "overview", url: (query) => `${API_BASE}/analytics/app/overview?${toWindowQuery(query)}` },
+  { key: "funnel", url: (query) => `${API_BASE}/analytics/app/funnel?${toWindowQuery(query)}` },
+  { key: "commands", url: (query) => `${API_BASE}/analytics/app/commands?${toWindowQuery(query)}` },
+  { key: "llm", url: (query) => `${API_BASE}/analytics/app/llm?${toWindowQuery(query)}` },
 ];
 
 // A stylesheet that never reports back must not hold the tab on a blank.
 const STYLES_TIMEOUT_MS = 4000;
 
 let overview = null;
-let days = 30;
+let currentWindow = 30;
 // The window the figures on screen were loaded for; null when there are none.
 let loadedFor = null;
 let stylesReady = null;
+let datePicker = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -82,14 +84,22 @@ function showUpdated(at) {
     : "";
 }
 
+function windowMatches(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a === b;
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    return a.startDate === b.startDate && a.endDate === b.endDate;
+  }
+  return false;
+}
+
 /** `force` reloads a window already on screen - the refresh button. */
 async function load({ force = false } = {}) {
   await loadStyles();
   const controls = $("app-act-controls");
   if (controls) controls.hidden = false;
-  if (!force && loadedFor === days) return false;
-  loadedFor = days;
-  const painted = await overview.load(days);
+  if (!force && windowMatches(loadedFor, currentWindow)) return false;
+  loadedFor = typeof currentWindow === "object" ? { ...currentWindow } : currentWindow;
+  const painted = await overview.load(currentWindow);
   if (painted) showUpdated(new Date());
   return painted;
 }
@@ -99,17 +109,51 @@ function bind() {
   overview = createOverview(mount, { panels: PANELS });
 
   const picker = $("app-act-window");
+  const customBtn = $("app-act-custom-btn");
+
   picker?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-days]");
     if (!button) return;
     const next = Number(button.dataset.days);
-    if (next === days) return;
-    days = next;
+    if (typeof currentWindow === "number" && next === currentWindow) return;
+    currentWindow = next;
     for (const option of picker.querySelectorAll("button[data-days]")) {
-      option.setAttribute("aria-pressed", String(Number(option.dataset.days) === days));
+      option.setAttribute("aria-pressed", String(Number(option.dataset.days) === currentWindow));
     }
+    if (customBtn) {
+      customBtn.setAttribute("aria-pressed", "false");
+      const span = customBtn.querySelector("span");
+      if (span) span.textContent = "Custom";
+    }
+    datePicker?.clearRange();
     load();
   });
+
+  if (customBtn) {
+    datePicker = createDateRangePicker({
+      anchor: customBtn,
+      onApply: ({ startDate, endDate }) => {
+        currentWindow = { startDate, endDate };
+        for (const option of picker.querySelectorAll("button[data-days]")) {
+          option.setAttribute("aria-pressed", "false");
+        }
+        customBtn.setAttribute("aria-pressed", "true");
+        const span = customBtn.querySelector("span");
+        if (span) span.textContent = formatRangeLabel(startDate, endDate);
+        load();
+      },
+      onReset: () => {
+        currentWindow = 30;
+        customBtn.setAttribute("aria-pressed", "false");
+        const span = customBtn.querySelector("span");
+        if (span) span.textContent = "Custom";
+        for (const option of picker.querySelectorAll("button[data-days]")) {
+          option.setAttribute("aria-pressed", String(Number(option.dataset.days) === 30));
+        }
+        load();
+      },
+    });
+  }
 
   const refresh = $("app-act-refresh");
   refresh?.addEventListener("click", async () => {

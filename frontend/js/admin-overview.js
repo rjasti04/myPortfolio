@@ -39,16 +39,31 @@ import {
    API_BASE template literals and asserts the backend serves every path it
    finds. An interpolated path segment normalises to a placeholder that
    matches no route, so the guard would fail rather than check. */
+export function toWindowQuery(param) {
+  if (typeof param === "number" || (typeof param === "string" && /^\d+$/.test(param))) {
+    return `days=${param}`;
+  }
+  if (typeof param === "string" && param.includes("=")) {
+    return param;
+  }
+  if (param && (param.start_date || param.startDate) && (param.end_date || param.endDate)) {
+    const start = param.start_date || param.startDate;
+    const end = param.end_date || param.endDate;
+    return `start_date=${start}&end_date=${end}`;
+  }
+  return `days=${param?.days || 30}`;
+}
+
 const PANELS = [
-  { key: "overview", url: (days) => `${API_BASE}/admin/analytics/overview?days=${days}` },
-  { key: "funnel", url: (days) => `${API_BASE}/admin/analytics/funnel?days=${days}` },
-  { key: "commands", url: (days) => `${API_BASE}/admin/analytics/commands?days=${days}` },
-  { key: "llm", url: (days) => `${API_BASE}/admin/analytics/llm?days=${days}` },
+  { key: "overview", url: (query) => `${API_BASE}/admin/analytics/overview?${toWindowQuery(query)}` },
+  { key: "funnel", url: (query) => `${API_BASE}/admin/analytics/funnel?${toWindowQuery(query)}` },
+  { key: "commands", url: (query) => `${API_BASE}/admin/analytics/commands?${toWindowQuery(query)}` },
+  { key: "llm", url: (query) => `${API_BASE}/admin/analytics/llm?${toWindowQuery(query)}` },
 ];
 
-async function fetchPanel({ key, url }, days) {
+async function fetchPanel({ key, url }, windowParam) {
   try {
-    const response = await authenticatedFetch(url(days));
+    const response = await authenticatedFetch(url(windowParam));
     if (!response.ok) return { key, error: response.status };
     return { key, data: await response.json() };
   } catch {
@@ -93,15 +108,29 @@ function dayKey(time) {
  * so any short week is the oldest one, not the latest: a one-day "week" at
  * the right edge would read as traffic falling off a cliff.
  */
-export function eventSeries(rows, days, now = Date.now()) {
+export function eventSeries(rows, windowParam, now = Date.now()) {
   const counts = new Map();
   for (const row of rows || []) {
     const key = String(row.day).slice(0, 10);
     counts.set(key, (counts.get(key) || 0) + (Number(row.count) || 0));
   }
-  const today = Math.floor(now / DAY_MS) * DAY_MS;
-  let first = today - (days - 1) * DAY_MS;
-  let last = today;
+  let first;
+  let last;
+  let days;
+
+  if (windowParam && typeof windowParam === "object" && (windowParam.start_date || windowParam.startDate)) {
+    const startIso = windowParam.start_date || windowParam.startDate;
+    const endIso = windowParam.end_date || windowParam.endDate;
+    first = Date.parse(`${startIso}T00:00:00Z`);
+    last = Date.parse(`${endIso}T00:00:00Z`);
+    days = Math.round((last - first) / DAY_MS) + 1;
+  } else {
+    days = typeof windowParam === "number" ? windowParam : Number(windowParam) || 30;
+    const today = Math.floor(now / DAY_MS) * DAY_MS;
+    first = today - (days - 1) * DAY_MS;
+    last = today;
+  }
+
   // The window is "the last N days" to the second, so its first calendar day
   // can be a partial one before `first`; and the server's clock can be a day
   // ahead of this one. Stretch one day either way for those, no further.
@@ -146,8 +175,14 @@ function niceCeiling(value) {
   return step * power;
 }
 
-function trendCard(data, days) {
-  const points = eventSeries(data.daily_events, days);
+function trendCard(data, windowParam) {
+  const points = eventSeries(data.daily_events, windowParam);
+  let days = typeof windowParam === "number" ? windowParam : Number(windowParam) || 30;
+  if (windowParam && typeof windowParam === "object" && (windowParam.start_date || windowParam.startDate)) {
+    const start = Date.parse(`${windowParam.start_date || windowParam.startDate}T00:00:00Z`);
+    const end = Date.parse(`${windowParam.end_date || windowParam.endDate}T00:00:00Z`);
+    days = Math.round((end - start) / DAY_MS) + 1;
+  }
   const weekly = days > WEEKLY_AFTER_DAYS;
   const unit = weekly ? "week" : "day";
   const { node, body } = card({
@@ -265,7 +300,11 @@ function trendCard(data, days) {
     ? new Date(time).toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })
     : shortDate(time));
   const middle = points[Math.floor((points.length - 1) / 2)];
-  x.append(el("span", "", tickDate(points[0].from)), el("span", "", tickDate(middle.from)), el("span", "", "Today"));
+  const todayUtc = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  const lastPoint = points.at(-1);
+  const isToday = lastPoint && lastPoint.to === todayUtc;
+  const endLabel = isToday ? "Today" : tickDate(lastPoint.to);
+  x.append(el("span", "", tickDate(points[0].from)), el("span", "", tickDate(middle.from)), el("span", "", endLabel));
 
   const frame = el("div", "admin-trend-frame");
   // The empty span fills the grid cell under the axis, so the dates sit under the plot.
@@ -396,13 +435,13 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
     root.removeAttribute("aria-busy");
   }
 
-  async function load(nextDays) {
+  async function load(nextWindow) {
     const seq = ++loadSeq;
-    requested = nextDays;
+    requested = nextWindow;
     if (!root.childElementCount) root.appendChild(skeleton(6));
     root.dataset.busy = "true";
     root.setAttribute("aria-busy", "true");
-    const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextDays)));
+    const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextWindow)));
     if (seq !== loadSeq) return false;
     root.dataset.busy = "false";
     // A rejected endpoint must not leave partial aggregate data visible.

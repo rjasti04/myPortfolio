@@ -30,6 +30,7 @@ import { createOverview } from "./admin-overview.js";
 import { createVisitors } from "./admin-visitors.js";
 import { createUsers } from "./admin-users.js";
 import { el, icon } from "./admin-ui.js";
+import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
 const TABS = ["overview", "visitors", "users"];
 const ADMIN_ONLY_TABS = new Set(["users"]);
@@ -41,6 +42,8 @@ let gateSeq = 0;
 let role = null;
 let activeTab = "overview";
 let days = 30;
+let customRange = null;
+let datePicker = null;
 let tabs = null;
 // The window each tab last loaded for; null means "not loaded since reset".
 const loadedFor = { overview: null, visitors: null, users: null };
@@ -236,14 +239,23 @@ function showUpdated() {
     : "";
 }
 
+function windowMatches(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a === b;
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    return a.startDate === b.startDate && a.endDate === b.endDate;
+  }
+  return a === b;
+}
+
 /** `force` reloads a tab already loaded for this window - the refresh button. */
 function loadTab(name, { force = false } = {}) {
   if (!role || !allowedTabs().includes(name)) return;
-  const wanted = WINDOWED_TABS.has(name) ? days : "all";
-  if (!force && loadedFor[name] === wanted) return;
-  loadedFor[name] = wanted;
+  const activeWindow = customRange || days;
+  const wanted = WINDOWED_TABS.has(name) ? activeWindow : "all";
+  if (!force && windowMatches(loadedFor[name], wanted)) return;
+  loadedFor[name] = typeof wanted === "object" ? { ...wanted } : wanted;
   const tab = getTabs()[name];
-  const pending = name === "users" ? tab.load() : tab.load(days);
+  const pending = name === "users" ? tab.load() : tab.load(activeWindow);
   return Promise.resolve(pending).then((painted) => {
     if (painted) {
       loadedAt[name] = new Date();
@@ -312,18 +324,54 @@ function bindTabs() {
 
 function bindWindowPicker() {
   const picker = $("admin-window");
-  picker.addEventListener("click", (event) => {
+  const customBtn = $("admin-custom-btn");
+
+  picker?.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-days]");
     if (!button) return;
     const next = Number(button.dataset.days);
-    if (next === days) return;
+    if (next === days && !customRange) return;
     days = next;
+    customRange = null;
     for (const option of picker.querySelectorAll("button[data-days]")) {
       option.setAttribute("aria-pressed", String(Number(option.dataset.days) === days));
     }
+    if (customBtn) {
+      customBtn.setAttribute("aria-pressed", "false");
+      const span = customBtn.querySelector("span");
+      if (span) span.textContent = "Custom";
+    }
+    datePicker?.clearRange();
     // The open tab reloads now; the other windowed tab on its next visit.
     loadTab(activeTab);
   });
+
+  if (customBtn) {
+    datePicker = createDateRangePicker({
+      anchor: customBtn,
+      onApply: ({ startDate, endDate }) => {
+        customRange = { startDate, endDate };
+        for (const option of picker.querySelectorAll("button[data-days]")) {
+          option.setAttribute("aria-pressed", "false");
+        }
+        customBtn.setAttribute("aria-pressed", "true");
+        const span = customBtn.querySelector("span");
+        if (span) span.textContent = formatRangeLabel(startDate, endDate);
+        loadTab(activeTab);
+      },
+      onReset: () => {
+        customRange = null;
+        days = 30;
+        customBtn.setAttribute("aria-pressed", "false");
+        const span = customBtn.querySelector("span");
+        if (span) span.textContent = "Custom";
+        for (const option of picker.querySelectorAll("button[data-days]")) {
+          option.setAttribute("aria-pressed", String(Number(option.dataset.days) === 30));
+        }
+        loadTab(activeTab);
+      },
+    });
+  }
 }
 
 function bindRefresh() {
