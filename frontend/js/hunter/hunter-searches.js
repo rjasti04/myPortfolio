@@ -12,6 +12,10 @@
  * next check, jobs found in 24 hours, the last error in words - and a
  * "Poll now" button (`POST /hunter/searches/{id}/poll-now`). A search with no
  * boards says so and opens its editor at the boards.
+ *
+ * Phase 3 (R118, R125): "Only employers with an H-1B sponsorship record"
+ * (`criteria.require_sponsor`), with a note when `GET /hunter/sponsors/status`
+ * says no sponsor data is loaded, so the filter does nothing yet.
  */
 
 import { API_BASE } from "../analytics.js";
@@ -59,6 +63,7 @@ export function describeCriteria(criteria = {}) {
   if (criteria.workplace_types?.length) parts.push(joinOr(criteria.workplace_types.map((type) => workplaceLabel(type))));
   if (criteria.min_salary) parts.push(`From ${formatSalary(criteria.min_salary, criteria.salary_currency)}`);
   if (criteria.require_salary) parts.push("Pay range shown");
+  if (criteria.require_sponsor) parts.push("H-1B sponsors only");
   if (criteria.exclude_keywords?.length) parts.push(`Excluding ${criteria.exclude_keywords.join(", ")}`);
   return parts.join(" · ") || "Any job";
 }
@@ -78,6 +83,7 @@ function normalCriteria(criteria = {}) {
     boards: (criteria.boards || []).map((board) => ({ ats: board.ats, token: board.token, region: board.region || "global" })),
     hide_ghost: criteria.hide_ghost ?? true,
     require_salary: criteria.require_salary ?? false,
+    require_sponsor: criteria.require_sponsor ?? false,
   };
 }
 
@@ -201,7 +207,7 @@ function boardsEditor(initial, idBase) {
  * showError })` runs under `busy()` on the submit button; `showError(result)`
  * puts `search_name_taken` on the name field and anything else above Save.
  */
-function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
+function searchForm({ search = null, submitText, onSubmit, onCancel = null, sponsorData = null }) {
   const form = el("form", "hunter-form hunter-grid hunter-search-form");
   form.noValidate = true;
   const crit = normalCriteria(search?.criteria);
@@ -269,6 +275,20 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
     "Postings with no salary are left off your board, even when you set no minimum.",
     crit.require_salary
   );
+  const requireSponsor = filter(
+    "require_sponsor",
+    "Only employers with an H-1B sponsorship record",
+    "Jobs at employers with no H-1B approval or certified LCA in the public USCIS and DOL data are left off your board. " +
+      "The data can be incomplete, and a link you add yourself is always kept.",
+    crit.require_sponsor
+  );
+  if (sponsorData && sponsorData.data_loaded === false) {
+    // R118: with no sponsor data loaded the server ignores the filter.
+    const empty = el("span", "hunter-hint hunter-sponsor-empty", "No sponsor data is loaded on this server yet, so this filter does nothing for now.");
+    empty.id = `${requireSponsor.id}-empty`;
+    requireSponsor.setAttribute("aria-describedby", `${requireSponsor.id}-hint ${empty.id}`);
+    requireSponsor.parentNode.appendChild(empty);
+  }
 
   form.append(
     nameField,
@@ -342,6 +362,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
       boards: boardList,
       hide_ghost: hideGhost.checked,
       require_salary: requireSalary.checked,
+      require_sponsor: requireSponsor.checked,
     };
     busy(save, () =>
       onSubmit({
@@ -369,6 +390,8 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null }) {
 export function createSearches(root, ctx = {}) {
   let seq = 0;
   let newOpen = false;
+  // `GET /hunter/sponsors/status`; null when it failed (no note is shown).
+  let sponsorData = null;
 
   /** Runs one request; a refusal hands over to the gate, any other failure
    *  is shown in `slot` (or by `onError`). Resolves to the result when ok. */
@@ -396,6 +419,7 @@ export function createSearches(root, ctx = {}) {
     summary.append(icon("plus"), " New search");
     details.appendChild(summary);
     const { form } = searchForm({
+      sponsorData,
       submitText: "Save search",
       onSubmit: async ({ form: node, name, criteria, showError }) => {
         const body = { name, criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)) };
@@ -416,6 +440,7 @@ export function createSearches(root, ctx = {}) {
       editButton.focus();
     };
     const { form, name, boardsAdd } = searchForm({
+      sponsorData,
       search,
       submitText: "Save changes",
       onCancel: restore,
@@ -585,9 +610,10 @@ export function createSearches(root, ctx = {}) {
   async function load() {
     const mine = ++seq;
     if (!root.childNodes.length) root.replaceChildren(skeleton(3));
-    const [result, discovery] = await Promise.all([
+    const [result, discovery, sponsors] = await Promise.all([
       send(`${API_BASE}/hunter/searches`),
       send(`${API_BASE}/hunter/discovery/status`),
+      send(`${API_BASE}/hunter/sponsors/status`),
     ]);
     if (mine !== seq) return false;
     if (isDenied(result) || isDenied(discovery)) {
@@ -599,6 +625,8 @@ export function createSearches(root, ctx = {}) {
       root.replaceChildren(failureCard("Saved searches", "magnifying-glass", () => load()));
       return false;
     }
+    // A failed sponsor status only drops the "no data loaded" note.
+    sponsorData = sponsors.ok ? sponsors.data || null : null;
     // A failed status only drops the chips: the searches are the page.
     const statuses = discovery.ok
       ? new Map((discovery.data?.items || []).map((item) => [String(item.search_id), item]))

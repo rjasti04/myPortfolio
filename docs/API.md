@@ -1152,7 +1152,8 @@ LinkedIn or reads it. `target_lang` is one of `es`, `fr`, `de`, `pt`, `it`,
 anything else → 422 `unsupported_language`. Every request goes through the
 daily AI budget; a failed or unusable model reply → 502 `translation_failed`.
 Translations and LinkedIn text share `HUNTER_TRANSLATIONS_PER_DAY` (20) per
-local day, one per request → 429 `translation_limit`. A failed check never
+local day, one per request and counted from an audit row each request writes,
+so deleting a translation does not free a slot → 429 `translation_limit`. A failed check never
 blocks: the row is stored with `passed: false` and its issues in
 `check_result`, and the user decides.
 

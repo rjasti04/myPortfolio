@@ -201,5 +201,6 @@ async def create(db: AsyncSession, user: User, data: LinkedInTextIn) -> LinkedIn
             )
         )
     db.add_all(rows)
+    translate.record_request(db, user, "linkedin_text")
     await db.commit()
     return LinkedInTextOut(headline=translate.to_out(rows[0]), about=translate.to_out(rows[1]))

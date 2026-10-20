@@ -322,7 +322,7 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    the review card's links and sponsor chip (spec Revision 4, step S35):
    measured 229.8 KiB JS and 31.7 KiB CSS, each rounded up to the next 2 KiB.
    S36 re-measures after its own Phase-3 additions. */
-const HUNTER_BUDGETS_KIB = { js: 230, css: 32 };
+const HUNTER_BUDGETS_KIB = { js: 258, css: 38 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

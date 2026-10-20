@@ -6,11 +6,16 @@
  * rate with no submissions reads "—". Splits are labelled in words and hidden
  * below two buckets. Changing the window keeps the old figures, marked busy,
  * until the new ones arrive. The window picker stays visible throughout.
+ *
+ * "Retargeting suggestions" (hunter-insights.js, R108) sit below the figures;
+ * they cover the last two weeks whatever the window, so a window change does
+ * not reload them.
  */
 
 import { API_BASE } from "../analytics.js";
 import { el, barList, card, emptyState, failureCard, formatPercent, skeleton, statTile } from "../admin-ui.js";
 import { announce, busy, button, humanize, isDenied, send } from "./hunter-api.js";
+import { createInsights } from "./hunter-insights.js";
 import { applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
 
 export const WINDOWS = [30, 90, 365];
@@ -54,10 +59,18 @@ export function rateText(rate, submitted) {
   return Number(submitted) > 0 && Number.isFinite(Number(rate)) && rate !== null ? formatPercent(rate) : "—";
 }
 
-/** `ctx`: { onDenied, openTab } */
+/** `ctx`: { onDenied, openTab, invalidate } */
 export function createDashboard(root, ctx = {}) {
   let seq = 0;
   let days = 30;
+  const insights = createInsights({
+    onDenied: () => {
+      clear();
+      ctx.onDenied?.();
+    },
+    openTab: (tabId) => ctx.openTab?.(tabId),
+    invalidate: (tabId) => ctx.invalidate?.(tabId),
+  });
 
   const picker = el("div", "admin-window hunter-window");
   picker.setAttribute("role", "group");
@@ -74,7 +87,7 @@ export function createDashboard(root, ctx = {}) {
         node.setAttribute("aria-pressed", String(Number(node.dataset.days) === days));
       }
       busy(option, async () => {
-        if (await load()) announce(`Showing the last ${windowLabel(value)}.`);
+        if (await load(false)) announce(`Showing the last ${windowLabel(value)}.`);
       });
     });
     picker.appendChild(option);
@@ -151,9 +164,10 @@ export function createDashboard(root, ctx = {}) {
     );
   }
 
-  async function load() {
+  async function load(withSuggestions = true) {
     const mine = ++seq;
-    if (!root.contains(picker)) root.replaceChildren(picker, content);
+    if (!root.contains(picker)) root.replaceChildren(picker, content, insights.node);
+    if (withSuggestions) void insights.load();
     if (!content.childNodes.length) content.replaceChildren(skeleton(4));
     // The figures on screen stay until the new window's arrive.
     content.setAttribute("aria-busy", "true");
@@ -175,6 +189,7 @@ export function createDashboard(root, ctx = {}) {
 
   function clear() {
     seq += 1;
+    insights.clear();
     content.removeAttribute("aria-busy");
     content.replaceChildren();
     root.replaceChildren();

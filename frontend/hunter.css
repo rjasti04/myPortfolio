@@ -2033,3 +2033,89 @@ a.hunter-mailto {
   font-size: var(--text-xs);
   line-height: var(--leading-relaxed);
 }
+
+/* Phase 3 in the existing tabs (R124, R125): Resumes' experiments and
+   translation, Dashboard's retargeting suggestions, the sponsor filter's
+   note. Reuses the list, check and message rules above. */
+.hunter-experiments-card,
+.hunter-translate-card,
+.hunter-retarget-card {
+  margin-top: var(--space-md);
+}
+
+.hunter-experiment,
+.hunter-retarget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-experiment:last-child,
+.hunter-retarget:last-child {
+  border-bottom: 0;
+}
+
+.hunter-experiment-head,
+.hunter-retarget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-experiment-name,
+.hunter-retarget-title {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.hunter-experiment-verdict,
+.hunter-retarget-detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hunter-experiment-verdict {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-experiment-table th .admin-badge {
+  margin-left: var(--space-xs);
+}
+
+.hunter-translate + .hunter-linkedin {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-translate-result,
+.hunter-linkedin-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+}
+
+.hunter-check-issues {
+  margin: var(--space-xs) 0 0;
+  padding-left: var(--space-lg);
+}
+
+.hunter-char-count.is-over {
+  color: var(--color-error);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-linkedin-english-text {
+  margin: var(--space-xs) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hunter-sponsor-empty {
+  flex: 1 1 100%;
+}

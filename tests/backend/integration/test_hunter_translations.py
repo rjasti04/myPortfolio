@@ -137,6 +137,12 @@ async def test_the_daily_cap_is_shared_and_429(async_client, monkeypatch):
     refused = await _translate(async_client, account, source="text", text="Three", target_lang="de")
     assert refused.status_code == 429
     assert refused.json()["detail"] == "translation_limit"
+    # Deleting what was made does not give a request back.
+    listed = (await async_client.get("/api/hunter/translations", headers=account.headers)).json()["items"]
+    for item in listed:
+        assert (await async_client.delete(f"/api/hunter/translations/{item['id']}", headers=account.headers)).status_code == 204
+    again = await _translate(async_client, account, source="text", text="Four", target_lang="de")
+    assert again.status_code == 429 and again.json()["detail"] == "translation_limit"
 
 
 @pytest.mark.asyncio

@@ -331,3 +331,36 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     assert.deepEqual(criteria.boards, []);
   });
 });
+
+/* R118, R125 (Revision 4): the sponsor filter, sent with the rest of
+   `criteria`, with a note while no sponsor data is loaded. */
+describe('Hunter Searches sponsor filter (R118, R125)', () => {
+  it('offers "Only employers with an H-1B sponsorship record" with help, and sends require_sponsor', async () => {
+    route('GET /api/hunter/sponsors/status', ok({ data_loaded: true, imports: [] }));
+    const root = await mount([SEARCH()]);
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    const box = create.querySelector('[name="require_sponsor"]');
+    assert.equal(box.checked, false, 'off by default');
+    assert.equal(document.querySelector(`label[for="${box.id}"]`).textContent, 'Only employers with an H-1B sponsorship record');
+    assert.match(document.getElementById(box.getAttribute('aria-describedby')).textContent, /USCIS and DOL/);
+    assert.equal(create.querySelector('.hunter-sponsor-empty'), null, 'no note while data is loaded');
+    create.querySelector('[name="name"]').value = 'Sponsors';
+    box.checked = true;
+    submit(create);
+    await settle();
+    assert.equal(bodyOf(find('POST', '/api/hunter/searches')[0]).criteria.require_sponsor, true);
+  });
+
+  it('says the filter does nothing yet when no sponsor data is loaded, and describes a search that uses it', async () => {
+    route('GET /api/hunter/sponsors/status', ok({ data_loaded: false, imports: [] }));
+    const root = await mount([{ ...SEARCH(), criteria: { ...SEARCH().criteria, require_sponsor: true } }]);
+    assert.match(row(root).textContent, /H-1B sponsors only/);
+    const form = await openEdit(root);
+    const box = form.querySelector('[name="require_sponsor"]');
+    assert.equal(box.checked, true);
+    const note = form.querySelector('.hunter-sponsor-empty');
+    assert.match(note.textContent, /No sponsor data is loaded on this server yet/);
+    assert.ok(box.getAttribute('aria-describedby').split(' ').includes(note.id));
+  });
+});

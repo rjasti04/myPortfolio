@@ -389,6 +389,70 @@ export const SPONSOR_MATCHES = {
   none: { label: "No sponsor record", tone: "muted" },
 };
 
+/* Phase 3 (R105-R108, R119-R121): `LANGUAGES` in `schemas/hunter_language.py`,
+   the LinkedIn tones, the experiment states, and the retargeting rules, action
+   kinds and evidence keys in `services/hunter/retarget.py`. */
+export const LANGUAGES = {
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  pt: "Portuguese",
+  it: "Italian",
+  nl: "Dutch",
+  pl: "Polish",
+  sv: "Swedish",
+  hi: "Hindi",
+  ja: "Japanese",
+  ko: "Korean",
+  zh: "Chinese (Simplified)",
+};
+
+export const LINKEDIN_TONES = {
+  neutral: "Neutral",
+  confident: "Confident",
+  warm: "Warm",
+};
+
+export const EXPERIMENT_STATES = {
+  active: { label: "Running", tone: "ok" },
+  stopped: { label: "Stopped", tone: "muted" },
+};
+
+export const RETARGET_RULES = {
+  experiment_leader: "Resume experiment",
+  search_no_response: "Search with no replies",
+  title_family: "Job titles",
+  rewrite_level: "Rewrite level",
+  fit_threshold: "Fit score",
+  low_volume: "Volume",
+  ghosting: "Ghost jobs",
+};
+
+export const RETARGET_ACTIONS = {
+  adopt_winner: "Make the winner active",
+  edit_search: "Edit the search",
+  enable_hide_ghost: "Turn on Hide ghost jobs",
+  set_rewrite_level: "Change the rewrite level",
+  set_auto_min_fit_score: "Raise the minimum fit score",
+  favour_title: "Adjust your searches",
+  add_searches: "Add searches",
+};
+
+/* Each evidence count reads "{n} {words}". */
+export const RETARGET_EVIDENCE = {
+  submitted: "sent",
+  responded: "answered",
+  overall_submitted: "sent overall",
+  overall_responded: "answered overall",
+  compared_submitted: "sent at the other level",
+  compared_responded: "answered at the other level",
+  responses: "responses",
+  submitted_below: "sent below that score",
+  responded_below: "answered below that score",
+  discovered: "listings found",
+  ghost_suspected: "looked stale",
+};
+
 /** "needs_input" -> "Needs input". The fallback for an unknown code. */
 export function humanize(code) {
   const text = String(code ?? "").replace(/[_:]+/g, " ").trim();

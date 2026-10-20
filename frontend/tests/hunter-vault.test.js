@@ -489,4 +489,81 @@ describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
     const root = await mountVault([WD({ id: 'g1', vendor: 'greenhouse' })], ok(STATUS()));
     assert.equal(root.querySelector('input[name="bot_access"]'), null);
   });
+
+  const VENDOR = (vendor, label, over = {}) => ({
+    vendor, label, applies: true, experimental: true, enabled: false, available: false,
+    consent_text: `${label} terms.`, consent_version: `${vendor}-v1`, consent_expires_at: null, ...over,
+  });
+  const VENDORS_STATUS = (over = {}) => STATUS({
+    portal_vendors: [
+      VENDOR('workday', 'Workday', { experimental: false }), VENDOR('icims', 'iCIMS'),
+      VENDOR('mygreenhouse', 'MyGreenhouse', { applies: false }), ...(over.extra || []),
+    ],
+  });
+
+  it('draws one consent card per portal vendor, Workday first and unchanged, each with its own text (R94, R125)', async () => {
+    const root = await mountVault([WD()], ok(VENDORS_STATUS()));
+    const cards = [...root.querySelectorAll('.hunter-portal-card')];
+    assert.deepEqual(cards.map((node) => node.dataset.vendor), ['workday', 'icims', 'mygreenhouse']);
+    assert.equal(cards[0].id, 'hunter-portal-consent');
+    assert.ok(cards[0].querySelector('#hunter-portal-enable'));
+    assert.doesNotMatch(cards[0].textContent, /Experimental/);
+    const icims = root.querySelector('#hunter-portal-consent-icims');
+    assert.match(icims.textContent, /iCIMS automation/);
+    assert.match(icims.textContent, /Experimental/);
+    assert.match(icims.textContent, /Off/);
+    assert.equal(icims.querySelector('.hunter-consent-text').textContent, 'iCIMS terms.');
+    assert.match(root.querySelector('#hunter-portal-consent-mygreenhouse').textContent, /only to read your application statuses/);
+  });
+
+  it('enables another vendor with its own consent version through the step-up', async () => {
+    route('PUT /api/hunter/portal-automation', [fail(403, 'step_up_required'), ok({})]);
+    route('POST /api/hunter/step-up', GRANT);
+    const root = await mountVault([WD()], ok(VENDORS_STATUS()));
+    const icims = root.querySelector('#hunter-portal-consent-icims');
+    click(icims.querySelector('#hunter-portal-enable-icims'));
+    await settle();
+    assert.match(icims.querySelector('[role="alert"]').textContent, /Tick the box to accept the iCIMS terms first/);
+    assert.equal(find('PUT', '/api/hunter/portal-automation').length, 0);
+    icims.querySelector('#hunter-portal-consent-icims-ack').checked = true;
+    click(icims.querySelector('#hunter-portal-enable-icims'));
+    await settle();
+    await passStepUp();
+    const puts = find('PUT', '/api/hunter/portal-automation');
+    assert.equal(puts.length, 2);
+    assert.deepEqual(bodyOf(puts[1]), { vendor: 'icims', enabled: true, consent_version: 'icims-v1' });
+  });
+
+  it('says why an enabled vendor is not running, and disables it with no step-up', async () => {
+    route('PUT /api/hunter/portal-automation', ok({}));
+    const root = await mountVault([WD()], ok(VENDORS_STATUS({ extra: [VENDOR('taleo', 'Oracle Taleo', { enabled: true })] })));
+    const taleo = root.querySelector('#hunter-portal-consent-taleo');
+    assert.match(taleo.textContent, /On, but not running/);
+    assert.match(taleo.textContent, /so Hunter does not use Oracle Taleo/);
+    click(taleo.querySelector('#hunter-portal-disable-taleo'));
+    await settle();
+    assert.deepEqual(bodyOf(find('PUT', '/api/hunter/portal-automation')[0]), { vendor: 'taleo', enabled: false });
+  });
+
+  it('lets an Oracle or MyGreenhouse import leave the password empty, and says why', async () => {
+    route('POST /api/hunter/vault/accounts', ok({ ...WD(), vendor: 'oracle' }));
+    const root = await mountVault([], ok(STATUS()));
+    const form = root.querySelector('#hunter-vault-add');
+    const vendor = form.querySelector('select[name="vendor"]');
+    const password = form.querySelector('[name="password"]');
+    assert.equal(document.querySelector(`label[for="${password.id}"]`).textContent, 'Password');
+    vendor.value = 'oracle';
+    vendor.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(document.querySelector(`label[for="${password.id}"]`).textContent, 'Password (optional)');
+    assert.match(document.getElementById(password.getAttribute('aria-describedby')).textContent, /code sent to your email/);
+    form.querySelector('[name="login_url"]').value = 'https://acme.fa.oraclecloud.com/sign-in';
+    form.querySelector('[name="login_email"]').value = 'me@example.com';
+    submit(form);
+    await settle();
+    await settle();
+    const posts = find('POST', '/api/hunter/vault/accounts');
+    assert.equal(posts.length, 1);
+    assert.equal('password' in bodyOf(posts[0]), false);
+    assert.equal(bodyOf(posts[0]).vendor, 'oracle');
+  });
 });

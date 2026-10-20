@@ -22,6 +22,8 @@
  *   consent card sits above the list when `GET /hunter/automation/status`
  *   offers it, and each Workday account carries "Let Hunter sign in" and
  *   "Check application status daily". Its state reads in words.
+ * - Phase 3 (R94): one consent card per portal vendor, and an import for
+ *   Oracle Recruiting Cloud or MyGreenhouse may leave the password empty.
  *
  * Nothing secret is written to localStorage or sessionStorage; every secret
  * lives in this module's closures and in the DOM node that shows it.
@@ -44,7 +46,7 @@ import {
 } from "./hunter-api.js";
 import { PORTAL_STATES, label, vendorLabel } from "./hunter-labels.js";
 import { dismissStepUp, withStepUp as sharedWithStepUp } from "./hunter-stepup.js";
-import { createPortal, showsConsentCard } from "./hunter-portal.js";
+import { createPortal } from "./hunter-portal.js";
 
 /** How long a revealed password stays in the page. */
 export const REMASK_MS = 30_000;
@@ -64,8 +66,13 @@ const PORTAL_VENDORS = [
   "taleo",
   "smartrecruiters",
   "successfactors",
+  "oracle",
+  "mygreenhouse",
   "other",
 ].map((key) => [key, vendorLabel(key)]);
+
+/** Portals that sign in with an emailed code: an import may omit the password. */
+const EMAIL_CODE_VENDORS = new Set(["oracle", "mygreenhouse"]);
 
 const countdownText = (seconds) => `Hides in ${seconds} s`;
 
@@ -319,9 +326,24 @@ export function createVault(root, ctx) {
     const company = input("text", { name: "company_name", autocomplete: "off", maxlength: 200 });
     const password = input("password", { name: "password", autocomplete: "new-password", maxlength: 256 });
     const passwordField = field("Password", password);
-    mode.addEventListener("change", () => {
+    // Oracle Recruiting Cloud and MyGreenhouse sign in with an emailed code, so their password is optional.
+    const codeNote = el("p", "hunter-hint hunter-vault-code-note");
+    codeNote.id = `${password.id}-code`;
+    passwordField.appendChild(codeNote);
+    const syncPassword = () => {
       passwordField.hidden = mode.value !== "import";
-    });
+      const byCode = EMAIL_CODE_VENDORS.has(vendor.value);
+      passwordField.querySelector("label").textContent = byCode ? "Password (optional)" : "Password";
+      codeNote.textContent = byCode
+        ? `${vendorLabel(vendor.value)} signs you in with a code sent to your email, so you can leave the password empty.`
+        : "";
+      codeNote.hidden = !byCode;
+      if (byCode) password.setAttribute("aria-describedby", codeNote.id);
+      else password.removeAttribute("aria-describedby");
+    };
+    mode.addEventListener("change", syncPassword);
+    vendor.addEventListener("change", syncPassword);
+    syncPassword();
     const addStatus = el("div", "hunter-msg-slot hunter-vault-add-msg");
     const save = button("Save account", { variant: "primary", iconName: "lock", type: "submit" });
     form.append(
@@ -357,12 +379,12 @@ export function createVault(root, ctx) {
       if (username.value.trim()) body.username = username.value.trim();
       if (company.value.trim()) body.company_name = company.value.trim();
       if (mode.value === "import") {
-        if (!password.value) {
+        if (!password.value && !EMAIL_CODE_VENDORS.has(vendor.value)) {
           showMessage(addStatus, "Enter the portal password, or choose to generate one.", "error");
           password.focus();
           return;
         }
-        body.password = password.value;
+        if (password.value) body.password = password.value;
       }
       const result = await withStepUp(() =>
         send(`${API_BASE}/hunter/vault/accounts`, { method: "POST", json: body, form })
@@ -475,7 +497,7 @@ export function createVault(root, ctx) {
     exportBtn.addEventListener("click", () => busy(exportBtn, () => exportCsv(exportStatus)));
     exportRow.appendChild(exportBtn);
     body.append(exportRow, exportStatus);
-    const consent = showsConsentCard(status) ? [portal.consentCard(status)] : [];
+    const consent = portal.consentCards(status);
     root.replaceChildren(notice, purpose, ...consent, secretHost, node, addForm());
   }
 

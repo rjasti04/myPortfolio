@@ -13,7 +13,8 @@ glossary (when it is parsed) protecting the names it mentions.
 
 A failed check does not block: the row is stored with `passed=false` and the
 issues, and the user decides. The daily cap is shared with LinkedIn text and
-counted per request in the user's local day. Hunter sends none of it anywhere.
+counted per request in the user's local day, from an audit row each request writes, so deleting
+a translation does not free a slot (as for Prep's caps). Hunter sends none of it anywhere.
 """
 
 import asyncio
@@ -29,6 +30,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.config.settings import HUNTER_TRANSLATIONS_PER_DAY
+from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterDocument, HunterProfile, HunterTranslation
 from server.models.user import User
 from server.schemas.hunter_language import TranslationIn, TranslationListItem, TranslationOut, TranslationsOut
@@ -36,7 +38,7 @@ from server.services import bedrock_service as bedrock_module
 from server.services.hunter import budget, pace, render, translate_check
 from server.services.hunter import documents as documents_service
 from server.services.hunter import profile as profile_service
-from server.services.hunter.common import coded, conflict, not_found, too_many, unprocessable, utcnow
+from server.services.hunter.common import coded, conflict, not_found, too_many, unprocessable, utcnow, write_audit
 from server.services.hunter.translate_check import LANGUAGES
 
 logger = structlog.get_logger(__name__)
@@ -48,9 +50,9 @@ DOCX_UNAVAILABLE = "docx_unavailable"
 # Source characters per Bedrock call: a 20,000-character text is four calls.
 BATCH_CHARS = 6000
 LIST_LIMIT = 50
-# Kinds that count once per request toward the shared daily cap: LinkedIn text
-# writes two rows, a headline and an About, for one request.
-CAPPED_KINDS = ("translation", "linkedin_headline")
+# The audit row every translation or LinkedIn-text request writes; the shared
+# daily cap counts these, so deleting a row never gives a request back.
+REQUEST_EVENT = "hunter.language.requested"
 # `ResumeStructure`'s own bounds, so a translated resume still validates.
 BULLET_MAX = 1500
 TITLE_MAX = 200
@@ -126,16 +128,21 @@ def cut_at_word(text: str, limit: int) -> str:
     return cut.rstrip(" ,;:-–—")
 
 
+def record_request(db: AsyncSession, user: User, kind: str) -> None:
+    """The audit row the daily cap counts (ids and kinds only). The caller commits."""
+    write_audit(db, user.id, REQUEST_EVENT, details={"kind": kind})
+
+
 async def enforce_daily_cap(db: AsyncSession, profile: HunterProfile, now: Optional[datetime] = None) -> None:
     """429 `translation_limit` once today's requests reach the cap. Translations
     and LinkedIn text share it; the day is the user's own."""
     day_start, day_end = pace.local_day_bounds(profile.pace_timezone, now or utcnow())
     used = await db.scalar(
-        select(func.count(HunterTranslation.id)).where(
-            HunterTranslation.user_id == profile.user_id,
-            HunterTranslation.kind.in_(CAPPED_KINDS),
-            HunterTranslation.created_at >= day_start,
-            HunterTranslation.created_at < day_end,
+        select(func.count(AuditEvent.id)).where(
+            AuditEvent.subject_user_id == profile.user_id,
+            AuditEvent.event_type == REQUEST_EVENT,
+            AuditEvent.created_at >= day_start,
+            AuditEvent.created_at < day_end,
         )
     )
     if (used or 0) >= HUNTER_TRANSLATIONS_PER_DAY:
@@ -365,6 +372,7 @@ async def create(db: AsyncSession, user: User, data: TranslationIn) -> Translati
             {"text": output_text}, check_result,
         )
     db.add(row)
+    record_request(db, user, row.kind)
     await db.commit()
     return to_out(row)
 
