@@ -171,6 +171,8 @@ export function createPipeline(root, ctx) {
     announce: ctx.announce,
     onDenied: ctx.onDenied,
     onChanged: () => load(),
+    openNetwork: (filter) => ctx.openNetwork?.(filter),
+    openPrep: (id) => ctx.openPrep?.(id),
   });
   const followups = createFollowups(followupsHost, { announce: ctx.announce, onDenied: ctx.onDenied });
 

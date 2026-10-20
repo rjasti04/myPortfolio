@@ -551,3 +551,128 @@ describe('Phase 2 states (R85)', () => {
     assert.doesNotMatch(text, /lease_claimed|submit_clicked|auto_approved|worker\b/);
   });
 });
+
+describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
+  const LOOKUP = (over = {}) => ({
+    data_loaded: true,
+    imports: [{ source: 'uscis_hub', fiscal_year: 2025, imported_at: '2026-01-01T00:00:00Z', employers: 10 }],
+    company: 'Acme', company_key: 'acme', match: 'exact',
+    employers: [{
+      name_key: 'acme', display_name: 'ACME <b>INC</b>', state: 'CA', match: 'exact', approvals: 140, denials: 2,
+      initial_approvals: 40, initial_denials: 1, continuing_approvals: 100, continuing_denials: 1,
+      lca_certified: 50, lca_denied: 0, lca_withdrawn: 1, wage_median: 150000, top_titles: [],
+      years: [
+        { source: 'uscis_hub', fiscal_year: 2025, initial_approvals: 30, initial_denials: 0, continuing_approvals: 90, continuing_denials: 0, lca_certified: 0, lca_denied: 0, lca_withdrawn: 0, wage_median: null },
+        { source: 'dol_lca', fiscal_year: 2025, initial_approvals: 0, initial_denials: 0, continuing_approvals: 0, continuing_denials: 0, lca_certified: 48, lca_denied: 0, lca_withdrawn: 1, wage_median: 150000 },
+      ],
+    }],
+    disclaimer: 'Public data; not legal advice.',
+    ...over,
+  });
+
+  async function openWith({ lookup = LOOKUP(), contacts = { items: [{ id: 'c1' }, { id: 'c2' }] } } = {}) {
+    route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+    route('GET /api/hunter/sponsors/lookup', () => (lookup ? ok(lookup) : fail(500)));
+    route('GET /api/hunter/contacts', () => (contacts ? ok(contacts) : fail(500)));
+    const opened = { network: [], prep: [] };
+    const root = container();
+    const review = createReview(root, {
+      openNetwork: (filter) => opened.network.push(filter),
+      openPrep: (id) => opened.prep.push(id),
+    });
+    const first = review.open('app1');
+    return { root, review, opened, first };
+  }
+
+  it('renders the card before the lookups answer, then fills the slot', async () => {
+    let release;
+    route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
+    route('GET /api/hunter/sponsors/lookup', () => new Promise((resolve) => { release = () => resolve(ok(LOOKUP())); }));
+    route('GET /api/hunter/contacts', ok({ items: [{ id: 'c1' }] }));
+    const root = container();
+    await createReview(root, { openPrep: () => {}, openNetwork: () => {} }).open('app1');
+    assert.ok(root.querySelector('.hunter-review-title'), 'the card is up');
+    assert.equal(root.querySelector('.hunter-sponsor'), null);
+    assert.ok(root.querySelector('.hunter-review-practice'), 'Practice needs no lookup');
+    release();
+    await settle();
+    assert.ok(root.querySelector('.hunter-sponsor'));
+    assert.match(root.querySelector('.hunter-review-people').textContent, /You know 1 person at Acme/);
+  });
+
+  it('shows the sponsor chip with the newest year, the sources and the disclaimer, as text', async () => {
+    const { root, first } = await openWith();
+    await first;
+    await settle();
+    const chip = root.querySelector('.hunter-sponsor');
+    assert.equal(chip.querySelector('.admin-badge').textContent, 'H-1B sponsor');
+    const detail = chip.querySelector('.hunter-sponsor-detail').textContent;
+    assert.match(detail, /ACME <b>INC<\/b> \(CA\)/);
+    assert.match(detail, /FY2025: 120 H-1B approvals \(USCIS H-1B Employer Data Hub\)/);
+    assert.match(detail, /FY2025: 48 LCAs certified \(DOL LCA disclosure data\)/);
+    assert.equal(chip.querySelector('b'), null);
+    assert.equal(chip.querySelector('small').textContent, 'Public data; not legal advice.');
+    assert.equal(find('GET', '/api/hunter/sponsors/lookup')[0].url.searchParams.get('application_id'), 'app1');
+  });
+
+  it('labels likely and none, and shows nothing without data or on a failure', async () => {
+    let card = await openWith({ lookup: LOOKUP({ match: 'likely' }) });
+    await card.first;
+    await settle();
+    assert.equal(card.root.querySelector('.hunter-sponsor .admin-badge').textContent, 'Likely H-1B sponsor');
+
+    card = await openWith({ lookup: LOOKUP({ match: 'none', employers: [] }) });
+    await card.first;
+    await settle();
+    assert.equal(card.root.querySelector('.hunter-sponsor .admin-badge').textContent, 'No sponsor record');
+    assert.match(card.root.querySelector('.hunter-sponsor').textContent, /No match for Acme/);
+
+    card = await openWith({ lookup: LOOKUP({ data_loaded: false, imports: [], match: 'none', employers: [] }) });
+    await card.first;
+    await settle();
+    assert.equal(card.root.querySelector('.hunter-sponsor'), null);
+    assert.ok(card.root.querySelector('.hunter-review-people'), 'the company key still finds contacts');
+
+    card = await openWith({ lookup: null });
+    await card.first;
+    await settle();
+    assert.equal(card.root.querySelector('.hunter-sponsor'), null);
+    assert.ok(card.root.querySelector('.hunter-review-people'), 'contacts do not wait on the sponsor lookup');
+    assert.equal(card.root.querySelector('[role="alert"]'), null, 'advisory: a failed lookup says nothing');
+  });
+
+  it('links "You know N people" to Network filtered by company_key, and Practice to Prep', async () => {
+    const { root, opened, first } = await openWith();
+    await first;
+    await settle();
+    assert.equal(find('GET', '/api/hunter/contacts')[0].url.searchParams.get('company_key'), 'acme');
+    const people = root.querySelector('.hunter-review-people');
+    assert.match(people.textContent, /You know 2 people at Acme/);
+    click(people);
+    assert.deepEqual(opened.network, [{ company_key: 'acme', company: 'Acme' }]);
+    assert.equal(root.hidden, true, 'the card closes');
+
+    const again = await openWith();
+    await again.first;
+    await settle();
+    click(byText(again.root, 'button', 'Practice for this interview'));
+    assert.deepEqual(again.opened.prep, ['app1']);
+  });
+
+  it('says nothing about people when there are none', async () => {
+    const { root, first } = await openWith({ contacts: { items: [] } });
+    await first;
+    await settle();
+    assert.equal(root.querySelector('.hunter-review-people'), null);
+  });
+
+  it('keeps the slot across a reload without asking again', async () => {
+    const { root, review, first } = await openWith();
+    await first;
+    await settle();
+    await review.open('app1');
+    await settle();
+    assert.equal(find('GET', '/api/hunter/sponsors/lookup').length, 1);
+    assert.ok(root.querySelector('.hunter-sponsor'));
+  });
+});

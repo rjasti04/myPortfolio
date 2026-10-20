@@ -36,7 +36,7 @@ const METRICS = {
   by_source: [], by_master_variant: [],
 };
 
-const TAB_ORDER = ['pipeline', 'resumes', 'profile', 'answers', 'mail', 'vault', 'searches', 'dashboard'];
+const TAB_ORDER = ['pipeline', 'resumes', 'profile', 'answers', 'mail', 'vault', 'searches', 'dashboard', 'network', 'prep'];
 
 describe('Hunter page gate (R26)', () => {
   let dom;
@@ -224,12 +224,12 @@ describe('Hunter page gate (R26)', () => {
   };
   const metricsCalls = () => paths().filter((path) => path === '/api/hunter/metrics').length;
 
-  it('orders the tabs Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights (R43)', () => {
+  it('orders the tabs Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights, Network, Prep (R43, R122, R123)', () => {
     assert.deepEqual(TABS, TAB_ORDER);
     const tabs = [...document.querySelectorAll('#hunter-tabs [role=tab]')];
     assert.deepEqual(tabs.map((tab) => tab.dataset.tab), TAB_ORDER);
     assert.deepEqual(tabs.map((tab) => tab.textContent.trim()),
-      ['Home', 'Resumes', 'Profile', 'Answers', 'Email', 'Vault', 'Searches', 'Insights']);
+      ['Home', 'Resumes', 'Profile', 'Answers', 'Email', 'Vault', 'Searches', 'Insights', 'Network', 'Prep']);
     const panels = [...document.querySelectorAll('.hunter-shell [role=tabpanel]')];
     assert.deepEqual(panels.map((panel) => panel.id), TAB_ORDER.map((id) => `hunter-panel-${id}`));
     // The ids are unchanged: Home is still #pipeline, Insights still #dashboard.
@@ -248,6 +248,34 @@ describe('Hunter page gate (R26)', () => {
   it('swaps the strip for the select at 768px or in portrait (R43)', () => {
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
     assert.match(css, /@media \(width <= 768px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
+    // Ten tabs: the select also takes over below 1,180px.
+    assert.match(css, /@media \(width <= 1180px\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
+  });
+
+  it('opens Network filtered to a company and Prep with an application, pushing history (R122, R123)', async () => {
+    await admit();
+    const seen = [];
+    const base = respond;
+    respond = (url, init) => {
+      seen.push(`${url.pathname}${url.search}`);
+      if (url.pathname === '/api/hunter/contacts') return ok({ items: [] });
+      if (url.pathname === '/api/hunter/prep/sessions' || url.pathname === '/api/hunter/prep/briefs') return ok({ items: [] });
+      return base(url, init);
+    };
+    await ctx.openNetwork({ company_key: 'acme', company: 'Acme' });
+    await settle();
+    assert.equal(dom.window.location.hash, '#network');
+    assert.equal(visible('hunter-panel-network'), true);
+    assert.ok(seen.includes('/api/hunter/contacts?company_key=acme'));
+    assert.match($('hunter-panel-network').textContent, /Showing contacts at Acme/);
+
+    await ctx.openPrep('a1');
+    await settle();
+    assert.equal(dom.window.location.hash, '#prep');
+    assert.equal(visible('hunter-panel-prep'), true);
+    assert.equal($('hunter-prep-application').value, 'a1');
+    assert.ok(seen.includes('/api/hunter/prep/sessions?application_id=a1'));
+    assert.match($('hunter-panel-prep').textContent, /Practice sessions/);
   });
 
   it('pushes history for a click and the select, and replaces it for arrow keys (R43)', async () => {

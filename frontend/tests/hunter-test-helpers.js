@@ -106,7 +106,7 @@ export const PROFILE = {
 export const DETAIL = () => ({
   application: {
     id: 'app1', posting_id: 'p1', status: 'ready_for_review', status_changed_at: null, block_reason: null,
-    target: 'greenhouse', title: 'Staff Data Engineer', company: 'Acme', apply_url: 'javascript:alert(1)',
+    target: 'greenhouse', title: 'Staff Data Engineer', company: 'Acme', company_key: 'acme', apply_url: 'javascript:alert(1)',
     fit_score: 88, rewrite_level: 3, apply_mode_at_decision: null, submitted_at: null, ghosted: false, version: 3,
   },
   posting: {

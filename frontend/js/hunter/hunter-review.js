@@ -24,6 +24,16 @@
  * "It was submitted" and "It was not submitted", each behind a confirm; and
  * until submission the card says who submits, from `executor`.
  *
+ * Phase 3 (R117, R122, R123, R125): under the facts, a slot holds
+ * "Practice for this interview" (opens Prep for this application), "You know
+ * N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
+ * opens Network filtered to that company) and the sponsor chip from
+ * `GET /hunter/sponsors/lookup?application_id=` with its source and fiscal
+ * year and the server's disclaimer. The lookups start after the card's first
+ * render and fill the slot when they answer; a failed one shows nothing, as
+ * does a lookup with no sponsor data loaded. The contacts lookup uses the
+ * application's own `company_key`, so it never waits on the sponsor lookup.
+ *
  * Esc is handled on the card itself, never on `document`, so it does not
  * fight the page's other Esc handlers, and focus goes back to the tile or
  * next-step button for this application, looked up afresh by its
@@ -56,6 +66,8 @@ import {
   flagLabel,
   label,
   rewriteLevelLabel,
+  SPONSOR_MATCHES,
+  SPONSOR_SOURCES,
   statusLabel,
   statusNextStep,
   statusTone,
@@ -121,6 +133,9 @@ export function createReview(root, ctx) {
   /** The class of the element the card was opened from, so focus goes back
    *  to the same kind of control (tile or next-step button). */
   let originClass = null;
+  /** The slot's lookups for one application, kept across the card's
+   *  re-renders: `{ id, sponsor, contacts }`. */
+  let lookups = { id: null, sponsor: null, contacts: null };
   const messages = el("div", "hunter-msg-slot");
 
   root.addEventListener("keydown", (event) => {
@@ -170,6 +185,7 @@ export function createReview(root, ctx) {
     detail = null;
     currentId = null;
     originClass = null;
+    lookups = { id: null, sponsor: null, contacts: null };
     root.replaceChildren();
     root.removeAttribute("aria-busy");
     root.hidden = true;
@@ -712,6 +728,103 @@ export function createReview(root, ctx) {
     return details;
   }
 
+  // --- The links and the sponsor chip (Phase 3) -------------------------------
+
+  /** "FY2025: 120 H-1B approvals (USCIS H-1B Employer Data Hub)" and the LCA
+   *  line, from the best match's newest year in each source. */
+  function sponsorDetail(data) {
+    const employer = (data.employers || [])[0];
+    if (!employer) {
+      const years = (data.imports || []).map((item) => item.fiscal_year);
+      const sources = [...new Set((data.imports || []).map((item) => label(SPONSOR_SOURCES, item.source)))];
+      if (!years.length) return "";
+      const span = Math.min(...years) === Math.max(...years) ? `FY${years[0]}` : `FY${Math.min(...years)}-FY${Math.max(...years)}`;
+      return `No match for ${data.company || "this company"} in ${sources.join(" and ")}, ${span}.`;
+    }
+    const parts = [];
+    const years = employer.years || [];
+    const hub = years.find((year) => year.source === "uscis_hub");
+    const lca = years.find((year) => year.source === "dol_lca");
+    if (hub) {
+      const approvals = Number(hub.initial_approvals || 0) + Number(hub.continuing_approvals || 0);
+      parts.push(`FY${hub.fiscal_year}: ${approvals.toLocaleString()} H-1B approval${approvals === 1 ? "" : "s"} (${label(SPONSOR_SOURCES, "uscis_hub")})`);
+    }
+    if (lca) {
+      const certified = Number(lca.lca_certified || 0);
+      parts.push(`FY${lca.fiscal_year}: ${certified.toLocaleString()} LCA${certified === 1 ? "" : "s"} certified (${label(SPONSOR_SOURCES, "dol_lca")})`);
+    }
+    const name = `${employer.display_name}${employer.state ? ` (${employer.state})` : ""}`;
+    return parts.length ? `${name}. ${parts.join("; ")}.` : `${name}.`;
+  }
+
+  function sponsorChip(data) {
+    const wrap = el("div", "hunter-sponsor");
+    const entry = SPONSOR_MATCHES[data.match] || SPONSOR_MATCHES.none;
+    wrap.appendChild(badge(entry.label, entry.tone, data.match === "exact" ? "circle-check" : null));
+    const text = sponsorDetail(data);
+    if (text) wrap.appendChild(el("span", "hunter-sponsor-detail", text));
+    if (data.disclaimer) wrap.appendChild(el("small", "hunter-sponsor-note", data.disclaimer));
+    return wrap;
+  }
+
+  /** Fills `slot` from what has answered so far for the open application. */
+  function fillExtras(slot) {
+    if (!slot || lookups.id !== currentId) return;
+    const id = currentId;
+    const nodes = [];
+    const links = el("div", "hunter-action-row hunter-review-links");
+    if (typeof ctx.openPrep === "function") {
+      const practice = button("Practice for this interview", { iconName: "dumbbell" });
+      practice.classList.add("hunter-review-practice");
+      practice.addEventListener("click", () => {
+        close();
+        ctx.openPrep(id);
+      });
+      links.appendChild(practice);
+    }
+    const known = lookups.contacts;
+    if (known && known.count > 0 && typeof ctx.openNetwork === "function") {
+      const who = known.count === 1 ? "1 person" : `${known.count.toLocaleString()} people`;
+      const people = button(`You know ${who} at ${known.company || "this company"}`, { iconName: "share-nodes" });
+      people.classList.add("hunter-review-people");
+      people.addEventListener("click", () => {
+        close();
+        ctx.openNetwork({ company_key: known.key, company: known.company || "" });
+      });
+      links.appendChild(people);
+    }
+    if (links.childNodes.length) nodes.push(links);
+    if (lookups.sponsor?.data_loaded) nodes.push(sponsorChip(lookups.sponsor));
+    slot.replaceChildren(...nodes);
+  }
+
+  const extrasSlot = () => root.querySelector(".hunter-review-extras");
+
+  /** The two lookups, after the card has rendered. Advisory: a failure (or
+   *  a denial, which the card's own requests report) leaves the slot as is. */
+  async function startLookups(id) {
+    const mine = { id, sponsor: null, contacts: null };
+    lookups = mine;
+    const key = detail?.application?.company_key || null;
+    const company = detail?.posting?.company || detail?.application?.company || "";
+    const sponsorLookup = send(`${API_BASE}/hunter/sponsors/lookup?application_id=${encodeURIComponent(id)}`).then(
+      (sponsor) => {
+        if (lookups !== mine || !sponsor.ok || !sponsor.data) return;
+        mine.sponsor = sponsor.data;
+        fillExtras(extrasSlot());
+      },
+    );
+    // Independent of the sponsor lookup: the application carries its own key.
+    const contactsLookup = key
+      ? send(`${API_BASE}/hunter/contacts?company_key=${encodeURIComponent(key)}`).then((contacts) => {
+          if (lookups !== mine || !contacts.ok) return;
+          mine.contacts = { count: (contacts.data?.items || []).length, key, company };
+          fillExtras(extrasSlot());
+        })
+      : Promise.resolve();
+    await Promise.all([sponsorLookup, contactsLookup]);
+  }
+
   function render() {
     const { application, posting, package: pkg, answers_plan: plan = [], events = [] } = detail;
     const href = safeHref(posting?.apply_url || application.apply_url) || safeHref(posting?.canonical_url) || safeHref(posting?.shared_url);
@@ -737,6 +850,8 @@ export function createReview(root, ctx) {
       facts.appendChild(link);
     }
     body.appendChild(facts);
+    const extras = el("div", "hunter-review-extras");
+    body.appendChild(extras);
 
     const claims = pkg ? renderClaims(pkg) : { node: null, boxes: [], countId: null };
     body.appendChild(renderNextStep(claims));
@@ -750,6 +865,12 @@ export function createReview(root, ctx) {
     const history = renderEvents(events);
     if (history) body.appendChild(history);
     root.replaceChildren(node);
+    if (lookups.id === currentId) fillExtras(extras);
+    else {
+      lookups = { id: currentId, sponsor: null, contacts: null };
+      fillExtras(extras);
+      startLookups(currentId);
+    }
   }
 
   return {
