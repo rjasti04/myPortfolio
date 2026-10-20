@@ -1627,7 +1627,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (442 lines)
+### `hunter-labels.js` (445 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1653,7 +1653,7 @@ eight columns and the column each status sits in), `WORKER_STATES` and
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (424 lines)
+### `hunter-api.js` (439 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -2141,7 +2141,7 @@ return names no provider, so each of the server's 8 reasons is worded through
 `OAUTH_REASONS` for Google and Microsoft alike; an unknown one gets a generic line.
 Covered by `frontend/tests/hunter-mail.test.js` ("email settings" and "Microsoft mail").
 
-### `hunter-share.js` (304 lines)
+### `hunter-share.js` (317 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to

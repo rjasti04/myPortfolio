@@ -1,4 +1,4 @@
-"""The `hunter` schema's 17 tables (ADR-027, `docs/DATABASE.md`).
+"""The `hunter` schema's 26 tables (ADR-027, `docs/DATABASE.md`).
 
 Imported by `server/models/__init__.py` for the same load-bearing reason every
 model is: alembic only sees tables whose modules have been imported.
@@ -11,6 +11,8 @@ from server.models.hunter.application import (
     HunterStatusSuggestion,
 )
 from server.models.hunter.document import HunterDocument
+from server.models.hunter.insights import HunterResumeExperiment, HunterRetargetReport
+from server.models.hunter.language import HunterTranslation
 from server.models.hunter.mail import (
     HunterMailCode,
     HunterMailConnection,
@@ -18,8 +20,11 @@ from server.models.hunter.mail import (
     HunterMailSecret,
     HunterMailSenderRule,
 )
+from server.models.hunter.network import HunterContact, HunterContactInteraction
 from server.models.hunter.posting import HunterBoard, HunterPosting, HunterSearch
+from server.models.hunter.prep import HunterCompanyBrief, HunterInterviewSession
 from server.models.hunter.profile import HunterAnswer, HunterProfile
+from server.models.hunter.sponsor import HunterSponsorEmployer, HunterSponsorImport
 from server.models.hunter.vault import HunterPortalAccount, HunterPortalSecret
 
 HUNTER_MODELS = (
@@ -40,6 +45,16 @@ HUNTER_MODELS = (
     HunterMailMessage,
     HunterMailSenderRule,
     HunterStatusSuggestion,
+    # Phase 3 (spec Revision 4, §3.5).
+    HunterResumeExperiment,
+    HunterRetargetReport,
+    HunterContact,
+    HunterContactInteraction,
+    HunterInterviewSession,
+    HunterCompanyBrief,
+    HunterSponsorImport,
+    HunterSponsorEmployer,
+    HunterTranslation,
 )
 
 __all__ = [model.__name__ for model in HUNTER_MODELS] + ["HUNTER_MODELS"]

@@ -56,7 +56,7 @@ from server.schemas.hunter import (
 )
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import answers as answers_service
-from server.services.hunter import budget, pipeline, render, states, tailor, verify
+from server.services.hunter import budget, pipeline, render, states, tailor, variants, verify
 from server.services.hunter import documents as documents_service
 from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
 from server.services.hunter import profile as profile_service
@@ -288,7 +288,11 @@ async def _master_for(
     if document_id is not None:
         master = await documents_service.owned(db, user.id, document_id)
     else:
-        master = await documents_service.active_master(db, user.id)
+        # Neither the request nor the search chose: a running resume experiment
+        # may (R106), else the active master.
+        master = await variants.pick_master(db, user, application)
+        if master is None:
+            master = await documents_service.active_master(db, user.id)
     if master is None or master.kind != "master_resume" or master.archived_at is not None:
         raise conflict("no_master_resume")
     return master
@@ -449,7 +453,10 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
     if profile.apply_mode == "copilot" and not claims:
         # Copilot: nothing for the user to confirm, so the package is prepared
         # and handed over for the user to submit themselves.
-        pipeline.record_event(db, application, "prepared", actor="system", details={"package_sha256": package})
+        pipeline.record_event(
+            db, application, "prepared", actor="system",
+            details={"package_sha256": package, "experiment_id": application.resume_experiment_id},
+        )
         document.locked_at = utcnow()
         await pipeline.transition(
             db, application, "awaiting_submission", actor="system", block_reason="user_mode_copilot",
@@ -775,6 +782,8 @@ async def seal_submission(
             "master_document_id": document.parent_id,
             "document_id": document.id,
             "executor": executor or application.executor,
+            # R106: which resume experiment, if any, chose that master.
+            "experiment_id": application.resume_experiment_id,
         },
         values=values,
     )

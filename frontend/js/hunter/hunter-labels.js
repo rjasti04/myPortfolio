@@ -80,6 +80,7 @@ export const BLOCK_REASONS = {
   ghost_suspected: "This looks like a job that is not really open",
   salary_below_min: "The pay is below your minimum",
   salary_missing: "The posting shows no pay range",
+  sponsor_unknown: "No H-1B sponsorship record for this employer",
 };
 
 export const APPLY_MODES = {
@@ -126,9 +127,11 @@ export const VENDORS = {
   linkedin: "LinkedIn",
   indeed: "Indeed",
   icims: "iCIMS",
-  taleo: "Taleo",
+  taleo: "Oracle Taleo",
   smartrecruiters: "SmartRecruiters",
-  successfactors: "SuccessFactors",
+  successfactors: "SAP SuccessFactors",
+  oracle: "Oracle Recruiting Cloud",
+  mygreenhouse: "MyGreenhouse",
   other: "Other site",
 };
 

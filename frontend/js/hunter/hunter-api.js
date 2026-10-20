@@ -97,6 +97,21 @@ export const MESSAGES = {
   microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",
   poll_too_soon: "This search was checked a few minutes ago. Try again in 10 minutes.",
   export_limit: "Too many downloads this hour. Try again later.",
+  // Phase 3: portal vendors, experiments, contacts, prep, sponsors and translation
+  unknown_vendor: "Hunter does not automate that portal.",
+  experiment_active: "You already have an experiment running. Stop it before starting another.",
+  invalid_variant: "Choose two or three of your own resumes that are not archived.",
+  no_winner: "No resume has won yet, so there is nothing to adopt. Stop the experiment without adopting.",
+  variant_in_experiment: "This resume is part of a running experiment. Stop the experiment first.",
+  contacts_limit: "You have reached the limit of 2,000 contacts. Archive or delete some first.",
+  invalid_csv: "That file is not a CSV Hunter can read. Check the header row.",
+  import_too_large: "That file is too large. Import at most 1 MB or 2,000 rows at a time.",
+  prep_limit: "You have started the most practice sessions allowed today. Try again tomorrow.",
+  brief_limit: "You have built the most company briefs allowed today. Try again tomorrow.",
+  translation_limit: "You have made the most translations allowed today. Try again tomorrow.",
+  unsupported_language: "Hunter does not translate into that language.",
+  no_structured_resume: "Hunter could not read the sections of this resume. Open it in Resumes first.",
+  unknown_layout: "The sponsor file's columns were not recognised, so nothing was imported.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */

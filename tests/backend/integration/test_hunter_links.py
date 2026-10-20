@@ -165,3 +165,28 @@ async def test_only_web_links_are_accepted(async_client, no_network):
     account = await make_account(async_client, "links-scheme")
     for url in ("javascript:alert(1)", "ftp://example.com/job", "file:///etc/passwd"):
         assert (await _post(async_client, account, url=url)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_extension_via(async_client, no_network):
+    """R103: the browser extension's intake is `via='extension'`, recorded on the
+    posting and the `created` event; a LinkedIn link from it waits for text (R15)."""
+    from server.models.hunter import HunterApplicationEvent
+
+    account = await make_account(async_client, "links-extension")
+    response = await _post(
+        async_client, account, url="https://www.linkedin.com/jobs/view/3912345678/", title="Backend Engineer",
+        via="extension",
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["status"], body["block_reason"]) == ("needs_input", "jd_text_required")
+    async with db_session() as db:
+        posting = await db.scalar(select(HunterPosting).where(HunterPosting.user_id == account.user_id))
+        created = await db.scalar(
+            select(HunterApplicationEvent).where(
+                HunterApplicationEvent.user_id == account.user_id, HunterApplicationEvent.event_type == "created"
+            )
+        )
+    assert posting.source_kind == "extension"
+    assert created.details["via"] == "extension"

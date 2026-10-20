@@ -118,6 +118,9 @@ class HunterApplication(TimestampMixin, Base):
     follow_up_count = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
     follow_up_dismissed_at = Column(DateTime(timezone=True), nullable=True)
 
+    # Phase 3 (R106): the resume experiment whose variant tailoring picked.
+    resume_experiment_id = Column(sa.UUID(as_uuid=True), nullable=True)
+
     __table_args__ = (
         sa.UniqueConstraint("posting_id", name="uq_hunter_applications_posting"),
         owner_key("applications"),
@@ -127,6 +130,7 @@ class HunterApplication(TimestampMixin, Base):
         owned_fk("applications", "cover_letter_document_id", "documents", required=False),
         owned_fk("applications", "submitted_document_id", "documents", required=False),
         owned_fk("applications", "portal_account_id", "portal_accounts", required=False),
+        owned_fk("applications", "resume_experiment_id", "resume_experiments", required=False),
         Index("ix_hunter_applications_user_status", "user_id", "status"),
         # Phase 2: one browser submission per user at a time.
         Index(
@@ -157,6 +161,12 @@ class HunterApplication(TimestampMixin, Base):
             "follow_up_due_at",
             postgresql_where=sa.text("follow_up_due_at IS NOT NULL"),
             sqlite_where=sa.text("follow_up_due_at IS NOT NULL"),
+        ),
+        Index(
+            "ix_hunter_applications_resume_experiment",
+            "resume_experiment_id",
+            postgresql_where=sa.text("resume_experiment_id IS NOT NULL"),
+            sqlite_where=sa.text("resume_experiment_id IS NOT NULL"),
         ),
         CheckConstraint(in_list("status", APPLICATION_STATUSES), name="ck_hunter_applications_status"),
         CheckConstraint(in_list("executor", EXECUTORS), name="ck_hunter_applications_executor"),

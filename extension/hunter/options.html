@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Send to Hunter - options</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <main>
+    <h1>Send to Hunter</h1>
+    <p>The button and the "Send link to Hunter" menu open Hunter in a new tab with the page's address and title. The extension reads nothing on the page and holds no sign-in of its own.</p>
+    <form id="hunter-options" novalidate>
+      <label for="hunter-origin">Hunter address</label>
+      <input id="hunter-origin" name="origin" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+        aria-describedby="hunter-origin-hint hunter-origin-status" required />
+      <p id="hunter-origin-hint" class="hint">An https:// address, such as https://rjasti.com. http:// is accepted only for localhost.</p>
+      <button type="submit">Save</button>
+      <p id="hunter-origin-status" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

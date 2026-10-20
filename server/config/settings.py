@@ -336,6 +336,18 @@ HUNTER_PORTAL_STATUS_INTERVAL_HOURS = _env_int("HUNTER_PORTAL_STATUS_INTERVAL_HO
 HUNTER_CONSENT_MAX_AGE_DAYS = _env_int("HUNTER_CONSENT_MAX_AGE_DAYS", 30)
 HUNTER_EXPORTS_PER_HOUR = _env_int("HUNTER_EXPORTS_PER_HOUR", 10)
 
+# --- Hunter Phase 3: reach (spec Revision 4) ----------------------------------------
+# Per user per local day (R113, R115, R119-R121); translations and LinkedIn text
+# share one allowance. Each call still goes through the AI budget.
+HUNTER_PREP_SESSIONS_PER_DAY = _env_int("HUNTER_PREP_SESSIONS_PER_DAY", 10)
+HUNTER_BRIEFS_PER_DAY = _env_int("HUNTER_BRIEFS_PER_DAY", 10)
+HUNTER_TRANSLATIONS_PER_DAY = _env_int("HUNTER_TRANSLATIONS_PER_DAY", 20)
+# How old the newest retargeting report may get before a new one is due (R108).
+HUNTER_RETARGET_PERIOD_DAYS = _env_int("HUNTER_RETARGET_PERIOD_DAYS", 14)
+# Company briefs may read the company's Wikipedia summary, the one new egress
+# (R115). Off: briefs cite the job description and the user's notes only.
+HUNTER_WIKIPEDIA_ENABLED = _env_flag("HUNTER_WIKIPEDIA_ENABLED", default=True)
+
 # Microsoft Graph mail (R75), delegated Mail.Read. Unset: Outlook is not
 # offered. The redirect URI must be registered on the Entra app exactly.
 MICROSOFT_OAUTH_CLIENT_ID = _env_text("MICROSOFT_OAUTH_CLIENT_ID")

@@ -75,6 +75,8 @@ EVENT_DETAIL_KEYS = frozenset({
     "mail_message_id", "rule_id", "lifecycle_reason",
     # Phase 2 (R54).
     "executor", "adapter", "attempt", "worker_id", "scheduled_at", "confirmation_sha256",
+    # Phase 3 (R106).
+    "experiment_id",
 })
 
 # What the worker itself may write into an event's `details`. A subset of the

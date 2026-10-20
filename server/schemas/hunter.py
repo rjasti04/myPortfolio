@@ -25,7 +25,7 @@ EmploymentType = Literal["full_time", "part_time", "contract", "internship", "te
 Seniority = Literal["intern", "junior", "mid", "senior", "staff", "principal", "lead", "manager", "director"]
 PortalVendor = Literal[
     "workday", "greenhouse", "lever", "ashby", "icims", "taleo", "smartrecruiters",
-    "successfactors", "other",
+    "successfactors", "oracle", "mygreenhouse", "other",
 ]
 
 Short = Annotated[str, Field(min_length=1, max_length=100)]
@@ -322,6 +322,9 @@ class SearchCriteria(BaseModel):
     boards: Annotated[list[SearchBoard], Field(max_length=MAX_SEARCH_BOARDS)] = []
     hide_ghost: bool = True
     require_salary: bool = False
+    # Phase 3 (R118), still criteria version 2: a defaulted key, so every
+    # stored row parses unchanged. Filters only while sponsor data is loaded.
+    require_sponsor: bool = False
 
     @field_validator("boards")
     @classmethod
@@ -385,7 +388,7 @@ class LinkIn(BaseModel):
     title: Optional[Annotated[str, Field(max_length=300)]] = None
     text: Optional[Annotated[str, Field(max_length=200_000)]] = None
     apply_href: Optional[HttpUrl] = None
-    via: Literal["paste", "share_target", "bookmarklet"]
+    via: Literal["paste", "share_target", "bookmarklet", "extension"]
 
     @field_validator("url", "apply_href")
     @classmethod

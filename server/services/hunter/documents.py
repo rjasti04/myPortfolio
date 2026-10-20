@@ -27,7 +27,14 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from server.models.hunter import HunterApplication, HunterDocument, HunterPosting, HunterSearch
+from server.models.hunter import (
+    HunterApplication,
+    HunterDocument,
+    HunterPosting,
+    HunterResumeExperiment,
+    HunterSearch,
+    HunterTranslation,
+)
 from server.models.hunter.document import MAX_DOCUMENT_BYTES
 from server.models.user import User
 from server.schemas.hunter import DocumentApplicationSummary, DocumentListItem, DocumentOut, DocumentsOut
@@ -479,7 +486,8 @@ async def delete(db: AsyncSession, user: User, document_id) -> None:
 
     A document `delete_blocker` names - locked or pinned, or a master with a
     locked or pinned copy - is evidence of what was sent and stays (409
-    `document_in_use`). Otherwise its unlocked tailored copies go with it; a
+    `document_in_use`), and so does a variant of the running resume experiment
+    (409 `variant_in_experiment`, R105). Otherwise its unlocked tailored copies go with it; a
     job in `ready_for_review` or `needs_input` whose draft goes moves back to
     `queued`; and optional references to the deleted rows are cleared first,
     since those foreign keys are NO ACTION. All in one transaction.
@@ -508,6 +516,14 @@ async def delete(db: AsyncSession, user: User, document_id) -> None:
     ).scalars().all()
     if delete_blocker(document, children, pinned_ids(applications)) is not None:
         raise conflict("document_in_use")
+    # R105: a variant of the running experiment stays until the experiment stops.
+    active = await db.scalar(
+        select(HunterResumeExperiment).where(
+            HunterResumeExperiment.user_id == user.id, HunterResumeExperiment.status == "active"
+        )
+    )
+    if active is not None and {str(doc_id) for doc_id in doomed} & {str(v) for v in active.variant_document_ids or []}:
+        raise conflict("variant_in_experiment")
     # A job whose draft goes back to the queue, through the state machine so
     # the ledger records why (R32).
     for application in applications:
@@ -528,6 +544,17 @@ async def delete(db: AsyncSession, user: User, document_id) -> None:
         .values(master_document_id=None)
         .execution_options(synchronize_session=False)
     )
+    # Phase 3's optional references to a document (NO ACTION, like the rest).
+    for model, column in (
+        (HunterResumeExperiment, HunterResumeExperiment.winner_document_id),
+        (HunterTranslation, HunterTranslation.source_document_id),
+    ):
+        await db.execute(
+            update(model)
+            .where(model.user_id == user.id, column.in_(doomed))
+            .values({column.key: None})
+            .execution_options(synchronize_session=False)
+        )
     for child in children:
         await db.delete(child)
     await db.flush()

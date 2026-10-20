@@ -297,6 +297,8 @@ async def test_a_posting_no_longer_listed_is_closed_and_one_listed_again_is_reli
         ({"hide_ghost": False}, False,
          {"content": EVERGREEN_JD, "first_published": "2026-01-01T00:00:00Z"}, "discovered", None),
         ({"require_salary": True}, True, {}, "filtered_out", "salary_missing"),
+        # R118's hook is a no-op until sponsor data exists (S32).
+        ({"require_sponsor": True}, True, {}, "queued", None),
     ],
 )
 async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_queue, job, status, reason):
@@ -309,6 +311,35 @@ async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_q
     await run(vendor, utcnow())
     [(posting, application)] = await rows(account.user_id)
     assert (application.status, application.block_reason) == (status, reason)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("require_sponsor, status, reason", [(True, "filtered_out", "sponsor_unknown"), (False, "queued", None)])
+async def test_the_sponsor_hook_runs_only_for_a_search_that_requires_a_sponsor(
+    async_client, monkeypatch, require_sponsor, status, reason
+):
+    """The wiring: `sponsors.filter_reason` is asked after R80's filters and
+    only when the search sets `require_sponsor`; its reason is the block reason."""
+    from server.services.hunter import sponsors
+
+    asked = []
+
+    async def unknown(db, company_key):
+        asked.append(company_key)
+        return "sponsor_unknown"
+
+    monkeypatch.setattr(sponsors, "filter_reason", unknown)
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-sponsor", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=True,
+        require_sponsor=require_sponsor,
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(451)])
+    await run(vendor, utcnow())
+    [(posting, application)] = await rows(account.user_id)
+    assert (application.status, application.block_reason) == (status, reason)
+    assert asked == ([posting.company_key] if require_sponsor else [])
 
 
 def lever_job(n, minimum=90000, maximum=120000, currency="USD", interval="per-year-salary"):
