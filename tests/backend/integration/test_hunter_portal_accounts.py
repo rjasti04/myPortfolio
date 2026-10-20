@@ -322,9 +322,21 @@ async def test_a_spent_login_attempt_that_never_reported_fails_closed(async_clie
     lost, the account must end where a reported failure ends, not stay `active`."""
     user = await _user(async_client, monkeypatch, "portal-unreported")
     long_ago = utcnow() - timedelta(minutes=30)
-    stuck = await make_portal_account(user.user_id, site="stuck", consecutive_login_failures=1, last_login_at=long_ago)
+    recent = utcnow() - timedelta(minutes=2)
+    stuck = await make_portal_account(
+        user.user_id, site="stuck", consecutive_login_failures=1, last_login_at=long_ago, sign_in_started_at=long_ago,
+    )
     running = await make_portal_account(
-        user.user_id, site="running", consecutive_login_failures=1, last_login_at=utcnow() - timedelta(minutes=2),
+        user.user_id, site="running", consecutive_login_failures=1, last_login_at=recent, sign_in_started_at=recent,
+    )
+    # A compromised worker may write `last_login_at` (it is in its UPDATE grant)
+    # but not the broker's stamp: holding the former in the future changes nothing.
+    held = await make_portal_account(
+        user.user_id, site="held", consecutive_login_failures=1,
+        last_login_at=utcnow() + timedelta(days=365), sign_in_started_at=long_ago,
+    )
+    unstamped = await make_portal_account(
+        user.user_id, site="unstamped", consecutive_login_failures=1, last_login_at=recent,
     )
     clean = await make_portal_account(user.user_id, site="clean", consecutive_login_failures=0, last_login_at=long_ago)
     waiting = await _waiting(user.user_id, stuck, "awaiting_verification", block_reason="portal_account_pending")
@@ -338,6 +350,8 @@ async def test_a_spent_login_attempt_that_never_reported_fails_closed(async_clie
     assert (application.status, application.block_reason) == ("awaiting_submission", "portal_login_failed")
     assert (await get_account(running)).state == "active"  # a job could still be reporting
     assert (await get_account(clean)).state == "active"
+    assert (await get_account(held)).state == "needs_attention"
+    assert (await get_account(unstamped)).state == "needs_attention"  # no broker stamp: fail closed
 
 
 @pytest.mark.asyncio

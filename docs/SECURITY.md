@@ -1042,14 +1042,34 @@ counts for another), a step-up to enable, and the account's bot access, itself
 a step-up. One login attempt per task, reported on every path; no CAPTCHA or
 second factor is ever solved; consent boxes on a portal are ticked only for an
 operator-reviewed text hash. Oracle and MyGreenhouse sign in with a code the
-portal mails to the user's connected mailbox: the worker gets it only through
-the broker's `mail_code` (a DKIM-aligned sender in that vendor's domains, a host
-equal to the tenant's, once per attempt), and their accounts hold no password at
-all (`auth_kind='magic_link'`). MyGreenhouse is status-only: its rows go to the
-broker's `portal_status_rows`, which matches them to the user's own Greenhouse
-applications and writes **pending** suggestions the autopilot never applies.
-Every non-Workday host rule and sender domain is modelled from public
-documentation and fixtures, never a live tenant.
+portal mails to the user's connected mailbox, and their accounts hold no
+password at all (`auth_kind='magic_link'`). The worker gets that code only
+through the broker's `mail_code`, and the controls do not rest on anything the
+worker can write:
+
+- **One code per attempt.** `portal_credentials('login')` stamps
+  `portal_accounts.sign_in_started_at` in the same conditional UPDATE that spends
+  the attempt; neither it nor `sign_in_code_taken_at` is in any worker column
+  grant. A code is released only if it was received after that stamp, within 15
+  minutes of it, and only by an atomic stamp of `sign_in_code_taken_at` (one row
+  or `login_blocked`), so two concurrent requests, or a worker that rewrites its
+  own `last_login_at`, still get at most one code. The unreported-login sweep
+  ages a spent attempt by the same broker stamp.
+- **The right tenant.** An Oracle code mail is attributed to an account only when
+  its DKIM-aligned sender is in Oracle's domains **and** it names that account's
+  full tenant host; a mail naming more than one is stored for none.
+- **The right host.** Oracle's host rule is Recruiting Cloud's tenant shape
+  (`{pod}.fa.{dc}.oraclecloud.com`), refuses Object Storage and other shared OCI
+  service hosts, and needs a path starting with `/hcmUI/CandidateExperience/`, so
+  a pre-authenticated object URL cannot pose as a tenant; SuccessFactors, whose
+  `careerN` hosts serve every SAP customer, also binds the page to the account's
+  `company` before anything is typed or clicked.
+
+MyGreenhouse is status-only: its rows go to the broker's `portal_status_rows`,
+which passes the same per-vendor gate (switch, opt-in and consent, bot access),
+matches them to the user's own Greenhouse applications and writes **pending**
+suggestions the autopilot never applies. Every non-Workday host rule and sender
+domain is modelled from public documentation and fixtures, never a live tenant.
 
 **Browser extension (ADR-029).** `extension/hunter/` is a Manifest V3 extension
 that holds **no credential**. Its permissions are exactly `activeTab`,

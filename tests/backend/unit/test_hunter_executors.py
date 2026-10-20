@@ -129,3 +129,15 @@ def test_the_oracle_path_rule_decides():
     assert executors.portal_vendor(host_only) is None
     assert executor_for("oracle", host_only, portal_vendors=frozenset({"oracle"})) is None
     assert executors.portal_vendor("https://my.greenhouse.io/") is None
+
+
+@pytest.mark.parametrize("url", [
+    "https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/x/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.fa.us2.oraclecloud.com/x/hcmUI/CandidateExperience/en/sites/CX_1/job/12",
+])
+def test_oracle_object_storage_and_a_late_marker_have_no_executor(url):
+    # S38/F2: no `portal_bot` route, so the worker never types into such a page.
+    assert executors.portal_vendor(url) is None
+    for target in ("oracle", "other"):
+        assert executor_for(target, url, portal_vendors=frozenset({"oracle"})) is None

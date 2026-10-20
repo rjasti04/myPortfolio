@@ -5,7 +5,7 @@ API and the worker cannot disagree about which hosts are a vendor's portal,
 how it signs in, or which consent text a user agreed to.
 
 Each entry says how the vendor's career sites are recognised (`host_rule`, a
-full match on the lower-cased host, plus Oracle's path marker), how a
+full match on the lower-cased host, plus Oracle's path prefix), how a
 candidate signs in (`password`, or `email_code`: the portal mails a one-time
 code to the login email), whether Hunter applies through it, whether it
 creates an account there, whether that account is confirmed by mail, which
@@ -53,8 +53,8 @@ class PortalVendor:
     # The suffixes `executors.PORTAL_HOST_SUFFIXES` lists for an applying
     # vendor - descriptive; `host_rule` is what decides.
     host_suffixes: tuple[str, ...] = ()
-    # A path segment run every matching URL must contain (Oracle).
-    path_marker: Optional[str] = None
+    # The path every matching URL must start with (Oracle).
+    path_prefix: Optional[str] = None
     # One account per user, whatever the URL (MyGreenhouse).
     single_host: Optional[str] = None
     experimental: bool = True
@@ -75,6 +75,20 @@ WORKDAY_CONSENT_TEXT = (
 )
 WORKDAY_CONSENT_DATE = "2026-10-07"
 PHASE_3_CONSENT_DATE = "2026-10-19"
+
+# First labels of shared Oracle Cloud Infrastructure service endpoints, which are
+# never a Recruiting Cloud tenant. Modelled from OCI's public endpoint list; the
+# `.fa.` shape already excludes them, and this names them so a future
+# loosening of the shape cannot let them back in.
+ORACLE_SHARED_SERVICES = (
+    "objectstorage", "identity", "idcs", "iaas", "console", "cloud", "login", "auth", "apigateway",
+    "functions", "streaming", "telemetry", "notification", "kms", "secrets", "vaults", "database",
+    "analytics", "integration", "www", "docs",
+)
+ORACLE_HOST_RULE = (
+    r"(?!(?:" + "|".join(ORACLE_SHARED_SERVICES) + r")\.)(?!(?:.*\.)?oci\.)"
+    r"[a-z0-9][a-z0-9-]*\.fa\.[a-z0-9-]+\.oraclecloud\.com"
+)
 
 
 def _password_portal_consent(label: str, verified: bool) -> str:
@@ -168,13 +182,17 @@ VENDORS: dict[str, PortalVendor] = {
     ),
     "oracle": PortalVendor(
         name="oracle", label="Oracle Recruiting Cloud",
-        # `{pod}.fa.{region}.oraclecloud.com/hcmUI/CandidateExperience/...`: the
-        # host alone is any Oracle Cloud service, so the path decides.
-        host_rule=r"(?:[a-z0-9-]+\.)+oraclecloud\.com",
+        # Recruiting Cloud's tenant shape only, `{pod}.fa.{region}.oraclecloud.com`
+        # (`eeho.fa.us2...`, `fa-eqfz-saasfaprod1.fa.ocs...`), with the path
+        # starting `/hcmUI/CandidateExperience/`. Every other `oraclecloud.com`
+        # host is a shared OCI service anyone can serve HTML from (Object
+        # Storage's pre-authenticated URLs), so it is refused outright: a first
+        # label naming a shared service, or an `oci` label anywhere.
+        host_rule=ORACLE_HOST_RULE,
         auth=EMAIL_CODE, applies=True, creates_accounts=False, verify_by_mail=False,
         sender_domains=("oraclecloud.com", "oracle.com"),
         consent_text=ORACLE_CONSENT_TEXT, consent_date=PHASE_3_CONSENT_DATE,
-        host_suffixes=(".oraclecloud.com",), path_marker="/hcmUI/CandidateExperience/",
+        host_suffixes=(".oraclecloud.com",), path_prefix="/hcmUI/CandidateExperience/",
     ),
     MYGREENHOUSE: PortalVendor(
         name=MYGREENHOUSE, label="MyGreenhouse",
@@ -219,7 +237,7 @@ def vendor_for_host(host: Optional[str], path: Optional[str] = "") -> Optional[s
     for name, vendor in VENDORS.items():
         if not _RULES[name].fullmatch(host):
             continue
-        if vendor.path_marker is not None and vendor.path_marker not in (path or ""):
+        if vendor.path_prefix is not None and not (path or "").startswith(vendor.path_prefix):
             continue
         return name
     return None

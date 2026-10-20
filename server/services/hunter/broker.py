@@ -92,6 +92,10 @@ CONSENT_TYPES = frozenset({"consent", "attestation"})
 ACCOUNT_CODE_STATES = frozenset({"pending_creation", "awaiting_verification"})
 LINK_KINDS = frozenset({"verify_link", "magic_link"})
 PROOF_TEXT_LIMIT = 200
+# How long an email-code sign-in attempt may take its one code (R98): the
+# unreported-login sweep's window (`autopilot.UNREPORTED_LOGIN_GRACE`), after
+# which the attempt counts as failed anyway.
+SIGN_IN_WINDOW = timedelta(minutes=15)
 PORTAL_OPS = frozenset({
     "portal_credentials", "portal_account_created", "portal_account_verified", "portal_login_result",
     "portal_status_rows",
@@ -611,32 +615,43 @@ def _link_host(value: str) -> Optional[str]:
     return (parts.hostname or "").lower().rstrip(".") or None
 
 
-def _sign_in_open(account: Optional[HunterPortalAccount]) -> bool:
+def _sign_in_open(account: Optional[HunterPortalAccount], now: datetime) -> bool:
     """An email-code vendor's account mid sign-in (R98): `active`, its one
-    attempt spent by `portal_credentials('login')` and not yet reported."""
+    attempt spent by `portal_credentials('login')`, not yet reported, and
+    started no longer than `SIGN_IN_WINDOW` ago. The start is the broker's
+    own stamp (`sign_in_started_at`), never `last_login_at`, which the
+    worker's role may write."""
+    started = as_utc(account.sign_in_started_at) if account is not None else None
     return (
         account is not None
         and portal_vendors.signs_in_by_mail(account.vendor)
         and account.state == "active"
         and (account.consecutive_login_failures or 0) >= 1
+        and started is not None
+        and now - SIGN_IN_WINDOW <= started <= now
     )
 
 
-async def _code_spent(db: AsyncSession, account: HunterPortalAccount) -> bool:
-    """A sign-in code was already taken for the attempt in progress: one
-    code per attempt, never a second (R98)."""
-    since = as_utc(account.last_login_at)
-    taken = (
-        await db.execute(
-            select(HunterMailCode.consumed_at).where(
-                HunterMailCode.portal_account_id == account.id,
-                HunterMailCode.user_id == account.user_id,
-                HunterMailCode.kind == "otp",
-                HunterMailCode.consumed_at.is_not(None),
-            )
+async def _take_sign_in_code(db: AsyncSession, account: HunterPortalAccount, now: datetime) -> None:
+    """Stamp the attempt's one code as taken (R98), in the transaction that
+    consumes it: exactly one caller per attempt gets the row, so two
+    concurrent `mail_code` calls cannot both release a code. The caller
+    commits; any refusal rolls the stamp back with the consume."""
+    taken = await db.execute(
+        update(HunterPortalAccount)
+        .where(
+            HunterPortalAccount.id == account.id,
+            HunterPortalAccount.state == "active",
+            HunterPortalAccount.consecutive_login_failures >= 1,
+            HunterPortalAccount.sign_in_started_at == account.sign_in_started_at,
+            HunterPortalAccount.sign_in_code_taken_at.is_(None),
         )
-    ).scalars().all()
-    return since is not None and any((as_utc(at) or since) >= since for at in taken)
+        .values(sign_in_code_taken_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if taken.rowcount != 1:
+        await db.rollback()
+        raise Refused(protocol.LOGIN_BLOCKED)
 
 
 async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
@@ -648,9 +663,13 @@ async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) ->
     of the attempt in progress (`otp` only, one per attempt, R96, R98) - asked
     for under the account's lease or under the lease of an application
     approved for that account. Every host is the account's tenant host or the
-    application's apply host, exactly."""
+    application's apply host, exactly. A sign-in code is one received since
+    the attempt started, and taking it stamps the attempt in the same
+    transaction; polling before it arrives stamps nothing."""
     kind = _kind(args)
     wanted = args.get("kind")
+    # The email-code account whose sign-in attempt this request reads.
+    signing_in: Optional[HunterPortalAccount] = None
     if kind == "application":
         subject = await _verify(db, args, frozenset({"submitting"}), now)
         owner = HunterMailCode.application_id == subject.row.id
@@ -660,23 +679,26 @@ async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) ->
             await db.get(HunterPortalAccount, account_id, populate_existing=True)
             if account_id is not None and wanted == "otp" else None
         )
-        if account is not None and account.user_id == subject.row.user_id and _sign_in_open(account):
+        if account is not None and account.user_id == subject.row.user_id and _sign_in_open(account, now):
             _portal_gate(subject, account, now)
-            if await _code_spent(db, account):
+            if account.sign_in_code_taken_at is not None:
                 raise Refused(protocol.LOGIN_BLOCKED)
             tenant_host = (account.tenant_host or "").lower().rstrip(".") or None
             if tenant_host != expected_host:
                 raise Refused(protocol.CODE_HOST_MISMATCH)
             owner = HunterMailCode.portal_account_id == account.id
+            signing_in = account
     else:
         subject = await _verify(db, args, ACCOUNT_CODE_STATES | {"active"}, now)
-        if subject.row.state == "active" and not (wanted == "otp" and _sign_in_open(subject.row)):
+        if subject.row.state == "active" and not (wanted == "otp" and _sign_in_open(subject.row, now)):
             # An active account has no verification mail left to read: only
             # an email-code sign-in in progress may ask for its code.
             raise Refused(protocol.LEASE_INVALID)
         _portal_gate(subject, subject.row, now)
-        if subject.row.state == "active" and await _code_spent(db, subject.row):
-            raise Refused(protocol.LOGIN_BLOCKED)
+        if subject.row.state == "active":
+            if subject.row.sign_in_code_taken_at is not None:
+                raise Refused(protocol.LOGIN_BLOCKED)
+            signing_in = subject.row
         owner = HunterMailCode.portal_account_id == subject.row.id
         expected_host = (subject.row.tenant_host or "").lower().rstrip(".") or None
     origin_host = args.get("origin_host")
@@ -696,11 +718,17 @@ async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) ->
         statement = statement.where(HunterMailCode.kind.in_(LINK_KINDS))
     elif wanted is not None:
         raise Refused(protocol.BAD_ARGS)
+    if signing_in is not None:
+        # Only a code mailed for this attempt: one received before it began
+        # belongs to an earlier attempt (or to nobody) and is never released.
+        statement = statement.where(HunterMailCode.received_at >= signing_in.sign_in_started_at)
     code = (
         await db.execute(statement.order_by(HunterMailCode.received_at.desc()).limit(1))
     ).scalar_one_or_none()
     if code is None:
         return {"found": False}
+    if signing_in is not None:
+        await _take_sign_in_code(db, signing_in, now)
     consumed = await db.execute(
         update(HunterMailCode)
         .where(HunterMailCode.id == code.id, HunterMailCode.consumed_at.is_(None))
@@ -792,10 +820,11 @@ async def _portal_subject(
 async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
     """R70, R72, R96: the login for the tenant's own origin. `create`
     releases the pending password of an account still to be created; `login`
-    spends the account's one attempt - the counter and `last_login_at` are
-    committed before the reply, so a crash cannot produce a second attempt
-    unseen. An email-code vendor's login is the email alone (`password`
-    None): the code it then needs comes from `mail_code`."""
+    spends the account's one attempt - the counter, `last_login_at` and the
+    attempt's broker-only start (`sign_in_started_at`, with no code taken
+    yet) are committed before the reply, so a crash cannot produce a second
+    attempt unseen. An email-code vendor's login is the email alone
+    (`password` None): the code it then needs comes from `mail_code`."""
     purpose = args.get("purpose")
     if purpose == "create":
         if _kind(args) != "account":
@@ -838,7 +867,10 @@ async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: dat
                 HunterPortalAccount.bot_access_enabled.is_(True),
                 HunterPortalAccount.consecutive_login_failures == 0,
             )
-            .values(consecutive_login_failures=HunterPortalAccount.consecutive_login_failures + 1, last_login_at=now)
+            .values(
+                consecutive_login_failures=HunterPortalAccount.consecutive_login_failures + 1, last_login_at=now,
+                sign_in_started_at=now, sign_in_code_taken_at=None,
+            )
             .execution_options(synchronize_session=False)
         )
         if spent.rowcount != 1:
@@ -1033,6 +1065,9 @@ async def op_portal_status_rows(db: AsyncSession, args: dict[str, Any], now: dat
     account = subject.row
     if account.vendor != portal_vendors.MYGREENHOUSE:
         raise Refused(protocol.NOT_AVAILABLE)
+    # R94, R96: the user's opt-in and current consent, and the account's bot
+    # access, before anything is matched or written.
+    _portal_gate(subject, account, now)
     rows = _status_rows(args.get("rows"))
     candidates = await _greenhouse_candidates(db, account.user_id)
     matched = suggested = 0

@@ -217,7 +217,17 @@ def test_phase_3_portal_keys(url, target, key, external_id, board):
     ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1", "oracle"),
     ("https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/Home", "other"),
     ("https://evil.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+    # S38/F2: Object Storage (a pre-authenticated URL) is not Oracle, wherever the marker is.
+    ("https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/hcmUI/CandidateExperience/en/sites/CX/job/1", "other"),
+    ("https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/x/hcmUI/CandidateExperience/en/sites/CX/job/1", "other"),
+    ("https://eeho.fa.us2.oraclecloud.com/x/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+    ("https://eeho.fa.oci.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
 ])
 def test_other_paths_on_portal_hosts_key_on_the_url(url, target):
     parsed = links.classify(url)
     assert parsed.target == target and parsed.canonical_key.startswith("url:")
+
+
+def test_an_in_shape_oracle_tenant_in_any_case_still_keys_as_oracle():
+    parsed = links.classify("https://FA-EQFZ-SAASFAPROD1.fa.ocs.oraclecloud.com./hcmUI/CandidateExperience/en/sites/CX_1/job/7")
+    assert (parsed.target, parsed.canonical_key) == ("oracle", "oracle:fa-eqfz-saasfaprod1.fa.ocs:cx_1:7")

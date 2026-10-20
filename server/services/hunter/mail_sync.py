@@ -29,6 +29,7 @@ import base64
 import hashlib
 import imaplib
 import json
+import re
 import ssl
 import uuid
 from dataclasses import dataclass
@@ -129,6 +130,19 @@ async def _candidates(db: AsyncSession, user_id) -> list[mail_rules.Candidate]:
     ]
 
 
+def _names_host(host: str, text: str, links: list[str]) -> bool:
+    """The mail names `host` itself - a link to it, or the host in its text
+    as a whole name, not as part of a longer one. Case-insensitive."""
+    host = host.lower().rstrip(".")
+    for link in links:
+        try:
+            if (urlsplit(link).hostname or "").lower().rstrip(".") == host:
+                return True
+        except ValueError:
+            continue
+    return re.search(rf"(?<![a-z0-9.-]){re.escape(host)}(?![a-z0-9-]|\.[a-z0-9])", text) is not None
+
+
 async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) -> Optional[HunterPortalAccount]:
     accounts = (
         await db.execute(
@@ -139,6 +153,8 @@ async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) ->
     ).scalars().all()
     sender = organizational_domain(facts.from_domain)
     text = f"{facts.subject}\n{facts.body[:20_000]}".lower()
+    # Email-code tenants (Oracle) whose own host the mail names.
+    named: list[HunterPortalAccount] = []
     for account in accounts:
         entry = portal_vendors.VENDORS.get(account.vendor)
         vendor_domains = PORTAL_SENDER_DOMAINS.get(account.vendor, ())
@@ -149,11 +165,26 @@ async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) ->
             if sender in vendor_domains and entry.name in text.replace(" ", ""):
                 return account
             continue
+        if entry is not None and entry.auth == portal_vendors.EMAIL_CODE and account.tenant_host:
+            # Every Oracle tenant mails from the same organisational domain, so
+            # neither the domain nor a short tenant id says which tenant a code
+            # is for: the mail must name this account's full tenant host (S38).
+            if facts.dkim_aligned and sender in vendor_domains and _names_host(account.tenant_host, text, facts.links):
+                named.append(account)
+            continue
         if account.tenant_host and organizational_domain(account.tenant_host) == sender:
             return account
         if sender in vendor_domains and account.tenant_id and account.tenant_id.lower() in text:
             return account
-    return None
+    if len(named) > 1:
+        # Two of the user's tenants named in one mail: a code for either could
+        # be typed into the other's sign-in, so it is stored for neither.
+        logger.info(
+            "hunter_mail_portal_code_ambiguous", user_id=str(user_id), accounts=len(named),
+            message_ref=hashlib.sha256(facts.internet_message_id.encode()).hexdigest()[:12],
+        )
+        return None
+    return named[0] if named else None
 
 
 def _portal_secret(

@@ -172,8 +172,9 @@ def classify(url: str) -> ParsedLink:
         return ParsedLink("taleo", url_key(url), canonical)
 
     # Oracle Recruiting Cloud: {pod}.fa.{region}.oraclecloud.com/hcmUI/CandidateExperience/[locale/]
-    # sites/{site}/job/{id} or .../sites/{site}/requisitions/preview/{id}. Any other Oracle Cloud
-    # page is not a job.
+    # sites/{site}/job/{id} or .../sites/{site}/requisitions/preview/{id}. The registry's rule
+    # decides (tenant host shape, path prefix): any other Oracle Cloud host or page - Object
+    # Storage included - is `other`, never an Oracle job.
     if portal_vendors.vendor_for_host(host, parts.path) == "oracle":
         parsed = _oracle(segments)
         if parsed:

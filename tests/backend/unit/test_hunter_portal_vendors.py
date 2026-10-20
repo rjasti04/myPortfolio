@@ -78,6 +78,8 @@ def test_each_vendor_consents_to_its_own_text():
     ("https://career.successfactors.com/career?company=Acme", "successfactors"),
     ("https://acme.taleo.net/careersection/2/jobdetail.ftl?job=1", "taleo"),
     ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12", "oracle"),
+    ("https://fa-eqfz-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12", "oracle"),
+    ("https://EEHO.FA.US2.ORACLECLOUD.COM./hcmUI/CandidateExperience/en/sites/CX_1/job/12", "oracle"),
     ("https://my.greenhouse.io/users/sign_in", "mygreenhouse"),
 ])
 def test_host_rules(url, vendor):
@@ -93,6 +95,23 @@ def test_host_rules(url, vendor):
     "https://evil.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
     "https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/Home",
     "https://oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    # S38/F2: Oracle Cloud hosts that are not a Recruiting Cloud tenant -
+    # Object Storage serves anyone's HTML, marker in the path or not.
+    "https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/x/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://objectstorage.us-ashburn-1.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://objectstorage.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.fa.oci.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.oci.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://a.b.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://-eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.fa.us2.oraclecloud.com.evil.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    # The marker must start the path.
+    "https://eeho.fa.us2.oraclecloud.com/x/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.fa.us2.oraclecloud.com/fscmUI/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://ada@eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/1",
+    "https://eeho.fa.us2.oraclecloud.com:8443/hcmUI/CandidateExperience/en/sites/CX/job/1",
     "http://careers-acme.icims.com/jobs/1/x",
     "https://ada@careers-acme.icims.com/jobs/1/x",
     "https://careers-acme.icims.com:8443/jobs/1/x",
@@ -152,3 +171,14 @@ def test_portal_identity_keys_a_tenant_site_not_a_posting():
     assert sf_a[0] != sf_b[0]
     assert portal_identity("mygreenhouse", "https://my.greenhouse.io/a")[0] == portal_identity(
         "mygreenhouse", "https://my.greenhouse.io/b/c")[0]
+
+
+def test_oracle_refuses_every_shared_oci_service_label():
+    # The modelled list is refused outright, even in the `.fa.` shape.
+    from server.services.hunter.portal_vendors import ORACLE_SHARED_SERVICES, vendor_for_host
+
+    path = "/hcmUI/CandidateExperience/en/sites/CX/job/1"
+    for label in ORACLE_SHARED_SERVICES:
+        assert vendor_for_host(f"{label}.fa.us2.oraclecloud.com", path) is None, label
+    assert vendor_for_host("eeho.fa.us2.oraclecloud.com", path) == "oracle"
+    assert vendor_for_host("eeho.fa.us2.oraclecloud.com", "/x" + path) is None

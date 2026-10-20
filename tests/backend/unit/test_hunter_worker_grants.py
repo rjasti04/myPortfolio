@@ -59,6 +59,16 @@ def test_the_worker_cannot_record_a_submission_or_touch_evidence():
     assert not any(column.startswith("submitted_answers_") for column in updatable)
 
 
+def test_the_worker_cannot_reopen_a_sign_in_attempt():
+    # R98: one sign-in code per attempt rests on the broker's own stamps
+    # (revision `v5e6f7a8b9c0`), so no worker UPDATE list may name them.
+    for name, privileges in wg.HUNTER_GRANTS.items():
+        updatable = privileges.get("UPDATE", ())
+        assert updatable is not wg.ALL_COLUMNS, name
+        for column in ("sign_in_started_at", "sign_in_code_taken_at", "consecutive_login_failures"):
+            assert column not in updatable, (name, column)
+
+
 def test_nothing_deletes_and_nothing_is_table_wide_but_reads_and_appends():
     for grants in (wg.HUNTER_GRANTS, wg.PUBLIC_GRANTS):
         for name, privileges in grants.items():

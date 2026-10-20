@@ -28,7 +28,7 @@ from server.services.hunter import autopilot, broker
 from server.services.hunter import broker_protocol as protocol
 from server.services.hunter.common import utcnow
 from server.services.hunter.vault_crypto import build_context, sealer_for
-from tests.backend.hunter_automation_helpers import enable_worker
+from tests.backend.hunter_automation_helpers import enable_worker, set_profile
 from tests.backend.hunter_helpers import db_session, make_application
 from tests.backend.hunter_portal_helpers import (
     ORIGIN,
@@ -613,8 +613,9 @@ async def _op(op, **args):
     return await broker.dispatch(session_factory, op, args)
 
 
-async def _seal_vendor_code(user_id, value, kind="otp", *, account_id=None, application_id=None, sender="oraclecloud.com"):
-    code_id, now = uuid.uuid4(), utcnow()
+async def _seal_vendor_code(user_id, value, kind="otp", *, account_id=None, application_id=None, sender="oraclecloud.com",
+                            received_at=None):
+    code_id, now = uuid.uuid4(), received_at or utcnow()
     context = build_context(purpose="mail", user_id=user_id, owner_id=account_id or application_id,
                             secret_id=code_id, version=1, tenant=sender)
     blob = await sealer_for("mail").seal(value.encode("utf-8"), context)
@@ -688,13 +689,19 @@ async def test_portal_mail_code_per_vendor(async_client, monkeypatch):
     account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
                                            token="t-otp", password=None, auth_kind="magic_link")
     subject = _subject(account_id, "account")
-    await _seal_vendor_code(user.user_id, "518204", account_id=account_id)
+    await _seal_vendor_code(user.user_id, "100001", account_id=account_id)
     # No sign-in attempt in progress: an active account has no code to read.
     ok, code = await _op("mail_code", subject=subject, lease_token="t-otp", kind="otp", origin_host=ORACLE_HOST)
     assert (ok, code) == (False, protocol.LEASE_INVALID)
     ok, _ = await _op("portal_credentials", subject=subject, lease_token="t-otp", purpose="login",
                       origin=f"https://{ORACLE_HOST}")
     assert ok
+    # The code mailed before this attempt began is never this attempt's, and
+    # polling while nothing has arrived stamps nothing.
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-otp", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found == {"found": False}
+    assert (await get_account(account_id)).sign_in_code_taken_at is None
+    await _seal_vendor_code(user.user_id, "518204", account_id=account_id)
     for wrong in ({"kind": "link"}, {"kind": "otp", "origin_host": "evil.example"}):
         ok, code = await _op("mail_code", subject=subject, lease_token="t-otp", **wrong)
         assert not ok and code in (protocol.LEASE_INVALID, protocol.CODE_HOST_MISMATCH), wrong
@@ -720,6 +727,130 @@ async def test_portal_mail_code_per_vendor_under_an_application_lease(async_clie
     await _seal_vendor_code(user.user_id, "602911", account_id=account_id)
     ok, found = await _op("mail_code", subject=subject, lease_token=token, kind="otp", origin_host=ORACLE_HOST)
     assert ok and found["value"] == "602911"
+
+
+# --- S38/F1: one sign-in code per attempt rests on broker-only stamps ---------------------------
+
+
+async def _oracle_signing_in(async_client, monkeypatch, label, token="t-att"):
+    """An Oracle account whose attempt `portal_credentials('login')` has just started."""
+    user = await _vendor_user(async_client, monkeypatch, "oracle", label)
+    account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
+                                           token=token, password=None, auth_kind="magic_link")
+    subject = _subject(account_id, "account")
+    ok, _ = await _op("portal_credentials", subject=subject, lease_token=token, purpose="login",
+                      origin=f"https://{ORACLE_HOST}")
+    assert ok
+    return user, account_id, subject
+
+
+async def _unconsumed(account_id) -> set[str]:
+    async with db_session() as db:
+        rows = (await db.execute(select(HunterMailCode).where(
+            HunterMailCode.portal_account_id == account_id, HunterMailCode.consumed_at.is_(None),
+        ))).scalars().all()
+    return {str(row.id) for row in rows}
+
+
+async def _write_account(account_id, **values):
+    """A direct write, as the worker's own database role could make it."""
+    async with db_session() as db:
+        await db.execute(update(HunterPortalAccount).where(HunterPortalAccount.id == account_id).values(**values))
+        await db.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last_login_at", [None, "future"])
+async def test_a_worker_written_last_login_at_does_not_release_a_second_code(async_client, monkeypatch, last_login_at):
+    user, account_id, subject = await _oracle_signing_in(async_client, monkeypatch, f"f1-last-{last_login_at or 'none'}")
+    started = (await get_account(account_id)).sign_in_started_at
+    assert started is not None and (await get_account(account_id)).sign_in_code_taken_at is None
+    await _seal_vendor_code(user.user_id, "518204", account_id=account_id)
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found["value"] == "518204"
+    assert (await get_account(account_id)).sign_in_code_taken_at is not None
+    # `last_login_at` is in the worker's UPDATE grant; the attempt's stamps are not.
+    await _write_account(account_id, last_login_at=None if last_login_at is None else utcnow() + timedelta(days=1))
+    await _seal_vendor_code(user.user_id, "777001", account_id=account_id)
+    for _ in range(2):
+        ok, code = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+        assert (ok, code) == (False, protocol.LOGIN_BLOCKED)
+    assert len(await _unconsumed(account_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_code_received_before_the_attempt_is_never_released(async_client, monkeypatch):
+    user = await _vendor_user(async_client, monkeypatch, "oracle", "f1-early")
+    account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
+                                           password=None, auth_kind="magic_link")
+    application_id, token = await leased_application(user.user_id, apply_url=ORACLE_URL, target="oracle",
+                                                     portal_account_id=account_id)
+    subject = _subject(application_id)
+    await _seal_vendor_code(user.user_id, "111111", account_id=account_id, received_at=utcnow() - timedelta(minutes=1))
+    ok, _ = await _op("portal_credentials", subject=subject, lease_token=token, purpose="login",
+                      origin=f"https://{ORACLE_HOST}")
+    assert ok
+    for _ in range(2):
+        ok, found = await _op("mail_code", subject=subject, lease_token=token, kind="otp", origin_host=ORACLE_HOST)
+        assert ok and found == {"found": False}
+    account = await get_account(account_id)
+    assert account.sign_in_code_taken_at is None and len(await _unconsumed(account_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_mail_code_calls_release_at_most_one_code(async_client, monkeypatch):
+    user, account_id, subject = await _oracle_signing_in(async_client, monkeypatch, "f1-race")
+    for value in ("200001", "200002"):
+        await _seal_vendor_code(user.user_id, value, account_id=account_id)
+    results = await asyncio.gather(*(
+        _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST) for _ in range(3)
+    ))
+    released = [result for ok, result in results if ok and result.get("found")]
+    assert len(released) <= 1, results
+    for ok, result in results:
+        assert (ok and result.get("found")) or result in (protocol.LOGIN_BLOCKED, {"found": False}), results
+    # The test database is one shared SQLite connection, so a loser's rollback
+    # can undo the winner's uncommitted stamp; what is left after the race on
+    # separate connections is `test_hunter_broker_pg.py`'s to prove.
+
+
+@pytest.mark.asyncio
+async def test_a_reported_result_and_a_new_login_open_a_fresh_attempt(async_client, monkeypatch):
+    user, account_id, subject = await _oracle_signing_in(async_client, monkeypatch, "f1-fresh")
+    await _seal_vendor_code(user.user_id, "300001", account_id=account_id)
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found["value"] == "300001"
+    ok, _ = await _op("portal_login_result", subject=subject, lease_token="t-att", ok=True)
+    assert ok
+    # Reported: no attempt is open, so not even a new code is read.
+    await _seal_vendor_code(user.user_id, "300002", account_id=account_id)
+    ok, code = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert (ok, code) == (False, protocol.LEASE_INVALID)
+    ok, _ = await _op("portal_credentials", subject=subject, lease_token="t-att", purpose="login",
+                      origin=f"https://{ORACLE_HOST}")
+    assert ok
+    assert (await get_account(account_id)).sign_in_code_taken_at is None
+    # 300002 arrived before this attempt began; the next one is the attempt's.
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found == {"found": False}
+    await _seal_vendor_code(user.user_id, "300003", account_id=account_id)
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found["value"] == "300003"
+    ok, code = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert (ok, code) == (False, protocol.LOGIN_BLOCKED)
+
+
+@pytest.mark.asyncio
+async def test_a_stale_attempt_releases_nothing(async_client, monkeypatch):
+    user, account_id, subject = await _oracle_signing_in(async_client, monkeypatch, "f1-stale")
+    long_ago = utcnow() - broker.SIGN_IN_WINDOW - timedelta(minutes=1)
+    # The broker's own stamp, aged: the worker cannot write it, time can.
+    await _write_account(account_id, sign_in_started_at=long_ago)
+    await _seal_vendor_code(user.user_id, "400001", account_id=account_id)
+    ok, code = await _op("mail_code", subject=subject, lease_token="t-att", kind="otp", origin_host=ORACLE_HOST)
+    assert (ok, code) == (False, protocol.LEASE_INVALID)
+    assert len(await _unconsumed(account_id)) == 1
+    assert (await get_account(account_id)).sign_in_code_taken_at is None
 
 
 async def _greenhouse_app(user_id, status, *, company, title="Backend Engineer", job_id=None):
@@ -800,6 +931,28 @@ async def test_portal_status_rows_need_a_mygreenhouse_lease_and_good_rows(async_
     monkeypatch.setattr(broker.settings, "HUNTER_PORTAL_AUTOMATION_ENABLED", False)
     ok, refused = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=[])
     assert (ok, refused) == (False, protocol.NOT_AVAILABLE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdrawn, code", [
+    ("consent", protocol.NOT_AVAILABLE),
+    ("opt_in", protocol.NOT_AVAILABLE),
+    ("bot_access", protocol.BOT_ACCESS_DISABLED),
+])
+async def test_portal_status_rows_pass_the_vendor_gate_first(async_client, monkeypatch, withdrawn, code):
+    user, subject = await _mygreenhouse(async_client, monkeypatch, f"broker-mgh-gate-{withdrawn}")
+    await _greenhouse_app(user.user_id, "submitted", company="Acme", job_id="4012345")
+    rows = [{"company": "Acme", "title": "Backend Engineer", "status": "Offer",
+             "url": "https://boards.greenhouse.io/acme/jobs/4012345"}]
+    if withdrawn == "consent":
+        await open_vendor_gate(monkeypatch, user.user_id, "mygreenhouse", version="2026-01-01.00000000")
+    elif withdrawn == "opt_in":
+        await set_profile(user.user_id, portal_automation={"mygreenhouse": {"enabled": False}})
+    else:
+        await _write_account(uuid.UUID(subject["id"]), bot_access_enabled=False)
+    ok, refused = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=rows)
+    assert (ok, refused) == (False, code)
+    assert await _suggestions(user.user_id) == []
 
 
 @pytest.mark.asyncio

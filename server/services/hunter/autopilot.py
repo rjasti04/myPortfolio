@@ -32,7 +32,7 @@ from typing import Callable, Optional
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from server.config import settings
 from server.models.hunter import (
@@ -626,7 +626,17 @@ async def unreported_login_sweep(session_factory: Callable, now: datetime) -> No
     report can be lost (a dropped lease, a restart, a crash). An `active` account
     still holding that spent attempt a job's whole budget later gets what a
     reported failure gets: `needs_attention`, the bot off, and the applications
-    waiting on it back with the user. Fail closed, never a second attempt."""
+    waiting on it back with the user. Fail closed, never a second attempt.
+
+    The attempt's age is the broker's own `sign_in_started_at`, which the worker
+    cannot write; `last_login_at` is in its UPDATE grant, so a compromised worker
+    could hold it in the future to keep a spent attempt from ever failing. A
+    spent attempt with no broker stamp (one from before the stamp existed) is
+    failed at once."""
+    stale = or_(
+        HunterPortalAccount.sign_in_started_at.is_(None),
+        HunterPortalAccount.sign_in_started_at <= now - UNREPORTED_LOGIN_GRACE,
+    )
     async with session_factory() as db:
         user_ids = list(
             (
@@ -635,7 +645,7 @@ async def unreported_login_sweep(session_factory: Callable, now: datetime) -> No
                     .where(
                         HunterPortalAccount.state == "active",
                         HunterPortalAccount.consecutive_login_failures >= 1,
-                        HunterPortalAccount.last_login_at <= now - UNREPORTED_LOGIN_GRACE,
+                        stale,
                     )
                     .distinct()
                 )
@@ -651,7 +661,7 @@ async def unreported_login_sweep(session_factory: Callable, now: datetime) -> No
                     HunterPortalAccount.user_id == user_id,
                     HunterPortalAccount.state == "active",
                     HunterPortalAccount.consecutive_login_failures >= 1,
-                    HunterPortalAccount.last_login_at <= now - UNREPORTED_LOGIN_GRACE,
+                    stale,
                 )
             )
         ).scalars().all()
