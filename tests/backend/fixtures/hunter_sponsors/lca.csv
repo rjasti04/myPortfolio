@@ -1,0 +1,11 @@
+CASE_NUMBER,CASE_STATUS,VISA_CLASS,JOB_TITLE,SOC_TITLE,EMPLOYER_NAME,WORKSITE_STATE,WAGE_RATE_OF_PAY_FROM,WAGE_UNIT_OF_PAY
+I-1,Certified,H-1B,Software Engineer,Software Developers,ACME CORP,CA,"$100,000.00",Year
+I-2,Certified - Withdrawn,H-1B,software engineer,Software Developers,Acme Corp,CA,50.00,Hour
+I-3,Denied,H-1B,Data Analyst,Data Scientists,ACME CORP,TX,"2,000",Week
+I-4,Withdrawn,H-1B,Manager,Managers,ACME CORP,CA,"4,000",Bi-Weekly
+I-5,Certified,H-1B,Engineer II,Software Developers,ACME CORP,CA,"10,000",Month
+I-6,Certified,H-1B,Engineer III,Software Developers,ACME CORP,CA,"9,000",Fortnight
+I-7,Certified,E-3 Australian,Software Engineer,Software Developers,ACME CORP,CA,"120,000",Year
+I-8,Certified,H-1B1 Chile,Software Engineer,Software Developers,GLOBEX LLC,NY,"120,000",Year
+I-9,Certified,H-1B,Researcher,Scientists,,NY,"90,000",Year
+I-10,Certified,H-1B,Analyst,Analysts,Globex LLC,NY,"80,000",Year

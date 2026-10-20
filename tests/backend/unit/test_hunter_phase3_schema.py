@@ -10,7 +10,8 @@ import copy
 import uuid
 
 import pytest
-from sqlalchemy import update
+import pytest_asyncio
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 
 from server.models.hunter import (
@@ -131,6 +132,17 @@ ACCEPTED = [
 async def _add(row):
     async with db_session() as db:
         db.add(row)
+        await db.commit()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _no_sponsor_rows_left_behind():
+    """The sponsor tables are global, so a row left here would switch R118's
+    filter on for every later test in the run."""
+    yield
+    async with db_session() as db:
+        await db.execute(delete(HunterSponsorEmployer))
+        await db.execute(delete(HunterSponsorImport))
         await db.commit()
 
 

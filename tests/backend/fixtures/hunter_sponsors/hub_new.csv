@@ -1,0 +1,4 @@
+﻿ fiscal  year ,EMPLOYER (PETITIONER) NAME,Tax ID,Industry (NAICS) Code,Petitioner City,Petitioner State,Petitioner Zip Code,New Employment Approval,New Employment Denial,Continuation Approval,Continuation Denial,Change with Same Employer Approval,Change with Same Employer Denial,New Concurrent Approval,New Concurrent Denial,Change of Employer Approval,Change of Employer Denial,Amended Approval,Amended Denial
+2024,Acme Payments Inc.,1234,54,AUSTIN,TX,78701,10,1,20,2,"1,000",3,4,0,5,1,6,0
+2024,Initech,4321,54,DALLAS,TX,75201,1,0,0,0,0,0,0,0,0,0,0,0
+2024,Inc.,1,54,DALLAS,TX,75201,1,0,0,0,0,0,0,0,0,0,0,0

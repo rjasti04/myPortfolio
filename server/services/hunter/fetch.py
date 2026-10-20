@@ -18,6 +18,10 @@ built as an SSRF guard first and a fetcher second:
 LinkedIn gets exactly one GET of its public guest posting endpoint; a 999,
 429, 403 or a sign-in wall ends it with `jd_text_required` and no retry. An
 indeed.com URL is never fetched at all. Hunter never signs in to either.
+
+A company brief may read one page summary from Wikipedia's REST API
+(`en.wikipedia.org/api/rest_v1/page/summary/...`, R115); the rest of that host
+stays refused.
 """
 
 import asyncio
@@ -44,6 +48,9 @@ EXACT_HOSTS = frozenset({
 SUFFIX_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com", ".icims.com", ".taleo.net")
 LINKEDIN_HOST = "www.linkedin.com"
 LINKEDIN_GUEST_PATH = "/jobs-guest/jobs/api/jobPosting/"
+# Company briefs read one Wikipedia REST summary (R115); no other path there.
+WIKIPEDIA_HOST = "en.wikipedia.org"
+WIKIPEDIA_SUMMARY_PATH = "/api/rest_v1/page/summary/"
 NEVER_FETCHED = ("indeed.com",)
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -131,6 +138,8 @@ def host_allowed(url: str) -> bool:
         return True
     if host == LINKEDIN_HOST:
         return parts.path.startswith(LINKEDIN_GUEST_PATH)
+    if host == WIKIPEDIA_HOST:
+        return parts.path.startswith(WIKIPEDIA_SUMMARY_PATH) and len(parts.path) > len(WIKIPEDIA_SUMMARY_PATH)
     return any(host.endswith(suffix) and len(host) > len(suffix) for suffix in SUFFIX_HOSTS)
 
 

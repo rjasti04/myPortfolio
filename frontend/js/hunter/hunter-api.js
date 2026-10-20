@@ -112,6 +112,8 @@ export const MESSAGES = {
   unsupported_language: "Hunter does not translate into that language.",
   no_structured_resume: "Hunter could not read the sections of this resume. Open it in Resumes first.",
   unknown_layout: "The sponsor file's columns were not recognised, so nothing was imported.",
+  jd_text_required: "Paste the job description for this application first.",
+  prep_failed: "Hunter could not prepare this just now. Try again in a minute.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */
