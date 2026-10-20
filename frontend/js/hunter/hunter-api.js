@@ -114,6 +114,8 @@ export const MESSAGES = {
   unknown_layout: "The sponsor file's columns were not recognised, so nothing was imported.",
   jd_text_required: "Paste the job description for this application first.",
   prep_failed: "Hunter could not prepare this just now. Try again in a minute.",
+  translation_failed: "Hunter could not translate this just now. Try again in a minute.",
+  docx_unavailable: "Only a translated resume can be downloaded as a Word file.",
 };
 
 /** The 409 codes that mean "someone else moved this first". */
