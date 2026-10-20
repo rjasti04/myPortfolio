@@ -900,19 +900,25 @@ the target's next request.
 ## Hunter 🔒
 
 Hunter is the staff job-application copilot (ADR-027): a separate page,
-`/hunter.html`, over four routers: `server/routes/hunter_routes.py`;
+`/hunter.html`, over nine routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
-`hunter_discovery_routes.py` (board-polling status and poll-now); and
-`hunter_export_routes.py` (the export and the follow-ups). Its tables live in
+`hunter_discovery_routes.py` (board-polling status and poll-now);
+`hunter_export_routes.py` (the export and the follow-ups); and Phase 3's five -
+`hunter_insights_routes.py` (resume experiments and retargeting),
+`hunter_network_routes.py` (contacts), `hunter_prep_routes.py` (interview
+practice and company briefs), `hunter_sponsor_routes.py` (H-1B / LCA sponsor
+data) and `hunter_language_routes.py` (translation and LinkedIn text). Its tables live in
 their own `hunter` schema (`docs/DATABASE.md`), and its threat model is the
 "Hunter" section of `docs/SECURITY.md`.
 
 **Automatic submission is a switch, not a route set.** Every route below is
 always mounted. The API schedules work for the isolated browser worker that
 submits (ADR-028) only while the operator has set `HUNTER_WORKER_ENABLED`
-(default `false`), and Workday portal automation additionally needs
-`HUNTER_PORTAL_AUTOMATION_ENABLED` (default `false`). With the first off, `available_modes` omits `auto_strong` and
+(default `false`), and portal automation (Workday, and Phase 3's experimental
+iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse)
+additionally needs `HUNTER_PORTAL_AUTOMATION_ENABLED` (default `false`) and the
+user's own opt-in and consent per vendor. With the first off, `available_modes` omits `auto_strong` and
 `auto_all`, and approving an application leaves it in `awaiting_submission`
 (`adapter_not_available`) for the user to submit. Board polling is not behind
 it: the discovery loop has no switch of its own and runs whatever
@@ -920,7 +926,7 @@ it: the discovery loop has no switch of its own and runs whatever
 routes: it reaches the API process through a Unix-socket secrets broker, which
 is not HTTP and is not in the OpenAPI schema.
 
-**Gate.** `require_superuser` is set once on each of the four Hunter routers, so
+**Gate.** `require_superuser` is set once on each of the nine Hunter routers, so
 a route added later inherits it: anonymous → 401, a regular user → 403, the
 configured admin and delegated superusers → 2xx. The role is read from the live
 user row on every request (ADR-026), and revoking the grant or deleting the
@@ -935,7 +941,7 @@ CI.
 | Tier | What it takes |
 | :--- | :--- |
 | **Staff** | `require_superuser` — every route below that is not marked otherwise |
-| **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, a vault export, a forget, saving a password the user typed, turning an automatic mode on (from a non-automatic one, on the profile or as a search's override) or confirming it, resuming a paused automation, enabling Workday automation, or turning an account's bot access on - and is spent by it; without one → 403 `step_up_required`. A route that needs one only for some requests checks its other refusals first and spends the grant last |
+| **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, a vault export, a forget, saving a password the user typed, turning an automatic mode on (from a non-automatic one, on the profile or as a search's override) or confirming it, resuming a paused automation, enabling a portal vendor's automation, or turning an account's bot access on - and is spent by it; without one → 403 `step_up_required`. A route that needs one only for some requests checks its other refusals first and spends the grant last |
 | **Cookie-bound** | No bearer token. Only the Gmail and Microsoft OAuth callbacks, each bound to the browser that started the flow |
 
 The per-user limits are counted in the database rather than by the per-IP
@@ -943,7 +949,11 @@ middleware, because they bound a signed-in user, not an address: link intake
 `HUNTER_LINKS_PER_HOUR` (60/hour), reveals `HUNTER_REVEALS_PER_HOUR`
 (10/hour), application exports `HUNTER_EXPORTS_PER_HOUR` (10/hour), "poll now"
 (one request per search per 10 minutes), and each user's daily AI budget under
-`HUNTER_AI_DAILY_CEILING_CENTS`. `POST /hunter/step-up` is on the per-IP auth
+`HUNTER_AI_DAILY_CEILING_CENTS`. Phase 3 adds per-local-day caps on practice
+sessions `HUNTER_PREP_SESSIONS_PER_DAY` (10), company briefs
+`HUNTER_BRIEFS_PER_DAY` (10) and translations plus LinkedIn text together
+`HUNTER_TRANSLATIONS_PER_DAY` (20), and a ceiling of 2,000 contacts per user;
+every Phase-3 Bedrock call still goes through the same daily AI budget. `POST /hunter/step-up` is on the per-IP auth
 budget as well. Error `detail`s are stable codes, not prose, so the page can
 branch on them; the automation ones are tabulated under
 [Automation codes](#automation-codes).
@@ -954,12 +964,12 @@ branch on them; the automation ones are tabulated under
 | :--- | :--- | :--- |
 | `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
 | `GET /hunter/vault/accounts` | Staff | Portal accounts without any secret material, plus `operator_access_notice`. Each carries `state` (`pending_creation`, `awaiting_verification`, `active`, `needs_attention`, `locked_out`, `user_managed` or `deletion_requested`; a forgotten account is not listed), `bot_access_enabled`, `status_checks_enabled`, `last_status_check_at` and `next_status_check_at` |
-| `POST /hunter/vault/accounts` → 201 | Staff; **step-up** for `mode: "import"` | `mode: "import"` seals the password given; `"generate"` makes a 20-character one and returns it once as `generated_password`. LinkedIn and Indeed → 422 `unsupported_portal`; a duplicate → 409 `portal_account_exists`, both checked before the grant is spent; then the caller's own rjasti.com password → 422 `password_reuse_refused`. The step-up comes first so that refusal cannot be used to test guesses at the password. A breached import sets `rotation_recommended` |
+| `POST /hunter/vault/accounts` → 201 | Staff; **step-up** for `mode: "import"` | `mode: "import"` seals the password given; `"generate"` makes a 20-character one and returns it once as `generated_password`. LinkedIn and Indeed → 422 `unsupported_portal`; a duplicate → 409 `portal_account_exists`, both checked before the grant is spent; then the caller's own rjasti.com password → 422 `password_reuse_refused`. The step-up comes first so that refusal cannot be used to test guesses at the password. A breached import sets `rotation_recommended`. For an email-code vendor (`oracle`, `mygreenhouse`) an import may carry no password: it spends no step-up, seals nothing, and writes an `active` account with `auth_kind: "magic_link"` and bot access **off** - turning that on is the step-up |
 | `POST /hunter/vault/accounts/{id}/rotate` | Staff; **step-up** for `mode: "import"` | Seals a new version and retires the old one, which is purged after 30 days. Rotating to a typed password is held to the same rules as an import |
 | `POST /hunter/vault/accounts/{id}/reveal` | **Step-up** · 10/hour | `login_url`, `login_email`, `username`, `password`, with `Cache-Control: no-store`. Audited, and emailed to the account. Over the limit → 429 `reveal_rate_limited`; 404 for an account with no current password, such as one generated for a Workday account the worker has yet to create (neither reveal nor export reads a `pending` secret) |
 | `POST /hunter/vault/export` | **Step-up** | A Bitwarden-format CSV attachment, `no-store`, with formula-leading cells neutralised. Audited and emailed |
 | `DELETE /hunter/vault/accounts/{id}` → 204 | **Step-up** | Forget: deletes every sealed secret of the account and keeps an emptied tombstone, because applications still point at it. Any lease a worker holds on the account is cleared, and applications waiting on it (`awaiting_verification`, `scheduled`) go back to `awaiting_submission (adapter_not_available)` |
-| `POST /hunter/vault/accounts/{id}/bot-access` | Staff; **step-up** to turn on | `{enabled}` → the account. Whether the worker may sign in to the portal with it. Turning it on clears the one-attempt failure counter and returns an account a failed sign-in left in `needs_attention` to `active`; one that timed out or met an unrecognised consent text stays where it is. Turning it off is free. 404 for another user's or a forgotten account; 409 `invalid_transition` for one in `deletion_requested`. The route does not consult `HUNTER_PORTAL_AUTOMATION_ENABLED`; the broker refuses every portal operation while it is off. Bot access alone starts nothing: the worker claims an account's jobs (`account_create`, `account_verify`, `status_check`) only for a user whose own Workday opt-in and unexpired 30-day portal consent hold, who is active and not deleted, and whose profile is not paused or admin-suspended - all judged in the claim query - and `account_create` and `status_check` also need this switch on |
+| `POST /hunter/vault/accounts/{id}/bot-access` | Staff; **step-up** to turn on | `{enabled}` → the account. Whether the worker may sign in to the portal with it. Turning it on clears the one-attempt failure counter and returns an account a failed sign-in left in `needs_attention` to `active`; one that timed out or met an unrecognised consent text stays where it is. Turning it off is free. 404 for another user's or a forgotten account; 409 `invalid_transition` for one in `deletion_requested`. The route does not consult `HUNTER_PORTAL_AUTOMATION_ENABLED`; the broker refuses every portal operation while it is off. Bot access alone starts nothing: the worker claims an account's jobs (`account_create`, `account_verify`, `status_check`) only for a user whose own opt-in and unexpired 30-day consent for the account's vendor hold, who is active and not deleted, and whose profile is not paused or admin-suspended - all judged in the claim query - and `account_create` and `status_check` also need this switch on |
 | `PATCH /hunter/vault/accounts/{id}/status-checks` | Staff | `{enabled}` → the account. Whether the worker reads the account's Candidate Home on a schedule (`HUNTER_PORTAL_STATUS_INTERVAL_HOURS`, default 12) and records the status changes it finds as suggestions. While `HUNTER_WORKER_ENABLED` is on, the autopilot applies a pending `portal` suggestion at confidence exactly 1.00 only when it moves a portal application (one with a portal account) from the status the suggestion names to `interviewing`, `offer`, `rejected` or `withdrawn` and the state machine allows it; `submitted` and `responded` are never applied, and everything else waits in `GET /hunter/suggestions`. Turning it on for an `active` account makes the first check due now; turning it off clears `next_status_check_at`. A check is claimed only while the account's bot access is on and under the user-side conditions of `bot-access`, so with bot access off a scheduled check never runs. Audited. The 404 and 409 of `bot-access` |
 
 Anything that seals or opens a portal password answers 503
@@ -978,17 +988,17 @@ Anything that seals or opens a portal password answers 503
 | `PATCH /hunter/documents/{id}` | Staff | `{label}`, stripped, then 1–120 characters (a blank label → 422). Masters only: a tailored copy → 409 `not_a_master`; a locked master → 409 `document_locked`; someone else's → 404. Returns the document |
 | `POST /hunter/documents/{id}/activate` | Staff | Makes a master the one active master, in one transaction |
 | `DELETE /hunter/documents/{id}` → 204 | Staff | Takes its unlocked tailored copies with it and clears references from searches and unapproved applications; a job in `ready_for_review` or `needs_input` whose draft is deleted moves back to `queued` (an event with `via: document_deleted`). Deleting the default resume leaves none active. 409 `document_in_use` when the list says `deletable: false` |
-| `GET /hunter/searches` · `POST /hunter/searches` → 201 · `PATCH` / `DELETE /hunter/searches/{id}` | Staff; **step-up** to turn an automatic override on | Saved search criteria, and the public job boards discovery polls for new matches - only while the search is not paused and the user's Hunter profile is neither paused nor admin-suspended, so pausing automation stops board discovery too. `criteria` adds `boards` (up to 50 of `{ats, token, region}`: `ats` is `greenhouse`, `lever` or `ashby`; `token` 1–100 letters, digits, `-` or `_`, starting alphanumeric, lower-cased for Greenhouse and Lever; `region` is `global` or `eu`, and only Lever accepts `eu`: a Greenhouse or Ashby board with any other region → 422; duplicates collapse), `hide_ghost` (default true) and `require_salary` (default false). A stored row without them reads with those defaults. `poll_interval_minutes` is 60–1440, default 360 (a board polled for several searches uses the shortest); `PATCH` takes `paused`. An `apply_mode_override` of `auto_strong` or `auto_all` needs the worker (409 `phase_unavailable`) and a live automation consent (422 `terms_not_acknowledged`), and setting an automatic override on a search that did not already have one spends a step-up, last. 409 `search_name_taken`; 422 `master_document_not_found` |
+| `GET /hunter/searches` · `POST /hunter/searches` → 201 · `PATCH` / `DELETE /hunter/searches/{id}` | Staff; **step-up** to turn an automatic override on | Saved search criteria, and the public job boards discovery polls for new matches - only while the search is not paused and the user's Hunter profile is neither paused nor admin-suspended, so pausing automation stops board discovery too. `criteria` adds `boards` (up to 50 of `{ats, token, region}`: `ats` is `greenhouse`, `lever` or `ashby`; `token` 1–100 letters, digits, `-` or `_`, starting alphanumeric, lower-cased for Greenhouse and Lever; `region` is `global` or `eu`, and only Lever accepts `eu`: a Greenhouse or Ashby board with any other region → 422; duplicates collapse), `hide_ghost` (default true), `require_salary` (default false) and `require_sponsor` (default false: with sponsor data loaded, a discovered posting whose company has no `exact` or `likely` sponsor match is `filtered_out (sponsor_unknown)`; with none loaded it does nothing - see [Sponsor data](#sponsor-data)). A stored row without them reads with those defaults. `poll_interval_minutes` is 60–1440, default 360 (a board polled for several searches uses the shortest); `PATCH` takes `paused`. An `apply_mode_override` of `auto_strong` or `auto_all` needs the worker (409 `phase_unavailable`) and a live automation consent (422 `terms_not_acknowledged`), and setting an automatic override on a search that did not already have one spends a step-up, last. 409 `search_name_taken`; 422 `master_document_not_found` |
 
 ### Intake and applications
 
 | Route | Tier | Returns or changes |
 | :--- | :--- | :--- |
-| `POST /hunter/links` → 201 | Staff · 60/hour | `{url, title?, text?, apply_href?, via}` from a paste, the share target or the bookmarklet. Normalises and classifies the link to a canonical key; a link Hunter already has → **200** with the existing application's status. An `apply_href` is kept as the posting's apply link only when it leads to a known ATS or stays on the shared link's host. The job description is fetched only from the allowlisted ATS hosts (`docs/SECURITY.md`); LinkedIn gets one guest GET, Indeed is never fetched, and either can land in `needs_input` for pasted text. Over the limit → 429 `link_rate_limited` |
+| `POST /hunter/links` → 201 | Staff · 60/hour | `{url, title?, text?, apply_href?, via}` from a paste, the share target, the bookmarklet or the browser extension (`via: "extension"`, which reaches this route through the share target, never by itself - ADR-029). Normalises and classifies the link to a canonical key; a link Hunter already has → **200** with the existing application's status. An `apply_href` is kept as the posting's apply link only when it leads to a known ATS or stays on the shared link's host. The job description is fetched only from the allowlisted ATS hosts (`docs/SECURITY.md`); LinkedIn gets one guest GET, Indeed is never fetched, and either can land in `needs_input` for pasted text. Over the limit → 429 `link_rate_limited` |
 | `GET /hunter/postings` | Staff | Postings with their fit score and its reasons |
-| `GET /hunter/applications?status=` · `GET /hunter/applications/{id}` | Staff | The list (an unknown `status` → 422 `unknown_status`) is the Kanban board's data: up to 500 applications, most recently changed first, and `counts` per status over all of the user's applications. Each item carries `allowed_moves`, the targets of the board's "Move to" menu (see `…/move`). One application comes with its posting, package, diff, answers plan, events, `executor` (`user`, `form_bot` or `portal_bot`), `scheduled_at`, `allowed_actions` (which can include `unschedule` and `resolve_uncertain`) and `allowed_outcomes` - the outcomes the state machine allows from the current status (`outcome` is in `allowed_actions` exactly when this is non-empty). Each diff item carries `section_label`, computed when read from the tailored resume: `Summary`, `{title} · {employer}` (else `Experience {n}`) or `Project · {name}` (else `Project {n}`) |
+| `GET /hunter/applications?status=` · `GET /hunter/applications/{id}` | Staff | The list (an unknown `status` → 422 `unknown_status`) is the Kanban board's data: up to 500 applications, most recently changed first, and `counts` per status over all of the user's applications. Each item carries `allowed_moves`, the targets of the board's "Move to" menu (see `…/move`), and `company_key`, the per-company key the review card uses for its contact count and sponsor chip. One application comes with its posting, package, diff, answers plan, events, `executor` (`user`, `form_bot` or `portal_bot`), `scheduled_at`, `allowed_actions` (which can include `unschedule` and `resolve_uncertain`) and `allowed_outcomes` - the outcomes the state machine allows from the current status (`outcome` is in `allowed_actions` exactly when this is non-empty). Each diff item carries `section_label`, computed when read from the tailored resume: `Summary`, `{title} · {employer}` (else `Experience {n}`) or `Project · {name}` (else `Project {n}`) |
 | `POST /hunter/applications/{id}/tailor` | Staff · AI budget | `{rewrite_level?, master_document_id?, jd_text?, version?}`. Builds the package: the tailored resume, verified for its level, plus the answers plan. Output the verifier rejects builds nothing and parks the application in `needs_input` (`tailoring_rejected`). 409 `no_master_resume`; 429 `ai_budget_exhausted`, or `ai_busy` when the Bedrock slots are taken; 502 `tailoring_failed` when the model call or its output's shape fails |
-| `POST /hunter/applications/{id}/approve` | Staff | `{package_sha256, accepted_claims[], version?}`: the hash of the package as reviewed, and a tick for every unverified L3 claim. 409 `snapshot_mismatch` or `l3_claims_unacknowledged`. The approval locks the document and then hands the submission on, by the effective mode (the search's `apply_mode_override`, else the profile's; `paused` while paused; `review_each` for an automatic mode whose consent lapsed). With the worker enabled and `review_each`, `review_documents`, `auto_strong` or `auto_all`: `scheduled` at the pace's next slot (`scheduled_at`) for an employer-hosted Greenhouse, Lever or Ashby form (`executor` `form_bot`) or, with `portal_automation_available`, a Workday application whose portal account is `active` with bot access on (`portal_bot`); `awaiting_verification (portal_account_pending)` for that Workday application when its account is still to be created (approval writes it, with a generated password) or verified; `awaiting_submission (company_cap)` when the pace refuses for the company's caps (`adapter_not_available` for an empty active-hours window). Anything else - the worker off, `copilot`, a pause, a LinkedIn, Indeed or embedded form, a Workday gate that is closed - is `awaiting_submission (adapter_not_available)`, for the user to submit. Under an automatic mode each approval counts down `warmup_remaining` |
+| `POST /hunter/applications/{id}/approve` | Staff | `{package_sha256, accepted_claims[], version?}`: the hash of the package as reviewed, and a tick for every unverified L3 claim. 409 `snapshot_mismatch` or `l3_claims_unacknowledged`. The approval locks the document and then hands the submission on, by the effective mode (the search's `apply_mode_override`, else the profile's; `paused` while paused; `review_each` for an automatic mode whose consent lapsed). With the worker enabled and `review_each`, `review_documents`, `auto_strong` or `auto_all`: `scheduled` at the pace's next slot (`scheduled_at`) for an employer-hosted Greenhouse, Lever or Ashby form (`executor` `form_bot`) or, with that vendor's portal automation available, a portal application (Workday, iCIMS, SuccessFactors, Taleo or Oracle) whose portal account is `active` with bot access on (`portal_bot`) - an Oracle account, which signs in by mailed code, is written `active` (`magic_link`, no secret) on the spot; `awaiting_verification (portal_account_pending)` for an application on a vendor that creates accounts when its account is still to be created (approval writes it, with a generated password) or verified; `awaiting_submission (company_cap)` when the pace refuses for the company's caps (`adapter_not_available` for an empty active-hours window). Anything else - the worker off, `copilot`, a pause, a LinkedIn, Indeed or embedded form, a portal vendor whose gate is closed - is `awaiting_submission (adapter_not_available)`, for the user to submit. Under an automatic mode each approval counts down `warmup_remaining` |
 | `POST /hunter/applications/{id}/applied` | Staff | "I applied" → `submitted`: pins the exact locked document and seals the answers sent (503 `answers_vault_not_configured` without the answers key) |
 | `POST /hunter/applications/{id}/outcome` · `POST /hunter/applications/{id}/skip` | Staff | Records an outcome, or skips |
 | `POST /hunter/applications/{id}/unschedule` | Staff | `{version?}` → the application. `scheduled` → `ready_for_review`, clearing the approval (snapshot hash, `approved_at`, `approved_by`, `scheduled_at`; `executor` back to `user`) and writing an `unscheduled` event; approving again schedules afresh. Any other status, `submitting` above all, where the worker already holds the lease → 409 `not_scheduled` |
@@ -999,7 +1009,7 @@ Every transition is a compare-and-set on `(status, version)` that writes one
 `application_events` row: a stale `version` → 409 `version_conflict`, a move
 the state machine does not allow → 409 `invalid_transition`. The statuses
 automatic submission adds are `scheduled`, `awaiting_verification` (waiting for
-a Workday account), `submitting` (the worker holds the lease; no user route
+a portal account), `submitting` (the worker holds the lease; no user route
 touches it) and `submit_uncertain`. Reaching `responded`, `interviewing`, `offer`,
 `rejected` or `withdrawn` by any route ends the application's follow-up
 reminders.
@@ -1011,11 +1021,11 @@ returns the same `AutomationStatusOut` as `GET /hunter/automation/status`.
 
 | Route | Tier | Returns or changes |
 | :--- | :--- | :--- |
-| `GET /hunter/automation/status` | Staff | `no-store`. `worker_enabled` (the operator's switch); `worker_online` and `last_ping_at` (the worker's last ping through the broker, online within 60 seconds); `consent_state` - `ok`, `expiring` (5 days or fewer left) or `expired`, which is also what a user who never confirmed gets - with `consent_expires_at` (null when never confirmed); `paused_at` and `paused_reason`; `warmup_remaining`; `effective_mode` - the profile's `apply_mode`, `paused` while the mode, a pause or an admin suspension says so, and `review_each` for an automatic mode whose consent lapsed; `next_slot`, when the pace next allows a submission (null when the pace refuses or the worker is off); `clicks_today`, the submit clicks in the user's local day. Workday's gate: `portal_automation_offered` (the operator's `HUNTER_PORTAL_AUTOMATION_ENABLED`), `portal_automation_enabled` (the user's own opt-in), `portal_automation_available` (both, plus an unexpired consent), and the consent the user must accept - `portal_consent_text`, `portal_consent_version` and `portal_consent_expires_at` |
+| `GET /hunter/automation/status` | Staff | `no-store`. `worker_enabled` (the operator's switch); `worker_online` and `last_ping_at` (the worker's last ping through the broker, online within 60 seconds); `consent_state` - `ok`, `expiring` (5 days or fewer left) or `expired`, which is also what a user who never confirmed gets - with `consent_expires_at` (null when never confirmed); `paused_at` and `paused_reason`; `warmup_remaining`; `effective_mode` - the profile's `apply_mode`, `paused` while the mode, a pause or an admin suspension says so, and `review_each` for an automatic mode whose consent lapsed; `next_slot`, when the pace next allows a submission (null when the pace refuses or the worker is off); `clicks_today`, the submit clicks in the user's local day. Workday's gate: `portal_automation_offered` (the operator's `HUNTER_PORTAL_AUTOMATION_ENABLED`), `portal_automation_enabled` (the user's own opt-in), `portal_automation_available` (both, plus an unexpired consent), and the consent the user must accept - `portal_consent_text`, `portal_consent_version` and `portal_consent_expires_at`, kept for Workday as in Phase 2. `portal_vendors[]`, Workday first then `icims`, `successfactors`, `taleo`, `oracle` and `mygreenhouse`: `{vendor, label, applies (false for MyGreenhouse, which only reads statuses), experimental, enabled, available, consent_text, consent_version, consent_expires_at}` - each vendor's own consent wording and the version `PUT /hunter/portal-automation` expects back |
 | `POST /hunter/automation/confirm` | **Step-up** | `{automation_terms_ack}`. Refreshes the automatic-mode consent, which lasts `HUNTER_CONSENT_MAX_AGE_DAYS` (default 30), without changing `apply_mode`; the first confirmation also starts a warm-up of 5 user approvals. Refused in order: the worker off → 409 `phase_unavailable`; `automation_terms_ack` not `true` → 422 `terms_not_acknowledged`; no fresh step-up → 403 `step_up_required`. Audited |
 | `POST /hunter/automation/pause` | Staff | Always allowed and idempotent: stopping is never the risky direction. Sets `paused_at` with `paused_reason` `user` and returns every `scheduled` application to `ready_for_review` (an `unscheduled` event each). A pause already set for `account_inactive` or `auto_anomaly` keeps its reason |
 | `POST /hunter/automation/resume` | **Step-up** when paused | Not paused → the status, no step-up. Paused for `account_inactive`, the account lifecycle's pause, → 409 `paused`. Otherwise clears the pause, audited; clearing an `auto_anomaly` pause - any uncertain submission, or three worker anomalies in a row - restarts a warm-up of 3 approvals |
-| `PUT /hunter/portal-automation` | **Step-up** to enable | `{vendor: "workday", enabled, consent_version?}`; any other `vendor` → 422. Enabling is refused in order: the operator's switch off → 409 `portal_automation_disabled`; `consent_version` not the current `portal_consent_version` → 422 `portal_consent_required`; no fresh step-up → 403. It stores the opt-in and the consent, which lasts 30 days and stops counting the moment the consent wording changes (the version is derived from it). Disabling is free. Audited |
+| `PUT /hunter/portal-automation` | **Step-up** to enable | `{vendor, enabled, consent_version?}`. `vendor` is any registry vendor Hunter applies through - `workday`, `icims`, `successfactors`, `taleo`, `oracle` - or `mygreenhouse` (status checks only); anything else → 422 `unknown_vendor`, checked first. Enabling is refused in order: the operator's switch off → 409 `portal_automation_disabled`; `consent_version` not that vendor's current version (its `portal_vendors[].consent_version`) → 422 `portal_consent_required`; no fresh step-up → 403. It stores the opt-in and the consent - Workday's in `portal_consent_version` / `portal_consent_at` as before, every other vendor's in `portal_automation[vendor]` - which lasts 30 days and stops counting the moment that vendor's wording changes (the version is its date plus 8 hex of the text's sha256). A consent to one vendor is never a consent to another. Disabling is free. Audited |
 
 The vault's `bot-access` and `status-checks` switches are under
 [Step-up and vault](#step-up-and-vault).
@@ -1071,13 +1081,93 @@ each export is audited. The route is mounted ahead of
 | `POST /hunter/mail/imap` | Staff | `{host, port, username, app_password}`: a host in `HUNTER_IMAP_ALLOWED_HOSTS` on port 993 only (422 `imap_host_not_allowed` / `imap_port_not_allowed`), probed read-only; 400 `imap_login_failed` |
 | `POST /hunter/mail/forward` → 201 | Staff | A random forwarding alias on `HUNTER_INBOUND_MAIL_DOMAIN`; 503 `forwarding_not_configured` |
 | `GET /hunter/mail/messages` | Staff | The redacted rows kept for matched job mail |
-| `GET /hunter/suggestions` · `POST /hunter/suggestions/{id}/approve` · `…/decline` | Staff | Status changes proposed from fuzzy mail matches and from a Workday account's status checks (`source` is `mail` or `portal`); approving applies the transition. 409 `suggestion_decided` |
+| `GET /hunter/suggestions` · `POST /hunter/suggestions/{id}/approve` · `…/decline` | Staff | Status changes proposed from fuzzy mail matches and from a portal account's status checks (`source` is `mail` or `portal`; a MyGreenhouse row the broker matches to a Greenhouse application is a `portal` suggestion with `rule_id` `mygreenhouse`, and always waits here for the user); approving applies the transition. 409 `suggestion_decided` |
 | `GET /hunter/metrics?days=` | Staff | The caller's own funnel and response rates by apply mode, rewrite level, source and master variant, from the events ledger; `days` 1–365, default 30. Each row is `{key, submitted, responded, response_rate, label}`; `by_master_variant` rows are keyed by the master's id, with `label` its label, else its filename, else `Deleted resume` (null on the other groups and on `unknown`) |
+
+### Experiments and retargeting
+
+`hunter_insights_routes.py`. Resume A/B tests between two or three master
+resumes, and deterministic retargeting advice over the user's own outcomes. No
+route here calls Bedrock.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/experiments` · `GET /hunter/experiments/{id}` | Staff | `no-store`. `{items[]}` newest first, or one `ExperimentOut`: `{id, name, status (active/stopped), search_id, min_per_variant, started_at, stopped_at, winner_document_id, verdict, leader_document_id, p_value, variants[], created_at}`. Each variant is `{document_id, label, assigned, submitted, responded, response_rate, ci_low, ci_high, p_value}` - Wilson 95% intervals, and for every variant but the best a two-sided two-proportion z-test against the best, Bonferroni-adjusted by `k - 1`. `verdict` is `collecting` while any variant has fewer than `min_per_variant` submitted, `leader` when the best's largest adjusted p-value is below 0.05, else `no_clear_winner` |
+| `POST /hunter/experiments` → 201 | Staff | `{name (1-80), variant_document_ids[], search_id?, min_per_variant (10-200, default 20)}` → the experiment. `search_id` null means every search. One running experiment per user → 409 `experiment_active`; anything but two or three distinct, owned, unarchived masters → 422 `invalid_variant`; another user's search → 404. While it runs, tailoring that names no master on an application whose search has no `master_document_id` takes the variant with the fewest assigned applications (ties to the lowest `sha256(application_id:document_id)`) and sets `resume_experiment_id`; a master the user picks by hand takes the application out |
+| `POST /hunter/experiments/{id}/stop` | Staff | `{adopt_winner (default false)}` → the experiment. A stopped one → 409 `invalid_transition`; adopting without verdict `leader` → 409 `no_winner`. Adopting records `winner_document_id` and makes it the active master, in the same transaction. While an experiment runs, `DELETE /hunter/documents/{id}` on one of its variants (or a master whose copy is one) → 409 `variant_in_experiment` |
+| `GET /hunter/insights/retargeting` | Staff | `no-store`. The newest report, generated first for `[now - HUNTER_RETARGET_PERIOD_DAYS, now)` (14 days) when there is none or the newest ended a period or more ago - lazily, so nothing runs for a user who never asks. `{id, period_start, period_end, created_at, suggestions[], dismissed_count}`; at most 8 suggestions in rule order (`experiment_leader`, `search_no_response`, `title_family`, `rewrite_level`, `fit_threshold`, `low_volume`, `ghosting`), each `{id ("{rule}:{subject}", stable across reports), rule, title, detail, evidence (counts only), action {kind, target_id?, value?}}`. Dismissed ones are left out |
+| `POST /hunter/insights/retargeting/{report_id}/dismiss` | Staff | `{suggestion_id (1-120)}` → the report without it. Idempotent; another user's report, or an id the report does not carry → 404 |
+
+### Contacts
+
+`hunter_network_routes.py`. The user's own network - third-party personal data
+the user typed or imported. Nothing is fetched (a `linkedin_url` is stored and
+shown as a link, never visited), nothing is sent, and no contact reaches
+Bedrock. Every response carrying a contact is `no-store`.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/contacts?q=&company_key=&due=&archived=` | Staff | `{items[]}`, at most 500, follow-ups due first, then by name. `q` (≤ 100) is a case-insensitive substring of the name, company or title; `company_key` (≤ 200) is an exact match - the review card's "You know N people at …"; `due=true` keeps unarchived contacts whose `next_follow_up_at` has passed; `archived=true` lists the archived contacts instead of the active ones. A contact is `{id, full_name, email, company_name, company_key, title, relationship, linkedin_url, notes, tags[], source (manual/csv_import), last_contacted_at, next_follow_up_at, archived_at, created_at, updated_at}` |
+| `POST /hunter/contacts` → 201 · `GET` / `PATCH` / `DELETE /hunter/contacts/{id}` (`DELETE` → 204) | Staff | `{full_name (1-120), email?, company_name? (≤ 200), title? (≤ 200), relationship (former_colleague, friend, alumni, recruiter, hiring_manager, referral, other; default other), linkedin_url?, notes? (≤ 4,000), tags? (≤ 20 of ≤ 40), next_follow_up_at?}`. `email` is validated (≤ 255); `linkedin_url` must be `https://www.linkedin.com/in/<handle>`; a blank optional string reads as none. `company_key` is derived from `company_name`. `PATCH` changes only the fields sent, `null` clears an optional one, and `archived: true/false` sets or clears `archived_at`. Over 2,000 contacts → 422 `contacts_limit` |
+| `POST /hunter/contacts/import` | Staff · 1 MB, 2,000 rows | Multipart `file`: a UTF-8 CSV, with or without a BOM, whose header (found in the first 10 lines, so the notes LinkedIn puts above it are skipped) is Hunter's own (`name,email,company,title,relationship,linkedin_url,notes`) or LinkedIn's `Connections.csv` (`First Name, Last Name, URL, Email Address, Company, Position, Connected On`). One transaction. A row matches an existing contact on its lower-cased email, else on name plus `company_key` against one with no email, and then only fills empty fields. `{created, updated, skipped, errors[≤ 20] {row, code}}`. Over the size or row cap → 413 `import_too_large`; not UTF-8, unparseable or no recognised header → 422 `invalid_csv`. Cells are stored as typed: there is no contact export to neutralise them for. Declared ahead of `/contacts/{id}` |
+| `GET /hunter/contacts/{id}/interactions` · `POST …/interactions` → 201 | Staff | The log, at most 500, and `{kind, occurred_at?, note? (≤ 2,000), application_id?}` with `kind` one of `email_drafted`, `email_sent`, `call`, `meeting`, `message`, `referral_requested`, `referral_given`, `note`. An `application_id` must be the user's own (404). The POST returns `{interaction, contact}`: `email_sent`, `call`, `meeting` and `message` move the contact's `last_contacted_at` |
+| `POST /hunter/contacts/{id}/draft` | Staff | `{template (referral_request, informational, reconnect, thank_you), application_id?}` → `{subject, body, mailto}`, `no-store`: a fixed template filled with the contact's first name, the user's preferred name, the company and, with an application, its title; `mailto:` addressed to the contact's own email (or to no one), every value URL-encoded. Nothing is sent and nothing goes to Bedrock; logging `email_sent` is the user's own step |
+
+### Interview practice and briefs
+
+`hunter_prep_routes.py`. Text-only practice and cited company research for one
+of the user's applications, both through the user's daily AI budget with
+server-owned prompts (ADR-023). A posting with no job description → 422
+`jd_text_required`; another user's application → 404. A malformed or failed
+model reply → 502 `prep_failed`; the budget's `ai_budget_exhausted` and
+`ai_busy` (429) apply as for tailoring.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/prep/sessions?application_id=` | Staff | `{items[]}`, at most 50: `{id, application_id, kind, status, question_count, answered, mean_score, created_at, completed_at}` |
+| `POST /hunter/prep/sessions` → 201 | Staff · 10 per local day | `{application_id, kind (behavioral, technical, role_fit), question_count (3-8, default 5)}` → the session: `{id, application_id, kind, status (active), questions[] {id, text, competency}, turns[], summary, created_at, completed_at}`. Questions come from the posting's job description and the active master's titles and skills. Over `HUNTER_PREP_SESSIONS_PER_DAY` sessions started today → 429 `prep_limit`; the count is of audited starts, so deleting a session frees no slot |
+| `GET` / `DELETE /hunter/prep/sessions/{id}` (`DELETE` → 204) | Staff | One session, or delete it |
+| `POST /hunter/prep/sessions/{id}/answers` | Staff · AI budget | `{question_id (1-8), answer (1-4,000)}` → `{question_id, answer, feedback {strengths[≤ 3], improvements[≤ 3], score (1-5), outline_hint}, answered_at}`. Answering a question again replaces its turn. There is no answer field in the feedback, and an `answer` or `sample_answer` key in the model's reply is dropped: practice, never a script. A completed session → 409 `invalid_transition`; an unknown `question_id` → 404 |
+| `POST /hunter/prep/sessions/{id}/complete` | Staff | `{question_count, answered, mean_score, weakest_competency}`: arithmetic, not a model call; completing again returns the same summary |
+| `GET /hunter/prep/briefs?application_id=` | Staff | `{items[]}`, at most 50: `{id, application_id, company_name, status, bullets, dropped, created_at}` |
+| `POST /hunter/prep/briefs` → 201 | Staff · 10 per local day | `{application_id, notes[≤ 5] {title (1-120), text (1-8,000), url? (https, a label - never fetched)}, include_wikipedia (default true)}` → `{id, application_id, company_name, status (ready/empty), sources[] {id, kind (job_description, note, wikipedia), title, url, text}, sections[] {heading, bullets[] {text, source_id, quote}}, dropped, created_at}`. Sources are `S1` the job description, `S2…` the notes and, when asked and `HUNTER_WIKIPEDIA_ENABLED`, the company's Wikipedia REST summary (a disambiguation page, a non-200 or a refused fetch means none). A bullet is kept only when its `source_id` names a source and its `quote` (8-300 characters) is in that source's text after whitespace and case folding; the rest are counted in `dropped`, and a brief with none left is `empty`. Each source's text is stored (≤ 20,000) so the quote can be shown in context. Over `HUNTER_BRIEFS_PER_DAY` → 429 `brief_limit` |
+| `GET` / `DELETE /hunter/prep/briefs/{id}` (`DELETE` → 204) | Staff | One brief, or delete it |
+
+### Sponsor data
+
+`hunter_sponsor_routes.py`. Public USCIS H-1B Employer Data Hub and DOL LCA
+figures, loaded by the operator's CLI ([OPERATIONS.md](OPERATIONS.md)) into
+two global tables - no route writes them. Both answers are `no-store`.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/sponsors/status` | Staff | `{data_loaded, imports[] {source (uscis_hub/dol_lca), fiscal_year, imported_at, employers}}`, by source then newest year. What Searches shows beside `require_sponsor` |
+| `GET /hunter/sponsors/lookup?company=` · `?application_id=` | Staff | Exactly one of the two (else 422); another user's application → 404. Over each source's newest three fiscal years: `{data_loaded, imports[], company, company_key, match (exact/likely/none), employers[≤ 5], disclaimer}`. `exact` when an employer's `name_key` equals the company's key; else `likely` when one extends it by whole `-` tokens or it extends one (`acme` ~ `acme-payments`), ordered by approvals then LCAs certified. Each employer is `{name_key, display_name, state, match, approvals, denials, initial_*, continuing_*, lca_certified, lca_denied, lca_withdrawn, wage_median, top_titles[], years[]}`, totalled over the window, with the newest LCA year's annualised median wage and top titles. `disclaimer` says the figures are public government data, may be incomplete or wrong in the match, and are not legal advice |
+
+### Translation and LinkedIn text
+
+`hunter_language_routes.py`. Drafts the user copies: Hunter never posts to
+LinkedIn or reads it. `target_lang` is one of `es`, `fr`, `de`, `pt`, `it`,
+`nl`, `pl`, `sv`, `hi`, `ja`, `ko`, `zh` (plus `en` for LinkedIn text);
+anything else → 422 `unsupported_language`. Every request goes through the
+daily AI budget; a failed or unusable model reply → 502 `translation_failed`.
+Translations and LinkedIn text share `HUNTER_TRANSLATIONS_PER_DAY` (20) per
+local day, one per request → 429 `translation_limit`. A failed check never
+blocks: the row is stored with `passed: false` and its issues in
+`check_result`, and the user decides.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/translations?document_id=` | Staff | `no-store`. `{items[]}`, at most 50, without `output`: `{id, kind (translation, linkedin_headline, linkedin_about), source_kind (document/text), source_document_id, target_lang, passed, check_result, created_at}` |
+| `POST /hunter/translations` → 201 | Staff · 20 per local day | `{source (document/text), document_id?, text? (1-20,000), target_lang}` - `document_id` for a document source, `text` for a text one (else 422). A document is its structured resume (parsed on first use; none to read → 422 `no_structured_resume`), translated section by section with employers, schools, degrees, certifications, dates and skills given as a do-not-translate glossary and copied, not translated. → the row with `output` (`{resume}` or `{text}`) and `check_result {passed, numbers {missing, extra}, entities {missing}, length_ratio}` |
+| `GET` / `DELETE /hunter/translations/{id}` (`DELETE` → 204) | Staff | One row with its `output` (`no-store`), or delete it |
+| `GET /hunter/translations/{id}/docx` | Staff | A document translation rendered on the fly as a DOCX attachment (`resume-{lang}.docx`), with section headings in the target language; `Cache-Control: no-store`. A text or LinkedIn row → 409 `docx_unavailable` |
+| `POST /hunter/linkedin-text` → 201 | Staff · shares the 20 | `{document_id?, target_lang (default en), tone (neutral, confident, warm)}` → `{headline, about}`, two stored rows. From the active master, or the named one (not a master → 422 `not_a_master`; none active → 422 `no_master_resume`). Each is checked: no number the resume lacks, no employer, school or certification it does not name, the headline within 220 and the About within 2,600 characters (an over-long text is cut at a word boundary and flagged), and for another language the translation check against the English the same call returns |
 
 ### Automation codes
 
-The `detail` codes the automation, discovery, follow-up, export and Microsoft
-mail routes add, or use in a new place. Codes already tabulated in the rows
+The `detail` codes the automation, discovery, follow-up, export, Microsoft
+mail and Phase-3 routes add, or use in a new place. Codes already tabulated in the rows
 above (`snapshot_mismatch`, `version_conflict`, `link_rate_limited` and the
 rest) are not repeated.
 
@@ -1085,7 +1175,7 @@ rest) are not repeated.
 | :--- | :--- | :--- |
 | 403 | `step_up_required` | A route marked **step-up** had no grant on this session, or a spent, expired or revoked one |
 | 409 | `phase_unavailable` | An automatic mode (profile or search override), or `POST /automation/confirm`, while `HUNTER_WORKER_ENABLED` is off |
-| 409 | `portal_automation_disabled` | Enabling Workday automation while `HUNTER_PORTAL_AUTOMATION_ENABLED` is off |
+| 409 | `portal_automation_disabled` | Enabling any portal vendor's automation while `HUNTER_PORTAL_AUTOMATION_ENABLED` is off |
 | 409 | `paused` | `POST /automation/resume` on the `account_inactive` pause, which the account lifecycle owns |
 | 409 | `not_scheduled` | `…/unschedule` on an application that is not `scheduled` |
 | 409 | `not_uncertain` | `…/resolve-uncertain` on one that is not `submit_uncertain` |
@@ -1094,7 +1184,24 @@ rest) are not repeated.
 | 422 | `profile_incomplete` | Turning an automatic mode on with a required profile field empty |
 | 422 | `no_active_resume` | Turning an automatic mode on with no active master resume |
 | 422 | `terms_not_acknowledged` | Turning an automatic mode on, or confirming it, without `automation_terms_ack: true`; an automatic search override while the automatic-mode consent is missing or lapsed |
-| 422 | `portal_consent_required` | Enabling Workday automation with a `consent_version` that is not the current `portal_consent_version` |
+| 422 | `portal_consent_required` | Enabling a vendor's automation with a `consent_version` that is not that vendor's current one |
+| 422 | `unknown_vendor` | `PUT /portal-automation` with a vendor outside the registry's applying vendors and `mygreenhouse` |
+| 409 | `experiment_active` | Starting a resume experiment while one runs |
+| 422 | `invalid_variant` | An experiment's variants are not two or three distinct, owned, unarchived masters |
+| 409 | `no_winner` | Stopping an experiment with `adopt_winner` when its verdict is not `leader` |
+| 409 | `variant_in_experiment` | Deleting a master that is a variant of the running experiment |
+| 422 | `contacts_limit` | A 2,001st contact |
+| 422 | `invalid_csv` | A contacts import that is not UTF-8, cannot be parsed, or has no recognised header |
+| 413 | `import_too_large` | A contacts import over 1 MB or 2,000 rows |
+| 422 | `jd_text_required` | A practice session or brief for a posting with no job description (also a block reason) |
+| 429 | `prep_limit` | More than `HUNTER_PREP_SESSIONS_PER_DAY` practice sessions started in the local day |
+| 429 | `brief_limit` | More than `HUNTER_BRIEFS_PER_DAY` briefs in the local day |
+| 502 | `prep_failed` | A failed or malformed model reply for a practice session, an answer's feedback or a brief |
+| 422 | `unsupported_language` | A `target_lang` outside the supported list |
+| 422 | `no_structured_resume` | Translating a document with no structured resume to read |
+| 429 | `translation_limit` | More than `HUNTER_TRANSLATIONS_PER_DAY` translation or LinkedIn-text requests in the local day |
+| 502 | `translation_failed` | A failed or unusable model reply for a translation or LinkedIn text |
+| 409 | `docx_unavailable` | A DOCX asked of a text or LinkedIn row |
 | 422 | `unknown_status` | `status=` on the application list or export is not an application status |
 | 422 | `master_document_not_found` | A search's `master_document_id` is not one of the user's master resumes |
 | 429 | `poll_too_soon` | A second `poll-now` for one search within 10 minutes |
@@ -1105,12 +1212,13 @@ rest) are not repeated.
 
 An application's `block_reason` is a code too, never prose. The ones the routes
 above leave are `adapter_not_available` and `company_cap` (approval),
-`portal_account_pending` (a Workday application waiting for its account),
+`portal_account_pending` (a portal application waiting for its account),
 `portal_login_failed` and `verification_timeout` (the account needed the user,
 so the application came back), `confirmation_missing` (the autopilot's hand-back
 of an application that had already been clicked when it reached
 `awaiting_verification`, for the user to decide), and the discovery filters'
-`ghost_suspected`, `salary_below_min` and `salary_missing`. The worker adds its
+`ghost_suspected`, `salary_below_min`, `salary_missing` and `sponsor_unknown`
+(a search's `require_sponsor` with sponsor data loaded). The worker adds its
 own failure reasons, `confirmation_missing` among them; the page's label map is
 `BLOCK_REASONS` in `frontend/js/hunter/hunter-labels.js`.
 

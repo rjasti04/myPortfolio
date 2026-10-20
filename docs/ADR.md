@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**029** — append the record at the end of the file and add its row above. The
+**030** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -46,6 +46,7 @@ superseded` section, and cut the body back to a summary.
 | 026 | Roles for the admin panel | Amended |
 | 027 | Hunter, a job-application copilot for staff users | Amended |
 | 028 | Hunter's browser worker holds no API credential | Accepted |
+| 029 | Hunter's browser extension holds no credential | Accepted |
 
 ---
 
@@ -754,7 +755,7 @@ drifts from `index.html`.
 
 ## ADR-027: Hunter, a job-application copilot for staff users
 
-**Status**: Amended (Phases 1 and 2 implemented, Phase 2 dark behind `HUNTER_WORKER_ENABLED`; Phase 3 planned). The worker is ADR-028.
+**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029.
 
 ### Context
 The owner asked for a tool that does the repeatable work of a job search for
@@ -843,6 +844,19 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   built.
 - New dependencies: `cryptography`, `python-docx` (which brings `lxml`) and
   `tzdata` in Phase 1; `playwright` in Phase 2.
+- **Phase 3 amendment (Revision 4).** Phase 3 widens what Hunter reaches, not
+  what it may do unasked. Acting features stay dark: iCIMS, SuccessFactors,
+  Taleo, Oracle Recruiting Cloud and MyGreenhouse join Workday in one stdlib
+  registry (`portal_vendors.py`) shared with the worker, each experimental and
+  behind both switches, a per-vendor consent and a step-up. Advisory features
+  are live for staff users and all `require_superuser`: resume experiments,
+  retargeting, a contacts CRM (user-supplied data, never sent to Bedrock),
+  text-only interview practice, cited company briefs, H-1B / LCA sponsor data
+  loaded by an operator CLI, translation and LinkedIn text, each AI output
+  checked deterministically. The one new egress is Wikipedia's REST summary,
+  behind `HUNTER_WIKIPEDIA_ENABLED`; `hunter.html`'s CSP and the SPA are
+  unchanged. Nine tables join the `hunter` schema (26), all forbidden to
+  `hunter_worker`, and no dependency is added.
 
 ---
 
@@ -930,3 +944,42 @@ database role (`.claude/intents/2026-10-03-hunter.md`); this record fixes how.
 - The Workday adapter is experimental: it drives a portal whose terms restrict
   automation, its consent-text allowlist ships empty, and it is off unless
   `HUNTER_PORTAL_AUTOMATION_ENABLED` and the user's own consent are both set.
+
+---
+
+## ADR-029: Hunter's browser extension holds no credential
+
+**Status**: Accepted
+
+### Context
+One-click intake from any job page was asked for: pasting a link into Hunter
+works but is slow. An extension that carries an API token, or holds host
+permissions, would be a new credential to store, scope and revoke, and a
+page-reading surface on every site the user visits. LinkedIn's user agreement
+names browser plug-ins that copy its pages, so an extension that read a posting
+there would be the thing it prohibits.
+
+### Decision
+A Manifest V3 extension, `extension/hunter/`, with permissions exactly
+`activeTab`, `contextMenus` and `storage`, and no host permissions, content
+scripts, `scripting` or web-accessible resources. The toolbar button, or a
+right-clicked link, opens `{origin}/hunter.html?url=&title=&source=extension`
+- Hunter's existing share target - in a new tab. The page's own session and
+role gate do the intake, recorded as `via: "extension"`. The extension makes no
+fetch, injects no script and reads no page content on any site.
+
+### Rationale
+There is no token to steal, revoke or scope, so ADR-026's live role check is
+unchanged and the only authority is the signed-in Hunter tab. ADR-016 is
+untouched: the extension is not part of the SPA and adds nothing to its CSP. A
+link sent this way takes exactly the same intake path as a pasted one, so it
+gets the same fetch allowlist and the same refusal to read LinkedIn or Indeed
+beyond what Hunter already does.
+
+### Consequences
+- The job text of a LinkedIn or Indeed posting still has to be pasted; the
+  extension cannot supply it.
+- It does nothing useful without a signed-in Hunter tab in that browser.
+- Store publication, and the extension id that comes with it, are the owner's
+  step; this repo only ships the unpacked directory (`docs/OPERATIONS.md`).
+- Each send opens a tab.

@@ -233,20 +233,22 @@ analytics session (ADR-015).
 ## The `hunter` schema
 
 Hunter, the job-application copilot for staff users ([ADR-027](ADR.md)), keeps
-its 17 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
+its 26 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
 `public`: the boundary is visible in every query, the browser worker's role is
 granted `USAGE` on `hunter` alone ([below](#the-hunter_worker-role)), and Hunter
 can be backed up or purged without touching the site's tables. Revision
-`p9e0f1a2b3c4` runs `CREATE SCHEMA IF NOT EXISTS hunter` and creates every table;
-its downgrade drops them and then the schema, without `CASCADE`. The models are
-in `server/models/hunter/`.
+`p9e0f1a2b3c4` runs `CREATE SCHEMA IF NOT EXISTS hunter` and creates the first 17
+tables; its downgrade drops them and then the schema, without `CASCADE`.
+Revision `u4d5e6f7a8b9` (Phase 3) adds the other nine
+([below](#phase-3-tables)). The models are in `server/models/hunter/`.
 
 Shared shape, every table:
 
 - `id UUID` primary key (except `application_events`, a `BIGINT` ledger id),
   `created_at` and `updated_at TIMESTAMPTZ`.
 - `user_id UUID NOT NULL` → `public.users.id ON DELETE CASCADE` (except
-  `boards`, shared by every user). Deleting the account deletes its Hunter data.
+  `boards`, `sponsor_imports` and `sponsor_employers`, shared by every user).
+  Deleting the account deletes its Hunter data.
 - A child references its user-owned parent by the composite `(parent_id,
   user_id) → parent(id, user_id)`, never by `parent_id` alone, and every such
   parent carries `UNIQUE(id, user_id)`: code holding the wrong user's id cannot
@@ -268,7 +270,7 @@ Shared shape, every table:
 | `searches` | Saved searches: `name`, `criteria` JSON (roles, keywords, locations, workplace and employment types, seniority, salary), `auto_queue`, `master_document_id`, per-search rewrite-level and apply-mode overrides, `poll_interval_minutes` (360) | `UNIQUE(user_id, name)`, `UNIQUE(id, user_id)`; composite FK to `documents`; `CHECK` interval 60-1440 |
 | `boards` | Greenhouse, Lever and Ashby boards the discovery loop polls: `ats`, `region`, `board_token`, company, ETag and Last-Modified, poll and lease times, `last_http_status`, failure count, `disabled_at` | `UNIQUE(ats, region, board_token)`; partial index `(next_poll_at) WHERE disabled_at IS NULL` |
 | `postings` | One job as this user found it: `canonical_key`, `source`/`source_kind`, `target` ATS, `external_id`, shared/canonical/apply URLs, title, company, `company_key`, locations, workplace and employment type, salary, `jd_text` (≤ 200,000 characters) and its sha256 and source, `extracted`, `form_schema`, `fit_score` (0-100) and `fit_detail`, `ghost_score` (0-100, NULL until labelled) and `ghost_reasons`, and `first_seen_at`, `last_seen_at` and `closed_at` (the last two moved by board polling) | `UNIQUE(user_id, canonical_key)`, `UNIQUE(id, user_id)`; composite FKs to `postings` (`duplicate_of_id`), `searches` and `mail_messages` (`source_message_id`, added after both tables exist - the three-table cycle); `board_id` → `boards` `SET NULL`; index `(board_id, external_id)` |
-| `applications` | One per posting: `status` and `status_changed_at`, `block_reason`, `target`, `executor`, `apply_mode_at_decision`, `rewrite_level`, fit, `document_id`, `answers_plan` (never a special value), `unverified_claims`, `package_sha256`, the approval, the schedule and the worker's lease (`scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`), the click journal (`submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`), the submission (`submitted_at`, `submitted_via`, `submitted_document_id` and its sha256, the sealed `submitted_answers_*` snapshot, `submission_proof`), portal fields (`portal_account_id`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`), follow-ups (`follow_up_due_at`, `follow_up_count`, `follow_up_dismissed_at`), outcome times, `last_error`, `notes`, `version` | `UNIQUE(posting_id)`, `UNIQUE(id, user_id)`; composite FKs to `postings` (cascade), `searches`, `documents` (three) and `portal_accounts`; indexes `(user_id, status)` and four partial ones ([below](#hunter-indexes)), one of them `UNIQUE(user_id) WHERE status = 'submitting'`; `CHECK`s: the status list (19 states, the four Phase-2 ones included), executor (`user`, `form_bot`, `portal_bot`), submitting ⇒ lease, scheduled/submitting ⇒ approved hash, an outcome ⇒ `submitted_at`, `version ≥ 1` |
+| `applications` | One per posting: `status` and `status_changed_at`, `block_reason`, `target`, `executor`, `apply_mode_at_decision`, `rewrite_level`, fit, `document_id`, `answers_plan` (never a special value), `unverified_claims`, `package_sha256`, the approval, the schedule and the worker's lease (`scheduled_at`, `lease_owner`, `lease_token`, `lease_expires_at`, `attempt_count`), the click journal (`submit_started_at`, `first_click_at`, `submit_clicked_at`, `awaiting_code_until`), the submission (`submitted_at`, `submitted_via`, `submitted_document_id` and its sha256, the sealed `submitted_answers_*` snapshot, `submission_proof`), portal fields (`portal_account_id`, `portal_job_ref`, `portal_status_raw`, `portal_status_at`), `resume_experiment_id` (the [experiment](#phase-3-tables) whose variant it was tailored from, Phase 3), follow-ups (`follow_up_due_at`, `follow_up_count`, `follow_up_dismissed_at`), outcome times, `last_error`, `notes`, `version` | `UNIQUE(posting_id)`, `UNIQUE(id, user_id)`; composite FKs to `postings` (cascade), `searches`, `documents` (three), `portal_accounts` and `resume_experiments`; indexes `(user_id, status)` and five partial ones ([below](#hunter-indexes)), one of them `UNIQUE(user_id) WHERE status = 'submitting'`; `CHECK`s: the status list (19 states, the four Phase-2 ones included), `target` (as on `postings`: `greenhouse`, `lever`, `ashby`, `workday`, `linkedin`, `indeed`, `icims`, `taleo`, `smartrecruiters`, `successfactors`, `oracle`, `other` - the last two before `other` added by `u4d5e6f7a8b9`), executor (`user`, `form_bot`, `portal_bot`), submitting ⇒ lease, scheduled/submitting ⇒ approved hash, an outcome ⇒ `submitted_at`, `version ≥ 1` |
 | `application_events` | The append-only ledger: `event_type` (`created`, `prepared`, `transition`, `lease_claimed`, `lease_expired`, `submit_clicked`, `auto_approved`, `unscheduled`, `auto_paused`, `consent_expired`), `from_status`, `to_status`, `actor` (`user`, `system`, `mail`, `worker`, `admin`), `actor_ref`, `reason_code`, `details` (allowlisted keys only) | composite FK to `applications` (cascade); indexes `(application_id, id)`, `(user_id, created_at)`, and partial `(user_id, created_at)` and `(created_at)` `WHERE event_type = 'submit_clicked'` for the Phase-2 pace counts |
 | `ai_usage` | Bedrock spend per user per local day: `usage_date`, `reserved_micro_usd`, `spent_micro_usd`, `calls`, tokens in and out | `UNIQUE(user_id, usage_date)`; `CHECK` both amounts ≥ 0 |
 | `portal_accounts` | Job-portal logins: `vendor`, tenant, `portal_key`, company, `login_url`, `auth_kind`, `login_email`, `username`, `origin`, `state` (`pending_creation`, `awaiting_verification`, `active`, `needs_attention`, `locked_out`, `user_managed`, `deletion_requested`, `purged`), `bot_access_enabled`, `status_checks_enabled`, `rotation_recommended`, login fields (`consecutive_login_failures`, `locked_until`, `last_login_at`), status-check fields (`last_status_check_at`, `next_status_check_at`), the worker's lease (`lease_token`, `lease_expires_at`), `password_policy`, `details_used`, `purged_at` | `UNIQUE(user_id, portal_key)`, `UNIQUE(id, user_id)`; partial index `(next_status_check_at) WHERE status_checks_enabled` ([below](#hunter-indexes)); `CHECK`s on origin, state and auth kind. "Forget" keeps the row as a `purged` tombstone |
@@ -279,6 +281,30 @@ Shared shape, every table:
 | `mail_messages` | A message that matched something, minimised: ids, `thread_key`, `received_at`, sender, `to_tag`, `subject_redacted` (≤ 200), `class`, `class_source`, `confidence`, `application_id`, `portal_account_id`, `extracted`, `excerpt_redacted`, `sensitive_flag`, `dkim_aligned` | `UNIQUE(user_id, internet_message_id)`, `UNIQUE(id, user_id)`; composite FKs to `mail_connections`, `applications` and `portal_accounts` (no action); index `(application_id)` |
 | `mail_sender_rules` | A user's own track/ignore rule per sender `pattern` | `UNIQUE(user_id, pattern)` |
 | `status_suggestions` | A status change Hunter could not prove: `source` (`mail`, `portal` or `derived`), `source_ref`, `from_state`, `to_state`, `confidence`, `rule_id`, `status` (`pending`/`approved`/`declined`/`auto_applied`/`superseded`) | composite FK to `applications` (cascade); indexes `(user_id, status)`, `(application_id)` |
+
+### Phase-3 tables
+
+Revision `u4d5e6f7a8b9` adds nine tables for Hunter's Phase 3 (resume
+experiments, retargeting, contacts, interview practice, company briefs, sponsor
+data and translations), the column `applications.resume_experiment_id`, and the
+two `target` `CHECK`s rewritten with `successfactors` and `oracle` (dropped and
+recreated by name). The shared shape above holds for all of them; the two
+sponsor tables are, after `boards`, the second and third with no `user_id` -
+public government data, one copy for every user, written only by the operator's
+import CLI ([BACKEND.md](BACKEND.md), [OPERATIONS.md](OPERATIONS.md)). All nine
+are in `worker_grants.FORBIDDEN` ([below](#the-hunter_worker-role)).
+
+| Table | Holds | Key constraints |
+| :--- | :--- | :--- |
+| `resume_experiments` | A resume A/B test: `name` (≤ 80), `variant_document_ids` JSON (2-3 masters), `search_id` (NULL = every search), `status` (`active`/`stopped`), `min_per_variant` (20), `started_at`, `stopped_at`, `winner_document_id` | `UNIQUE(id, user_id)`; partial `UNIQUE(user_id) WHERE status = 'active'` (`uq_hunter_resume_experiments_one_active` - one running experiment per user); composite FKs to `searches` and `documents` (no action); `CHECK`s on status and `min_per_variant` 10-200 |
+| `retarget_reports` | A retargeting report for one period: `period_start`, `period_end`, `suggestions` JSON (at most 8), `dismissed` JSON (the dismissed suggestion ids) | index `(user_id, period_end)` |
+| `contacts` | A person the user knows - third-party personal data the user typed or imported: `full_name` (≤ 120), `email`, `company_name`, `company_key`, `title`, `relationship` (`other`), `linkedin_url` (stored, never fetched), `notes`, `tags` JSON, `source`, `last_contacted_at`, `next_follow_up_at`, `archived_at` | `UNIQUE(id, user_id)`; indexes `(user_id, company_key)` and partial `(user_id, next_follow_up_at) WHERE next_follow_up_at IS NOT NULL`; `CHECK`s: `relationship` in `former_colleague`, `friend`, `alumni`, `recruiter`, `hiring_manager`, `referral`, `other`; `source` `manual`/`csv_import`; `notes` ≤ 4,000 characters. No unique index on the email: dedupe is the service's (a `lower(email)` expression index would not match on SQLite) |
+| `contact_interactions` | The log against a contact: `kind`, `occurred_at`, `note`, optional `application_id` | composite FKs to `contacts` (cascade) and `applications` (no action); index `(contact_id, occurred_at)`; `CHECK`s: `kind` in `email_drafted`, `email_sent`, `call`, `meeting`, `message`, `referral_requested`, `referral_given`, `note`; `note` ≤ 2,000 characters |
+| `interview_sessions` | A text-only mock interview: `kind` (`behavioral`, `technical`, `role_fit`), `status` (`active`/`completed`), `questions` JSON, `turns` JSON (answer and feedback per question - never a scripted answer), `summary` JSON, `completed_at` | composite FK to `applications` (cascade); index `(user_id, created_at)` (the per-day cap); `CHECK`s on kind and status |
+| `company_briefs` | A cited company brief: `company_key`, `company_name`, `status` (`ready`/`empty`), `sources` JSON (each source's text, ≤ 20,000 characters), `sections` JSON (bullets that passed the citation check), `dropped` (bullets removed) | composite FK to `applications` (cascade); index `(user_id, created_at)`; `CHECK` on status |
+| `sponsor_imports` | One loaded public file (global): `source` (`uscis_hub`/`dol_lca`), `fiscal_year`, `filename`, `sha256`, `rows_read`, `rows_loaded`, `employers`, `imported_at` | `UNIQUE(source, fiscal_year)` - a re-import replaces that year; `CHECK`s on source and fiscal year 2000-2100 |
+| `sponsor_employers` | One employer's aggregate for a source and year (global): `import_id`, `source`, `fiscal_year`, `name_key` (`links.company_key` of the name), `display_name`, `state`, `initial_approvals`, `initial_denials`, `continuing_approvals`, `continuing_denials`, `lca_certified`, `lca_denied`, `lca_withdrawn` (each default 0), `wage_median` `NUMERIC(12,2)`, `top_titles` JSON | FK `import_id` → `sponsor_imports` (cascade); `UNIQUE(name_key, fiscal_year, source)`; index `(name_key)`; `CHECK`s: source, every count ≥ 0 |
+| `translations` | A translated resume or text, or a LinkedIn headline or About: `kind` (`translation`, `linkedin_headline`, `linkedin_about`), `source_kind` (`document`/`text`), `source_document_id`, `source_sha256`, `target_lang`, `output` JSON, `check_result` JSON (the deterministic check's issues), `passed` (false) | composite FK to `documents` (no action - `documents.delete` nulls it first); index `(user_id, created_at)`; `CHECK`s on kind and source kind |
 
 Index and constraint names are prefixed `ix_hunter_` / `uq_hunter_` /
 `ck_hunter_` / `fk_hunter_`: names are per-schema in PostgreSQL but global in
@@ -297,6 +323,9 @@ look for:
 | `ix_hunter_applications_scheduled` | `applications` | `(scheduled_at) WHERE status = 'scheduled'` | The worker's claim of the oldest due row |
 | `ix_hunter_applications_lease_expiry` | `applications` | `(lease_expires_at) WHERE status = 'submitting'` | The reaper's sweep for expired leases |
 | `ix_hunter_applications_follow_up_due` | `applications` | `(user_id, follow_up_due_at) WHERE follow_up_due_at IS NOT NULL` | The follow-ups due |
+| `ix_hunter_applications_resume_experiment` | `applications` | `(resume_experiment_id) WHERE resume_experiment_id IS NOT NULL` | An experiment's results and the balanced assignment read only the applications assigned to it |
+| `uq_hunter_resume_experiments_one_active` | `resume_experiments` | `(user_id)` unique `WHERE status = 'active'` | One running experiment per user; a second start is `409 experiment_active` |
+| `ix_hunter_contacts_follow_up` | `contacts` | `(user_id, next_follow_up_at) WHERE next_follow_up_at IS NOT NULL` | The "Follow-ups due" filter |
 | `ix_hunter_application_events_user_clicks`, `ix_hunter_application_events_clicks` | `application_events` | `(user_id, created_at)` and `(created_at)`, both `WHERE event_type = 'submit_clicked'` | The pace counts, which are read from the ledger: clicks in a user's local day and the latest click |
 | `ix_hunter_portal_accounts_status_check` | `portal_accounts` | `(next_status_check_at) WHERE status_checks_enabled` | The status-check job's pick of due accounts |
 | `ix_hunter_boards_next_poll` | `boards` | `(next_poll_at) WHERE disabled_at IS NULL` | The boards due for a poll |
@@ -327,8 +356,10 @@ statements from it and a unit test holds it against the models.
 `application_events.id`. `updated_at` is in every `UPDATE` list because the
 models' `onupdate` sets it on every statement. The role holds **no privilege of
 any kind** on `answers`, `portal_secrets`, `mail_connections`, `mail_secrets`,
-`mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards` or
-`searches`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
+`mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards`,
+`searches` or any of the nine Phase-3 tables (`resume_experiments`,
+`retarget_reports`, `contacts`, `contact_interactions`, `interview_sessions`,
+`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`), never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
 no default privileges: every `hunter` table is in exactly one of the granted and
 forbidden sets in `worker_grants.py`, so a new table is invisible to the role
 until someone decides.
@@ -429,7 +460,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Nineteen revisions, a single linear chain, one head (`s2b3c4d5e6f7`). CI asserts exactly one head,
+Twenty-one revisions, a single linear chain, one head (`u4d5e6f7a8b9`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -454,7 +485,9 @@ head`).
 | 16 | `p9e0f1a2b3c4` | The [`hunter` schema](#the-hunter-schema) and its 17 tables, and `refresh_tokens.step_up_at`. CI also asserts all 17 landed in `hunter` and none shares a name with a `public` table |
 | 17 | `q0f1a2b3c4d5` | Hunter's follow-ups, ghost score and leases: `profiles.follow_up_after_days` (`CHECK` 1-60); `applications.follow_up_due_at`, `follow_up_count` and `follow_up_dismissed_at`; `postings.ghost_score` (`CHECK` 0-100) and `ghost_reasons`; `portal_accounts.lease_token` and `lease_expires_at`; the partial indexes `ix_hunter_applications_follow_up_due`, `_scheduled` and `_lease_expiry` and `ix_hunter_portal_accounts_status_check`; and the [`hunter_worker` grants](#the-hunter_worker-role). Every column is nullable or has a server default, so the previous release runs against it unchanged |
 | 18 | `r1a2b3c4d5e6` | The four guard triggers that confine `hunter_worker`'s values - `BEFORE UPDATE` on `applications` and `portal_accounts`, `BEFORE INSERT` on `application_events` and `status_suggestions`, each function with a pinned `search_path` (PostgreSQL only) |
-| 19 | `s2b3c4d5e6f7` | Tightens the three guard functions with `CREATE OR REPLACE` (the triggers are untouched): no move to `needs_input` once the click is journaled, and a NULL `confidence` / `to_state` / `actor` / `event_type` no longer slips past a refusal; the downgrade restores the earlier bodies (PostgreSQL only; head) |
+| 19 | `s2b3c4d5e6f7` | Tightens the three guard functions with `CREATE OR REPLACE` (the triggers are untouched): no move to `needs_input` once the click is journaled, and a NULL `confidence` / `to_state` / `actor` / `event_type` no longer slips past a refusal; the downgrade restores the earlier bodies (PostgreSQL only) |
+| 20 | `t3c4d5e6f7a8` | `users.username` lower-cased and trimmed, then the unique index `ix_users_username` |
+| 21 | `u4d5e6f7a8b9` | Hunter Phase 3: the nine [Phase-3 tables](#phase-3-tables) (26 in `hunter`), `applications.resume_experiment_id` with its composite FK and partial index, and the `target` `CHECK`s on `postings` and `applications` rewritten with `successfactors` and `oracle`. No grants - all nine are forbidden to `hunter_worker`. The new column is nullable, so the previous release runs against it; the downgrade maps a Phase-3-only target to `other` before restoring the old `CHECK`s (head) |
 
 ---
 

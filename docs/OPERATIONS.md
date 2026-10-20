@@ -1099,8 +1099,9 @@ provider can move an application.
 **7. The browser worker (optional).** Automatic submission runs in a separate
 process with its own user, database role and egress rules. It is dark until the
 steps in [Set up the Hunter worker](#set-up-the-hunter-worker) are done and
-`HUNTER_WORKER_ENABLED` is on; Workday needs a second switch
-([Turn on Workday portal automation](#turn-on-workday-portal-automation)).
+`HUNTER_WORKER_ENABLED` is on; Workday and the Phase-3 portal vendors need a
+second switch ([Turn on Workday portal automation](#turn-on-workday-portal-automation),
+[Phase-3 portal vendors](#phase-3-portal-vendors)).
 
 **8. Restart and check.** Settings are read at import, so restart
 `fastapi.service` after changing any of them. `GET /api/hunter/mail` then
@@ -1397,6 +1398,83 @@ only for a text an operator has reviewed
 ([Add a reviewed consent text](#add-a-reviewed-consent-text)), and a failed
 sign-in, a CAPTCHA or an unknown page returns the application to the user
 ([A Workday account needs attention](#a-workday-account-needs-attention)).
+
+### Phase-3 portal vendors
+
+iCIMS, SAP SuccessFactors, Oracle Taleo, Oracle Recruiting Cloud and MyGreenhouse
+(`server/services/hunter/portal_vendors.py`) use the same three switches as
+Workday, and are **experimental**: their host rules, selectors and sender
+domains are modelled from public documentation and validated against modelled
+fixtures only, never a live tenant. Each stays off until:
+
+1. the operator's `HUNTER_PORTAL_AUTOMATION_ENABLED=true` in both the API's `.env`
+   and `worker.env` (on top of `HUNTER_WORKER_ENABLED`), with both restarted;
+2. the user opts in to **that vendor** in the automation settings, behind a
+   step-up, accepting that vendor's own consent text (30 days; a consent to
+   Workday or any other vendor does not count);
+3. the account's bot access is on.
+
+Approving an iCIMS, SuccessFactors or Taleo application creates the account as
+Workday does (SuccessFactors also confirms it by mail; iCIMS and Taleo go
+straight to `active`). Oracle and MyGreenhouse sign in with a code mailed to the
+login email, so they need a connected mailbox: an Oracle account is written
+`active` with no password on approval, and a MyGreenhouse account is one the user
+adds in the Vault (no password) and turns status checks on for - Hunter never
+applies through MyGreenhouse, and what it reads waits in Suggestions. A
+`needs_attention` account on any vendor is handled as in
+[A Workday account needs attention](#a-workday-account-needs-attention). The
+worker side of these vendors (`server/hunter_worker/adapters/`) is documented
+with the worker.
+
+### Load the Hunter extension
+
+`extension/hunter/` is a Manifest V3 browser extension that opens Hunter's share
+target for the current tab or a right-clicked link. It holds no credential and
+reads no page (ADR-029); the user must be signed in to Hunter in that browser. It
+is not published to a store by this repo, and `npm run build` does not ship it
+in `dist/`. To load it in Chrome (or another Chromium browser):
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. **Load unpacked**, and choose the repository's `extension/hunter/` directory.
+3. Open the extension's **Options** and set the Hunter address - `https://rjasti.com`
+   by default; any `https://` origin, or `http://localhost[:port]` /
+   `http://127.0.0.1[:port]` for development. Anything else is refused and the
+   default kept.
+4. Click the toolbar button (or `Alt+Shift+H`) on a job page, or right-click a
+   link and **Send link to Hunter**. A new tab opens `hunter.html` with the link;
+   a LinkedIn or Indeed posting still needs its text pasted.
+
+Publishing it to a store, and the extension id that comes with that, is the
+owner's step.
+
+### Import sponsor data
+
+The sponsor chip and a search's `require_sponsor` read public H-1B data the
+operator loads; until a file is loaded the lookup says no data is loaded and the
+filter does nothing.
+
+1. Download the **USCIS H-1B Employer Data Hub** export for a fiscal year, or the
+   **DOL OFLC LCA disclosure** file, and save it as CSV (the LCA file is
+   published as XLSX). Both are large; copy the file to the API host.
+2. On the API host, with the API's environment (its `.env` and virtualenv, from
+   the repo root):
+
+   ```bash
+   python -m server.services.hunter.sponsors import --source uscis_hub --fiscal-year 2025 --file /path/to/hub.csv --dry-run
+   python -m server.services.hunter.sponsors import --source uscis_hub --fiscal-year 2025 --file /path/to/hub.csv
+   ```
+
+   `--source` is `uscis_hub` or `dol_lca`; `--dry-run` parses and prints the
+   counts without writing. Exit **0** prints one JSON line (`rows_read`,
+   `rows_loaded`, `employers`, `skipped`, `sha256`, ...); exit **2** is
+   `unknown_layout` (a header the parser does not recognise - nothing written)
+   or a usage error; exit **1** is an unreadable file.
+3. Re-running for the same source and fiscal year replaces that year in one
+   transaction. Lookups read each source's newest three fiscal years.
+
+The header aliases were written from the files' published documentation, so
+check a real download with `--dry-run` first; a drifted layout fails as
+`unknown_layout` rather than loading zeros.
 
 ### Add a reviewed consent text
 
