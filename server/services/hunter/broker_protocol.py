@@ -34,7 +34,15 @@ OPS = (
     "portal_account_verified",
     "portal_login_result",
     "mail_code",
+    "portal_status_rows",
 )
+
+# `portal_status_rows` (R99): at most this many rows of MyGreenhouse's "My
+# applications" list per call, each text within its limit (`bad_args` otherwise).
+MAX_STATUS_ROWS = 100
+MAX_STATUS_TEXT = 300
+MAX_STATUS_URL = 2048
+STATUS_ROW_KEYS = frozenset({"company", "title", "status", "url"})
 
 # Error codes a reply may carry. `LEASE_INVALID`, `PAUSED` and `NOT_STAFF` mean
 # the worker must stop the job at once (R52).

@@ -553,3 +553,55 @@ def test_the_inbound_forward_domain_is_plausible():
 def test_the_form_code_extractor_rejects_words(body, expected):
     raw = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code", body=body, dkim="greenhouse-mail.io")
     assert mail_rules.form_code_secret(facts(raw)) == expected
+
+
+# --- portal vendors' sign-in codes (R96) -------------------------------------------------------
+
+
+async def _vendor_account(user_id, email, vendor, host, tenant_id, key):
+    account_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(HunterPortalAccount(
+            id=account_id, user_id=user_id, vendor=vendor, tenant_id=tenant_id, tenant_host=host, portal_key=key,
+            login_email=email, origin="bot_created", state="active", auth_kind="magic_link",
+        ))
+        await db.commit()
+    return account_id
+
+
+async def _codes_of(account_id) -> list:
+    async with db_session() as db:
+        return list((await db.execute(
+            select(HunterMailCode).where(HunterMailCode.portal_account_id == account_id)
+        )).scalars())
+
+
+@pytest.mark.asyncio
+async def test_an_email_code_vendor_sign_in_code_is_stored_for_its_account(async_client, model):
+    account = await _setup(async_client, "mail-oracle-code")
+    host = "eeho.fa.us2.oraclecloud.com"
+    account_id = await _vendor_account(account.user_id, account.email, "oracle", host, "eeho",
+                                       f"oracle:{host}:cx_1")
+    raw = mail(sender="no-reply@oraclecloud.com", subject="Your sign-in code for Acme Careers",
+               body="Requisition 20261234.\nYour one-time code is: 518204", dkim="oraclecloud.com")
+    assert (await _process(account, raw)).action == "code_stored"
+    (code,) = await _codes_of(account_id)
+    assert code.kind == "otp" and b"518204" not in code.ciphertext
+    assert len(model) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_mygreenhouse_code_must_name_mygreenhouse(async_client, model):
+    account = await _setup(async_client, "mail-mgh-code")
+    account_id = await _vendor_account(account.user_id, account.email, "mygreenhouse", "my.greenhouse.io", None,
+                                       "mygreenhouse:my.greenhouse.io:")
+    # A Greenhouse form's security code is not MyGreenhouse's: it is left to R67's form-code rule.
+    form = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code for your application to Acme",
+                body="Copy and paste this code into the security code field: Xk7PqR2m", dkim="greenhouse-mail.io")
+    assert (await _process(account, form)).action == "ignored_unmatched"
+    assert await _codes_of(account_id) == []
+    sign_in = mail(sender="no-reply@greenhouse-mail.io", subject="Your MyGreenhouse sign in code",
+                   body="Your MyGreenhouse code is: 40517733", dkim="greenhouse-mail.io")
+    assert (await _process(account, sign_in)).action == "code_stored"
+    (code,) = await _codes_of(account_id)
+    assert code.kind == "otp"

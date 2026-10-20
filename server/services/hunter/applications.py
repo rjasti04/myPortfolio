@@ -287,6 +287,8 @@ async def _master_for(
         )
     if document_id is not None:
         master = await documents_service.owned(db, user.id, document_id)
+        # A master chosen by hand or by the search is not an experiment's pick (R106).
+        application.resume_experiment_id = None
     else:
         # Neither the request nor the search chose: a running resume experiment
         # may (R106), else the active master.
@@ -507,7 +509,7 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
     portal_values: dict = {}
     waiting = False
     if schedulable and executor is None:
-        executor, portal_values, waiting = await _workday_route(db, user, application, posting, profile, now)
+        executor, portal_values, waiting = await _portal_route(db, user, application, posting, profile, now)
     slot = await leases.slot_for(db, profile, application, now) if executor is not None and not waiting else None
     approval = {
         "approved_snapshot_sha256": application.package_sha256,
@@ -572,29 +574,34 @@ async def _mode_override(db: AsyncSession, application: HunterApplication) -> Op
 def _executor(application: HunterApplication, posting: Optional[HunterPosting]) -> Optional[str]:
     """`form_bot` for a vendor form the worker can fill, else None.
 
-    Workday is never answered here: it needs its portal account, which only
-    the user's own approval creates (`_workday_route`, R70). The autopilot's
-    auto-approval reads this too, so it never approves a Workday application.
+    A portal vendor is never answered here: it needs its portal account,
+    which only the user's own approval creates (`_portal_route`, R70, R95).
+    The autopilot's auto-approval reads this too, so it never approves a
+    portal application.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
     return executors.executor_for(application.target, apply_url, portal_automation=False)
 
 
-async def _workday_route(
+async def _portal_route(
     db: AsyncSession, user: User, application: HunterApplication, posting: Optional[HunterPosting],
     profile: HunterProfile, now,
 ) -> tuple[Optional[str], dict, bool]:
-    """`(executor, values, waiting)` for a Workday application (R69, R70).
+    """`(executor, values, waiting)` for an application on a portal vendor
+    Hunter applies through (R69, R70, R94, R95).
 
-    With portal automation available: an `active` account the bot may use
-    schedules it like a form (`portal_bot`); no account yet creates one and
-    the application waits for it (`waiting`); any other account - imported,
-    needing attention, bot access off - or no portal key keeps the Phase-1
-    result, as does a gate that is closed.
+    With that vendor's automation available: an `active` account the bot may
+    use - an email-code vendor's is written `active` on the spot - schedules
+    it like a form (`portal_bot`); a vendor that creates accounts with none
+    yet creates one and the application waits for it (`waiting`); any other
+    account - imported, needing attention, bot access off - or no portal key
+    keeps the Phase-1 result, as does a gate that is closed.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
-    available = portal_gate.available(profile, now)
-    if executors.executor_for(application.target, apply_url, portal_automation=available) != executors.PORTAL_BOT:
+    vendor = executors.portal_vendor(apply_url)
+    if vendor is None or not portal_gate.available(profile, vendor, now):
+        return None, {}, False
+    if executors.executor_for(application.target, apply_url, portal_vendors={vendor}) != executors.PORTAL_BOT:
         return None, {}, False
     try:
         account = await portal_accounts.ensure_for_application(db, user, application, posting)

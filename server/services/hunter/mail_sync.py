@@ -56,7 +56,7 @@ from server.models.hunter import (
 from server.models.user import User
 from server.schemas.hunter import MailMessageOut, MailMessagesOut
 from server.services.hunter import alerts, discovery, mail_classify, mail_connect, mail_rules, pipeline, postings
-from server.services.hunter import suggestions
+from server.services.hunter import portal_vendors, suggestions
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
 from server.services.hunter.mail_auth import ID_OPTIONAL_PROVIDERS, organizational_domain, trusted_authserv_id
@@ -85,7 +85,9 @@ FETCH_LIMIT = 50
 MATCHABLE_STATUSES = (
     "ready_for_review", "awaiting_submission", "submitted", "responded", "interviewing", "offer",
 )
-PORTAL_SENDER_DOMAINS = {"workday": ("myworkday.com", "workday.com", "myworkdayjobs.com")}
+# Who may mail a portal account's verification link or sign-in code, per
+# vendor: the registry's DKIM-aligned sender domains (R96).
+PORTAL_SENDER_DOMAINS = {name: vendor.sender_domains for name, vendor in portal_vendors.VENDORS.items()}
 
 
 @dataclass
@@ -138,12 +140,34 @@ async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) ->
     sender = organizational_domain(facts.from_domain)
     text = f"{facts.subject}\n{facts.body[:20_000]}".lower()
     for account in accounts:
+        entry = portal_vendors.VENDORS.get(account.vendor)
+        vendor_domains = PORTAL_SENDER_DOMAINS.get(account.vendor, ())
+        if entry is not None and entry.single_host is not None:
+            # One account per user on one shared host (MyGreenhouse): its mail
+            # comes from the same domains as every Greenhouse form's security
+            # code (R67), so it must also name the vendor.
+            if sender in vendor_domains and entry.name in text.replace(" ", ""):
+                return account
+            continue
         if account.tenant_host and organizational_domain(account.tenant_host) == sender:
             return account
-        vendor_domains = PORTAL_SENDER_DOMAINS.get(account.vendor, ())
         if sender in vendor_domains and account.tenant_id and account.tenant_id.lower() in text:
             return account
     return None
+
+
+def _portal_secret(
+    account: HunterPortalAccount, facts: mail_rules.MailFacts
+) -> tuple[Optional[str], Optional[str]]:
+    """(kind, secret) for a portal account's mail. An email-code vendor's
+    sign-in code (R96, R98) is read as a labelled code first, the way a form's
+    security code is, so a requisition number is not taken for it."""
+    if portal_vendors.signs_in_by_mail(account.vendor):
+        code = mail_rules.form_code_secret(facts)
+        if code is not None:
+            return "otp", code
+    kind, secret, _ = mail_rules.verification_secret(facts)
+    return kind, secret
 
 
 def _to_tag(facts: mail_rules.MailFacts) -> Optional[str]:
@@ -296,7 +320,7 @@ async def process_message(
                                 sensitive=sensitive, application_id=application_id))
             await db.commit()
             return ProcessResult("code_stored", message_class, application_id)
-        kind, secret, link_host = mail_rules.verification_secret(facts)
+        kind, secret = _portal_secret(account, facts) if account is not None else (None, None)
         if account is None or secret is None:
             return ProcessResult("ignored_unmatched", message_class)
         await _store_code(db, user.id, account, facts, kind, secret)

@@ -18,17 +18,27 @@ from server.models.hunter import (
     HunterMailCode,
     HunterPortalAccount,
     HunterProfile,
+    HunterStatusSuggestion,
 )
 from server.models.user import User
 from server.schemas.hunter import AnswerIn
 from server.services.hunter import answers as answers_service
 from server.services.hunter import applications as applications_service
-from server.services.hunter import broker
+from server.services.hunter import autopilot, broker
 from server.services.hunter import broker_protocol as protocol
 from server.services.hunter.common import utcnow
 from server.services.hunter.vault_crypto import build_context, sealer_for
-from tests.backend.hunter_helpers import db_session
-from tests.backend.hunter_portal_helpers import ORIGIN, make_portal_account, open_gate
+from tests.backend.hunter_automation_helpers import enable_worker
+from tests.backend.hunter_helpers import db_session, make_application
+from tests.backend.hunter_portal_helpers import (
+    ORIGIN,
+    PORTAL_PASSWORD,
+    get_account,
+    make_portal_account,
+    open_gate,
+    open_vendor_gate,
+)
+from tests.backend.hunter_worker_helpers import session_factory
 from tests.backend.hunter_worker_helpers import (
     SECRET_ANSWER,
     add_profile,
@@ -591,3 +601,217 @@ async def test_another_rows_resolved_answers_are_never_sealed_under_this_one(asy
         user = await db.get(User, account.user_id)
         sealed = await applications_service.open_submitted_answers(db, user, await _app(application_id))
     assert "someone else's answer" not in repr(sealed)
+
+
+# --- portal vendors (R96) and MyGreenhouse status rows (R99) ----------------------------------
+
+ORACLE_HOST = "eeho.fa.us2.oraclecloud.com"
+ORACLE_URL = f"https://{ORACLE_HOST}/hcmUI/CandidateExperience/en/sites/CX_1/job/12345"
+
+
+async def _op(op, **args):
+    return await broker.dispatch(session_factory, op, args)
+
+
+async def _seal_vendor_code(user_id, value, kind="otp", *, account_id=None, application_id=None, sender="oraclecloud.com"):
+    code_id, now = uuid.uuid4(), utcnow()
+    context = build_context(purpose="mail", user_id=user_id, owner_id=account_id or application_id,
+                            secret_id=code_id, version=1, tenant=sender)
+    blob = await sealer_for("mail").seal(value.encode("utf-8"), context)
+    async with db_session() as db:
+        db.add(HunterMailCode(id=code_id, user_id=user_id, portal_account_id=account_id, application_id=application_id,
+                              kind=kind, sender_domain=sender, received_at=now,
+                              expires_at=now + timedelta(minutes=15), **blob.columns()))
+        await db.commit()
+
+
+async def _vendor_user(async_client, monkeypatch, vendor, label):
+    account = await staff(async_client, label)
+    await add_profile(account.user_id)
+    await open_vendor_gate(monkeypatch, account.user_id, vendor)
+    return account
+
+
+@pytest.mark.asyncio
+async def test_portal_credentials_per_vendor(async_client, monkeypatch):
+    user = await _vendor_user(async_client, monkeypatch, "oracle", "broker-oracle-login")
+    account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
+                                           token="t-ora", password=None, auth_kind="magic_link")
+    subject = _subject(account_id, "account")
+    origin = f"https://{ORACLE_HOST}"
+    ok, code = await _op("portal_credentials", subject=subject, lease_token="t-ora", purpose="create", origin=origin)
+    assert (ok, code) == (False, protocol.LEASE_INVALID)  # an active account is not being created
+    ok, code = await _op("portal_credentials", subject=subject, lease_token="t-ora", purpose="login",
+                         origin="https://evil.example")
+    assert (ok, code) == (False, protocol.ORIGIN_MISMATCH)
+    ok, released = await _op("portal_credentials", subject=subject, lease_token="t-ora", purpose="login", origin=origin)
+    assert ok and released == {"login_email": "ada@example.com", "username": None, "password": None}
+    spent = await get_account(account_id)
+    assert spent.consecutive_login_failures == 1 and spent.last_login_at is not None
+    ok, code = await _op("portal_credentials", subject=subject, lease_token="t-ora", purpose="login", origin=origin)
+    assert (ok, code) == (False, protocol.LOGIN_BLOCKED)
+
+    # The gate is the account's own vendor's: a Workday consent does not open Oracle.
+    await open_gate(monkeypatch, user.user_id)
+    async with db_session() as db:
+        await db.execute(update(HunterPortalAccount).where(HunterPortalAccount.id == account_id)
+                         .values(consecutive_login_failures=0))
+        await db.commit()
+    ok, code = await _op("portal_credentials", subject=subject, lease_token="t-ora", purpose="login", origin=origin)
+    assert (ok, code) == (False, protocol.NOT_AVAILABLE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor, host, after", [
+    ("icims", "careers-acme.icims.com", "active"),
+    ("taleo", "acme.taleo.net", "active"),
+    ("successfactors", "career4.successfactors.com", "awaiting_verification"),
+])
+async def test_portal_account_created_per_vendor(async_client, monkeypatch, vendor, host, after):
+    user = await _vendor_user(async_client, monkeypatch, vendor, f"broker-created-{vendor}")
+    account_id = await make_portal_account(user.user_id, vendor=vendor, tenant_host=host, site="", token="t-new",
+                                           state="pending_creation", secret_status="pending")
+    subject = _subject(account_id, "account")
+    ok, released = await _op("portal_credentials", subject=subject, lease_token="t-new", purpose="create",
+                             origin=f"https://{host}")
+    assert ok and released["password"] == PORTAL_PASSWORD
+    details = {"consent_text_sha256": None, "fields_used": ["email", "password"]}
+    for _ in range(2):  # idempotent
+        ok, result = await _op("portal_account_created", subject=subject, lease_token="t-new", details_used=details)
+        assert ok and result == {"state": after}
+    assert (await get_account(account_id)).state == after
+
+
+@pytest.mark.asyncio
+async def test_portal_mail_code_per_vendor(async_client, monkeypatch):
+    user = await _vendor_user(async_client, monkeypatch, "oracle", "broker-oracle-code")
+    account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
+                                           token="t-otp", password=None, auth_kind="magic_link")
+    subject = _subject(account_id, "account")
+    await _seal_vendor_code(user.user_id, "518204", account_id=account_id)
+    # No sign-in attempt in progress: an active account has no code to read.
+    ok, code = await _op("mail_code", subject=subject, lease_token="t-otp", kind="otp", origin_host=ORACLE_HOST)
+    assert (ok, code) == (False, protocol.LEASE_INVALID)
+    ok, _ = await _op("portal_credentials", subject=subject, lease_token="t-otp", purpose="login",
+                      origin=f"https://{ORACLE_HOST}")
+    assert ok
+    for wrong in ({"kind": "link"}, {"kind": "otp", "origin_host": "evil.example"}):
+        ok, code = await _op("mail_code", subject=subject, lease_token="t-otp", **wrong)
+        assert not ok and code in (protocol.LEASE_INVALID, protocol.CODE_HOST_MISMATCH), wrong
+    ok, found = await _op("mail_code", subject=subject, lease_token="t-otp", kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found == {"found": True, "kind": "otp", "value": "518204"}
+    # One code per attempt, never a second.
+    await _seal_vendor_code(user.user_id, "777001", account_id=account_id)
+    ok, code = await _op("mail_code", subject=subject, lease_token="t-otp", kind="otp")
+    assert (ok, code) == (False, protocol.LOGIN_BLOCKED)
+
+
+@pytest.mark.asyncio
+async def test_portal_mail_code_per_vendor_under_an_application_lease(async_client, monkeypatch):
+    user = await _vendor_user(async_client, monkeypatch, "oracle", "broker-oracle-app-code")
+    account_id = await make_portal_account(user.user_id, vendor="oracle", tenant_host=ORACLE_HOST, site="CX_1",
+                                           password=None, auth_kind="magic_link")
+    application_id, token = await leased_application(user.user_id, apply_url=ORACLE_URL, target="oracle",
+                                                     portal_account_id=account_id)
+    subject = _subject(application_id)
+    ok, _ = await _op("portal_credentials", subject=subject, lease_token=token, purpose="login",
+                      origin=f"https://{ORACLE_HOST}")
+    assert ok
+    await _seal_vendor_code(user.user_id, "602911", account_id=account_id)
+    ok, found = await _op("mail_code", subject=subject, lease_token=token, kind="otp", origin_host=ORACLE_HOST)
+    assert ok and found["value"] == "602911"
+
+
+async def _greenhouse_app(user_id, status, *, company, title="Backend Engineer", job_id=None):
+    url = f"https://boards.greenhouse.io/{company.lower()}/jobs/{job_id}" if job_id else None
+    return await make_application(user_id, status=status, company=company, title=title, target="greenhouse",
+                                  apply_url=url, external_id=job_id, submitted_at=utcnow() - timedelta(days=3))
+
+
+async def _suggestions(user_id) -> list[HunterStatusSuggestion]:
+    async with db_session() as db:
+        return list((await db.execute(
+            select(HunterStatusSuggestion).where(HunterStatusSuggestion.user_id == user_id)
+        )).scalars())
+
+
+async def _mygreenhouse(async_client, monkeypatch, label):
+    user = await _vendor_user(async_client, monkeypatch, "mygreenhouse", label)
+    account_id = await make_portal_account(user.user_id, vendor="mygreenhouse", tenant_host="my.greenhouse.io",
+                                           site="", token="t-mgh", password=None, auth_kind="magic_link",
+                                           status_checks_enabled=True)
+    return user, _subject(account_id, "account")
+
+
+@pytest.mark.asyncio
+async def test_portal_status_rows_match_exactly_then_by_company_and_title(async_client, monkeypatch):
+    user, subject = await _mygreenhouse(async_client, monkeypatch, "broker-mgh-match")
+    exact = await _greenhouse_app(user.user_id, "submitted", company="Acme", job_id="4012345")
+    fuzzy = await _greenhouse_app(user.user_id, "submitted", company="Initech, Inc.", title="Data Engineer")
+    closed = await _greenhouse_app(user.user_id, "rejected", company="Globex", job_id="4099999")
+    rows = [
+        {"company": "Someone Else", "title": "Other", "status": "Interview",
+         "url": "https://my.greenhouse.io/jobs/4012345"},
+        {"company": "Initech", "title": "Data  engineer", "status": "Not Selected"},
+        {"company": "Globex", "title": "Backend Engineer", "status": "Interview",
+         "url": "https://boards.greenhouse.io/globex/jobs/4099999"},
+        {"company": "Acme", "title": "Backend Engineer", "status": "Submitted"},
+        {"company": "Nobody", "title": "Nothing", "status": "Offer"},
+    ]
+    with capture_logs() as logs:
+        ok, result = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=rows)
+    assert ok and result == {"rows": 5, "matched": 4, "suggested": 2}
+    assert "Initech" not in repr(logs)
+    by_app = {suggestion.application_id: suggestion for suggestion in await _suggestions(user.user_id)}
+    assert set(by_app) == {exact, fuzzy}
+    assert (by_app[exact].to_state, str(by_app[exact].confidence)) == ("interviewing", "1.00")
+    assert (by_app[fuzzy].to_state, str(by_app[fuzzy].confidence)) == ("rejected", "0.60")
+    for suggestion in by_app.values():
+        assert suggestion.source == "portal" and suggestion.rule_id == "mygreenhouse"
+        assert suggestion.status == "pending" and suggestion.from_state == "submitted"
+    assert closed not in by_app
+
+    # Reported again: nothing is written twice.
+    ok, result = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=rows)
+    assert ok and result["suggested"] == 0
+    assert len(await _suggestions(user.user_id)) == 2
+
+
+@pytest.mark.asyncio
+async def test_portal_status_rows_need_a_mygreenhouse_lease_and_good_rows(async_client, monkeypatch):
+    user, subject = await _mygreenhouse(async_client, monkeypatch, "broker-mgh-refuse")
+    row = {"company": "Acme", "title": "Engineer", "status": "Interview"}
+    for args, code in (
+        ({"lease_token": "wrong", "rows": [row]}, protocol.LEASE_INVALID),
+        ({"lease_token": "t-mgh", "rows": [row] * 101}, protocol.BAD_ARGS),
+        ({"lease_token": "t-mgh", "rows": [{**row, "to_state": "offer"}]}, protocol.BAD_ARGS),
+        ({"lease_token": "t-mgh", "rows": [{**row, "status": None}]}, protocol.BAD_ARGS),
+        ({"lease_token": "t-mgh", "rows": [{**row, "title": "x" * 301}]}, protocol.BAD_ARGS),
+        ({"lease_token": "t-mgh", "rows": "Acme"}, protocol.BAD_ARGS),
+    ):
+        ok, refused = await _op("portal_status_rows", subject=subject, **args)
+        assert (ok, refused) == (False, code), args
+    workday = await make_portal_account(user.user_id, token="t-wd")
+    ok, refused = await _op("portal_status_rows", subject=_subject(workday, "account"), lease_token="t-wd", rows=[])
+    assert (ok, refused) == (False, protocol.NOT_AVAILABLE)
+    application_id, token = await leased_application(user.user_id)
+    ok, refused = await _op("portal_status_rows", subject=_subject(application_id), lease_token=token, rows=[])
+    assert (ok, refused) == (False, protocol.BAD_ARGS)
+    monkeypatch.setattr(broker.settings, "HUNTER_PORTAL_AUTOMATION_ENABLED", False)
+    ok, refused = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=[])
+    assert (ok, refused) == (False, protocol.NOT_AVAILABLE)
+
+
+@pytest.mark.asyncio
+async def test_mygreenhouse_suggestions_stay_pending(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    user, subject = await _mygreenhouse(async_client, monkeypatch, "broker-mgh-pending")
+    exact = await _greenhouse_app(user.user_id, "submitted", company="Acme", job_id="4012345")
+    rows = [{"company": "Acme", "title": "Backend Engineer", "status": "Offer",
+             "url": "https://boards.greenhouse.io/acme/jobs/4012345"}]
+    ok, result = await _op("portal_status_rows", subject=subject, lease_token="t-mgh", rows=rows)
+    assert ok and result["suggested"] == 1
+    await autopilot.apply_portal_suggestions(db_session, utcnow())
+    (suggestion,) = await _suggestions(user.user_id)
+    assert suggestion.status == "pending" and str(suggestion.confidence) == "1.00"
+    assert (await _app(exact)).status == "submitted"

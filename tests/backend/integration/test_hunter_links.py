@@ -190,3 +190,34 @@ async def test_extension_via(async_client, no_network):
         )
     assert posting.source_kind == "extension"
     assert created.details["via"] == "extension"
+
+
+@pytest.mark.parametrize("url, target, key, external_id, board", [
+    ("https://careers-acme.icims.com/jobs/1234/software-engineer/job?hub=7&utm_source=x",
+     "icims", "icims:careers-acme:1234", "1234", "careers-acme"),
+    ("https://career4.successfactors.com/career?company=AcmeCorp&career_job_req_id=5521&career_ns=job_listing",
+     "successfactors", "successfactors:acmecorp:5521", "5521", "acmecorp"),
+    ("https://acme.taleo.net/careersection/2/jobdetail.ftl?job=240012&lang=en",
+     "taleo", "taleo:acme:2:240012", "240012", "acme"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345",
+     "oracle", "oracle:eeho.fa.us2:cx_1:12345", "12345", "eeho.fa.us2"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions/preview/999",
+     "oracle", "oracle:eeho.fa.us2:cx_1:999", "999", "eeho.fa.us2"),
+])
+def test_phase_3_portal_keys(url, target, key, external_id, board):
+    parsed = links.classify(url)
+    assert (parsed.target, parsed.canonical_key, parsed.external_id, parsed.board) == (
+        target, key, external_id, board)
+
+
+@pytest.mark.parametrize("url, target", [
+    ("https://careers-acme.icims.com/about", "icims"),
+    ("https://career4.successfactors.com/career?company=AcmeCorp", "successfactors"),
+    ("https://acme.taleo.net/careersection/2/joblist.ftl", "taleo"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1", "oracle"),
+    ("https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/Home", "other"),
+    ("https://evil.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+])
+def test_other_paths_on_portal_hosts_key_on_the_url(url, target):
+    parsed = links.classify(url)
+    assert parsed.target == target and parsed.canonical_key.startswith("url:")

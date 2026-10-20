@@ -101,3 +101,31 @@ def test_the_portal_adapter_allows_one_tenant_at_a_time():
     assert not allowed & set(executors.FORM_HOSTS)
     assert adapter.hosts_for("https://boards.greenhouse.io/acme/jobs/1") == frozenset()
     assert adapter.job_timeout_seconds == 600
+
+
+PORTAL_URLS = {
+    "icims": "https://careers-acme.icims.com/jobs/1234/engineer/job",
+    "successfactors": "https://career4.successfactors.com/career?company=Acme&career_job_req_id=5",
+    "taleo": "https://acme.taleo.net/careersection/2/jobdetail.ftl?job=9",
+    "oracle": "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12",
+}
+
+
+@pytest.mark.parametrize("vendor", sorted(PORTAL_URLS))
+def test_a_phase_3_portal_needs_its_own_vendor_available(vendor):
+    url = PORTAL_URLS[vendor]
+    assert executors.portal_vendor(url) == vendor
+    assert executor_for(vendor, url) is None
+    # The Phase-2 keyword still means Workday only.
+    assert executor_for(vendor, url, portal_automation=True) is None
+    assert executor_for(vendor, url, portal_vendors=frozenset({"workday"})) is None
+    assert executor_for(vendor, url, portal_vendors=frozenset({vendor})) == PORTAL_BOT
+    # Target and host must agree.
+    assert executor_for("other", url, portal_vendors=frozenset({vendor})) is None
+
+
+def test_the_oracle_path_rule_decides():
+    host_only = "https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/Home"
+    assert executors.portal_vendor(host_only) is None
+    assert executor_for("oracle", host_only, portal_vendors=frozenset({"oracle"})) is None
+    assert executors.portal_vendor("https://my.greenhouse.io/") is None

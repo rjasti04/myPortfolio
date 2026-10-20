@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
+from server.services.hunter import portal_vendors
+
 ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused"]
 RewriteLevel = Annotated[int, Field(ge=0, le=3)]
 AnswerMode = Literal["saved", "ask", "decline"]
@@ -593,7 +595,9 @@ class PortalAccountIn(BaseModel):
     def _password_matches_mode(self):
         if self.login_url.scheme != "https":
             raise ValueError("login_url must be https")
-        if self.mode == "import" and not self.password:
+        # An email-code portal (Oracle, MyGreenhouse) signs in with a mailed
+        # code, so its imported account may carry no password (R92).
+        if self.mode == "import" and not self.password and not portal_vendors.signs_in_by_mail(self.vendor):
             raise ValueError("an imported account needs its password")
         if self.mode == "generate" and self.password:
             raise ValueError("a generated account must not carry a password")

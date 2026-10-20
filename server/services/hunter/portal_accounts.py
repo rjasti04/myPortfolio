@@ -1,13 +1,18 @@
-"""Workday portal accounts the bot creates and signs in to (R70-R72, R74).
+"""Portal accounts the bot creates and signs in to (R70-R72, R74, R95).
 
-The account is the unit of Workday work, not the application (spec, design
-decisions): approving a Workday application with no usable account creates a
+The account is the unit of portal work, not the application (spec, design
+decisions): approving an application on a vendor that creates accounts
+(Workday, iCIMS, SuccessFactors, Taleo) with no usable account creates a
 `portal_accounts` row in `pending_creation` with a pre-generated password
 sealed as a `pending` secret, and the application waits in
 `awaiting_verification (portal_account_pending)`. The worker then walks the
-account through `pending_creation -> awaiting_verification -> active` with
-broker operations (`broker.py`), and the autopilot schedules the waiting
-applications once it is `active` (`autopilot.promote_verified`).
+account through `pending_creation -> [awaiting_verification ->] active` with
+broker operations (`broker.py`; the middle state only for a vendor that
+confirms by mail), and the autopilot schedules the waiting applications once
+it is `active` (`autopilot.promote_verified`). An email-code vendor (Oracle)
+has no password to create: its account is written `active` with
+`auth_kind='magic_link'` and no secret, and the application is scheduled at
+once (R95).
 
 The password is generated, never the user's own (a non-goal), and is released
 only by the broker to the tenant's own origin. Nothing here logs a password,
@@ -34,7 +39,7 @@ from server.models.hunter import (
 )
 from server.models.user import User
 from server.schemas.hunter import PortalAccountOut
-from server.services.hunter import executors, pipeline
+from server.services.hunter import executors, pipeline, portal_vendors
 from server.services.hunter import vault
 from server.services.hunter.common import as_utc, conflict, utcnow, write_audit
 from server.services.hunter.step_up import spend_step_up
@@ -115,37 +120,46 @@ async def account_for(db: AsyncSession, user_id, portal_key: str) -> Optional[Hu
 async def ensure_for_application(
     db: AsyncSession, user: User, application: HunterApplication, posting: Optional[HunterPosting]
 ) -> Optional[HunterPortalAccount]:
-    """The portal account a Workday application will use (R70).
+    """The portal account an application on a portal vendor will use (R70, R95).
 
     An existing account for the posting's `portal_key` is returned as it is,
     whatever its state - the caller decides whether it is usable. None exists
-    (or only a forgotten tombstone): a `bot_created` account in
-    `pending_creation` is written, with a pre-generated password sealed as a
-    `pending` secret. None for an apply URL that is not a Workday tenant.
+    (or only a forgotten tombstone): for a vendor that creates accounts, a
+    `bot_created` account in `pending_creation` is written, with a
+    pre-generated password sealed as a `pending` secret; for an email-code
+    vendor, an `active` `magic_link` account with no secret. None for an apply
+    URL that is not a portal tenant Hunter applies through.
 
     Raises `SealerUnavailable` before writing anything when the portal key is
-    not configured. Flushes; the caller commits.
+    needed and not configured. Flushes; the caller commits.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
-    if executors.portal_vendor(apply_url) != VENDOR:
+    vendor = executors.portal_vendor(apply_url)
+    if vendor is None:
         return None
-    portal_key, tenant_id, tenant_host, site_path = vault.portal_identity(VENDOR, apply_url)
+    entry = portal_vendors.VENDORS[vendor]
+    by_mail = entry.auth == portal_vendors.EMAIL_CODE
+    if not entry.creates_accounts and not by_mail:
+        return None
+    portal_key, tenant_id, tenant_host, site_path = vault.portal_identity(vendor, apply_url)
     account = await account_for(db, user.id, portal_key)
     if account is not None and account.state != "purged":
         return account
-    sealer_for(vault.PURPOSE)
+    if not by_mail:
+        sealer_for(vault.PURPOSE)
 
     profile = (
         await db.execute(select(HunterProfile).where(HunterProfile.user_id == user.id))
     ).scalar_one_or_none()
-    password = await _generated_password(user)
-    register_secret(password)
+    password = None if by_mail else await _generated_password(user)
+    if password is not None:
+        register_secret(password)
     if account is None:
         account = HunterPortalAccount(id=uuid.uuid4(), user_id=user.id, portal_key=portal_key)
         db.add(account)
     # A forgotten account's tombstone is brought back, as `vault.create_account`
     # does: the portal is the same one, and the key is unique per user.
-    account.vendor = VENDOR
+    account.vendor = vendor
     account.tenant_id = tenant_id
     account.tenant_host = tenant_host
     account.site_path = site_path or None
@@ -154,7 +168,8 @@ async def ensure_for_application(
     account.login_email = (profile.contact_email if profile is not None else None) or user.email
     account.username = None
     account.origin = "bot_created"
-    account.state = "pending_creation"
+    account.state = "active" if by_mail else "pending_creation"
+    account.auth_kind = "magic_link" if by_mail else "password"
     account.bot_access_enabled = True
     account.status_checks_enabled = False
     account.consecutive_login_failures = 0
@@ -163,10 +178,11 @@ async def ensure_for_application(
     account.purged_at = None
     account.rotation_recommended = False
     await db.flush()
-    db.add(await vault._seal_password(account, password, version=1, created_by="generator", status="pending"))
+    if password is not None:
+        db.add(await vault._seal_password(account, password, version=1, created_by="generator", status="pending"))
     write_audit(
         db, user.id, "hunter.vault.account_created", None,
-        {"account_id": str(account.id), "vendor": VENDOR, "origin": "bot_created"},
+        {"account_id": str(account.id), "vendor": vendor, "origin": "bot_created"},
     )
     await db.flush()
     logger.info("hunter_portal_account_pending", user_id=str(user.id), account_id=str(account.id))
@@ -202,10 +218,11 @@ async def open_password(account: HunterPortalAccount, secret: HunterPortalSecret
 
 
 async def mark_created(db: AsyncSession, account: HunterPortalAccount, details_used: dict, now: datetime) -> bool:
-    """`portal_account_created` (R70): the pending password becomes current,
-    `details_used` is recorded, and the account waits for its verification
-    mail. False when there is no pending password to promote. The caller
-    commits."""
+    """`portal_account_created` (R70, R96): the pending password becomes
+    current, `details_used` is recorded, and the account waits for its
+    verification mail - or, for a vendor that does not confirm by mail, is
+    `active` at once. False when there is no pending password to promote.
+    The caller commits."""
     pending = await pending_password(db, account)
     if pending is None:
         return False
@@ -220,7 +237,8 @@ async def mark_created(db: AsyncSession, account: HunterPortalAccount, details_u
     pending.activated_at = now
     # When the account entered `awaiting_verification`, for the 24-hour timeout.
     account.details_used = {**details_used, CREATED_AT_KEY: now.isoformat()}
-    account.state = "awaiting_verification"
+    entry = portal_vendors.VENDORS.get(account.vendor)
+    account.state = "awaiting_verification" if entry is None or entry.verify_by_mail else "active"
     return True
 
 

@@ -25,9 +25,9 @@ FORBIDDEN_MODULES = (
 ALLOWED_PREFIXES = (
     "sqlalchemy", "asyncpg", "playwright", "server.db.database", "server.models.hunter", "server.config.env",
     "server.services.hunter.states", "server.services.hunter.pace", "server.services.hunter.executors",
-    "server.services.hunter.broker_protocol", "server.hunter_worker",
+    "server.services.hunter.broker_protocol", "server.services.hunter.portal_vendors", "server.hunter_worker",
 )
-SHARED_PACKAGE = {"server.services.hunter": {"states", "pace", "executors", "broker_protocol"}}
+SHARED_PACKAGE = {"server.services.hunter": {"states", "pace", "executors", "broker_protocol", "portal_vendors"}}
 SECRET_MODELS = {"HunterAnswer", "HunterPortalSecret", "HunterMailSecret", "HunterMailCode", "HunterMailMessage"}
 
 

@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from server.config import settings
 from server.models.hunter import HunterPortalAccount, HunterPortalSecret
-from server.services.hunter import portal_gate, vault
+from server.services.hunter import portal_gate, portal_vendors, vault
 from server.services.hunter.common import utcnow
 from tests.backend.hunter_automation_helpers import set_profile
 from tests.backend.hunter_helpers import db_session
@@ -38,9 +38,23 @@ async def open_gate(monkeypatch, user_id, *, consented_days_ago: int = 0, versio
     )
 
 
+async def open_vendor_gate(monkeypatch, user_id, vendor: str, *, consented_days_ago: int = 0, version=None) -> None:
+    """R94 for a vendor other than Workday: the switch, and the opt-in and
+    consent in `portal_automation[vendor]`."""
+    if vendor == "workday":
+        await open_gate(monkeypatch, user_id, consented_days_ago=consented_days_ago, version=version)
+        return
+    open_switch(monkeypatch)
+    at = (utcnow() - timedelta(days=consented_days_ago)).isoformat()
+    await set_profile(user_id, portal_automation={vendor: {
+        "enabled": True, "consent_version": version or portal_vendors.current_version(vendor), "consent_at": at,
+    }})
+
+
 async def make_portal_account(
     user_id, *, state: str = "active", token=None, password: str = PORTAL_PASSWORD, secret_status: str = "current",
-    bot_access_enabled: bool = True, tenant_host: str = TENANT_HOST, site: str = "External", **values,
+    bot_access_enabled: bool = True, tenant_host: str = TENANT_HOST, site: str = "External", vendor: str = "workday",
+    **values,
 ):
     """A Workday account with one sealed password and, with `token`, a live
     lease. Returns its id."""
@@ -48,8 +62,8 @@ async def make_portal_account(
     lease = {"lease_token": token, "lease_expires_at": utcnow() + timedelta(seconds=90)} if token else {}
     async with db_session() as db:
         account = HunterPortalAccount(
-            id=account_id, user_id=user_id, vendor="workday", tenant_host=tenant_host, tenant_id=tenant_host.split(".")[0],
-            site_path=site, portal_key=f"workday:{tenant_host}:{site.lower()}", login_email="ada@example.com",
+            id=account_id, user_id=user_id, vendor=vendor, tenant_host=tenant_host, tenant_id=tenant_host.split(".")[0],
+            site_path=site, portal_key=f"{vendor}:{tenant_host}:{site.lower()}", login_email="ada@example.com",
             login_url=f"https://{tenant_host}/{site}", origin="bot_created", state=state,
             bot_access_enabled=bot_access_enabled, **lease, **values,
         )

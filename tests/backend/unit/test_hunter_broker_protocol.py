@@ -18,7 +18,7 @@ def test_the_op_set_is_closed_and_r52():
     assert bp.OPS == (
         "ping", "profile_fields", "resolve_fields", "report_needs_input", "pre_click",
         "complete_submission", "portal_credentials", "portal_account_created", "portal_account_verified",
-        "portal_login_result", "mail_code",
+        "portal_login_result", "mail_code", "portal_status_rows",
     )
     assert bp.MAX_FRAME_BYTES == 262144
     assert bp.STOP_CODES == {"lease_invalid", "paused", "not_staff"} <= bp.ERROR_CODES

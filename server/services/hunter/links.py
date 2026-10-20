@@ -7,6 +7,8 @@ LinkedIn redirect - lands on the posting Hunter already has:
 
     greenhouse:{token}:{id}        lever:{site}:{uuid}      ashby:{org}:{uuid}
     workday:{tenant}:{site}:{req}  linkedin:{id}            indeed:{jk}
+    icims:{tenant}:{id}            successfactors:{company}:{req}
+    taleo:{tenant}:{section}:{job} oracle:{pod}:{site}:{id}
     url:{sha256 of the normalised URL}   for everything else
 """
 
@@ -15,6 +17,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from server.services.hunter import portal_vendors
 
 # Query parameters that only say where a click came from.
 TRACKING_PARAMS = frozenset({
@@ -134,10 +138,51 @@ def classify(url: str) -> ParsedLink:
             return ParsedLink("indeed", f"indeed:{jk}", f"https://www.indeed.com/viewjob?jk={jk}", external_id=jk)
         return ParsedLink("indeed", url_key(url), canonical)
 
+    portal = portal_vendors.vendor_for_host(host)
+    # iCIMS: careers-{tenant}.icims.com/jobs/{id}/{slug}/job
     if _on(host, "icims.com"):
+        if portal == "icims" and len(segments) >= 2 and segments[0].lower() == "jobs" and segments[1].isdigit():
+            tenant = host.split(".")[0]
+            return ParsedLink(
+                "icims", f"icims:{tenant}:{segments[1]}", canonical, external_id=segments[1], board=tenant,
+            )
         return ParsedLink("icims", url_key(url), canonical)
+
+    # SuccessFactors: careerN.(successfactors|sapsf).(com|eu)/career?company=...&career_job_req_id=...
+    if portal == "successfactors":
+        company, req = query.get("company", "").lower(), query.get("career_job_req_id", "")
+        if re.fullmatch(r"[a-z0-9_-]{1,80}", company) and req.isdigit():
+            return ParsedLink(
+                "successfactors", f"successfactors:{company}:{req}", canonical, external_id=req, board=company,
+            )
+        return ParsedLink("successfactors", url_key(url), canonical)
+
+    # Taleo: {tenant}.taleo.net/careersection/{section}/jobdetail.ftl?job={job}
     if _on(host, "taleo.net"):
+        job = query.get("job", "")
+        lowered = [segment.lower() for segment in segments]
+        if (
+            portal == "taleo" and len(lowered) >= 3 and lowered[0] == "careersection"
+            and lowered[2] == "jobdetail.ftl" and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job)
+        ):
+            tenant, section = host.split(".")[0], lowered[1]
+            return ParsedLink(
+                "taleo", f"taleo:{tenant}:{section}:{job}", canonical, external_id=job, board=tenant, site=section,
+            )
         return ParsedLink("taleo", url_key(url), canonical)
+
+    # Oracle Recruiting Cloud: {pod}.fa.{region}.oraclecloud.com/hcmUI/CandidateExperience/[locale/]
+    # sites/{site}/job/{id} or .../sites/{site}/requisitions/preview/{id}. Any other Oracle Cloud
+    # page is not a job.
+    if portal_vendors.vendor_for_host(host, parts.path) == "oracle":
+        parsed = _oracle(segments)
+        if parsed:
+            site, job_id = parsed
+            pod = host[: -len(".oraclecloud.com")]
+            return ParsedLink(
+                "oracle", f"oracle:{pod}:{site}:{job_id}", canonical, external_id=job_id, board=pod, site=site,
+            )
+        return ParsedLink("oracle", url_key(url), canonical)
     if host in ("jobs.smartrecruiters.com", "careers.smartrecruiters.com") and len(segments) >= 2:
         return ParsedLink(
             "smartrecruiters", url_key(url), canonical, external_id=segments[1].split("-", 1)[0],
@@ -166,6 +211,24 @@ def _workday(host: str, segments: list[str]) -> Optional[tuple[str, str, str]]:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{1,40}", req):
         return None
     return tenant, site, req
+
+
+def _oracle(segments: list[str]) -> Optional[tuple[str, str]]:
+    lowered = [segment.lower() for segment in segments]
+    if "sites" not in lowered:
+        return None
+    index = lowered.index("sites")
+    rest = lowered[index + 1:]
+    if not rest or not re.fullmatch(r"[a-z0-9_-]{1,80}", rest[0]):
+        return None
+    site, rest = rest[0], rest[1:]
+    if len(rest) >= 2 and rest[0] == "job":
+        job_id = rest[1]
+    elif len(rest) >= 3 and rest[:2] == ["requisitions", "preview"]:
+        job_id = rest[2]
+    else:
+        return None
+    return (site, job_id) if re.fullmatch(r"[0-9]{1,20}", job_id) else None
 
 
 def company_key(name: Optional[str]) -> Optional[str]:

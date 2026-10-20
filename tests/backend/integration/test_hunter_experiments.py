@@ -272,6 +272,17 @@ async def test_assignment_explicit_master_opts_out(async_client):
     assert await _assignment(application_id) == (None, b)
 
 
+async def test_a_retailor_with_a_chosen_master_leaves_the_experiment(async_client):
+    account, (a, b) = await _staff(async_client, "exp-retailor-explicit")
+    experiment_id = await _started(async_client, account, [a, b])
+    application_id = await make_application(account.user_id)
+    await _tailor(async_client, account, application_id)
+    assert (await _assignment(application_id))[0] == experiment_id
+    # Chosen by hand - even a variant - the application stops counting (R106).
+    await _tailor(async_client, account, application_id, master_document_id=str(a))
+    assert await _assignment(application_id) == (None, a)
+
+
 async def test_assignment_search_override_wins(async_client):
     account, (a, b) = await _staff(async_client, "exp-search-override")
     await _started(async_client, account, [a, b])
