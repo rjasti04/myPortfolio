@@ -172,3 +172,21 @@ def test_the_worker_refuses_a_database_role_the_guards_do_not_bind():
 def test_the_main_module_checks_the_role_before_it_starts_a_runner():
     source = (PACKAGE / "__main__.py").read_text(encoding="utf-8")
     assert source.index("confinement_problem") < source.index("Runner(")
+
+
+def test_every_portal_vendor_has_a_driver_and_only_applying_ones_an_adapter():
+    """R97: each applying vendor's module exists and declares its `ADAPTER`; MyGreenhouse
+    is status-only - a driver for its account jobs, no apply adapter."""
+    from server.hunter_worker import drivers
+    from server.services.hunter import portal_vendors
+
+    for vendor in portal_vendors.APPLYING:
+        adapter = adapters.adapter_for(vendor)
+        assert adapter is not None and adapter.vendor == vendor
+        assert adapter.job_timeout_seconds == 600.0
+    for vendor in portal_vendors.CONSENTABLE:
+        driver = drivers.driver_for(vendor)
+        assert driver is not None and driver.vendor == vendor
+        assert driver.email_code == portal_vendors.signs_in_by_mail(vendor)
+    assert "mygreenhouse" not in adapters.ADAPTER_MODULES and adapters.adapter_for("mygreenhouse") is None
+    assert drivers.driver_for("linkedin") is None and drivers.driver_for(None) is None

@@ -1,4 +1,8 @@
-"""Workday's account jobs (R70, R71, R74), registered after the application job.
+"""The portal account jobs (R70, R71, R74, R97-R99), registered after the application job.
+
+Every registry vendor runs through `drivers.driver_for(account.vendor)`, so
+this module names no vendor; Workday's driver is `adapters/workday.py`
+itself, so its jobs behave exactly as in Phase 2.
 
 Each claims one `portal_accounts` row under its own lease (`store.claim_account`)
 and only while the operator's `HUNTER_PORTAL_AUTOMATION_ENABLED` is on; the
@@ -9,14 +13,19 @@ broker re-checks the rest of R69 on every op that releases something.
   and its consent box is ticked only when the normalised text's hash is
   reviewed (`portal_consent`); otherwise the account becomes `needs_attention`
   (`consent_text_unrecognised`) and no credential is even asked for. Success is
-  `portal_account_created`, which makes it `awaiting_verification`.
+  `portal_account_created`, which makes it `awaiting_verification` (or
+  `active` for a vendor that confirms nothing by mail). Only vendors that
+  create accounts get this job (`store.account_vendors`).
 - `account_verify`: asks `mail_code` for the verification link. None yet holds
   the lease for 60 s so the account is not polled sooner; a link on the
   tenant's own host is opened through the guard, then `portal_account_verified`.
+  Only vendors that verify by mail get this job.
 - `status_check`: an `active` account due a check. One login (R72, reported on
-  every path by `workday.sign_in`), Candidate Home, the matches
-  (`store.record_portal_statuses`), and the next check a fixed
-  `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` later - with or without a login.
+  every path by the driver's `sign_in`; for an email-code vendor the mailed
+  code is read through `mail_code`, R98), the candidate home, the matches
+  (`store.record_portal_statuses` with the vendor's phrases, R100; for
+  MyGreenhouse the broker's `portal_status_rows`, R99), and the next check a
+  fixed `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` later - with or without a login.
 
 A job that fails closed leaves the account `needs_attention` for the user; one
 that hits something transient holds the lease for ten minutes. The worker
@@ -30,12 +39,11 @@ import logging
 from datetime import timedelta
 from typing import Any, Awaitable, Callable, Optional
 
-from server.hunter_worker import browser as browser_module
-from server.hunter_worker import portal_consent, portal_status, store
-from server.hunter_worker.adapters import workday
+from server.hunter_worker import drivers, portal_consent, portal_status, store
 from server.hunter_worker.adapters.base import StopJob
 from server.hunter_worker.broker_client import BrokerError
 from server.hunter_worker.runner import JobKind, Runner, register_job_kind
+from server.services.hunter import portal_vendors
 
 log = logging.getLogger("hunter_worker")
 
@@ -52,14 +60,18 @@ class _Session:
         self.job = job
         self.lost = lost
         self.browser_job: Any = None
-        self.host = ((job.account or {}).get("tenant_host") or "").lower()
-        self.origin = workday.tenant_origin(self.host)
-        self.base = workday.account_base(job.account or {})
+        account = job.account or {}
+        self.vendor = account.get("vendor") or "workday"
+        self.driver = drivers.driver_for(self.vendor)
+        single = portal_vendors.VENDORS.get(self.vendor)
+        self.host = (account.get("tenant_host") or (single.single_host if single else None) or "").lower()
+        self.origin = self.driver.tenant_origin(self.host) if self.driver is not None else ""
+        self.base = self.driver.account_base(account) if self.driver is not None else None
 
     async def page(self) -> Any:
         if self.browser_job is None:
             browser = await self.runner.browser()
-            self.browser_job = await browser.new_job(workday.hosts_for_tenant(self.host))
+            self.browser_job = await browser.new_job(self.driver.hosts_for_tenant(self.host))
         return self.browser_job.page
 
     def broker(self, op: str) -> Callable[..., Awaitable[Any]]:
@@ -98,15 +110,18 @@ async def _run(runner: Runner, job: store.Job, body: Callable[[_Session], Awaita
     heartbeat = asyncio.ensure_future(runner._heartbeat(job, lost))
     session = _Session(runner, job, lost)
     try:
-        if not workday.is_tenant_host(session.host) or session.base is None:
+        driver = session.driver
+        if driver is None or not driver.is_tenant_host(session.host) or session.base is None:
             return await _attention(runner, job, "form_changed")
+        # R65: the vendor's job budget; an email-code sign-in also waits for its code (R98).
+        timeout = driver.job_timeout_seconds + (max(0, runner.config.code_wait_seconds) if driver.email_code else 0)
         task = asyncio.ensure_future(body(session))
         watcher = asyncio.ensure_future(lost.wait())
         # SIGTERM: an account job has no click to protect, so it stops at once.
         stopping = asyncio.ensure_future(runner._stop.wait())
         try:
             done, _ = await asyncio.wait(
-                {task, watcher, stopping}, timeout=browser_module.WORKDAY_JOB_TIMEOUT_SECONDS,
+                {task, watcher, stopping}, timeout=timeout,
                 return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
@@ -149,7 +164,7 @@ async def _create(session: _Session) -> str:
     runner, job = session.runner, session.job
     credentials = session.broker("portal_credentials")
     created = session.broker("portal_account_created")
-    fields_used = ["email", "password", "verify_password"]
+    fields_used = list(session.driver.create_fields)
 
     async def journal(consent_hash: Optional[str]) -> None:
         # Before the click: from there the account may exist, so its password is
@@ -160,7 +175,7 @@ async def _create(session: _Session) -> str:
             "fields_used": fields_used + (["consent"] if consent_hash else []),
         })
 
-    reason, _ = await workday.create_account(
+    reason, _ = await session.driver.create_account(
         await session.page(), session.origin, session.base,
         lambda: credentials("create", session.origin),
         portal_consent.KNOWN_CONSENT_SHA256 | runner.config.portal_consent_sha256,
@@ -169,7 +184,8 @@ async def _create(session: _Session) -> str:
     if reason is not None:
         return await _attention(runner, job, reason)
     await store.release_account(runner.session_factory, job)
-    return "awaiting_verification"
+    # The broker's move on `portal_account_created`: verification by mail, or active at once.
+    return "awaiting_verification" if session.driver.verify_by_mail else "active"
 
 
 # --- account_verify (R71) -----------------------------------------------------------------
@@ -186,9 +202,9 @@ async def _verify(session: _Session) -> str:
     link = (reply or {}).get("value") if (reply or {}).get("found") else None
     if not isinstance(link, str) or not link:
         return await _hold(runner, job, "no_code_yet", VERIFY_POLL_SECONDS)
-    if workday.origin_of(link) != session.origin:
+    if session.driver.origin_of(link) != session.origin:
         return await _attention(runner, job, "code_host_mismatch")
-    if not await workday.verify_link(await session.page(), session.origin, link):
+    if not await session.driver.verify_link(await session.page(), session.origin, link):
         # The link is consumed; the user finishes the verification.
         return await _attention(runner, job, "verification_failed")
     await session.broker("portal_account_verified")()
@@ -200,25 +216,41 @@ async def _verify(session: _Session) -> str:
 
 
 async def _status(session: _Session) -> str:
-    runner, job = session.runner, session.job
+    runner, job, driver, vendor = session.runner, session.job, session.driver, session.vendor
     next_check = store.utcnow() + timedelta(hours=runner.config.portal_status_interval_hours)
     credentials = session.broker("portal_credentials")
     page = await session.page()
-    await page.goto(session.base + "/login", wait_until="domcontentloaded")
-    reason = await workday.sign_in(
+    await page.goto(driver.login_url(session.base), wait_until="domcontentloaded")
+    reason = await driver.sign_in(
         page, session.origin, lambda: credentials("login", session.origin), session.report_login,
-        signed_in=(workday.HOME,), log=log,
+        signed_in=driver.home_markers, log=log,
+        mail_code=session.broker("mail_code"), code_wait_seconds=runner.config.code_wait_seconds,
     )
     if reason is None:
-        rows = await workday.read_candidate_home(page, session.base)
+        rows = await driver.read_candidate_home(page, session.base)
         if rows is None:
             reason = "form_changed"
+        elif driver.status_via_broker:
+            # MyGreenhouse: matched API-side, as pending suggestions only (R99).
+            reply = await session.broker("portal_status_rows")(rows)
+            log.info("hunter_worker_status_checked subject=%s rows=%d matched=%s suggested=%s", job.subject_id,
+                     len(rows), _count((reply or {}).get("matched")), _count((reply or {}).get("suggested")))
         else:
-            counts = await store.record_portal_statuses(runner.session_factory, job, rows, portal_status.to_state)
+            counts = await store.record_portal_statuses(
+                runner.session_factory, job, rows, lambda text: portal_status.to_state(text, vendor),
+            )
             log.info("hunter_worker_status_checked subject=%s rows=%d exact=%d fuzzy=%d",
                      job.subject_id, len(rows), counts["exact"], counts["fuzzy"])
     await store.release_account(runner.session_factory, job, next_status_check_at=next_check)
     return reason or "checked"
+
+
+def _count(value: Any) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    return len(value) if isinstance(value, (list, tuple)) else 0
 
 
 # --- registration -------------------------------------------------------------------------

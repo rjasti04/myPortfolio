@@ -1,0 +1,31 @@
+<template data-stage="profile"><div data-sf-step="profile"><h2>Contact Information</h2>
+<div class="sfField"><label for="fn">First Name*</label><input id="fn" name="firstName" required></div>
+<div class="sfField"><label for="ln">Last Name*</label><input id="ln" name="lastName" required></div>
+<div class="sfField"><label for="em">Email Address*</label><input id="em" name="contactEmail" required></div>
+<div class="sfField"><label for="ph">Phone Number</label><input id="ph" name="cellPhone"></div>
+<div class="sfField"><label for="src">How Did You Hear About Us?*</label><select id="src" name="source" required><option value="">Select One</option><option value="1">Job Board</option><option value="2">Referral</option></select></div>
+<div class="sfStepError" hidden>Please complete all required fields.</div>
+<button type="button" class="sfNextButton">Next</button></div></template>
+<template data-stage="attachments"><div data-sf-step="attachments"><h2>Resume</h2>
+<div class="sfField"><label for="resume">Resume/CV*</label><input type="file" id="resume" name="resumeUpload" required></div>
+<div class="sfField"><label for="why">Why do you want to work here?*</label><textarea id="why" name="why" required></textarea></div>
+<div class="sfStepError" hidden>Please complete all required fields.</div>
+<button type="button" class="sfNextButton">Next</button></div></template>
+{{UNKNOWN}}
+<template data-stage="questions"><div data-sf-step="questions"><h2>Questions</h2>
+<fieldset class="sfField"><legend>Are you legally authorized to work in the United States?*</legend>
+<input type="radio" id="auth-y" name="auth" value="yes" required><label for="auth-y">Yes</label>
+<input type="radio" id="auth-n" name="auth" value="no"><label for="auth-n">No</label></fieldset>
+<div class="sfField"><label for="sal">What are your salary expectations?*</label><input id="sal" name="salary" required></div>
+<div class="sfStepError" hidden>Please complete all required fields.</div>
+<button type="button" class="sfNextButton">Next</button></div></template>
+<template data-stage="eeo"><div data-sf-step="eeo"><h2>Voluntary Self-Identification</h2>
+<div class="sfField"><label for="gender">Gender</label><select id="gender" name="gender"><option value="">Select One</option><option value="f">Female</option><option value="m">Male</option><option value="d">I don't wish to answer</option></select></div>
+<div class="sfField"><label for="vet">Veteran Status</label><select id="vet" name="veteran"><option value="">Select One</option><option value="v">I am a veteran</option><option value="n">I am not a veteran</option><option value="d">I don't wish to answer</option></select></div>
+<div class="sfField"><input type="checkbox" id="agree" name="agreement" required><label for="agree">{{AGREEMENT}}</label></div>
+<div class="sfStepError" hidden>Please complete all required fields.</div>
+<button type="button" class="sfNextButton">Next</button></div></template>
+<template data-stage="review"><div data-sf-step="review"><h2>Review</h2>
+<p>Review your application before you submit it.</p>
+<div class="sfStepError" hidden>Please complete all required fields.</div>
+<button type="button" id="sfApplyButton">Apply</button></div></template>

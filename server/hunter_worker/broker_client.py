@@ -171,3 +171,10 @@ class BrokerClient:
         if origin_host:
             args["origin_host"] = origin_host
         return await self.call("mail_code", args)
+
+    async def portal_status_rows(self, subject: dict, lease_token: str, rows: list[dict]) -> dict:
+        """MyGreenhouse's applications list for the API to match (R99): an
+        account subject with a live lease; `{rows, matched, suggested}`."""
+        return await self.call(
+            "portal_status_rows", {"subject": subject, "lease_token": lease_token, "rows": rows[:100]}
+        )

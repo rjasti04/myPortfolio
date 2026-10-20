@@ -318,8 +318,9 @@ class Runner:
         return Retry("page_timeout")
 
     def vendor_for(self, job: store.Job) -> Optional[str]:
-        """The adapter's vendor: a form vendor by exact host, or Workday for a
-        `portal_bot` job while the operator's switch is on (R69)."""
+        """The adapter's vendor: a form vendor by exact host, or - for a
+        `portal_bot` job while the operator's switch is on (R69) - the portal
+        vendor the registry names for the apply URL (R92, R97)."""
         vendor = executors.form_vendor(job.apply_url)
         if vendor is None and job.executor == executors.PORTAL_BOT and self.config.portal_automation_enabled:
             vendor = executors.portal_vendor(job.apply_url)

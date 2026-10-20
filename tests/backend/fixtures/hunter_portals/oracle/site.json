@@ -1,0 +1,26 @@
+{
+  "row": "<li data-qa=\"applicationItem\"><span data-qa=\"jobTitle\">{title}</span><span data-qa=\"jobId\">{ref}</span><span data-qa=\"applicationStatus\">{status}</span></li>",
+  "config": {
+    "signIn": {
+      "form": "form[data-qa='applyFlowEmailForm']",
+      "email": "#primary-email-0",
+      "submit": "button[data-qa='applyFlowEmailNext']"
+    },
+    "code": {
+      "input": "input[data-qa='pinCodeInput']",
+      "submit": "button[data-qa='pinCodeVerify']",
+      "html": "<div><p>We sent a verification code to your email.</p><label for=\"pin\">Verification code</label><input id=\"pin\" data-qa=\"pinCodeInput\" autocomplete=\"one-time-code\"><button type=\"button\" data-qa=\"pinCodeVerify\">Verify</button></div>"
+    },
+    "stageAttr": "data-qa-step",
+    "next": "button[data-qa='applyFlowNext']",
+    "submitButton": "button[data-qa='applyFlowSubmit']",
+    "review": "esign",
+    "stageError": "[data-qa='applyFlowErrors']",
+    "html": {
+      "loginError": "<div data-qa=\"pinVerificationError\">The verification code is not valid.</div>",
+      "mfa": "<div data-qa=\"twoStepVerification\">Approve this sign-in on your registered device.</div>",
+      "password": "<div><label for=\"pw\">Password</label><input id=\"pw\" type=\"password\"></div>",
+      "submitted": "<div data-qa=\"applicationConfirmation\">Thank you for your application. Your application has been submitted.</div>"
+    }
+  }
+}

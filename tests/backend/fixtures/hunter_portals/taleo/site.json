@@ -1,0 +1,31 @@
+{
+  "row": "<tr class=\"submission\"><td class=\"title\">{title}</td><td class=\"reqNumber\">{ref}</td><td class=\"status\">{status}</td></tr>",
+  "config": {
+    "signIn": {
+      "form": "#ftlform-login",
+      "email": "input[name='dialogTemplate-dialogForm-login-name1']",
+      "password": "input[name='dialogTemplate-dialogForm-login-password']",
+      "submit": "#dialogTemplate-dialogForm-login-defaultCmd"
+    },
+    "create": {
+      "link": "#dialogTemplate-dialogForm-login-register",
+      "form": "#ftlform-register",
+      "email": "input[name='email']",
+      "password": "input[name='password']",
+      "verify": "input[name='passwordConfirm']",
+      "checkbox": "input[name='legalAgreement']",
+      "submit": "#ftlform-register-submit"
+    },
+    "stageAttr": "data-taleo-page",
+    "next": "#et-ef-content-ftf-saveContinueCmdBottom",
+    "submitButton": "#et-ef-content-ftf-submitCmdBottom",
+    "review": "review",
+    "stageError": ".errorMessage",
+    "html": {
+      "created": "<div id=\"accountCreatedMessage\">Your account has been created.</div>",
+      "loginError": "<div class=\"errorMessage\">The user name or password is incorrect.</div>",
+      "mfa": "<div id=\"twoStepVerification\"><label for=\"tf\">Verification code</label><input id=\"tf\" autocomplete=\"one-time-code\"></div>",
+      "submitted": "<div id=\"thankYouMessage\">Thank you for applying. Your application has been submitted.</div>"
+    }
+  }
+}
