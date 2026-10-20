@@ -12,7 +12,7 @@ Security protocols, broker constraints, and runtime expectations for Hunter's ba
 ## Architecture & Security Boundary (ADR-028)
 
 1. **Secret Isolation via Unix-Socket Broker**:
-   - The browser worker (`server/hunter_worker/`) automates headless Chromium interactions with ATS job portals (Greenhouse, Lever, Ashby, Workday).
+   - The browser worker (`server/hunter_worker/`) automates headless Chromium interactions with ATS job portals (Greenhouse, Lever, Ashby, Workday, and from Phase 3 the experimental iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse profiles of `adapters/portal.py`, all listed in `server/services/hunter/portal_vendors.py`).
    - The worker has **zero direct access** to master credentials or encryption keys. It reaches secrets exclusively via the host-local Unix-socket broker (`server/services/hunter/broker.py`).
    - The broker socket is host-local and single-instance.
 
