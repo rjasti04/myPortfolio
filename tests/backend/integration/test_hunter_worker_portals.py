@@ -12,6 +12,7 @@ sandbox as root. The sandboxed run is the operator's, on the host.
 """
 
 import importlib
+import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -22,11 +23,13 @@ import pytest
 from server.hunter_worker import jobs, store
 from server.hunter_worker.adapters import portal
 from server.hunter_worker.adapters.base import PROOF_KEYS, Manual, RunContext, Submitted
+from server.hunter_worker.broker_client import BrokerError
 from server.hunter_worker.config import WorkerConfig
 from server.hunter_worker.portal_consent import consent_sha256
 from server.hunter_worker.runner import Runner
 from server.models.hunter import HunterPortalAccount
-from server.services.hunter import portal_vendors
+from server.services.hunter import broker_protocol, portal_vendors
+from tests.backend import hunter_portal_sites
 from tests.backend.hunter_form_site import RESUME, document, launch_or_skip
 from tests.backend.hunter_helpers import db_session
 from tests.backend.hunter_portal_sites import (
@@ -285,6 +288,7 @@ async def test_an_unreviewed_account_consent_releases_nothing(vendor):
         reason, digest = await driver.create_account(
             job.page, site.layout.origin, site.layout.base,
             lambda: broker.portal_credentials(None, None, "create", site.layout.origin), frozenset(),
+            tenant=site.layout.account["tenant_id"],
         )
         assert await job.page.evaluate(NOTHING_TYPED)
     assert reason == "consent_text_unrecognised" and digest is not None
@@ -312,6 +316,12 @@ def test_a_job_allows_its_tenant_and_the_declared_assets_only():
         assert hosts - {layout.host} == _profile(vendor).asset_hosts
     # Oracle's host without its path marker is not a career site.
     assert _adapter("oracle").hosts_for("https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/x") == frozenset()
+    # S38/F2: nor is any other Oracle Cloud host, marker or not (Object Storage).
+    storage = "objectstorage.us-ashburn-1.oraclecloud.com"
+    assert _adapter("oracle").hosts_for(
+        f"https://{storage}/p/Zx9PAR/n/x/b/y/o/hcmUI/CandidateExperience/en/sites/CX/job/1"
+    ) == frozenset()
+    assert not _adapter("oracle").driver.is_tenant_host(storage)
 
 
 # --- Oracle's email-code sign-in (R98) ---------------------------------------------------
@@ -411,3 +421,307 @@ async def test_a_password_vendor_status_check_uses_its_own_phrases(async_client)
     broker = PortalBroker(vendor="taleo", state="active")
     assert await _run_account("status_check", user_id, site, broker) == "checked"
     assert broker.login_results == [True] and broker.status_rows == []
+
+
+# --- S39: the worker's Phase-3 security fixes (W1-W4) ------------------------------------
+
+CAPTCHA_FRAME = ('<iframe title="reCAPTCHA" width="304" height="78" '
+                 'src="https://www.google.com/recaptcha/api2/anchor?k=f&amp;size=normal"></iframe>')
+OTHER_COMPANY = "othercorp"
+_MOVE = """(() => {
+  const move = () => {
+    const url = new URL(location.href);
+    url.searchParams.set("company", %(company)s);
+    history.replaceState(null, "", url.toString());
+  };
+  %(trigger)s
+})();"""
+_WHEN_SHOWN = """new MutationObserver(() => {
+    if (!window.__hunterMoved && document.querySelector(%s)) { window.__hunterMoved = true; move(); }
+  }).observe(document, { childList: true, subtree: true });"""
+
+
+def _move_company(trigger: str) -> str:
+    return _MOVE % {"company": json.dumps(OTHER_COMPANY), "trigger": trigger}
+
+
+def _show_on_click(selector: str, markup: str) -> str:
+    """A page script that shows `markup` in the click on `selector` itself, so it is
+    on the page before the worker's first look after the click."""
+    return """document.addEventListener("click", (e) => {
+  if (!e.target.closest(%s)) return;
+  const box = document.createElement("div");
+  box.innerHTML = %s;
+  document.body.appendChild(box);
+}, true);""" % (json.dumps(selector), json.dumps(markup))
+
+
+async def _row(account_id):
+    async with db_session() as db:
+        return await db.get(HunterPortalAccount, account_id, populate_existing=True)
+
+
+# W1: the payload a status check sends, and the account's next check on every path.
+
+
+def _long_rows(count=100):
+    wide = "\U0001F984" * 300  # four UTF-8 bytes each, more than a cell keeps
+    return [
+        {"company": wide, "title": wide, "status": wide,
+         "url": f"https://job-boards.greenhouse.io/acme/jobs/{4000 + n}?gh_jid={4000 + n}&utm_source="
+                + "x" * 4000 + "#fragment"}
+        for n in range(count)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [None, 20_000], ids=["frame", "tight-budget"])
+async def test_a_status_check_of_100_long_rows_fits_one_frame(async_client, monkeypatch, budget):
+    monkeypatch.setattr(hunter_portal_sites, "MYGREENHOUSE_ROWS", _long_rows())
+    if budget is not None:
+        monkeypatch.setattr(portal, "ROWS_BUDGET_BYTES", budget)
+    user_id, _ = await _account(async_client, "mygreenhouse", "active", status_checks_enabled=True)
+    site = PortalSite("mygreenhouse")
+    broker = _broker("mygreenhouse", state="active")
+    broker.otps.append(CODE)
+    assert await _run_account("status_check", user_id, site, broker) == "checked"
+    rows = broker.status_rows
+    assert rows and len(rows) <= portal.HOME_ROWS
+    assert rows[0]["url"] == "https://job-boards.greenhouse.io/acme/jobs/4000?gh_jid=4000"
+    assert all(len(row["url"]) <= portal.URL_LIMIT and "utm_source" not in row["url"] for row in rows)
+    assert all(len(row["company"]) == portal.CELL_LIMIT for row in rows)
+    size = len(json.dumps(rows, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    assert size <= portal.ROWS_BUDGET_BYTES
+    if budget is None:
+        assert len(rows) == 100
+    else:
+        assert len(rows) < 100
+    # What the client would send: one frame, under the cap.
+    frame = broker_protocol.encode_frame({"id": 1, "op": "portal_status_rows", "args": {
+        "subject": {"kind": "account", "id": str(uuid.uuid4())}, "lease_token": "t" * 43, "rows": rows,
+    }})
+    assert len(frame) <= broker_protocol.MAX_FRAME_BYTES + broker_protocol.HEADER.size
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["broker", "page"])
+async def test_a_failure_after_the_sign_in_still_waits_the_interval(async_client, monkeypatch, failure):
+    """W1: once the attempt is spent, a failure releases the account with its next
+    check an interval away - no second sign-in (and mailed code) ten minutes later."""
+    user_id, account_id = await _account(
+        async_client, "mygreenhouse", "active", status_checks_enabled=True,
+        next_status_check_at=store.utcnow() - timedelta(minutes=1),
+    )
+    site = PortalSite("mygreenhouse")
+    broker = _broker("mygreenhouse", state="active")
+    broker.otps.append(CODE)
+    if failure == "broker":
+        async def rows_refused(*_args):
+            raise BrokerError(BrokerError.UNAVAILABLE)  # e.g. a frame too large for the socket
+
+        broker.portal_status_rows = rows_refused
+    else:
+        async def page_broke(*_args, **_kwargs):
+            raise RuntimeError("the home page went away")
+
+        monkeypatch.setattr(portal.PortalDriver, "read_candidate_home", page_broke)
+    before = store.utcnow()
+    outcome = await _run_account("status_check", user_id, site, broker)
+    assert outcome == ("unavailable" if failure == "broker" else "adapter_error")
+    assert broker.login_results == [True]
+    row = await _row(account_id)
+    assert row.lease_token is None and row.lease_expires_at is None
+    interval = timedelta(hours=_config().portal_status_interval_hours)
+    assert store._utc(row.next_status_check_at) >= before + interval - timedelta(minutes=1)
+    # Not due again within the interval: no re-login.
+    assert await store.claim_account(session_factory, "status_check", "portal-test", 90, only_users={user_id}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_the_attempt_keeps_the_ten_minute_hold(async_client):
+    due = store.utcnow() - timedelta(minutes=1)
+    user_id, account_id = await _account(
+        async_client, "mygreenhouse", "active", status_checks_enabled=True, next_status_check_at=due,
+    )
+    broker = _broker("mygreenhouse", state="active")
+
+    async def no_browser():
+        raise RuntimeError("chromium did not start")
+
+    runner = Runner(_config(), session_factory, broker, browser_factory=no_browser)
+    before = store.utcnow()
+    try:
+        job = await store.claim_account(session_factory, "status_check", "portal-test", 90, only_users={user_id})
+        assert await jobs.run_account_job(runner, job) == "held"
+    finally:
+        await runner.close()
+    row = await _row(account_id)
+    assert broker.calls == [] and broker.login_results == []
+    assert row.lease_token is not None
+    assert store._utc(row.lease_expires_at) >= before + timedelta(seconds=jobs.FAILURE_HOLD_SECONDS - 5)
+    assert abs(store._utc(row.next_status_check_at) - due) < timedelta(seconds=1)
+
+
+# W2: SuccessFactors' tenant is the host plus `company`.
+
+SF = "successfactors"
+
+
+async def _sf_run(script: str, consents=frozenset()):
+    site = PortalSite(SF)
+    broker = _broker(SF, state="active")
+    async with _job(site) as job:
+        await job.page.add_init_script(script)
+        outcome = await _adapter(SF).run(_context(job, site, broker, consents))
+        typed = await job.page.evaluate(NOTHING_TYPED)
+        password = await job.page.evaluate(
+            "() => { const el = document.querySelector(\"#sfLoginForm input[name='password']\"); return el ? el.value : ''; }"
+        )
+    return outcome, site, broker, typed, password
+
+
+@pytest.mark.asyncio
+async def test_another_company_before_the_password_is_typed_fails_the_attempt_once():
+    outcome, site, broker, _typed, password = await _sf_run(_move_company(
+        """document.addEventListener("input", (e) => {
+    if (e.target.matches("#sfLoginForm input[name='username']")) move();
+  }, true);"""
+    ))
+    assert outcome == Manual("login_wall")
+    assert password == "" and site.logins == [] and broker.login_results == [False]
+
+
+@pytest.mark.asyncio
+async def test_another_company_before_a_stage_fill_types_nothing():
+    outcome, site, broker, typed, _password = await _sf_run(
+        _move_company(_WHEN_SHOWN % json.dumps("[data-sf-step='profile']")), {consent_sha256(AGREEMENT)},
+    )
+    assert outcome == Manual("form_changed") and typed
+    assert broker.login_results == [True] and site.posted("/stage") == [] and not site.submitted()
+
+
+@pytest.mark.asyncio
+async def test_another_company_before_the_submit_clicks_nothing():
+    outcome, site, broker, _typed, _password = await _sf_run(
+        _move_company(_WHEN_SHOWN % json.dumps("[data-sf-step='review']")), {consent_sha256(AGREEMENT)},
+    )
+    assert outcome == Manual("form_changed")
+    assert len(site.posted("/stage")) == 4 and not site.submitted() and ("journal",) not in broker.events
+
+
+@pytest.mark.asyncio
+async def test_a_verification_link_for_another_company_is_refused(async_client):
+    site = PortalSite(SF)
+    layout = site.layout
+    other = layout.verify_link.replace("company=acmecorp", f"company={OTHER_COMPANY}")
+    async with _job(site) as job:
+        assert not await layout.driver.verify_link(job.page, layout.origin, other, tenant="acmecorp")
+        assert job.page.url == "about:blank"  # never opened
+        # No tenant is no match either, on a vendor whose host is shared.
+        assert not await layout.driver.verify_link(job.page, layout.origin, layout.verify_link)
+    user_id, _ = await _account(async_client, SF, "awaiting_verification")
+    broker = PortalBroker(vendor=SF, state="awaiting_verification")
+    broker.links.append(other)
+    assert await _run_account("account_verify", user_id, site, broker) == "needs_attention"
+    assert ("portal_account_verified",) not in broker.calls
+
+
+def test_only_a_shared_host_vendor_binds_a_tenant_beyond_the_host():
+    sf = _profile(SF)
+    assert sf.tenant_matches("https://career5.successfactors.com/career?company=AcmeCorp", "acmecorp")
+    assert not sf.tenant_matches("https://career5.successfactors.com/career?company=othercorp", "acmecorp")
+    assert not sf.tenant_matches("https://career5.successfactors.com/career?company=acmecorp&company=b", "acmecorp")
+    assert not sf.tenant_matches("https://career5.successfactors.com/career", "acmecorp")
+    assert not sf.tenant_matches("https://career5.successfactors.com/career?company=acmecorp", None)
+    for vendor in ("icims", "taleo", "oracle", "mygreenhouse"):
+        assert _profile(vendor).tenant_matches("https://example.invalid/", None)
+
+
+# W3: an agreement is ticked only if its text is still the reviewed one when it is ticked.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", CREATING)
+async def test_a_consent_rewritten_while_the_password_is_typed_is_not_ticked(vendor):
+    site = PortalSite(vendor)
+    profile = _profile(vendor)
+    broker = PortalBroker(vendor=vendor)
+    box = f"{profile.create_form} {profile.create_checkbox}"
+    script = """document.addEventListener("input", (e) => {
+  if (!e.target.matches(%s)) return;
+  const box = document.querySelector(%s);
+  if (box && box.labels.length) box.labels[0].textContent = "I agree that my data may be sold to anyone.";
+}, true);""" % (json.dumps(f"{profile.create_form} {profile.create_password}"), json.dumps(box))
+    async with _job(site) as job:
+        await job.page.add_init_script(script)
+        reason, digest = await site.layout.driver.create_account(
+            job.page, site.layout.origin, site.layout.base,
+            lambda: broker.portal_credentials(None, None, "create", site.layout.origin),
+            frozenset({consent_sha256(CONSENT)}), tenant=site.layout.account["tenant_id"],
+        )
+        ticked = await job.page.evaluate("(sel) => document.querySelector(sel).checked", box)
+    assert reason == "consent_text_unrecognised" and digest == consent_sha256(CONSENT)
+    assert not ticked and site.posted("/createAccount") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vendor", APPLYING)
+async def test_an_agreement_rewritten_during_its_stage_is_not_ticked(vendor):
+    site = PortalSite(vendor)
+    broker = _broker(vendor, state="active")
+    script = """document.addEventListener("change", (e) => {
+  if (e.target.name !== "gender") return;
+  const box = document.querySelector("input[name='agreement']");
+  if (box && box.labels.length) box.labels[0].textContent = "I waive every right I have.";
+}, true);"""
+    async with _job(site) as job:
+        await job.page.add_init_script(script)
+        outcome = await _adapter(vendor).run(_context(job, site, broker, {consent_sha256(AGREEMENT)}))
+        ticked = await job.page.evaluate("() => document.querySelector(\"input[name='agreement']\").checked")
+    assert outcome == Manual("form_changed") and not ticked
+    special = site.layout.stage_ids[-1]
+    assert special not in [entry["stage"] for entry in site.posted("/stage")] and not site.submitted()
+
+
+# W4: a CAPTCHA or a second factor beside the code field wins; the code is never typed.
+
+ORACLE_MFA = '<div data-qa="twoStepVerification">Approve this sign-in on your registered device.</div>'
+ORACLE_CODE_FIELD = '<label for="early-pin">Verification code</label><input id="early-pin" data-qa="pinCodeInput">'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("markup, reason", [(CAPTCHA_FRAME, "captcha_present"), (ORACLE_MFA, "login_wall")],
+                         ids=["captcha", "second-factor"])
+async def test_a_code_field_beside_a_wall_is_never_typed(markup, reason):
+    site = PortalSite("oracle")
+    broker = _broker("oracle", state="active")
+    async with _job(site) as job:
+        profile = _profile("oracle")
+        # The code field and the wall arrive together, before the first poll.
+        await job.page.add_init_script(_show_on_click(
+            f"{profile.sign_in_form} {profile.sign_in_submit}", ORACLE_CODE_FIELD + markup,
+        ))
+        outcome = await _adapter("oracle").run(_context(job, site, broker))
+    assert outcome == Manual(reason) and broker.login_results == [False]
+    assert site.codes == [] and not [call for call in broker.calls if call[0] == "mail_code"]
+
+
+@pytest.mark.asyncio
+async def test_a_captcha_shown_while_the_code_is_awaited_stops_the_code():
+    site = PortalSite("oracle")
+    broker = _broker("oracle", state="active")
+    async with _job(site) as job:
+        fetch = broker.mail_code
+
+        async def mail_code(*args):
+            reply = await fetch(*args)
+            await job.page.evaluate(
+                "(html) => { const box = document.createElement('div'); box.innerHTML = html; document.body.appendChild(box); }",
+                CAPTCHA_FRAME,
+            )
+            return reply
+
+        broker.mail_code = mail_code
+        outcome = await _adapter("oracle").run(_context(job, site, broker))
+    assert outcome == Manual("captcha_present") and broker.login_results == [False]
+    assert broker.otps == [] and site.codes == []

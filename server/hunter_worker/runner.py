@@ -43,7 +43,7 @@ from server.hunter_worker.adapters.base import (
 )
 from server.hunter_worker.broker_client import CALL_TIMEOUT_SECONDS, BrokerError
 from server.hunter_worker.config import WorkerConfig
-from server.services.hunter import executors
+from server.services.hunter import executors, portal_vendors
 
 log = logging.getLogger("hunter_worker")
 
@@ -317,6 +317,17 @@ class Runner:
             raise StopJob(SHUTDOWN)
         return Retry("page_timeout")
 
+    @staticmethod
+    def job_hosts(adapter: Any, vendor: Optional[str], apply_url: Optional[str]) -> frozenset:
+        """What the guard allows for this job (R65). A portal vendor's adapter allows its
+        one tenant and declared assets through `hosts_for` - never a vendor-wide list,
+        so without `hosts_for` (or with nothing from it) there is no job (W6). A form
+        vendor's adapter allows its declared `hosts`."""
+        hosts_for = getattr(adapter, "hosts_for", None)
+        if vendor in portal_vendors.VENDORS:
+            return frozenset(hosts_for(apply_url)) if hosts_for is not None else frozenset()
+        return frozenset(hosts_for(apply_url) if hosts_for is not None else adapter.hosts)
+
     def vendor_for(self, job: store.Job) -> Optional[str]:
         """The adapter's vendor: a form vendor by exact host, or - for a
         `portal_bot` job while the operator's switch is on (R69) - the portal
@@ -329,7 +340,8 @@ class Runner:
     async def run_application(self, job: store.Job) -> str:
         vendor = self.vendor_for(job)
         adapter = self.adapter_for(vendor)
-        if adapter is None:
+        hosts = self.job_hosts(adapter, vendor, job.apply_url) if adapter is not None else frozenset()
+        if adapter is None or not hosts:
             await store.finish(self.session_factory, job, "awaiting_submission", reason="adapter_not_available")
             return "awaiting_submission"
         lost = asyncio.Event()
@@ -338,9 +350,7 @@ class Runner:
         try:
             try:
                 browser = await self.browser()
-                # A portal adapter allows its one tenant, not every tenant (R65).
-                hosts_for = getattr(adapter, "hosts_for", None)
-                browser_job = await browser.new_job(hosts_for(job.apply_url) if hosts_for else adapter.hosts)
+                browser_job = await browser.new_job(hosts)
                 ctx = self._context(job, vendor, browser_job, lost)
                 outcome = await self._run_adapter(adapter, ctx, lost, job)
             except StopJob:

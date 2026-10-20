@@ -18,8 +18,18 @@ only their selectors, page paths and tenant shape:
   rejected code, a password prompt or a second factor after the code fails
   the attempt; no second code is ever asked for.
 - `create_account` and `verify_link` (R70, R71): a consent box is ticked only
-  when its normalised text hash is reviewed (`portal_consent`).
-- `read_candidate_home` (R74, R99): at most 100 rows of the profile's cells.
+  when its normalised text hash is reviewed (`portal_consent`) - read again,
+  with the origin and tenant, immediately before the tick, since the page's
+  script runs while the credentials are typed. An application stage's
+  agreements are filled last, each re-scanned the same way first.
+- `read_candidate_home` (R74, R99): at most 100 rows of the profile's cells,
+  each URL cut to scheme, host, path and its job id, and no more rows than fit
+  one broker frame.
+
+Where one host serves many tenants (SuccessFactors' `company`), the profile's
+`tenant_param` binds every check to the account's tenant as well as the
+origin: before each credential, the submit, each consent tick, each stage
+fill, advance and the final submit, and before a mailed link is opened.
 - `PortalAdapter` (R73, R97): the posting -> sign in -> the stage walk, every
   field through `resolve_fields` with the form engine's helpers,
   special-category stages answered only from saved answers else the decline
@@ -27,18 +37,20 @@ only their selectors, page paths and tenant shape:
   `portal_job_ref`, and the final submit by the engine's journaled R67 path.
 
 The guard's allowed hosts for a job are the tenant host plus the vendor's
-declared asset hosts (`hosts_for_tenant`), never every tenant. Each vendor
+declared asset hosts (`hosts_for_tenant`), never every tenant: an adapter's
+own `hosts` is empty, and the runner refuses a portal job without `hosts_for`. Each vendor
 module's selectors model that vendor's public candidate UI as documented;
 none was run against a live tenant. Nothing here logs a credential, a code,
 a link, a label or page text.
 """
 
 import asyncio
+import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Optional, Pattern
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from server.hunter_worker import portal_consent
 from server.hunter_worker.adapters import workday
@@ -63,14 +75,18 @@ from server.hunter_worker.adapters.form import (
     upload_document,
 )
 from server.hunter_worker.broker_client import BrokerError
-from server.services.hunter import portal_vendors
+from server.services.hunter import broker_protocol, portal_vendors
 
 POLL_SECONDS = 0.25
 SIGN_IN_WAIT_SECONDS = 20.0
 MAX_STAGES = 12
 HOME_ROWS = 100
 CELL_LIMIT = 200
-URL_LIMIT = 2048
+URL_LIMIT = 512
+# The query values a job URL keeps (MyGreenhouse's links carry `gh_jid`); the rest is dropped.
+URL_QUERY_KEYS = ("gh_jid", "job_id")
+# The rows must fit one broker frame with room for the request around them (W1).
+ROWS_BUDGET_BYTES = broker_protocol.MAX_FRAME_BYTES - 8192
 # R65: a portal job may take 600 s (sign-in plus the stages), as Workday's.
 JOB_TIMEOUT_SECONDS = 600.0
 
@@ -99,6 +115,34 @@ def _none(_value: Any) -> None:
 
 def _same(value: str) -> str:
     return value
+
+
+def _query_values(url: Optional[str], key: str) -> list[str]:
+    try:
+        return parse_qs(urlsplit(url or "").query, keep_blank_values=True).get(key, [])
+    except ValueError:
+        return []
+
+
+def short_url(value: Any) -> str:
+    """A row's job URL as scheme, host, path and its `gh_jid`/`job_id` value only,
+    at most `URL_LIMIT` characters; "" when it is not an http(s) URL."""
+    try:
+        parts = urlsplit(str(value or "").strip())
+        host = parts.hostname
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not host:
+        return ""
+    query = parse_qs(parts.query)
+    kept = {key: query[key][0] for key in URL_QUERY_KEYS if query.get(key)}
+    url = f"{parts.scheme}://{host}{parts.path}" + (f"?{urlencode(kept)}" if kept else "")
+    return url[:URL_LIMIT]
+
+
+def _json_size(value: Any) -> int:
+    """The UTF-8 size `broker_protocol.encode_frame` gives `value`."""
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -170,10 +214,31 @@ class PortalProfile:
     flow_url: Callable[[str], str] = _same
     requisition_from_url: Callable[[str], Optional[str]] = _none
     job_timeout_seconds: float = JOB_TIMEOUT_SECONDS
+    # The query parameter that, with the host, names the tenant (SuccessFactors:
+    # `company`, one host serving every customer of a data centre). None: the host alone.
+    tenant_param: Optional[str] = None
 
     def __post_init__(self):
         if not self.auth:
             object.__setattr__(self, "auth", portal_vendors.VENDORS[self.vendor].auth)
+
+    def tenant_of(self, url: Optional[str]) -> Optional[str]:
+        """The tenant a URL names by `tenant_param` (exactly one non-empty value), else None."""
+        if not self.tenant_param:
+            return None
+        values = _query_values(url, self.tenant_param)
+        value = values[0].strip() if len(values) == 1 else ""
+        return value or None
+
+    def tenant_matches(self, page_url: Optional[str], tenant: Optional[str]) -> bool:
+        """Whether `page_url` is on `tenant` beyond its host (W2). Always true for a
+        vendor whose host is the tenant; otherwise the URL's `tenant_param` must
+        equal `tenant`, case-insensitively, and no tenant is never a match."""
+        if not self.tenant_param:
+            return True
+        value = self.tenant_of(page_url)
+        wanted = (tenant or "").strip()
+        return bool(value) and bool(wanted) and value.casefold() == wanted.casefold()
 
 
 async def _wait_for(page: Any, selectors: Iterable[str], timeout_ms: int) -> None:
@@ -198,6 +263,8 @@ class PortalDriver:
         self.status_via_broker = profile.vendor == portal_vendors.MYGREENHOUSE
         self.job_timeout_seconds = profile.job_timeout_seconds
         self.home_markers = (profile.home,)
+        # `jobs.py` passes these methods the account's `tenant_id` (Workday's module takes none).
+        self.binds_tenant = True
         self.create_fields = ("email", "password") + (("verify_password",) if profile.create_verify_password else ())
 
     # --- hosts and URLs ------------------------------------------------------------------
@@ -238,6 +305,35 @@ class PortalDriver:
     async def captcha_visible(self, page: Any) -> bool:
         return await any_visible(page, self.profile.captcha, min_size=30)
 
+    async def on_tenant(self, page: Any, origin: str, tenant: Optional[str]) -> bool:
+        """`workday.same_origin` plus the profile's tenant beyond the host (W2), by the
+        page's URL and by what the document itself says."""
+        if not await workday.same_origin(page, origin):
+            return False
+        if not self.profile.tenant_param:
+            return True
+        if not self.profile.tenant_matches(page.url, tenant):
+            return False
+        try:
+            live = await page.main_frame.evaluate("() => window.location.href")
+        except Exception:  # noqa: BLE001 - navigating: not ours to type into
+            return False
+        return self.profile.tenant_matches(live, tenant)
+
+    async def _fill(self, page: Any, selector: str, value: Any, origin: str, tenant: Optional[str]) -> bool:
+        """`workday.fill_credential` after the tenant is re-checked too."""
+        if not await self.on_tenant(page, origin, tenant):
+            return False
+        return await workday.fill_credential(page, selector, value, origin)
+
+    async def _wall(self, page: Any) -> Optional[str]:
+        """A CAPTCHA, a second factor or a password prompt: what stops a code being typed (W4)."""
+        if await self.captcha_visible(page):
+            return "captcha_present"
+        if await any_visible(page, self.profile.mfa + self.profile.password_prompt):
+            return "login_wall"
+        return None
+
     async def _settled(self, page: Any, signed_in: Iterable[str], wait_seconds: float,
                        walls: Iterable[str] = ()) -> Optional[str]:
         profile, walls = self.profile, tuple(walls)
@@ -263,14 +359,15 @@ class PortalDriver:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_seconds
         while True:
+            # A CAPTCHA or a second factor beside the code field wins: the code is never typed (W4).
+            wall = await self._wall(page)
+            if wall is not None:
+                return wall
             if await any_visible(page, (profile.code_input,)):
-                return "code"
+                # Both may have arrived between the two checks: the wall is looked for again.
+                return await self._wall(page) or "code"
             if await any_visible(page, signed_in):
                 return None
-            if await self.captcha_visible(page):
-                return "captcha_present"
-            if await any_visible(page, profile.mfa + profile.password_prompt):
-                return "login_wall"
             if await any_visible(page, profile.login_errors) or loop.time() >= deadline:
                 return "portal_login_failed"
             await asyncio.sleep(POLL_SECONDS)
@@ -313,6 +410,7 @@ class PortalDriver:
         mail_code: Optional[Callable[..., Awaitable[dict]]] = None,
         code_wait_seconds: float = 240,
         code_poll_seconds: float = CODE_POLL_SECONDS,
+        tenant: Optional[str] = None,
     ) -> Optional[str]:
         """One login (R72, R98). None when signed in, else a reason code.
 
@@ -326,7 +424,7 @@ class PortalDriver:
             return "captcha_present"
         if await any_visible(page, profile.mfa):
             return "login_wall"
-        if not await workday.same_origin(page, origin):
+        if not await self.on_tenant(page, origin, tenant):
             if log is not None:
                 log.warning("hunter_worker_origin_refused step=sign_in")
             return "login_wall"
@@ -356,21 +454,22 @@ class PortalDriver:
             else:
                 login, password = secret.get("username") or secret.get("login_email"), secret.get("password")
             secret = None
-            typed = await workday.fill_credential(page, f"{form} {profile.email}", login, origin)
+            typed = await self._fill(page, f"{form} {profile.email}", login, origin, tenant)
             if not self.email_code:
-                typed = typed and await workday.fill_credential(page, f"{form} {profile.password}", password, origin)
+                typed = typed and await self._fill(page, f"{form} {profile.password}", password, origin, tenant)
             login = password = None
             if not typed:
                 if log is not None:
                     log.warning("hunter_worker_origin_refused step=credential")
                 return "login_wall"
             button = page.main_frame.locator(f"{form} {profile.sign_in_submit}").first
-            if not await button.count() or not await workday.same_origin(page, origin):
+            if not await button.count() or not await self.on_tenant(page, origin, tenant):
                 return "login_wall"
             await button.click()
             if self.email_code:
                 result = await self._by_code(
                     page, origin, signed_in, mail_code, code_wait_seconds, code_poll_seconds, wait_seconds, log,
+                    tenant,
                 )
             else:
                 result = await self._settled(page, signed_in, wait_seconds)
@@ -381,7 +480,7 @@ class PortalDriver:
 
     async def _by_code(self, page: Any, origin: str, signed_in: tuple, mail_code: Callable[..., Awaitable[dict]],
                        code_wait_seconds: float, code_poll_seconds: float, wait_seconds: float,
-                       log: Any) -> Optional[str]:
+                       log: Any, tenant: Optional[str] = None) -> Optional[str]:
         """R98, once the email is sent: the code prompt, the one mailed code, typed once."""
         profile = self.profile
         prompt = await self._code_prompt(page, signed_in, wait_seconds)
@@ -392,12 +491,16 @@ class PortalDriver:
             if log is not None:
                 log.info("hunter_worker_code_missing")
             return "portal_login_failed"
-        typed = await workday.fill_credential(page, profile.code_input, code, origin)
+        # The page may have changed while the code was awaited: the same check, again (W4).
+        wall = await self._wall(page)
+        if wall is not None:
+            return wall
+        typed = await self._fill(page, profile.code_input, code, origin, tenant)
         code = None
         if not typed:
             return "login_wall"
         button = page.main_frame.locator(profile.code_submit).first if profile.code_submit else None
-        if button is None or not await button.count() or not await workday.same_origin(page, origin):
+        if button is None or not await button.count() or not await self.on_tenant(page, origin, tenant):
             return "login_wall"
         await button.click()
         # A second factor or a password prompt after the code is still a failure.
@@ -416,6 +519,7 @@ class PortalDriver:
         journal: Optional[Callable[[Optional[str]], Awaitable[Any]]] = None,
         ready_timeout_ms: int = 15_000,
         wait_seconds: float = SIGN_IN_WAIT_SECONDS,
+        tenant: Optional[str] = None,
     ) -> tuple[Optional[str], Optional[str]]:
         """`workday.create_account` for this profile: `(reason, consent_sha256)`,
         credentials asked for only once the consent text is known to be
@@ -428,7 +532,7 @@ class PortalDriver:
         await _wait_for(page, (profile.sign_in_form, create_form, profile.create_link), ready_timeout_ms)
         if await self.captcha_visible(page):
             return "captcha_present", None
-        if not await workday.same_origin(page, origin):
+        if not await self.on_tenant(page, origin, tenant):
             return "login_wall", None
         if not await any_visible(page, (create_form,)):
             link = page.main_frame.locator(profile.create_link).first if profile.create_link else None
@@ -456,21 +560,25 @@ class PortalDriver:
         login = secret.get("username") or secret.get("login_email")
         password = secret.get("password")
         secret = None
-        typed = await workday.fill_credential(page, f"{create_form} {profile.create_email}", login, origin)
-        typed = typed and await workday.fill_credential(
-            page, f"{create_form} {profile.create_password}", password, origin
-        )
+        typed = await self._fill(page, f"{create_form} {profile.create_email}", login, origin, tenant)
+        typed = typed and await self._fill(page, f"{create_form} {profile.create_password}", password, origin, tenant)
         if profile.create_verify_password:
-            typed = typed and await workday.fill_credential(
-                page, f"{create_form} {profile.create_verify_password}", password, origin
+            typed = typed and await self._fill(
+                page, f"{create_form} {profile.create_verify_password}", password, origin, tenant
             )
         login = password = None
         if not typed:
             return "login_wall", consent_hash
         if consent_hash is not None:
+            # The page's script ran while the credentials were typed: the text agreed to is
+            # the text read now, on the tenant, or nothing is ticked (W3).
+            text = await workday._label_of(checkbox)
+            if (portal_consent.consent_sha256(text) != consent_hash or not portal_consent.allowed(text, consent_hashes)
+                    or not await self.on_tenant(page, origin, tenant)):
+                return "consent_text_unrecognised", consent_hash
             await checkbox.check()
         button = page.main_frame.locator(f"{create_form} {profile.create_submit}").first
-        if not await button.count() or not await workday.same_origin(page, origin):
+        if not await button.count() or not await self.on_tenant(page, origin, tenant):
             return "login_wall", consent_hash
         if journal is not None:
             await journal(consent_hash)
@@ -484,12 +592,16 @@ class PortalDriver:
             result = "form_validation"
         return result, consent_hash
 
-    async def verify_link(self, page: Any, origin: str, link: str, *, ready_timeout_ms: int = 15_000) -> bool:
-        """Open a mailed verification link on the tenant's own origin (R71)."""
+    async def verify_link(self, page: Any, origin: str, link: str, *, ready_timeout_ms: int = 15_000,
+                          tenant: Optional[str] = None) -> bool:
+        """Open a mailed verification link on the tenant's own origin (R71) - and, where
+        the host serves many tenants, the account's own tenant (W2)."""
         if workday.origin_of(link) != origin or not self.profile.verified:
             return False
+        if not self.profile.tenant_matches(link, tenant):
+            return False
         response = await page.goto(link, wait_until="domcontentloaded")
-        if getattr(response, "status", 200) >= 400 or not await workday.same_origin(page, origin):
+        if getattr(response, "status", 200) >= 400 or not await self.on_tenant(page, origin, tenant):
             return False
         await _wait_for(page, self.profile.verified, ready_timeout_ms)
         marker = await workday.first_visible(page, self.profile.verified)
@@ -503,25 +615,33 @@ class PortalDriver:
     # --- the candidate home (R74, R99) ---------------------------------------------------
 
     async def read_candidate_home(self, page: Any, base: str, *, ready_timeout_ms: int = 15_000) -> Optional[list[dict]]:
-        """At most 100 rows of the profile's cells, None when the page is not there.
-        An empty cell is left out, except `status`."""
+        """At most 100 rows of the profile's cells, None when the page is not there
+        (or is another tenant's). An empty cell is left out, except `status`; a
+        `url` is shortened by `short_url`, and rows stop before their JSON would
+        pass `ROWS_BUDGET_BYTES`, so the broker frame they travel in always fits (W1)."""
         profile = self.profile
         if not await any_visible(page, (profile.home,)):
             await page.goto(profile.home_url(base), wait_until="domcontentloaded")
             await _wait_for(page, (profile.home,), ready_timeout_ms)
         if not await any_visible(page, (profile.home,)) or not self.is_tenant_host(_host(page.url)):
             return None
+        if not profile.tenant_matches(page.url, profile.tenant_of(base)):
+            return None
         cells = [list(cell) for cell in profile.home_cells]
         rows = await page.main_frame.evaluate(_ROWS, [f"{profile.home} {profile.home_row}", HOME_ROWS, cells])
-        out = []
+        out: list[dict] = []
+        size = 2  # "[]"
         for row in (rows or [])[:HOME_ROWS]:
             if not isinstance(row, dict):
                 continue
             kept = {}
             for key, _selector, _attr in profile.home_cells:
-                value = str(row.get(key) or "")[: URL_LIMIT if key == "url" else CELL_LIMIT]
+                value = short_url(row.get(key)) if key == "url" else str(row.get(key) or "")[:CELL_LIMIT]
                 if value or key == "status":
                     kept[key] = value
+            size += _json_size(kept) + (1 if out else 0)
+            if size > ROWS_BUDGET_BYTES:
+                break
             out.append(kept)
         return out
 
@@ -554,9 +674,11 @@ class PortalAdapter(FormAdapter):
         self.profile = profile
         self.driver = PortalDriver(profile)
         self.vendor = profile.vendor
-        self.apply_hosts = frozenset("*" + suffix for suffix in self.driver.entry.host_suffixes)
+        # No vendor-wide allowlist (W6): `hosts_for` is the only source of a job's
+        # hosts - its tenant plus the declared assets - and the runner refuses a
+        # portal job without it. Every host check here is the registry's rule.
+        self.apply_hosts = self.hosts = frozenset()
         self.asset_hosts = frozenset(profile.asset_hosts)
-        self.hosts = frozenset(self.apply_hosts | self.asset_hosts)
         self.job_timeout_seconds = profile.job_timeout_seconds
         self.closed_selectors = profile.closed
         self.closed_text = profile.closed_text
@@ -592,6 +714,10 @@ class PortalAdapter(FormAdapter):
         parts = urlsplit(getattr(page, "url", None) or "")
         return parts.scheme == "https" and parts.port in (None, 443) and self.driver.is_tenant_host(parts.hostname)
 
+    def on_tenant(self, page: Any, tenant: Optional[str]) -> bool:
+        """`on_apply_host` and, where the host serves many tenants, the apply URL's own (W2)."""
+        return self.on_apply_host(page) and self.profile.tenant_matches(getattr(page, "url", None), tenant)
+
     def is_submit(self, method: str, host: str, path: str) -> bool:
         return self.driver.is_tenant_host(host) and any(
             method == rule.method and rule.path.search(path) for rule in self.submit_requests
@@ -603,6 +729,9 @@ class PortalAdapter(FormAdapter):
         if host is None or ctx.portal_credentials is None or ctx.portal_login_result is None:
             return Manual("adapter_not_available")
         origin = driver.tenant_origin(host)
+        tenant = profile.tenant_of(ctx.apply_url)
+        if profile.tenant_param and tenant is None:
+            return Manual("adapter_not_available")
         page = ctx.page
         try:
             response = await page.goto(ctx.apply_url, wait_until="domcontentloaded")
@@ -636,10 +765,11 @@ class PortalAdapter(FormAdapter):
             ctx.portal_login_result,
             signed_in=(profile.stage,), ready_timeout_ms=self.ready_timeout_ms, log=ctx.log,
             mail_code=ctx.mail_code, code_wait_seconds=ctx.code_wait_seconds, code_poll_seconds=self.code_poll_seconds,
+            tenant=tenant,
         )
         if reason is not None:
             return Manual(reason)
-        return await self.walk(ctx)
+        return await self.walk(ctx, tenant)
 
     async def requisition_id(self, page: Any) -> Optional[str]:
         if not self.profile.requisition:
@@ -660,11 +790,11 @@ class PortalAdapter(FormAdapter):
             return None
         return await stage.get_attribute(self.profile.stage_attr)
 
-    async def advance(self, page: Any, stage: str) -> Optional[Outcome]:
+    async def advance(self, page: Any, stage: str, tenant: Optional[str] = None) -> Optional[Outcome]:
         """Next: None once the next stage shows."""
         profile = self.profile
         button = await workday.first_visible(page, (profile.next,))
-        if button is None or not self.on_apply_host(page):
+        if button is None or not self.on_tenant(page, tenant):
             return Manual("form_changed")
         await button.click()
         loop = asyncio.get_running_loop()
@@ -681,7 +811,28 @@ class PortalAdapter(FormAdapter):
                 return Retry("page_timeout")
             await asyncio.sleep(POLL_SECONDS)
 
-    async def walk(self, ctx: RunContext) -> Outcome:
+    async def _recheck(self, page: Any, scan: ScanConfig, fill: Any, consents: Iterable[str],
+                       tenant: Optional[str]) -> Any:
+        """An agreement's fill re-planned on the page as it is now (W3), or None when
+        the page left the tenant, the control moved, or its text changed or is
+        not reviewed. The scan re-marks every control, so the fill gets the new mark."""
+        if not self.on_tenant(page, tenant):
+            return None
+        try:
+            fields = await enumerate_fields(page, scan)
+        except FormTooLarge:
+            return None
+        old = fill.field
+        now = next((item for item in fields if item.ref == old.ref), None)
+        if now is None or (now.name, now.kind, now.type, now.label, now.options) != (
+            old.name, old.kind, old.type, old.label, old.options
+        ):
+            return None
+        if fill.tick and not portal_consent.allowed(now.label, consents):
+            return None
+        return replace(fill, field=now)
+
+    async def walk(self, ctx: RunContext, tenant: Optional[str] = None) -> Outcome:
         profile = self.profile
         page = ctx.page
         document = checked_document(await ctx.document())
@@ -715,7 +866,7 @@ class PortalAdapter(FormAdapter):
                 return NeedsInput(plan.questions[:RESOLVE_BATCH])
             if plan.unfillable:
                 return Manual("form_changed")
-            fills = []
+            fills, agreements = [], []
             for fill in plan.fills:
                 if fill.field.type in (CONSENT, ATTESTATION) and fill.tick and not portal_consent.allowed(
                     fill.field.label, ctx.consent_sha256
@@ -725,22 +876,30 @@ class PortalAdapter(FormAdapter):
                         return Manual("consent_text_unrecognised")
                     answers -= 1
                     continue
-                fills.append(fill)
-            if not self.on_apply_host(page):
+                (agreements if fill.field.type in (CONSENT, ATTESTATION) else fills).append(fill)
+            if not self.on_tenant(page, tenant):
                 return Manual("form_changed")
             await apply_fill(page, fills)
             if plan.resume is not None:
+                if not self.on_tenant(page, tenant):
+                    return Manual("form_changed")
                 await upload_document(page, plan.resume, document)
+            # Agreements last, each re-read on the page immediately before it is ticked (W3).
+            for fill in agreements:
+                fresh = await self._recheck(page, scan, fill, ctx.consent_sha256, tenant)
+                if fresh is None:
+                    return Manual("form_changed")
+                await apply_fill(page, [fresh])
             every_field.extend(fields)
             answers += plan.answers_count
-            moved = await self.advance(page, stage)
+            moved = await self.advance(page, stage, tenant)
             if moved is not None:
                 return moved
         else:
             return Manual("form_changed")
 
         button = await workday.first_visible(page, (profile.submit or profile.next,))
-        if button is None or not self.on_apply_host(page):
+        if button is None or not self.on_tenant(page, tenant):
             return Manual("form_changed")
         proof = {
             "method": "auto", "adapter": self.vendor, "resume_sha256": document.sha256,

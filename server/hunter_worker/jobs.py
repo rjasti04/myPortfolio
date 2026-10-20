@@ -25,7 +25,10 @@ broker re-checks the rest of R69 on every op that releases something.
   code is read through `mail_code`, R98), the candidate home, the matches
   (`store.record_portal_statuses` with the vendor's phrases, R100; for
   MyGreenhouse the broker's `portal_status_rows`, R99), and the next check a
-  fixed `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` later - with or without a login.
+  fixed `HUNTER_PORTAL_STATUS_INTERVAL_HOURS` later - with or without a login,
+  and on every path once the attempt is spent (credentials asked for, or
+  `sign_in` returned): a page or broker failure after that never earns a
+  second sign-in - and a second mailed code - ten minutes later.
 
 A job that fails closed leaves the account `needs_attention` for the user; one
 that hits something transient holds the lease for ten minutes. The worker
@@ -67,6 +70,12 @@ class _Session:
         self.host = (account.get("tenant_host") or (single.single_host if single else None) or "").lower()
         self.origin = self.driver.tenant_origin(self.host) if self.driver is not None else ""
         self.base = self.driver.account_base(account) if self.driver is not None else None
+        # A shared-host vendor's tenant beyond the host (SuccessFactors' `company`), checked by its driver.
+        self.tenant = account.get("tenant_id")
+
+    def tenant_kwargs(self) -> dict:
+        """The account's tenant for a driver that binds one (every `PortalDriver`; Workday's module takes none)."""
+        return {"tenant": self.tenant} if getattr(self.driver, "binds_tenant", False) else {}
 
     async def page(self) -> Any:
         if self.browser_job is None:
@@ -179,7 +188,7 @@ async def _create(session: _Session) -> str:
         await session.page(), session.origin, session.base,
         lambda: credentials("create", session.origin),
         portal_consent.KNOWN_CONSENT_SHA256 | runner.config.portal_consent_sha256,
-        journal=journal,
+        journal=journal, **session.tenant_kwargs(),
     )
     if reason is not None:
         return await _attention(runner, job, reason)
@@ -204,7 +213,7 @@ async def _verify(session: _Session) -> str:
         return await _hold(runner, job, "no_code_yet", VERIFY_POLL_SECONDS)
     if session.driver.origin_of(link) != session.origin:
         return await _attention(runner, job, "code_host_mismatch")
-    if not await session.driver.verify_link(await session.page(), session.origin, link):
+    if not await session.driver.verify_link(await session.page(), session.origin, link, **session.tenant_kwargs()):
         # The link is consumed; the user finishes the verification.
         return await _attention(runner, job, "verification_failed")
     await session.broker("portal_account_verified")()
@@ -219,29 +228,57 @@ async def _status(session: _Session) -> str:
     runner, job, driver, vendor = session.runner, session.job, session.driver, session.vendor
     next_check = store.utcnow() + timedelta(hours=runner.config.portal_status_interval_hours)
     credentials = session.broker("portal_credentials")
-    page = await session.page()
-    await page.goto(driver.login_url(session.base), wait_until="domcontentloaded")
-    reason = await driver.sign_in(
-        page, session.origin, lambda: credentials("login", session.origin), session.report_login,
-        signed_in=driver.home_markers, log=log,
-        mail_code=session.broker("mail_code"), code_wait_seconds=runner.config.code_wait_seconds,
-    )
-    if reason is None:
-        rows = await driver.read_candidate_home(page, session.base)
-        if rows is None:
-            reason = "form_changed"
-        elif driver.status_via_broker:
-            # MyGreenhouse: matched API-side, as pending suggestions only (R99).
-            reply = await session.broker("portal_status_rows")(rows)
-            log.info("hunter_worker_status_checked subject=%s rows=%d matched=%s suggested=%s", job.subject_id,
-                     len(rows), _count((reply or {}).get("matched")), _count((reply or {}).get("suggested")))
-        else:
-            counts = await store.record_portal_statuses(
-                runner.session_factory, job, rows, lambda text: portal_status.to_state(text, vendor),
-            )
-            log.info("hunter_worker_status_checked subject=%s rows=%d exact=%d fuzzy=%d",
-                     job.subject_id, len(rows), counts["exact"], counts["fuzzy"])
-    await store.release_account(runner.session_factory, job, next_status_check_at=next_check)
+    # W1: from the moment the credentials are asked for, the attempt is spent (the broker
+    # counts it; an email-code vendor has mailed a code). Past that point every path -
+    # an exception, a stop, a cancelled run - releases the account with its next check
+    # an interval away; only a failure before it keeps `_run`'s ten-minute hold.
+    spent = False
+
+    async def login_credentials() -> dict:
+        nonlocal spent
+        spent = True
+        return await credentials("login", session.origin)
+
+    try:
+        page = await session.page()
+        await page.goto(driver.login_url(session.base), wait_until="domcontentloaded")
+        reason = await driver.sign_in(
+            page, session.origin, login_credentials, session.report_login,
+            signed_in=driver.home_markers, log=log,
+            mail_code=session.broker("mail_code"), code_wait_seconds=runner.config.code_wait_seconds,
+            **session.tenant_kwargs(),
+        )
+        spent = True
+        if reason is None:
+            rows = await driver.read_candidate_home(page, session.base)
+            if rows is None:
+                reason = "form_changed"
+            elif driver.status_via_broker:
+                # MyGreenhouse: matched API-side, as pending suggestions only (R99).
+                reply = await session.broker("portal_status_rows")(rows)
+                log.info("hunter_worker_status_checked subject=%s rows=%d matched=%s suggested=%s", job.subject_id,
+                         len(rows), _count((reply or {}).get("matched")), _count((reply or {}).get("suggested")))
+            else:
+                counts = await store.record_portal_statuses(
+                    runner.session_factory, job, rows, lambda text: portal_status.to_state(text, vendor),
+                )
+                log.info("hunter_worker_status_checked subject=%s rows=%d exact=%d fuzzy=%d",
+                         job.subject_id, len(rows), counts["exact"], counts["fuzzy"])
+    except StopJob:
+        raise
+    except BrokerError as exc:
+        if not spent or exc.stop:
+            raise
+        reason = exc.code
+        log.info("hunter_worker_status_check_failed subject=%s code=%s", job.subject_id, exc.code)
+    except Exception as exc:  # noqa: BLE001 - one bad page ends this check, not the interval
+        if not spent:
+            raise
+        reason = "adapter_error"
+        log.warning("hunter_worker_status_check_failed subject=%s error=%s", job.subject_id, type(exc).__name__)
+    finally:
+        if spent:
+            await store.release_account(runner.session_factory, job, next_status_check_at=next_check)
     return reason or "checked"
 
 

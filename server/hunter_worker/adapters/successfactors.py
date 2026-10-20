@@ -8,6 +8,11 @@ site's other pages are the same path with another `career_ns`. The worker
 creates the account (R70) and opens the activation link the site mails
 (R71).
 
+Because the host is shared, every check that binds a page to the tenant -
+before each credential, each consent tick, each stage fill, advance and the
+final submit, and before a mailed link is opened - also requires the page's
+`company` to be the account's (`PortalProfile.tenant_matches`).
+
 Every selector and page here models SuccessFactors' public candidate UI as
 documented; none was run against a live tenant.
 """
@@ -85,6 +90,8 @@ PROFILE = PortalProfile(
     home_url=lambda base: base + "&career_ns=job_application_list",
     flow_url=flow_url,
     requisition_from_url=requisition_from_url,
+    # One host serves every customer of a data centre: the tenant is host plus `company` (W2).
+    tenant_param="company",
 )
 
 ADAPTER = PortalAdapter(PROFILE)

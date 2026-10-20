@@ -535,25 +535,37 @@ def _opted_in(vendor: str, now: datetime):
     """`vendor`'s own opt-in and consent, in SQL (R69, R94). Workday's consent is
     the profile's two columns; every other vendor's is `portal_automation[vendor]`,
     whose version must be the current one and whose ISO-8601 UTC `consent_at`
-    compares as text (its first 19 characters are the UTC wall clock).
-    `portal_consent.automation_open` re-checks the chosen row in Python."""
+    compares as text (its first 19 characters are the UTC wall clock). That
+    comparison holds only for UTC text, so a value must also end `+00:00` or
+    `Z`, be at most 40 characters and not lie in the future (W5): a hand-written
+    other offset or junk is filtered here, where Python and SQL cannot disagree
+    about its order. `portal_consent.automation_open` re-checks the chosen row
+    in Python."""
     entry = P.portal_automation[vendor]
     enabled = entry["enabled"].as_boolean().is_(True)
+    latest = now + portal_consent.CONSENT_CLOCK_SKEW
     if vendor == "workday":
         return and_(
             PA.vendor == vendor, enabled,
             P.portal_consent_version.is_not(None),
             P.portal_consent_at >= now - portal_consent.CONSENT_MAX_AGE,
+            P.portal_consent_at <= latest,
         )
     since = _utc(now - portal_consent.CONSENT_MAX_AGE).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    until = _utc(latest).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    consent_at = entry["consent_at"].as_string()
     return and_(
         PA.vendor == vendor, enabled,
         entry["consent_version"].as_string() == portal_vendors.current_version(vendor),
-        entry["consent_at"].as_string() >= since,
+        consent_at >= since,
+        # Text of `until` with any suffix sorts after it, so this is "before `until`'s second".
+        consent_at <= until,
+        sa.func.length(consent_at) <= portal_consent.CONSENT_AT_MAX_CHARS,
+        sa.or_(consent_at.endswith("+00:00"), consent_at.endswith("Z")),
     )
 
 
-def _account_candidates(kind: str, now: datetime, only_users=None):
+def _account_candidates(kind: str, now: datetime, only_users=None, skip_ids=()):
     statement = (
         select(
             PA.id, PA.user_id, PA.vendor, *(getattr(PA, column) for column in ACCOUNT_COLUMNS),
@@ -590,7 +602,13 @@ def _account_candidates(kind: str, now: datetime, only_users=None):
         statement = statement.order_by(PA.updated_at, PA.id)
     if only_users is not None:
         statement = statement.where(PA.user_id.in_(list(only_users)))
+    if skip_ids:
+        statement = statement.where(PA.id.not_in(list(skip_ids)))
     return statement
+
+
+# How many rows one claim looks past when the Python re-check refuses what SQL chose (W5).
+ACCOUNT_CLAIM_SKIPS = 8
 
 
 async def claim_account(
@@ -602,15 +620,24 @@ async def claim_account(
     PostgreSQL as for applications."""
     now = now or utcnow()
     async with session_factory() as db:
-        statement = _account_candidates(kind, now, only_users)
-        if _is_postgres(db):
-            statement = statement.with_for_update(skip_locked=True, of=PA)
-        row = (await db.execute(statement)).first()
         # R69: automation still on and consented (also in the query; this is the belt to its braces).
-        # Without it the tenant is not visited at all, whatever state the account is in.
-        if row is None or not portal_consent.automation_open(
-            row.portal_automation, row.portal_consent_version, row.portal_consent_at, now, vendor=row.vendor,
-        ):
+        # Without it the tenant is not visited at all, whatever state the account is in. A row the
+        # query chose and Python refuses is looked past, a few at most, so one user's hand-written
+        # value cannot hold the queue for everyone behind it (W5).
+        skipped: list = []
+        row = None
+        for _ in range(ACCOUNT_CLAIM_SKIPS):
+            statement = _account_candidates(kind, now, only_users, skipped)
+            if _is_postgres(db):
+                statement = statement.with_for_update(skip_locked=True, of=PA)
+            row = (await db.execute(statement)).first()
+            if row is None or portal_consent.automation_open(
+                row.portal_automation, row.portal_consent_version, row.portal_consent_at, now, vendor=row.vendor,
+            ):
+                break
+            skipped.append(row.id)
+            row = None
+        if row is None:
             await db.rollback()
             return None
         token = secrets.token_urlsafe(32)

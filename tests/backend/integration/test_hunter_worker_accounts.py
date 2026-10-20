@@ -3,7 +3,7 @@
 claimed, and a forgotten account stays forgotten)."""
 
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -221,3 +221,65 @@ def test_automation_open_per_vendor():
     # Workday is unchanged: its two columns.
     assert portal_consent.automation_open({"workday": {"enabled": True}}, "v", now, now)
     assert not portal_consent.automation_open({"workday": entry}, None, None, now)
+
+
+# --- S39/W5: a hand-written consent date is contained, in SQL and in Python -----------------
+
+
+def _at(value: str) -> dict:
+    return {"portal_automation": {"taleo": {
+        "enabled": True, "consent_version": portal_vendors.current_version("taleo"), "consent_at": value,
+    }}}
+
+
+def test_a_consent_is_a_short_aware_iso_string_and_never_in_the_future():
+    now = store.utcnow()
+    version = portal_vendors.current_version("taleo")
+
+    def open_at(value):
+        entry = {"enabled": True, "consent_version": version, "consent_at": value}
+        return portal_consent.automation_open({"taleo": entry}, None, None, now, vendor="taleo")
+
+    assert open_at((now - timedelta(minutes=1)).isoformat())
+    assert open_at((now + timedelta(minutes=4)).isoformat())  # clock skew
+    assert not open_at((now + timedelta(days=1)).isoformat())  # a future consent is no consent
+    assert not open_at((now - timedelta(days=1)).replace(tzinfo=None).isoformat())  # naive
+    assert not open_at((now - timedelta(days=1)).isoformat() + " " * 40)  # over 40 characters
+    assert not open_at(now - timedelta(days=1))  # not a string
+    assert not open_at("nonsense")
+    # Workday's column is held to the same "not in the future".
+    assert not portal_consent.automation_open({"workday": {"enabled": True}}, "v", now + timedelta(days=1), now)
+
+
+@pytest.mark.asyncio
+async def test_a_future_consent_is_not_claimed(async_client):
+    at = (store.utcnow() + timedelta(days=3)).isoformat(timespec="seconds")
+    user_id, _ = await _vendor_account(async_client, "taleo", "status_check", **_at(at))
+    assert await store.claim_account(session_factory, "status_check", "w", 90, only_users={user_id}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_consent_with_another_offset_is_refused_in_sql(async_client):
+    """An hour ago, written at +14:00: Python reads it as fresh, but its text does not sort as UTC,
+    so the query refuses it rather than let SQL and Python disagree about its age."""
+    an_hour_ago = store.utcnow() - timedelta(hours=1)
+    at = an_hour_ago.astimezone(timezone(timedelta(hours=14))).isoformat(timespec="seconds")
+    assert at.endswith("+14:00")
+    assert portal_consent.automation_open(_at(at)["portal_automation"], None, None, store.utcnow(), vendor="taleo")
+    user_id, _ = await _vendor_account(async_client, "taleo", "status_check", **_at(at))
+    assert await store.claim_account(session_factory, "status_check", "w", 90, only_users={user_id}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_junk_consent_does_not_block_another_users_eligible_account(async_client):
+    """Text the query accepts and Python refuses is looked past, not returned as "nothing due"."""
+    yesterday = (store.utcnow() - timedelta(days=1)).strftime("%Y-%m-%d")
+    junk, junk_id = await _vendor_account(async_client, "taleo", "status_check", **_at(f"{yesterday}Tjunk+00:00"))
+    eligible, account_id = await _vendor_account(async_client, "oracle", "status_check", **_vendor_consent("oracle"))
+    async with db_session() as db:  # the junk row sorts first: never checked, the other one overdue
+        (await db.get(HunterPortalAccount, account_id)).next_status_check_at = store.utcnow() - timedelta(days=1)
+        await db.commit()
+    job = await store.claim_account(session_factory, "status_check", "w", 90, only_users={junk, eligible})
+    assert job is not None and job.subject_id == account_id
+    async with db_session() as db:
+        assert (await db.get(HunterPortalAccount, junk_id)).lease_token is None

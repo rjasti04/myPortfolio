@@ -32,6 +32,11 @@ KNOWN_CONSENT_SHA256: frozenset[str] = frozenset()
 # `portal_gate.PORTAL_CONSENT_MAX_AGE`, which the worker cannot import (it loads the
 # API's settings); a test holds the two equal.
 CONSENT_MAX_AGE = timedelta(days=30)
+# A consent dated later than this past the worker's clock is no consent (W5): a
+# hand-written future date must not keep a vendor open for 30 days from then.
+CONSENT_CLOCK_SKEW = timedelta(minutes=5)
+# `portal_gate._parsed`'s bound on the text it parses.
+CONSENT_AT_MAX_CHARS = 40
 
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _SPACE = re.compile(r"\s+")
@@ -72,23 +77,23 @@ def allowed(text: Optional[str], extra: Iterable[str] = ()) -> bool:
 
 
 def _parse_at(value: Any) -> Optional[datetime]:
-    """An ISO-8601 `consent_at` from `portal_automation[vendor]` (`+00:00` or `Z`)."""
-    if isinstance(value, datetime):
-        parsed = value
-    elif isinstance(value, str) and value.strip():
-        try:
-            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace("z", "+00:00"))
-        except ValueError:
-            return None
-    else:
+    """An ISO-8601 `consent_at` from `portal_automation[vendor]`, parsed exactly as the
+    API's `portal_gate._parsed` does: a string of at most 40 characters that is a
+    timezone-aware datetime (`Z` read as `+00:00`), else None. A naive or
+    non-string value is not a consent."""
+    if not isinstance(value, str) or len(value) > CONSENT_AT_MAX_CHARS:
         return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
 
 
 def automation_open(portal_automation: Any, consent_version: Optional[str], consent_at: Optional[datetime],
                     now: datetime, vendor: str = "workday") -> bool:
     """Whether the user still has `vendor`'s automation on and a consent given in
-    the last 30 days (R69, R94). The worker uses this only to stop driving a
+    the last 30 days - and not dated in the future (W5) - (R69, R94). The worker uses this only to stop driving a
     tenant for a user who withdrew or whose consent lapsed.
 
     Workday's consent is the profile's two columns (`consent_version`,
@@ -109,4 +114,6 @@ def automation_open(portal_automation: Any, consent_version: Optional[str], cons
         return False
     if consent_at.tzinfo is None:
         consent_at = consent_at.replace(tzinfo=timezone.utc)
+    if consent_at > now + CONSENT_CLOCK_SKEW:
+        return False
     return now <= consent_at + CONSENT_MAX_AGE
