@@ -85,12 +85,20 @@ def test_the_worker_event_allowlist_is_a_subset_of_the_api_one():
 
 def test_the_shared_modules_import_the_standard_library_only():
     """The worker shares these and must not pull in settings, boto3 or SQLAlchemy (R48)."""
-    for name in ("states.py", "executors.py", "broker_protocol.py"):
+    # `portal_vendors` (R92) is shared too, and `executors` reads it: the one
+    # first-party import a shared module may make.
+    shared = {"server.services.hunter.portal_vendors"}
+    for name in ("states.py", "executors.py", "broker_protocol.py", "portal_vendors.py"):
         tree = ast.parse((ROOT / "server/services/hunter" / name).read_text(encoding="utf-8"))
         imported = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported |= {alias.name.split(".")[0] for alias in node.names}
             elif isinstance(node, ast.ImportFrom):
-                imported.add((node.module or "").split(".")[0])
-        assert imported <= {"asyncio", "json", "struct", "typing", "urllib"}, (name, imported)
+                module = node.module or ""
+                if module in shared or (module == "server.services.hunter"
+                                        and {f"{module}.{alias.name}" for alias in node.names} <= shared):
+                    continue
+                imported.add(module.split(".")[0])
+        allowed = {"asyncio", "json", "struct", "typing", "urllib", "hashlib", "re", "dataclasses"}
+        assert imported <= allowed, (name, imported)

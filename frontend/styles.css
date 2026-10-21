@@ -220,6 +220,9 @@
      used to say was the only caller, and the other eleven are ordinary UI.
      The weight ships; only the name was missing. */
   --weight-regular: 400;
+  /* No 500 face ships, so "medium" is an alias: admin.css and hunter.css
+     named it while it was undefined, and those rules fell back to inherit. */
+  --weight-medium: var(--weight-semibold);
   --weight-semibold: 600;
   --weight-bold: 700;
   --weight-extrabold: 800;
@@ -4795,10 +4798,12 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   pointer-events: none;
 }
 
+/* Both .item cards (the résumé and the contact form) are static surfaces, so
+   hover shifts the edge and one elevation step - no lift, no glow, nothing
+   that reads as "this whole card is a link". */
 .item:hover {
-  border-color: var(--accent-fill);
-  box-shadow: var(--glass-rim), 0 12px 40px var(--accent-soft), 0 0 0 1px var(--accent-mild);
-  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--accent-fill) 44%, var(--border));
+  box-shadow: var(--glass-rim), var(--elev-2);
 }
 
 .item:hover::before {
@@ -5826,7 +5831,9 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   border-color: var(--accent-fill);
 }
 
-.contact-submit-btn {
+/* .btn is declared later at equal specificity, so these rules carry the extra
+   class to keep the gradient face and the disabled state (BTN-2). */
+.btn.contact-submit-btn {
   width: 100%;
   padding: var(--space-lg);
   font-size: var(--text-base);
@@ -5849,13 +5856,15 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
     filter var(--motion-base) var(--ease-standard);
 }
 
-.contact-submit-btn:hover:not(:disabled) {
+.btn.contact-submit-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--accent-fill) 0%, var(--secondary-fill) 100%);
+  color: var(--on-accent);
   transform: translateY(-2px);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--accent-fill) 40%, transparent);
   filter: brightness(1.05);
 }
 
-.contact-submit-btn:disabled {
+.btn.contact-submit-btn:disabled {
   cursor: progress;
   opacity: 0.72;
   transform: none;
@@ -6314,7 +6323,7 @@ body.dark-theme .skill-group:hover {
 .btn.btn-outline {
   background: transparent;
   color: var(--accent-text);
-  border: 2px solid var(--accent-fill);
+  border: 2px solid var(--control-accent-border);
   box-shadow: none;
 }
 
@@ -8012,6 +8021,13 @@ header.scrolled .logo-text:hover {
   input[type="url"],
   textarea,
   select {
+    font-size: max(16px, 1rem);
+  }
+
+  /* Two field rules outrank the element floor above - one is more specific,
+     one comes later - so restate it one notch higher for them (FRM-1). */
+  html .form-group textarea,
+  html .act-search input {
     font-size: max(16px, 1rem);
   }
 
@@ -13763,6 +13779,13 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 
 .ptr-indicator.is-refreshing .ptr-spinner::before {
   transform: none;
+  animation: ptr-spin 0.7s linear infinite;
+}
+
+/* Font Awesome's subset ships the glyphs, not its utility classes, so every
+   `fa-spin` the JS sets was a frozen icon (LDG-1). The global reduced-motion
+   block already collapses this to a single still frame. */
+.fa-spin {
   animation: ptr-spin 0.7s linear infinite;
 }
 

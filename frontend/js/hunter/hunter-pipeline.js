@@ -171,13 +171,41 @@ export function createPipeline(root, ctx) {
     announce: ctx.announce,
     onDenied: ctx.onDenied,
     onChanged: () => load(),
+    openNetwork: (filter) => ctx.openNetwork?.(filter),
+    openPrep: (id) => ctx.openPrep?.(id),
   });
   const followups = createFollowups(followupsHost, { announce: ctx.announce, onDenied: ctx.onDenied });
+
+  let activeIndex = -1;
+
+  function handleKeydown(event) {
+    if (root.hidden) return;
+    if (reviewHost && !reviewHost.hidden) return;
+    const tag = (event.target?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    const cards = [...root.querySelectorAll(".hunter-tile-btn, .hunter-kanban-card, .hunter-next-step button")];
+    if (!cards.length) return;
+
+    if (event.key === "j" || event.key === "J") {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % cards.length;
+      cards[activeIndex]?.focus();
+      cards[activeIndex]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    } else if (event.key === "k" || event.key === "K") {
+      event.preventDefault();
+      activeIndex = (activeIndex - 1 + cards.length) % cards.length;
+      cards[activeIndex]?.focus();
+      cards[activeIndex]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+  }
 
   function build() {
     if (built) return;
     built = true;
     ctx.share?.renderIntake(intakeHost);
+    root.addEventListener("keydown", handleKeydown);
     root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
   }
 
@@ -299,6 +327,19 @@ export function createPipeline(root, ctx) {
       body.appendChild(el("p", "hunter-hint", "Nothing needs you right now."));
       return node;
     }
+    const counts = {};
+    for (const item of waiting) counts[item.status] = (counts[item.status] || 0) + 1;
+    const triage = el("div", "hunter-triage-summary");
+    if (counts.submit_uncertain) {
+      triage.appendChild(badge(`${counts.submit_uncertain} Uncertain submit`, "danger", "triangle-exclamation"));
+    }
+    if (counts.ready_for_review) {
+      triage.appendChild(badge(`${counts.ready_for_review} For review`, "ok", "check"));
+    }
+    if (counts.needs_input) {
+      triage.appendChild(badge(`${counts.needs_input} Needs input`, "warn", "pen"));
+    }
+    if (triage.children.length) body.appendChild(triage);
     const list = el("ul", "hunter-list");
     for (const item of waiting) {
       const name = jobName(item);

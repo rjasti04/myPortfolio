@@ -37,7 +37,7 @@ from server.models.hunter import (
     HunterStatusSuggestion,
 )
 from server.hunter_worker import portal_consent
-from server.services.hunter import pace, states
+from server.services.hunter import pace, portal_vendors, states
 
 A = HunterApplication
 P = HunterProfile
@@ -488,7 +488,7 @@ async def read_posting(session_factory: Callable, job: Job) -> Optional[dict[str
 
 
 
-# --- Workday account jobs (R70, R71, R74) ---------------------------------------------------
+# --- portal account jobs (R70, R71, R74, R94) ---------------------------------------------------
 #
 # Fenced like an application: every write after the claim names the account's
 # lease token, so a reaped or stale lease changes nothing. The worker's grant on
@@ -516,30 +516,77 @@ def _lease_free(now: datetime):
     return sa.or_(PA.lease_expires_at.is_(None), PA.lease_expires_at <= now)
 
 
-def _account_candidates(kind: str, now: datetime, only_users=None):
+def account_vendors(kind: str) -> tuple[str, ...]:
+    """The registry vendors an account job of `kind` may run for (R94): every
+    vendor a user may opt in to, `account_create` only where Hunter creates the
+    account and `account_verify` only where the vendor confirms it by mail."""
+    vendors = []
+    for name in portal_vendors.CONSENTABLE:
+        entry = portal_vendors.VENDORS[name]
+        if kind == "account_create" and not entry.creates_accounts:
+            continue
+        if kind == "account_verify" and not entry.verify_by_mail:
+            continue
+        vendors.append(name)
+    return tuple(vendors)
+
+
+def _opted_in(vendor: str, now: datetime):
+    """`vendor`'s own opt-in and consent, in SQL (R69, R94). Workday's consent is
+    the profile's two columns; every other vendor's is `portal_automation[vendor]`,
+    whose version must be the current one and whose ISO-8601 UTC `consent_at`
+    compares as text (its first 19 characters are the UTC wall clock). That
+    comparison holds only for UTC text, so a value must also end `+00:00` or
+    `Z`, be at most 40 characters and not lie in the future (W5): a hand-written
+    other offset or junk is filtered here, where Python and SQL cannot disagree
+    about its order. `portal_consent.automation_open` re-checks the chosen row
+    in Python."""
+    entry = P.portal_automation[vendor]
+    enabled = entry["enabled"].as_boolean().is_(True)
+    latest = now + portal_consent.CONSENT_CLOCK_SKEW
+    if vendor == "workday":
+        return and_(
+            PA.vendor == vendor, enabled,
+            P.portal_consent_version.is_not(None),
+            P.portal_consent_at >= now - portal_consent.CONSENT_MAX_AGE,
+            P.portal_consent_at <= latest,
+        )
+    since = _utc(now - portal_consent.CONSENT_MAX_AGE).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    until = _utc(latest).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    consent_at = entry["consent_at"].as_string()
+    return and_(
+        PA.vendor == vendor, enabled,
+        entry["consent_version"].as_string() == portal_vendors.current_version(vendor),
+        consent_at >= since,
+        # Text of `until` with any suffix sorts after it, so this is "before `until`'s second".
+        consent_at <= until,
+        sa.func.length(consent_at) <= portal_consent.CONSENT_AT_MAX_CHARS,
+        sa.or_(consent_at.endswith("+00:00"), consent_at.endswith("Z")),
+    )
+
+
+def _account_candidates(kind: str, now: datetime, only_users=None, skip_ids=()):
     statement = (
         select(
-            PA.id, PA.user_id, *(getattr(PA, column) for column in ACCOUNT_COLUMNS),
+            PA.id, PA.user_id, PA.vendor, *(getattr(PA, column) for column in ACCOUNT_COLUMNS),
             P.portal_automation, P.portal_consent_version, P.portal_consent_at,
         )
         .join(P, P.user_id == PA.user_id)
         .join(users, users.c.id == PA.user_id)
         .where(
-            PA.vendor == "workday",
             PA.state == ACCOUNT_KINDS[kind],
-            PA.tenant_host.is_not(None),
+            # MyGreenhouse has one host for everyone (the registry's `single_host`).
+            sa.or_(PA.tenant_host.is_not(None), PA.vendor == portal_vendors.MYGREENHOUSE),
             _lease_free(now),
             users.c.is_active == sa.true(),
             users.c.deleted_at.is_(None),
             P.apply_mode != "paused",
             P.paused_at.is_(None),
             P.admin_suspended_at.is_(None),
-            # R69, in SQL so that rows of users who withdrew or whose consent lapsed cannot fill a
-            # page and starve everyone behind them. `portal_consent.automation_open` re-checks the
-            # chosen row.
-            P.portal_automation["workday"]["enabled"].as_boolean().is_(True),
-            P.portal_consent_version.is_not(None),
-            P.portal_consent_at >= now - portal_consent.CONSENT_MAX_AGE,
+            # R69, R94: each vendor's own opt-in, in SQL so that rows of users who withdrew or
+            # whose consent lapsed cannot fill a page and starve everyone behind them.
+            # `portal_consent.automation_open` re-checks the chosen row.
+            sa.or_(*(_opted_in(vendor, now) for vendor in account_vendors(kind))),
         )
         .limit(1)
     )
@@ -555,7 +602,13 @@ def _account_candidates(kind: str, now: datetime, only_users=None):
         statement = statement.order_by(PA.updated_at, PA.id)
     if only_users is not None:
         statement = statement.where(PA.user_id.in_(list(only_users)))
+    if skip_ids:
+        statement = statement.where(PA.id.not_in(list(skip_ids)))
     return statement
+
+
+# How many rows one claim looks past when the Python re-check refuses what SQL chose (W5).
+ACCOUNT_CLAIM_SKIPS = 8
 
 
 async def claim_account(
@@ -567,15 +620,24 @@ async def claim_account(
     PostgreSQL as for applications."""
     now = now or utcnow()
     async with session_factory() as db:
-        statement = _account_candidates(kind, now, only_users)
-        if _is_postgres(db):
-            statement = statement.with_for_update(skip_locked=True, of=PA)
-        row = (await db.execute(statement)).first()
         # R69: automation still on and consented (also in the query; this is the belt to its braces).
-        # Without it the tenant is not visited at all, whatever state the account is in.
-        if row is None or not portal_consent.automation_open(
-            row.portal_automation, row.portal_consent_version, row.portal_consent_at, now,
-        ):
+        # Without it the tenant is not visited at all, whatever state the account is in. A row the
+        # query chose and Python refuses is looked past, a few at most, so one user's hand-written
+        # value cannot hold the queue for everyone behind it (W5).
+        skipped: list = []
+        row = None
+        for _ in range(ACCOUNT_CLAIM_SKIPS):
+            statement = _account_candidates(kind, now, only_users, skipped)
+            if _is_postgres(db):
+                statement = statement.with_for_update(skip_locked=True, of=PA)
+            row = (await db.execute(statement)).first()
+            if row is None or portal_consent.automation_open(
+                row.portal_automation, row.portal_consent_version, row.portal_consent_at, now, vendor=row.vendor,
+            ):
+                break
+            skipped.append(row.id)
+            row = None
+        if row is None:
             await db.rollback()
             return None
         token = secrets.token_urlsafe(32)
@@ -592,7 +654,8 @@ async def claim_account(
         await db.commit()
     return Job(
         kind=kind, subject_kind="account", subject_id=row.id, user_id=row.user_id, lease_token=token,
-        lease_expires_at=expires, account={column: getattr(row, column) for column in ACCOUNT_COLUMNS},
+        lease_expires_at=expires,
+        account={"vendor": row.vendor, **{column: getattr(row, column) for column in ACCOUNT_COLUMNS}},
     )
 
 
@@ -655,7 +718,7 @@ def _fold(text: Any) -> str:
 
 
 async def record_job_ref(session_factory: Callable, job: Job, ref: str) -> bool:
-    """The Workday requisition id of the application being submitted (R73)."""
+    """The portal requisition id of the application being submitted (R73, R97)."""
     async with session_factory() as db:
         result = await db.execute(
             update(A).where(_fenced(job)).values(portal_job_ref=ref[:200])
@@ -684,6 +747,7 @@ async def record_portal_statuses(
     now = now or utcnow()
     account = job.account or {}
     host = (account.get("tenant_host") or "").lower()
+    vendor = account.get("vendor") or "workday"
     company = _fold(account.get("company_name"))
     counts = {"exact": 0, "fuzzy": 0}
     async with session_factory() as db:
@@ -710,7 +774,7 @@ async def record_portal_statuses(
         def suggestion(app, state: str, confidence: str, rule: str, ref: str):
             return insert(S).values(
                 id=uuid.uuid4(), user_id=job.user_id, application_id=app.id, source="portal",
-                source_ref=f"workday:{ref}"[:255], from_state=app.status, to_state=state,
+                source_ref=f"{vendor}:{ref}"[:255], from_state=app.status, to_state=state,
                 confidence=Decimal(confidence), rule_id=rule, status="pending", created_at=now, updated_at=now,
             )
 

@@ -10,6 +10,10 @@
  * `delete_blocked`) come only from the list, so every change reloads it. Each
  * change also marks Home stale (`ctx.invalidate("pipeline")`), whose setup
  * checklist counts resumes and names the default.
+ *
+ * Below the list sit "Experiments" (hunter-experiments.js) and "Translate &
+ * LinkedIn" (hunter-translate.js), both given the base resumes that are not
+ * archived after each load (R124).
  */
 
 import { API_BASE } from "../analytics.js";
@@ -27,6 +31,8 @@ import {
   send,
   showMessage,
 } from "./hunter-api.js";
+import { createExperiments } from "./hunter-experiments.js";
+import { createTranslate } from "./hunter-translate.js";
 import { COPY_STATES, DELETE_BLOCKED, label, rewriteLevelLabel, statusLabel, statusTone } from "./hunter-labels.js";
 
 const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -68,9 +74,15 @@ export function createResumes(root, ctx) {
   const notice = el("div", "hunter-msg-slot");
   const listHost = el("div", "hunter-resumes-list");
   const upload = uploadForm();
+  const onDenied = () => {
+    clear();
+    ctx.onDenied?.();
+  };
+  const experiments = createExperiments({ onDenied, onAdopted: (text) => changed(text) });
+  const translate = createTranslate({ onDenied });
 
   function mount() {
-    if (!root.contains(listHost)) root.replaceChildren(intro, notice, listHost, upload.node);
+    if (!root.contains(listHost)) root.replaceChildren(intro, notice, listHost, upload.node, experiments.node, translate.node);
   }
 
   function changed(text, nextFocus = null) {
@@ -439,7 +451,11 @@ export function createResumes(root, ctx) {
       listHost.replaceChildren(failureCard("Your base resumes", "file-lines", () => load()));
       return false;
     }
-    render(result.data?.items || []);
+    const items = result.data?.items || [];
+    render(items);
+    const masters = items.filter((doc) => doc.kind === "master_resume" && !doc.archived_at);
+    translate.update(masters);
+    void experiments.load(masters);
     if (focusAfter) {
       root.querySelector(focusAfter)?.focus();
       focusAfter = null;
@@ -451,6 +467,8 @@ export function createResumes(root, ctx) {
     seq += 1;
     focusAfter = null;
     upload.reset();
+    experiments.clear();
+    translate.clear();
     notice.replaceChildren();
     listHost.replaceChildren();
     root.replaceChildren();

@@ -10,7 +10,13 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from server.models.hunter import HunterApplication, HunterApplicationEvent, HunterDocument
+from server.models.hunter import (
+    HunterApplication,
+    HunterApplicationEvent,
+    HunterDocument,
+    HunterResumeExperiment,
+    HunterTranslation,
+)
 from server.services.hunter import documents as documents_service
 from tests.backend.hunter_helpers import (
     PDF_BYTES,
@@ -611,3 +617,51 @@ async def test_rename_is_masters_only_and_owner_only(async_client):
     assert missing.status_code == 404
     async with db_session() as db:
         assert (await db.get(HunterDocument, master_id)).label == "Main"
+
+
+# --- Phase 3 references to a document (R105, R119) -------------------------------------
+
+
+async def _experiment(user_id, variants, *, status="active", winner=None):
+    async with db_session() as db:
+        row = HunterResumeExperiment(
+            id=uuid.uuid4(), user_id=user_id, name="A/B", status=status,
+            variant_document_ids=[str(v) for v in variants], winner_document_id=winner,
+        )
+        db.add(row)
+        await db.commit()
+        return row.id
+
+
+@pytest.mark.asyncio
+async def test_a_variant_of_the_running_experiment_cannot_be_deleted(async_client, bedrock):
+    account = await make_account(async_client, "docs-variant")
+    first = (await _upload(async_client, account, PDF_BYTES)).json()
+    second = (await _upload(async_client, account, PDF_BYTES, name="other.pdf")).json()
+    await _experiment(account.user_id, [first["id"], second["id"]])
+    response = await async_client.delete(f"/api/hunter/documents/{first['id']}", headers=account.headers)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "variant_in_experiment"
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_document_clears_phase3_references(async_client, bedrock):
+    account = await make_account(async_client, "docs-phase3-refs")
+    first = (await _upload(async_client, account, PDF_BYTES)).json()
+    second = (await _upload(async_client, account, PDF_BYTES, name="other.pdf")).json()
+    doc_id = uuid.UUID(first["id"])
+    experiment_id = await _experiment(account.user_id, [first["id"], second["id"]], status="stopped", winner=doc_id)
+    async with db_session() as db:
+        translation = HunterTranslation(
+            id=uuid.uuid4(), user_id=account.user_id, kind="translation", source_kind="document",
+            source_document_id=doc_id, source_sha256="0" * 64, target_lang="es",
+            output={"text": "hola"}, check_result={"passed": True}, passed=True,
+        )
+        db.add(translation)
+        await db.commit()
+        translation_id = translation.id
+    response = await async_client.delete(f"/api/hunter/documents/{first['id']}", headers=account.headers)
+    assert response.status_code == 204
+    async with db_session() as db:
+        assert (await db.get(HunterResumeExperiment, experiment_id)).winner_document_id is None
+        assert (await db.get(HunterTranslation, translation_id)).source_document_id is None

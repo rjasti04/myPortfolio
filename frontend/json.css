@@ -159,7 +159,7 @@ body {
 
 .action-btn.cleared {
   background: var(--color-success);
-  color: #fff;
+  color: var(--on-success, #0f172a);
   border-color: var(--color-success);
 }
 
@@ -458,7 +458,7 @@ body {
 
 .btn-sm.copied {
   background: var(--color-success);
-  color: #fff;
+  color: var(--on-success, #0f172a);
   border-color: var(--color-success);
 }
 
@@ -647,7 +647,7 @@ body {
 
 .path-chip.copied {
   background: var(--color-success);
-  color: #fff;
+  color: var(--on-success, #0f172a);
   border-color: var(--color-success);
 }
 

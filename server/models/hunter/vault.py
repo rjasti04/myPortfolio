@@ -59,6 +59,11 @@ class HunterPortalAccount(TimestampMixin, Base):
     consecutive_login_failures = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
     locked_until = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    # Phase 3 (R98): an email-code vendor's sign-in attempt, stamped by the
+    # broker alone - `portal_credentials('login')` sets the start, `mail_code`
+    # the one code it took. No worker grant covers either (ADR-028).
+    sign_in_started_at = Column(DateTime(timezone=True), nullable=True)
+    sign_in_code_taken_at = Column(DateTime(timezone=True), nullable=True)
     last_status_check_at = Column(DateTime(timezone=True), nullable=True)
     next_status_check_at = Column(DateTime(timezone=True), nullable=True)
     # Phase 2: the worker's lease on account work (create, verify, status

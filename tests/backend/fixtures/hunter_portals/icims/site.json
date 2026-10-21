@@ -1,0 +1,31 @@
+{
+  "row": "<tr class=\"iCIMS_ApplicationRow\"><td class=\"iCIMS_JobTitle\">{title}</td><td class=\"iCIMS_JobId\">{ref}</td><td class=\"iCIMS_Status\">{status}</td></tr>",
+  "config": {
+    "signIn": {
+      "form": "#iCIMS_LoginForm",
+      "email": "input[name='email']",
+      "password": "input[name='password']",
+      "submit": "#iCIMS_LoginSubmit"
+    },
+    "create": {
+      "link": "#iCIMS_CreateAccountLink",
+      "form": "#iCIMS_CreateAccountForm",
+      "email": "input[name='email']",
+      "password": "input[name='password']",
+      "verify": "input[name='passwordConfirm']",
+      "checkbox": "input[name='privacyConsent']",
+      "submit": "#iCIMS_CreateAccountSubmit"
+    },
+    "stageAttr": "data-icims-step",
+    "next": ".iCIMS_NextButton",
+    "submitButton": "#iCIMS_SubmitApplication",
+    "review": "review",
+    "stageError": ".iCIMS_StepError",
+    "html": {
+      "created": "<div id=\"iCIMS_AccountCreated\">Your account has been created.</div>",
+      "loginError": "<div class=\"iCIMS_ErrorMessage\">The email or password is incorrect.</div>",
+      "mfa": "<div id=\"iCIMS_TwoFactor\"><label for=\"tf\">Enter the code we sent you</label><input id=\"tf\" autocomplete=\"one-time-code\"></div>",
+      "submitted": "<div id=\"iCIMS_ApplicationConfirmation\">Thank you for applying! Your application has been submitted.</div>"
+    }
+  }
+}

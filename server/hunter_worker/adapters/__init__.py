@@ -1,7 +1,7 @@
 """The adapter registry: one module per form vendor (R64, R66).
 
 The vendors are exactly `executors.FORM_VENDORS` plus the portal vendors of
-`executors.PORTAL_HOST_SUFFIXES` (Workday, R73) - the API schedules a job only
+`executors.PORTAL_HOST_SUFFIXES` (`portal_vendors.APPLYING`, R73, R92) - the API schedules a job only
 for those, and the worker cannot grow a vendor the API would not schedule for
 (`test_hunter_worker_isolation.py` holds the two equal). Each
 vendor module exposes `ADAPTER`, an `Adapter` instance; a module not written
@@ -20,6 +20,10 @@ ADAPTER_MODULES: dict[str, str] = {
     "lever": "server.hunter_worker.adapters.lever",
     "ashby": "server.hunter_worker.adapters.ashby",
     "workday": "server.hunter_worker.adapters.workday",
+    "icims": "server.hunter_worker.adapters.icims",
+    "successfactors": "server.hunter_worker.adapters.successfactors",
+    "taleo": "server.hunter_worker.adapters.taleo",
+    "oracle": "server.hunter_worker.adapters.oracle",
 }
 
 

@@ -1,0 +1,26 @@
+{
+  "row": "<div data-test=\"application-card\"><span data-test=\"company-name\">{company}</span><span data-test=\"job-title\">{title}</span><span data-test=\"application-status\">{status}</span>{link}</div>",
+  "config": {
+    "signIn": {
+      "form": "#sign-in-form",
+      "email": "input[name='email']",
+      "submit": "button[data-test='sign-in-submit']"
+    },
+    "code": {
+      "input": "input[name='security_code']",
+      "submit": "button[data-test='security-code-submit']",
+      "html": "<div><label for=\"sc\">Security code</label><input id=\"sc\" name=\"security_code\" autocomplete=\"one-time-code\"><button type=\"button\" data-test=\"security-code-submit\">Sign in</button></div>"
+    },
+    "stageAttr": "data-none",
+    "next": "#none",
+    "submitButton": "#none",
+    "review": "",
+    "stageError": "#none",
+    "html": {
+      "loginError": "<div data-test=\"sign-in-error\">That code is incorrect or has expired.</div>",
+      "mfa": "<div data-test=\"two-factor\">Confirm this sign-in from your authenticator app.</div>",
+      "password": "<div><label for=\"pw\">Password</label><input id=\"pw\" type=\"password\"></div>",
+      "submitted": ""
+    }
+  }
+}

@@ -1577,7 +1577,9 @@ pathological pair and says what was left out.
 
 The staff-only job-application copilot (`.claude/specs/2026-10-03-hunter.md`,
 R26-R28; the automation, board, follow-up, export, Microsoft mail, job-board and
-Workday screens are R84-R88). Its own esbuild entry, built apart from the SPA's
+Workday screens are R84-R88; Network, Prep, the resume experiments, translation,
+retargeting, the sponsor filter and chip and the per-vendor consent cards are
+Phase 3's R122-R125). Its own esbuild entry, built apart from the SPA's
 splitting group so its bytes carry the `hunter-*` prefix and count against
 `HUNTER_BUDGETS_KIB`, never the SPA's budget. Every module draws with
 `admin-ui.js`'s helpers and `textContent` only -
@@ -1592,20 +1594,23 @@ follow-up draft - is a native `<dialog>` made by `createModal()` in
 site's `confirmAction()` (`confirm-dialog.js`), a `div` with `role="alertdialog"`,
 not a `<dialog>`. `hunter-automation.js` and `hunter-portal.js` are not tabs: they
 hold the pieces `hunter-profile.js` and `hunter-vault.js` draw, and `hunter-board.js`
-and `hunter-followups.js` hold the pieces Home draws.
+and `hunter-followups.js` hold the pieces Home draws. In the same way
+`hunter-experiments.js` and `hunter-translate.js` are cards Resumes draws, and
+`hunter-insights.js` is a card Insights draws.
 
-### `hunter.js` (481 lines)
+### `hunter.js` (510 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
 no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
-account menu (Hunter current, Admin Panel beside it) and the eight ARIA tabs,
+account menu (Hunter current, Admin Panel beside it) and the ten ARIA tabs,
 in the order `TABS` exports - Home (`#pipeline`), Resumes, Profile, Answers,
-Email, Vault, Searches, Insights (`#dashboard`) - each loading when first
-opened and again on the refresh button. At `(width <= 768px), (orientation:
-portrait)` a labelled `<select>`, outside the tab strip and the header,
-replaces the strip.
+Email, Vault, Searches, Insights (`#dashboard`), Network (`#network`) and Prep
+(`#prep`) - each loading when first opened and again on the refresh button. At
+`(width <= 768px), (orientation: portrait)` a labelled `<select>`, outside the
+tab strip and the header, replaces the strip; `hunter.css` also swaps it in at
+`(width <= 1180px)`, because ten tabs need about 1,100px.
 
 `selectTab(id, { history, focus })` writes the open tab into the URL (Home is
 the bare page): a click or the select pushes, arrow keys, the gate's first
@@ -1615,11 +1620,16 @@ listener follows Back and Forward with `history: "none"`. There is no
 
 Every tab module gets the exported `ctx`: `user` (the `/auth/me` body, which
 tells the step-up whether to ask for a 6-digit code), `announce`, `onDenied`, the
-profile's regions, and four hooks - `invalidate(tabId)` (the next selection
+profile's regions, and six hooks - `invalidate(tabId)` (the next selection
 reloads that tab), `openTab(tabId)` (selects and pushes), `openApplication(id)`
 (selects Home, pushes, then opens that review card through the pipeline's
-`openReview`) and `setBeforeRefresh(fn)` (Refresh awaits `fn(activeTab)` and
-stops on `false`). `selectTab` and `openReview` remain as aliases of `openTab`
+`openReview`), `openNetwork({company_key, company})` (primes Network's
+`filter()` and selects it, pushing), `openPrep(applicationId)` (primes Prep's
+`choose()` and selects it, pushing) and `setBeforeRefresh(fn)` (Refresh awaits
+`fn(activeTab)` and stops on `false`). The two `open*` hooks share
+`openWith(name, prime)`: an unloaded tab reads the primed state on its first
+load, a loaded one reloads with it, and nothing happens before admission; they
+are the review card's links. `selectTab` and `openReview` remain as aliases of `openTab`
 and `openApplication`; `hunter-share.js` gets `openApplication` as its
 `openReview`, so "Open it" renders after a paste, share-target or bookmarklet
 add. `clearPrivateContent()` drops the refresh hook without calling it and
@@ -1627,7 +1637,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (442 lines)
+### `hunter-labels.js` (575 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1644,7 +1654,15 @@ application event's type), `BOARD_COLUMNS` and `BOARD_COLUMN_OF` (the board's
 eight columns and the column each status sits in), `WORKER_STATES` and
 `CONSENT_STATES` (the automation chips), `DISCOVERY_ERRORS` (a label and a
 `help` sentence for a board's last error), `BOARD_ATS`, `BOARD_REGIONS`,
-`FLAG_KINDS` and `CLAIM_REASONS`. Readers: `label(map, value)`,
+`FLAG_KINDS` and `CLAIM_REASONS`. Phase 3 adds `CONTACT_RELATIONSHIPS`,
+`INTERACTION_KINDS`, `DRAFT_TEMPLATES` and `CONTACT_IMPORT_ERRORS` (Network),
+`PREP_KINDS` and `BRIEF_SOURCE_KINDS` (Prep), `SPONSOR_SOURCES` and
+`SPONSOR_MATCHES` (`exact`, `likely`, `none`, each a label and a tone),
+`LANGUAGES` and `LINKEDIN_TONES` (translation), `EXPERIMENT_STATES`, and
+`RETARGET_RULES`, `RETARGET_ACTIONS` and `RETARGET_EVIDENCE` (each evidence count
+reads "{n} {words}"); `VENDORS` gains Oracle Recruiting Cloud (`oracle`) and
+MyGreenhouse and names Taleo and SuccessFactors as Oracle's and SAP's, and
+`BLOCK_REASONS` gains `sponsor_unknown`. Readers: `label(map, value)`,
 `statusLabel`/`statusTone`/`statusNextStep`/`statusGroup`, `boardColumn(status)`
 (the map, else the column of the status's group), `blockReasonLabel`,
 `vendorLabel`, `rewriteLevelLabel`, `applyModeLabel`, the `mail*Label`/
@@ -1653,7 +1671,7 @@ eight columns and the column each status sits in), `WORKER_STATES` and
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (424 lines)
+### `hunter-api.js` (443 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1661,7 +1679,9 @@ is `status: 0`) and returns `{ok, status, data, code, message}`.
 `describeError(error, form)` turns a refusal into a next-step sentence from
 `MESSAGES` (every coded refusal the server raises, Phase 2's among them -
 `paused`, `lease_invalid`, `worker_unavailable`, `portal_consent_required`,
-`poll_too_soon`, `export_limit`) or the status class; given
+`poll_too_soon`, `export_limit` - and Phase 3's, such as `experiment_active`,
+`no_winner`, `contacts_limit`, `invalid_csv`, `prep_limit`, `brief_limit`,
+`translation_limit` and `unknown_vendor`) or the status class; given
 the submitted `form`, a 422's field paths mark the matching labelled fields
 `aria-invalid` and focus the first. An unknown string detail is shown as
 sent, through `textContent`. `CONFLICT_CODES` names the version conflicts,
@@ -1715,14 +1735,16 @@ builds the automation terms and the follow-up draft. Covered by
 `frontend/tests/hunter-stepup.test.js` (a grant, a cancel, the in-flight lock) and
 exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
-### `hunter-pipeline.js` (602 lines)
+### `hunter-pipeline.js` (643 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake, the approval card, the checklist, the inboxes, "Follow-ups due" and the
 status board. Its opening requests (applications, suggestions, `GET /hunter/setup`
 and the follow-ups card's own load) go out in one `Promise.all`; a denial from any
 of the first three clears the tab, and the follow-ups card handles its own.
-Covered by `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
+The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
+`openNetwork`/`openPrep`, for the Phase-3 links. Covered by
+`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
 `hunter-board.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
@@ -1814,7 +1836,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (763 lines)
+### `hunter-review.js` (898 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1856,6 +1878,25 @@ which also calls `ctx.onChanged` so Home redraws. Loading and error states keep 
 and offer Retry. Esc is handled on the card, skips events already `defaultPrevented`,
 focuses the job-description box instead of closing while it holds text, and returns
 focus to the `[data-application-id]` element found afresh, else the board heading.
+
+Phase 3 (R117, R122, R123, R125) adds a slot under the facts
+(`.hunter-review-extras`). It holds "Practice for this interview" (closes the card
+and calls `ctx.openPrep(id)`), "You know N people at {company}" (only when the
+count is above zero; closes the card and calls `ctx.openNetwork({company_key,
+company})`) and the H-1B sponsor chip. The two lookups start after the card's
+first render and fill the slot as each answers: `GET
+/hunter/contacts?company_key=` with the application's own `company_key` (now on
+`ApplicationSummary`, so it never waits on the sponsor lookup; no key, no
+request) and `GET /hunter/sponsors/lookup?application_id=`. The chip is
+`SPONSOR_MATCHES`'s label and tone ("H-1B sponsor", "Likely H-1B sponsor", "No
+sponsor record"), then the best match's newest year per source in words
+("FY2025: 120 H-1B approvals (USCIS ...)", the certified LCAs from DOL), or "No
+match for {company} in {sources}, FY..." when nothing matched, and the server's
+disclaimer, all as text. A failed lookup, a denial and a lookup with
+`data_loaded: false` show nothing. The answers are kept per application id, so a
+re-render or reload of the same card fills the slot without asking again;
+opening another application starts afresh. Covered by "Phase 3 links and sponsor
+chip" in `frontend/tests/hunter-review.test.js`.
 
 ### `hunter-profile.js` (604 lines)
 
@@ -1964,7 +2005,7 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (460 lines)
+### `hunter-resumes.js` (478 lines)
 
 `createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line, then each
 `master_resume` from `GET /hunter/documents` as a card: name, a "Default" chip on the
@@ -1980,7 +2021,72 @@ go in "Other tailored copies". The upload form is `#hunter-upload-form`. The lis
 fields come only from the list, so every change reloads it, announces through
 `announce()` and calls `ctx.invalidate("pipeline")` so Home's checklist refreshes.
 
-### `hunter-searches.js` (617 lines)
+Below the upload form sit two Phase-3 cards (R124): "Experiments"
+(`hunter-experiments.js`) and "Translate & LinkedIn" (`hunter-translate.js`).
+After each list load the tab hands both the base resumes that are not archived
+(`translate.update(masters)`, `experiments.load(masters)`), so the documents are
+fetched once; a denial in either clears the tab, an adopted winner is announced,
+invalidates Home and reloads the tab like any other change, and `clear()` clears
+both.
+
+### `hunter-experiments.js` (309 lines)
+
+Resumes' "Experiments" card (R105-R107, R124). `createExperiments({onDenied,
+onAdopted})` returns `{node, load(masters), clear}`; `load` takes the unarchived
+masters from `hunter-resumes.js` and requests `GET /hunter/experiments` and `GET
+/hunter/searches` together (a failed search list only drops the scope's names; a
+failed experiment list shows "Could not load your experiments." with Retry). Each
+experiment, newest first, shows its name, a state chip (`EXPERIMENT_STATES`:
+Running or Stopped), its scope (the search's name) and start date, and a results
+table (`<caption>` in `sr-only`, `scope="col"`/`scope="row"` headers) with each
+variant's response rate and 95% interval in words. Exported helpers:
+`rateWithInterval(variant)` ("12% (5-24%)", "—" while nothing was sent),
+`pText(p)` ("p = 0.02", "p < 0.001") and `verdictText(experiment, masters)` ("{label}
+is ahead (p = ...).", "No clear winner yet." or "Still collecting: each resume
+needs N sent."). A running experiment offers Stop and, only when one resume leads,
+"Stop and make {label} active"; both confirm through `confirmFirst` and post `POST
+/hunter/experiments/{id}/stop` with `{adopt_winner}`, adoption handing its sentence
+to `onAdopted` and a plain stop announcing; a refusal (a 409, `no_winner`) shows
+inline. The start form, a `<details>` "Start an experiment" offered only while
+nothing is running and at least two masters exist (else "Upload at least two base
+resumes to run an experiment."), takes a name (up to 80 characters), 2 or 3
+resumes as a checkbox fieldset, a scope from the searches and a minimum per
+variant (10 to 200, default 20); a wrong count, an empty name or an out-of-range
+minimum is marked `aria-invalid` and said inline before anything is sent, and `POST
+/hunter/experiments` passes the form to `send()`, so a server code such as
+`experiment_active` shows by it. Every server string is text. Covered by
+`frontend/tests/hunter-experiments.test.js`.
+
+### `hunter-translate.js` (329 lines)
+
+Resumes' "Translate & LinkedIn" card (R119-R121, R124). `createTranslate({onDenied})`
+returns `{node, update(masters), clear}`; `update` redraws the forms only when the
+list of resumes (ids, names, the default) changed, so a result on screen stays.
+
+- **Translate**: a "What to translate" radio fieldset (a base resume from a
+  labelled select, or pasted text up to 20,000 characters, which must not be
+  empty) and a Language select of `LANGUAGES` (Spanish by default), posted as `POST
+  /hunter/translations` under `busy()` with the form. The consistency check reads
+  "Check passed" or lists each issue in words (`translationIssues(check, lang)`,
+  exported); it never blocks. The text sits in a read-only textarea with Copy, and
+  a translated resume offers "Download Word file" (`GET
+  /hunter/translations/{id}/docx` as a blob, saved by `downloadBlob()` as
+  `resume-{lang}.docx`).
+- **LinkedIn headline and About**: a base resume ("Your default resume" first),
+  a language (English first) and a tone (`LINKEDIN_TONES`), posted as `POST
+  /hunter/linkedin-text`. Each part is a textarea with a live character count
+  against its limit (220 and 2,600, counted in code points; a polite
+  `aria-live` count tied by `aria-describedby`, and `aria-invalid` past the limit)
+  and Copy, plus the English rendering when another language was asked for and the
+  check in words (`linkedinIssues(check, which, lang)`, exported). A `role="note"`
+  says Hunter never posts to LinkedIn or reads it; with no base resume the card
+  asks for one.
+
+Model output is only ever a textarea's value or `textContent`, and a server code
+such as `translation_limit` shows by its form. Covered by
+`frontend/tests/hunter-translate.test.js`.
+
+### `hunter-searches.js` (645 lines)
 
 `createSearches(root, ctx)` - saved searches (R41, R87). A plain note says what a
 search does: Hunter checks the job boards the search names and scores every job you
@@ -2020,13 +2126,22 @@ that is not paused) calls `POST /hunter/searches/{id}/poll-now` and shows and
 announces when the next check is; `poll_too_soon` reads "This search was checked a
 few minutes ago. Try again in 10 minutes."
 
-### `hunter-vault.js` (516 lines)
+Phase 3 (R118, R125) adds a third Filters checkbox, "Only employers with an H-1B
+sponsorship record" (`criteria.require_sponsor`, with a hint that the public USCIS
+and DOL data can be incomplete and that a link the user adds is always kept), and
+`describeCriteria()` reads it as "H-1B sponsors only". `GET /hunter/sponsors/status`
+loads beside the searches and the discovery status; when it says `data_loaded:
+false`, the checkbox is also described by "No sponsor data is loaded on this server
+yet, so this filter does nothing for now." A failed status drops only that note.
+
+### `hunter-vault.js` (538 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's
-`operator_access_notice`, a purpose line, the Workday automation card (only when the
-status offers it - see `hunter-portal.js`), the account list, then "Add a portal
-account" folded in a `<details>`. A failed status read drops only the card. Each row
+`operator_access_notice`, a purpose line, the portal-automation consent cards (one
+per offered vendor, `portal.consentCards(status)` - see `hunter-portal.js`), the
+account list, then "Add a portal account" folded in a `<details>`. A failed status
+read drops only the cards. Each row
 shows the vendor (through `vendorLabel`), company, tenant host, login, the state in
 words (`PORTAL_STATES`), "Rotate recommended" and the last login date, and a Workday
 row adds `accountControls()` from `hunter-portal.js`. Reveal, export,
@@ -2040,24 +2155,42 @@ A revealed password leaves the DOM after `REMASK_MS` (30 s) on one timer; a visi
 countdown is stepped by separate `setTimeout`s scheduled from the reveal, and the
 live region hears only "shown" and "hidden again". Reveal, Rotate and Forget errors
 render with `role="alert"` on that account's row; every async button runs through
-`busy()`, and the add and rotate forms pass `form` to `send()`. Covered by
+`busy()`, and the add and rotate forms pass `form` to `send()`. The vendor list
+includes Oracle Recruiting Cloud and MyGreenhouse, which sign in with an emailed
+code (`EMAIL_CODE_VENDORS`): for them the import's label reads "Password
+(optional)", a hint tied by `aria-describedby` says why, and an empty password is
+sent as no `password` field rather than refused. Covered by
 `frontend/tests/hunter-vault.test.js` ("vault" and "Workday automation in the Vault").
 
-### `hunter-portal.js` (259 lines)
+### `hunter-portal.js` (348 lines)
 
-The Vault tab's Workday automation pieces (R69, R72, R74, R87), drawn by
-`hunter-vault.js`. `createPortal({user, onDenied, current, reload, root})` returns
-`{consentCard(status), accountControls(account, slot, onUpdated)}`; `status` is the
+The Vault tab's portal-automation pieces (R69, R72, R74, R87; per vendor since
+R94, R125), drawn by `hunter-vault.js`. `createPortal({user, onDenied, current,
+reload, root})` returns `{consentCards(status), consentCard(status, entry),
+accountControls(account, slot, onUpdated)}`; `status` is the
 `GET /hunter/automation/status` body and `root` is the Vault tab's element, where
 focus is put back after a redraw. Also exported: `consentState(expiresAt, now)`
 (`ok`, `expiring` at 5 days or fewer from lapsing, `expired`; no expiry reads as
 expired) and `showsConsentCard(status)` (the operator offers Workday automation, or
-the user already opted in and so can always turn it off). Every write goes through
+the user already opted in and so can always turn it off), which gates Workday's card,
+and `portalEntries(status)`: Workday first, built from the Phase-2 fields exactly as
+before, then one entry per other `portal_vendors` item (its own label, `applies`,
+`experimental`, consent text, version and expiry), each listed only while the
+operator offers portal automation or the user has it enabled. Every write goes through
 `withStepUp` from `hunter-stepup.js`: it runs, and only asks the user to confirm it is
 them when the server answers `step_up_required`. A cancelled confirmation leaves
 things as they were and says "Nothing changed: the confirmation was cancelled."; a
 denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js`.
 
+- **`consentCards`** draws one `consentCard` per entry. Workday's keeps the Phase-2
+  ids and wording below; another vendor's card is "{label} automation", its ids
+  carry `-{vendor}` (`#hunter-portal-consent-oracle`), its Enable and Confirm-again
+  buttons are named for it, its purpose line says it applies through that portal
+  (or, for `applies: false` such as MyGreenhouse, that Hunter only reads statuses),
+  an `experimental` entry adds an "Experimental" chip and a line to check each
+  application it sends, and the two refusals `portal_automation_disabled` and
+  `portal_consent_required` are worded with its name instead of Workday's. Its PUT
+  sends its own `vendor` and `consent_version`.
 - **`consentCard`** is a card "Workday automation" (`#hunter-portal-consent`). A chip
   says On (`portal_automation_enabled` and `portal_automation_available`), "On, but
   not running" (chosen, but not available) or Off, with "Consent valid until {date}"
@@ -2079,7 +2212,7 @@ denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js
   ("Workday automation is on.", "Workday consent confirmed for another 30 days.",
   "Workday automation is off."), then puts focus on Disable after an enable and on
   Enable after a disable, else on the card.
-- **`accountControls`** is `div.hunter-account-auto` on a Workday account row: two
+- **`accountControls`** is `div.hunter-account-auto` on a Workday account row only: two
   labelled switches, each with a hint tied by `aria-describedby`. "Let Hunter sign in"
   (`bot_access_enabled`; `POST /hunter/vault/accounts/{id}/bot-access` with
   `{enabled}`) says Hunter signs in once per attempt, never retries a failed sign-in
@@ -2141,17 +2274,21 @@ return names no provider, so each of the server's 8 reasons is worded through
 `OAUTH_REASONS` for Google and Microsoft alike; an unknown one gets a generic line.
 Covered by `frontend/tests/hunter-mail.test.js` ("email settings" and "Microsoft mail").
 
-### `hunter-share.js` (304 lines)
+### `hunter-share.js` (338 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to
-`send()`), the PWA share target and the bookmarklet. Each outcome is drawn in the
+`send()`), the PWA share target, the browser extension and the bookmarklet. The
+extension (R103) opens the share target with `url`, `title` and
+`source=extension`; `readShareParams()` keeps `source` only when it is exactly
+`extension`, the link is posted as `via: "extension"` instead of `"share_target"`,
+and `stripShareParams()` removes `source` with the others. Each outcome is drawn in the
 intake card's message slot. A success names the job (the title it was sent with,
 else "Job at {host}", never the raw `target`) and offers "Open it", which calls
 `ctx.openReview`. An error stays inline. An outcome that lands before the card is
 drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (190 lines)
+### `hunter-dashboard.js` (205 lines)
 
 `createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
 With no submission in the window an empty state replaces the figures: on the longest
@@ -2161,6 +2298,150 @@ splits by apply mode, rewrite level, source (a local `SOURCES` map) and base res
 (`row.label`, never the id), each hidden below two buckets. `rateText()` gives "—"
 for a rate with no submissions. A window change runs under `busy()` and marks the
 old figures `aria-busy` until the new ones arrive; the picker stays visible.
+Below the figures sits the "Retargeting suggestions" card (`hunter-insights.js`),
+loaded with the tab but not on a window change, since it always covers the last two
+weeks; the dashboard passes it `onDenied` (which clears the tab), `openTab` and
+`invalidate`.
+
+### `hunter-insights.js` (187 lines)
+
+Insights' "Retargeting suggestions" card (R108, R124). `createInsights({onDenied,
+openTab, invalidate})` returns `{node, load, clear}`. `load()` reads `GET
+/hunter/insights/retargeting`, the newest two-week report: a 404 keeps the card
+hidden (no report route on this server), another failure shows "Could not load the
+suggestions." with Retry, and a denial hands over. The card shows the period ("From
+{date} to {date}. Hunter looks again every two weeks."), then each suggestion in the report:
+its title and detail, its evidence as one sentence of counts (`evidenceText()`,
+exported: "Based on 8 sent and 0 answered.", words from `RETARGET_EVIDENCE`), an
+action button and Dismiss. Most actions open the tab where the change is made
+(`ACTION_TABS`: the search edits open Searches, the rewrite level and the auto fit
+score open Profile; the button's name says which). `adopt_winner` acts in place:
+after a `confirmFirst` it posts `POST /hunter/experiments/{id}/stop` with
+`{adopt_winner: true}`. Dismiss posts `POST
+/hunter/insights/retargeting/{report_id}/dismiss` with `{suggestion_id}` and redraws
+from the report it answers with, which ends with "n suggestion(s) dismissed." from
+its `dismissed_count`. A period with nothing
+to suggest says so. Suggestion text comes from deterministic server rules and is
+written as text. Covered by "Hunter retargeting suggestions" in
+`frontend/tests/hunter-insights.test.js`.
+
+### `hunter-network.js` (736 lines)
+
+`createNetwork(root, ctx)` - the Network tab (R122, `#network`), the user's own
+contacts over `GET`/`POST /hunter/contacts` and `PATCH`/`DELETE
+/hunter/contacts/{id}`; it returns `{load, clear, filter}`. A `role="note"` (the
+exported `NOTE`) says Hunter keeps the contacts, never contacts anyone and never
+sends them to the AI. Top to bottom:
+
+- **The filter row**, a `role="search"` form labelled "Filter contacts": "Search
+  contacts" (a name, company, title or tag), a Company select built from the
+  companies already seen, a "Follow-ups due" chip (`aria-pressed`) and "Show
+  archived". Each sends the list request again as `q`, `company_key`, `due=true`
+  and `archived=true`, and focus returns to the control used; the request is always
+  written `${API_BASE}/hunter/contacts?...`, even with no parameter, because the
+  contract test reads the path up to the `?`. `filter({company_key, company})` -
+  `ctx.openNetwork`, the review card's "You know N people at ..." - resets the other
+  filters to show only that company (a company not yet seen is added to the select)
+  and loads now if the tab has loaded, else on its first load.
+- **The list**, one row per contact in words: the name, the relationship
+  (`CONTACT_RELATIONSHIPS`), "{title} at {company}", and a due follow-up, with Open
+  (`aria-expanded`/`aria-controls`, named for the contact), Edit, Archive or Restore
+  (`PATCH` `{archived}`) and Delete behind `confirmFirst`. Open shows the
+  interaction log (`GET /hunter/contacts/{id}/interactions`, each kind through
+  `INTERACTION_KINDS`), a "Log interaction" form (`POST .../interactions`) and
+  "Draft email" with a select of the four `DRAFT_TEMPLATES` (`POST .../draft`).
+- **The draft** opens in a wide `createModal` dialog (`#hunter-contact-draft`,
+  "Draft: {template}") with the subject and message as text, "Hunter sends
+  nothing", "Open in your mail app" only when the server's value is a `mailto:` URL
+  (`safeMailto` from `hunter-followups.js`), Copy (subject and body through the
+  clipboard) and "Mark as sent", which logs an `email_sent` interaction and reloads.
+- **"Add a contact"** and **"Import contacts (CSV)"**, each a `<details>`. The
+  editor's labelled fields are checked before sending - the name, an email shape,
+  the LinkedIn link against `LINKEDIN_URL` (the server's `LinkedInUrl` pattern,
+  `https://www.linkedin.com/in/...`), at most 20 tags of 40 characters - marking the
+  field `aria-invalid` with its message tied by `aria-describedby`; a 422 marks the
+  field the server names, and an edit sends only the changed fields. The import
+  (`POST /hunter/contacts/import`, a `FormData` file; hint `IMPORT_HINT`: Hunter's
+  header or LinkedIn's `Connections.csv`, at most 1 MB and 2,000 rows) reports "{n}
+  added, {n} updated, {n} skipped" in a polite live region and lists "Row {n}:
+  {reason}" for each row not imported (`CONTACT_IMPORT_ERRORS`).
+
+A LinkedIn address is a plain link the user may open; Hunter never fetches it.
+Every value reaches the page through `textContent`, a stale response is dropped by
+sequence number, a denial clears the tab, and nothing is stored in the browser.
+Covered by `frontend/tests/hunter-network.test.js`.
+
+### `hunter-prep.js` (746 lines)
+
+`createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
+cited company briefs for one application; it returns `{load, clear, choose}`. A
+`role="note"` (the exported `NOTE`) says Hunter asks questions from the posting,
+gives feedback on answers the user writes, never writes an answer and is not for
+use during a real interview. "Prepare for an application" is a labelled select of
+`GET /hunter/applications` (`#hunter-prep-application`; "No applications yet. Add a
+job on Home first." when there are none). Choosing one loads `GET
+/hunter/prep/sessions?application_id=` and `GET /hunter/prep/briefs?...` together.
+`choose(applicationId)` - `ctx.openPrep`, the review card's "Practice for this
+interview" - picks it now, or on the tab's first load, and moves focus to the
+practice heading.
+
+- **Practice sessions**: the list (Continue or Review, and Delete behind
+  `confirmFirst`, each named for the session and its date) and a form, "Kind of
+  interview" (`PREP_KINDS`, behavioral by default) and "Length" (3 to 8 questions,
+  default 5), posting `POST /hunter/prep/sessions`. A session shows "Question n of
+  N", the question (and its competency) and a labelled "Your answer" textarea;
+  "Get feedback" posts `POST /hunter/prep/sessions/{id}/answers` and draws the
+  feedback as a labelled group - "Score: n of 5", strengths, what to improve and an
+  "Outline to try (STAR)" hint. Finish posts `.../complete` and shows the summary
+  group (answered of total, the mean score, "Work on next: {competency}"). The AI
+  calls carry "This asks the AI and can take up to a minute."; nothing listens or
+  streams (R114).
+- **Company brief**: the list (Open, Delete behind `confirmFirst`) and a form with up
+  to five notes the user pastes (Title, Text up to 8,000 characters, an optional
+  https Link that is a label and never fetched; "Add a note" hides at five) and
+  "Include the company's Wikipedia summary" (`include_wikipedia`), posting `POST
+  /hunter/prep/briefs`. A brief is drawn as sections of bullets, each ending in a
+  citation button (`sourceLabel()`, exported: "[S1] Job description", "[S2] Your
+  note: {title}", "[S3] Wikipedia", kinds through `BRIEF_SOURCE_KINDS`;
+  `aria-expanded`/`aria-controls`) that reveals the quote highlighted in a `<mark>`
+  within its source's stored text. `quoteWindow(text, quote, radius)`, exported,
+  finds it as the server's citation check does (case and runs of whitespace folded)
+  with up to 240 characters each side; a quote it cannot find is shown on its own.
+
+Refusals such as `prep_limit` and `brief_limit` show inline. Every value reaches
+the page through `textContent`, a denial clears the tab, and nothing is stored in
+the browser. Covered by `frontend/tests/hunter-prep.test.js`.
+
+### The Hunter browser extension (`extension/hunter/`)
+
+Not part of the SPA or of `dist/`: a Manifest V3 extension loaded unpacked
+(R101-R104, ADR-029; loading it is in `docs/OPERATIONS.md`), linted by `npm run
+lint:js`. It holds no credential and calls no API. `manifest.json` asks for exactly
+`activeTab`, `contextMenus` and `storage` - no host permissions, content scripts or
+web-accessible resources - and pins `extension_pages` to `script-src 'self';
+object-src 'none'`.
+
+- **`intake.js`** (pure, no `chrome` reference): `buildIntakeUrl(origin, {url,
+  title})` returns `{origin}/hunter.html?url=...&title=...&source=extension`, or
+  null for a page that is not http(s) (`pageUrl()` also drops the fragment and
+  refuses userinfo). The title is cut to `MAX_TITLE` (300) and dropped first when
+  the address would pass `MAX_URL` (4,000), and null after that.
+  `normaliseOrigin(value)` accepts an `https://` origin or a local `http://localhost`
+  / `127.0.0.1` one; `DEFAULT_ORIGIN` is `https://rjasti.com`, and `ORIGIN_KEY`
+  (`hunterOrigin`) is the `chrome.storage.sync` key.
+- **`background.js`**, the module service worker: `register(api)` attaches the
+  listeners synchronously; the toolbar button (and `Alt+Shift+H`) sends the active
+  tab's URL and title, which the `activeTab` grant gives for that click, and the
+  "Send link to Hunter" menu item (`MENU_ID`, link contexts) sends the right-clicked
+  link with no title; `sendToHunter()` opens the address in a new tab beside it and
+  `hunterOrigin()` falls back to the default for a bad stored value. It never
+  fetches, injects a script or reads a page.
+- **`options.js`**: `initOptions(doc, api)` shows the stored origin, refuses a bad
+  one and saves a good one, writing every message with `textContent`.
+
+The page then does the intake under the user's own session and role gate, exactly
+as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
+`frontend/tests/hunter-extension.test.js`.
 
 ## Browser storage keys
 

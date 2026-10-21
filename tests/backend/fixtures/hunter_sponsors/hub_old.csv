@@ -1,0 +1,6 @@
+Fiscal Year,Employer,Initial Approval,Initial Denial,Continuing Approval,Continuing Denial,NAICS,Tax ID,State,City,ZIP
+2023,"ACME CORP","1,204",12,"2,050",30,54,1234,CA,SAN JOSE,95110
+2023,"Acme Corporation",6,1,4,0,54,1234,TX,AUSTIN,78701
+2023,"GLOBEX LLC",3,0,1,1,54,9999,NY,NEW YORK,10001
+2023,"",5,0,0,0,54,0,CA,,
+2022,"ACME CORP",99,0,99,0,54,1234,CA,SAN JOSE,95110

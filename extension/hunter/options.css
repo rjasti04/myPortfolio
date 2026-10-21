@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 32rem;
+  padding: 1rem;
+}
+
+h1 {
+  font-size: 1.25rem;
+  margin: 0 0 0.5rem;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  margin-top: 1rem;
+}
+
+input {
+  box-sizing: border-box;
+  font: inherit;
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.5rem;
+  width: 100%;
+}
+
+.hint {
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0.75rem;
+  opacity: 0.8;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 1rem;
+}
+
+[role="status"] {
+  min-height: 1.5em;
+}

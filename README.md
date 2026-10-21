@@ -15,6 +15,21 @@ Two deployable tiers live in this repository:
 The frontend runs standalone. Every backend-dependent feature degrades quietly
 when the API is unreachable, so the portfolio itself never depends on it.
 
+**Hunter** (`/hunter`, staff-only, ADR-027) is a job-application copilot that
+spans both tiers, plus a browser worker (`server/hunter_worker/`) and a Manifest
+V3 extension (`extension/hunter/`). Phase 3 (ADR-029) adds:
+
+- a portal vendor registry — Workday, iCIMS, SuccessFactors, Taleo, Oracle
+  Recruiting Cloud and MyGreenhouse, all experimental and dark until enabled
+  per vendor;
+- the "Send to Hunter" extension, which holds no credential and only opens
+  Hunter's share target;
+- resume experiments with A/B statistics, and retargeting suggestions;
+- a contacts CRM whose outreach is drafts only — nothing is sent;
+- practice interviews and cited company briefs;
+- H-1B / LCA sponsor data from public USCIS and DOL files;
+- translation and LinkedIn-ready profile text.
+
 ---
 
 ## Table of contents
@@ -72,12 +87,14 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── cron/                # Cron expression inspector and schedule previewer
 │   │   ├── crypto/              # Cryptographic algorithms, hashing, HMAC, and ciphers
 │   │   ├── diff/                # Text diff calculation, tokenisation, and line alignment
+│   │   ├── hunter/              # Hunter tabs: pipeline, review, portal, vault, plus network, prep, experiments, translate, insights (Phase 3)
 │   │   ├── json/                # JSON parser, validator, JSONPath engine, and converters
 │   │   └── terminal/            # Command prompt: registry, output, history, keymap, palette
 │   ├── arcade.html / arcade.css # Standalone retro arcade games (2048, Tetris, Flapper, Stack, Snake, Breaker)
 │   ├── cron.html / cron.css     # Standalone developer tool: cron expression logic inspector
 │   ├── crypto.html / crypto.css # Standalone developer tool: cryptography workbench
 │   ├── diff.html / diff.css     # Standalone developer tool: in-browser text diff workbench
+│   ├── hunter.html / hunter.css # Hunter, the staff-only job-application copilot (~2.1k lines of CSS)
 │   ├── json.html / json.css     # Standalone developer tool: zero-eval JSON parser, JSONPath & converter
 │   ├── admin.html / admin.css   # Private session-activity & visitor management dashboard
 │   ├── privacy.html / privacy.css # Static privacy policy
@@ -94,20 +111,24 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models
-│   ├── schemas/                 # Pydantic request/response models
-│   ├── routes/                  # APIRouter definitions
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 26 tables)
+│   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
+│   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ...)
 │   ├── controllers/             # Session, event and system handlers
-│   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email
+│   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
+│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text)
+│   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
+│   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (19 revisions, single head)
+│   ├── alembic/                 # Migrations (21 revisions, single head; head u4d5e6f7a8b9 is Hunter Phase 3)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
 │   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
+├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
 ├── scripts/                     # build.mjs, CSP hash check, docs drift check, font vendoring, image helpers
 │   └── tests/                   # Node suites for the build's caching contract
@@ -474,7 +495,7 @@ The frontend needs no build-time configuration. `getApiBaseUrl()` in
 ```bash
 npm run build         # Build the optimised site into dist/ (what the deploy ships)
 npm run lint          # JavaScript + CSS linters
-npm run lint:js       # ESLint over frontend/*.js and frontend/js/**/*.js
+npm run lint:js       # ESLint over frontend/*.js, frontend/js/**/*.js and extension/hunter/*.js
 npm run lint:css      # Stylelint over frontend/**/*.css
 npm run format        # Prettier write
 npm run format:check  # Prettier check
@@ -579,6 +600,26 @@ python scripts/vendor_fonts.py
 
 `frontend/vendor/` holds DOMPurify and marked, copied verbatim from the npm
 packages pinned in `package.json`. See `frontend/vendor/README.md` to update.
+
+### Hunter operator steps
+
+Two Hunter steps live outside `scripts/`. Sponsor data (the sponsor chip and a
+search's `require_sponsor`) is loaded from a downloaded USCIS Employer Data Hub
+or DOL LCA disclosure CSV by an operator CLI, which replaces that source and
+fiscal year in one transaction. Try `--dry-run` first: it parses the file and
+prints the counts without writing anything.
+
+```bash
+python -m server.services.hunter.sponsors import --source uscis_hub|dol_lca --fiscal-year YYYY --file PATH [--dry-run]
+```
+
+The "Send to Hunter" extension is loaded unpacked. It is not published to a
+store, and `npm run build` does not ship it. Open `chrome://extensions`, turn
+on **Developer mode**, choose **Load unpacked** and pick `extension/hunter/`.
+Then set the Hunter address in the extension's **Options** (the default is
+`https://rjasti.com`).
+
+**→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) ("Load the Hunter extension", "Import sponsor data")**
 
 ---
 

@@ -21,7 +21,7 @@ def test_granted_and_forbidden_are_disjoint_and_cover_every_hunter_table():
     hunter = {t.name for t in Base.metadata.tables.values() if t.schema == HUNTER_SCHEMA}
     assert wg.GRANTED.isdisjoint(wg.FORBIDDEN)
     assert wg.GRANTED | wg.FORBIDDEN == hunter
-    assert len(hunter) == 17
+    assert len(hunter) == 26
 
 
 def test_every_named_table_and_column_exists():
@@ -57,6 +57,16 @@ def test_the_worker_cannot_record_a_submission_or_touch_evidence():
                    "approved_by", "answers_plan", "package_sha256", "document_id", "submitted_document_id"):
         assert column not in updatable, column
     assert not any(column.startswith("submitted_answers_") for column in updatable)
+
+
+def test_the_worker_cannot_reopen_a_sign_in_attempt():
+    # R98: one sign-in code per attempt rests on the broker's own stamps
+    # (revision `v5e6f7a8b9c0`), so no worker UPDATE list may name them.
+    for name, privileges in wg.HUNTER_GRANTS.items():
+        updatable = privileges.get("UPDATE", ())
+        assert updatable is not wg.ALL_COLUMNS, name
+        for column in ("sign_in_started_at", "sign_in_code_taken_at", "consecutive_login_failures"):
+            assert column not in updatable, (name, column)
 
 
 def test_nothing_deletes_and_nothing_is_table_wide_but_reads_and_appends():

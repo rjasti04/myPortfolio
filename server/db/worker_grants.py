@@ -80,6 +80,11 @@ GRANTED = frozenset(HUNTER_GRANTS)
 FORBIDDEN = frozenset({
     "answers", "portal_secrets", "mail_connections", "mail_secrets", "mail_codes", "mail_messages",
     "mail_sender_rules", "ai_usage", "boards", "searches",
+    # Phase 3 (revision `u4d5e6f7a8b9`): nothing the worker does reads or writes
+    # these - experiments, insights, the user's contacts (third-party personal
+    # data), interview practice, briefs, sponsor data and translations.
+    "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
+    "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers", "translations",
 })
 
 # Column-level grants say which columns the worker may write, not which values.

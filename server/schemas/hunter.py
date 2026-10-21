@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
+from server.services.hunter import portal_vendors
+
 ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused"]
 RewriteLevel = Annotated[int, Field(ge=0, le=3)]
 AnswerMode = Literal["saved", "ask", "decline"]
@@ -25,7 +27,7 @@ EmploymentType = Literal["full_time", "part_time", "contract", "internship", "te
 Seniority = Literal["intern", "junior", "mid", "senior", "staff", "principal", "lead", "manager", "director"]
 PortalVendor = Literal[
     "workday", "greenhouse", "lever", "ashby", "icims", "taleo", "smartrecruiters",
-    "successfactors", "other",
+    "successfactors", "oracle", "mygreenhouse", "other",
 ]
 
 Short = Annotated[str, Field(min_length=1, max_length=100)]
@@ -322,6 +324,9 @@ class SearchCriteria(BaseModel):
     boards: Annotated[list[SearchBoard], Field(max_length=MAX_SEARCH_BOARDS)] = []
     hide_ghost: bool = True
     require_salary: bool = False
+    # Phase 3 (R118), still criteria version 2: a defaulted key, so every
+    # stored row parses unchanged. Filters only while sponsor data is loaded.
+    require_sponsor: bool = False
 
     @field_validator("boards")
     @classmethod
@@ -385,7 +390,7 @@ class LinkIn(BaseModel):
     title: Optional[Annotated[str, Field(max_length=300)]] = None
     text: Optional[Annotated[str, Field(max_length=200_000)]] = None
     apply_href: Optional[HttpUrl] = None
-    via: Literal["paste", "share_target", "bookmarklet"]
+    via: Literal["paste", "share_target", "bookmarklet", "extension"]
 
     @field_validator("url", "apply_href")
     @classmethod
@@ -443,6 +448,8 @@ class ApplicationSummary(BaseModel):
     target: str
     title: Optional[str]
     company: Optional[str]
+    # The per-company key (caps, answers, contacts and sponsor lookups).
+    company_key: Optional[str] = None
     apply_url: Optional[str]
     fit_score: Optional[int]
     rewrite_level: Optional[int]
@@ -590,7 +597,9 @@ class PortalAccountIn(BaseModel):
     def _password_matches_mode(self):
         if self.login_url.scheme != "https":
             raise ValueError("login_url must be https")
-        if self.mode == "import" and not self.password:
+        # An email-code portal (Oracle, MyGreenhouse) signs in with a mailed
+        # code, so its imported account may carry no password (R92).
+        if self.mode == "import" and not self.password and not portal_vendors.signs_in_by_mail(self.vendor):
             raise ValueError("an imported account needs its password")
         if self.mode == "generate" and self.password:
             raise ValueError("a generated account must not carry a password")

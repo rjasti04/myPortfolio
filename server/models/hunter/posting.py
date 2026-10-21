@@ -117,7 +117,7 @@ class HunterPosting(TimestampMixin, Base):
     duplicate_of_id = Column(sa.UUID(as_uuid=True), nullable=True)
     # link | board | search | mail_alert
     source = Column(String(24), nullable=False)
-    # paste | share_target | bookmarklet | board_poll | job_alert
+    # paste | share_target | bookmarklet | extension | board_poll | job_alert
     source_kind = Column(String(24), nullable=True)
     search_id = Column(sa.UUID(as_uuid=True), nullable=True)
     board_id = Column(

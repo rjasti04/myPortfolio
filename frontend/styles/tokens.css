@@ -152,6 +152,7 @@
 
   /* Type: weight - styles.css:232-235 */
   --weight-regular: 400; /* n=6 @styles.css:2882 */
+  --weight-medium: var(--weight-semibold); /* alias, no 500 face; admin.css + hunter.css */
   --weight-semibold: 600; /* n=48 @styles.css:2533 */
   --weight-bold: 700; /* n=34 @styles.css:4571 */
   --weight-extrabold: 800; /* n=8 @styles.css:4679 */

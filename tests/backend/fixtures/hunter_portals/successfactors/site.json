@@ -1,0 +1,31 @@
+{
+  "row": "<tr class=\"sfApplicationRow\"><td class=\"sfJobTitle\">{title}</td><td class=\"sfReqId\">{ref}</td><td class=\"sfStatus\">{status}</td></tr>",
+  "config": {
+    "signIn": {
+      "form": "#sfLoginForm",
+      "email": "input[name='username']",
+      "password": "input[name='password']",
+      "submit": "#sfLoginButton"
+    },
+    "create": {
+      "link": "#sfCreateAccountLink",
+      "form": "#sfCreateAccountForm",
+      "email": "input[name='email']",
+      "password": "input[name='password']",
+      "verify": "input[name='confirmPassword']",
+      "checkbox": "input[name='dataPrivacyConsent']",
+      "submit": "#sfCreateAccountButton"
+    },
+    "stageAttr": "data-sf-step",
+    "next": ".sfNextButton",
+    "submitButton": "#sfApplyButton",
+    "review": "review",
+    "stageError": ".sfStepError",
+    "html": {
+      "created": "<div id=\"sfActivationPending\">Check your email to activate your account.</div>",
+      "loginError": "<div class=\"sfMessageError\">Invalid username or password.</div>",
+      "mfa": "<div id=\"sfTwoFactorAuth\"><label for=\"tf\">Verification code</label><input id=\"tf\" autocomplete=\"one-time-code\"></div>",
+      "submitted": "<div id=\"sfApplicationConfirmation\">Thank you for applying. Your application has been submitted.</div>"
+    }
+  }
+}

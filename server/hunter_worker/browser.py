@@ -212,6 +212,10 @@ class WorkerBrowser:
         return self._browser.is_connected()
 
     async def new_job(self, hosts: Iterable[str], responder: Optional[Responder] = None) -> BrowserJob:
+        hosts = frozenset(hosts)
+        if not hosts or any(not isinstance(host, str) or not host.strip("*.") for host in hosts):
+            # No allowlist is not "allow nothing yet": a job never starts without its hosts (W6).
+            raise ValueError("a browser job needs its allowed hosts")
         context = await self._browser.new_context(
             accept_downloads=False,
             service_workers="block",

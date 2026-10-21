@@ -17,7 +17,7 @@ import string
 import uuid
 from datetime import timedelta
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import structlog
 from fastapi import BackgroundTasks, Request
@@ -38,6 +38,7 @@ from server.schemas.hunter import (
     RotateIn,
 )
 from server.services.hibp_service import check_password_breached
+from server.services.hunter import portal_vendors
 from server.services.hunter.step_up import spend_step_up
 from server.services.hunter.common import (
     conflict,
@@ -117,12 +118,16 @@ def _host_is(host: str, domain: str) -> bool:
 def portal_identity(vendor: str, login_url: str) -> tuple[str, Optional[str], str, str]:
     """(portal_key, tenant_id, tenant_host, site_path) for a login URL.
 
-    One account per portal: a Workday tenant's career site is its own portal
-    (`acme.wd5.myworkdayjobs.com/External`), every other vendor is keyed on host.
+    One account per portal (R93): a Workday tenant's career site is its own
+    portal (`acme.wd5.myworkdayjobs.com/External`), as are a Taleo career
+    section, a SuccessFactors `company` and an Oracle site on their hosts; an
+    iCIMS portal and every other vendor are keyed on host, and MyGreenhouse is
+    one account per user.
     """
     parts = urlsplit(login_url)
     host = (parts.hostname or "").lower()
     segments = [segment for segment in parts.path.split("/") if segment]
+    query = {key.lower(): value for key, value in parse_qsl(parts.query)}
     tenant_id: Optional[str] = None
     site_path = ""
     if vendor == "workday":
@@ -133,6 +138,20 @@ def portal_identity(vendor: str, login_url: str) -> tuple[str, Optional[str], st
             # An optional locale segment (en-US) comes before the site name.
             candidates = [s for s in segments if not (len(s) == 5 and s[2] == "-")]
             site_path = candidates[0] if candidates else ""
+    elif vendor == portal_vendors.MYGREENHOUSE:
+        host = portal_vendors.VENDORS[vendor].single_host
+    elif vendor in ("icims", "taleo"):
+        tenant_id = host.split(".")[0] or None
+        if vendor == "taleo" and len(segments) >= 2 and segments[0].lower() == "careersection":
+            site_path = segments[1]
+    elif vendor == "successfactors":
+        site_path = (query.get("company") or "")[:120]
+        tenant_id = site_path.lower() or None
+    elif vendor == "oracle":
+        tenant_id = host.split(".")[0] or None
+        lowered = [segment.lower() for segment in segments]
+        if "sites" in lowered and lowered.index("sites") + 1 < len(segments):
+            site_path = segments[lowered.index("sites") + 1]
     return f"{vendor}:{host}:{site_path.lower()}", tenant_id, host, site_path
 
 
@@ -296,13 +315,22 @@ async def create_account(
         raise conflict("portal_account_exists")
 
     generated: Optional[str] = None
-    if data.mode == "generate":
+    password: Optional[str] = None
+    # An email-code portal's account (Oracle, MyGreenhouse; R92) signs in with
+    # a mailed code, so an imported one may carry no secret at all: it is
+    # `active` with `auth_kind='magic_link'`, and the bot may use it only once
+    # the user turns bot access on (a step-up, R72).
+    by_mail = data.mode == "import" and not data.password and portal_vendors.signs_in_by_mail(data.vendor)
+    if by_mail:
+        origin, created_by = "user_imported", None
+    elif data.mode == "generate":
         password = generated = generate_password()
         origin, created_by = "user_created_with_generated_password", "generator"
     else:
         password = await _typed_password(db, user, sid, data.password or "")
         origin, created_by = "user_imported", "user"
-    register_secret(password)
+    if password is not None:
+        register_secret(password)
 
     if account is None:
         account = HunterPortalAccount(id=uuid.uuid4(), user_id=user.id, portal_key=portal_key)
@@ -318,15 +346,20 @@ async def create_account(
     account.login_email = str(data.login_email)
     account.username = data.username
     account.origin = origin
-    account.state = "user_managed"
+    account.state = "active" if by_mail else "user_managed"
+    account.auth_kind = "magic_link" if by_mail else "password"
+    if by_mail:
+        account.bot_access_enabled = False
     account.purged_at = None
     account.rotation_recommended = bool(
-        data.mode == "import" and await check_password_breached(password)
+        password is not None and data.mode == "import" and await check_password_breached(password)
     )
     await db.flush()
 
-    secret = await _seal_password(account, password, version=1, created_by=created_by)
-    db.add(secret)
+    secret = None
+    if password is not None:
+        secret = await _seal_password(account, password, version=1, created_by=created_by)
+        db.add(secret)
     write_audit(
         db, user.id, "hunter.vault.account_created", request,
         {"account_id": str(account.id), "vendor": account.vendor, "origin": origin},

@@ -24,12 +24,13 @@ from server.schemas.hunter_automation import (
     BotAccessIn,
     MoveIn,
     PortalAutomationIn,
+    PortalVendorStatusOut,
     ResolveUncertainIn,
     StatusChecksIn,
     UnscheduleIn,
 )
 from server.services.hunter import applications as applications_service
-from server.services.hunter import leases, portal_accounts, portal_gate
+from server.services.hunter import leases, portal_accounts, portal_gate, portal_vendors
 from server.services.hunter import profile as profile_service
 from server.services.hunter import step_up as step_up_service
 from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
@@ -38,13 +39,32 @@ from server.services.hunter.lifecycle import INACTIVE
 router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
 
 
+def _vendors(profile, now) -> list[PortalVendorStatusOut]:
+    return [
+        PortalVendorStatusOut(
+            vendor=name,
+            label=portal_vendors.VENDORS[name].label,
+            applies=portal_vendors.VENDORS[name].applies,
+            experimental=portal_vendors.VENDORS[name].experimental,
+            enabled=portal_gate.enabled(profile, name),
+            available=portal_gate.available(profile, name, now),
+            consent_text=portal_vendors.VENDORS[name].consent_text,
+            consent_version=portal_vendors.current_version(name),
+            consent_expires_at=portal_gate.consent_expires_at(profile, name),
+        )
+        for name in portal_vendors.CONSENTABLE
+    ]
+
+
 async def _status(db: AsyncSession, profile) -> AutomationStatusOut:
+    now = utcnow()
     return AutomationStatusOut(
-        **await leases.automation_status(db, profile, utcnow()),
+        **await leases.automation_status(db, profile, now),
         portal_automation_enabled=portal_gate.enabled(profile),
         portal_consent_text=portal_gate.PORTAL_CONSENT_TEXT,
         portal_consent_version=portal_gate.CURRENT_PORTAL_CONSENT_VERSION,
         portal_consent_expires_at=portal_gate.consent_expires_at(profile),
+        portal_vendors=_vendors(profile, now),
     )
 
 
@@ -115,25 +135,25 @@ async def set_portal_automation(
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
-    """R69. Enabling needs the operator's switch, the current consent version
-    and a step-up, spent last so a refusal costs no grant. Disabling is free."""
+    """R69, R94. `vendor` is any portal vendor Hunter applies through, or
+    `mygreenhouse`. Enabling needs the operator's switch, the vendor's current
+    consent version and a step-up, spent last so a refusal costs no grant.
+    Disabling is free."""
+    if data.vendor not in portal_vendors.CONSENTABLE:
+        raise unprocessable("unknown_vendor")
+    version = portal_vendors.current_version(data.vendor)
     if data.enabled:
         if not settings.HUNTER_PORTAL_AUTOMATION_ENABLED:
             raise conflict("portal_automation_disabled")
-        if data.consent_version != portal_gate.CURRENT_PORTAL_CONSENT_VERSION:
+        if data.consent_version != version:
             raise unprocessable("portal_consent_required")
         await step_up_service.spend_step_up(db, user, sid)
     profile = await profile_service.get_or_create(db, user)
-    profile.portal_automation = {
-        **(profile.portal_automation or {}), portal_gate.VENDOR: {"enabled": data.enabled},
-    }
-    if data.enabled:
-        profile.portal_consent_version = portal_gate.CURRENT_PORTAL_CONSENT_VERSION
-        profile.portal_consent_at = utcnow()
+    portal_gate.record(profile, data.vendor, data.enabled, utcnow())
     write_audit(
         db, user.id, "hunter.portal.automation_changed", request,
         details={"vendor": data.vendor, "enabled": data.enabled,
-                 "consent_version": portal_gate.CURRENT_PORTAL_CONSENT_VERSION if data.enabled else None},
+                 "consent_version": version if data.enabled else None},
     )
     await db.commit()
     return await _status(db, profile)

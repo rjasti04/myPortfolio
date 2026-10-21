@@ -165,3 +165,69 @@ async def test_only_web_links_are_accepted(async_client, no_network):
     account = await make_account(async_client, "links-scheme")
     for url in ("javascript:alert(1)", "ftp://example.com/job", "file:///etc/passwd"):
         assert (await _post(async_client, account, url=url)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_extension_via(async_client, no_network):
+    """R103: the browser extension's intake is `via='extension'`, recorded on the
+    posting and the `created` event; a LinkedIn link from it waits for text (R15)."""
+    from server.models.hunter import HunterApplicationEvent
+
+    account = await make_account(async_client, "links-extension")
+    response = await _post(
+        async_client, account, url="https://www.linkedin.com/jobs/view/3912345678/", title="Backend Engineer",
+        via="extension",
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["status"], body["block_reason"]) == ("needs_input", "jd_text_required")
+    async with db_session() as db:
+        posting = await db.scalar(select(HunterPosting).where(HunterPosting.user_id == account.user_id))
+        created = await db.scalar(
+            select(HunterApplicationEvent).where(
+                HunterApplicationEvent.user_id == account.user_id, HunterApplicationEvent.event_type == "created"
+            )
+        )
+    assert posting.source_kind == "extension"
+    assert created.details["via"] == "extension"
+
+
+@pytest.mark.parametrize("url, target, key, external_id, board", [
+    ("https://careers-acme.icims.com/jobs/1234/software-engineer/job?hub=7&utm_source=x",
+     "icims", "icims:careers-acme:1234", "1234", "careers-acme"),
+    ("https://career4.successfactors.com/career?company=AcmeCorp&career_job_req_id=5521&career_ns=job_listing",
+     "successfactors", "successfactors:acmecorp:5521", "5521", "acmecorp"),
+    ("https://acme.taleo.net/careersection/2/jobdetail.ftl?job=240012&lang=en",
+     "taleo", "taleo:acme:2:240012", "240012", "acme"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345",
+     "oracle", "oracle:eeho.fa.us2:cx_1:12345", "12345", "eeho.fa.us2"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/requisitions/preview/999",
+     "oracle", "oracle:eeho.fa.us2:cx_1:999", "999", "eeho.fa.us2"),
+])
+def test_phase_3_portal_keys(url, target, key, external_id, board):
+    parsed = links.classify(url)
+    assert (parsed.target, parsed.canonical_key, parsed.external_id, parsed.board) == (
+        target, key, external_id, board)
+
+
+@pytest.mark.parametrize("url, target", [
+    ("https://careers-acme.icims.com/about", "icims"),
+    ("https://career4.successfactors.com/career?company=AcmeCorp", "successfactors"),
+    ("https://acme.taleo.net/careersection/2/joblist.ftl", "taleo"),
+    ("https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1", "oracle"),
+    ("https://eeho.fa.us2.oraclecloud.com/fscmUI/faces/Home", "other"),
+    ("https://evil.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+    # S38/F2: Object Storage (a pre-authenticated URL) is not Oracle, wherever the marker is.
+    ("https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/hcmUI/CandidateExperience/en/sites/CX/job/1", "other"),
+    ("https://objectstorage.us-ashburn-1.oraclecloud.com/p/Zx9PAR/n/x/b/y/o/x/hcmUI/CandidateExperience/en/sites/CX/job/1", "other"),
+    ("https://eeho.fa.us2.oraclecloud.com/x/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+    ("https://eeho.fa.oci.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1", "other"),
+])
+def test_other_paths_on_portal_hosts_key_on_the_url(url, target):
+    parsed = links.classify(url)
+    assert parsed.target == target and parsed.canonical_key.startswith("url:")
+
+
+def test_an_in_shape_oracle_tenant_in_any_case_still_keys_as_oracle():
+    parsed = links.classify("https://FA-EQFZ-SAASFAPROD1.fa.ocs.oraclecloud.com./hcmUI/CandidateExperience/en/sites/CX_1/job/7")
+    assert (parsed.target, parsed.canonical_key) == ("oracle", "oracle:fa-eqfz-saasfaprod1.fa.ocs:cx_1:7")

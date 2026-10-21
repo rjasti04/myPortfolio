@@ -62,3 +62,53 @@ def test_the_operator_extends_the_allowlist_through_the_environment():
         config.load({"DATABASE_URL": "sqlite+aiosqlite://", "HUNTER_PORTAL_CONSENT_SHA256": "not-a-hash"})
     hours = config.load({"DATABASE_URL": "sqlite+aiosqlite://", "HUNTER_PORTAL_STATUS_INTERVAL_HOURS": "6"})
     assert hours.portal_status_interval_hours == 6
+
+
+# --- per-vendor phrases (R100) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("vendor, text, state", [
+    ("icims", "No longer under consideration", "rejected"), ("icims", "Position Filled", "rejected"),
+    ("icims", "Phone Screen", "interviewing"), ("icims", "Withdrawn by candidate", "withdrawn"),
+    ("taleo", "Not selected", "rejected"), ("taleo", "Selected for Interview", "interviewing"),
+    ("successfactors", "Withdrawn by candidate", "withdrawn"), ("successfactors", "Disqualified", "rejected"),
+    ("successfactors", "Offer Approved", "offer"),
+    ("oracle", "Offer accepted", "offer"), ("oracle", "Not Selected", "rejected"),
+    ("mygreenhouse", "Rejected", "rejected"), ("mygreenhouse", "Interviewing", "interviewing"),
+    # A vendor's own wording never hides the shared table.
+    ("taleo", "Offer", "offer"), ("icims", "Withdrawn", "withdrawn"),
+])
+def test_each_vendors_own_phrases(vendor, text, state):
+    assert to_state(text, vendor) == state
+
+
+@pytest.mark.parametrize("vendor, text", [
+    ("icims", "Application under review"), ("successfactors", "Forwarded to Hiring Manager"),
+    ("taleo", "Submission received"), ("oracle", "Application complete"), ("mygreenhouse", "Under review"),
+    # Another vendor's phrase is not this one's.
+    ("workday", "Withdrawn by candidate"), ("workday", "Offer accepted"),
+])
+def test_a_vendor_phrase_that_means_no_change(vendor, text):
+    assert to_state(text, vendor) is None
+
+
+@pytest.mark.parametrize("text, state", [
+    # The broker maps MyGreenhouse's rows with no vendor (R99): the one-argument call.
+    ("Application submitted", None), ("Under review", None), ("In review", None),
+    ("Interviewing", "interviewing"), ("Offer", "offer"), ("Rejected", "rejected"), ("Not selected", "rejected"),
+    ("No longer under consideration", "rejected"), ("Withdrawn", "withdrawn"),
+])
+def test_mygreenhouse_phrases_map_with_no_vendor(text, state):
+    assert to_state(text) == state
+    assert to_state(text, None) == state
+
+
+def test_every_vendor_target_is_an_application_status():
+    from server.hunter_worker.portal_status import VENDOR_STATUS_MAPS
+    from server.services.hunter import portal_vendors
+
+    assert set(VENDOR_STATUS_MAPS) == set(portal_vendors.CONSENTABLE)
+    for phrases in VENDOR_STATUS_MAPS.values():
+        assert {state for state in phrases.values() if state is not None} <= {
+            "interviewing", "offer", "rejected", "withdrawn",
+        }

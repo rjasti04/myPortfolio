@@ -126,3 +126,105 @@ describe('Hunter Insights (R42)', () => {
     assert.match(root.textContent, /last 90 days/);
   });
 });
+
+/* R108, R124 (Revision 4): Dashboard's Retargeting suggestions - the period,
+   each suggestion's title, detail and evidence as a sentence of counts, an
+   action that opens the right tab (or, for a winner, stops and adopts after
+   a confirm), and Dismiss. */
+describe('Hunter retargeting suggestions (R108, R124)', () => {
+  const REPORT = (over = {}) => ({
+    id: 'r1', period_start: '2026-10-06T00:00:00Z', period_end: '2026-10-20T00:00:00Z', created_at: '2026-10-20T00:00:00Z',
+    dismissed_count: 0,
+    suggestions: [
+      { id: 'search_no_response:s1', rule: 'search_no_response', title: 'A search is not getting responses',
+        detail: 'Nothing you applied to from "<b>Data</b>" has answered. Edit its criteria.',
+        evidence: { submitted: 8, responded: 0 }, action: { kind: 'edit_search', target_id: 's1', value: null } },
+      { id: 'fit_threshold:80', rule: 'fit_threshold', title: 'Low-fit applications are not answering', detail: 'Raise it.',
+        evidence: { responses: 5 }, action: { kind: 'set_auto_min_fit_score', target_id: null, value: 80 } },
+      { id: 'experiment_leader:e1', rule: 'experiment_leader', title: 'A resume variant is winning', detail: 'Adopt it.',
+        evidence: {}, action: { kind: 'adopt_winner', target_id: 'e1', value: 'd2' } },
+    ],
+    ...over,
+  });
+  let evidenceText;
+  before(async () => {
+    ({ evidenceText } = await import('../js/hunter/hunter-insights.js'));
+  });
+
+  async function mountWith(report, ctx = {}) {
+    route('GET /api/hunter/insights/retargeting', report);
+    return mount(() => ok(METRICS()), ctx);
+  }
+
+  it('words evidence as one sentence of counts', () => {
+    assert.equal(evidenceText({ submitted: 8, responded: 0 }), 'Based on 8 sent and 0 answered.');
+    assert.equal(evidenceText({ discovered: 1200, ghost_suspected: 700, odd_key: 2 }),
+      'Based on 1,200 listings found, 700 looked stale and 2 odd key.');
+    assert.equal(evidenceText({}), '');
+  });
+
+  it('shows the period and each suggestion as text, with actions that open the right tab', async () => {
+    const opened = [];
+    const root = await mountWith(ok(REPORT()), { openTab: (id) => opened.push(id) });
+    await settle();
+    const card = root.querySelector('.hunter-retarget-card');
+    assert.ok(card && !card.hidden);
+    assert.match(card.querySelector('.hunter-retarget-period').textContent, /^From .+ to .+\. Hunter looks again every two weeks\.$/);
+    const items = card.querySelectorAll('.hunter-retarget');
+    assert.equal(items.length, 3);
+    assert.equal(items[0].querySelector('b'), null, 'server text is never markup');
+    assert.match(items[0].textContent, /Search with no replies/);
+    assert.equal(items[0].querySelector('.hunter-retarget-evidence').textContent, 'Based on 8 sent and 0 answered.');
+    click(items[0].querySelector('.hunter-retarget-action'));
+    click(items[1].querySelector('.hunter-retarget-action'));
+    assert.deepEqual(opened, ['searches', 'profile']);
+    assert.equal(items[2].querySelector('.hunter-retarget-action').textContent.trim(), 'Make the winner active');
+    assert.equal(items[0].querySelector('.hunter-retarget-dismiss').getAttribute('aria-label'), 'Dismiss: A search is not getting responses');
+  });
+
+  it('stops and adopts a winner only after a confirm', async () => {
+    const invalidated = [];
+    const root = await mountWith(ok(REPORT()), { invalidate: (id) => invalidated.push(id) });
+    await settle();
+    route('POST /api/hunter/experiments/e1/stop', ok({ id: 'e1', status: 'stopped' }));
+    const item = root.querySelector('.hunter-retarget[data-rule="experiment_leader"]');
+    click(item.querySelector('.hunter-retarget-action'));
+    await settle();
+    click(document.body.querySelector('.confirm-modal-cancel'));
+    await settle();
+    assert.equal(find('POST', '/api/hunter/experiments/e1/stop').length, 0, 'a cancel sends nothing');
+    click(item.querySelector('.hunter-retarget-action'));
+    await settle();
+    click(document.body.querySelector('.confirm-modal-confirm'));
+    await settle();
+    const posts = find('POST', '/api/hunter/experiments/e1/stop');
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].init.body, JSON.stringify({ adopt_winner: true }));
+    assert.ok(invalidated.includes('resumes'));
+  });
+
+  it('dismisses a suggestion and redraws from the answer', async () => {
+    const root = await mountWith(ok(REPORT()));
+    await settle();
+    const left = REPORT();
+    left.suggestions = left.suggestions.slice(1);
+    left.dismissed_count = 1;
+    route('POST /api/hunter/insights/retargeting/r1/dismiss', ok(left));
+    click(root.querySelector('.hunter-retarget .hunter-retarget-dismiss'));
+    await settle();
+    const posts = find('POST', '/api/hunter/insights/retargeting/r1/dismiss');
+    assert.equal(posts[0].init.body, JSON.stringify({ suggestion_id: 'search_no_response:s1' }));
+    assert.equal(root.querySelectorAll('.hunter-retarget').length, 2);
+    assert.match(root.querySelector('.hunter-retarget-card').textContent, /1 suggestion dismissed\./);
+  });
+
+  it('says when there is nothing to suggest, and stays out of the way without the route', async () => {
+    const root = await mountWith(ok(REPORT({ suggestions: [] })));
+    await settle();
+    assert.match(root.querySelector('.hunter-retarget-card').textContent, /No suggestions for this period/);
+    route('GET /api/hunter/insights/retargeting', { ok: false, status: 404, json: async () => ({}) });
+    const bare = await mount(() => ok(METRICS()));
+    await settle();
+    assert.equal(bare.querySelector('.hunter-retarget-card').hidden, true);
+  });
+});

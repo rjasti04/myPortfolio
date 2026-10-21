@@ -80,6 +80,7 @@ export const BLOCK_REASONS = {
   ghost_suspected: "This looks like a job that is not really open",
   salary_below_min: "The pay is below your minimum",
   salary_missing: "The posting shows no pay range",
+  sponsor_unknown: "No H-1B sponsorship record for this employer",
 };
 
 export const APPLY_MODES = {
@@ -126,9 +127,11 @@ export const VENDORS = {
   linkedin: "LinkedIn",
   indeed: "Indeed",
   icims: "iCIMS",
-  taleo: "Taleo",
+  taleo: "Oracle Taleo",
   smartrecruiters: "SmartRecruiters",
-  successfactors: "SuccessFactors",
+  successfactors: "SAP SuccessFactors",
+  oracle: "Oracle Recruiting Cloud",
+  mygreenhouse: "MyGreenhouse",
   other: "Other site",
 };
 
@@ -318,6 +321,136 @@ export const FLAG_KINDS = {
 export const CLAIM_REASONS = {
   no_source: "No source in your resume",
   not_in_source: "Not supported by your resume",
+};
+
+/* Phase 3 (Revision 4). Contacts: `CONTACT_RELATIONSHIPS` and
+   `INTERACTION_KINDS` in `server/models/hunter/network.py`, the draft
+   `TEMPLATES` in `server/services/hunter/outreach.py` and the import's row
+   codes in `contacts.py`. Prep: `InterviewKind` and the brief source kinds in
+   `server/schemas/hunter_prep.py`. Sponsors: `SponsorSource` and
+   `SponsorMatch` in `server/schemas/hunter_sponsors.py`. */
+export const CONTACT_RELATIONSHIPS = {
+  former_colleague: "Former colleague",
+  friend: "Friend",
+  alumni: "Fellow alum",
+  recruiter: "Recruiter",
+  hiring_manager: "Hiring manager",
+  referral: "Referral",
+  other: "Other",
+};
+
+export const INTERACTION_KINDS = {
+  email_drafted: "Email drafted",
+  email_sent: "Email sent",
+  call: "Call",
+  meeting: "Meeting",
+  message: "Message",
+  referral_requested: "Referral requested",
+  referral_given: "Referral given",
+  note: "Note",
+};
+
+export const DRAFT_TEMPLATES = {
+  referral_request: "Ask for a referral",
+  informational: "Ask for an informational chat",
+  reconnect: "Reconnect",
+  thank_you: "Say thank you",
+};
+
+export const CONTACT_IMPORT_ERRORS = {
+  name_required: "No name",
+  invalid_email: "The email address is not valid",
+  invalid_linkedin_url: "The LinkedIn address is not a linkedin.com/in/ profile link",
+  invalid_relationship: "The relationship is not one Hunter knows",
+  value_too_long: "A value is too long",
+  contacts_limit: "The 2,000-contact limit was reached",
+};
+
+export const PREP_KINDS = {
+  behavioral: "Behavioral",
+  technical: "Technical",
+  role_fit: "Role fit",
+};
+
+export const BRIEF_SOURCE_KINDS = {
+  job_description: "Job description",
+  note: "Your note",
+  wikipedia: "Wikipedia",
+};
+
+export const SPONSOR_SOURCES = {
+  uscis_hub: "USCIS H-1B Employer Data Hub",
+  dol_lca: "DOL LCA disclosure data",
+};
+
+export const SPONSOR_MATCHES = {
+  exact: { label: "H-1B sponsor", tone: "ok" },
+  likely: { label: "Likely H-1B sponsor", tone: "info" },
+  none: { label: "No sponsor record", tone: "muted" },
+};
+
+/* Phase 3 (R105-R108, R119-R121): `LANGUAGES` in `schemas/hunter_language.py`,
+   the LinkedIn tones, the experiment states, and the retargeting rules, action
+   kinds and evidence keys in `services/hunter/retarget.py`. */
+export const LANGUAGES = {
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  pt: "Portuguese",
+  it: "Italian",
+  nl: "Dutch",
+  pl: "Polish",
+  sv: "Swedish",
+  hi: "Hindi",
+  ja: "Japanese",
+  ko: "Korean",
+  zh: "Chinese (Simplified)",
+};
+
+export const LINKEDIN_TONES = {
+  neutral: "Neutral",
+  confident: "Confident",
+  warm: "Warm",
+};
+
+export const EXPERIMENT_STATES = {
+  active: { label: "Running", tone: "ok" },
+  stopped: { label: "Stopped", tone: "muted" },
+};
+
+export const RETARGET_RULES = {
+  experiment_leader: "Resume experiment",
+  search_no_response: "Search with no replies",
+  title_family: "Job titles",
+  rewrite_level: "Rewrite level",
+  fit_threshold: "Fit score",
+  low_volume: "Volume",
+  ghosting: "Ghost jobs",
+};
+
+export const RETARGET_ACTIONS = {
+  adopt_winner: "Make the winner active",
+  edit_search: "Edit the search",
+  enable_hide_ghost: "Turn on Hide ghost jobs",
+  set_rewrite_level: "Change the rewrite level",
+  set_auto_min_fit_score: "Raise the minimum fit score",
+  favour_title: "Adjust your searches",
+  add_searches: "Add searches",
+};
+
+/* Each evidence count reads "{n} {words}". */
+export const RETARGET_EVIDENCE = {
+  submitted: "sent",
+  responded: "answered",
+  overall_submitted: "sent overall",
+  overall_responded: "answered overall",
+  compared_submitted: "sent at the other level",
+  compared_responded: "answered at the other level",
+  responses: "responses",
+  submitted_below: "sent below that score",
+  responded_below: "answered below that score",
+  discovered: "listings found",
+  ghost_suspected: "looked stale",
 };
 
 /** "needs_input" -> "Needs input". The fallback for an unknown code. */

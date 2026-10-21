@@ -25,9 +25,9 @@ FORBIDDEN_MODULES = (
 ALLOWED_PREFIXES = (
     "sqlalchemy", "asyncpg", "playwright", "server.db.database", "server.models.hunter", "server.config.env",
     "server.services.hunter.states", "server.services.hunter.pace", "server.services.hunter.executors",
-    "server.services.hunter.broker_protocol", "server.hunter_worker",
+    "server.services.hunter.broker_protocol", "server.services.hunter.portal_vendors", "server.hunter_worker",
 )
-SHARED_PACKAGE = {"server.services.hunter": {"states", "pace", "executors", "broker_protocol"}}
+SHARED_PACKAGE = {"server.services.hunter": {"states", "pace", "executors", "broker_protocol", "portal_vendors"}}
 SECRET_MODELS = {"HunterAnswer", "HunterPortalSecret", "HunterMailSecret", "HunterMailCode", "HunterMailMessage"}
 
 
@@ -172,3 +172,62 @@ def test_the_worker_refuses_a_database_role_the_guards_do_not_bind():
 def test_the_main_module_checks_the_role_before_it_starts_a_runner():
     source = (PACKAGE / "__main__.py").read_text(encoding="utf-8")
     assert source.index("confinement_problem") < source.index("Runner(")
+
+
+def test_every_portal_vendor_has_a_driver_and_only_applying_ones_an_adapter():
+    """R97: each applying vendor's module exists and declares its `ADAPTER`; MyGreenhouse
+    is status-only - a driver for its account jobs, no apply adapter."""
+    from server.hunter_worker import drivers
+    from server.services.hunter import portal_vendors
+
+    for vendor in portal_vendors.APPLYING:
+        adapter = adapters.adapter_for(vendor)
+        assert adapter is not None and adapter.vendor == vendor
+        assert adapter.job_timeout_seconds == 600.0
+    for vendor in portal_vendors.CONSENTABLE:
+        driver = drivers.driver_for(vendor)
+        assert driver is not None and driver.vendor == vendor
+        assert driver.email_code == portal_vendors.signs_in_by_mail(vendor)
+    assert "mygreenhouse" not in adapters.ADAPTER_MODULES and adapters.adapter_for("mygreenhouse") is None
+    assert drivers.driver_for("linkedin") is None and drivers.driver_for(None) is None
+
+
+def test_a_portal_job_allows_its_tenant_and_declared_assets_only():
+    """S39/W6: no portal adapter carries a vendor-wide wildcard allowlist; `hosts_for` is the
+    only source of a portal job's hosts, and without it (or with nothing from it) there is no job."""
+    import asyncio
+
+    from server.hunter_worker.adapters.portal import PortalAdapter
+    from server.hunter_worker.browser import WorkerBrowser
+    from server.hunter_worker.runner import Runner
+    from server.services.hunter import portal_vendors
+
+    urls = {
+        "icims": "https://careers-acme.icims.com/jobs/12345/software-engineer/job",
+        "successfactors": "https://career5.successfactors.com/career?company=acmecorp&career_job_req_id=4711",
+        "taleo": "https://acme.taleo.net/careersection/ex/jobdetail.ftl?job=2400123",
+        "oracle": "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/98765",
+    }
+    # Workday's class keeps its Phase-2 suffix list for its own `on_apply_host`; its jobs too take `hosts_for`.
+    for vendor in portal_vendors.APPLYING:
+        adapter = adapters.adapter_for(vendor)
+        assert getattr(adapter, "hosts_for", None) is not None
+        if not isinstance(adapter, PortalAdapter):
+            continue
+        assert not any(host.startswith("*.") for host in adapter.hosts | adapter.apply_hosts)
+        assert adapter.hosts == adapter.apply_hosts == frozenset()
+        host = portal_vendors.apply_host(urls[vendor])
+        assert Runner.job_hosts(adapter, vendor, urls[vendor]) == frozenset({host}) | adapter.profile.asset_hosts
+        assert Runner.job_hosts(adapter, vendor, "https://evil.example/job/1") == frozenset()
+
+    class NoHostsFor:
+        hosts = frozenset({"*.icims.com"})
+
+    assert Runner.job_hosts(NoHostsFor(), "icims", urls["icims"]) == frozenset()
+    # A form vendor keeps its declared hosts.
+    greenhouse = adapters.adapter_for("greenhouse")
+    assert Runner.job_hosts(greenhouse, "greenhouse", "https://boards.greenhouse.io/acme/jobs/1") == greenhouse.hosts
+    # And the browser never opens a job without an allowlist.
+    for hosts in (frozenset(), frozenset({"*."})):
+        with pytest.raises(ValueError):
+            asyncio.run(WorkerBrowser(None, None, True).new_job(hosts))

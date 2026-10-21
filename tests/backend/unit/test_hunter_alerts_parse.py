@@ -35,7 +35,8 @@ def test_an_ats_link_is_kept_only_with_a_real_key():
         "https://boards.greenhouse.io/acme/jobs/4012345?gh_src=alert\n"
         f"https://jobs.lever.co/acme/{UUID}\n"
         "https://boards.greenhouse.io/acme\n"
-        "https://careers-acme.icims.com/jobs/1234/job\n"
+        # R93 gave iCIMS job links a real key (`icims:{tenant}:{id}`); a page that is not a job still has none.
+        "https://careers-acme.icims.com/about\n"
         "https://example.com/careers/1\n"
     )
     assert extract_links(None, text, "glassdoor.com") == [

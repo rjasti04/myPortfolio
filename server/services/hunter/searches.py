@@ -2,7 +2,8 @@
 boards discovery polls for new matches (R77, `discovery.py`).
 
 New and edited searches are written as criteria version 2; a version-1 row
-(no `boards`, `hide_ghost` or `require_salary`) still reads with the defaults.
+(no `boards`, `hide_ghost`, `require_salary` or `require_sponsor`) still reads
+with the defaults.
 """
 
 import uuid

@@ -318,7 +318,13 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    apply mode glass cards, and vault vendor accents. Measured at 190.7 KiB JS
    and 28.0 KiB CSS, leaving 35.3 KiB JS and 2.0 KiB CSS of maintenance headroom.
    Does not affect the public SPA budget. */
-const HUNTER_BUDGETS_KIB = { js: 226, css: 30 };
+/* Hunter Phase 3 (spec Revision 4). S35's Network and Prep tabs and review-card
+   links took it to 229.8 KiB JS and 31.7 KiB CSS; S36's experiments,
+   translation, retargeting and per-vendor consent cards to 253.5 KiB JS and
+   33.0 KiB CSS. Each ceiling is that measurement rounded up to the next 2 KiB
+   plus 4 KiB of headroom: 258 KiB JS (about 4.5 KiB left) and 38 KiB CSS
+   (about 5 KiB left). */
+const HUNTER_BUDGETS_KIB = { js: 258, css: 38 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

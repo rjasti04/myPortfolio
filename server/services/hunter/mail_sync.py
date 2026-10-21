@@ -29,6 +29,7 @@ import base64
 import hashlib
 import imaplib
 import json
+import re
 import ssl
 import uuid
 from dataclasses import dataclass
@@ -56,7 +57,7 @@ from server.models.hunter import (
 from server.models.user import User
 from server.schemas.hunter import MailMessageOut, MailMessagesOut
 from server.services.hunter import alerts, discovery, mail_classify, mail_connect, mail_rules, pipeline, postings
-from server.services.hunter import suggestions
+from server.services.hunter import portal_vendors, suggestions
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
 from server.services.hunter.mail_auth import ID_OPTIONAL_PROVIDERS, organizational_domain, trusted_authserv_id
@@ -85,7 +86,9 @@ FETCH_LIMIT = 50
 MATCHABLE_STATUSES = (
     "ready_for_review", "awaiting_submission", "submitted", "responded", "interviewing", "offer",
 )
-PORTAL_SENDER_DOMAINS = {"workday": ("myworkday.com", "workday.com", "myworkdayjobs.com")}
+# Who may mail a portal account's verification link or sign-in code, per
+# vendor: the registry's DKIM-aligned sender domains (R96).
+PORTAL_SENDER_DOMAINS = {name: vendor.sender_domains for name, vendor in portal_vendors.VENDORS.items()}
 
 
 @dataclass
@@ -127,6 +130,19 @@ async def _candidates(db: AsyncSession, user_id) -> list[mail_rules.Candidate]:
     ]
 
 
+def _names_host(host: str, text: str, links: list[str]) -> bool:
+    """The mail names `host` itself - a link to it, or the host in its text
+    as a whole name, not as part of a longer one. Case-insensitive."""
+    host = host.lower().rstrip(".")
+    for link in links:
+        try:
+            if (urlsplit(link).hostname or "").lower().rstrip(".") == host:
+                return True
+        except ValueError:
+            continue
+    return re.search(rf"(?<![a-z0-9.-]){re.escape(host)}(?![a-z0-9-]|\.[a-z0-9])", text) is not None
+
+
 async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) -> Optional[HunterPortalAccount]:
     accounts = (
         await db.execute(
@@ -137,13 +153,52 @@ async def _portal_for(db: AsyncSession, user_id, facts: mail_rules.MailFacts) ->
     ).scalars().all()
     sender = organizational_domain(facts.from_domain)
     text = f"{facts.subject}\n{facts.body[:20_000]}".lower()
+    # Email-code tenants (Oracle) whose own host the mail names.
+    named: list[HunterPortalAccount] = []
     for account in accounts:
+        entry = portal_vendors.VENDORS.get(account.vendor)
+        vendor_domains = PORTAL_SENDER_DOMAINS.get(account.vendor, ())
+        if entry is not None and entry.single_host is not None:
+            # One account per user on one shared host (MyGreenhouse): its mail
+            # comes from the same domains as every Greenhouse form's security
+            # code (R67), so it must also name the vendor.
+            if sender in vendor_domains and entry.name in text.replace(" ", ""):
+                return account
+            continue
+        if entry is not None and entry.auth == portal_vendors.EMAIL_CODE and account.tenant_host:
+            # Every Oracle tenant mails from the same organisational domain, so
+            # neither the domain nor a short tenant id says which tenant a code
+            # is for: the mail must name this account's full tenant host (S38).
+            if facts.dkim_aligned and sender in vendor_domains and _names_host(account.tenant_host, text, facts.links):
+                named.append(account)
+            continue
         if account.tenant_host and organizational_domain(account.tenant_host) == sender:
             return account
-        vendor_domains = PORTAL_SENDER_DOMAINS.get(account.vendor, ())
         if sender in vendor_domains and account.tenant_id and account.tenant_id.lower() in text:
             return account
-    return None
+    if len(named) > 1:
+        # Two of the user's tenants named in one mail: a code for either could
+        # be typed into the other's sign-in, so it is stored for neither.
+        logger.info(
+            "hunter_mail_portal_code_ambiguous", user_id=str(user_id), accounts=len(named),
+            message_ref=hashlib.sha256(facts.internet_message_id.encode()).hexdigest()[:12],
+        )
+        return None
+    return named[0] if named else None
+
+
+def _portal_secret(
+    account: HunterPortalAccount, facts: mail_rules.MailFacts
+) -> tuple[Optional[str], Optional[str]]:
+    """(kind, secret) for a portal account's mail. An email-code vendor's
+    sign-in code (R96, R98) is read as a labelled code first, the way a form's
+    security code is, so a requisition number is not taken for it."""
+    if portal_vendors.signs_in_by_mail(account.vendor):
+        code = mail_rules.form_code_secret(facts)
+        if code is not None:
+            return "otp", code
+    kind, secret, _ = mail_rules.verification_secret(facts)
+    return kind, secret
 
 
 def _to_tag(facts: mail_rules.MailFacts) -> Optional[str]:
@@ -296,7 +351,7 @@ async def process_message(
                                 sensitive=sensitive, application_id=application_id))
             await db.commit()
             return ProcessResult("code_stored", message_class, application_id)
-        kind, secret, link_host = mail_rules.verification_secret(facts)
+        kind, secret = _portal_secret(account, facts) if account is not None else (None, None)
         if account is None or secret is None:
             return ProcessResult("ignored_unmatched", message_class)
         await _store_code(db, user.id, account, facts, kind, secret)

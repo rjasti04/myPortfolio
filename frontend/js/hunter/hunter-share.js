@@ -7,6 +7,10 @@
  *   `text` and `url`. Apps fill those inconsistently - some put the link in
  *   `text` - so the first `https:` URL wins, looked for in url, then text,
  *   then title. The params are stripped once the link is posted.
+ * - **Extension.** The MV3 extension (`extension/hunter/`, R101-R103) opens
+ *   the share target with `url`, `title` and `source=extension`, so its links
+ *   arrive here exactly as shared ones do and are posted as `via: "extension"`.
+ *   It holds no credential and reads nothing on the page it was clicked on.
  * - **Bookmarklet.** It opens this page and `postMessage`s the posting it was
  *   clicked on. A message is believed only if it came from the window that
  *   opened this one AND the sender's host is the posting's host: a page can
@@ -22,6 +26,9 @@ import { busy, button, field, input, send, isDenied, showMessage } from "./hunte
 import { blockReasonLabel, statusLabel, statusNextStep } from "./hunter-labels.js";
 
 const SHARE_PARAMS = ["url", "text", "title"];
+// Who opened the share target: only the extension says, and only so.
+const SOURCE_PARAM = "source";
+const EXTENSION_SOURCE = "extension";
 // `\/{2}` rather than two escaped slashes: the egress hook reads a doubled
 // slash followed by a host-like token as an origin reference.
 const URL_IN_TEXT = /https:\/{2}[^\s<>"']+/i;
@@ -48,13 +55,19 @@ export function firstHttpsUrl({ url = null, text = null, title = null } = {}) {
 export function readShareParams(location = window.location) {
   const params = new URLSearchParams(location.search);
   if (!SHARE_PARAMS.some((name) => params.has(name))) return null;
-  return { url: params.get("url"), text: params.get("text"), title: params.get("title") };
+  return {
+    url: params.get("url"),
+    text: params.get("text"),
+    title: params.get("title"),
+    source: params.get(SOURCE_PARAM) === EXTENSION_SOURCE ? EXTENSION_SOURCE : null,
+  };
 }
 
-/** Drops url/text/title from the address, keeping anything else. */
+/** Drops url/text/title (and the extension's `source`) from the address,
+ *  keeping anything else. */
 export function stripShareParams() {
   const params = new URLSearchParams(window.location.search);
-  for (const name of SHARE_PARAMS) params.delete(name);
+  for (const name of [...SHARE_PARAMS, SOURCE_PARAM]) params.delete(name);
   const query = params.toString();
   window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
 }
@@ -200,7 +213,7 @@ export function createShare(ctx) {
     const url = firstHttpsUrl(shareParams);
     let result = null;
     if (url) {
-      const body = { url, via: "share_target" };
+      const body = { url, via: shareParams.source === EXTENSION_SOURCE ? "extension" : "share_target" };
       const title = (shareParams.title || "").trim();
       if (title) body.title = title.slice(0, 300);
       const text = (shareParams.text || "").trim();
@@ -257,10 +270,31 @@ export function createShare(ctx) {
       const urlInput = input("url", { name: "url", required: true, placeholder: "Posting address", autocomplete: "off" });
       const status = el("div", "hunter-msg-slot");
       const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
+      const paste = button("Paste", { variant: "outline", iconName: "copy", type: "button", className: "hunter-paste-btn" });
+      paste.setAttribute("title", "Paste posting link from clipboard");
+      paste.addEventListener("click", async () => {
+        try {
+          if (navigator?.clipboard?.readText) {
+            const clipText = await navigator.clipboard.readText();
+            const extracted = firstHttpsUrl({ url: clipText }) || (httpUrl((clipText || "").trim()) ? (clipText || "").trim() : null);
+            if (extracted) {
+              urlInput.value = extracted;
+              urlInput.removeAttribute("aria-invalid");
+              ctx.announce?.("Pasted link from clipboard", "info");
+            } else {
+              urlInput.focus();
+            }
+          } else {
+            urlInput.focus();
+          }
+        } catch {
+          urlInput.focus();
+        }
+      });
       form.append(
         field("Job posting link", urlInput, {
           hint: "Paste the posting's address. Hunter fetches it and adds it to the board.",
-          action: add,
+          action: [paste, add],
         })
       );
       form.addEventListener("submit", async (event) => {

@@ -11,6 +11,22 @@ from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+class PortalVendorStatusOut(BaseModel):
+    """One portal vendor a user may opt in to (R94): its consent copy, the
+    version `PUT /portal-automation` expects back, and where the user stands."""
+
+    vendor: str
+    label: str
+    # False for MyGreenhouse, which only reads statuses.
+    applies: bool
+    experimental: bool
+    enabled: bool
+    available: bool
+    consent_text: str
+    consent_version: str
+    consent_expires_at: Optional[datetime] = None
+
+
 class AutomationStatusOut(BaseModel):
     worker_enabled: bool
     worker_online: bool
@@ -36,6 +52,8 @@ class AutomationStatusOut(BaseModel):
     portal_consent_text: str = ""
     portal_consent_version: str = ""
     portal_consent_expires_at: Optional[datetime] = None
+    # R94: every vendor `PUT /portal-automation` accepts, Workday first.
+    portal_vendors: list[PortalVendorStatusOut] = Field(default_factory=list)
 
 
 class AutomationConfirmIn(BaseModel):
@@ -53,7 +71,9 @@ class ResolveUncertainIn(BaseModel):
 
 
 class PortalAutomationIn(BaseModel):
-    vendor: Literal["workday"]
+    # Any portal vendor Hunter applies through, or `mygreenhouse` (R94). An
+    # unknown name is the route's 422 `unknown_vendor`, not a schema error.
+    vendor: Annotated[str, Field(min_length=1, max_length=24)]
     enabled: bool
     # Echoes `portal_consent_version` from `GET /automation/status`; required
     # when enabling, and only the current version is accepted.

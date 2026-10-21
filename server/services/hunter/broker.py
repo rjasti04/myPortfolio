@@ -18,14 +18,16 @@ whose mode is not `saved`.
 The broker logs the op, the subject id, the code and the duration - never
 `args` or `result`, which carry answers, codes and links.
 
-The four `portal_*` operations are Workday's (R70-R72). While the operator's
+The five `portal_*` operations serve every registry vendor (R70-R72, R96,
+R99; `portal_vendors.py`). While the operator's
 `HUNTER_PORTAL_AUTOMATION_ENABLED` is off they all answer `not_available`.
 Otherwise the ones that **release** something for an account - credentials,
-`profile_fields` and `mail_code` - also need the rest of R69 (the profile's
-opt-in with a current consent, `not_available`) and the account's
-`bot_access_enabled` (`bot_access_disabled`). The ones that **report** what
-already happened on the portal (`portal_account_created`, `_verified`,
-`portal_login_result`) need only the lease: a consent withdrawn mid-job must
+`profile_fields` and `mail_code` - also need the rest of R69 for the
+account's own vendor (the profile's opt-in with a current consent to that
+vendor's text, `not_available`) and the account's `bot_access_enabled`
+(`bot_access_disabled`). The ones that **report** what already happened on
+the portal (`portal_account_created`, `_verified`, `portal_login_result`,
+`portal_status_rows`) need only the lease: a consent withdrawn mid-job must
 not leave the vault disagreeing with the portal.
 """
 
@@ -39,29 +41,43 @@ import socket
 import stat
 import struct
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.config import settings
+from server.hunter_worker import portal_status
 from server.models.hunter import (
     HunterAnswer,
     HunterApplication,
     HunterDocument,
     HunterMailCode,
     HunterPortalAccount,
+    HunterPosting,
     HunterProfile,
+    HunterStatusSuggestion,
 )
 from server.models.user import User
 from server.services.hunter import answers as answers_service
 from server.services.hunter import broker_protocol as protocol
-from server.services.hunter import executors, followups, pipeline, portal_accounts, portal_gate, tailor
+from server.services.hunter import (
+    executors,
+    followups,
+    links,
+    pipeline,
+    portal_accounts,
+    portal_gate,
+    portal_vendors,
+    suggestions,
+    tailor,
+)
 from server.services.hunter.common import as_utc, utcnow, write_audit
 from server.services.hunter.vault_crypto import SealedBlob, build_context, sealer_for
 
@@ -76,8 +92,13 @@ CONSENT_TYPES = frozenset({"consent", "attestation"})
 ACCOUNT_CODE_STATES = frozenset({"pending_creation", "awaiting_verification"})
 LINK_KINDS = frozenset({"verify_link", "magic_link"})
 PROOF_TEXT_LIMIT = 200
+# How long an email-code sign-in attempt may take its one code (R98): the
+# unreported-login sweep's window (`autopilot.UNREPORTED_LOGIN_GRACE`), after
+# which the attempt counts as failed anyway.
+SIGN_IN_WINDOW = timedelta(minutes=15)
 PORTAL_OPS = frozenset({
     "portal_credentials", "portal_account_created", "portal_account_verified", "portal_login_result",
+    "portal_status_rows",
 })
 # Account states a lease may be held in; anything else is `lease_invalid`.
 PORTAL_LIVE_STATES = frozenset({"pending_creation", "awaiting_verification", "active", "needs_attention", "locked_out"})
@@ -594,18 +615,92 @@ def _link_host(value: str) -> Optional[str]:
     return (parts.hostname or "").lower().rstrip(".") or None
 
 
+def _sign_in_open(account: Optional[HunterPortalAccount], now: datetime) -> bool:
+    """An email-code vendor's account mid sign-in (R98): `active`, its one
+    attempt spent by `portal_credentials('login')`, not yet reported, and
+    started no longer than `SIGN_IN_WINDOW` ago. The start is the broker's
+    own stamp (`sign_in_started_at`), never `last_login_at`, which the
+    worker's role may write."""
+    started = as_utc(account.sign_in_started_at) if account is not None else None
+    return (
+        account is not None
+        and portal_vendors.signs_in_by_mail(account.vendor)
+        and account.state == "active"
+        and (account.consecutive_login_failures or 0) >= 1
+        and started is not None
+        and now - SIGN_IN_WINDOW <= started <= now
+    )
+
+
+async def _take_sign_in_code(db: AsyncSession, account: HunterPortalAccount, now: datetime) -> None:
+    """Stamp the attempt's one code as taken (R98), in the transaction that
+    consumes it: exactly one caller per attempt gets the row, so two
+    concurrent `mail_code` calls cannot both release a code. The caller
+    commits; any refusal rolls the stamp back with the consume."""
+    taken = await db.execute(
+        update(HunterPortalAccount)
+        .where(
+            HunterPortalAccount.id == account.id,
+            HunterPortalAccount.state == "active",
+            HunterPortalAccount.consecutive_login_failures >= 1,
+            HunterPortalAccount.sign_in_started_at == account.sign_in_started_at,
+            HunterPortalAccount.sign_in_code_taken_at.is_(None),
+        )
+        .values(sign_in_code_taken_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if taken.rowcount != 1:
+        await db.rollback()
+        raise Refused(protocol.LOGIN_BLOCKED)
+
+
 async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """A mailed code or link for the subject, consumed as it is returned.
+
+    An application's own codes are its post-submit form codes (R67). An
+    account's are its verification mail while it is being created (R71), or,
+    for an email-code vendor (Oracle, MyGreenhouse), the one-time sign-in code
+    of the attempt in progress (`otp` only, one per attempt, R96, R98) - asked
+    for under the account's lease or under the lease of an application
+    approved for that account. Every host is the account's tenant host or the
+    application's apply host, exactly. A sign-in code is one received since
+    the attempt started, and taking it stamps the attempt in the same
+    transaction; polling before it arrives stamps nothing."""
     kind = _kind(args)
+    wanted = args.get("kind")
+    # The email-code account whose sign-in attempt this request reads.
+    signing_in: Optional[HunterPortalAccount] = None
     if kind == "application":
         subject = await _verify(db, args, frozenset({"submitting"}), now)
         owner = HunterMailCode.application_id == subject.row.id
         expected_host = executors.apply_host(subject.row.apply_url)
+        account_id = subject.row.portal_account_id
+        account = (
+            await db.get(HunterPortalAccount, account_id, populate_existing=True)
+            if account_id is not None and wanted == "otp" else None
+        )
+        if account is not None and account.user_id == subject.row.user_id and _sign_in_open(account, now):
+            _portal_gate(subject, account, now)
+            if account.sign_in_code_taken_at is not None:
+                raise Refused(protocol.LOGIN_BLOCKED)
+            tenant_host = (account.tenant_host or "").lower().rstrip(".") or None
+            if tenant_host != expected_host:
+                raise Refused(protocol.CODE_HOST_MISMATCH)
+            owner = HunterMailCode.portal_account_id == account.id
+            signing_in = account
     else:
-        subject = await _verify(db, args, ACCOUNT_CODE_STATES, now)
+        subject = await _verify(db, args, ACCOUNT_CODE_STATES | {"active"}, now)
+        if subject.row.state == "active" and not (wanted == "otp" and _sign_in_open(subject.row, now)):
+            # An active account has no verification mail left to read: only
+            # an email-code sign-in in progress may ask for its code.
+            raise Refused(protocol.LEASE_INVALID)
         _portal_gate(subject, subject.row, now)
+        if subject.row.state == "active":
+            if subject.row.sign_in_code_taken_at is not None:
+                raise Refused(protocol.LOGIN_BLOCKED)
+            signing_in = subject.row
         owner = HunterMailCode.portal_account_id == subject.row.id
         expected_host = (subject.row.tenant_host or "").lower().rstrip(".") or None
-    wanted = args.get("kind")
     origin_host = args.get("origin_host")
     if origin_host is not None and (
         not isinstance(origin_host, str) or origin_host.lower().rstrip(".") != (expected_host or "")
@@ -623,11 +718,17 @@ async def op_mail_code(db: AsyncSession, args: dict[str, Any], now: datetime) ->
         statement = statement.where(HunterMailCode.kind.in_(LINK_KINDS))
     elif wanted is not None:
         raise Refused(protocol.BAD_ARGS)
+    if signing_in is not None:
+        # Only a code mailed for this attempt: one received before it began
+        # belongs to an earlier attempt (or to nobody) and is never released.
+        statement = statement.where(HunterMailCode.received_at >= signing_in.sign_in_started_at)
     code = (
         await db.execute(statement.order_by(HunterMailCode.received_at.desc()).limit(1))
     ).scalar_one_or_none()
     if code is None:
         return {"found": False}
+    if signing_in is not None:
+        await _take_sign_in_code(db, signing_in, now)
     consumed = await db.execute(
         update(HunterMailCode)
         .where(HunterMailCode.id == code.id, HunterMailCode.consumed_at.is_(None))
@@ -675,13 +776,14 @@ async def op_profile_fields(db: AsyncSession, args: dict[str, Any], now: datetim
     }
 
 
-# --- Workday (R69-R72) ----------------------------------------------------------------------
+# --- portal vendors (R69-R72, R96, R99) -----------------------------------------------------
 
 
 def _portal_gate(subject: Subject, account: HunterPortalAccount, now: datetime) -> None:
-    """R69 for an operation that releases something: the user's opt-in and
-    current consent, then the account's own `bot_access_enabled`."""
-    if account.vendor != portal_gate.VENDOR or not portal_gate.available(subject.profile, now):
+    """R69, R96 for an operation that releases something: the user's opt-in
+    and current consent for the account's own vendor, then the account's own
+    `bot_access_enabled`."""
+    if account.vendor not in portal_vendors.VENDORS or not portal_gate.available(subject.profile, account.vendor, now):
         raise Refused(protocol.NOT_AVAILABLE)
     if not account.bot_access_enabled:
         raise Refused(protocol.BOT_ACCESS_DISABLED)
@@ -716,10 +818,13 @@ async def _portal_subject(
 
 
 async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """R70, R72: the login for the tenant's own origin. `create` releases the
-    pending password of an account still to be created; `login` spends the
-    account's one attempt - the counter and `last_login_at` are committed
-    before the reply, so a crash cannot produce a second attempt unseen."""
+    """R70, R72, R96: the login for the tenant's own origin. `create`
+    releases the pending password of an account still to be created; `login`
+    spends the account's one attempt - the counter, `last_login_at` and the
+    attempt's broker-only start (`sign_in_started_at`, with no code taken
+    yet) are committed before the reply, so a crash cannot produce a second
+    attempt unseen. An email-code vendor's login is the email alone
+    (`password` None): the code it then needs comes from `mail_code`."""
     purpose = args.get("purpose")
     if purpose == "create":
         if _kind(args) != "account":
@@ -733,8 +838,10 @@ async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: dat
     if not portal_accounts.origin_matches(args.get("origin"), account.tenant_host):
         raise Refused(protocol.ORIGIN_MISMATCH)
 
+    entry = portal_vendors.VENDORS[account.vendor]
+    by_mail = entry.auth == portal_vendors.EMAIL_CODE
     if purpose == "create":
-        secret = await portal_accounts.pending_password(db, account)
+        secret = await portal_accounts.pending_password(db, account) if entry.creates_accounts else None
         if secret is None:
             raise Refused(protocol.NOT_AVAILABLE)
         password = await portal_accounts.open_password(account, secret)
@@ -746,10 +853,12 @@ async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: dat
             or (locked_until is not None and locked_until > now)
         ):
             raise Refused(protocol.LOGIN_BLOCKED)
-        secret = await portal_accounts.current_password(db, account)
-        if secret is None:
-            raise Refused(protocol.LOGIN_BLOCKED)
-        password = await portal_accounts.open_password(account, secret)
+        password = None
+        if not by_mail:
+            secret = await portal_accounts.current_password(db, account)
+            if secret is None:
+                raise Refused(protocol.LOGIN_BLOCKED)
+            password = await portal_accounts.open_password(account, secret)
         spent = await db.execute(
             update(HunterPortalAccount)
             .where(
@@ -758,7 +867,10 @@ async def op_portal_credentials(db: AsyncSession, args: dict[str, Any], now: dat
                 HunterPortalAccount.bot_access_enabled.is_(True),
                 HunterPortalAccount.consecutive_login_failures == 0,
             )
-            .values(consecutive_login_failures=HunterPortalAccount.consecutive_login_failures + 1, last_login_at=now)
+            .values(
+                consecutive_login_failures=HunterPortalAccount.consecutive_login_failures + 1, last_login_at=now,
+                sign_in_started_at=now, sign_in_code_taken_at=None,
+            )
             .execution_options(synchronize_session=False)
         )
         if spent.rowcount != 1:
@@ -790,12 +902,17 @@ def _details_used(value: Any) -> dict[str, Any]:
 
 
 async def op_portal_account_created(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """R70: the account exists on the portal. The pending password becomes
-    current and the account waits for its verification mail. Idempotent."""
+    """R70, R96: the account exists on the portal. The pending password
+    becomes current and the account waits for its verification mail, or is
+    `active` at once when its vendor does not confirm by mail. Idempotent."""
     subject, account = await _portal_subject(
-        db, args, now, frozenset({"pending_creation"}), also=frozenset({"awaiting_verification"})
+        db, args, now, frozenset({"pending_creation"}), also=frozenset({"awaiting_verification", "active"})
     )
-    if account.state == "awaiting_verification":
+    entry = portal_vendors.VENDORS.get(account.vendor)
+    verifies = entry is None or entry.verify_by_mail
+    if account.state != "pending_creation":
+        if account.state != ("awaiting_verification" if verifies else "active"):
+            raise Refused(protocol.LEASE_INVALID)
         return {"state": account.state}
     details = _details_used(args.get("details_used"))
     if not await portal_accounts.mark_created(db, account, details, now):
@@ -834,6 +951,158 @@ async def op_portal_login_result(db: AsyncSession, args: dict[str, Any], now: da
     return {"state": account.state}
 
 
+# --- MyGreenhouse status rows (R99) ---------------------------------------------------------
+
+# The four states a portal status can mean; never `submitted` (as `autopilot`).
+STATUS_ROW_STATES = frozenset({"interviewing", "offer", "rejected", "withdrawn"})
+EXACT_CONFIDENCE = 1.00
+FUZZY_CONFIDENCE = 0.60
+MYGREENHOUSE_RULE = "mygreenhouse"
+_GREENHOUSE_JOB = re.compile(r"/jobs/(\d{1,20})(?:/|$)")
+_TITLE_NOISE = re.compile(r"[^\w]+")
+
+
+def _status_rows(value: Any) -> list[dict[str, Optional[str]]]:
+    """`rows[<=100]` of `{company, title, status, url?}`, every text within
+    `broker_protocol`'s limits; anything else is `bad_args`."""
+    if not isinstance(value, list) or len(value) > protocol.MAX_STATUS_ROWS:
+        raise Refused(protocol.BAD_ARGS)
+    rows = []
+    for row in value:
+        if not isinstance(row, dict) or set(row) - protocol.STATUS_ROW_KEYS:
+            raise Refused(protocol.BAD_ARGS)
+        out: dict[str, Optional[str]] = {}
+        for key in protocol.STATUS_ROW_KEYS:
+            text = row.get(key)
+            limit = protocol.MAX_STATUS_URL if key == "url" else protocol.MAX_STATUS_TEXT
+            if text is not None and not (isinstance(text, str) and len(text) <= limit):
+                raise Refused(protocol.BAD_ARGS)
+            out[key] = text.strip() if isinstance(text, str) and text.strip() else None
+        if out["status"] is None:
+            raise Refused(protocol.BAD_ARGS)
+        rows.append(out)
+    return rows
+
+
+def _greenhouse_job_id(url: Optional[str]) -> Optional[str]:
+    """The Greenhouse job id an https URL on a Greenhouse host names: a job
+    board link (`/{board}/jobs/{id}`, the embed form), a `gh_jid`, or a
+    MyGreenhouse `/jobs/{id}` path."""
+    host = executors.apply_host(url)
+    if host is None or not (host == "greenhouse.io" or host.endswith(".greenhouse.io")):
+        return None
+    parsed = links.classify(url)
+    if parsed.target == "greenhouse" and parsed.external_id:
+        return parsed.external_id
+    parts = urlsplit(url.strip())
+    for key, value in parse_qsl(parts.query):
+        if key.lower() in ("gh_jid", "job_id") and value.isdigit() and len(value) <= 20:
+            return value
+    match = _GREENHOUSE_JOB.search(parts.path)
+    return match.group(1) if match else None
+
+
+def _title_key(title: Optional[str]) -> str:
+    folded = unicodedata.normalize("NFKC", title or "").casefold()
+    return " ".join(_TITLE_NOISE.sub(" ", folded).split())
+
+
+async def _greenhouse_candidates(db: AsyncSession, user_id) -> list[tuple[HunterApplication, Optional[str], str]]:
+    """The user's Greenhouse applications as `(application, job id, title
+    key)`: the job id from the apply URL, else the posting's `external_id`."""
+    rows = (
+        await db.execute(
+            select(HunterApplication, HunterPosting)
+            .outerjoin(
+                HunterPosting,
+                (HunterPosting.id == HunterApplication.posting_id) & (HunterPosting.user_id == user_id),
+            )
+            .where(HunterApplication.user_id == user_id, HunterApplication.target == "greenhouse")
+        )
+    ).all()
+    out = []
+    for application, posting in rows:
+        job_id = _greenhouse_job_id(application.apply_url)
+        if job_id is None and posting is not None and (posting.external_id or "").isdigit():
+            job_id = posting.external_id
+        out.append((application, job_id, _title_key(posting.title if posting is not None else None)))
+    return out
+
+
+def _match_row(row: dict, candidates: list) -> tuple[Optional[HunterApplication], float]:
+    """Exactly one application by the row URL's job id (1.00), else exactly
+    one by company key plus normalised title (0.60), else none."""
+    job_id = _greenhouse_job_id(row.get("url"))
+    if job_id is not None:
+        exact = [application for application, candidate_id, _ in candidates if candidate_id == job_id]
+        if len(exact) == 1:
+            return exact[0], EXACT_CONFIDENCE
+        if exact:
+            return None, 0.0
+    company, title = links.company_key(row.get("company")), _title_key(row.get("title"))
+    if not company or not title:
+        return None, 0.0
+    fuzzy = [
+        application for application, _, candidate_title in candidates
+        if application.company_key == company and candidate_title == title
+    ]
+    return (fuzzy[0], FUZZY_CONFIDENCE) if len(fuzzy) == 1 else (None, 0.0)
+
+
+async def op_portal_status_rows(db: AsyncSession, args: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """R99: MyGreenhouse's "My applications" rows, matched API-side to the
+    account owner's own Greenhouse applications - which have no portal
+    account, so the worker's suggestion trigger would refuse them. Each
+    matched row whose status means one of the four portal states, for an
+    application `TRANSITIONS` lets move there, becomes a `pending` suggestion
+    (`source='portal'`, `rule_id='mygreenhouse'`); one already pending for
+    that application and state is not written twice. Never applied here, and
+    never by the autopilot (it applies only applications with a portal
+    account). A report: the lease alone, like `portal_login_result`."""
+    if _kind(args) != "account":
+        raise Refused(protocol.BAD_ARGS)
+    subject = await _verify(db, args, frozenset({"active"}), now)
+    account = subject.row
+    if account.vendor != portal_vendors.MYGREENHOUSE:
+        raise Refused(protocol.NOT_AVAILABLE)
+    # R94, R96: the user's opt-in and current consent, and the account's bot
+    # access, before anything is matched or written.
+    _portal_gate(subject, account, now)
+    rows = _status_rows(args.get("rows"))
+    candidates = await _greenhouse_candidates(db, account.user_id)
+    matched = suggested = 0
+    for row in rows:
+        application, confidence = _match_row(row, candidates)
+        if application is None:
+            continue
+        matched += 1
+        to_state = portal_status.to_state(row["status"])
+        if (
+            to_state not in STATUS_ROW_STATES
+            or to_state == application.status
+            or to_state not in pipeline.TRANSITIONS.get(application.status, frozenset())
+        ):
+            continue
+        pending = await db.scalar(
+            select(HunterStatusSuggestion.id).where(
+                HunterStatusSuggestion.user_id == account.user_id,
+                HunterStatusSuggestion.application_id == application.id,
+                HunterStatusSuggestion.status == "pending",
+                HunterStatusSuggestion.to_state == to_state,
+            ).limit(1)
+        )
+        if pending is not None:
+            continue
+        await suggestions.create(
+            db, application, source="portal", to_state=to_state, source_ref=str(account.id),
+            confidence=confidence, rule_id=MYGREENHOUSE_RULE,
+        )
+        await db.flush()
+        suggested += 1
+    await db.commit()
+    return {"rows": len(rows), "matched": matched, "suggested": suggested}
+
+
 OPERATIONS: dict[str, Callable] = {
     "ping": op_ping,
     "profile_fields": op_profile_fields,
@@ -846,6 +1115,7 @@ OPERATIONS: dict[str, Callable] = {
     "portal_account_verified": op_portal_account_verified,
     "portal_login_result": op_portal_login_result,
     "mail_code": op_mail_code,
+    "portal_status_rows": op_portal_status_rows,
 }
 
 
@@ -861,7 +1131,7 @@ async def dispatch(session_factory: Callable, op: str, args: dict[str, Any]) -> 
     code = "ok"
     try:
         if op in PORTAL_OPS and not settings.HUNTER_PORTAL_AUTOMATION_ENABLED:
-            # The operator's switch (R69): with it off nothing Workday runs.
+            # The operator's switch (R69): with it off no portal vendor runs.
             raise Refused(protocol.NOT_AVAILABLE)
         handler = OPERATIONS.get(op)
         if handler is None:

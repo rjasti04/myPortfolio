@@ -50,7 +50,10 @@ anyio>=4.2.0
 pyjwt>=2.14.0
 pyotp>=2.9.0
 qrcode>=7.4.2
-pillow>=10.0.0
+# Pillow 13.0.0+ resolves CVE-2026-112895 etc.; Python 3.10 floor is retained via marker
+# since Pillow 13 dropped Python 3.10 support.
+pillow>=13.0.0; python_version >= '3.11'
+pillow>=10.0.0; python_version < '3.11'
 
 # --- Activity ingest pipeline ---
 aiokafka>=0.10.0
@@ -58,6 +61,8 @@ aiokafka>=0.10.0
 # --- Outbound HTTP and email ---
 httpx>=0.25.0
 aiosmtplib>=3.0.0
+# Patched for PYSEC-2026-4320
+certifi>=2026.10.19
 
 # --- Logging ---
 structlog>=23.2.0

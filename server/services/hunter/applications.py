@@ -56,7 +56,7 @@ from server.schemas.hunter import (
 )
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import answers as answers_service
-from server.services.hunter import budget, pipeline, render, states, tailor, verify
+from server.services.hunter import budget, pipeline, render, states, tailor, variants, verify
 from server.services.hunter import documents as documents_service
 from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
 from server.services.hunter import profile as profile_service
@@ -112,6 +112,7 @@ def _summary(application: HunterApplication, posting: HunterPosting, ghost_after
         target=application.target,
         title=posting.title,
         company=posting.company,
+        company_key=application.company_key or posting.company_key,
         apply_url=application.apply_url,
         fit_score=application.fit_score,
         rewrite_level=application.rewrite_level,
@@ -287,8 +288,14 @@ async def _master_for(
         )
     if document_id is not None:
         master = await documents_service.owned(db, user.id, document_id)
+        # A master chosen by hand or by the search is not an experiment's pick (R106).
+        application.resume_experiment_id = None
     else:
-        master = await documents_service.active_master(db, user.id)
+        # Neither the request nor the search chose: a running resume experiment
+        # may (R106), else the active master.
+        master = await variants.pick_master(db, user, application)
+        if master is None:
+            master = await documents_service.active_master(db, user.id)
     if master is None or master.kind != "master_resume" or master.archived_at is not None:
         raise conflict("no_master_resume")
     return master
@@ -449,7 +456,10 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
     if profile.apply_mode == "copilot" and not claims:
         # Copilot: nothing for the user to confirm, so the package is prepared
         # and handed over for the user to submit themselves.
-        pipeline.record_event(db, application, "prepared", actor="system", details={"package_sha256": package})
+        pipeline.record_event(
+            db, application, "prepared", actor="system",
+            details={"package_sha256": package, "experiment_id": application.resume_experiment_id},
+        )
         document.locked_at = utcnow()
         await pipeline.transition(
             db, application, "awaiting_submission", actor="system", block_reason="user_mode_copilot",
@@ -500,7 +510,7 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
     portal_values: dict = {}
     waiting = False
     if schedulable and executor is None:
-        executor, portal_values, waiting = await _workday_route(db, user, application, posting, profile, now)
+        executor, portal_values, waiting = await _portal_route(db, user, application, posting, profile, now)
     slot = await leases.slot_for(db, profile, application, now) if executor is not None and not waiting else None
     approval = {
         "approved_snapshot_sha256": application.package_sha256,
@@ -565,29 +575,34 @@ async def _mode_override(db: AsyncSession, application: HunterApplication) -> Op
 def _executor(application: HunterApplication, posting: Optional[HunterPosting]) -> Optional[str]:
     """`form_bot` for a vendor form the worker can fill, else None.
 
-    Workday is never answered here: it needs its portal account, which only
-    the user's own approval creates (`_workday_route`, R70). The autopilot's
-    auto-approval reads this too, so it never approves a Workday application.
+    A portal vendor is never answered here: it needs its portal account,
+    which only the user's own approval creates (`_portal_route`, R70, R95).
+    The autopilot's auto-approval reads this too, so it never approves a
+    portal application.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
     return executors.executor_for(application.target, apply_url, portal_automation=False)
 
 
-async def _workday_route(
+async def _portal_route(
     db: AsyncSession, user: User, application: HunterApplication, posting: Optional[HunterPosting],
     profile: HunterProfile, now,
 ) -> tuple[Optional[str], dict, bool]:
-    """`(executor, values, waiting)` for a Workday application (R69, R70).
+    """`(executor, values, waiting)` for an application on a portal vendor
+    Hunter applies through (R69, R70, R94, R95).
 
-    With portal automation available: an `active` account the bot may use
-    schedules it like a form (`portal_bot`); no account yet creates one and
-    the application waits for it (`waiting`); any other account - imported,
-    needing attention, bot access off - or no portal key keeps the Phase-1
-    result, as does a gate that is closed.
+    With that vendor's automation available: an `active` account the bot may
+    use - an email-code vendor's is written `active` on the spot - schedules
+    it like a form (`portal_bot`); a vendor that creates accounts with none
+    yet creates one and the application waits for it (`waiting`); any other
+    account - imported, needing attention, bot access off - or no portal key
+    keeps the Phase-1 result, as does a gate that is closed.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
-    available = portal_gate.available(profile, now)
-    if executors.executor_for(application.target, apply_url, portal_automation=available) != executors.PORTAL_BOT:
+    vendor = executors.portal_vendor(apply_url)
+    if vendor is None or not portal_gate.available(profile, vendor, now):
+        return None, {}, False
+    if executors.executor_for(application.target, apply_url, portal_vendors={vendor}) != executors.PORTAL_BOT:
         return None, {}, False
     try:
         account = await portal_accounts.ensure_for_application(db, user, application, posting)
@@ -775,6 +790,8 @@ async def seal_submission(
             "master_document_id": document.parent_id,
             "document_id": document.id,
             "executor": executor or application.executor,
+            # R106: which resume experiment, if any, chose that master.
+            "experiment_id": application.resume_experiment_id,
         },
         values=values,
     )

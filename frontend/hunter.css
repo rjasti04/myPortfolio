@@ -58,43 +58,46 @@
   --badge-ink: var(--muted);
 }
 
+/* Status reads as a label, not a control: tint only, so borders and
+   elevation stay the buttons' and tabs' signal. */
+.hunter-main .admin-badge {
+  border-color: transparent;
+  box-shadow: none;
+}
+
 /* --- KPI Metrics Summary Bar & Badges -------------------------------------- */
 
 .hunter-kpi-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: var(--space-md);
-  margin-bottom: var(--space-md);
+  margin-bottom: var(--space-xl);
 }
 
+/* Static readouts: no hover lift, since a tile that moves reads as a button. */
 .hunter-kpi-tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--glass-sheen), var(--wash-raise);
+  gap: var(--space-2xs);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-rim), var(--elev-1);
-  transition: transform var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
-}
-
-.hunter-kpi-tile:hover {
-  transform: translateY(-1px);
-  border-color: var(--control-accent-border);
 }
 
 .hunter-kpi-label {
   color: var(--muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-wide);
+  line-height: var(--leading-snug);
   text-transform: uppercase;
 }
 
 .hunter-kpi-value {
   color: var(--text);
-  font-size: var(--text-xl);
+  font-size: var(--text-3xl);
   font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
@@ -346,6 +349,13 @@
   gap: var(--space-lg);
 }
 
+.hunter-triage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+
 .hunter-list {
   display: flex;
   flex-direction: column;
@@ -477,6 +487,13 @@
   border-color: var(--control-accent-border);
 }
 
+.hunter-tile-btn:focus-visible,
+.hunter-kanban-card:focus-visible,
+.hunter-next-step button:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 2px;
+}
+
 .hunter-tile-title {
   font-weight: var(--weight-semibold);
   overflow-wrap: anywhere;
@@ -527,7 +544,7 @@
 }
 
 .hunter-kanban-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow: var(--elev-2);
   border-color: var(--control-accent-border);
 }
@@ -537,8 +554,8 @@
 .hunter-kanban-column[data-column="review"] { border-top: 3px solid var(--accent-fill); }
 .hunter-kanban-column[data-column="applying"] { border-top: 3px solid var(--accent-mild); }
 .hunter-kanban-column[data-column="applied"] { border-top: 3px solid var(--accent-text); }
-.hunter-kanban-column[data-column="responded"] { border-top: 3px solid var(--color-success); }
-.hunter-kanban-column[data-column="offer"] { border-top: 3px solid var(--accent-fill); }
+.hunter-kanban-column[data-column="responded"] { border-top: 3px solid color-mix(in srgb, var(--color-success) 50%, transparent); }
+.hunter-kanban-column[data-column="offer"] { border-top: 3px solid var(--color-success); }
 .hunter-kanban-column[data-column="closed"] { border-top: 3px solid var(--border); }
 
 .hunter-move .hunter-field {
@@ -649,6 +666,20 @@
   border-top: 1px solid var(--border);
 }
 
+.hunter-review-card .hunter-next {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--space-sm) var(--space-md);
+  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) var(--space-sm);
+  background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--elev-1);
+}
+
 .hunter-link {
   display: inline-flex;
   align-items: center;
@@ -738,6 +769,13 @@
   font-weight: var(--weight-semibold);
 }
 
+.hunter-claims-shield {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
 /* The next-step panel leads the card, so its sentence reads as the lead. */
 .hunter-next-text {
   margin: 0;
@@ -773,6 +811,13 @@
   letter-spacing: var(--tracking-caps);
 }
 
+.hunter-kms-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  font-size: var(--text-2xs);
+}
+
 .hunter-events li {
   font-size: var(--text-sm);
 }
@@ -799,7 +844,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  box-shadow: var(--elev-1);
   transition: border-color var(--trans-fast), box-shadow var(--trans-fast), transform var(--trans-fast);
 }
 
@@ -810,9 +854,9 @@
 }
 
 .hunter-mode:has(input:checked) {
-  border-color: var(--amber);
+  border-color: var(--control-accent-border);
   background: var(--glass-sheen), var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--amber), var(--elev-2);
+  box-shadow: 0 0 0 1px var(--control-accent-border), var(--elev-2);
 }
 
 .hunter-mode-label {
@@ -1389,21 +1433,65 @@ a.hunter-mailto {
   outline-offset: 3px;
 }
 
+.hunter-shell .admin-nav {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.hunter-shell .admin-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: var(--space-3xs);
+  margin-bottom: -1px;
+}
+
+.hunter-shell .admin-tab {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  padding: var(--space-xs) var(--space-sm);
+  gap: var(--space-2xs);
+  white-space: nowrap;
+}
+
 .hunter-shell .admin-tabs .admin-tab:focus-visible {
   outline-offset: -3px;
 }
 
 .hunter-tab-select-wrap {
   display: none;
-  width: 100%;
-  margin-bottom: var(--space-md);
+  flex: 0 1 200px;
+  width: auto;
+  max-width: 200px;
+  margin-bottom: 0;
 }
 
 .hunter-tab-select {
   width: 100%;
   height: var(--min-touch-target);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+}
+
+.hunter-shell .admin-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: auto;
+  margin-left: auto;
+  padding-bottom: 0;
+}
+
+.hunter-shell .admin-refresh {
+  width: var(--space-2xl);
+  height: var(--space-2xl);
+  font-size: var(--text-xs);
 }
 
 /* --- Setup checklist (R33) -------------------------------------------------- */
@@ -1754,15 +1842,37 @@ a.hunter-mailto {
 
 /* --- Responsive & mobile stacking ------------------------------------------- */
 
-/* Eight tabs overflow the strip on a tablet as well as a phone, so the
+/* The tabs overflow the strip on a tablet as well as a phone, so the
    labelled select takes over there, and on any portrait screen. */
 @media (width <= 768px), (orientation: portrait) {
   .hunter-tab-select-wrap {
     display: block;
+    flex: 0 1 180px;
+    max-width: 200px;
+    margin: 0;
   }
 
   .hunter-shell .admin-tabs {
     display: none;
+  }
+
+  .hunter-shell .admin-nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-xs);
+  }
+
+  .hunter-shell .admin-controls {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    width: auto;
+    margin-left: auto;
+    padding-bottom: 0;
   }
 }
 
@@ -1793,4 +1903,376 @@ a.hunter-mailto {
   .hunter-mode {
     border: 1px solid CanvasText;
   }
+}
+
+/* --- Network (R122) and Prep (R123) ---------------------------------------- */
+
+/* Ten tabs need about 1,100px: below that the labelled select takes over. */
+@media (width <= 1180px) {
+  .hunter-tab-select-wrap {
+    display: block;
+    flex: 0 1 180px;
+    max-width: 200px;
+  }
+
+  .hunter-shell .admin-tabs {
+    display: none;
+  }
+}
+
+.hunter-subheading {
+  margin: var(--space-md) 0 var(--space-xs);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-contact-form .hunter-field--wide,
+.hunter-contact-form > .hunter-msg-slot,
+.hunter-contact-form > .hunter-action-row,
+.hunter-contact-log-form .hunter-field--wide {
+  grid-column: 1 / -1;
+  flex: 1 1 100%;
+}
+
+.hunter-contact-form {
+  align-items: start;
+}
+
+.hunter-network-filters {
+  align-items: flex-end;
+  margin-bottom: var(--space-xl);
+}
+
+.hunter-network-filters .hunter-field {
+  position: relative;
+}
+
+.hunter-network-filters .hunter-field > .hunter-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-3xs);
+  white-space: nowrap;
+}
+
+.hunter-network-filters .hunter-check {
+  align-items: center;
+  align-self: flex-end;
+  min-height: var(--min-touch-target);
+}
+
+.hunter-contact-log-form .hunter-field {
+  position: relative;
+}
+
+.hunter-contact-log-form .hunter-field > .hunter-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-3xs);
+  white-space: nowrap;
+}
+
+.hunter-network-filtered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.hunter-network-filtered .admin-btn {
+  min-height: 28px;
+  padding: 2px var(--space-sm);
+  font-size: var(--text-xs);
+}
+
+/* A row's open panel, its error and its edit form take the full row. */
+.hunter-contact > .hunter-msg-slot,
+.hunter-contact > .hunter-contact-panel,
+.hunter-contact > .hunter-contact-form {
+  flex: 1 1 100%;
+}
+
+.hunter-contact-panel {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--wash-sink);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-contact-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-md);
+  font-size: var(--text-sm);
+}
+
+.hunter-contact-notes,
+.hunter-contact-log-note,
+.hunter-prep-answer,
+.hunter-prep-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hunter-contact-log li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-xs);
+}
+
+.hunter-contact-log-when {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hunter-contact-log-note {
+  color: var(--muted);
+}
+
+.hunter-network-add,
+.hunter-network-import,
+.hunter-prep-practice,
+.hunter-prep-brief {
+  margin-top: var(--space-lg);
+}
+
+.hunter-import-errors {
+  margin: 0;
+  padding-left: var(--space-lg);
+  font-size: var(--text-sm);
+}
+
+.hunter-prep-question {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-prep-feedback,
+.hunter-prep-summary {
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  background: var(--wash-sink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.hunter-prep-summary {
+  margin: 0 0 var(--space-md);
+}
+
+.hunter-prep-feedback > p,
+.hunter-prep-summary > p {
+  margin: 0 0 var(--space-xs);
+}
+
+.hunter-prep-star-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-xs);
+}
+
+.hunter-prep-score {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-prep-points,
+.hunter-brief-points,
+.hunter-brief-sources {
+  margin: 0 0 var(--space-sm);
+  padding-left: var(--space-lg);
+}
+
+.hunter-brief-point {
+  margin-bottom: var(--space-xs);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+/* A citation is a real button, styled as a small inline tag: 24px tall at
+   least (WCAG 2.5.8), and still a button to assistive technology. */
+.hunter-cite-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--space-xs);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  background: var(--accent-soft);
+  border: 1px solid var(--control-accent-border);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.hunter-cite-button[aria-expanded="true"] {
+  background: var(--wash-sink);
+}
+
+.hunter-cite-context {
+  margin-top: var(--space-xs);
+  padding: var(--space-sm);
+  background: var(--wash-sink);
+  border-left: 3px solid var(--control-accent-border);
+  border-radius: var(--radius-xs);
+}
+
+.hunter-cite-context > p {
+  margin: 0 0 var(--space-2xs);
+}
+
+.hunter-cite-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hunter-cite-mark {
+  padding: 0 2px;
+  color: var(--text);
+  background: var(--accent-soft);
+  border-radius: 2px;
+  outline: 1px solid var(--control-accent-border);
+}
+
+@media (forced-colors: active) {
+  .hunter-cite-mark {
+    outline-color: Highlight;
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .hunter-cite-button {
+    border-color: ButtonText;
+  }
+}
+
+/* The review card's links and sponsor chip (R125): an empty slot takes no room. */
+.hunter-review-extras:empty {
+  display: none;
+}
+
+.hunter-review-extras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
+}
+
+.hunter-sponsor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.hunter-sponsor-detail {
+  overflow-wrap: anywhere;
+}
+
+.hunter-sponsor-note {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}
+
+/* Phase 3 in the existing tabs (R124, R125): Resumes' experiments and
+   translation, Dashboard's retargeting suggestions, the sponsor filter's
+   note. Reuses the list, check and message rules above. */
+.hunter-experiments-card,
+.hunter-translate-card,
+.hunter-retarget-card {
+  margin-top: var(--space-md);
+}
+
+.hunter-experiment,
+.hunter-retarget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-experiment:last-child,
+.hunter-retarget:last-child {
+  border-bottom: 0;
+}
+
+.hunter-experiment-head,
+.hunter-retarget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.hunter-experiment-name,
+.hunter-retarget-title {
+  margin: 0;
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.hunter-experiment-verdict,
+.hunter-retarget-detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hunter-experiment-verdict {
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-experiment-table th .admin-badge {
+  margin-left: var(--space-xs);
+}
+
+.hunter-translate + .hunter-linkedin {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-translate-result,
+.hunter-linkedin-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
+}
+
+.hunter-check-issues {
+  margin: var(--space-xs) 0 0;
+  padding-left: var(--space-lg);
+}
+
+.hunter-char-count.is-over {
+  color: var(--color-error);
+  font-weight: var(--weight-semibold);
+}
+
+.hunter-linkedin-english-text {
+  margin: var(--space-xs) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hunter-sponsor-empty {
+  flex: 1 1 100%;
 }

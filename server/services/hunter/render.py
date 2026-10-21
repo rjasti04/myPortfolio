@@ -9,6 +9,7 @@ for it is of the bytes actually stored.
 
 import io
 from datetime import datetime, timezone
+from typing import Optional
 
 from docx import Document
 from docx.shared import Pt
@@ -22,7 +23,10 @@ def _dates(start, end) -> str:
     return " - ".join(part for part in (start, end) if part)
 
 
-def render_docx(resume: ResumeStructure) -> bytes:
+def render_docx(resume: ResumeStructure, headings: Optional[dict[str, str]] = None) -> bytes:
+    """`headings` maps an English section heading to the one to print - a
+    translated resume's (R119); any heading it omits stays English."""
+    labels = headings or {}
     document = Document()
     normal = document.styles["Normal"]
     normal.font.name = "Calibri"
@@ -36,12 +40,12 @@ def render_docx(resume: ResumeStructure) -> bytes:
         document.add_paragraph(line)
 
     if resume.summary:
-        document.add_heading("Summary", level=1)
+        document.add_heading(labels.get("Summary", "Summary"), level=1)
         for bullet in resume.summary:
             document.add_paragraph(bullet.text)
 
     if resume.experience:
-        document.add_heading("Experience", level=1)
+        document.add_heading(labels.get("Experience", "Experience"), level=1)
         for role in resume.experience:
             heading = document.add_paragraph()
             heading.add_run(" - ".join(filter(None, [role.title, role.employer]))).bold = True
@@ -52,14 +56,14 @@ def render_docx(resume: ResumeStructure) -> bytes:
                 document.add_paragraph(bullet.text, style="List Bullet")
 
     if resume.projects:
-        document.add_heading("Projects", level=1)
+        document.add_heading(labels.get("Projects", "Projects"), level=1)
         for project in resume.projects:
             document.add_paragraph().add_run(project.name).bold = True
             for bullet in project.bullets:
                 document.add_paragraph(bullet.text, style="List Bullet")
 
     if resume.education:
-        document.add_heading("Education", level=1)
+        document.add_heading(labels.get("Education", "Education"), level=1)
         for entry in resume.education:
             degree = ", ".join(filter(None, [entry.degree, entry.field]))
             document.add_paragraph(" - ".join(filter(None, [degree, entry.institution])))
@@ -67,12 +71,12 @@ def render_docx(resume: ResumeStructure) -> bytes:
                 document.add_paragraph(_dates(entry.start, entry.end))
 
     if resume.certifications:
-        document.add_heading("Certifications", level=1)
+        document.add_heading(labels.get("Certifications", "Certifications"), level=1)
         for cert in resume.certifications:
             document.add_paragraph(" - ".join(filter(None, [cert.name, cert.issuer, cert.date])))
 
     if resume.skills:
-        document.add_heading("Skills", level=1)
+        document.add_heading(labels.get("Skills", "Skills"), level=1)
         document.add_paragraph(", ".join(resume.skills))
 
     properties = document.core_properties

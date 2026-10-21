@@ -8,6 +8,7 @@ from email.message import EmailMessage
 
 import pytest
 from sqlalchemy import func, select
+from structlog.testing import capture_logs
 
 from server.config import settings
 from server.models.hunter import (
@@ -553,3 +554,113 @@ def test_the_inbound_forward_domain_is_plausible():
 def test_the_form_code_extractor_rejects_words(body, expected):
     raw = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code", body=body, dkim="greenhouse-mail.io")
     assert mail_rules.form_code_secret(facts(raw)) == expected
+
+
+# --- portal vendors' sign-in codes (R96) -------------------------------------------------------
+
+
+async def _vendor_account(user_id, email, vendor, host, tenant_id, key):
+    account_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(HunterPortalAccount(
+            id=account_id, user_id=user_id, vendor=vendor, tenant_id=tenant_id, tenant_host=host, portal_key=key,
+            login_email=email, origin="bot_created", state="active", auth_kind="magic_link",
+        ))
+        await db.commit()
+    return account_id
+
+
+async def _codes_of(account_id) -> list:
+    async with db_session() as db:
+        return list((await db.execute(
+            select(HunterMailCode).where(HunterMailCode.portal_account_id == account_id)
+        )).scalars())
+
+
+@pytest.mark.asyncio
+async def test_an_email_code_vendor_sign_in_code_is_stored_for_its_account(async_client, model):
+    account = await _setup(async_client, "mail-oracle-code")
+    host = "eeho.fa.us2.oraclecloud.com"
+    account_id = await _vendor_account(account.user_id, account.email, "oracle", host, "eeho",
+                                       f"oracle:{host}:cx_1")
+    raw = mail(sender="no-reply@oraclecloud.com", subject="Your sign-in code for Acme Careers",
+               body=f"Requisition 20261234.\nYour one-time code is: 518204\nhttps://{host}/hcmUI/CandidateExperience/",
+               dkim="oraclecloud.com")
+    assert (await _process(account, raw)).action == "code_stored"
+    (code,) = await _codes_of(account_id)
+    assert code.kind == "otp" and b"518204" not in code.ciphertext
+    assert len(model) == 0
+
+
+ORACLE_A = "eeho.fa.us2.oraclecloud.com"
+ORACLE_B = "fa-eqfz-saasfaprod1.fa.ocs.oraclecloud.com"
+
+
+def _oracle_code(body, value="518204"):
+    return mail(sender="no-reply@oraclecloud.com", subject="Your sign-in code",
+                body=f"{body}\nYour one-time code is: {value}", dkim="oraclecloud.com")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("named, owner", [("a", "a"), ("b", "b")])
+async def test_an_oracle_code_goes_to_the_tenant_it_names_only(async_client, model, named, owner):
+    # S38/F3: every Oracle tenant mails from oraclecloud.com, so the domain cannot say which.
+    account = await _setup(async_client, f"mail-oracle-tenant-{named}")
+    ids = {
+        "a": await _vendor_account(account.user_id, account.email, "oracle", ORACLE_A, "eeho", f"oracle:{ORACLE_A}:cx"),
+        "b": await _vendor_account(account.user_id, account.email, "oracle", ORACLE_B, "eqfz", f"oracle:{ORACLE_B}:cx"),
+    }
+    host = {"a": ORACLE_A, "b": ORACLE_B}[named]
+    link = f"Sign in at https://{host.upper()}/hcmUI/CandidateExperience/en/sites/CX/my-profile"
+    assert (await _process(account, _oracle_code(link))).action == "code_stored"
+    assert len(await _codes_of(ids[owner])) == 1
+    assert await _codes_of(ids["b" if owner == "a" else "a"]) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [
+    "Thanks for applying to Acme.",  # names neither
+    f"Sign in at https://{ORACLE_A}/ or https://{ORACLE_B}/",  # names both
+    "Your eeho tenant: x" + ORACLE_A,  # a longer host is not this one
+    f"https://{ORACLE_A}.evil.example/hcmUI/",  # nor a host it is the start of
+])
+async def test_an_oracle_code_naming_neither_or_both_tenants_is_stored_for_none(async_client, model, body):
+    account = await _setup(async_client, f"mail-oracle-none-{uuid.uuid4().hex[:6]}")
+    ids = [
+        await _vendor_account(account.user_id, account.email, "oracle", ORACLE_A, "eeho", f"oracle:{ORACLE_A}:cx"),
+        await _vendor_account(account.user_id, account.email, "oracle", ORACLE_B, "eqfz", f"oracle:{ORACLE_B}:cx"),
+    ]
+    with capture_logs() as logs:
+        assert (await _process(account, _oracle_code(body, "640213"))).action == "ignored_unmatched"
+    for account_id in ids:
+        assert await _codes_of(account_id) == []
+    assert await _count(HunterMailCode, account.user_id) == 0
+    assert "640213" not in repr(logs) and ORACLE_A not in repr(logs)
+
+
+@pytest.mark.asyncio
+async def test_an_oracle_code_without_dkim_alignment_is_never_attributed(async_client, model):
+    account = await _setup(async_client, "mail-oracle-nodkim")
+    account_id = await _vendor_account(account.user_id, account.email, "oracle", ORACLE_A, "eeho",
+                                       f"oracle:{ORACLE_A}:cx")
+    raw = mail(sender="no-reply@oraclecloud.com", subject="Your sign-in code",
+               body=f"https://{ORACLE_A}/\nYour one-time code is: 518204", dkim="evil.example")
+    assert (await _process(account, raw)).action != "code_stored"
+    assert await _codes_of(account_id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_mygreenhouse_code_must_name_mygreenhouse(async_client, model):
+    account = await _setup(async_client, "mail-mgh-code")
+    account_id = await _vendor_account(account.user_id, account.email, "mygreenhouse", "my.greenhouse.io", None,
+                                       "mygreenhouse:my.greenhouse.io:")
+    # A Greenhouse form's security code is not MyGreenhouse's: it is left to R67's form-code rule.
+    form = mail(sender="no-reply@us.greenhouse-mail.io", subject="Security code for your application to Acme",
+                body="Copy and paste this code into the security code field: Xk7PqR2m", dkim="greenhouse-mail.io")
+    assert (await _process(account, form)).action == "ignored_unmatched"
+    assert await _codes_of(account_id) == []
+    sign_in = mail(sender="no-reply@greenhouse-mail.io", subject="Your MyGreenhouse sign in code",
+                   body="Your MyGreenhouse code is: 40517733", dkim="greenhouse-mail.io")
+    assert (await _process(account, sign_in)).action == "code_stored"
+    (code,) = await _codes_of(account_id)
+    assert code.kind == "otp"

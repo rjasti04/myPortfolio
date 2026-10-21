@@ -1,4 +1,4 @@
-"""Hunter's 17 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 26 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -19,7 +19,14 @@ HUNTER_TABLES = {
     "applications", "application_events", "ai_usage", "portal_accounts",
     "portal_secrets", "mail_connections", "mail_secrets", "mail_codes",
     "mail_messages", "mail_sender_rules", "status_suggestions",
+    # Phase 3 (spec Revision 4, §3.5).
+    "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
+    "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers",
+    "translations",
 }
+
+# Shared by every user, so no `user_id`: polled boards and public sponsor data.
+GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers"}
 
 # (child table, child column, parent table, ON DELETE) - spec §3. Required
 # parents cascade; optional ones are NO ACTION and the owning service nulls
@@ -45,6 +52,15 @@ USER_COMPOSITE_FKS = [
     ("mail_messages", "application_id", "applications", None),
     ("mail_messages", "portal_account_id", "portal_accounts", None),
     ("status_suggestions", "application_id", "applications", "CASCADE"),
+    # Phase 3.
+    ("resume_experiments", "search_id", "searches", None),
+    ("resume_experiments", "winner_document_id", "documents", None),
+    ("applications", "resume_experiment_id", "resume_experiments", None),
+    ("contact_interactions", "contact_id", "contacts", "CASCADE"),
+    ("contact_interactions", "application_id", "applications", None),
+    ("interview_sessions", "application_id", "applications", "CASCADE"),
+    ("company_briefs", "application_id", "applications", "CASCADE"),
+    ("translations", "source_document_id", "documents", None),
 ]
 
 
@@ -59,7 +75,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 17
+    assert len(tables) == 26
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -84,9 +100,11 @@ def test_index_and_constraint_names_are_unique_across_both_schemas():
     assert duplicates == []
 
 
-def test_every_hunter_table_but_boards_belongs_to_a_user():
-    for name, table in _hunter_tables().items():
-        if name == "boards":
+def test_every_hunter_table_but_the_global_ones_belongs_to_a_user():
+    tables = _hunter_tables()
+    assert GLOBAL_TABLES <= set(tables)
+    for name, table in tables.items():
+        if name in GLOBAL_TABLES:
             assert "user_id" not in table.c
             continue
         column = table.c.user_id
@@ -142,11 +160,11 @@ def test_child_fks_are_user_composite(child, column, parent, ondelete):
 
 def test_no_hunter_child_references_a_user_owned_parent_by_id_alone():
     """A single-column FK to a user-owned table would let a background job
-    attach a row to another user's parent; only `boards` is shared."""
+    attach a row to another user's parent; only the global tables are shared."""
     for name, table in _hunter_tables().items():
         for constraint in table.foreign_key_constraints:
             referred = constraint.referred_table
-            if referred.schema != HUNTER_SCHEMA or referred.name == "boards":
+            if referred.schema != HUNTER_SCHEMA or referred.name in GLOBAL_TABLES:
                 continue
             assert "user_id" in [c.name for c in constraint.columns], (
                 f"{name}.{[c.name for c in constraint.columns]} -> {referred.name} omits user_id"
@@ -157,19 +175,21 @@ def test_no_hunter_child_references_a_user_owned_parent_by_id_alone():
         for name, table in _hunter_tables().items()
         for constraint in table.foreign_key_constraints
         if constraint.referred_table.schema == HUNTER_SCHEMA
-        and constraint.referred_table.name != "boards"
+        and constraint.referred_table.name not in GLOBAL_TABLES
     }
     assert found == declared
 
 
 def test_partial_unique_indexes_hold_on_both_dialects():
     """One active master, one submitting application, one current secret per
-    account+kind+label - each a partial index that SQLite must enforce too."""
+    account+kind+label, one active resume experiment - each a partial index
+    that SQLite must enforce too."""
     tables = _hunter_tables()
     for table, index_name in (
         ("documents", "uq_hunter_documents_one_active"),
         ("applications", "uq_hunter_applications_one_submitting"),
         ("portal_secrets", "uq_hunter_portal_secrets_one_current"),
+        ("resume_experiments", "uq_hunter_resume_experiments_one_active"),
     ):
         index = next(i for i in tables[table].indexes if i.name == index_name)
         assert index.unique

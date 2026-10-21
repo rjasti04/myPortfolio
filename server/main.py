@@ -16,7 +16,12 @@ from server.routes import (
     hunter_automation_routes,
     hunter_discovery_routes,
     hunter_export_routes,
+    hunter_insights_routes,
+    hunter_language_routes,
+    hunter_network_routes,
+    hunter_prep_routes,
     hunter_routes,
+    hunter_sponsor_routes,
     system_routes,
     dev_routes,
 )
@@ -150,6 +155,12 @@ routers = [
     hunter_routes.callback_router,
     hunter_automation_routes.router,
     hunter_discovery_routes.router,
+    # Phase 3 (spec §2.1b): each staff-only on the router, like the four above.
+    hunter_insights_routes.router,
+    hunter_network_routes.router,
+    hunter_prep_routes.router,
+    hunter_sponsor_routes.router,
+    hunter_language_routes.router,
     system_routes.router,
     dev_routes.router,
 ]

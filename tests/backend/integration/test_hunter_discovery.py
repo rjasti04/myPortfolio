@@ -14,13 +14,16 @@ from datetime import timedelta
 
 import httpx
 import pytest
+import pytest_asyncio
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from server.config import settings
-from server.models.hunter import HunterApplication, HunterBoard, HunterPosting, HunterProfile, HunterSearch
+from server.models.hunter import (
+    HunterApplication, HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterSponsorEmployer, HunterSponsorImport,
+)
 from server.schemas.hunter import SearchCriteria
-from server.services.hunter import discovery, fetch, postings
+from server.services.hunter import discovery, fetch, postings, sponsors
 from server.services.hunter.common import utcnow
 from tests.backend.hunter_helpers import db_session, make_account
 
@@ -297,9 +300,13 @@ async def test_a_posting_no_longer_listed_is_closed_and_one_listed_again_is_reli
         ({"hide_ghost": False}, False,
          {"content": EVERGREEN_JD, "first_published": "2026-01-01T00:00:00Z"}, "discovered", None),
         ({"require_salary": True}, True, {}, "filtered_out", "salary_missing"),
+        # R118's filter is a no-op while no sponsor data is loaded.
+        ({"require_sponsor": True}, True, {}, "queued", None),
     ],
 )
 async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_queue, job, status, reason):
+    # Sponsor rows another test left behind would make `require_sponsor` live.
+    await clear_sponsors()
     tok = token()
     account, _ = await staff_with_search(
         async_client, "disc-filter", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=auto_queue, **criteria
@@ -309,6 +316,128 @@ async def test_each_filter_and_auto_queue_outcome(async_client, criteria, auto_q
     await run(vendor, utcnow())
     [(posting, application)] = await rows(account.user_id)
     assert (application.status, application.block_reason) == (status, reason)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("require_sponsor, status, reason", [(True, "filtered_out", "sponsor_unknown"), (False, "queued", None)])
+async def test_the_sponsor_hook_runs_only_for_a_search_that_requires_a_sponsor(
+    async_client, monkeypatch, require_sponsor, status, reason
+):
+    """The wiring: `sponsors.filter_reason` is asked after R80's filters and
+    only when the search sets `require_sponsor`; its reason is the block reason."""
+    from server.services.hunter import sponsors
+
+    asked = []
+
+    async def unknown(db, company_key):
+        asked.append(company_key)
+        return "sponsor_unknown"
+
+    monkeypatch.setattr(sponsors, "filter_reason", unknown)
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-sponsor", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=True,
+        require_sponsor=require_sponsor,
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(451)])
+    await run(vendor, utcnow())
+    [(posting, application)] = await rows(account.user_id)
+    assert (application.status, application.block_reason) == (status, reason)
+    assert asked == ([posting.company_key] if require_sponsor else [])
+
+
+# --- R118: the sponsor filter with real sponsor data ---------------------------------------------
+#
+# The sponsor tables are global, so each test empties them before and after:
+# the parametrised case above relies on "no data loaded" meaning a no-op.
+
+
+async def clear_sponsors():
+    async with db_session() as db:
+        await db.execute(delete(HunterSponsorEmployer))
+        await db.execute(delete(HunterSponsorImport))
+        await db.commit()
+
+
+@pytest_asyncio.fixture
+async def sponsor_data(tmp_path):
+    """Loads the named employers as one hub year through the CLI's import."""
+
+    async def load(*names):
+        path = tmp_path / "hub.csv"
+        path.write_text(
+            "Employer,Initial Approval,Initial Denial,Continuing Approval,Continuing Denial\n"
+            + "".join(f"{name},3,0,1,0\n" for name in names),
+            encoding="utf-8",
+        )
+        await sponsors.import_file(db_session, source="uscis_hub", fiscal_year=2025, path=str(path))
+
+    await clear_sponsors()
+    yield load
+    await clear_sponsors()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "loaded, status, reason",
+    [
+        # `acme` is exact for Acme and a shorter likely match for Acme Payments.
+        (("Acme Inc",), "queued", None),
+        # A longer loaded name is a likely match for both.
+        (("Acme Payments Holdings",), "queued", None),
+        (("Globex", "Initech"), "filtered_out", "sponsor_unknown"),
+    ],
+)
+async def test_require_sponsor_filters_with_data_loaded(async_client, sponsor_data, loaded, status, reason):
+    await sponsor_data(*loaded)
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-sponsor-data", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=True,
+        require_sponsor=True,
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(461), gh_job(462, company_name="Acme Payments")])
+    await run(vendor, utcnow())
+    found = await rows(account.user_id)
+    assert [(p.company_key, a.status, a.block_reason) for p, a in found] == [
+        ("acme", status, reason), ("acme-payments", status, reason),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_require_sponsor_does_nothing_without_data(async_client, sponsor_data):
+    tok = token()
+    account, _ = await staff_with_search(
+        async_client, "disc-sponsor-none", boards=[{"ats": "greenhouse", "token": tok}], auto_queue=True,
+        require_sponsor=True,
+    )
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(471, company_name="Umbrella")])
+    await run(vendor, utcnow())
+    [(_, application)] = await rows(account.user_id)
+    assert (application.status, application.block_reason) == ("queued", None)
+
+
+@pytest.mark.asyncio
+async def test_require_sponsor_never_filters_a_pasted_link(async_client, sponsor_data, monkeypatch):
+    async def refuse(url, **kwargs):
+        raise postings.FetchRefused("test")
+
+    monkeypatch.setattr(postings, "guarded_get", refuse)
+    await sponsor_data("Globex")
+    account, _ = await staff_with_search(
+        async_client, "disc-sponsor-paste", boards=[{"ats": "greenhouse", "token": token()}], auto_queue=True,
+        require_sponsor=True,
+    )
+    response = await async_client.post(
+        "/api/hunter/links",
+        json={"url": "https://boards.greenhouse.io/umbrella/jobs/4012399", "via": "paste", "title": "Backend Engineer",
+              "text": JD * 2},
+        headers=account.headers,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] != "filtered_out" and response.json()["block_reason"] != "sponsor_unknown"
 
 
 def lever_job(n, minimum=90000, maximum=120000, currency="USD", interval="per-year-salary"):

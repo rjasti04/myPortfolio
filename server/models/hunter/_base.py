@@ -101,7 +101,7 @@ OptionalSealedMixin = _sealed_mixin(nullable=True)
 APPLY_MODES = ("copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused")
 TARGETS = (
     "greenhouse", "lever", "ashby", "workday", "linkedin", "indeed",
-    "icims", "taleo", "smartrecruiters", "other",
+    "icims", "taleo", "smartrecruiters", "successfactors", "oracle", "other",
 )
 # Phase 2 states are in the constraint so the Phase-2 revision does not have to
 # rewrite it; no Phase-1 code path enters them.

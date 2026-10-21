@@ -32,7 +32,7 @@ from server.models.hunter import HunterApplication, HunterPosting, HunterProfile
 from server.models.user import User
 from server.schemas.hunter import LinkIn, LinkOut, PostingOut, PostingsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, catalog, filters, fit, links, pipeline
+from server.services.hunter import budget, catalog, filters, fit, links, pipeline, sponsors
 from server.services.hunter import documents as documents_service
 from server.services.hunter import profile as profile_service
 from server.services.hunter import searches as searches_service
@@ -522,7 +522,7 @@ async def ingest(
 
 # The values of `postings.source_kind` the intake writes. `job_alert` is the
 # mail path (R78) and is not on the public `LinkIn.via`.
-INTAKE_VIAS = ("paste", "share_target", "bookmarklet", "job_alert")
+INTAKE_VIAS = ("paste", "share_target", "bookmarklet", "extension", "job_alert")
 # Never fetched from an alert: Indeed never is (R15), and LinkedIn's one guest
 # GET is for a link the user chose, not for every job in a digest.
 ALERT_UNFETCHED_TARGETS = ("linkedin", "indeed")
@@ -708,8 +708,8 @@ async def ingest_discovered(
 ) -> Optional[HunterApplication]:
     """A posting found on a polled board, and its application (R77, R80).
 
-    The application is `filtered_out` with the filter's code when the ghost
-    or salary filters refuse it, `queued` when the search auto-queues and it
+    The application is `filtered_out` with the filter's code when the ghost,
+    salary or sponsor filters refuse it, `queued` when the search auto-queues and it
     has a description, `discovered` otherwise. None when the user already has
     the posting (the canonical key is unique per user). The caller commits.
     """
@@ -775,8 +775,15 @@ async def ingest_discovered(
         await score_fit(db, user, posting, application)
     facts = await label_ghost(db, posting, now=now)
     verdict = filters.evaluate(facts, criteria, user_pasted=False)
+    # R118, after R80's filters: a search that requires a sponsor drops a
+    # company with no sponsor record (a no-op while no sponsor data is loaded).
+    sponsor_reason = None
+    if not verdict.filtered_out and criteria.get("require_sponsor", False):
+        sponsor_reason = await sponsors.filter_reason(db, posting.company_key)
     if verdict.filtered_out:
         await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=verdict.reason_code)
+    elif sponsor_reason is not None:
+        await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=sponsor_reason)
     elif search.auto_queue and posting.jd_text:
         await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
     return application

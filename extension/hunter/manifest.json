@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Hunter",
+  "short_name": "Hunter",
+  "version": "1.0.0",
+  "description": "Send the job page you are on, or a job link you right-click, to your Hunter pipeline. Reads nothing on the page.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Send to Hunter",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Send this page to Hunter"
+    }
+  },
+  "permissions": ["activeTab", "contextMenus", "storage"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

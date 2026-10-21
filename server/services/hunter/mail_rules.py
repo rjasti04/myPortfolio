@@ -79,6 +79,10 @@ _RULES: list[tuple[str, str, re.Pattern]] = [
     ("verification", "verify-email", re.compile(
         r"verify your (email|e-mail|account)|confirm your (email|e-mail|account)|verification code|"
         r"one[- ]time (pass)?code|your (security|login|access) code|activate your (candidate )?account", re.I)),
+    # An email-code portal's sign-in mail (Oracle Recruiting Cloud, MyGreenhouse; R96),
+    # modelled from public documentation.
+    ("verification", "sign-in-code", re.compile(
+        r"sign[- ]?in code|log[- ]?in code|one[- ]time (pin|password)|verification pin", re.I)),
     ("offer", "offer-letter", re.compile(
         r"pleased to (extend|offer)|offer letter|job offer|offer of employment|extend (you )?an offer", re.I)),
     ("rejection", "regret", re.compile(

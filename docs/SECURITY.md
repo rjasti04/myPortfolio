@@ -746,8 +746,9 @@ script.
 | `login.microsoftonline.com`, `graph.microsoft.com` | Token exchange and refresh; read-only Outlook mail (`Mail.Read`) | Fixed URLs; a delta `nextLink` or `deltaLink` is followed only if it points back at Graph |
 | The hosts in `HUNTER_IMAP_ALLOWED_HOSTS` | App-password mailboxes | The allowlist and port 993 |
 | SQS and S3 | Forward-only inbound mail | The configured queue, and the bucket its notifications name |
-| Bedrock | Resume parse, tailoring, the mail fallback | `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots |
-| The employer's application page (Greenhouse, Lever, Ashby and Workday hosts), from the **worker**, not the API | Filling and submitting an approved application | The adapter's declared hosts only, enforced on each request and redirect hop and again on the page itself - see **Browser worker** below |
+| `en.wikipedia.org/api/rest_v1/page/summary/*` | Phase 3's one new egress: the company's summary as an optional source of a company brief (`services/hunter/briefs.py`) | The same guard; `fetch.host_allowed` admits that host for that path prefix only, and nothing at all while `HUNTER_WIKIPEDIA_ENABLED` is off. A disambiguation page, a non-200, a refusal or any failure means the brief is built without it. A note's `url` and a contact's `linkedin_url` are stored as labels and never fetched |
+| Bedrock | Resume parse, tailoring, the mail fallback, and Phase 3's practice questions and feedback, briefs, translations and LinkedIn text | `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots |
+| The employer's application page (Greenhouse, Lever, Ashby and Workday hosts, and with Phase 3 the experimental iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse hosts in `portal_vendors.py`), from the **worker**, not the API | Filling and submitting an approved application | The adapter's declared hosts only, enforced on each request and redirect hop and again on the page itself - see **Browser worker** below |
 
 **AI.** A job description is untrusted text. The tailoring prompt quotes it
 between markers as data, the model's output is schema-validated, and the
@@ -1030,6 +1031,93 @@ Fetched URLs are logged without their query strings. The worker logs ids,
 kinds, outcomes and reason codes, never an answer, a code, a URL query string, a
 lease token or an exception message, which may quote any of them.
 
+**Phase-3 portal vendors (experimental).** `services/hunter/portal_vendors.py`
+adds iCIMS, SAP SuccessFactors, Oracle Taleo, Oracle Recruiting Cloud and
+MyGreenhouse to the machinery above and widens none of its controls. Each is
+dark until the operator's `HUNTER_WORKER_ENABLED` and
+`HUNTER_PORTAL_AUTOMATION_ENABLED`, then needs the user's own opt-in **per
+vendor** with a consent to that vendor's own wording (its version is a date plus
+8 hex of the text's sha256, it lasts 30 days, and a consent to one vendor never
+counts for another), a step-up to enable, and the account's bot access, itself
+a step-up. One login attempt per task, reported on every path; no CAPTCHA or
+second factor is ever solved; consent boxes on a portal are ticked only for an
+operator-reviewed text hash. Oracle and MyGreenhouse sign in with a code the
+portal mails to the user's connected mailbox, and their accounts hold no
+password at all (`auth_kind='magic_link'`). The worker gets that code only
+through the broker's `mail_code`, and the controls do not rest on anything the
+worker can write:
+
+- **One code per attempt.** `portal_credentials('login')` stamps
+  `portal_accounts.sign_in_started_at` in the same conditional UPDATE that spends
+  the attempt; neither it nor `sign_in_code_taken_at` is in any worker column
+  grant. A code is released only if it was received after that stamp, within 15
+  minutes of it, and only by an atomic stamp of `sign_in_code_taken_at` (one row
+  or `login_blocked`), so two concurrent requests, or a worker that rewrites its
+  own `last_login_at`, still get at most one code. The unreported-login sweep
+  ages a spent attempt by the same broker stamp.
+- **The right tenant.** An Oracle code mail is attributed to an account only when
+  its DKIM-aligned sender is in Oracle's domains **and** it names that account's
+  full tenant host; a mail naming more than one is stored for none.
+- **The right host.** Oracle's host rule is Recruiting Cloud's tenant shape
+  (`{pod}.fa.{dc}.oraclecloud.com`), refuses Object Storage and other shared OCI
+  service hosts, and needs a path starting with `/hcmUI/CandidateExperience/`, so
+  a pre-authenticated object URL cannot pose as a tenant; SuccessFactors, whose
+  `careerN` hosts serve every SAP customer, also binds the page to the account's
+  `company` before anything is typed or clicked.
+
+MyGreenhouse is status-only: its rows go to the broker's `portal_status_rows`,
+which passes the same per-vendor gate (switch, opt-in and consent, bot access),
+matches them to the user's own Greenhouse applications and writes **pending**
+suggestions the autopilot never applies. Every non-Workday host rule and sender
+domain is modelled from public documentation and fixtures, never a live tenant.
+
+**Browser extension (ADR-029).** `extension/hunter/` is a Manifest V3 extension
+that holds **no credential**. Its permissions are exactly `activeTab`,
+`contextMenus` and `storage`, with no host permissions, content scripts,
+`scripting`, web-accessible resources or `externally_connectable`, and its
+pages' CSP is `script-src 'self'; object-src 'none'`. The toolbar button or a
+right-clicked link opens `{origin}/hunter.html?url=&title=&source=extension` - the
+existing share target - in a new tab, where the page's own session and role gate
+do the intake (`via: "extension"`). It makes no request, injects no script and
+reads no page on any site, LinkedIn and Indeed included; only the tab's URL and
+title, granted for that click, leave the browser. The origin it opens is set in
+its options (`chrome.storage.sync`): `https://` hosts, or `http://localhost` and
+`127.0.0.1` for development.
+
+**Contacts (third-party personal data).** The Network tab's contacts are people
+the user knows, entered by the user or imported from a CSV the user exported
+(LinkedIn's `Connections.csv` included). Hunter finds no one: there is no email
+finder or enrichment. A contact never reaches Bedrock, a `linkedin_url` (exactly
+`https://www.linkedin.com/in/…`) is stored and never fetched, outreach is a
+fixed-template draft with a `mailto:` the user sends from their own client, and
+nothing is sent by Hunter. The import is capped at 1 MB and 2,000 rows (and
+2,000 contacts per user), decoded as UTF-8 only and parsed by the stdlib `csv`
+module; cells are stored as typed, so any future contact export must neutralise
+formula-leading cells as the vault export does. Every contact response is
+`no-store`, and the tables are forbidden to `hunter_worker`.
+
+**Deterministic checks on AI output.** Phase 3's model output is advisory and
+checked by code, not by another model: a brief keeps a bullet only when its
+quote (8-300 characters) is found in the named source's stored text
+(`citations.py`); a translation is checked for every number (locale forms
+normalised), every protected entity verbatim and a length ratio
+(`translate_check.py`); LinkedIn text is checked for numbers and organisations
+the resume does not contain and for its length limits (`linkedin_text.py`). A
+failed translation or LinkedIn check stores `passed=false` with its issues
+rather than blocking. Practice feedback has no answer field, and an `answer` or
+`sample_answer` key from the model is dropped. Every prompt is server-owned
+(ADR-023) and every call goes through the per-user budget plus the per-day caps
+`HUNTER_PREP_SESSIONS_PER_DAY`, `HUNTER_BRIEFS_PER_DAY` and
+`HUNTER_TRANSLATIONS_PER_DAY`.
+
+**Sponsor data.** `hunter.sponsor_imports` and `sponsor_employers` hold public
+USCIS and DOL figures, global and written only by the operator's CLI
+(`python -m server.services.hunter.sponsors import`, run in a shell on the API
+host with the API's environment; no route writes them and no upload exists). The
+CLI streams a local CSV, refuses an unknown header layout without writing, and
+replaces one source and year in a transaction. The lookup returns a labelled
+`exact`/`likely` match with a disclaimer that it is not legal advice.
+
 **Operator access.** The operator runs the service and its KMS keys, so they
 can technically decrypt what is stored. Hunter does not pretend otherwise: the
 vault and mail screens show `operator_access_notice` before anything is saved,
@@ -1057,6 +1145,9 @@ and `/privacy` says the same.
 | Hunter's non-browser background work runs in the API process | The mail sync, retention, autopilot, discovery and broker loops share the API's instance role, so a compromise of any reaches KMS. Only the browser is outside it | The one process that runs untrusted pages is outside it (ADR-028); a separate unit for the rest is not planned |
 | A compromised worker can still act on what is already approved | It can fill and submit applications the user has approved and scheduled, early, read the documents and plans of every user, and write ledger rows of the few kinds the insert trigger allows. It cannot approve, resubmit, write `submitted` itself (only the broker's `complete_submission` does, and it takes the worker's report on trust), read a mailbox token or a vault entry other than a portal credential (next row), or reach the API's environment | The grants and triggers bound it; an application is sent only with the user's own approval or an autopilot approval inside the auto-mode gates |
 | A compromised worker can lease and drive any consented portal account | Its database role can claim an account job (`UPDATE` of a `portal_accounts` row's lease columns), and the broker releases a credential to whoever holds a live lease on the account, so a worker that is not running a real job can obtain the per-site password of any account whose user has Workday automation on with live consent and bot access enabled | Off unless the operator, the user and the account each opt in; the release is for the tenant's exact origin only, the password is generated for that site and never the account's own, a login spends the account's one attempt, and every release writes `hunter.portal.credentials_released` |
+| Phase-3 portal checks race the page | The worker re-checks the origin, SuccessFactors' `company` and a consent box's text immediately before each credential, field, tick and click, but a hostile page can still act in the gap between a check and the action after it | The same model as Phase 2's origin re-check; the unit's `IPAddressDeny`, one attempt per task and per-vendor consent bound what a lost race can reach. Workday's own create-account consent tick still reads its label once, before the credentials are typed (a Phase-2 path the generic driver no longer shares) |
+| A hand-written portal consent can be refused or skipped | The store claims account work only for a consent stored as the API writes it (`isoformat()` UTC, at most 40 characters, not in the future); a non-UTC or junk value is never claimed, and more than 8 such rows ahead in the queue can delay one pass | Fails closed by design: only the API writes `portal_automation`, and always in that form |
+| Dynamic portal pages go to the user more often | The stage walk re-scans an agreement before ticking it and ends with `form_changed` on any shift, and a status check releases its account with the next check on every path after its one sign-in | Accepted: a manual application is the cheaper failure than an unreviewed tick or a second mailed code |
 | A DKIM pass proves a signing domain, not a recipient or freshness | A genuine message from a plausible sender can be replayed to a connected mailbox and pass, and there is no check of the To address | Accepted: a status change still needs an exact match from a plausible sender, so a replay can at most repeat what a real mail said, and a code is single-use and expires after 900 seconds |
 | The form security-code heuristic is a guess | `mail_rules._wordish` and `_looks_like_code` decide what a code looks like: a digit-less code counts only when the mail labels it and it is a 6-12 letter mixed-case run that does not read as words, so an unusual code can be missed and an odd token accepted | A code is read only from a DKIM-aligned sender on a vendor's allowlist, for exactly one submitting application, and released once to that application (`code_host_mismatch` otherwise) |
 | Workday data entered in the portal cannot be recalled | Each stage is saved to the tenant (Save and Continue) before the adapter's `pre_click` check, so a refusal there, or a failed submit, leaves what was typed on the employer's side | No application is submitted before the final click, which is journaled first; the values entered are those the user's profile and saved answers supply |
@@ -1142,6 +1233,25 @@ Before merging anything that touches these areas:
       autopilot is one named reason in `autopilot.auto_approve_reason`. A
       consent text is never added to `HUNTER_PORTAL_CONSENT_SHA256` unread, and
       nothing may solve a CAPTCHA or retry a login.
+- [ ] **New portal vendor?** One entry in `portal_vendors.VENDORS` with its own
+      consent text (never reuse another vendor's), a host rule that refuses the
+      vendor's own marketing hosts, and a matching worker adapter; it stays
+      `experimental`, dark behind both switches, per-vendor consent and step-up,
+      and an email code only ever comes through the broker's `mail_code`.
+- [ ] **Touching `extension/hunter/`?** Permissions stay exactly `activeTab`,
+      `contextMenus`, `storage`, with no host permission, content script,
+      `scripting` or credential; it opens the share target and reads no page
+      (`frontend/tests/hunter-extension.test.js`, ADR-029).
+- [ ] **Touching contacts?** No contact field reaches Bedrock or any outbound
+      request, a URL is stored and never fetched, drafts are never sent, the
+      import caps hold, and any new export neutralises formula-leading cells.
+- [ ] **New AI feature or source?** A server-owned prompt through
+      `budget.run_metered`, a per-day cap, and a deterministic check of the
+      output; a new fetched source is one allowlisted host and path in
+      `fetch.host_allowed` behind its own switch, added to the egress table.
+- [ ] **Touching the sponsor CLI or tables?** Operator-run only, public data
+      only, no HTTP write path, an unknown layout refused before anything is
+      written.
 - [ ] **New export column or format?** Every text cell goes through
       `vault.csv_safe`, and the column list stays free of answers, credentials,
       vault or portal data and mail.
