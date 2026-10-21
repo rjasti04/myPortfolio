@@ -92,7 +92,7 @@ const ABOUT_FIELDS = [
   ["current_title", "Current title", "text", "organization-title"],
 ];
 const HINTS = {
-  phone_e164: 'International format with the country code, e.g. "+1 617 555 0100".',
+  phone_e164: 'e.g. "+1 617 555 0100".',
 };
 
 const regionNames = (() => {

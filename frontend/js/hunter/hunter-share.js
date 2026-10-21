@@ -270,10 +270,31 @@ export function createShare(ctx) {
       const urlInput = input("url", { name: "url", required: true, placeholder: "Posting address", autocomplete: "off" });
       const status = el("div", "hunter-msg-slot");
       const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
+      const paste = button("Paste", { variant: "outline", iconName: "copy", type: "button", className: "hunter-paste-btn" });
+      paste.setAttribute("title", "Paste posting link from clipboard");
+      paste.addEventListener("click", async () => {
+        try {
+          if (navigator?.clipboard?.readText) {
+            const clipText = await navigator.clipboard.readText();
+            const extracted = firstHttpsUrl({ url: clipText }) || (httpUrl((clipText || "").trim()) ? (clipText || "").trim() : null);
+            if (extracted) {
+              urlInput.value = extracted;
+              urlInput.removeAttribute("aria-invalid");
+              ctx.announce?.("Pasted link from clipboard", "info");
+            } else {
+              urlInput.focus();
+            }
+          } else {
+            urlInput.focus();
+          }
+        } catch {
+          urlInput.focus();
+        }
+      });
       form.append(
         field("Job posting link", urlInput, {
           hint: "Paste the posting's address. Hunter fetches it and adds it to the board.",
-          action: add,
+          action: [paste, add],
         })
       );
       form.addEventListener("submit", async (event) => {

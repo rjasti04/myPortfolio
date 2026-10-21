@@ -147,7 +147,9 @@ export function createPrep(root, ctx = {}) {
     list("Strengths", feedback.strengths);
     list("To improve", feedback.improvements);
     if (feedback.outline_hint) {
-      box.append(el("p", "hunter-label", "Outline to try (STAR)"), el("p", "hunter-prep-hint", feedback.outline_hint));
+      const starHead = el("div", "hunter-prep-star-head");
+      starHead.append(el("span", "hunter-label", "Outline to try (STAR)"), badge("STAR Method", "info"));
+      box.append(starHead, el("p", "hunter-prep-hint", feedback.outline_hint));
     }
     return box;
   }

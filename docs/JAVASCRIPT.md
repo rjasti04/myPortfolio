@@ -1735,7 +1735,7 @@ builds the automation terms and the follow-up draft. Covered by
 `frontend/tests/hunter-stepup.test.js` (a grant, a cancel, the in-flight lock) and
 exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
-### `hunter-pipeline.js` (604 lines)
+### `hunter-pipeline.js` (643 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake, the approval card, the checklist, the inboxes, "Follow-ups due" and the
@@ -1836,7 +1836,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (884 lines)
+### `hunter-review.js` (898 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -2274,7 +2274,7 @@ return names no provider, so each of the server's 8 reasons is worded through
 `OAUTH_REASONS` for Google and Microsoft alike; an unknown one gets a generic line.
 Covered by `frontend/tests/hunter-mail.test.js` ("email settings" and "Microsoft mail").
 
-### `hunter-share.js` (317 lines)
+### `hunter-share.js` (338 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to
@@ -2371,7 +2371,7 @@ Every value reaches the page through `textContent`, a stale response is dropped 
 sequence number, a denial clears the tab, and nothing is stored in the browser.
 Covered by `frontend/tests/hunter-network.test.js`.
 
-### `hunter-prep.js` (744 lines)
+### `hunter-prep.js` (746 lines)
 
 `createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
 cited company briefs for one application; it returns `{load, clear, choose}`. A

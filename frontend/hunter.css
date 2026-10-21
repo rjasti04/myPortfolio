@@ -72,7 +72,7 @@
   flex-direction: column;
   gap: var(--space-3xs);
   padding: var(--space-sm) var(--space-md);
-  background: var(--glass-sheen), var(--wash-raise);
+  background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-rim), var(--elev-1);
@@ -346,6 +346,13 @@
   gap: var(--space-lg);
 }
 
+.hunter-triage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+
 .hunter-list {
   display: flex;
   flex-direction: column;
@@ -475,6 +482,13 @@
 
 .hunter-tile-btn:hover {
   border-color: var(--control-accent-border);
+}
+
+.hunter-tile-btn:focus-visible,
+.hunter-kanban-card:focus-visible,
+.hunter-next-step button:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 2px;
 }
 
 .hunter-tile-title {
@@ -649,6 +663,20 @@
   border-top: 1px solid var(--border);
 }
 
+.hunter-review-card .hunter-next {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--space-sm) var(--space-md);
+  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) var(--space-sm);
+  background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--elev-1);
+}
+
 .hunter-link {
   display: inline-flex;
   align-items: center;
@@ -738,6 +766,13 @@
   font-weight: var(--weight-semibold);
 }
 
+.hunter-claims-shield {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
 /* The next-step panel leads the card, so its sentence reads as the lead. */
 .hunter-next-text {
   margin: 0;
@@ -771,6 +806,13 @@
 .hunter-masked {
   color: var(--muted);
   letter-spacing: var(--tracking-caps);
+}
+
+.hunter-kms-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  font-size: var(--text-2xs);
 }
 
 .hunter-events li {
@@ -1389,21 +1431,65 @@ a.hunter-mailto {
   outline-offset: 3px;
 }
 
+.hunter-shell .admin-nav {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.hunter-shell .admin-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: var(--space-3xs);
+  margin-bottom: -1px;
+}
+
+.hunter-shell .admin-tab {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  padding: var(--space-xs) var(--space-sm);
+  gap: var(--space-2xs);
+  white-space: nowrap;
+}
+
 .hunter-shell .admin-tabs .admin-tab:focus-visible {
   outline-offset: -3px;
 }
 
 .hunter-tab-select-wrap {
   display: none;
-  width: 100%;
-  margin-bottom: var(--space-md);
+  flex: 0 1 200px;
+  width: auto;
+  max-width: 200px;
+  margin-bottom: 0;
 }
 
 .hunter-tab-select {
   width: 100%;
   height: var(--min-touch-target);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+}
+
+.hunter-shell .admin-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: auto;
+  margin-left: auto;
+  padding-bottom: 0;
+}
+
+.hunter-shell .admin-refresh {
+  width: var(--space-2xl);
+  height: var(--space-2xl);
+  font-size: var(--text-xs);
 }
 
 /* --- Setup checklist (R33) -------------------------------------------------- */
@@ -1759,10 +1845,32 @@ a.hunter-mailto {
 @media (width <= 768px), (orientation: portrait) {
   .hunter-tab-select-wrap {
     display: block;
+    flex: 0 1 180px;
+    max-width: 200px;
+    margin: 0;
   }
 
   .hunter-shell .admin-tabs {
     display: none;
+  }
+
+  .hunter-shell .admin-nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-xs);
+  }
+
+  .hunter-shell .admin-controls {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    width: auto;
+    margin-left: auto;
+    padding-bottom: 0;
   }
 }
 
@@ -1801,6 +1909,8 @@ a.hunter-mailto {
 @media (width <= 1180px) {
   .hunter-tab-select-wrap {
     display: block;
+    flex: 0 1 180px;
+    max-width: 200px;
   }
 
   .hunter-shell .admin-tabs {
@@ -1828,7 +1938,38 @@ a.hunter-mailto {
 }
 
 .hunter-network-filters {
-  margin-bottom: var(--space-md);
+  align-items: flex-end;
+  margin-bottom: var(--space-xl);
+}
+
+.hunter-network-filters .hunter-field {
+  position: relative;
+}
+
+.hunter-network-filters .hunter-field > .hunter-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-3xs);
+  white-space: nowrap;
+}
+
+.hunter-network-filters .hunter-check {
+  align-items: center;
+  align-self: flex-end;
+  min-height: var(--min-touch-target);
+}
+
+.hunter-contact-log-form .hunter-field {
+  position: relative;
+}
+
+.hunter-contact-log-form .hunter-field > .hunter-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: var(--space-3xs);
+  white-space: nowrap;
 }
 
 .hunter-network-filtered {
@@ -1838,6 +1979,12 @@ a.hunter-mailto {
   gap: var(--space-sm);
   margin: 0 0 var(--space-sm);
   font-size: var(--text-sm);
+}
+
+.hunter-network-filtered .admin-btn {
+  min-height: 28px;
+  padding: 2px var(--space-sm);
+  font-size: var(--text-xs);
 }
 
 /* A row's open panel, its error and its edit form take the full row. */
@@ -1922,6 +2069,14 @@ a.hunter-mailto {
 
 .hunter-prep-feedback > p,
 .hunter-prep-summary > p {
+  margin: 0 0 var(--space-xs);
+}
+
+.hunter-prep-star-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
   margin: 0 0 var(--space-xs);
 }
 

@@ -139,6 +139,14 @@ export function createReview(root, ctx) {
   const messages = el("div", "hunter-msg-slot");
 
   root.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !root.hidden) {
+      const approve = root.querySelector("#hunter-approve:not([disabled])");
+      if (approve) {
+        event.preventDefault();
+        approve.click();
+        return;
+      }
+    }
     if (event.key !== "Escape" || event.defaultPrevented || root.hidden) return;
     event.preventDefault();
     const jd = root.querySelector('textarea[name="jd_text"]');
@@ -368,7 +376,11 @@ export function createReview(root, ctx) {
   function renderClaims(pkg) {
     const boxes = [];
     const claims = pkg.unverified_claims || [];
-    if (!claims.length) return { node: null, boxes, countId: null };
+    if (!claims.length) {
+      const shield = el("div", "hunter-claims-shield admin-badge admin-badge--ok");
+      shield.append(icon("shield-halved"), el("span", "", "100% Grounded in Master"));
+      return { node: shield, boxes, countId: null };
+    }
     const fieldset = el("fieldset", "hunter-claims");
     fieldset.appendChild(el("legend", "hunter-subtitle", "Unverified claims"));
     fieldset.appendChild(
@@ -459,7 +471,9 @@ export function createReview(root, ctx) {
       const body = el("div", "hunter-answer-body");
       if (row.answer_mode === "decline") body.appendChild(el("span", "admin-muted", "Declined to answer"));
       else if (row.sensitivity === "special" || row.masked) {
-        body.append(el("span", "hunter-masked", "••••••"), revealButton(row));
+        const kms = el("span", "hunter-kms-pill admin-badge admin-badge--muted");
+        kms.append(icon("lock"), el("span", "", "KMS Sealed"));
+        body.append(el("span", "hunter-masked", "••••••"), kms, revealButton(row));
       } else if (row.answer_mode === "ask") body.appendChild(el("span", "admin-muted", "You answer this on the form"));
       else body.appendChild(el("span", "hunter-answer-value", formatValue(row.value)));
       item.appendChild(body);
