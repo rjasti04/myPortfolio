@@ -355,7 +355,7 @@ body {
 
 .action-btn.copied {
   background-color: var(--color-success);
-  color: #ffffff;
+  color: var(--on-success, #0f172a);
   border-color: var(--color-success);
 }
 

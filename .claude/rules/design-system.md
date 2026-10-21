@@ -52,7 +52,6 @@ snapshot plus proposals: never `@import` it.
   toggles never runs (MOT-3).
 - The 16px touch font floor loses to any field rule that is more specific or
   comes later (FRM-1).
-- `fa-spin` has no CSS rule (LDG-1).
 - `outline: none` needs a replacement that survives forced colors; a
   `box-shadow` alone does not (A11Y-2, A11Y-3).
 - Focus ring: `3px solid var(--focus-ring)`, offset 3px, `-3px` inside a

@@ -58,43 +58,46 @@
   --badge-ink: var(--muted);
 }
 
+/* Status reads as a label, not a control: tint only, so borders and
+   elevation stay the buttons' and tabs' signal. */
+.hunter-main .admin-badge {
+  border-color: transparent;
+  box-shadow: none;
+}
+
 /* --- KPI Metrics Summary Bar & Badges -------------------------------------- */
 
 .hunter-kpi-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: var(--space-md);
-  margin-bottom: var(--space-md);
+  margin-bottom: var(--space-xl);
 }
 
+/* Static readouts: no hover lift, since a tile that moves reads as a button. */
 .hunter-kpi-tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
-  padding: var(--space-sm) var(--space-md);
+  gap: var(--space-2xs);
+  padding: var(--space-md) var(--space-lg);
   background: var(--glass-sheen), var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-rim), var(--elev-1);
-  transition: transform var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
-}
-
-.hunter-kpi-tile:hover {
-  transform: translateY(-1px);
-  border-color: var(--control-accent-border);
 }
 
 .hunter-kpi-label {
   color: var(--muted);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-wide);
+  line-height: var(--leading-snug);
   text-transform: uppercase;
 }
 
 .hunter-kpi-value {
   color: var(--text);
-  font-size: var(--text-xl);
+  font-size: var(--text-3xl);
   font-weight: var(--weight-bold);
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
@@ -541,7 +544,7 @@
 }
 
 .hunter-kanban-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow: var(--elev-2);
   border-color: var(--control-accent-border);
 }
@@ -551,8 +554,8 @@
 .hunter-kanban-column[data-column="review"] { border-top: 3px solid var(--accent-fill); }
 .hunter-kanban-column[data-column="applying"] { border-top: 3px solid var(--accent-mild); }
 .hunter-kanban-column[data-column="applied"] { border-top: 3px solid var(--accent-text); }
-.hunter-kanban-column[data-column="responded"] { border-top: 3px solid var(--color-success); }
-.hunter-kanban-column[data-column="offer"] { border-top: 3px solid var(--accent-fill); }
+.hunter-kanban-column[data-column="responded"] { border-top: 3px solid color-mix(in srgb, var(--color-success) 50%, transparent); }
+.hunter-kanban-column[data-column="offer"] { border-top: 3px solid var(--color-success); }
 .hunter-kanban-column[data-column="closed"] { border-top: 3px solid var(--border); }
 
 .hunter-move .hunter-field {
@@ -841,7 +844,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  box-shadow: var(--elev-1);
   transition: border-color var(--trans-fast), box-shadow var(--trans-fast), transform var(--trans-fast);
 }
 
@@ -852,9 +854,9 @@
 }
 
 .hunter-mode:has(input:checked) {
-  border-color: var(--amber);
+  border-color: var(--control-accent-border);
   background: var(--glass-sheen), var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--amber), var(--elev-2);
+  box-shadow: 0 0 0 1px var(--control-accent-border), var(--elev-2);
 }
 
 .hunter-mode-label {
