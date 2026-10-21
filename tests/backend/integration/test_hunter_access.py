@@ -16,7 +16,12 @@ from server.routes import (
     hunter_automation_routes,
     hunter_discovery_routes,
     hunter_export_routes,
+    hunter_insights_routes,
+    hunter_language_routes,
+    hunter_network_routes,
+    hunter_prep_routes,
     hunter_routes,
+    hunter_sponsor_routes,
 )
 from tests.backend.hunter_helpers import make_account, make_application
 
@@ -61,6 +66,12 @@ def test_every_route_but_the_callbacks_carries_require_superuser():
         hunter_automation_routes.router,
         hunter_discovery_routes.router,
         hunter_export_routes.router,
+        # Phase 3 (Revision 4, section 2.1b).
+        hunter_insights_routes.router,
+        hunter_network_routes.router,
+        hunter_prep_routes.router,
+        hunter_sponsor_routes.router,
+        hunter_language_routes.router,
     ):
         assert any(dep.dependency is require_superuser for dep in router.dependencies)
         for route in router.routes:
