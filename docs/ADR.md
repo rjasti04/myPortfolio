@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**030** — append the record at the end of the file and add its row above. The
+**031** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`

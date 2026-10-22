@@ -1,6 +1,6 @@
 # Intent: Hunter — bring your own Bedrock API key
 
-Status: Approved by owner answers (2026-10-22); implementing
+Status: Approved by owner answers (2026-10-22); implemented in 79d76f9
 
 ## 1. Problem & Persona Context
 - **Target Persona Priority**:

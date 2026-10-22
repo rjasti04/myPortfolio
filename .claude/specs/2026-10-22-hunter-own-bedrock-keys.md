@@ -2,7 +2,7 @@
 
 **Related Intent**: `.claude/intents/2026-10-22-hunter-own-bedrock-keys.md`
 **Target Audience**: Owner / Work Sample
-**Status**: Implementing
+**Status**: Implemented (79d76f9; verifier PASS 2026-10-22)
 
 ---
 
@@ -316,7 +316,7 @@ version=row.version, tenant=row.region)`.
 
 | R-ID | Proven by |
 | :--- | :--- |
-| R1 | `tests/backend/unit/test_hunter_schema.py` (table + indexes); `tests/backend/integration/test_hunter_ai_keys.py::test_one_active_key_per_user_is_enforced_by_the_database`; CI `alembic check` |
+| R1 | `tests/backend/unit/test_hunter_schema.py` (table + indexes); `tests/backend/integration/test_hunter_ai_keys.py::test_the_database_allows_one_active_key_per_user`; CI `alembic check` |
 | R2 | `tests/backend/unit/test_hunter_worker_grants.py` and `test_hunter_worker_isolation.py` with `ai_keys` in `FORBIDDEN` |
 | R3, R4, R9, R10, R11, R12, R17 | `tests/backend/integration/test_hunter_ai_keys.py` |
 | R5, R16 | `tests/backend/integration/test_hunter_ai_keys.py` (seal/open, caplog, audit rows) |
