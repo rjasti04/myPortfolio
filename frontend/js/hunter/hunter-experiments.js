@@ -196,7 +196,7 @@ export function createExperiments(ctx = {}) {
     const scope = select([["", "All searches"], ...searchOptions], "", { name: "search_id" });
     const minimum = input("number", { name: "min_per_variant", value: MIN_DEFAULT, min: MIN_LOW, max: MIN_HIGH, step: 1, inputmode: "numeric" });
     const errors = el("div", "hunter-msg-slot");
-    const start = button("Start experiment", { variant: "primary", iconName: "play", type: "submit" });
+    const start = button("Start experiment", { variant: "outline", iconName: "play", type: "submit" });
     form.append(
       field("Name", name),
       picks,

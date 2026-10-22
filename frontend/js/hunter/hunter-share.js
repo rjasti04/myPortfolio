@@ -21,7 +21,7 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, icon, card } from "../admin-ui.js";
+import { el, icon } from "../admin-ui.js";
 import { busy, button, field, input, send, isDenied, showMessage } from "./hunter-api.js";
 import { blockReasonLabel, statusLabel, statusNextStep } from "./hunter-labels.js";
 
@@ -264,10 +264,15 @@ export function createShare(ctx) {
     },
     /** The paste form and the bookmarklet, drawn into the pipeline tab. */
     renderIntake(container) {
-      const { node, body } = card({ title: "Add a job", iconName: "plus", className: "hunter-intake" });
-      const form = el("form", "hunter-form");
+      // One compact row (R14): the link, Paste and Add. The card has no
+      // visible title or hint; the region and the field keep their names.
+      const node = el("section", "admin-card hunter-intake");
+      node.setAttribute("aria-label", "Add a job");
+      const body = el("div", "admin-card-body");
+      node.appendChild(body);
+      const form = el("form", "hunter-form hunter-intake-form");
       form.noValidate = true;
-      const urlInput = input("url", { name: "url", required: true, placeholder: "Posting address", autocomplete: "off" });
+      const urlInput = input("url", { name: "url", required: true, placeholder: "Paste a job posting link", autocomplete: "off" });
       const status = el("div", "hunter-msg-slot");
       const add = button("Add", { variant: "primary", iconName: "plus", type: "submit" });
       const paste = button("Paste", { variant: "outline", iconName: "copy", type: "button", className: "hunter-paste-btn" });
@@ -291,12 +296,9 @@ export function createShare(ctx) {
           urlInput.focus();
         }
       });
-      form.append(
-        field("Job posting link", urlInput, {
-          hint: "Paste the posting's address. Hunter fetches it and adds it to the board.",
-          action: [paste, add],
-        })
-      );
+      const linkField = field("Job posting link", urlInput, { action: [paste, add], className: "hunter-intake-field" });
+      linkField.querySelector("label").classList.add("sr-only");
+      form.append(linkField);
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const target = httpUrl(urlInput.value.trim());

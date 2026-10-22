@@ -38,3 +38,6 @@ dist/
 # .antigravity/ stubs that point at AGENTS.md stay tracked.
 .antigravity/antigravity-ide/
 .claude/scratch/
+
+# Playwright MCP screenshots, snapshots and console logs from browser sessions.
+.playwright-mcp/

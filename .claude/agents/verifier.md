@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Independent, read-only verification subagent. Re-runs the quality gates itself and returns a requirement-by-requirement PASS/FAIL verdict on the current working tree against the user's request, the intent/spec or brief, and repo rules. Invoked by the orchestrator through the verify skill after SMALL or COMPLEX work.
+description: Independent, read-only verifier. Re-runs the quality gates and returns a requirement-by-requirement PASS/FAIL verdict on the current tree against the request and intent/spec or brief.
 # Pinned rather than `inherit`, so the agent never runs on whatever the session
 # happens to be on, and to the session's own Opus 5.5, so no tier switches model.
 # `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
@@ -16,7 +16,7 @@ effort: high
 # is the orchestrator's side of the loop (briefing this agent, acting on its
 # verdict), and an agent reading it would be told to invoke itself.
 omitClaudeMd: true
-maxTurns: 40
+maxTurns: 80
 tools:
   - Read
   - Grep

@@ -192,7 +192,9 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
       resultsHost.appendChild(failureCard("Visitor addresses", "network-wired", () => fetchPage()));
       return;
     }
-    const meta = `${formatNumber(data.total_ips)} address${data.total_ips === 1 ? "" : "es"} · ${formatNumber(data.total_events)} events`;
+    // "Anonymous sessions only" names this table's population: the Overview's
+    // Distinct IPs tile counts every session, so its figure is the larger one.
+    const meta = `${formatNumber(data.total_ips)} address${data.total_ips === 1 ? "" : "es"} · anonymous sessions only · ${formatNumber(data.total_events)} events`;
     const { node, body } = card({
       title: q ? `Addresses starting ${q}` : "Visitor addresses",
       iconName: "network-wired",

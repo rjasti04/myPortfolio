@@ -125,8 +125,28 @@ export function emptyState(text, iconName = "circle-info") {
   return node;
 }
 
-export function statTile({ label, value, hint = null, iconName = null, tone = "" }) {
-  const node = el("div", `admin-kpi${tone ? ` admin-kpi--${tone}` : ""}`);
+/**
+ * A headline figure. Both of the last two options are optional, so every
+ * existing caller (Hunter's dashboard among them) is unchanged:
+ *
+ * - `delta` is a comparison line under the hint: `{ text, trend }`, where
+ *   `trend` is "up", "down" or "flat" and only picks the colour - the text
+ *   carries the sign, so colour is never the only signal.
+ * - `onClick` makes the whole tile a button; `action` is what a screen reader
+ *   hears it do, after the figure itself.
+ */
+export function statTile({
+  label,
+  value,
+  hint = null,
+  iconName = null,
+  tone = "",
+  delta = null,
+  onClick = null,
+  action = null,
+}) {
+  const classes = ["admin-kpi", tone ? `admin-kpi--${tone}` : "", onClick ? "admin-kpi--action" : ""];
+  const node = el(onClick ? "button" : "div", classes.filter(Boolean).join(" "));
   const head = el("span", "admin-kpi-head");
   if (iconName) {
     const chip = el("span", "admin-kpi-icon");
@@ -135,9 +155,18 @@ export function statTile({ label, value, hint = null, iconName = null, tone = ""
     head.appendChild(chip);
   }
   head.appendChild(el("span", "admin-kpi-label", label));
+  if (onClick) head.appendChild(icon("chevron-right", "admin-kpi-go"));
   // Absent measurements read as an em dash, never as zero.
   node.append(head, el("span", "admin-kpi-value", value ?? "—"));
   if (hint) node.appendChild(el("span", "admin-kpi-hint", hint));
+  if (delta?.text) {
+    node.appendChild(el("span", `admin-kpi-delta admin-kpi-delta--${delta.trend || "flat"}`, delta.text));
+  }
+  if (onClick) {
+    node.type = "button";
+    if (action) node.appendChild(el("span", "sr-only", `. ${action}`));
+    node.addEventListener("click", onClick);
+  }
   return node;
 }
 

@@ -32,8 +32,8 @@
   <div class="layout">
     <!-- A copy of the SPA header in index.html, so /admin wears the same
          chrome as every other view. The differences are deliberate and
-         limited: links leave for /#section instead of routing in place, and
-         the account menu is rendered by js/admin.js. frontend/tests/
+         limited: the nav lists the staff pages instead of the portfolio's
+         sections, and the account menu is rendered by js/admin.js. frontend/tests/
          admin.test.js fails if the rest drifts from index.html. -->
     <header id="header">
       <div class="header-left">
@@ -51,45 +51,23 @@
             <i class="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
+        <!-- The staff pages' own navigation, not the portfolio's sections:
+             this page, Hunter, and the way back to the site. hunter.html
+             carries the same three. -->
         <div class="nav-menu-links">
+          <a href="/admin" class="active" aria-current="page">
+            <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Dashboard</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/hunter">
+            <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Hunter</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
           <a href="/">
             <i class="fas fa-home nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Home</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#about">
-            <i class="fas fa-user nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">About</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#resume">
-            <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Experience</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#hobbies">
-            <i class="fas fa-heart nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Hobbies</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#apps">
-            <i class="fas fa-cubes nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Apps</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#activity">
-            <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Activity</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#ai">
-            <i class="fas fa-robot nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">AI</span>
-            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
-          </a>
-          <a href="/#contact">
-            <i class="fas fa-envelope nav-icon" aria-hidden="true"></i>
-            <span class="nav-label">Contact</span>
+            <span class="nav-label">View site</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
         </div>

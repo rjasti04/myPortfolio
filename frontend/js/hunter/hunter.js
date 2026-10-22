@@ -11,7 +11,9 @@
  *
  * The tabs are built lazily, each loading when first opened. Every module
  * keeps its state in its own closure: nothing Hunter shows is written to
- * localStorage or sessionStorage.
+ * localStorage or sessionStorage. The one key in web storage is
+ * hunter-ui.js's list of explanatory notes the user dismissed - note names,
+ * never data.
  *
  * History: a click or a change of the phone select pushes an entry; arrow
  * keys, the gate's first selection and the mail return replace the current
@@ -45,17 +47,21 @@ import { createDashboard } from "./hunter-dashboard.js";
 import { createNetwork } from "./hunter-network.js";
 import { createPrep } from "./hunter-prep.js";
 
+/* Tab order, which the arrow keys follow: the daily tabs, then the setup
+   ones (hunter.html marks Resumes `data-group-start="setup"`, and the
+   phone select groups them under two <optgroup>s). The ids are the URL
+   fragments and never change: Home is still #pipeline, Insights #dashboard. */
 export const TABS = [
   "pipeline",
-  "resumes",
-  "profile",
-  "answers",
-  "mail",
-  "vault",
-  "searches",
   "dashboard",
   "network",
   "prep",
+  "resumes",
+  "profile",
+  "answers",
+  "searches",
+  "mail",
+  "vault",
 ];
 export const STAFF_ROLES = new Set(["admin", "superuser"]);
 
@@ -182,8 +188,6 @@ function clearPrivateContent() {
   if (kpiAttention) kpiAttention.textContent = "—";
   const kpiInterviews = $("kpi-interviews");
   if (kpiInterviews) kpiInterviews.textContent = "—";
-  const kpiBudget = $("kpi-budget");
-  if (kpiBudget) kpiBudget.textContent = "Active";
   const status = $("hunter-status");
   if (status) status.textContent = "";
   const badgeNode = $("hunter-role-badge");
@@ -349,6 +353,9 @@ function selectTab(name, { history = "push", focus = false } = {}) {
       panel.hidden = !selected;
     }
   }
+  // The pipeline figures describe Home; on any other tab they are noise.
+  const kpiBar = $("hunter-kpi-bar");
+  if (kpiBar) kpiBar.hidden = name !== "pipeline";
   const mobileSelect = $("hunter-tab-select");
   if (mobileSelect && mobileSelect.value !== name) {
     mobileSelect.value = name;

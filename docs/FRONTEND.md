@@ -543,10 +543,11 @@ None has an inline script, so each carries its own CSP with
 `script-src 'self'` and no pinned hashes.
 
 - **`/admin`** (`admin.html`, `admin.css`, the `js/admin*.js` entry) carries a
-  copy of the SPA header - links go to `/#section` instead of routing in place,
-  and `js/admin.js` renders the account menu - driven by the SPA's own theme,
-  customiser and `initHeaderControls()` modules. `frontend/tests/admin.test.js`
-  fails if the copy drifts from `index.html`, so a header change is made in both.
+  copy of the SPA header - its nav lists the staff pages instead of the
+  portfolio's sections (Dashboard, current; Hunter; View site), and `js/admin.js`
+  renders the account menu - driven by the SPA's own theme, customiser and
+  `initHeaderControls()` modules. `frontend/tests/admin.test.js` fails if the
+  header's controls drift from `index.html`'s, so a header change is made in both.
   Its styles live in `admin.css`, never in the render-blocking `styles.css`
   (`scripts/tests/build.test.js` checks). `index.html` links `admin.css` too,
   `disabled` - so it is not fetched - until the Activity section's App activity
@@ -554,11 +555,14 @@ None has an inline script, so each carries its own CSP with
   from the sitemap.
 - **`/hunter`** (`hunter.html`, `hunter.css` on top of `admin.css`, the
   `js/hunter/*` entry) is the staff-only job-application copilot. It wears
-  `admin.html`'s header byte for byte (`frontend/tests/hunter-gate.test.js`
-  checks) and the same role gate: only `admin` and `superuser` get past
-  `/auth/me`, and nobody else causes a single `/hunter` request. Its ten tabs
-  (Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights, Network,
-  Prep) follow the job-hunt workflow and give way to a labelled select at
+  `admin.html`'s header control for control, but for which nav link carries
+  `aria-current="page"` (`frontend/tests/hunter-gate.test.js` checks): the same
+  Dashboard / Hunter / View site nav, Hunter current. It has the same role gate:
+  only `admin` and `superuser` get past `/auth/me`, and nobody else causes a
+  single `/hunter` request. Its ten tabs - the daily Home, Insights, Network and
+  Prep, then after a "Setup" divider Resumes, Profile, Answers, Searches, Email
+  and Vault - give way to a labelled select (the same two groups as
+  `<optgroup>`s) at
   `(width <= 768px), (orientation: portrait)` and, since ten tabs need about
   1,100px, at `(width <= 1180px)` as well.
   Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
@@ -566,8 +570,9 @@ None has an inline script, so each carries its own CSP with
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
   `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
   `index.html`. Built as its own esbuild entry with its own budget line
-  (`HUNTER_BUDGETS_KIB`: 258 KiB of JS and 38 KiB of CSS, each the measured
-  size x 1.2 rounded up), so it never spends the SPA's headroom.
+  (`HUNTER_BUDGETS_KIB`: 264 KiB of JS and 42 KiB of CSS, each the measured
+  size rounded up to the next 2 KiB plus 4 KiB of headroom), so it never spends
+  the SPA's headroom.
   `noindex`, absent from the sitemap, and linked from the account menu for the
   two staff roles only.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a

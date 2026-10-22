@@ -284,3 +284,25 @@ describe('resumes', () => {
     }
   });
 });
+
+describe('Resumes: one primary action and the note (R21, R25)', () => {
+  it('makes Upload the only primary button; Translate and Write LinkedIn text are outline', async () => {
+    const { root } = await mount();
+    const primaries = [...root.querySelectorAll('.admin-btn--primary')].map((node) => node.textContent.trim());
+    assert.deepEqual(primaries, ['Upload']);
+    const byLabel = (text) => [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === text);
+    assert.ok(byLabel('Translate').classList.contains('admin-btn--outline'));
+    assert.ok(byLabel('Write LinkedIn text').classList.contains('admin-btn--outline'));
+  });
+
+  it('dismisses the explanatory note and remembers it', async () => {
+    const { root } = await mount();
+    const note = root.querySelector('.hunter-resumes-purpose');
+    assert.match(note.textContent, /Hunter tailors your default resume/);
+    click(note.querySelector('[aria-label="Hide this note"]'));
+    assert.equal(note.hidden, true);
+    assert.deepEqual(JSON.parse(localStorage.getItem('hunter.notes.dismissed')), ['resumes']);
+    const next = await mount();
+    assert.equal(next.root.querySelector('.hunter-resumes-purpose').hidden, true);
+  });
+});

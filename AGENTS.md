@@ -62,7 +62,7 @@ precedent for the SPA.
 
 ## Navigating This Repo Without Burning Context
 
-Five path-scoped rules files carry domain details, so they load only when you actually touch the code
+Seven path-scoped rules files carry domain details, so they load only when you actually touch the code
 or docs they describe rather than on every session:
 
 - `.claude/rules/navigation.md` — the five files never to read end-to-end, the
@@ -72,9 +72,12 @@ or docs they describe rather than on every session:
 - `.claude/rules/database.md` — PostgreSQL table schemas, Alembic migration invariants, and worker role grants.
 - `.claude/rules/hunter-worker.md` — Hunter browser worker architecture, Unix-socket broker, and secret isolation.
 - `.claude/rules/python-async.md` — structured async concurrency, session lifecycle, cancellation safety, and non-blocking I/O.
+- `.claude/rules/design-system.md` — the styling rules for CSS, markup and theme work.
+- `.claude/rules/orchestration.md` — COMPLEX-work detail: the agent roster, the
+  verification fix loop and its hook, gatekeeping, and intent/spec file rules.
 
-`scripts/check_docs.py` recomputes the figures in both, and both are still the
-source of truth for them — do not restate a count here.
+`scripts/check_docs.py` recomputes the figures in `navigation.md` and
+`reference-docs.md`, and those two files are still the source of truth for them — do not restate a count here.
 
 The three vendored ECC skills (`fastapi-patterns`, `accessibility`, `context-budget`)
 load on demand like any other skill and are never hand-edited — `docs/ECC.md` explains
@@ -109,20 +112,8 @@ when the tier is not obvious:
     `tier-trivial`, `tier-small` or `tier-complex`. Its `effort` frontmatter sets this
     turn's level, and only this turn's. On each later turn that continues the task,
     invoke it again first; `.claude/hooks/tier-carry.py` reminds you. Raising a tier
-    means invoking the higher tier's skill.
-    *   **Everything runs on Opus 5.5.** `.claude/settings.json` pins the session to
-        `claude-opus-5-5` at `medium` effort, the level the classifying turn runs at.
-        Every agent pins the same model and its own `effort`. A tier never switches
-        model: each model keeps its own prompt cache, so a switch re-reads the whole
-        conversation uncached, while an effort change on Opus 5.5 keeps the cache.
-    *   **Ultracode is the owner's opt-in.** Nothing here turns it on. A workflow
-        started by typing `ultracode` runs inside the COMPLEX route, and the
-        verifier's PASS still decides when the work is done.
-    *   **Limits:** an explicit `/model` or model-picker choice overrides the pin, and
-        a `CLAUDE_CODE_EFFORT_LEVEL` environment variable may override the tier. The
-        pin is the Anthropic API's model ID; a provider with its own IDs, such as
-        Bedrock, needs `PINNED_MODEL` in `scripts/check_agent_config.py` and the pins
-        changed together.
+    means invoking the higher tier's skill. Everything runs on Opus 5.5: a tier
+    changes effort, never the model (detail in `.claude/rules/orchestration.md`).
 *   **Default:** if the tier is ambiguous and the work could affect architecture,
     security, data integrity, an API or more than one subsystem, it is COMPLEX. When the
     work turns out larger than classified, raise the tier and pick up the missing steps.
@@ -135,50 +126,19 @@ when the tier is not obvious:
     *   triggers verification;
     *   decides each round of the fix loop.
 
-    Subagents work to their brief and never write a competing plan, intent or spec. An
-    implementer that finds a spec gap reports it back. Roles and contracts are in
-    `.claude/agents/`:
-    *   `*-implementer` edits inside its area, for a delegated COMPLEX step:
-        *   `backend-implementer`: models, migrations, and backend Python code;
-        *   `frontend-implementer`: SPA components, DOM logic, styles, and accessibility;
-        *   `readme-implementer`: must be dispatched whenever implementation steps touch
-            repository structure, styling line counts, migrations, npm scripts, or tooling,
-            so `README.md` stays synchronized before verification;
-        *   `docs-implementer`: must be dispatched whenever changes alter API contracts,
-            models, schemas, configuration, architecture, or test suites (`docs/*.md`).
-    *   `*-reviewer` is read-only and returns findings;
-    *   `verifier` is read-only and returns the verdict.
-
-    There is no database or devops agent. Models and migrations belong to
-    `backend-implementer`, and CI/deploy changes, which are always COMPLEX, are the
-    orchestrator's own.
+    Subagents work to their brief and never write a competing plan, intent or spec.
+    Implementers (`*-implementer`) edit inside their area; reviewers and the
+    `verifier` are read-only. The roster and when each must be dispatched are in
+    `.claude/rules/orchestration.md`.
 *   **Verification is independent and binary.** SMALL and COMPLEX work is done only when
     the `verifier` subagent returns `Final status: PASS` for the current tree. The
-    orchestrator never grades its own work, and "looks good" is not a verdict.
-    *   **On FAIL:** fix exactly what the report names, re-run that gate, and verify
-        again. Any edit after a PASS voids it, `check_docs.py --fix` included, so
-        repairs belong to the tests step.
-    *   **When to stop looping:** stop and report the blocker after three FAIL rounds
-        on one requirement. Do the same for a failure the repo cannot fix, such as a
-        gate that needs a service this environment lacks, or a requirement that
-        contradicts an ADR.
-    *   **Enforcement:** `.claude/hooks/workflow-gate.py` backs this rule. It sends a
-        turn back once, for each state of the tree, when the current tree has no PASS
-        and the session's changes do any of these:
-        *   touch a high-risk area: schema, auth, CI, hooks or settings;
-        *   add an intent or spec;
-        *   change frontend and backend code together;
-        *   change more than a trivial amount of non-test code.
-*   **Gatekeeping (COMPLEX):** In an interactive session, wait for an explicit "Proceed"
-    or "Go" after the intent and spec. In a non-interactive one — Claude Code on the web,
-    a scheduled run, CI — nobody is there to answer: state the plan and the assumptions
-    you chose in your summary, then implement it. Never end such a session having
-    produced nothing but a question. SMALL and TRIVIAL work proceeds without waiting.
-*   **Intent & Spec Documents:** never overwrite `.claude/templates/intent.md` or
-    `spec.md`. Always save to a distinct file:
-    `.claude/intents/YYYY-MM-DD-<feature-slug>.md` and
-    `.claude/specs/YYYY-MM-DD-<feature-slug>.md`. A task that continues earlier work
-    updates that pair rather than starting a second one.
+    orchestrator never grades its own work, and "looks good" is not a verdict. Any edit
+    after a PASS voids it. `.claude/hooks/workflow-gate.py` enforces this; the fix loop,
+    when to stop, and what the hook checks are in `.claude/rules/orchestration.md`.
+*   **COMPLEX gatekeeping:** in an interactive session, wait for an explicit "Proceed"
+    or "Go" after the intent and spec; in a non-interactive one, state the plan and
+    assumptions and implement. Intents and specs are saved as new dated files, never
+    over the templates. Both rules in full: `.claude/rules/orchestration.md`.
 
 ## 3. Technical Collaboration & Constraints
 *   **Environment Awareness:** Always prioritize best practices for modern static frontends and asynchronous Python backends.

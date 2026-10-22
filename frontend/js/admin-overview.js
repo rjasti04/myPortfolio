@@ -55,7 +55,10 @@ export function toWindowQuery(param) {
 }
 
 const PANELS = [
-  { key: "overview", url: (query) => `${API_BASE}/admin/analytics/overview?${toWindowQuery(query)}` },
+  // compare=true adds the equal-length window before this one (`previous`),
+  // which the headline deltas read. Only this admin route sends it: the public
+  // twin in app-activity.js never asks, and its tiles show no delta.
+  { key: "overview", url: (query) => `${API_BASE}/admin/analytics/overview?${toWindowQuery(query)}&compare=true` },
   { key: "funnel", url: (query) => `${API_BASE}/admin/analytics/funnel?${toWindowQuery(query)}` },
   { key: "commands", url: (query) => `${API_BASE}/admin/analytics/commands?${toWindowQuery(query)}` },
   { key: "llm", url: (query) => `${API_BASE}/admin/analytics/llm?${toWindowQuery(query)}` },
@@ -69,6 +72,36 @@ async function fetchPanel({ key, url }, windowParam) {
   } catch {
     return { key, error: "network" };
   }
+}
+
+/** True for a custom date range, false for a rolling "last N days" window. */
+function isCustomWindow(windowParam) {
+  return Boolean(windowParam && typeof windowParam === "object" && (windowParam.start_date || windowParam.startDate));
+}
+
+/**
+ * The comparison line under a headline figure: "+12% vs previous 30 days",
+ * "−5% vs previous period", "No change", or "New" when the previous window
+ * had none. Null when there is nothing to compare - no `previous` block, or
+ * a figure that failed to load - so the tile shows no line rather than a
+ * comparison nobody measured.
+ */
+export function formatDelta(current, previous, windowParam) {
+  if (current == null || previous == null) return null;
+  const now = Number(current);
+  const before = Number(previous);
+  if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
+  if (before === 0) return now === 0 ? { text: "No change", trend: "flat" } : { text: "New", trend: "up" };
+  const percent = Math.round(((now - before) / before) * 100);
+  if (percent === 0) return { text: "No change", trend: "flat" };
+  let span = "previous period";
+  if (!isCustomWindow(windowParam)) {
+    const days = typeof windowParam === "number" ? windowParam : Number(windowParam?.days ?? windowParam) || 30;
+    span = `previous ${formatNumber(days)} day${days === 1 ? "" : "s"}`;
+  }
+  // U+2212, the typographic minus, so "−5%" lines up with "+12%".
+  const sign = percent > 0 ? "+" : "\u2212";
+  return { text: `${sign}${formatNumber(Math.abs(percent))}% vs ${span}`, trend: percent > 0 ? "up" : "down" };
 }
 
 const CARD_PAGE_SIZE = 5;
@@ -419,7 +452,16 @@ function renderPaginatedBars(
   paintPage();
 }
 
-export function createOverview(root, { onDenied = () => {}, panels = PANELS } = {}) {
+/**
+ * `canOpenVisitors()` is asked at paint time, so a role that changes between
+ * loads is honoured; when it answers true the Distinct IPs tile becomes a
+ * button calling `onOpenVisitors()`. Both default off, which is how the public
+ * App activity mount (no Visitors tab) gets a plain tile.
+ */
+export function createOverview(
+  root,
+  { onDenied = () => {}, panels = PANELS, canOpenVisitors = () => false, onOpenVisitors = null } = {}
+) {
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
   let requested = 30;
@@ -466,18 +508,28 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
       ? (overview.data.event_types || []).reduce((sum, row) => sum + (Number(row.count) || 0), 0)
       : null;
     const sessions = overview?.data ? Number(overview.data.sessions) || 0 : 0;
+    // Absent unless the route was asked to compare; then no tile has a delta.
+    const previous = overview?.data?.previous || null;
+    const delta = (current, key) => (previous ? formatDelta(current, previous[key], requested) : null);
+    const drill = onOpenVisitors && canOpenVisitors();
     kpis.append(
       statTile({
         label: "Sessions",
         iconName: "display",
         value: overview?.data ? formatNumber(overview.data.sessions) : null,
         hint: "Browser tabs that opened the site",
+        delta: overview?.data ? delta(overview.data.sessions, "sessions") : null,
       }),
       statTile({
         label: "Distinct IPs",
         iconName: "network-wired",
         value: overview?.data ? formatNumber(overview.data.distinct_ips) : null,
-        hint: "A floor on people, not a count",
+        // Visitors lists anonymous sessions only, so its total is smaller;
+        // naming this tile's population is what lets the two disagree honestly.
+        hint: "All sessions, signed in or not",
+        delta: overview?.data ? delta(overview.data.distinct_ips, "distinct_ips") : null,
+        onClick: drill ? () => onOpenVisitors() : null,
+        action: drill ? "Open the Visitors tab" : null,
       }),
       statTile({
         label: "Live now",
@@ -494,6 +546,7 @@ export function createOverview(root, { onDenied = () => {}, panels = PANELS } = 
         hint: sessions && events !== null
           ? `${(events / sessions).toFixed(1)} per session`
           : "Everything the sessions recorded",
+        delta: events === null ? null : delta(events, "events"),
       }),
     );
     root.appendChild(kpis);

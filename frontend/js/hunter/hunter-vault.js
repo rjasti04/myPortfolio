@@ -30,7 +30,7 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, emptyState, failureCard, formatDate, skeleton } from "../admin-ui.js";
+import { el, badge, card, failureCard, formatDate, skeleton } from "../admin-ui.js";
 import {
   announce,
   busy,
@@ -44,6 +44,7 @@ import {
   send,
   showMessage,
 } from "./hunter-api.js";
+import { emptyWithAdd } from "./hunter-ui.js";
 import { PORTAL_STATES, label, vendorLabel } from "./hunter-labels.js";
 import { dismissStepUp, withStepUp as sharedWithStepUp } from "./hunter-stepup.js";
 import { createPortal } from "./hunter-portal.js";
@@ -485,20 +486,25 @@ export function createVault(root, ctx) {
 
     const live = data.items.filter((account) => !account.purged_at);
     const { node, body } = card({ title: "Portal accounts", iconName: "key", meta: String(live.length) });
-    if (!live.length) body.appendChild(emptyState("No portal accounts saved.", "key"));
+    // R22: the add form follows the list, closed; the empty state opens it.
+    const add = addForm();
+    if (!live.length) body.appendChild(emptyWithAdd("No portal accounts saved.", "key", "Add a portal account", add));
     else {
       const list = el("ul", "hunter-list hunter-vault-list");
       for (const account of live) list.appendChild(accountRow(account));
       body.appendChild(list);
     }
-    const exportRow = el("div", "hunter-action-row");
-    const exportStatus = el("div", "hunter-msg-slot");
-    const exportBtn = button("Export CSV", { iconName: "download" });
-    exportBtn.addEventListener("click", () => busy(exportBtn, () => exportCsv(exportStatus)));
-    exportRow.appendChild(exportBtn);
-    body.append(exportRow, exportStatus);
+    // R23: nothing to export with no accounts.
+    if (live.length) {
+      const exportRow = el("div", "hunter-action-row");
+      const exportStatus = el("div", "hunter-msg-slot");
+      const exportBtn = button("Export CSV", { iconName: "download" });
+      exportBtn.addEventListener("click", () => busy(exportBtn, () => exportCsv(exportStatus)));
+      exportRow.appendChild(exportBtn);
+      body.append(exportRow, exportStatus);
+    }
     const consent = portal.consentCards(status);
-    root.replaceChildren(notice, purpose, ...consent, secretHost, node, addForm());
+    root.replaceChildren(notice, purpose, ...consent, secretHost, node, add);
   }
 
   async function load() {

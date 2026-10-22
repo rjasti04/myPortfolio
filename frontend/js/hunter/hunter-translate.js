@@ -188,7 +188,7 @@ export function createTranslate(ctx = {}) {
     const textField = field("Text to translate", text, { hint: "Up to 20,000 characters." });
     const lang = select(languageOptions(), "es", { name: "target_lang" });
     const errors = el("div", "hunter-msg-slot");
-    const go = button("Translate", { variant: "primary", iconName: "pen", type: "submit" });
+    const go = button("Translate", { variant: "outline", iconName: "pen", type: "submit" });
     const result = el("div", "hunter-translate-output");
     const sync = () => {
       const fromText = radios[1].checked;
@@ -271,7 +271,7 @@ export function createTranslate(ctx = {}) {
     const lang = select([["en", "English"], ...languageOptions()], "en", { name: "target_lang" });
     const tone = select(Object.entries(LINKEDIN_TONES), "neutral", { name: "tone" });
     const errors = el("div", "hunter-msg-slot");
-    const go = button("Write LinkedIn text", { variant: "primary", iconName: "wand-magic-sparkles", type: "submit" });
+    const go = button("Write LinkedIn text", { variant: "outline", iconName: "wand-magic-sparkles", type: "submit" });
     const result = el("div", "hunter-linkedin-output");
     form.append(field("Resume", docSelect), field("Language", lang), field("Tone", tone), errors, go);
     form.addEventListener("submit", async (event) => {

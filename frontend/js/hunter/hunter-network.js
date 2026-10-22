@@ -36,6 +36,7 @@ import {
   showMessage,
   splitList,
 } from "./hunter-api.js";
+import { dismissibleNote, emptyWithAdd } from "./hunter-ui.js";
 import {
   CONTACT_IMPORT_ERRORS,
   CONTACT_RELATIONSHIPS,
@@ -629,14 +630,19 @@ export function createNetwork(root, ctx = {}) {
   function render(items, { focus = null, focusId = null, keepImport = null } = {}) {
     const note = el("p", "hunter-searches-note");
     note.setAttribute("role", "note");
-    note.append(icon("circle-info"), el("span", "", NOTE));
+    note.append(icon("circle-info"), el("span", "hunter-note-text", NOTE));
+    dismissibleNote(note, "network");
 
     const { node, body } = card({ title: "Network", iconName: "share-nodes", meta: String(items.length) });
     node.id = "hunter-network";
     const heading = node.querySelector(".admin-card-title");
     heading.tabIndex = -1;
     const bar = filterBar();
-    body.appendChild(bar.node);
+    // R23: no contacts and no filter - nothing to filter, so no filter row.
+    const filtering = Boolean(state.q || state.companyKey || state.due || state.archived);
+    if (items.length || filtering) body.appendChild(bar.node);
+    const add = el("details", "hunter-details hunter-network-add");
+    add.appendChild(el("summary", "", "Add a contact"));
     if (state.companyKey) {
       const row = el("p", "hunter-network-filtered");
       row.appendChild(el("span", "", `Showing contacts at ${state.companyName || companies.get(state.companyKey) || state.companyKey}.`));
@@ -650,15 +656,17 @@ export function createNetwork(root, ctx = {}) {
     }
     if (!items.length) {
       const filtered = state.q || state.companyKey || state.due;
-      body.appendChild(emptyState(filtered ? "No contacts match. Clear the filters to see everyone." : "No contacts yet. Add one, or import a CSV.", "user-plus"));
+      body.appendChild(
+        filtered
+          ? emptyState("No contacts match. Clear the filters to see everyone.", "user-plus")
+          : emptyWithAdd("No contacts yet. Add one, or import a CSV.", "user-plus", "Add a contact", add)
+      );
     } else {
       const list = el("ul", "hunter-list hunter-contacts");
       for (const contact of items) list.appendChild(contactRow(contact));
       body.appendChild(list);
     }
 
-    const add = el("details", "hunter-details hunter-network-add");
-    add.appendChild(el("summary", "", "Add a contact"));
     const created = contactForm({
       submitText: "Add contact",
       onDone: async (_saved, text) => {
@@ -667,7 +675,6 @@ export function createNetwork(root, ctx = {}) {
       },
     });
     add.appendChild(created.form);
-    if (!items.length && !state.q && !state.companyKey && !state.due && !state.archived) add.open = true;
     const imported = importDetails();
     if (keepImport) {
       imported.details.open = true;

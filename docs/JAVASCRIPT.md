@@ -125,7 +125,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (482 lines)
+### `admin.js` (495 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -138,7 +138,10 @@ same account changes nothing. A tab whose own
 request is refused sends the page back through the gate once, then shows the
 denied state rather than reloading forever.
 
-The page wears a copy of the SPA header (see `admin.html`) and drives it with
+The page wears a copy of the SPA header (see `admin.html`), whose nav lists the
+staff pages instead of the portfolio's sections - Dashboard (`/admin`, marked
+`aria-current="page"`), Hunter and View site, the same three as
+`hunter.html` - and drives it with
 the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
 `initHeaderControls()` from `navigation.js`. Only the account menu is rendered
 here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
@@ -151,15 +154,25 @@ roles, Users for the admin alone. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
 painted is shown beside that button. The open tab is kept in the hash with
-`replaceState`. The API enforces the same boundary on every route.
+`replaceState`. The API enforces the same boundary on every route. On a tab
+that is not windowed (Users) the window control is concealed, not removed:
+`admin-window--concealed` (`visibility: hidden`) plus `inert`, so the row keeps
+its width and the tab strip does not jump. The Overview gets
+`canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
+Visitors for a role that tab is shown to.
 
-### `admin-ui.js` (316 lines)
+### `admin-ui.js` (345 lines)
 
 DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
 `statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,
 `badge`, `timeCell` and date formatting. `barList` is a ranked list - label and
 value over a thin bar - with `mono` for identifiers; `pager({compact})` is the
-in-card form, a range and two icon buttons. Everything a visitor could have typed
+in-card form, a range and two icon buttons. `statTile` takes three optional
+extras, so existing callers (Hunter's dashboard among them) are unchanged:
+`delta` (`{text, trend}`, a comparison line whose `trend` - up, down, flat -
+only picks the colour, the text carrying the sign), and `onClick` with `action`,
+which make the tile a `<button>` with a chevron and a screen-reader phrase
+naming what it does. Everything a visitor could have typed
 reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
@@ -173,7 +186,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (627 lines)
+### `admin-overview.js` (680 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -190,23 +203,35 @@ in full for `test_frontend_api_contract.py`. Only the latest window may paint
 the pressed 7-day button (C14). A failed panel renders a `role="alert"` card
 with Retry, never zeroes - zeroes would report a measurement nobody took
 (`docs/review/uiux.md` finding 19). Any 401/403 clears the tab and calls
-`onDenied`. Replaces `owner-analytics.js`; it no longer borrows
+`onDenied`. The admin overview URL adds `compare=true` (the public twin never
+does), and `formatDelta(current, previous, window)` turns the `previous` block
+into the Sessions, Distinct IPs and Events tiles' delta line - "+12% vs previous
+30 days", "−5% vs previous period" for a custom range, "No change", or "New"
+when the previous window had none; null, so no line, when there is nothing to
+compare. Live now has no delta. The Distinct IPs hint reads "All sessions,
+signed in or not", and when `canOpenVisitors()` answers true at paint time the
+tile is a button calling `onOpenVisitors()`; both default off, so the App
+activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
 `renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
-### `admin-visitors.js` (256 lines)
+### `admin-visitors.js` (258 lines)
 
 `createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
 superusers, over `GET /admin/analytics/ip-activity`: per address, first and last
 seen, sessions, events and share, sign-ins and devices, with New, Live and Proxy
-badges, an IP-prefix search, four sort orders and 25-row pages. The caveats on
+badges, an IP-prefix search, four sort orders and 25-row pages. Its meta line
+says "anonymous sessions only", which is why its total can sit below the
+Overview's Distinct IPs (every session). The caveats on
 reading the figures sit in a `<details>` above the table.
 
-### `admin-users.js` (354 lines)
+### `admin-users.js` (372 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
-`GET /admin/users`: role, status with the lock's end, 2FA, signed-in devices,
-superuser-since, joined and last sign-in, with search, role and status filters
-and 50-row pages. Grant and revoke go through `confirmAction()` naming the
+`GET /admin/users`: role, status with the lock's end, 2FA, "Signed-in devices"
+(live refresh-token sessions; 0 renders "—" labelled "None"), superuser-since,
+joined and last sign-in, with search, role and status filters and 50-row pages.
+An email truncates to one line with the full address in `title`. Grant ("Make
+superuser…", the quiet button variant) and revoke (danger) go through `confirmAction()` naming the
 consequence, then a toast, a reload and focus back on the row's button. Rows the
 server would refuse (the configured admin; unverified, inactive or deleted
 accounts) show why instead of a button, and a refused change toasts the
@@ -1585,7 +1610,9 @@ splitting group so its bytes carry the `hunter-*` prefix and count against
 `admin-ui.js`'s helpers and `textContent` only -
 `frontend/tests/hunter-gate.test.js` fails on any `innerHTML` - and keeps its
 state in its own closure: nothing Hunter shows is written to `localStorage` or
-`sessionStorage`. Every API URL is written at the call site as
+`sessionStorage`. The one key it keeps in web storage is `hunter-ui.js`'s
+`hunter.notes.dismissed`, the names of the explanatory notes the user hid -
+never data. Every API URL is written at the call site as
 `${API_BASE}/hunter/...`, the form `test_frontend_api_contract.py` greps for.
 
 Every dialog Hunter builds itself - the step-up, the automation terms, the
@@ -1598,18 +1625,24 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-experiments.js` and `hunter-translate.js` are cards Resumes draws, and
 `hunter-insights.js` is a card Insights draws.
 
-### `hunter.js` (510 lines)
+### `hunter.js` (517 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
 no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
 account menu (Hunter current, Admin Panel beside it) and the ten ARIA tabs,
-in the order `TABS` exports - Home (`#pipeline`), Resumes, Profile, Answers,
-Email, Vault, Searches, Insights (`#dashboard`), Network (`#network`) and Prep
-(`#prep`) - each loading when first opened and again on the refresh button. At
-`(width <= 768px), (orientation: portrait)` a labelled `<select>`, outside the
-tab strip and the header, replaces the strip; `hunter.css` also swaps it in at
+in the order `TABS` exports, which the arrow keys follow - the daily tabs Home
+(`#pipeline`), Insights (`#dashboard`), Network (`#network`) and Prep (`#prep`),
+then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
+Vault - each loading when first opened and again on the refresh button.
+`hunter.html` marks Resumes `data-group-start="setup"`, where `hunter.css` draws
+a divider and a "Setup" label. The header nav is the staff pages' own -
+Dashboard (`/admin`), Hunter (`aria-current="page"`) and View site. The
+`#hunter-kpi-bar` figures describe Home, so the bar is hidden on every other
+tab. At `(width <= 768px), (orientation: portrait)` a labelled `<select>`, outside the
+tab strip and the header, replaces the strip, its options in a "Daily" and a
+"Setup" `<optgroup>`; `hunter.css` also swaps it in at
 `(width <= 1180px)`, because ten tabs need about 1,100px.
 
 `selectTab(id, { history, focus })` writes the open tab into the URL (Home is
@@ -1735,13 +1768,46 @@ builds the automation terms and the follow-up draft. Covered by
 `frontend/tests/hunter-stepup.test.js` (a grant, a cancel, the in-flight lock) and
 exercised through `hunter-vault.test.js` and `hunter-automation.test.js`.
 
-### `hunter-pipeline.js` (643 lines)
+### `hunter-ui.js` (126 lines)
+
+Small patterns more than one Hunter tab draws the same way (R17, R21, R22).
+Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
+`hunter-board.test.js`, `hunter-searches.test.js`, `hunter-network.test.js`,
+`hunter-vault.test.js`, `hunter-resumes.test.js` and `hunter-prep.test.js`.
+
+- `dismissibleNote(node, key)` gives an explanatory note - Resumes, Searches,
+  Network and Prep - a quiet Dismiss button (`aria-label="Hide this note"`); a
+  dismissed note renders hidden. Dismissal is remembered in `localStorage`
+  under `NOTES_KEY` (`hunter.notes.dismissed`), a JSON list of note names and
+  never data - the one thing Hunter keeps in web storage. `isNoteDismissed` and
+  `dismissNote` wrap every access in try/catch: with storage blocked or throwing
+  the note still renders, and a dismissal lasts for the session in a module
+  `Set`. On dismissal focus moves to the tab panel and `announce()` says "Note
+  hidden." The Email and Vault operator-access notices never use it; they stay
+  visible (`docs/SECURITY.md`).
+- `fitBadge(score)` is "Fit N/100", null without a score. Its tone
+  (`fitTone`) is `ok` at 70 and up, `info` from 40 to 69 and `muted` below 40;
+  the meaning - "Fit score N out of 100 - how closely the posting matches your
+  profile" - is its `title` and its `sr-only` text, the visible figure hidden
+  from assistive technology. Home's table and the Board cards share it.
+- `emptyWithAdd(text, iconName, addText, details)` is an empty state with an
+  "Add ..." button that calls `openAndFocus(details)`: it opens the tab's add
+  `<details>` and focuses its first field (else its summary). Searches,
+  Network and Vault use it.
+
+### `hunter-pipeline.js` (690 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
-intake, the approval card, the checklist, the inboxes, "Follow-ups due" and the
-status board. Its opening requests (applications, suggestions, `GET /hunter/setup`
-and the follow-ups card's own load) go out in one `Promise.all`; a denial from any
-of the first three clears the tab, and the follow-ups card handles its own.
+intake (one compact row - link field, Paste, Add - with the "Add from your phone
+or another site" disclosure beneath), the approval card, the checklist, the
+inboxes, "Follow-ups due" and the status board. Its opening requests
+(applications, suggestions, `GET /hunter/setup` and the follow-ups card's own
+load) go out in one `Promise.all`; a denial from any of the first three clears
+the tab, and the follow-ups card handles its own. "Needs attention" - the
+`#kpi-attention` tile and the Home tab badge - is the waiting applications plus
+pending suggestions plus due follow-ups; the follow-ups card reports its count
+through `onDue`, so the total moves again after a Mark as sent or Dismiss. The
+KPI bar has three tiles.
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
 `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
@@ -1753,6 +1819,9 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   and its button opens the item's tab through `ctx.openTab`; the first-job button
   focuses the link field. The checklist is hidden once the server says `complete`,
   and a failed `/setup` (404 included) hides it silently.
+- **The inboxes**: when nothing waits and the suggestions loaded with none
+  pending, one line, "You're all caught up." (`#hunter-caught-up`), replaces both
+  cards; a failed suggestions request keeps them, so its error still shows.
 - **"Your next steps"** (`#hunter-needs-input`) lists `submit_uncertain`, `needs_input`,
   `ready_for_review`, `awaiting_submission` and `queued`, most urgent first. Each row
   shows the job, the status label and the action from `hunter-labels.js` (for
@@ -1768,17 +1837,18 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `role="group"` ("Show the jobs as") of two buttons carrying `aria-pressed`; List is
   the default, the choice lives in this module only (`clear()` resets it), a switch
   redraws the card from the last response without a request, and focus stays on the
-  pressed button. **List** groups per-status columns (with the server's counts) into In
-  progress, With employer and Closed, where Closed is a `<details>` that is folded but
-  still rendered; tiles show the title (else "Job at {host}" from `apply_url`, else
-  "Untitled job" - never "Job at {company}"), the company as its own line when there
-  is one, a status chip, the age, the fit score and, for a ghosted application, a
-  "No reply" chip, and open the approval card. Columns stack at
-  `(width <= 768px), (orientation: portrait)`. **Board** is `renderKanban()` from
+  pressed button. **List** is one full-width `dataTable` (caption "Applications") of
+  the open applications in board order, columns Role, Company, Status, Age and Fit.
+  The Role cell is the button that opens the approval card (`data-application-id`),
+  reading the title (else "Job at {host}" from `apply_url`, else "Untitled job" -
+  never "Job at {company}"); Status carries the chip and, for a ghosted
+  application, "No reply"; Fit is `fitBadge()`; an empty cell is "—". Closed is a
+  `<details>`, folded but still rendered, whose summary chevron turns when open,
+  holding a "Closed applications" table. **Board** is `renderKanban()` from
   `hunter-board.js`. After a card moves, `moved()` announces it, reloads, and puts
   focus on that card's open button, else on the card's heading.
 
-### `hunter-board.js` (222 lines)
+### `hunter-board.js` (225 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -1789,9 +1859,9 @@ Home's Board view and the applications export (R86), both drawn by
   statuses, else what is on the page). Each column is a `<section>` labelled by its
   `<h3>` (title and count) holding a list, "Nothing here." when empty. A card is a
   list item: a button that opens the approval card (`data-application-id`), the
-  title (else "Job at {host}"), the company, a status chip and the age as a
-  `<time>`, short text hidden from assistive technology and the long form in
-  `sr-only`.
+  title (else "Job at {host}"), the company, a status chip, the age as a
+  `<time>` (short text hidden from assistive technology and the long form in
+  `sr-only`) and `fitBadge()` when there is a score.
 - **Moving a card** has no drag and drop. When the item carries `allowed_moves`, the
   card has a labelled "Move to" `<select>` ("Choose a status" first, described by
   the card's title) and a Move button named for the job; changing the select does
@@ -1812,10 +1882,12 @@ Home's Board view and the applications export (R86), both drawn by
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
 
-### `hunter-followups.js` (179 lines)
+### `hunter-followups.js` (184 lines)
 
 Home's "Follow-ups due" card (R81, R86); `createFollowups(host, {announce,
-onDenied})` returns `{load, clear}`. Covered by
+onDenied, onDue})` returns `{load, clear}`. `load()` resolves to the number of
+follow-ups due (0 included) and calls `onDue` with it - Home adds it to "Needs
+attention" - or to `false` when the request failed or was refused. Covered by
 `frontend/tests/hunter-followups.test.js`.
 
 `load()` calls `GET /hunter/follow-ups` and draws one row per application whose
@@ -1983,7 +2055,7 @@ modes stay unavailable and only the profile's own pause is shown. Covered by
   settings.
 - `isAutoMode(mode)` and `AUTO_MODES` (`auto_strong`, `auto_all`).
 
-### `hunter-answers.js` (537 lines)
+### `hunter-answers.js` (548 lines)
 
 `createAnswers(root, ctx)` - the Answers tab (R37): `GET /hunter/catalog?regions=`
 plus `GET /hunter/answers`, each question saved with `PUT /hunter/answers/{question_key}`.
@@ -1992,7 +2064,9 @@ counts them, and "All key questions answered" once none is open; the rest sit un
 category chips (buttons, `.is-active` + `aria-pressed`, "Work authorization 3/5"),
 each category's list built once and kept while switching. Every question shows its
 control at once with the `ANSWER_MODES` choice; typing or choosing selects "Use this
-answer". `questionControl(question)` picks the control and `value_kind` so the value
+answer". Each row's Save is the quiet variant and disabled until the row differs
+from what is saved; after a save it is disabled again and focus goes to the
+answer. `questionControl(question)` picks the control and `value_kind` so the value
 round-trips through `answers.py`: an optionless multi-select (or text list) is a
 textarea read one item per line; a multi-select with options a checkbox group; a
 yes/no or a choice of 4 or fewer options is radios showing the option text, so a
@@ -2005,12 +2079,14 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (478 lines)
+### `hunter-resumes.js` (484 lines)
 
-`createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line, then each
+`createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line (a
+`dismissibleNote`, key `resumes`), then each
 `master_resume` from `GET /hunter/documents` as a card: name, a "Default" chip on the
 active one, upload date, "N tailored copies" from `tailored_count`, and Make default
-(`POST .../activate`), an inline Rename (a labelled input, `PATCH` `{label}`, Escape
+(`POST .../activate`, an outline button: Upload is the tab's one primary action, and
+Translate, Write LinkedIn text and Start experiment are outline too), an inline Rename (a labelled input, `PATCH` `{label}`, Escape
 cancels, a 409/422 shown inline), Download, and Delete through `confirmFirst()`, which
 names the draft copies removed with it. A `deletable: false` card shows its
 `DELETE_BLOCKED` reason instead of the button. "Choose a default resume" appears when
@@ -2086,14 +2162,16 @@ Model output is only ever a textarea's value or `textContent`, and a server code
 such as `translation_limit` shows by its form. Covered by
 `frontend/tests/hunter-translate.test.js`.
 
-### `hunter-searches.js` (645 lines)
+### `hunter-searches.js` (648 lines)
 
-`createSearches(root, ctx)` - saved searches (R41, R87). A plain note says what a
+`createSearches(root, ctx)` - saved searches (R41, R87). A note (a
+`dismissibleNote`, key `searches`) says what a
 search does: Hunter checks the job boards the search names and scores every job you
 add. The list comes first, each row in words (`describeCriteria()`: roles, keywords,
 locations, `workplaceLabel` workplaces, the formatted minimum salary, "Pay range
 shown", excluded keywords), its Active/Paused state and the last match as a date;
-"New search" is a collapsible `<details>`. Edit turns the row into a prefilled form
+"New search" is a `<details>` after the list, closed by default; with no searches
+the empty state's "Add a search" button opens it (`emptyWithAdd`). Edit turns the row into a prefilled form
 (plus Paused and "Auto-queue matches found on job boards") whose Save sends
 `PATCH /hunter/searches/{id}` with only the changed fields; Cancel restores the row
 unsent. `search_name_taken` shows on the name field. Neither form has a base resume
@@ -2134,13 +2212,15 @@ loads beside the searches and the discovery status; when it says `data_loaded:
 false`, the checkbox is also described by "No sponsor data is loaded on this server
 yet, so this filter does nothing for now." A failed status drops only that note.
 
-### `hunter-vault.js` (538 lines)
+### `hunter-vault.js` (544 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's
 `operator_access_notice`, a purpose line, the portal-automation consent cards (one
 per offered vendor, `portal.consentCards(status)` - see `hunter-portal.js`), the
-account list, then "Add a portal account" folded in a `<details>`. A failed status
+account list, then "Add a portal account" folded in a `<details>`, closed by
+default; with no accounts the empty state's "Add a portal account" button opens it
+(`emptyWithAdd`), and Export CSV is not drawn. A failed status
 read drops only the cards. Each row
 shows the vendor (through `vendorLabel`), company, tenant host, login, the state in
 words (`PORTAL_STATES`), "Rotate recommended" and the last login date, and a Workday
@@ -2274,7 +2354,7 @@ return names no provider, so each of the server's 8 reasons is worded through
 `OAUTH_REASONS` for Google and Microsoft alike; an unknown one gets a generic line.
 Covered by `frontend/tests/hunter-mail.test.js` ("email settings" and "Microsoft mail").
 
-### `hunter-share.js` (338 lines)
+### `hunter-share.js` (340 lines)
 
 `createShare(ctx)` - every way a link gets in, all ending at `POST /hunter/links`:
 the paste form (`via: "paste"`, submitted through `busy()` with the form passed to
@@ -2325,15 +2405,16 @@ to suggest says so. Suggestion text comes from deterministic server rules and is
 written as text. Covered by "Hunter retargeting suggestions" in
 `frontend/tests/hunter-insights.test.js`.
 
-### `hunter-network.js` (736 lines)
+### `hunter-network.js` (743 lines)
 
 `createNetwork(root, ctx)` - the Network tab (R122, `#network`), the user's own
 contacts over `GET`/`POST /hunter/contacts` and `PATCH`/`DELETE
 /hunter/contacts/{id}`; it returns `{load, clear, filter}`. A `role="note"` (the
 exported `NOTE`) says Hunter keeps the contacts, never contacts anyone and never
-sends them to the AI. Top to bottom:
+sends them to the AI; it is a `dismissibleNote` (key `network`). Top to bottom:
 
-- **The filter row**, a `role="search"` form labelled "Filter contacts": "Search
+- **The filter row** (not drawn while there are no contacts and no filter is
+  active), a `role="search"` form labelled "Filter contacts": "Search
   contacts" (a name, company, title or tag), a Company select built from the
   companies already seen, a "Follow-ups due" chip (`aria-pressed`) and "Show
   archived". Each sends the list request again as `q`, `company_key`, `due=true`
@@ -2355,7 +2436,9 @@ sends them to the AI. Top to bottom:
   nothing", "Open in your mail app" only when the server's value is a `mailto:` URL
   (`safeMailto` from `hunter-followups.js`), Copy (subject and body through the
   clipboard) and "Mark as sent", which logs an `email_sent` interaction and reloads.
-- **"Add a contact"** and **"Import contacts (CSV)"**, each a `<details>`. The
+- **"Add a contact"** and **"Import contacts (CSV)"**, each a `<details>`, closed
+  by default; with no contacts the empty state's "Add a contact" button opens the
+  first (`emptyWithAdd`). The
   editor's labelled fields are checked before sending - the name, an email shape,
   the LinkedIn link against `LINKEDIN_URL` (the server's `LinkedInUrl` pattern,
   `https://www.linkedin.com/in/...`), at most 20 tags of 40 characters - marking the
@@ -2371,13 +2454,13 @@ Every value reaches the page through `textContent`, a stale response is dropped 
 sequence number, a denial clears the tab, and nothing is stored in the browser.
 Covered by `frontend/tests/hunter-network.test.js`.
 
-### `hunter-prep.js` (746 lines)
+### `hunter-prep.js` (748 lines)
 
 `createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
 cited company briefs for one application; it returns `{load, clear, choose}`. A
 `role="note"` (the exported `NOTE`) says Hunter asks questions from the posting,
 gives feedback on answers the user writes, never writes an answer and is not for
-use during a real interview. "Prepare for an application" is a labelled select of
+use during a real interview; it is a `dismissibleNote` (key `prep`). "Prepare for an application" is a labelled select of
 `GET /hunter/applications` (`#hunter-prep-application`; "No applications yet. Add a
 job on Home first." when there are none). Choosing one loads `GET
 /hunter/prep/sessions?application_id=` and `GET /hunter/prep/briefs?...` together.

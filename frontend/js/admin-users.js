@@ -62,7 +62,8 @@ const COLUMNS = [
   { key: "role", label: "Role" },
   { key: "status", label: "Status" },
   { key: "security", label: "2FA" },
-  { key: "devices", label: "Signed in", align: "end" },
+  // Live refresh-token sessions: devices the account is signed in on now.
+  { key: "devices", label: "Signed-in devices", align: "end" },
   { key: "joined", label: "Joined", className: "admin-nowrap" },
   { key: "last", label: "Last sign-in" },
   { key: "access", label: "Superuser access", className: "admin-cell-action" },
@@ -185,9 +186,23 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     avatar.setAttribute("aria-hidden", "true");
     const text = el("div", "admin-stack");
     text.appendChild(el("span", "admin-account-name", user.username || "No display name"));
-    text.appendChild(el("span", "admin-account-email", user.email));
+    // One line with an ellipsis (admin.css); the full address stays on hover.
+    const email = el("span", "admin-account-email", user.email);
+    if (user.email) email.title = user.email;
+    text.appendChild(email);
     wrap.append(avatar, text);
     return wrap;
+  }
+
+  function devicesCell(user) {
+    const count = Number(user.live_sessions) || 0;
+    if (count > 0) return formatNumber(count);
+    // A dash reads as "dash" or nothing; role="img" is what makes a screen
+    // reader honour the label on a span (ARIA prohibits naming a generic).
+    const none = el("span", "admin-muted", "—");
+    none.setAttribute("role", "img");
+    none.setAttribute("aria-label", "None");
+    return none;
   }
 
   function roleCell(user) {
@@ -221,12 +236,15 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     const granted = user.role === "superuser" || Boolean(user.superuser_granted_at);
     const blocked = !granted ? BLOCKED[user.status] : null;
     if (blocked) return el("span", "admin-muted admin-small", blocked);
-    const button = el("button", `admin-btn admin-btn--sm ${granted ? "admin-btn--danger" : "admin-btn--accent"}`);
+    // Granting is quiet, not an accent: it is a rare, consequential action,
+    // and an accent button on every row read as the table's primary action.
+    // The ellipsis says a confirmation follows. Revoke keeps its danger tone.
+    const button = el("button", `admin-btn admin-btn--sm ${granted ? "admin-btn--danger" : "admin-btn--quiet"}`);
     button.type = "button";
     button.dataset.userId = user.id;
     button.append(
       icon(granted ? "user" : "shield-halved"),
-      el("span", "", granted ? "Revoke" : "Make superuser")
+      el("span", "", granted ? "Revoke" : "Make superuser…")
     );
     button.setAttribute(
       "aria-label",
@@ -242,7 +260,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
       enabled
         ? {
             title: "Make this account a superuser?",
-            body: `${who} will see the site's traffic and AI usage on this page. They will not see visitor addresses or other accounts, and you can revoke this at any time.`,
+            body: `${who} will see the site's traffic and AI usage, the full IP addresses of anonymous visitors on the Visitors tab, and Hunter. They will not see other accounts, and you can revoke this at any time.`,
             confirmLabel: "Make superuser",
             destructive: false,
           }
@@ -324,7 +342,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
               case "status": return statusCell(user);
               case "security":
                 return user.is_totp_enabled ? badge("On", "ok", "shield-halved") : badge("Off", "muted");
-              case "devices": return formatNumber(user.live_sessions);
+              case "devices": return devicesCell(user);
               case "joined": return formatDate(user.created_at, { time: false });
               case "last": return user.last_login ? timeCell(user.last_login) : el("span", "admin-muted", "Never");
               default: return accessCell(user);

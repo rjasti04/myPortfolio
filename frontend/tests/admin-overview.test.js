@@ -10,6 +10,7 @@ describe('Admin overview tab', () => {
   let dom;
   let createOverview;
   let eventSeries;
+  let formatDelta;
   let respond;
   let calls;
   let root;
@@ -66,7 +67,7 @@ describe('Admin overview tab', () => {
       calls.push(String(url));
       return respond(String(url));
     };
-    ({ createOverview, eventSeries } = await import('../js/admin-overview.js'));
+    ({ createOverview, eventSeries, formatDelta } = await import('../js/admin-overview.js'));
   });
 
   after(() => {
@@ -105,6 +106,97 @@ describe('Admin overview tab', () => {
     assert.doesNotMatch(root.textContent, /Cache hit rate/);
     assert.match(root.textContent, /812 ms/);
     assert.equal(denied, 0);
+  });
+
+  const tile = (label) => [...root.querySelectorAll('.admin-kpis .admin-kpi')]
+    .find((node) => node.querySelector('.admin-kpi-label').textContent === label);
+  const withOverview = (extra) => (url) =>
+    url.includes('/analytics/overview') ? ok({ ...FIXTURES.overview, ...extra }) : serveAll()(url);
+
+  it('names the population the Distinct IPs tile counts (R3)', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    assert.equal(tile('Distinct IPs').querySelector('.admin-kpi-hint').textContent, 'All sessions, signed in or not');
+  });
+
+  it('asks the admin route to compare with the previous window (R8)', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    const asked = new URL(calls.find((url) => url.includes('/analytics/overview')));
+    assert.equal(asked.searchParams.get('compare'), 'true');
+    assert.equal(asked.searchParams.get('days'), '30');
+    // Only the overview compares; the other three panels are unchanged.
+    assert.equal(calls.filter((url) => url.includes('compare=')).length, 1);
+  });
+
+  it('words each delta: rise, fall, no change, new (R8)', () => {
+    assert.deepEqual(formatDelta(112, 100, 30), { text: '+12% vs previous 30 days', trend: 'up' });
+    assert.deepEqual(formatDelta(95, 100, 7), { text: '\u22125% vs previous 7 days', trend: 'down' });
+    assert.deepEqual(formatDelta(100, 100, 30), { text: 'No change', trend: 'flat' });
+    assert.deepEqual(formatDelta(1001, 1000, 30), { text: 'No change', trend: 'flat' }, 'rounds to a whole percent');
+    assert.deepEqual(formatDelta(4, 0, 30), { text: 'New', trend: 'up' });
+    assert.deepEqual(formatDelta(0, 0, 30), { text: 'No change', trend: 'flat' });
+    assert.deepEqual(
+      formatDelta(150, 100, { startDate: '2026-09-01', endDate: '2026-09-14' }),
+      { text: '+50% vs previous period', trend: 'up' }
+    );
+    assert.equal(formatDelta(5, undefined, 30), null, 'nothing to compare, no line');
+    assert.equal(formatDelta(null, 5, 30), null);
+  });
+
+  it('puts a delta on Sessions, Distinct IPs and Events, never on Live now (R8)', async () => {
+    respond = withOverview({ previous: { sessions: 10, distinct_ips: 0, events: 52 } });
+    await overview.load(30);
+
+    const delta = (label) => tile(label).querySelector('.admin-kpi-delta')?.textContent ?? null;
+    assert.equal(delta('Sessions'), '+20% vs previous 30 days');
+    assert.equal(delta('Distinct IPs'), 'New');
+    assert.equal(delta('Events'), 'No change');
+    assert.equal(delta('Live now'), null);
+    assert.ok(tile('Sessions').querySelector('.admin-kpi-delta--up'));
+    assert.ok(tile('Events').querySelector('.admin-kpi-delta--flat'));
+  });
+
+  it('shows no delta when the payload has no previous block (R8)', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    assert.equal(root.querySelector('.admin-kpi-delta'), null);
+  });
+
+  it('says "previous period" for a custom range (R8)', async () => {
+    respond = withOverview({ previous: { sessions: 24, distinct_ips: 9, events: 52 } });
+    await overview.load({ startDate: '2026-09-01', endDate: '2026-09-14' });
+    assert.equal(
+      tile('Sessions').querySelector('.admin-kpi-delta').textContent,
+      '\u221250% vs previous period'
+    );
+  });
+
+  it('keeps Distinct IPs a plain figure unless Visitors is allowed (R9)', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    assert.equal(tile('Distinct IPs').tagName, 'DIV');
+    assert.equal(root.querySelector('.admin-kpis button'), null);
+
+    let allowed = false;
+    let opened = 0;
+    root.replaceChildren();
+    const gated = createOverview(root, {
+      canOpenVisitors: () => allowed,
+      onOpenVisitors: () => { opened += 1; },
+    });
+    await gated.load(30);
+    assert.equal(tile('Distinct IPs').tagName, 'DIV', 'a role without Visitors gets no button');
+
+    allowed = true;
+    await gated.load(30);
+    const button = tile('Distinct IPs');
+    assert.equal(button.tagName, 'BUTTON');
+    assert.equal(button.type, 'button');
+    assert.match(button.textContent, /Open the Visitors tab/);
+    assert.equal(root.querySelectorAll('.admin-kpis button').length, 1, 'only Distinct IPs drills down');
+    button.click();
+    assert.equal(opened, 1);
   });
 
   it('fills the days the API leaves out, and sums a year by week back from today', () => {

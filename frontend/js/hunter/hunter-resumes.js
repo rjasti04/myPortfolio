@@ -33,6 +33,7 @@ import {
 } from "./hunter-api.js";
 import { createExperiments } from "./hunter-experiments.js";
 import { createTranslate } from "./hunter-translate.js";
+import { dismissibleNote } from "./hunter-ui.js";
 import { COPY_STATES, DELETE_BLOCKED, label, rewriteLevelLabel, statusLabel, statusTone } from "./hunter-labels.js";
 
 const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -66,11 +67,15 @@ export function createResumes(root, ctx) {
   // After a reload rebuilds the cards, focus returns to this selector.
   let focusAfter = null;
 
-  const intro = el(
-    "p",
-    "hunter-lede hunter-resumes-purpose",
-    "Hunter tailors your default resume for each job. Keep a few base versions; tailored copies are listed under the one they came from."
+  const intro = el("div", "hunter-lede hunter-resumes-purpose");
+  intro.appendChild(
+    el(
+      "p",
+      "hunter-note-text",
+      "Hunter tailors your default resume for each job. Keep a few base versions; tailored copies are listed under the one they came from."
+    )
   );
+  dismissibleNote(intro, "resumes");
   const notice = el("div", "hunter-msg-slot");
   const listHost = el("div", "hunter-resumes-list");
   const upload = uploadForm();
@@ -276,7 +281,8 @@ export function createResumes(root, ctx) {
     const actions = el("div", "hunter-resume-actions");
 
     if (!doc.active && !doc.archived_at) {
-      const make = button("Make default", { variant: "primary", iconName: "check", label: `Make default: ${name}` });
+      // R25: Upload is the tab's one primary action.
+      const make = button("Make default", { variant: "outline", iconName: "check", label: `Make default: ${name}` });
       make.classList.add("admin-btn--sm", "hunter-make-default");
       make.addEventListener("click", () => activate(doc, slot, make));
       actions.appendChild(make);

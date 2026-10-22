@@ -364,3 +364,36 @@ describe('Hunter Searches sponsor filter (R118, R125)', () => {
     assert.ok(box.getAttribute('aria-describedby').split(' ').includes(note.id));
   });
 });
+
+describe('Searches add pattern and note (R21, R22)', () => {
+  it('keeps New search closed with no searches, and the empty state\'s "Add a search" opens it at the name', async () => {
+    const root = await mount([]);
+    const details = root.querySelector('details.hunter-searches-new');
+    assert.equal(details.open, false, 'closed by default');
+    assert.equal(details.previousElementSibling.querySelector('.admin-card-title').textContent.trim(), 'Saved searches');
+    click(byText(root, 'button', 'Add a search'));
+    assert.equal(details.open, true);
+    assert.equal(document.activeElement, details.querySelector('form input, form select, form textarea'));
+  });
+
+  it('renders the note, with its Dismiss, when storage throws, and a dismissal still hides it', async () => {
+    const proto = Object.getPrototypeOf(localStorage);
+    const { getItem, setItem } = proto;
+    // Only the notes key throws: the auth token still reads, as a blocked
+    // partition would not let the page load at all.
+    proto.getItem = function (key) { if (key === 'hunter.notes.dismissed') throw new Error('blocked'); return getItem.call(this, key); };
+    proto.setItem = function (key, value) { if (key === 'hunter.notes.dismissed') throw new Error('blocked'); return setItem.call(this, key, value); };
+    try {
+      const root = await mount();
+      const note = root.querySelector('.hunter-searches-note');
+      assert.equal(note.hidden, false);
+      assert.equal(note.querySelector('.hunter-note-text').textContent,
+        'Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.');
+      click(note.querySelector('[aria-label="Hide this note"]'));
+      assert.equal(note.hidden, true);
+    } finally {
+      proto.getItem = getItem;
+      proto.setItem = setItem;
+    }
+  });
+});

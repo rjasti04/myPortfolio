@@ -75,7 +75,13 @@ function getTabs() {
       initAdminPage();
     };
     tabs = {
-      overview: createOverview($("admin-panel-overview"), { onDenied }),
+      overview: createOverview($("admin-panel-overview"), {
+        onDenied,
+        // The Distinct IPs tile drills down to Visitors, but only for a role
+        // that tab is shown to; for anyone else it stays a plain figure.
+        canOpenVisitors: () => Boolean(role) && allowedTabs().includes("visitors"),
+        onOpenVisitors: () => selectTab("visitors", { focus: true }),
+      }),
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
     };
@@ -277,8 +283,15 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
     panel.hidden = !selected;
   }
   if (focus) $(`admin-tab-${name}`).focus();
-  // The window picker only means something to the windowed tabs.
-  $("admin-window").hidden = !WINDOWED_TABS.has(name);
+  // The window picker only means something to the windowed tabs. It is
+  // concealed, not removed, so the controls row keeps its width and the tab
+  // strip does not jump: visibility:hidden (admin-window--concealed) takes it
+  // off screen and out of the accessibility tree, and `inert` out of the
+  // tab order.
+  const picker = $("admin-window");
+  const concealed = !WINDOWED_TABS.has(name);
+  picker.classList.toggle("admin-window--concealed", concealed);
+  picker.toggleAttribute("inert", concealed);
   const refreshBtn = $("admin-refresh");
   const controls = $("admin-controls") || document.querySelector(".admin-controls");
   if (name !== "users") {

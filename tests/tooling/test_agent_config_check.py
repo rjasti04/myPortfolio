@@ -99,7 +99,8 @@ def test_prohibited_paths_still_rejected(checker, tmp_path, name):
 
 def test_missing_rules_file_is_an_error(checker, tmp_path):
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md"):
+    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md",
+                 "design-system.md", "orchestration.md"):
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
@@ -109,7 +110,8 @@ def test_missing_rules_file_is_an_error(checker, tmp_path):
 def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
     d = rules_dir(tmp_path)
     d.joinpath("navigation.md").write_text("# no frontmatter\n", encoding="utf-8")
-    for name in ("reference-docs.md", "database.md", "hunter-worker.md", "python-async.md"):
+    for name in ("reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
+                 "design-system.md", "orchestration.md"):
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
@@ -118,7 +120,8 @@ def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
 
 def test_well_formed_rules_pass(checker, tmp_path):
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md"):
+    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
+                 "design-system.md", "orchestration.md"):
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)

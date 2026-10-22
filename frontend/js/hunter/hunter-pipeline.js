@@ -17,11 +17,12 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, failureCard, skeleton } from "../admin-ui.js";
+import { el, badge, card, dataTable, failureCard, icon, skeleton } from "../admin-ui.js";
 import { busy, button, confirmFirst, humanize, isDenied, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
 import { exportRow, renderKanban } from "./hunter-board.js";
 import { createFollowups } from "./hunter-followups.js";
+import { fitBadge } from "./hunter-ui.js";
 import {
   blockReasonLabel,
   mailProviderLabel,
@@ -152,7 +153,12 @@ export function groupByStatus(items, counts = {}) {
     .map(([status, list]) => ({ status, items: list, count: counts[status] ?? list.length }));
 }
 
-/** `ctx`: { announce, onDenied, share, openTab, openApplication } */
+/** The suggestions still waiting for a yes or no. */
+function pendingOf(data) {
+  return (data?.items || []).filter((item) => !item.status || item.status === "pending");
+}
+
+/** `ctx`: { announce, onDenied, share, openTab, openApplication, setTabBadge } */
 export function createPipeline(root, ctx) {
   let seq = 0;
   const intakeHost = el("div", "hunter-intake-host");
@@ -174,7 +180,26 @@ export function createPipeline(root, ctx) {
     openNetwork: (filter) => ctx.openNetwork?.(filter),
     openPrep: (id) => ctx.openPrep?.(id),
   });
-  const followups = createFollowups(followupsHost, { announce: ctx.announce, onDenied: ctx.onDenied });
+  /* "Needs attention" = waiting applications + pending suggestions + due
+     follow-ups (R12). The first two come from Home's load; the follow-ups
+     card reports its own count, also after a Mark as sent or Dismiss. */
+  let attentionBase = null;
+  let followupsDue = 0;
+  function paintAttention() {
+    if (attentionBase === null) return;
+    const total = attentionBase + followupsDue;
+    ctx.setTabBadge?.("pipeline", total);
+    const kpiAttention = document.getElementById("kpi-attention");
+    if (kpiAttention) kpiAttention.textContent = String(total);
+  }
+  const followups = createFollowups(followupsHost, {
+    announce: ctx.announce,
+    onDenied: ctx.onDenied,
+    onDue: (count) => {
+      followupsDue = Number(count) || 0;
+      paintAttention();
+    },
+  });
 
   let activeIndex = -1;
 
@@ -185,7 +210,7 @@ export function createPipeline(root, ctx) {
     if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
-    const cards = [...root.querySelectorAll(".hunter-tile-btn, .hunter-kanban-card, .hunter-next-step button")];
+    const cards = [...root.querySelectorAll(".hunter-tile-btn, .hunter-app-open, .hunter-next-step button")];
     if (!cards.length) return;
 
     if (event.key === "j" || event.key === "J") {
@@ -363,6 +388,20 @@ export function createPipeline(root, ctx) {
     return node;
   }
 
+  /** Both inbox cards, or one line when neither has anything (R18). A failed
+   *  suggestions request keeps the cards, so its error still shows. */
+  function renderInbox(items, suggestions) {
+    const waiting = items.some((item) => NEXT_STEP_ORDER.includes(item.status));
+    const pending = suggestions.ok ? pendingOf(suggestions.data) : [];
+    if (!waiting && suggestions.ok && !pending.length && !suggestionNotice) {
+      const line = el("p", "hunter-caught-up");
+      line.id = "hunter-caught-up";
+      line.append(icon("circle-check"), el("span", "", "You're all caught up."));
+      return [line];
+    }
+    return [renderNextSteps(items), renderSuggestions(suggestions)];
+  }
+
   // --- Suggestions --------------------------------------------------------------------
 
   async function decide(suggestion, verdict, trigger, slot) {
@@ -411,7 +450,7 @@ export function createPipeline(root, ctx) {
       body.appendChild(slot);
       return node;
     }
-    const pending = (result.data?.items || []).filter((item) => !item.status || item.status === "pending");
+    const pending = pendingOf(result.data);
     node.querySelector(".admin-card-head").appendChild(el("span", "admin-card-meta", String(pending.length)));
     if (!pending.length) {
       body.appendChild(el("p", "hunter-hint", "No suggestions to review."));
@@ -447,43 +486,49 @@ export function createPipeline(root, ctx) {
 
   // --- Board ------------------------------------------------------------------------------
 
-  function renderTile(item) {
-    const entry = el("li", "hunter-tile");
-    const open = el("button", "hunter-tile-btn");
-    open.type = "button";
-    open.dataset.applicationId = item.id;
-    const title = (item.title || "").trim();
-    open.appendChild(el("span", "hunter-tile-title", title || jobName({ ...item, company: null })));
-    if (item.company) open.appendChild(el("span", "hunter-tile-meta", item.company));
-    const tags = el("span", "hunter-tile-tags");
-    tags.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
-    const age = ageOf(item);
-    if (age) {
+  /** One table row's cells: the Role cell is the button that opens the
+   *  review, and keeps `data-application-id` for `moved()`. */
+  function applicationCell(item, column) {
+    if (column.key === "role") {
+      const open = el("button", "hunter-app-open");
+      open.type = "button";
+      open.dataset.applicationId = item.id;
+      open.textContent = (item.title || "").trim() || jobName({ ...item, company: null });
+      open.addEventListener("click", () => openReview(item.id));
+      return open;
+    }
+    if (column.key === "company") return (item.company || "").trim() || "—";
+    if (column.key === "status") {
+      const wrap = el("span", "hunter-tile-tags");
+      wrap.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
+      if (item.ghosted) wrap.appendChild(badge("No reply", "muted"));
+      return wrap;
+    }
+    if (column.key === "age") {
+      const age = ageOf(item);
+      if (!age) return "—";
       const when = el("time", "hunter-tile-age");
       when.dateTime = age.iso;
-      when.append(el("span", "", age.short));
-      when.firstChild.setAttribute("aria-hidden", "true");
-      when.append(el("span", "sr-only", age.long));
-      tags.appendChild(when);
+      const short = el("span", "", age.short);
+      short.setAttribute("aria-hidden", "true");
+      when.append(short, el("span", "sr-only", age.long));
+      return when;
     }
-    if (item.fit_score !== null && item.fit_score !== undefined) tags.appendChild(badge(`Fit ${item.fit_score}`, "info"));
-    if (item.ghosted) tags.appendChild(badge("No reply", "muted"));
-    open.appendChild(tags);
-    open.addEventListener("click", () => openReview(item.id));
-    entry.appendChild(open);
-    return entry;
+    return fitBadge(item.fit_score) || "—";
   }
 
-  function renderColumn(group) {
-    const column = el("section", "hunter-column");
-    column.dataset.status = group.status;
-    const head = el("h4", "hunter-column-title");
-    head.append(el("span", "", statusLabel(group.status)), el("span", "hunter-count", String(group.count)));
-    column.appendChild(head);
-    const list = el("ul", "hunter-column-list");
-    for (const item of group.items) list.appendChild(renderTile(item));
-    column.appendChild(list);
-    return column;
+  const TABLE_COLUMNS = [
+    { key: "role", label: "Role", className: "hunter-app-role" },
+    { key: "company", label: "Company" },
+    { key: "status", label: "Status" },
+    { key: "age", label: "Age" },
+    { key: "fit", label: "Fit" },
+  ];
+
+  function applicationTable(caption, items) {
+    const wrap = dataTable({ caption, columns: TABLE_COLUMNS, rows: items, cell: applicationCell, rowKey: (item) => String(item.id) });
+    wrap.querySelector("table").classList.add("hunter-app-table");
+    return wrap;
   }
 
   function viewToggle() {
@@ -508,7 +553,7 @@ export function createPipeline(root, ctx) {
   async function moved(text, id) {
     ctx.announce?.(text, "ok");
     await load();
-    const target = boardHost.querySelector(`.hunter-tile-btn[data-application-id="${id}"]`);
+    const target = boardHost.querySelector(`button[data-application-id="${id}"]`);
     if (target) target.focus();
     else {
       const heading = boardHost.querySelector(".admin-card-title");
@@ -540,28 +585,30 @@ export function createPipeline(root, ctx) {
       );
       return node;
     }
-    const board = el("div", "hunter-board");
-    for (const group of BOARD_GROUPS) {
-      const mine = columns.filter((column) => statusGroup(column.status) === group.id);
-      if (!mine.length) continue;
-      const count = mine.reduce((sum, column) => sum + Number(column.count || 0), 0);
-      const grid = el("div", "hunter-board-columns");
-      for (const column of mine) grid.appendChild(renderColumn(column));
-      let section;
-      if (group.id === "closed") {
-        // Rendered now, folded away: closed jobs rarely need a look.
-        section = el("details", "hunter-board-group hunter-details");
-        const summary = el("summary", "hunter-board-group-title");
-        summary.append(el("span", "", group.title), el("span", "hunter-count", String(count)));
-        section.append(summary, grid);
-      } else {
-        section = el("section", "hunter-board-group");
-        const heading = el("h3", "hunter-board-group-title");
-        heading.append(el("span", "", group.title), el("span", "hunter-count", String(count)));
-        section.append(heading, grid);
-      }
-      section.dataset.group = group.id;
-      board.appendChild(section);
+    // List: one full-width table of the open applications, in board order,
+    // then Closed folded in a <details> (R16).
+    const board = el("div", "hunter-board hunter-board--list");
+    const rowsOf = (wanted) =>
+      columns.filter((column) => wanted(statusGroup(column.status))).flatMap((column) => column.items);
+    const open = rowsOf((group) => group !== "closed");
+    const closedColumns = columns.filter((column) => statusGroup(column.status) === "closed");
+    const main = el("section", "hunter-board-group");
+    main.dataset.group = "open";
+    if (open.length) main.appendChild(applicationTable("Applications", open));
+    else main.appendChild(el("p", "hunter-hint", "Nothing in progress."));
+    board.appendChild(main);
+    if (closedColumns.length) {
+      const count = closedColumns.reduce((sum, column) => sum + Number(column.count || 0), 0);
+      const closed = el("details", "hunter-board-group hunter-details hunter-closed");
+      closed.dataset.group = "closed";
+      const summary = el("summary", "hunter-board-group-title");
+      summary.append(icon("chevron-right", "hunter-chevron"), el("span", "", "Closed"), el("span", "hunter-count", String(count)));
+      const closedItems = rowsOf((group) => group === "closed");
+      closed.append(
+        summary,
+        closedItems.length ? applicationTable("Closed applications", closedItems) : el("p", "hunter-hint", "None on this page.")
+      );
+      board.appendChild(closed);
     }
     body.appendChild(board);
     return node;
@@ -573,7 +620,7 @@ export function createPipeline(root, ctx) {
     build();
     const mine = ++seq;
     if (!boardHost.childNodes.length) boardHost.replaceChildren(skeleton(4));
-    const [applications, suggestions, setup] = await Promise.all([
+    const [applications, suggestions, setup, due] = await Promise.all([
       send(`${API_BASE}/hunter/applications`),
       send(`${API_BASE}/hunter/suggestions`),
       send(`${API_BASE}/hunter/setup`),
@@ -593,22 +640,22 @@ export function createPipeline(root, ctx) {
       boardHost.replaceChildren(failureCard("Status board", "table-list", () => load()));
       return false;
     }
-    inboxHost.replaceChildren(renderNextSteps(applications.data.items || []), renderSuggestions(suggestions));
+    inboxHost.replaceChildren(...renderInbox(applications.data.items || [], suggestions));
     lastData = applications.data;
     boardHost.replaceChildren(renderBoard(applications.data));
 
     const items = applications.data.items || [];
     const counts = applications.data.counts || {};
-    const pendingSuggestions = (suggestions.data?.items || []).filter((item) => !item.status || item.status === "pending").length;
+    const pendingSuggestions = suggestions.ok ? pendingOf(suggestions.data).length : 0;
     const attentionStatuses = new Set(["needs_input", "ready_for_review", "awaiting_submission", "submit_uncertain", "queued"]);
     const attentionApps = Object.entries(counts).reduce((sum, [st, cnt]) => attentionStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => attentionStatuses.has(i.status)).length;
-    const attentionTotal = attentionApps + pendingSuggestions;
-    ctx.setTabBadge?.("pipeline", attentionTotal);
+    // `due` is the follow-ups count, or false when that request failed.
+    followupsDue = typeof due === "number" ? due : 0;
+    attentionBase = attentionApps + pendingSuggestions;
+    paintAttention();
 
     const kpiActive = document.getElementById("kpi-active");
-    const kpiAttention = document.getElementById("kpi-attention");
     const kpiInterviews = document.getElementById("kpi-interviews");
-    const kpiBudget = document.getElementById("kpi-budget");
 
     const closedStatuses = new Set(["rejected", "withdrawn", "skipped", "failed", "filtered_out"]);
     const activeTotal = Object.entries(counts).reduce((sum, [st, cnt]) => !closedStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => !closedStatuses.has(i.status)).length;
@@ -616,9 +663,7 @@ export function createPipeline(root, ctx) {
     const employerTotal = Object.entries(counts).reduce((sum, [st, cnt]) => employerStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => employerStatuses.has(i.status)).length;
 
     if (kpiActive) kpiActive.textContent = String(activeTotal);
-    if (kpiAttention) kpiAttention.textContent = String(attentionTotal);
     if (kpiInterviews) kpiInterviews.textContent = String(employerTotal);
-    if (kpiBudget) kpiBudget.textContent = "Ready";
 
     return true;
   }
@@ -630,6 +675,8 @@ export function createPipeline(root, ctx) {
     followups.clear();
     view = "list";
     lastData = null;
+    attentionBase = null;
+    followupsDue = 0;
     intakeHost.replaceChildren();
     setupHost.replaceChildren();
     inboxHost.replaceChildren();

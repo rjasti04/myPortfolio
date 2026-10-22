@@ -324,7 +324,12 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    33.0 KiB CSS. Each ceiling is that measurement rounded up to the next 2 KiB
    plus 4 KiB of headroom: 258 KiB JS (about 4.5 KiB left) and 38 KiB CSS
    (about 5 KiB left). */
-const HUNTER_BUDGETS_KIB = { js: 258, css: 38 };
+/* Staff pages UI/UX fixes (2026-10-21, spec 2026-10-21-staff-uiux-fixes):
+   the Applications table, fit bands, dismissible notes (hunter-ui.js), one
+   add-form pattern and the follow-up-aware attention count took it to
+   258.9 KiB JS and 37.9 KiB CSS. Same rule: rounded up to the next 2 KiB plus
+   4 KiB of headroom - 264 KiB JS and 42 KiB CSS. */
+const HUNTER_BUDGETS_KIB = { js: 264, css: 42 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

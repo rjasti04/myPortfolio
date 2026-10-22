@@ -135,3 +135,17 @@ describe('Follow-ups due (R86)', () => {
     click(byText(draftDialog(), 'button', 'Close'));
   });
 });
+
+describe('Follow-ups due count (R12)', () => {
+  it('resolves load() to the number due, 0 included, and reports it through onDue; false on failure', async () => {
+    const counts = [];
+    route('GET /api/hunter/follow-ups', ok({ items: [ITEM(), ITEM({ application_id: 'a2' })] }));
+    const followups = createFollowups(container(), { onDue: (count) => counts.push(count) });
+    assert.equal(await followups.load(), 2);
+    route('GET /api/hunter/follow-ups', ok({ items: [] }));
+    assert.equal(await followups.load(), 0);
+    route('GET /api/hunter/follow-ups', fail(500));
+    assert.equal(await followups.load(), false);
+    assert.deepEqual(counts, [2, 0], 'a failure reports no count');
+  });
+});

@@ -20,6 +20,7 @@ import { authenticatedFetch } from "../auth.js";
 import { el, badge } from "../admin-ui.js";
 import { announce, busy, button, confirmFirst, describeError, downloadBlob, field, nextId, select, send, showMessage } from "./hunter-api.js";
 import { BOARD_COLUMNS, boardColumn, statusLabel, statusTone } from "./hunter-labels.js";
+import { fitBadge } from "./hunter-ui.js";
 
 /* Moves that close the application: confirmed, styled as destructive. */
 const CLOSING_MOVES = new Set(["rejected", "withdrawn", "skipped"]);
@@ -173,6 +174,8 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
     stamp.append(short, el("span", "sr-only", when.long));
     tags.appendChild(stamp);
   }
+  const fit = fitBadge(item.fit_score);
+  if (fit) tags.appendChild(fit);
   open.appendChild(tags);
   open.addEventListener("click", () => onOpen(item.id));
   entry.appendChild(open);

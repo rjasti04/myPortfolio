@@ -254,6 +254,13 @@
   box-shadow: var(--glass-rim);
 }
 
+/* Users has no reporting window. The picker is concealed rather than
+   removed (admin.js adds `inert` too), so the controls keep their place and
+   switching tabs does not shift the row. */
+.admin-window--concealed {
+  visibility: hidden;
+}
+
 .admin-window-btn {
   display: inline-flex;
   align-items: center;
@@ -723,6 +730,53 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   color: var(--muted);
   font-size: var(--text-xs);
   line-height: var(--leading-snug);
+}
+
+/* The comparison with the previous window. The sign is in the text, so the
+   colour only repeats it. */
+.admin-kpi-delta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-snug);
+}
+
+.admin-kpi-delta--up {
+  color: var(--color-success);
+}
+
+.admin-kpi-delta--down {
+  color: var(--color-error);
+}
+
+/* A tile that opens another tab: the whole tile is the button. */
+.admin-kpi--action {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-standard);
+}
+
+.admin-kpi--action:hover {
+  border-color: var(--accent-mild);
+}
+
+.admin-kpi--action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-kpi-go {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-2xs);
+}
+
+.admin-kpi--action:hover .admin-kpi-go {
+  color: var(--accent-text);
 }
 
 .admin-kpi--live .admin-kpi-icon,
@@ -1566,10 +1620,20 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+/* One line: a long address ends in an ellipsis and keeps the full text in
+   its title, instead of breaking mid-word across three lines. The cap is
+   what lets the auto-layout table column stop growing at all. */
+.admin-account .admin-stack {
+  min-width: 0;
+}
+
 .admin-account-email {
+  max-width: 30ch;
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--text-xs);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .admin-cell-action {
@@ -1776,18 +1840,14 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
     margin-bottom: -1px;
   }
 
-  /* With the window hidden (Users) the refresh moves to the users toolbar. */
+  /* On Users the refresh moves to the users toolbar and the window is
+     concealed; the row keeps its height so the table does not jump. */
   .admin-controls {
     justify-content: flex-end;
     width: 100%;
     gap: var(--space-sm);
     margin-left: 0;
     padding-bottom: 0;
-  }
-
-  /* By id: the SPA's App activity controls hold neither, and stay. */
-  #admin-controls:not(:has(#admin-refresh)):not(:has(#admin-window:not([hidden]))) {
-    display: none;
   }
 
   .admin-window {

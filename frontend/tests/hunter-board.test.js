@@ -234,3 +234,18 @@ describe('export (R83, R86)', () => {
     assert.equal(board.fallbackFilename('csv', new Date('2026-10-07T23:00:00Z')), 'hunter-applications-20261007.csv');
   });
 });
+
+describe('fit on the board cards (R17)', () => {
+  it('shows "Fit N/100" on a card with a score, and nothing without one', async () => {
+    const { root } = await mountHome([
+      { id: 'f1', status: 'queued', title: 'Scored', company: 'A', fit_score: 82, version: 1, allowed_moves: [] },
+      { id: 'f2', status: 'queued', title: 'Unscored', company: 'B', fit_score: null, version: 1, allowed_moves: [] },
+    ]);
+    click(root.querySelector('[data-view="board"]'));
+    const scored = root.querySelector('.hunter-kanban-card .hunter-tile-btn[data-application-id="f1"]');
+    const fit = scored.querySelector('.hunter-fit');
+    assert.equal(fit.querySelector('[aria-hidden="true"]').textContent, 'Fit 82/100');
+    assert.ok(fit.classList.contains('admin-badge--ok'));
+    assert.equal(root.querySelector('.hunter-tile-btn[data-application-id="f2"] .hunter-fit'), null);
+  });
+});
