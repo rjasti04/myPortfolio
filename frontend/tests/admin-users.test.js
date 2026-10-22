@@ -108,13 +108,59 @@ describe('Admin users tab', () => {
     const plain = cells(rows[1]);
     assert.match(plain.Account, /delegate@example\.com/);
     assert.match(plain.Status, /Active/);
-    assert.equal(plain['Signed in'], '2');
+    assert.equal(plain['Signed-in devices'], '2');
     assert.match(cells(rows[2]).Account, /No display name/);
     assert.match(cells(rows[2])['Superuser access'], /must be verified/);
     assert.match(cells(rows[3])['Superuser access'], /Deleted accounts/);
     assert.match(cells(rows[4]).Status, /Locked\s*until/);
     assert.ok(buttonFor('user-4'), 'a locked account can still be granted');
     assert.match(root.textContent, /5 accounts/);
+  });
+
+  it('labels the devices column by what it counts, and shows none as a dash (R5)', async () => {
+    accounts = [account({ live_sessions: 0 }), account({ id: 'user-5', email: 'two@example.com', live_sessions: 3 })];
+    await users.load();
+
+    const heads = [...root.querySelectorAll('thead th')].map((th) => th.textContent);
+    assert.ok(heads.includes('Signed-in devices'));
+    assert.equal(heads.includes('Signed in'), false);
+    const devices = [...root.querySelectorAll('td[data-label="Signed-in devices"]')];
+    assert.equal(devices[0].textContent, '—');
+    const none = devices[0].querySelector('[aria-label]');
+    assert.equal(none.getAttribute('aria-label'), 'None');
+    assert.equal(none.getAttribute('role'), 'img', 'a generic span cannot carry a name on its own');
+    assert.equal(devices[1].textContent, '3');
+    assert.equal(devices[1].querySelector('[aria-label]'), null);
+  });
+
+  it('keeps a long email to one line, with the full address in its title (R11)', async () => {
+    const long = 'a.very.long.address.that.would.wrap@subdomain.example.com';
+    accounts = [account({ email: long })];
+    await users.load();
+    const email = root.querySelector('.admin-account-email');
+    assert.equal(email.textContent, long);
+    assert.equal(email.title, long);
+  });
+
+  it('offers the grant as a quiet button and keeps revoke as danger (R4)', async () => {
+    accounts = [account(), account({ id: 'user-6', email: 'su@example.com', role: 'superuser', superuser_granted_at: '2026-09-02T00:00:00Z' })];
+    await users.load();
+
+    const grant = buttonFor('user-1');
+    assert.ok(grant.classList.contains('admin-btn--quiet'));
+    assert.equal(grant.classList.contains('admin-btn--accent'), false);
+    assert.equal(grant.textContent, 'Make superuser…');
+    const revoke = buttonFor('user-6');
+    assert.ok(revoke.classList.contains('admin-btn--danger'));
+    assert.equal(revoke.textContent, 'Revoke');
+
+    // The confirmation still comes before any request.
+    grant.click();
+    await tick();
+    assert.ok(confirmDialog().classList.contains('active'));
+    assert.equal(calls.some((call) => call.options.method === 'PATCH'), false);
+    confirmDialog().querySelector('.confirm-modal-cancel').click();
+    await tick();
   });
 
   it('grants after confirmation, then says so and restores focus', async () => {
@@ -126,6 +172,10 @@ describe('Admin users tab', () => {
     assert.ok(dialog.classList.contains('active'), 'the confirm dialog opens');
     assert.match(dialog.textContent, /delegate \(delegate@example\.com\)/);
     assert.match(dialog.textContent, /traffic and AI usage/);
+    // The grant shows every anonymous visitor's full address (docs/SECURITY.md),
+    // so the dialog must say so rather than promise the opposite.
+    assert.match(dialog.textContent, /full IP addresses of anonymous visitors/);
+    assert.doesNotMatch(dialog.textContent, /will not see visitor addresses/);
     dialog.querySelector('.confirm-modal-confirm').click();
     await tick();
 

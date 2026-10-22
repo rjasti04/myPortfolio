@@ -98,7 +98,12 @@ describe('Admin visitors tab', () => {
     assert.match(cells(rows[2])['IP address'], /Proxy/);
     // Every cell carries its column name for the narrow-screen card layout.
     assert.ok([...root.querySelectorAll('tbody td')].every((td) => td.dataset.label));
-    assert.match(root.textContent, /3 addresses · 48 events/);
+    // R3: the meta names this table's population, which is narrower than the
+    // Overview's Distinct IPs (every session, signed in or not).
+    assert.equal(
+      root.querySelector('.admin-card-meta').textContent,
+      '3 addresses · anonymous sessions only · 48 events'
+    );
     assert.ok(root.querySelector('details.admin-caveats'));
   });
 

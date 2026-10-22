@@ -145,7 +145,11 @@ describe('Admin page', () => {
     await settle();
     assert.equal(paths().filter((path) => path.endsWith('/admin/users')).length, 1);
     // The users list does not depend on the reporting window; refresh sits in the toolbar.
-    assert.equal(visible('admin-window'), false);
+    // R11: the picker is concealed in place (visibility + inert), not removed,
+    // so the controls row keeps its space.
+    assert.equal($('admin-window').hidden, false);
+    assert.equal($('admin-window').classList.contains('admin-window--concealed'), true);
+    assert.equal($('admin-window').hasAttribute('inert'), true);
     assert.equal($('admin-refresh').parentElement.classList.contains('admin-toolbar'), true);
     assert.equal($('admin-refresh').previousElementSibling.classList.contains('admin-search'), true);
 
@@ -154,6 +158,32 @@ describe('Admin page', () => {
     await settle();
     assert.equal($('admin-refresh').parentElement.id, 'admin-controls');
     assert.equal(paths().filter((path) => path.includes('/admin/analytics/overview')).length, 1);
+    assert.equal($('admin-window').classList.contains('admin-window--concealed'), false);
+    assert.equal($('admin-window').hasAttribute('inert'), false);
+  });
+
+  it('opens Visitors from the Distinct IPs tile (R9)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+
+    const tile = [...$('admin-panel-overview').querySelectorAll('.admin-kpi')]
+      .find((node) => node.querySelector('.admin-kpi-label').textContent === 'Distinct IPs');
+    assert.equal(tile.tagName, 'BUTTON');
+    tile.click();
+    await settle();
+    assert.equal(visible('admin-panel-visitors'), true);
+    assert.equal($('admin-tab-visitors').getAttribute('aria-selected'), 'true');
+    assert.equal(document.activeElement, $('admin-tab-visitors'), 'focus follows to the tab it opened');
+    assert.equal(paths().filter((path) => path.endsWith('/ip-activity')).length, 1);
+  });
+
+  it('asks the overview to compare with the previous window (R8)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+    const overview = calls.find((url) => url.pathname.endsWith('/admin/analytics/overview'));
+    assert.equal(overview.searchParams.get('compare'), 'true');
   });
 
   it('gives a superuser the overview and visitors, with no admin-only request', async () => {
@@ -357,17 +387,25 @@ describe('Admin page', () => {
       assert.deepEqual(actions(admin), actions(index));
     });
 
-    it('links every section the SPA nav does, in the same order', () => {
-      const links = (doc) => [...doc.querySelectorAll('#nav-menu .nav-menu-links a')].map((link) => ({
+    it('lists the staff pages, not the portfolio sections (R6)', () => {
+      const links = [...admin.querySelectorAll('#nav-menu .nav-menu-links a')].map((link) => ({
         label: link.textContent.trim(),
-        icon: link.querySelector('.nav-icon').className,
-        section: (link.dataset.target || link.getAttribute('href').replace(/^\/#?/, '')) || 'home',
+        href: link.getAttribute('href'),
+        current: link.getAttribute('aria-current'),
       }));
-      assert.deepEqual(links(admin), links(index));
-      for (const link of admin.querySelectorAll('#nav-menu a')) {
-        assert.match(link.getAttribute('href'), /^\/(#[a-z]+)?$/, 'links leave for the SPA');
+      assert.deepEqual(links, [
+        { label: 'Dashboard', href: '/admin', current: 'page' },
+        { label: 'Hunter', href: '/hunter', current: null },
+        { label: 'View site', href: '/', current: null },
+      ]);
+      // The same link markup as the SPA nav: icon, label, arrow.
+      for (const link of admin.querySelectorAll('#nav-menu .nav-menu-links a')) {
+        assert.ok(link.querySelector('.nav-icon'));
+        assert.ok(link.querySelector('.nav-label'));
+        assert.ok(link.querySelector('.nav-arrow'));
         assert.equal(link.dataset.target, undefined, 'nothing routes in place on /admin');
       }
+      assert.equal(admin.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
     });
 
     it('carries the page footnote to the privacy note', () => {

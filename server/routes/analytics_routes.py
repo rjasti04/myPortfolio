@@ -57,6 +57,18 @@ STAFF = [Depends(require_superuser)]
 # never shrinks, and an unbounded range is the query that eventually times out.
 MAX_WINDOW_DAYS = 365
 
+# A session counts as live while its heartbeat is recent, not merely while its
+# `is_active` flag is set: a tab that is closed without `/end` reaching the
+# server leaves the flag true for good. The SPA beats every 60 s
+# (`HEARTBEAT_INTERVAL_MS` in `frontend/js/analytics.js`), so three missed
+# beats is the cut-off.
+LIVE_WINDOW_SECONDS = 180
+
+# An address is "new" only if it was first seen this recently - or inside the
+# window, if the window is shorter. Measured against the window alone, a
+# 30-day view called a 26-day-old visitor new.
+NEW_IP_DAYS = 7
+
 
 def _resolve_window(
     days: int,
@@ -94,6 +106,14 @@ def _resolve_window(
     until = datetime.now(timezone.utc)
     since = until - timedelta(days=days)
     return since, until, days
+
+
+def _is_live(now: datetime):
+    """The one definition of a live session, shared by the overview and the
+    Visitors table: flagged active *and* heard from within LIVE_WINDOW_SECONDS."""
+    return UserSession.is_active.is_(True) & (
+        UserSession.last_active_at >= now - timedelta(seconds=LIVE_WINDOW_SECONDS)
+    )
 
 
 def _since(days: int) -> datetime:
@@ -166,21 +186,25 @@ def _public(route):
 
 
 @router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=STAFF)
-@_public(app_router.get("/overview", summary="Sessions, visitors and event mix over a window"))
 async def overview(
     days: int = Depends(_window),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
+    compare: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ):
+    """With `compare`, adds `previous`: the same session, address and event
+    totals over the window of equal length that ends where this one starts.
+    Admin only: the public twin below never compares."""
     since, until, span_days = _resolve_window(days, start_date, end_date)
+    live = _is_live(datetime.now(timezone.utc))
 
     sessions = (
         await db.execute(
             select(
                 func.count(UserSession.session_id).label("sessions"),
                 func.count(func.distinct(UserSession.ip_address)).label("visitors"),
-                func.sum(case((UserSession.is_active.is_(True), 1), else_=0)).label("active"),
+                func.sum(case((live, 1), else_=0)).label("active"),
             ).where(UserSession.started_at >= since, UserSession.started_at <= until)
         )
     ).one()
@@ -215,7 +239,7 @@ async def overview(
         )
     ).all()
 
-    return {
+    payload = {
         "window_days": span_days,
         "start_date": start_date.isoformat() if start_date else None,
         "end_date": end_date.isoformat() if end_date else None,
@@ -223,11 +247,52 @@ async def overview(
         # Distinct IPs, which is a floor on people, not a count of them: one
         # office NATs to one address and one phone roams across several.
         "distinct_ips": sessions.visitors or 0,
+        # Live now, so not bounded by the window's end - only by its sessions.
         "active_sessions": int(sessions.active or 0),
         "devices": [{"device": row.device_type or "unknown", "count": row.count} for row in devices],
         "event_types": [{"type": row.event_type, "count": row.count} for row in event_types],
         "daily_events": [{"day": str(row.day), "count": row.count} for row in daily],
     }
+
+    if compare:
+        # Half-open, so a row exactly at `since` is counted once - in the
+        # current window, not in both.
+        previous_since = since - (until - since)
+        previous_sessions = (
+            await db.execute(
+                select(
+                    func.count(UserSession.session_id).label("sessions"),
+                    func.count(func.distinct(UserSession.ip_address)).label("visitors"),
+                ).where(UserSession.started_at >= previous_since, UserSession.started_at < since)
+            )
+        ).one()
+        previous_events = await db.scalar(
+            select(func.count(UserActivityEvent.event_id)).where(
+                UserActivityEvent.created_at >= previous_since,
+                UserActivityEvent.created_at < since,
+            )
+        )
+        payload["previous"] = {
+            "sessions": previous_sessions.sessions or 0,
+            "distinct_ips": previous_sessions.visitors or 0,
+            "events": previous_events or 0,
+        }
+
+    return payload
+
+
+@app_router.get("/overview", summary="Sessions, visitors and event mix over a window")
+@_cached_for_app
+async def app_overview(
+    days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """The anonymous twin of `overview`, without `compare`: a comparison would
+    let any caller double the scan behind each cache miss, past the
+    MAX_WINDOW_DAYS ceiling, and the App activity tab never asks for one."""
+    return await overview(days=days, start_date=start_date, end_date=end_date, compare=False, db=db)
 
 
 @router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=STAFF)
@@ -514,15 +579,21 @@ async def ip_activity(
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """One row per address that opened a session in the window.
+    """One row per address that opened an anonymous session in the window.
 
-    The same definition as the overview's "Distinct IPs", so the two totals
-    agree. Only anonymous sessions count (`user_id IS NULL` - ADR-015): an
-    account is never joined to its browsing. The sort and the page are one
-    statement; devices and sign-ins are then read for the page's addresses
-    only, so their cost does not grow with the window.
+    Only anonymous sessions count (`user_id IS NULL` - ADR-015): an account is
+    never joined to its browsing. That is the difference from the overview's
+    "Distinct IPs", which counts every session, signed in or not - so for
+    the same window `total_ips` here can be lower than that figure, never
+    higher. `live` is the overview's `active_sessions` test (`_is_live`), and
+    `is_new` means first seen within NEW_IP_DAYS, or within the window if that
+    is shorter. The sort and the page are one statement; devices and sign-ins
+    are then read for the page's addresses only, so their cost does not grow
+    with the window.
     """
     since, until, span_days = _resolve_window(days, start_date, end_date)
+    now = datetime.now(timezone.utc)
+    new_since = max(since, now - timedelta(days=NEW_IP_DAYS))
     anonymous = UserSession.user_id.is_(None)
 
     window_filters = [
@@ -537,7 +608,7 @@ async def ip_activity(
             UserSession.ip_address.label("ip_address"),
             func.count(UserSession.session_id).label("sessions"),
             func.max(UserSession.last_active_at).label("last_seen_at"),
-            func.max(case((UserSession.is_active.is_(True), 1), else_=0)).label("live"),
+            func.max(case((_is_live(now), 1), else_=0)).label("live"),
         )
         .where(*window_filters)
         .group_by(UserSession.ip_address)
@@ -668,7 +739,7 @@ async def ip_activity(
                 ip_address=row.ip_address,
                 first_seen_at=row.first_seen_at,
                 last_seen_at=row.last_seen_at,
-                is_new=_as_utc(row.first_seen_at) >= since,
+                is_new=_as_utc(row.first_seen_at) >= new_since,
                 sessions=row.sessions,
                 live=bool(row.live),
                 devices=devices.get(row.ip_address, []),

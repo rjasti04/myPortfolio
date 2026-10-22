@@ -312,7 +312,8 @@ export function createAnswers(root, ctx) {
     const modeField = field("How to answer", mode);
     modeField.querySelector("label").appendChild(el("span", "sr-only", `: ${text}`));
 
-    const save = button("Save", { variant: "primary", iconName: "check", type: "submit", label: `Save answer: ${text}` });
+    // R24: a quiet Save per row, live only while the row differs from what is saved.
+    const save = button("Save", { variant: "quiet", iconName: "check", type: "submit", label: `Save answer: ${text}` });
     const actions = el("div", "hunter-action-row");
     actions.appendChild(save);
     if (isSpecial(question)) {
@@ -326,8 +327,17 @@ export function createAnswers(root, ctx) {
     }
 
     form.append(control.node, ...tags(question, existing), modeField, actions, slot);
+    const snapshot = () => JSON.stringify([mode.value, mode.value === "saved" ? control.read() : null]);
+    const saved = snapshot();
+    const sync = () => {
+      save.disabled = snapshot() === saved;
+    };
+    sync();
+    form.addEventListener("input", sync);
+    form.addEventListener("change", sync);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (save.disabled) return;
       void busy(save, () => saveAnswer(question, { form, mode, control, slot, kind }));
     });
     item.appendChild(form);
@@ -366,7 +376,8 @@ export function createAnswers(root, ctx) {
     announce("Answer saved.");
     const next = replaceItem(question);
     refreshProgress();
-    (next?.querySelector('button[type="submit"]') || next?.querySelector("button"))?.focus();
+    // The redrawn Save is disabled again (nothing differs), so focus the answer.
+    (next?.querySelector("input:checked, input, select, textarea") || next?.querySelector("button:not(:disabled)"))?.focus();
   }
 
   function renderQuestion(question) {

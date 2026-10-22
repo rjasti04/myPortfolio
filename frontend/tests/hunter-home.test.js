@@ -1,4 +1,5 @@
 import { describe, it, before } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { useHunterDom, settle, ok, fail, find, route, container, click, byText, DETAIL } from './hunter-test-helpers.js';
 
@@ -148,14 +149,26 @@ describe('Your next steps (R34)', () => {
     assert.doesNotMatch(steps.textContent, /greenhouse(?!\.io)/, 'never the raw target');
   });
 
-  it('shows one quiet line when nothing is waiting', async () => {
+  it('says "You\'re all caught up." in one line when nothing waits and no suggestion is pending (R18)', async () => {
     route('GET /api/hunter/applications', ok({ items: [app({ status: 'submitted' })], counts: { submitted: 1 } }));
-    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    route('GET /api/hunter/suggestions', ok({ items: [{ id: 'old', status: 'approved' }] }));
     const { root, pipeline } = mountHome();
     await pipeline.load();
-    const steps = root.querySelector('#hunter-needs-input');
-    assert.match(steps.textContent, /Nothing needs you right now/);
-    assert.equal(steps.querySelectorAll('li').length, 0);
+    const inbox = root.querySelector('.hunter-inboxes');
+    assert.equal(inbox.children.length, 1);
+    assert.equal(inbox.querySelector('#hunter-caught-up').textContent, "You're all caught up.");
+    assert.equal(root.querySelector('#hunter-needs-input'), null);
+    assert.equal(root.querySelector('#hunter-suggestions'), null);
+  });
+
+  it('keeps both cards when suggestions failed, so the error shows (R18)', async () => {
+    route('GET /api/hunter/applications', ok({ items: [app({ status: 'submitted' })], counts: { submitted: 1 } }));
+    route('GET /api/hunter/suggestions', fail(500));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+    assert.equal(root.querySelector('#hunter-caught-up'), null);
+    assert.match(root.querySelector('#hunter-needs-input').textContent, /Nothing needs you right now/);
+    assert.ok(root.querySelector('#hunter-suggestions [role="alert"]'));
   });
 });
 
@@ -244,12 +257,12 @@ describe('mail suggestions (R34)', () => {
 });
 
 describe('status board (R34)', () => {
-  it('groups columns into In progress, With employer and a closed Closed, keeping the server counts', async () => {
+  it('lists open applications in one table and folds Closed in a <details> with a chevron (R16, R17)', async () => {
     const changed = new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString();
     route('GET /api/hunter/applications', ok({
       items: [
         app({ id: 'a1', status: 'ready_for_review', title: 'Role A', company: 'A', fit_score: 70 }),
-        app({ id: 'a2', status: 'interviewing', title: 'Role B', company: 'B', status_changed_at: changed }),
+        app({ id: 'a2', status: 'interviewing', title: 'Role B', company: 'B <b>Co</b>', status_changed_at: changed }),
         app({ id: 'a3', status: 'rejected', title: null, company: 'Gamma', apply_url: 'https://boards.greenhouse.io/gamma/jobs/9' }),
       ],
       counts: { ready_for_review: 1, interviewing: 2, offer: 1, rejected: 4 },
@@ -258,27 +271,35 @@ describe('status board (R34)', () => {
     const { root, pipeline } = mountHome();
     await pipeline.load();
 
-    const columns = [...root.querySelectorAll('.hunter-column')].map((column) => [
-      column.dataset.status, column.querySelector('.hunter-count').textContent,
-    ]);
-    assert.deepEqual(columns, [['ready_for_review', '1'], ['interviewing', '2'], ['offer', '1'], ['rejected', '4']]);
+    assert.equal(root.querySelector('#hunter-board .admin-card-meta').textContent, '8 tracked');
+    const tables = [...root.querySelectorAll('#hunter-board table')];
+    assert.equal(tables.length, 2);
+    const [main, closedTable] = tables;
+    assert.equal(main.querySelector('caption').textContent, 'Applications');
+    assert.deepEqual([...main.querySelectorAll('thead th')].map((th) => th.textContent), ['Role', 'Company', 'Status', 'Age', 'Fit']);
+    const rows = [...main.querySelectorAll('tbody tr')];
+    assert.deepEqual(rows.map((row) => row.dataset.key), ['a1', 'a2'], 'one row per open application, in board order');
+    const role = rows[1].querySelector('td button.hunter-app-open');
+    assert.equal(role.textContent, 'Role B');
+    assert.equal(role.dataset.applicationId, 'a2');
+    assert.equal(rows[1].children[1].textContent, 'B <b>Co</b>', 'company as text');
+    assert.equal(main.querySelector('b'), null);
+    assert.match(rows[1].children[2].textContent, /Interviewing/);
+    assert.match(rows[1].children[3].textContent, /3d/);
+    assert.match(rows[1].children[3].textContent, /3 days in this status/);
+    assert.match(rows[0].children[4].textContent, /Fit 70\/100/);
+    assert.equal(rows[1].children[4].textContent, '—', 'no score, no badge');
 
-    const groups = [...root.querySelectorAll('.hunter-board-group')];
-    assert.deepEqual(groups.map((group) => group.dataset.group), ['progress', 'employer', 'closed']);
-    assert.match(groups[0].textContent, /^In progress/);
-    assert.match(groups[1].textContent, /^With employer/);
-    assert.equal(groups[2].tagName, 'DETAILS');
-    assert.equal(groups[2].open, false, 'Closed is folded by default');
-    assert.match(groups[2].querySelector('summary').textContent, /Closed/);
-    assert.ok(groups[2].querySelector('.hunter-column[data-status="rejected"] .hunter-tile'), 'rendered, not lazy');
-
-    const untitled = root.querySelector('[data-application-id="a3"]');
-    assert.match(untitled.querySelector('.hunter-tile-title').textContent, /^Job at boards\.greenhouse\.io$/);
-    assert.match(untitled.textContent, /Gamma/);
-    const aged = root.querySelector('.hunter-tile-btn[data-application-id="a2"]');
-    assert.match(aged.textContent, /3d/);
-    assert.match(aged.textContent, /Interviewing/);
-    assert.match(root.querySelector('.hunter-tile-btn[data-application-id="a1"]').textContent, /Fit 70/);
+    const closed = root.querySelector('details.hunter-closed');
+    assert.equal(closed.open, false, 'Closed is folded by default');
+    assert.match(closed.querySelector('summary').textContent, /Closed\s*4/);
+    assert.ok(closed.querySelector('summary .hunter-chevron'));
+    assert.equal(closedTable.closest('details'), closed);
+    assert.equal(closedTable.querySelector('caption').textContent, 'Closed applications');
+    assert.equal(closedTable.querySelector('.hunter-app-open').textContent, 'Job at boards.greenhouse.io');
+    assert.equal(root.querySelector('.hunter-column'), null, 'no per-status columns in List');
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    assert.match(css, /\.hunter-closed\[open\] > summary \.hunter-chevron \{\s*transform: rotate\(90deg\)/);
   });
 
   it('opens the approval card from a board tile', async () => {
@@ -289,7 +310,7 @@ describe('status board (R34)', () => {
     route('GET /api/hunter/applications/app1', () => ok(DETAIL()));
     const { root, pipeline } = mountHome();
     await pipeline.load();
-    click(root.querySelector('.hunter-tile-btn'));
+    click(root.querySelector('.hunter-app-open[data-application-id="app1"]'));
     await settle();
     const review = root.querySelector('.hunter-review');
     assert.equal(review.hidden, false);
@@ -361,10 +382,99 @@ describe('Phase 2 states on Home (R85)', () => {
     assert.match(steps[0].textContent, /Submission unconfirmed/);
     assert.match(steps[0].textContent, /say whether it went through/);
 
-    const titles = [...root.querySelectorAll('.hunter-column-title span:first-child')].map((node) => node.textContent);
+    const titles = [...root.querySelectorAll('#hunter-board tbody td:nth-child(3) .admin-badge')].map((node) => node.textContent);
     for (const text of ['Scheduled', 'Submitting', 'Awaiting verification', 'Submission unconfirmed']) {
       assert.ok(titles.includes(text), text);
     }
     assert.doesNotMatch(root.textContent, /submit_uncertain|awaiting_verification/);
+  });
+});
+
+describe('Home layout and figures (R12, R13, R14, R17)', () => {
+  it('renders add-job, review, setup, inbox, follow-ups and the board, in that order (R14)', async () => {
+    route('GET /api/hunter/setup', ok(SETUP()));
+    route('GET /api/hunter/applications', ok({ items: [], counts: {} }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+    assert.deepEqual([...root.children].map((node) => node.className),
+      ['hunter-intake-host', 'hunter-review', 'hunter-setup-host', 'hunter-inboxes', 'hunter-followups-host', 'hunter-board-host']);
+  });
+
+  it('draws Add a job as one compact row - link, Paste, Add - with the phone disclosure under it (R14)', async () => {
+    route('GET /api/hunter/applications', ok({ items: [], counts: {} }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+    const intake = root.querySelector('.hunter-intake');
+    assert.equal(intake.getAttribute('aria-label'), 'Add a job');
+    const row = intake.querySelector('form .hunter-field-row');
+    assert.deepEqual([...row.children].map((node) => node.tagName === 'INPUT' ? 'input' : node.textContent.trim()), ['input', 'Paste', 'Add']);
+    const input = row.querySelector('input[name="url"]');
+    assert.equal(intake.querySelector(`label[for="${input.id}"]`).textContent, 'Job posting link', 'still labelled');
+    assert.equal(intake.querySelector('.hunter-hint:not(details .hunter-hint)'), null, 'no card hint paragraph');
+    assert.equal(input.getAttribute('aria-describedby'), null);
+    const details = intake.querySelector('details');
+    assert.match(details.querySelector('summary').textContent, /Add from your phone or another site/);
+    assert.ok(intake.querySelector('form').compareDocumentPosition(details) & document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('counts waiting applications, pending suggestions and due follow-ups as Needs attention, in the KPI and the tab badge (R12, R13)', async () => {
+    route('GET /api/hunter/applications', ok({
+      items: [app({ id: 'q', status: 'queued' }), app({ id: 's', status: 'submitted' })],
+      counts: { queued: 2, submitted: 3 },
+    }));
+    route('GET /api/hunter/suggestions', ok({ items: [{ id: 's1', status: 'pending', title: 'T', to_state: 'interviewing' }] }));
+    route('GET /api/hunter/follow-ups', ok({ items: [
+      { application_id: 'a1', title: 'One', company: 'A', draft: {} },
+      { application_id: 'a2', title: 'Two', company: 'B', draft: {} },
+    ] }));
+    const badges = [];
+    const { pipeline } = mountHome({ setTabBadge: (tab, count) => badges.push([tab, count]) });
+    await pipeline.load();
+    assert.equal(document.getElementById('kpi-attention').textContent, '5', '2 queued + 1 suggestion + 2 follow-ups');
+    assert.deepEqual(badges.at(-1), ['pipeline', 5]);
+    assert.equal(document.getElementById('kpi-budget'), null);
+    assert.equal(document.querySelectorAll('#hunter-kpi-bar .hunter-kpi-tile').length, 3);
+
+    // A failed follow-ups request counts as none, not as an error.
+    route('GET /api/hunter/follow-ups', fail(500));
+    await pipeline.load();
+    assert.equal(document.getElementById('kpi-attention').textContent, '3');
+    assert.deepEqual(badges.at(-1), ['pipeline', 3]);
+  });
+
+  it('reads "Fit N/100" with its meaning, toned by band (R17)', async () => {
+    route('GET /api/hunter/applications', ok({
+      items: [
+        app({ id: 'hi', status: 'queued', fit_score: 70 }),
+        app({ id: 'mid', status: 'queued', fit_score: 69 }),
+        app({ id: 'mid2', status: 'queued', fit_score: 40 }),
+        app({ id: 'lo', status: 'queued', fit_score: 39 }),
+      ],
+      counts: {},
+    }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+    const fit = (id) => root.querySelector(`tr[data-key="${id}"] .hunter-fit`);
+    assert.equal(fit('hi').querySelector('[aria-hidden="true"]').textContent, 'Fit 70/100');
+    assert.equal(fit('hi').title, 'Fit score 70 out of 100 - how closely the posting matches your profile');
+    assert.equal(fit('hi').querySelector('.sr-only').textContent, fit('hi').title);
+    assert.deepEqual(['hi', 'mid', 'mid2', 'lo'].map((id) => [...fit(id).classList].find((name) => /--(ok|info|muted)$/.test(name))),
+      ['admin-badge--ok', 'admin-badge--info', 'admin-badge--info', 'admin-badge--muted']);
+  });
+});
+
+describe('Home on a phone (R19)', () => {
+  it('puts the link on its own row with Paste and Add under it, and the KPI tiles in a three-column strip', () => {
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    const start = css.indexOf('/* R19:');
+    assert.ok(start > 0);
+    const block = css.slice(start);
+    assert.match(block, /@media \(width <= 640px\) \{/);
+    assert.match(block, /\.hunter-intake-form \.hunter-field-row \{\s*flex-wrap: wrap;/);
+    assert.match(block, /\.hunter-intake-form \.hunter-field-row > \.hunter-input \{\s*flex: 1 1 100%;/);
+    assert.match(block, /\.hunter-kpi-bar \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
   });
 });

@@ -37,6 +37,7 @@ import {
   send,
   showMessage,
 } from "./hunter-api.js";
+import { dismissibleNote } from "./hunter-ui.js";
 import { BRIEF_SOURCE_KINDS, PREP_KINDS, label } from "./hunter-labels.js";
 
 export const NOTE =
@@ -647,7 +648,8 @@ export function createPrep(root, ctx = {}) {
   function render() {
     const note = el("p", "hunter-searches-note");
     note.setAttribute("role", "note");
-    note.append(icon("circle-info"), el("span", "", NOTE));
+    note.append(icon("circle-info"), el("span", "hunter-note-text", NOTE));
+    dismissibleNote(note, "prep");
     const parts = [note, chooser()];
     if (appId) parts.push(practiceHost, briefHost);
     root.replaceChildren(...parts);

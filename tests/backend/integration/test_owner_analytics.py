@@ -560,3 +560,143 @@ async def test_analytics_custom_date_range_validation(async_client):
     )
     assert r5.status_code == 422
     assert "Date range cannot exceed 365 days" in r5.json()["detail"]
+
+
+async def _add_sessions(rows):
+    """Writes `(ip, started_at, last_active_at, is_active)` anonymous sessions,
+    each with one page_view at its start. Returns nothing: callers isolate
+    their rows by a window or an address no other test uses."""
+    gen = app.dependency_overrides[get_db]()
+    db = await gen.__anext__()
+    try:
+        for ip, started, last_active, active in rows:
+            session_id = uuid.uuid4()
+            db.add(
+                UserSession(
+                    session_id=session_id,
+                    ip_address=ip,
+                    user_agent="pytest",
+                    device_type="desktop",
+                    started_at=started,
+                    last_active_at=last_active,
+                    is_active=active,
+                )
+            )
+            await db.flush()
+            db.add(
+                UserActivityEvent(
+                    session_id=session_id,
+                    event_type="page_view",
+                    page_path="/",
+                    event_data={},
+                    created_at=started,
+                )
+            )
+        await db.commit()
+    finally:
+        await gen.aclose()
+
+
+def _day_query(day):
+    return f"?start_date={day.isoformat()}&end_date={day.isoformat()}"
+
+
+@pytest.mark.asyncio
+async def test_active_sessions_count_only_a_recent_heartbeat(async_client, owner_configured):
+    """`is_active` alone stays true for a tab closed without `/end` reaching
+    the server. Live also needs a heartbeat inside LIVE_WINDOW_SECONDS."""
+    from server.routes.analytics_routes import LIVE_WINDOW_SECONDS
+
+    now = datetime.now(timezone.utc)
+    # A one-day window no other test seeds, so the counts are exact.
+    day = now.date() - timedelta(days=333)
+    started = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
+    await _add_sessions(
+        [
+            ("192.0.2.10", started, now, True),
+            ("192.0.2.11", started, now - timedelta(seconds=LIVE_WINDOW_SECONDS + 60), True),
+            ("192.0.2.12", started, now, False),
+        ]
+    )
+    headers = await _headers(async_client, OWNER_EMAIL)
+    body = (
+        await async_client.get(f"/api/admin/analytics/overview{_day_query(day)}", headers=headers)
+    ).json()
+
+    assert body["sessions"] == 3
+    assert body["active_sessions"] == 1
+
+
+@pytest.mark.asyncio
+async def test_overview_compare_reports_the_previous_window(async_client, owner_configured):
+    """`previous` covers the equal-length window ending where this one starts."""
+    now = datetime.now(timezone.utc)
+    day = now.date() - timedelta(days=343)
+    before = day - timedelta(days=1)
+
+    def noon(d):
+        return datetime(d.year, d.month, d.day, 12, tzinfo=timezone.utc)
+
+    await _add_sessions(
+        [
+            # Previous window: three sessions from two addresses, three events.
+            ("192.0.2.20", noon(before), noon(before), False),
+            ("192.0.2.20", noon(before) + timedelta(hours=1), noon(before), False),
+            ("192.0.2.21", noon(before) + timedelta(hours=2), noon(before), False),
+            # Current window: one session.
+            ("192.0.2.22", noon(day), noon(day), False),
+        ]
+    )
+    headers = await _headers(async_client, OWNER_EMAIL)
+
+    plain = (
+        await async_client.get(f"/api/admin/analytics/overview{_day_query(day)}", headers=headers)
+    ).json()
+    assert "previous" not in plain
+
+    compared = await async_client.get(
+        f"/api/admin/analytics/overview{_day_query(day)}&compare=true", headers=headers
+    )
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert body["sessions"] == 1
+    assert body["previous"] == {"sessions": 3, "distinct_ips": 2, "events": 3}
+
+    # The anonymous twin never compares: `compare=true` is ignored there, so a
+    # caller cannot double the scan behind a cache miss.
+    public_plain = (await async_client.get(f"/api/analytics/app/overview{_day_query(day)}")).json()
+    public_compared = (
+        await async_client.get(f"/api/analytics/app/overview{_day_query(day)}&compare=true")
+    ).json()
+    assert "previous" not in public_plain
+    assert "previous" not in public_compared
+
+
+@pytest.mark.asyncio
+async def test_ip_activity_live_and_new_are_strict(async_client, owner_configured):
+    """`live` needs a recent heartbeat, as `active_sessions` does; `is_new`
+    means first seen in the last seven days, not merely inside a long window."""
+    from server.routes.analytics_routes import LIVE_WINDOW_SECONDS
+
+    now = datetime.now(timezone.utc)
+    prefix = f"2001:db8:{uuid.uuid4().hex[:4]}:"
+    stale, fresh, old, recent = (f"{prefix}:{n}" for n in (1, 2, 3, 4))
+    await _add_sessions(
+        [
+            (stale, now - timedelta(hours=1), now - timedelta(seconds=LIVE_WINDOW_SECONDS + 60), True),
+            (fresh, now - timedelta(hours=1), now, True),
+            (old, now - timedelta(days=26), now - timedelta(days=26), False),
+            (recent, now - timedelta(days=2), now - timedelta(days=2), False),
+        ]
+    )
+    headers = await _headers(async_client, OWNER_EMAIL)
+    response = await async_client.get(
+        f"/api/admin/analytics/ip-activity?days=30&q={prefix}&limit=100", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    rows = {row["ip_address"]: row for row in response.json()["items"]}
+
+    assert rows[stale]["live"] is False
+    assert rows[fresh]["live"] is True
+    assert rows[old]["is_new"] is False
+    assert rows[recent]["is_new"] is True

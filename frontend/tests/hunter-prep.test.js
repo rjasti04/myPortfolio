@@ -240,3 +240,15 @@ describe('quoteWindow', () => {
     assert.equal(quoteWindow(text, 'a.b(c'), null, 'regex characters are literal');
   });
 });
+
+describe('Prep note (R21)', () => {
+  it('dismisses the note, remembers it per key, and leaves other tabs\' notes alone', async () => {
+    localStorage.setItem('hunter.notes.dismissed', JSON.stringify(['searches']));
+    const { host } = await mount();
+    const note = host.querySelector('.hunter-searches-note');
+    assert.equal(note.hidden, false, 'another tab\'s dismissal does not hide it');
+    click(note.querySelector('[aria-label="Hide this note"]'));
+    assert.equal(note.hidden, true);
+    assert.deepEqual(JSON.parse(localStorage.getItem('hunter.notes.dismissed')), ['searches', 'prep']);
+  });
+});

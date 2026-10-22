@@ -26,7 +26,9 @@ export function safeMailto(value) {
   return typeof value === "string" && /^mailto:/i.test(value) ? value : null;
 }
 
-/** `ctx`: { announce, onDenied, onChanged } */
+/** `ctx`: { announce, onDenied, onDue(count) }. `load()` resolves to the
+ *  number of follow-ups due (0 included) and calls `onDue` with it, or to
+ *  false when the request failed or was refused. */
 export function createFollowups(host, ctx = {}) {
   let seq = 0;
   let modal = null;
@@ -164,8 +166,11 @@ export function createFollowups(host, ctx = {}) {
       ctx.onDenied?.();
       return false;
     }
-    render(result.ok ? result.data?.items || [] : []);
-    return result.ok;
+    const items = result.ok ? result.data?.items || [] : [];
+    render(items);
+    if (!result.ok) return false;
+    ctx.onDue?.(items.length);
+    return items.length;
   }
 
   function clear() {

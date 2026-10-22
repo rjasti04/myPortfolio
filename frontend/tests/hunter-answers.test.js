@@ -311,3 +311,26 @@ describe('Answers: names and text', () => {
     assert.doesNotMatch(text, /\bsaved\b/);
   });
 });
+
+describe('Answers: Save per row (R24)', () => {
+  it('is quiet and disabled until the row differs from what is saved, then disabled again after a save', async () => {
+    const root = await mount([stored('work_auth_us', 'Yes')]);
+    const form = item(root, 'work_auth_us').querySelector('form');
+    const save = form.querySelector('button[type="submit"]');
+    assert.ok(save.classList.contains('admin-btn--quiet'));
+    assert.equal(save.classList.contains('admin-btn--primary'), false);
+    assert.equal(save.disabled, true, 'nothing changed yet');
+    check(form.querySelector('input[value="No"]'));
+    assert.equal(save.disabled, false);
+    check(form.querySelector('input[value="Yes"]'));
+    assert.equal(save.disabled, true, 'back to the saved value');
+    check(form.querySelector('input[value="No"]'));
+    route('PUT /api/hunter/answers/work_auth_us', echo);
+    click(save);
+    await settle();
+    assert.equal(find('PUT', '/api/hunter/answers/work_auth_us').length, 1);
+    const again = item(root, 'work_auth_us').querySelector('button[type="submit"]');
+    assert.equal(again.disabled, true, 're-disabled after the save');
+    assert.notEqual(document.activeElement, document.body, 'focus is not dropped');
+  });
+});

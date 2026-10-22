@@ -832,7 +832,7 @@ query that eventually times out.
 
 | Route | Returns |
 | :--- | :--- |
-| `GET /admin/analytics/overview` | Session and distinct-IP counts, device split, event mix, a daily event series |
+| `GET /admin/analytics/overview` | Session and distinct-IP counts, `active_sessions` (live now), device split, event mix, a daily event series. Optional `compare` (bool, default `false`; the `/admin` dashboard sends `true`) adds `previous: {sessions, distinct_ips, events}` over the window of equal length that ends where this one starts (half-open, so a row at the boundary counts once, in the current window); without it the payload has no `previous` key. The public twin `/analytics/app/overview` ignores `compare` and never returns `previous` |
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
 | `GET /admin/analytics/commands` | `terminal_command` counts by name, with recognised vs. mistyped (`limit` 1–100, default 25) |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
@@ -845,15 +845,24 @@ handler registered on both routers with a different gate, so the parameters and
 payload are identical and cannot drift. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
 has no such twin. Being public, the twins answer from an in-process cache: each
-report is computed at most once a minute per window and `limit` (at most 64
+report is computed at most once a minute per set of query parameters - window
+and `limit` - (at most 64
 answers held), so their figures can be up to 60 s old; errors are never cached.
 The `/admin` routes are not cached.
 
+A session is **live** when `is_active` is set *and* its `last_active_at`
+heartbeat is within `LIVE_WINDOW_SECONDS` (180 s, three missed 60 s beats) - a
+tab closed without `/end` reaching the server leaves the flag set for good. The
+overview's `active_sessions` and the IP endpoint's `live` share that one test
+(`_is_live` in `analytics_routes.py`).
+
 The IP endpoint counts only anonymous sessions (`user_sessions.user_id IS
-NULL`, ADR-015) started in the window, the same definition as the overview's
-`distinct_ips`, so `total_ips` agrees with it. `first_seen_at` is the earliest
-session ever recorded from the address, so a returning address never reads as
-new; `ix_user_sessions_ip_started` serves it. Sign-ins come from
+NULL`, ADR-015) started in the window. The overview's `distinct_ips` counts
+every session, signed in or not, so for the same window `total_ips` can be lower
+than it, never higher. `first_seen_at` is the earliest session ever recorded
+from the address, so a returning address never reads as new;
+`ix_user_sessions_ip_started` serves it. `is_new` means first seen within the
+last 7 days (`NEW_IP_DAYS`), or within the window if that is shorter. Sign-ins come from
 `audit_events` (`event_type = 'sign_in'`) and count only from the day that
 table shipped; a sign-in is never tied to a session. The share's denominator
 is every qualifying event in the window, not just the returned page and not

@@ -36,7 +36,7 @@ const METRICS = {
   by_source: [], by_master_variant: [],
 };
 
-const TAB_ORDER = ['pipeline', 'resumes', 'profile', 'answers', 'mail', 'vault', 'searches', 'dashboard', 'network', 'prep'];
+const TAB_ORDER = ['pipeline', 'dashboard', 'network', 'prep', 'resumes', 'profile', 'answers', 'searches', 'mail', 'vault'];
 
 describe('Hunter page gate (R26)', () => {
   let dom;
@@ -163,9 +163,8 @@ describe('Hunter page gate (R26)', () => {
     const panel = $('hunter-panel-pipeline');
     assert.equal(panel.querySelector('img'), null);
     assert.ok(panel.textContent.includes('<img src=x onerror=alert(1)>'));
-    // The server's counts head the columns, not the length of the page.
-    const submitted = panel.querySelector('.hunter-column[data-status="submitted"] .hunter-count');
-    assert.equal(submitted.textContent, '7');
+    // The server's counts make the board's total, not the length of the page.
+    assert.equal(panel.querySelector('#hunter-board .admin-card-meta').textContent, '8 tracked');
     assert.ok(panel.querySelector('#hunter-needs-input').textContent.includes('Paste the job description'));
   });
 
@@ -224,12 +223,20 @@ describe('Hunter page gate (R26)', () => {
   };
   const metricsCalls = () => paths().filter((path) => path === '/api/hunter/metrics').length;
 
-  it('orders the tabs Home, Resumes, Profile, Answers, Email, Vault, Searches, Insights, Network, Prep (R43, R122, R123)', () => {
+  it('orders the tabs Home, Insights, Network, Prep, then the setup group (R15)', () => {
     assert.deepEqual(TABS, TAB_ORDER);
     const tabs = [...document.querySelectorAll('#hunter-tabs [role=tab]')];
     assert.deepEqual(tabs.map((tab) => tab.dataset.tab), TAB_ORDER);
     assert.deepEqual(tabs.map((tab) => tab.textContent.trim()),
-      ['Home', 'Resumes', 'Profile', 'Answers', 'Email', 'Vault', 'Searches', 'Insights', 'Network', 'Prep']);
+      ['Home', 'Insights', 'Network', 'Prep', 'Resumes', 'Profile', 'Answers', 'Searches', 'Email', 'Vault']);
+    assert.deepEqual(tabs.filter((tab) => tab.dataset.groupStart).map((tab) => [tab.dataset.tab, tab.dataset.groupStart]),
+      [['resumes', 'setup']]);
+    const groups = [...$('hunter-tab-select').querySelectorAll('optgroup')];
+    assert.deepEqual(groups.map((group) => [group.label, [...group.querySelectorAll('option')].map((option) => option.value)]),
+      [['Daily', TAB_ORDER.slice(0, 4)], ['Setup', TAB_ORDER.slice(4)]]);
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    assert.match(css, /\[data-group-start="setup"\]/);
+    assert.match(css, /content: "Setup" \/ ""/);
     const panels = [...document.querySelectorAll('.hunter-shell [role=tabpanel]')];
     assert.deepEqual(panels.map((panel) => panel.id), TAB_ORDER.map((id) => `hunter-panel-${id}`));
     // The ids are unchanged: Home is still #pipeline, Insights still #dashboard.
@@ -304,6 +311,55 @@ describe('Hunter page gate (R26)', () => {
     await settle();
   });
 
+  it('counts a due follow-up in Needs attention and the Home badge, on first load and after Refresh (R12)', async () => {
+    const due = { items: [{ application_id: 'a2', title: 'Data Engineer', company: 'Globex', submitted_at: null, follow_up_count: 0, draft: {} }] };
+    const overrides = {
+      '/api/hunter/follow-ups': () => ok(due),
+      // Nothing waiting, nothing suggested: the follow-up is the whole total.
+      '/api/hunter/applications': () => ok({ items: [], counts: { submitted: 3 } }),
+    };
+    await admit(overrides);
+    assert.equal($('hunter-followups').querySelector('.admin-card-meta').textContent, '1');
+    assert.equal($('kpi-attention').textContent, '1');
+    assert.equal($('hunter-tab-pipeline').dataset.badge, '1');
+
+    const painted = [];
+    const observer = new dom.window.MutationObserver(() => painted.push($('kpi-attention').textContent));
+    observer.observe($('kpi-attention'), { childList: true, characterData: true, subtree: true });
+    $('hunter-refresh').click();
+    await settle();
+    observer.disconnect();
+    assert.equal($('kpi-attention').textContent, '1');
+    assert.equal($('hunter-tab-pipeline').dataset.badge, '1');
+    assert.ok(!painted.includes('0'), `never painted 0 (painted ${JSON.stringify(painted)})`);
+  });
+
+  it('moves across the Setup divider with the arrow keys, and shows the KPI bar on Home only (R15, R20)', async () => {
+    await admit();
+    const history = spyHistory();
+    const key = (node, name) => node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true }));
+    try {
+      assert.equal($('hunter-kpi-bar').hidden, false, 'Home shows it');
+      $('hunter-tab-prep').click();
+      assert.equal($('hunter-kpi-bar').hidden, true);
+      key($('hunter-tab-prep'), 'ArrowRight');
+      assert.equal($('hunter-tab-resumes').getAttribute('aria-selected'), 'true');
+      key($('hunter-tab-resumes'), 'ArrowLeft');
+      assert.equal($('hunter-tab-prep').getAttribute('aria-selected'), 'true');
+      key($('hunter-tab-prep'), 'End');
+      assert.equal($('hunter-tab-vault').getAttribute('aria-selected'), 'true');
+      assert.equal($('hunter-kpi-bar').hidden, true);
+      key($('hunter-tab-vault'), 'Home');
+      assert.equal($('hunter-tab-pipeline').getAttribute('aria-selected'), 'true');
+      assert.equal($('hunter-kpi-bar').hidden, false, 'back on Home it shows again');
+      assert.equal(document.querySelector('#kpi-budget, [data-metric="budget"]'), null, 'no AI Status tile (R13)');
+      assert.equal(document.querySelectorAll('.hunter-kpi-tile').length, 3);
+    } finally {
+      history.restore();
+    }
+    await settle();
+  });
+
   it('selects a tab once for Back, through hashchange alone, and writes no history (R43)', async () => {
     await admit();
     const tab = $('hunter-tab-searches');
@@ -369,10 +425,22 @@ describe('Hunter page gate (R26)', () => {
     assert.equal(metricsCalls(), 3);
   });
 
-  it('wears admin.html\'s header, control for control', () => {
+  it('wears admin.html\'s header, control for control, but for which link is current', () => {
     const parse = (name) => new JSDOM(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')).window.document;
-    const squash = (node) => node.outerHTML.replace(/\s+/g, ' ').trim();
+    const squash = (node) => node.outerHTML
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/ class="active"| aria-current="page"/g, '')
+      .replace(/\s+/g, ' ').trim();
     assert.equal(squash(parse('hunter.html').getElementById('header')), squash(parse('admin.html').getElementById('header')));
+  });
+
+  it('lists only Dashboard, Hunter (current) and View site in the primary nav (R6)', () => {
+    const doc = new JSDOM(readFileSync(new URL('../hunter.html', import.meta.url), 'utf8')).window.document;
+    const links = [...doc.querySelectorAll('#nav-menu .nav-menu-links a')];
+    assert.deepEqual(links.map((link) => [link.getAttribute('href'), link.querySelector('.nav-label').textContent]),
+      [['/admin', 'Dashboard'], ['/hunter', 'Hunter'], ['/', 'View site']]);
+    assert.deepEqual(links.map((link) => link.getAttribute('aria-current')), [null, 'page', null]);
+    assert.equal(doc.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
   });
 
   describe('module source', () => {
@@ -399,9 +467,28 @@ describe('Hunter page gate (R26)', () => {
       assert.ok(count >= 30, `expected the full route set, found ${count} URLs`);
     });
 
-    it('stores nothing in web storage', () => {
+    it('stores nothing in web storage but the dismissed-notes list, in hunter-ui.js (R21)', () => {
       for (const [name, text] of sources) {
+        if (name === 'hunter-ui.js') continue;
         assert.doesNotMatch(code(text), /localStorage|sessionStorage|indexedDB/, name);
+      }
+      const ui = code(sources.find(([name]) => name === 'hunter-ui.js')[1]);
+      assert.doesNotMatch(ui, /sessionStorage|indexedDB/);
+      assert.match(ui, /NOTES_KEY = "hunter\.notes\.dismissed"/);
+      for (const match of ui.matchAll(/localStorage\.(\w+)\(([^,)]*)/g)) {
+        assert.ok(['getItem', 'setItem'].includes(match[1]), match[0]);
+        assert.equal(match[2], 'NOTES_KEY', 'the one key');
+      }
+      // No other way in: no bracket access and no alias that could escape the check above.
+      assert.doesNotMatch(ui, /localStorage\s*\[/);
+      assert.doesNotMatch(ui, /=\s*(?:window\.)?localStorage\b(?!\s*\.)/);
+      // What is stored is a note's name, never user data: every caller passes a
+      // string literal from the fixed set of notes.
+      for (const [name, text] of sources) {
+        for (const call of code(text).matchAll(/\bdismiss(?:ible)?Note\(([^)]*)\)/g)) {
+          if (name === 'hunter-ui.js') continue;
+          assert.match(call[1], /,\s*"(prep|resumes|searches|network)"\s*$/, `${name}: ${call[0]}`);
+        }
       }
     });
   });

@@ -567,3 +567,35 @@ describe('Workday automation in the Vault (R69, R72, R74, R87)', () => {
     assert.equal(bodyOf(posts[0]).vendor, 'oracle');
   });
 });
+
+describe('vault add pattern (R22, R23)', () => {
+  const NOTICE = 'The site operator can technically decrypt stored passwords.';
+
+  it('with no accounts: no Export CSV, the add form closed after the list, and "Add a portal account" opens it', async () => {
+    route('GET /api/hunter/vault/accounts', ok({ operator_access_notice: NOTICE, items: [] }));
+    const root = container();
+    await createVault(root, {}).load();
+    assert.equal(byText(root, 'button', 'Export CSV'), undefined);
+    const details = root.querySelector('details.hunter-vault-add-details');
+    assert.equal(details.open, false);
+    const list = details.previousElementSibling;
+    assert.match(list.querySelector('.admin-card-title').textContent, /Portal accounts/);
+    click(byText(list, 'button', 'Add a portal account'));
+    assert.equal(details.open, true);
+    assert.equal(document.activeElement, details.querySelector('#hunter-vault-add select, #hunter-vault-add input'));
+    assert.match(root.querySelector('#hunter-vault-notice').textContent, /technically decrypt/, 'the notice is unchanged');
+    assert.equal(root.querySelector('#hunter-vault-notice button'), null, 'and not dismissible');
+  });
+
+  it('with an account: Export CSV shows, and the add form stays closed', async () => {
+    route('GET /api/hunter/vault/accounts', ok({ operator_access_notice: NOTICE, items: [
+      { id: 'v1', vendor: 'workday', company_name: 'Acme', tenant_host: 'acme.wd5.myworkdayjobs.com', login_url: null,
+        login_email: 'me@example.com', username: null, origin: 'imported', state: 'active', auth_kind: 'password',
+        rotation_recommended: false, has_password: true, secret_version: 1, created_at: null, last_login_at: null, purged_at: null },
+    ] }));
+    const root = container();
+    await createVault(root, {}).load();
+    assert.ok(byText(root, 'button', 'Export CSV'));
+    assert.equal(root.querySelector('details.hunter-vault-add-details').open, false);
+  });
+});

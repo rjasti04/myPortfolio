@@ -19,7 +19,7 @@
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, emptyState, failureCard, formatDate, icon, skeleton } from "../admin-ui.js";
+import { el, badge, card, failureCard, formatDate, icon, skeleton } from "../admin-ui.js";
 import {
   MESSAGES,
   announce,
@@ -35,6 +35,7 @@ import {
   showMessage,
   splitList,
 } from "./hunter-api.js";
+import { dismissibleNote, emptyWithAdd } from "./hunter-ui.js";
 import { BOARD_ATS, BOARD_REGIONS, DISCOVERY_ERRORS, WORKPLACE_TYPES, label, workplaceLabel } from "./hunter-labels.js";
 
 export const NOTE =
@@ -593,18 +594,20 @@ export function createSearches(root, ctx = {}) {
   function render(items, statuses) {
     const note = el("p", "hunter-searches-note");
     note.setAttribute("role", "note");
-    note.append(icon("circle-info"), el("span", "", NOTE));
+    note.append(icon("circle-info"), el("span", "hunter-note-text", NOTE));
+    dismissibleNote(note, "searches");
 
     const { node, body } = card({ title: "Saved searches", iconName: "magnifying-glass", meta: String(items.length) });
+    // R22: New search follows the list, closed until asked for.
+    const details = createDetails();
     if (!items.length) {
-      body.appendChild(emptyState("No saved searches yet. Add one under New search.", "magnifying-glass"));
+      body.appendChild(emptyWithAdd("No saved searches yet.", "magnifying-glass", "Add a search", details));
     } else {
       const list = el("ul", "hunter-list hunter-searches-list");
       for (const search of items) list.appendChild(searchRow(search, statuses ? statuses.get(String(search.id)) || null : null));
       body.appendChild(list);
     }
-    if (!items.length) newOpen = true;
-    root.replaceChildren(note, node, createDetails());
+    root.replaceChildren(note, node, details);
   }
 
   async function load() {

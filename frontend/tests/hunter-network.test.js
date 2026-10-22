@@ -101,7 +101,12 @@ describe('Network editor (R122)', () => {
   it('validates the name and the LinkedIn link inline, then creates the contact', async () => {
     const { host, said } = await mount([]);
     const add = host.querySelector('.hunter-network-add');
-    assert.equal(add.open, true, 'open when there is nobody yet');
+    assert.equal(add.open, false, 'closed by default, even with nobody yet (R22)');
+    assert.ok(host.querySelector('#hunter-network').compareDocumentPosition(add) & document.defaultView.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(host.querySelector('.hunter-network-filters'), null, 'no filter row with nobody to filter (R23)');
+    click(byText(host.querySelector('#hunter-network'), 'button', 'Add a contact'));
+    assert.equal(add.open, true, 'the empty state opens it');
+    assert.equal(document.activeElement, add.querySelector('form [name="full_name"]'), 'and focuses its first field');
     const form = add.querySelector('form');
     submit(form);
     const name = form.querySelector('[name="full_name"]');
@@ -275,5 +280,28 @@ describe('Network contact panel (R122)', () => {
     const dialog = document.getElementById('hunter-contact-draft');
     assert.equal(dialog.querySelector('a'), null);
     click(byText(dialog, 'button', 'Close'));
+  });
+});
+
+describe('Network note and filter row (R21, R23)', () => {
+  it('keeps the filter row while a filter is active, even with no matches', async () => {
+    const { host, network } = await mount([]);
+    assert.equal(host.querySelector('.hunter-network-filters'), null);
+    await network.filter({ company_key: 'acme', company: 'Acme' });
+    assert.ok(host.querySelector('.hunter-network-filters'), 'a filter is on, so the row stays to clear it');
+    assert.match(host.textContent, /No contacts match/);
+  });
+
+  it('hides the note on Dismiss and remembers it, and renders it when storage throws', async () => {
+    const first = await mount();
+    const note = first.host.querySelector('.hunter-searches-note');
+    const dismiss = note.querySelector('button.hunter-note-dismiss');
+    assert.equal(dismiss.getAttribute('aria-label'), 'Hide this note');
+    assert.equal(dismiss.title, 'Dismiss');
+    click(dismiss);
+    assert.equal(note.hidden, true);
+    assert.deepEqual(JSON.parse(localStorage.getItem('hunter.notes.dismissed')), ['network']);
+    const second = await mount();
+    assert.equal(second.host.querySelector('.hunter-searches-note').hidden, true, 'remembered');
   });
 });

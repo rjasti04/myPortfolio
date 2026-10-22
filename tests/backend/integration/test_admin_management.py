@@ -487,7 +487,8 @@ async def test_ip_activity_reports_exact_per_address_figures(async_client, admin
 
     assert b["sessions"] == 2
     assert _close(b["first_seen_at"], now - timedelta(days=10))
-    assert b["is_new"] is True
+    # First seen 10 days ago: inside the window, but older than the 7-day "new" rule.
+    assert b["is_new"] is False
     assert b["live"] is True
     assert sorted(d["device"] for d in b["devices"]) == ["desktop", "mobile"]
     assert b["events"] == 3
