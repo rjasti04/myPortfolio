@@ -21,7 +21,9 @@ def test_granted_and_forbidden_are_disjoint_and_cover_every_hunter_table():
     hunter = {t.name for t in Base.metadata.tables.values() if t.schema == HUNTER_SCHEMA}
     assert wg.GRANTED.isdisjoint(wg.FORBIDDEN)
     assert wg.GRANTED | wg.FORBIDDEN == hunter
-    assert len(hunter) == 26
+    assert len(hunter) == 27
+    # A user's own Bedrock API keys never reach the worker (ADR-028, ADR-030).
+    assert "ai_keys" in wg.FORBIDDEN
 
 
 def test_every_named_table_and_column_exists():

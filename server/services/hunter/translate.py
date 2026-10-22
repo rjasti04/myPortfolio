@@ -157,8 +157,9 @@ async def structured_resume(db: AsyncSession, user: User, document: HunterDocume
     try:
         return await documents_service.ensure_parsed(db, user, document)
     except HTTPException as exc:
-        # A budget or concurrency refusal keeps its own 429.
-        if exc.status_code == 429:
+        # A budget or concurrency refusal keeps its own 429, and a refusal on the
+        # user's own Bedrock key keeps its `ai_key_*` code (ADR-030).
+        if exc.status_code == 429 or str(exc.detail).startswith("ai_key_"):
             raise
         raise unprocessable("no_structured_resume") from None
     except (TypeError, ValueError):
@@ -233,15 +234,15 @@ async def _translate_items(
             ensure_ascii=False,
         )
 
-        async def call(prompt=prompt):
+        async def call(target, prompt=prompt):
             return await bedrock_module.bedrock_service.converse_json(
-                [{"role": "user", "content": prompt}], max_tokens=TRANSLATE_MAX_TOKENS, system=system
+                [{"role": "user", "content": prompt}], max_tokens=TRANSLATE_MAX_TOKENS, system=system, target=target
             )
 
         estimate = budget.estimate_micro(len(system) + len(prompt), TRANSLATE_MAX_TOKENS)
         try:
             result = await budget.run_metered(db, profile, estimate, call)
-        except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+        except budget.REFUSED as exc:
             raise budget.as_http(exc) from None
         except Exception as exc:  # noqa: BLE001 - a model or transport failure
             logger.warning("hunter_translation_failed", user_id=str(profile.user_id), error=type(exc).__name__)

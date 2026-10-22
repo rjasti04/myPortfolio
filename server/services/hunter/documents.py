@@ -603,17 +603,18 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     estimate = budget.estimate_micro(len(PARSE_SYSTEM_PROMPT) + 200, PARSE_MAX_TOKENS, document.size_bytes)
     file_format = "pdf" if document.mime == PDF_MIME else "docx"
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
             [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
             max_tokens=PARSE_MAX_TOKENS,
             documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
             system=PARSE_SYSTEM_PROMPT,
+            target=target,
         )
 
     try:
-        result = await budget.run_metered(db, profile, estimate, call)
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+        result = await budget.run_metered(db, profile, estimate, call, needs_documents=True)
+    except budget.REFUSED as exc:
         raise budget.as_http(exc) from None
     except Exception as exc:  # noqa: BLE001 - a model or transport failure
         logger.warning("hunter_resume_parse_failed", user_id=str(user.id), error=type(exc).__name__)

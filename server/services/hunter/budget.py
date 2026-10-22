@@ -11,6 +11,10 @@ by the operator's ceiling, and a call that would exceed it is refused with 429
 
 Background work also yields to visitor chat: it runs only on a slot
 `try_acquire_background_slot` grants, which never takes the last two.
+
+A user with their own Bedrock API key active (ADR-030, `ai_keys`) skips the
+ledger entirely - their key bills their account - but still takes a slot, and
+the call's usage is counted on the key's row instead.
 """
 
 import uuid
@@ -31,7 +35,18 @@ from server.config.settings import (
     HUNTER_AI_OUTPUT_MICRO_USD_PER_1K,
 )
 from server.models.hunter import HunterAIUsage, HunterProfile
-from server.services.hunter.common import AI_BUDGET_EXHAUSTED, AI_BUSY, dialect_insert, too_many, utcnow
+from server.services.bedrock_service import BedrockKeyError, BedrockTarget
+from server.services.hunter import ai_keys
+from server.services.hunter.common import (
+    AI_BUDGET_EXHAUSTED,
+    AI_BUSY,
+    AI_KEY_NO_DOCUMENTS,
+    AI_KEY_THROTTLED,
+    coded,
+    dialect_insert,
+    too_many,
+    utcnow,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -47,6 +62,11 @@ class BudgetExhausted(Exception):
 
 class SlotUnavailable(Exception):
     pass
+
+
+# Every refusal a metered call can end in before (or instead of) an answer.
+# `ai_keys.AIKeyFailed` carries its own `ai_key_*` code.
+REFUSED = (BudgetExhausted, SlotUnavailable, ai_keys.AIKeyFailed)
 
 
 def ceiling_usd() -> Decimal:
@@ -147,21 +167,33 @@ async def run_metered(
     db: AsyncSession,
     profile: HunterProfile,
     estimate: int,
-    call: Callable[[], Awaitable],
+    call: Callable[[Optional[BedrockTarget]], Awaitable],
+    *,
+    needs_documents: bool = False,
 ):
     """Reserve, take a background slot, run `call`, settle.
 
-    `call` returns a `ConverseJSONResult`. BudgetExhausted when today's budget
-    cannot cover the estimate; SlotUnavailable when visitor chat needs the
-    remaining slots. Either way Bedrock was not called.
+    `call(target)` returns a `ConverseJSONResult` and must forward `target` to
+    `converse_json`. With the System key (`target` None): BudgetExhausted when
+    today's budget cannot cover the estimate; SlotUnavailable when visitor chat
+    needs the remaining slots. Either way Bedrock was not called.
+
+    With the user's own key active: no reservation and no spend on the ledger,
+    usage counted on the key's row, and every failure AWS pins on the key is
+    `ai_keys.AIKeyFailed` with its code - never a retry on the System key.
+    `needs_documents` refuses, before Bedrock, a key whose model cannot read
+    the attached file.
     """
+    target = await ai_keys.active_target(db, profile.user_id)
+    if target is not None:
+        return await _run_on_user_key(db, target, call, needs_documents)
     reservation = await reserve(db, profile, estimate)
     slot = await try_acquire_background_slot(min_free=2)
     if slot is None:
         await settle(db, reservation)
         raise SlotUnavailable()
     try:
-        result = await call()
+        result = await call(None)
     except Exception:
         await slot.release()
         # Bedrock may have billed a failed call; the estimate is the honest
@@ -173,6 +205,27 @@ async def run_metered(
     return result
 
 
+async def _run_on_user_key(db: AsyncSession, target: BedrockTarget, call, needs_documents: bool):
+    if needs_documents and not target.reads_documents:
+        await ai_keys.record_error(db, target.key_id, AI_KEY_NO_DOCUMENTS)
+        raise ai_keys.AIKeyFailed(AI_KEY_NO_DOCUMENTS)
+    slot = await try_acquire_background_slot(min_free=2)
+    if slot is None:
+        raise SlotUnavailable()
+    try:
+        result = await call(target)
+    except BedrockKeyError as exc:
+        await slot.release()
+        await ai_keys.record_error(db, target.key_id, exc.code)
+        raise ai_keys.AIKeyFailed(exc.code) from None
+    except BaseException:
+        await slot.release()
+        raise
+    await slot.release()
+    await ai_keys.record_use(db, target.key_id, result.input_tokens, result.output_tokens)
+    return result
+
+
 def _estimate_tokens(estimate: int) -> tuple[int, int]:
     """Tokens whose cost is about `estimate`, booked as output (the dearer kind)."""
     per_token = max(HUNTER_AI_OUTPUT_MICRO_USD_PER_1K, 1)
@@ -180,7 +233,11 @@ def _estimate_tokens(estimate: int) -> tuple[int, int]:
 
 
 def as_http(exc: Exception):
-    """The 429 a user's request answers for a refused metered call."""
+    """The HTTP refusal a user's request answers for a refused metered call:
+    429 for the budget, a busy Bedrock or a throttled own key; 502 for any
+    other own-key failure."""
+    if isinstance(exc, ai_keys.AIKeyFailed):
+        return coded(429 if exc.code == AI_KEY_THROTTLED else 502, exc.code)
     if isinstance(exc, BudgetExhausted):
         return too_many(AI_BUDGET_EXHAUSTED)
     return too_many(AI_BUSY)

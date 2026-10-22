@@ -221,16 +221,16 @@ def parse_feedback(data: Any) -> dict:
 async def _ask(db: AsyncSession, profile: HunterProfile, system: str, prompt: str, max_tokens: int, parse):
     """One metered Bedrock call and its parsed reply; refusals as HTTP."""
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=max_tokens, system=system
+            [{"role": "user", "content": prompt}], max_tokens=max_tokens, system=system, target=target
         )
 
     try:
         result = await budget.run_metered(
             db, profile, budget.estimate_micro(len(system) + len(prompt), max_tokens), call
         )
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+    except budget.REFUSED as exc:
         raise budget.as_http(exc) from None
     except Exception as exc:  # noqa: BLE001 - a model or transport failure
         logger.warning("hunter_prep_model_failed", error=type(exc).__name__)

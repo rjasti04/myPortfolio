@@ -22,7 +22,15 @@ from tests.backend.hunter_automation_helpers import (
     make_package,
     set_profile,
 )
-from tests.backend.hunter_helpers import SAMPLE_RESUME, db_session, make_account, make_application, make_master, stub_converse
+from tests.backend.hunter_helpers import (
+    SAMPLE_RESUME,
+    db_session,
+    insert_ai_key,
+    make_account,
+    make_application,
+    make_master,
+    stub_converse,
+)
 
 NOW = MONDAY_10
 AUTO = {"apply_mode": "auto_all", "auto_mode_confirmed_at": NOW - timedelta(days=1), "warmup_remaining": 0}
@@ -200,6 +208,17 @@ async def test_tailoring_waits_for_the_ai_budget(async_client, monkeypatch, bedr
     application_id = await make_application(account.user_id, status="queued")
     await autopilot.tailor_queued(db_session, NOW)
     assert (await _app(application_id)).status == "queued"
+
+
+@pytest.mark.asyncio
+async def test_tailoring_on_the_users_own_key_ignores_the_ai_budget(async_client, monkeypatch, bedrock):
+    # ADR-030: the user's own key bills their account, so a spent daily budget does not hold it back.
+    enable_worker(monkeypatch)
+    account = await _tailoring_user(async_client, "auto-tailor-own-key", ai_daily_budget_usd=Decimal("0"))
+    await insert_ai_key(account.user_id, active=True)
+    application_id = await make_application(account.user_id, status="queued")
+    await autopilot.tailor_queued(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
 
 
 # --- R62: Workday promotion and R74's exact suggestions --------------------------------------

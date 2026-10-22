@@ -503,7 +503,8 @@ restored the previous release.
 
 Its key or provider is not configured, and the `detail` code says which:
 `vault_not_configured`, `mail_vault_not_configured` and
-`answers_vault_not_configured` are the three KMS keys; `gmail_not_configured`
+`answers_vault_not_configured` and `ai_keys_not_configured` (a user's own
+Bedrock API keys) are the four KMS keys; `gmail_not_configured`
 the Google client; `microsoft_not_configured` the Entra app;
 `forwarding_not_configured` the inbound domain. See
 [Set up Hunter](#set-up-hunter). A KMS key that is set but unusable - a wrong
@@ -971,10 +972,10 @@ the browser worker will run, also create its database role before the deploy
 that brings the Phase-2 migration
 ([Set up the Hunter worker](#set-up-the-hunter-worker), step 1).
 
-**2. Three KMS keys.** Create three symmetric customer-managed keys, one per
-purpose - for example `alias/rjwebapp-hunter-portal`, `-mail` and `-answers` -
-and set `HUNTER_PORTAL_KMS_KEY_ID`, `HUNTER_MAIL_KMS_KEY_ID` and
-`HUNTER_ANSWERS_KMS_KEY_ID` to their ARNs. Grant the instance role only the two
+**2. Four KMS keys.** Create four symmetric customer-managed keys, one per
+purpose - for example `alias/rjwebapp-hunter-portal`, `-mail`, `-answers` and
+`-model` - and set `HUNTER_PORTAL_KMS_KEY_ID`, `HUNTER_MAIL_KMS_KEY_ID`,
+`HUNTER_ANSWERS_KMS_KEY_ID` and `HUNTER_MODEL_KMS_KEY_ID` to their ARNs. Grant the instance role only the two
 operations the API performs, one statement per key, each held to its own
 purpose by the encryption context:
 
@@ -992,13 +993,23 @@ purpose by the encryption context:
 }
 ```
 
-Repeat with `mail` and `answers` for the other two keys. Leave each key policy
+Repeat with `mail`, `answers` and `model` for the other three keys. Leave each key policy
 to the account root and the key administrators, and grant no `kms:Encrypt`,
 `kms:ReEncrypt*` or `kms:CreateGrant`. Every unwrap is then a CloudTrail
 `Decrypt` event that names the user, row and version it opened, which is the
 trail to search after a suspected leak. Deleting a key makes everything sealed
 under it unrecoverable, so schedule a deletion only after a vault has been
 forgotten or exported.
+
+The `model` key seals users' own Bedrock API keys (ADR-030). It can be added
+later, on its own, to a deployment that already runs the other three: until
+`HUNTER_MODEL_KMS_KEY_ID` is set and the API restarted, saving or testing a key
+answers 503 `ai_keys_not_configured`, the Profile tab's AI model section says
+personal keys are not set up, and Hunter runs on the System key (the instance
+role and `HUNTER_MODEL_ID`). The instance role needs no Bedrock permission for
+a user's key: each user creates a Bedrock API key in the Bedrock console of
+their own AWS account, with `bedrock:InvokeModel` on the model they name, and
+the save-time probe refuses one that cannot answer.
 
 **3. IMDSv2.** The job-description fetch refuses `169.254.169.254` and every
 other link-local address, and requiring session tokens on the metadata service
@@ -1182,7 +1193,7 @@ HUNTER_BROWSER_EXECUTABLE=/opt/pw-browsers/chromium
 
 A non-empty value for any of these in this file makes the worker exit 78 and stay
 down: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
-`AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
+`AWS_SECURITY_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `AWS_PROFILE`, `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
 `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`,
 `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,
 `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`,

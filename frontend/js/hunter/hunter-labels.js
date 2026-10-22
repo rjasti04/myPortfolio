@@ -44,6 +44,22 @@ export const STATUSES = {
   failed: { label: "Failed", tone: "danger", group: "closed", nextStep: "Hunter could not finish this one." },
 };
 
+/* Your own Bedrock API keys (ADR-030): every `ai_key_*` code in
+   `server/services/hunter/common.py`, as `AIKeyOut.last_error` shows it in
+   Profile, as a blocked tailoring job's reason (`BLOCK_REASONS`) and, with a
+   full stop, as `hunter-api.js`'s `MESSAGES`. */
+export const AI_KEY_ERRORS = {
+  ai_key_refused: "AWS refused your AI key: check it in Profile or switch to the System key",
+  ai_key_throttled: "AWS is limiting your AI key right now: try again in a few minutes or switch to the System key",
+  ai_key_model_unavailable: "Your AI key can't use that model in that region: check the model ID or switch to the System key",
+  ai_key_unreadable: "Hunter could not unlock your saved AI key: add it again or switch to the System key",
+  ai_key_no_documents: "Your active AI model can't read resume files: switch keys to parse a new resume",
+  ai_key_limit: "You have saved the most AI keys allowed: delete one first",
+  ai_key_label_taken: "Choose another name: one of your AI keys already uses that one",
+  ai_key_rate_limited: "Too many AI key checks this hour: try again later",
+  ai_keys_not_configured: "Personal keys are not set up on this server yet",
+};
+
 /* What an application in `needs_input` (or handed over) is waiting on. The
    tailoring path also parks the detail of an HTTP error it hit, so the
    codes `ensure_parsed()` and the budget raise appear here too. */
@@ -81,6 +97,12 @@ export const BLOCK_REASONS = {
   salary_below_min: "The pay is below your minimum",
   salary_missing: "The posting shows no pay range",
   sponsor_unknown: "No H-1B sponsorship record for this employer",
+  // Your own Bedrock API key failed the tailoring call (ADR-030).
+  ai_key_refused: AI_KEY_ERRORS.ai_key_refused,
+  ai_key_throttled: AI_KEY_ERRORS.ai_key_throttled,
+  ai_key_model_unavailable: AI_KEY_ERRORS.ai_key_model_unavailable,
+  ai_key_unreadable: AI_KEY_ERRORS.ai_key_unreadable,
+  ai_key_no_documents: AI_KEY_ERRORS.ai_key_no_documents,
 };
 
 export const APPLY_MODES = {
@@ -536,6 +558,10 @@ export function boardColumn(status) {
 
 export function blockReasonLabel(code) {
   return label(BLOCK_REASONS, code);
+}
+
+export function aiKeyErrorLabel(code) {
+  return label(AI_KEY_ERRORS, code);
 }
 
 export function vendorLabel(vendor) {

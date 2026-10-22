@@ -177,16 +177,16 @@ async def create_brief(db: AsyncSession, user: User, data: BriefIn, request=None
     sources = await _sources(posting, data)
     prompt = brief_prompt(posting, sources)
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=BRIEF_MAX_TOKENS, system=BRIEF_SYSTEM
+            [{"role": "user", "content": prompt}], max_tokens=BRIEF_MAX_TOKENS, system=BRIEF_SYSTEM, target=target
         )
 
     try:
         result = await budget.run_metered(
             db, profile, budget.estimate_micro(len(BRIEF_SYSTEM) + len(prompt), BRIEF_MAX_TOKENS), call
         )
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+    except budget.REFUSED as exc:
         raise budget.as_http(exc) from None
     except Exception as exc:  # noqa: BLE001 - a model or transport failure
         logger.warning("hunter_brief_model_failed", user_id=str(user.id), error=type(exc).__name__)

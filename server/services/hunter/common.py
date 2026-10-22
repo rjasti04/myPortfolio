@@ -21,6 +21,17 @@ CLAIMS_UNACKNOWLEDGED = "l3_claims_unacknowledged"
 VERSION_CONFLICT = "version_conflict"
 AI_BUDGET_EXHAUSTED = "ai_budget_exhausted"
 AI_BUSY = "ai_busy"
+# A user's own Bedrock API key (ADR-030). Each fits the 48-character
+# `block_reason` and `ai_keys.last_error` columns.
+AI_KEY_REFUSED = "ai_key_refused"
+AI_KEY_THROTTLED = "ai_key_throttled"
+AI_KEY_MODEL_UNAVAILABLE = "ai_key_model_unavailable"
+AI_KEY_UNREADABLE = "ai_key_unreadable"
+AI_KEY_NO_DOCUMENTS = "ai_key_no_documents"
+AI_KEY_LIMIT = "ai_key_limit"
+AI_KEY_LABEL_TAKEN = "ai_key_label_taken"
+AI_KEY_RATE_LIMITED = "ai_key_rate_limited"
+AI_KEYS_NOT_CONFIGURED = "ai_keys_not_configured"
 
 
 def dialect_insert(db: AsyncSession):

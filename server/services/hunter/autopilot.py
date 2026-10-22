@@ -47,7 +47,7 @@ from server.models.hunter import (
     HunterStatusSuggestion,
 )
 from server.models.user import User
-from server.services.hunter import budget, leases, pace, pipeline, tailor, verify
+from server.services.hunter import ai_keys, budget, leases, pace, pipeline, tailor, verify
 from server.services.hunter.common import utcnow
 
 logger = structlog.get_logger(__name__)
@@ -259,7 +259,10 @@ async def tailor_queued(session_factory: Callable, now: datetime) -> None:
         room = min(TAILOR_PER_PASS, profile.max_ready_backlog - await _backlog(db, user_id))
         if room <= 0:
             return
-        if await _budget_headroom(db, profile, now) < budget.estimate_micro(0, tailor.TAILOR_MAX_TOKENS):
+        # A user's own Bedrock key bills their account, not the daily budget (ADR-030).
+        if not await ai_keys.has_active_key(db, user_id) and await _budget_headroom(
+            db, profile, now
+        ) < budget.estimate_micro(0, tailor.TAILOR_MAX_TOKENS):
             return
         queued = (
             await db.execute(

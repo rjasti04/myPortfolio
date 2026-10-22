@@ -85,6 +85,9 @@ FORBIDDEN = frozenset({
     # data), interview practice, briefs, sponsor data and translations.
     "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
     "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers", "translations",
+    # A user's own Bedrock API keys (revision `x7a8b9c0d1e2`, ADR-030): sealed
+    # credentials the worker never needs (ADR-028).
+    "ai_keys",
 })
 
 # Column-level grants say which columns the worker may write, not which values.

@@ -325,9 +325,9 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
 async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
     system, prompt = tailor.build_prompt(master, jd_text, level, [s.get("name", "") for s in profile.skills_inventory or []])
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=tailor.TAILOR_MAX_TOKENS, system=system
+            [{"role": "user", "content": prompt}], max_tokens=tailor.TAILOR_MAX_TOKENS, system=system, target=target
         )
 
     result = await budget.run_metered(
@@ -378,8 +378,11 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
             )
             content = render.render_docx(output_struct)
             mime, filename = documents_service.DOCX_MIME, "resume.docx"
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
-        reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
+    except budget.REFUSED as exc:
+        if isinstance(exc, budget.ai_keys.AIKeyFailed):
+            reason = exc.code
+        else:
+            reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
         await _block(db, application, reason)
         raise budget.as_http(exc) from None
     except HTTPException as exc:

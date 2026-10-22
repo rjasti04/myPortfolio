@@ -119,13 +119,16 @@ SAMPLE_RESUME = {
 
 def stub_converse(monkeypatch, responder):
     """Replace Bedrock with `responder(messages, **kwargs) -> data`. Returns the
-    list of calls, for asserting how often (and with what) Bedrock was asked."""
+    list of calls, for asserting how often (and with what) Bedrock was asked -
+    including the `target` (a user's own key, or None for the System key)."""
     from server.services import bedrock_service as bedrock_module
 
     calls = []
 
-    async def converse_json(messages, *, max_tokens, documents=None, system=None):
-        calls.append({"messages": messages, "max_tokens": max_tokens, "documents": documents, "system": system})
+    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None):
+        calls.append({
+            "messages": messages, "max_tokens": max_tokens, "documents": documents, "system": system, "target": target,
+        })
         data = responder(messages, documents=documents, system=system)
         return bedrock_module.ConverseJSONResult(data=data, input_tokens=1000, output_tokens=500, model_id="test-model")
 
@@ -203,3 +206,39 @@ async def make_master(async_client, account):
     )
     assert response.status_code == 201, response.text
     return response.json()["id"]
+
+
+AI_KEY = "ABSKQmVkcm9ja0FQSUtleS1leGFtcGxlLWtleQ0123wxyz"
+AI_MODEL_ID = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+
+
+async def insert_ai_key(
+    user_id,
+    *,
+    label: str = "Claude key",
+    api_key: str = AI_KEY,
+    active: bool = False,
+    reads_documents: bool = True,
+    region: str = "us-west-2",
+    model_id: str = AI_MODEL_ID,
+    **values,
+):
+    """A sealed `hunter.ai_keys` row written straight to the database, as a
+    probed save would leave it (ADR-030). Returns its id."""
+    from server.models.hunter import HunterAIKey
+    from server.services.hunter import ai_keys
+    from server.services.hunter.common import utcnow
+    from server.services.hunter.vault_crypto import sealer_for
+
+    now = utcnow()
+    row = HunterAIKey(
+        id=uuid.uuid4(), user_id=user_id, label=label, region=region, model_id=model_id, key_hint=api_key[-4:],
+        reads_documents=reads_documents, version=1, created_at=now, active_since=now if active else None, **values,
+    )
+    blob = await sealer_for("model").seal(api_key.encode("utf-8"), ai_keys._context(row))
+    for column, value in blob.columns().items():
+        setattr(row, column, value)
+    async with db_session() as db:
+        db.add(row)
+        await db.commit()
+    return row.id

@@ -73,5 +73,10 @@ def setup_logging():
     # addresses in its query (geoip_service): keep both libraries to warnings.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    # At DEBUG, botocore and urllib3 log each request with its headers, and a
+    # user's own Bedrock key (ADR-030) travels as `Authorization: Bearer`. The
+    # redactor only sees structlog, so keep both at INFO or above.
+    for name in ("botocore", "urllib3"):
+        logging.getLogger(name).setLevel(max(logging.INFO, logging.getLogger().level))
 
 logger = structlog.get_logger(__name__)

@@ -13,6 +13,7 @@ from server.routes import (
     session_routes,
     event_routes,
     auth_routes,
+    hunter_ai_routes,
     hunter_automation_routes,
     hunter_discovery_routes,
     hunter_export_routes,
@@ -161,6 +162,8 @@ routers = [
     hunter_prep_routes.router,
     hunter_sponsor_routes.router,
     hunter_language_routes.router,
+    # A user's own Bedrock API keys (ADR-030); staff-only on the router.
+    hunter_ai_routes.router,
     system_routes.router,
     dev_routes.router,
 ]

@@ -54,9 +54,12 @@ async def classify_with_model(
     content = re.sub(r"<<<|>>>", "", f"From domain: {facts.from_domain}\nSubject: {subject}\n\n{body}")
     _count_call(connection, day)
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": f"<<<EMAIL\n{content}\nEMAIL>>>"}], max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT
+            [{"role": "user", "content": f"<<<EMAIL\n{content}\nEMAIL>>>"}],
+            max_tokens=MAX_TOKENS,
+            system=SYSTEM_PROMPT,
+            target=target,
         )
 
     try:

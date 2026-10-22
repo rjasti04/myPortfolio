@@ -1,4 +1,4 @@
-"""Hunter's 26 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 27 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -23,6 +23,8 @@ HUNTER_TABLES = {
     "resume_experiments", "retarget_reports", "contacts", "contact_interactions",
     "interview_sessions", "company_briefs", "sponsor_imports", "sponsor_employers",
     "translations",
+    # A user's own Bedrock API keys (ADR-030).
+    "ai_keys",
 }
 
 # Shared by every user, so no `user_id`: polled boards and public sponsor data.
@@ -75,7 +77,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 26
+    assert len(tables) == 27
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -190,6 +192,7 @@ def test_partial_unique_indexes_hold_on_both_dialects():
         ("applications", "uq_hunter_applications_one_submitting"),
         ("portal_secrets", "uq_hunter_portal_secrets_one_current"),
         ("resume_experiments", "uq_hunter_resume_experiments_one_active"),
+        ("ai_keys", "uq_hunter_ai_keys_one_active"),
     ):
         index = next(i for i in tables[table].indexes if i.name == index_name)
         assert index.unique
@@ -262,3 +265,38 @@ def test_phase_2_partial_indexes_hold_on_both_dialects(table, index_name, column
     assert not index.unique
     assert str(index.dialect_options["postgresql"]["where"]) == where
     assert str(index.dialect_options["sqlite"]["where"]) == where
+
+
+def test_ai_keys_table_is_the_specs():
+    """R1 (ADR-030): one active key per user, unique labels per user, the
+    sealed columns, and the additive defaults."""
+    table = _hunter_tables()["ai_keys"]
+    index = next(i for i in table.indexes if i.name == "uq_hunter_ai_keys_one_active")
+    assert index.unique and [c.name for c in index.columns] == ["user_id"]
+    assert str(index.dialect_options["postgresql"]["where"]) == "active_since IS NOT NULL"
+    assert str(index.dialect_options["sqlite"]["where"]) == "active_since IS NOT NULL"
+    uniques = {
+        constraint.name: [c.name for c in constraint.columns]
+        for constraint in table.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    }
+    assert uniques["uq_hunter_ai_keys_user_label"] == ["user_id", "label"]
+    assert _checks("ai_keys") == {"ck_hunter_ai_keys_version": "version >= 1", "ck_hunter_ai_keys_calls": "calls >= 0"}
+    for name in ("ciphertext", "nonce", "wrapped_dek", "kms_key_arn", "alg", "enc_context"):
+        assert table.c[name].nullable is False, name
+    for name, length in (("label", 60), ("region", 32), ("model_id", 128), ("key_hint", 8), ("last_error", 48)):
+        assert table.c[name].type.length == length, name
+    for name, default in (("reads_documents", "false"), ("version", "1"), ("calls", "0"),
+                          ("input_tokens", "0"), ("output_tokens", "0")):
+        assert table.c[name].nullable is False and str(table.c[name].server_default.arg).lower() == default, name
+    for name in ("active_since", "last_used_at", "last_checked_at", "last_error"):
+        assert table.c[name].nullable is True, name
+
+
+def test_ai_keys_revision_creates_and_drops_the_table():
+    source = (REPO / "server/alembic/versions/x7a8b9c0d1e2_hunter_ai_keys.py").read_text(encoding="utf-8")
+    assert "down_revision: Union[str, Sequence[str], None] = 'w6f7a8b9c0d1'" in source
+    assert "op.create_table('ai_keys'" in source and "schema='hunter'" in source
+    assert "'uq_hunter_ai_keys_one_active'" in source and "'uq_hunter_ai_keys_user_label'" in source
+    assert "op.drop_table('ai_keys', schema='hunter')" in source
+    assert "GRANT" not in source

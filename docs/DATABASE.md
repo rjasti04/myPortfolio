@@ -251,14 +251,14 @@ address is not queried again.
 ## The `hunter` schema
 
 Hunter, the job-application copilot for staff users ([ADR-027](ADR.md)), keeps
-its 26 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
+its 27 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
 `public`: the boundary is visible in every query, the browser worker's role is
 granted `USAGE` on `hunter` alone ([below](#the-hunter_worker-role)), and Hunter
 can be backed up or purged without touching the site's tables. Revision
 `p9e0f1a2b3c4` runs `CREATE SCHEMA IF NOT EXISTS hunter` and creates the first 17
 tables; its downgrade drops them and then the schema, without `CASCADE`.
-Revision `u4d5e6f7a8b9` (Phase 3) adds the other nine
-([below](#phase-3-tables)). The models are in `server/models/hunter/`.
+Revision `u4d5e6f7a8b9` (Phase 3) adds nine more
+([below](#phase-3-tables)), and `x7a8b9c0d1e2` adds `ai_keys`. The models are in `server/models/hunter/`.
 
 Shared shape, every table:
 
@@ -298,6 +298,7 @@ Shared shape, every table:
 | `mail_codes` | A sealed verification code or link from a portal's mail: `kind`, sender domain, link host, `received_at`, `expires_at` (+900 s), `consumed_at` | composite FKs to `portal_accounts` and `applications` (no action); indexes `(expires_at)`, `(user_id, received_at)` |
 | `mail_messages` | A message that matched something, minimised: ids, `thread_key`, `received_at`, sender, `to_tag`, `subject_redacted` (≤ 200), `class`, `class_source`, `confidence`, `application_id`, `portal_account_id`, `extracted`, `excerpt_redacted`, `sensitive_flag`, `dkim_aligned` | `UNIQUE(user_id, internet_message_id)`, `UNIQUE(id, user_id)`; composite FKs to `mail_connections`, `applications` and `portal_accounts` (no action); index `(application_id)` |
 | `mail_sender_rules` | A user's own track/ignore rule per sender `pattern` | `UNIQUE(user_id, pattern)` |
+| `ai_keys` | A user's own Amazon Bedrock API keys ([ADR-030](ADR.md)): `label` (≤ 60), `region` (one of the server's list), `model_id` (≤ 128), `key_hint` (the last four characters), `reads_documents` (false), `version` (1), `active_since`, `last_used_at`, `last_checked_at`, `last_error` (an `ai_key_*` code, ≤ 48), usage `calls`, `input_tokens` and `output_tokens` (`BIGINT`); the key itself only in the sealed columns, under the `model` KMS purpose with a context bound to user, row, version and region | `UNIQUE(user_id, label)` (`uq_hunter_ai_keys_user_label`); partial `UNIQUE(user_id) WHERE active_since IS NOT NULL` (`uq_hunter_ai_keys_one_active` - at most one active key; none means the System key); `CHECK`s `version ≥ 1`, `calls ≥ 0`. In `worker_grants.FORBIDDEN` |
 | `status_suggestions` | A status change Hunter could not prove: `source` (`mail`, `portal` or `derived`), `source_ref`, `from_state`, `to_state`, `confidence`, `rule_id`, `status` (`pending`/`approved`/`declined`/`auto_applied`/`superseded`) | composite FK to `applications` (cascade); indexes `(user_id, status)`, `(application_id)` |
 
 ### Phase-3 tables
@@ -342,6 +343,7 @@ look for:
 | `ix_hunter_applications_lease_expiry` | `applications` | `(lease_expires_at) WHERE status = 'submitting'` | The reaper's sweep for expired leases |
 | `ix_hunter_applications_follow_up_due` | `applications` | `(user_id, follow_up_due_at) WHERE follow_up_due_at IS NOT NULL` | The follow-ups due |
 | `ix_hunter_applications_resume_experiment` | `applications` | `(resume_experiment_id) WHERE resume_experiment_id IS NOT NULL` | An experiment's results and the balanced assignment read only the applications assigned to it |
+| `uq_hunter_ai_keys_one_active` | `ai_keys` | `(user_id)` unique `WHERE active_since IS NOT NULL` | One active Bedrock key per user; activation clears the old one and sets the new one in one transaction |
 | `uq_hunter_resume_experiments_one_active` | `resume_experiments` | `(user_id)` unique `WHERE status = 'active'` | One running experiment per user; a second start is `409 experiment_active` |
 | `ix_hunter_contacts_follow_up` | `contacts` | `(user_id, next_follow_up_at) WHERE next_follow_up_at IS NOT NULL` | The "Follow-ups due" filter |
 | `ix_hunter_application_events_user_clicks`, `ix_hunter_application_events_clicks` | `application_events` | `(user_id, created_at)` and `(created_at)`, both `WHERE event_type = 'submit_clicked'` | The pace counts, which are read from the ledger: clicks in a user's local day and the latest click |
@@ -377,7 +379,7 @@ any kind** on `answers`, `portal_secrets`, `mail_connections`, `mail_secrets`,
 `mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards`,
 `searches` or any of the nine Phase-3 tables (`resume_experiments`,
 `retarget_reports`, `contacts`, `contact_interactions`, `interview_sessions`,
-`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`), never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
+`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`) or `ai_keys`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
 no default privileges: every `hunter` table is in exactly one of the granted and
 forbidden sets in `worker_grants.py`, so a new table is invisible to the role
 until someone decides.
@@ -478,7 +480,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Twenty-three revisions, a single linear chain, one head (`w6f7a8b9c0d1`). CI asserts exactly one head,
+Twenty-four revisions, a single linear chain, one head (`x7a8b9c0d1e2`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -507,7 +509,8 @@ head`).
 | 20 | `t3c4d5e6f7a8` | `users.username` lower-cased and trimmed, then the unique index `ix_users_username` |
 | 21 | `u4d5e6f7a8b9` | Hunter Phase 3: the nine [Phase-3 tables](#phase-3-tables) (26 in `hunter`), `applications.resume_experiment_id` with its composite FK and partial index, and the `target` `CHECK`s on `postings` and `applications` rewritten with `successfactors` and `oracle`. No grants - all nine are forbidden to `hunter_worker`. The new column is nullable, so the previous release runs against it; the downgrade maps a Phase-3-only target to `other` before restoring the old `CHECK`s |
 | 22 | `v5e6f7a8b9c0` | `portal_accounts.sign_in_started_at` and `sign_in_code_taken_at` (both nullable `TIMESTAMPTZ`): the broker stamps an email-code sign-in attempt's start in `portal_credentials('login')` and its one code in `mail_code`, replacing the worker-writable `last_login_at` bound (R98). No grant - neither column is in the worker's `portal_accounts` UPDATE list |
-| 23 | `w6f7a8b9c0d1` | The [`ip_locations`](#ip_locations) table, the Visitors tab's GeoJS location cache. A new table with no FK and no grant, so the previous release runs against it (head) |
+| 23 | `w6f7a8b9c0d1` | The [`ip_locations`](#ip_locations) table, the Visitors tab's GeoJS location cache. A new table with no FK and no grant, so the previous release runs against it |
+| 24 | `x7a8b9c0d1e2` | [`hunter.ai_keys`](#the-hunter-schema) (27 in `hunter`), a user's own Bedrock API keys (ADR-030), with `uq_hunter_ai_keys_user_label` and the partial `uq_hunter_ai_keys_one_active`. No grants - it is in `worker_grants.FORBIDDEN`. A new table only, so the previous release runs against it (head) |
 
 ---
 

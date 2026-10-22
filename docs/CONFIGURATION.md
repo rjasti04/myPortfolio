@@ -302,12 +302,13 @@ environments.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant is spent by one action: a vault reveal, export or forget; saving a typed password (a vault import or rotation); switching a Workday account's bot access on; or, when the move needs one, enabling an automatic mode (`PUT /profile`, `POST /automation/confirm`, a search's mode override) or resuming paused automation |
+| `HUNTER_STEP_UP_MAX_AGE_SECONDS` | `300` | How long a step-up grant (password, plus TOTP when enabled) stays usable. Each grant is spent by one action: a vault reveal, export or forget; saving a typed password (a vault import or rotation); switching a Workday account's bot access on; or, when the move needs one, enabling an automatic mode (`PUT /profile`, `POST /automation/confirm`, a search's mode override) or resuming paused automation; and saving your own Bedrock API key (`POST /hunter/ai-keys`, ADR-030) |
 | `HUNTER_PORTAL_KMS_KEY_ID` | *(unset)* | KMS key (id, ARN or alias) that wraps job-portal passwords. Unset → the vault's sealing routes answer 503 `vault_not_configured` |
 | `HUNTER_MAIL_KMS_KEY_ID` | *(unset)* | KMS key for mailbox refresh tokens, app passwords and verification codes. Unset → connecting a mailbox answers 503 `mail_vault_not_configured` |
 | `HUNTER_ANSWERS_KMS_KEY_ID` | *(unset)* | KMS key for special-category answers and the sealed snapshot of the answers sent with an application. Unset → saving a special answer, or "I applied", answers 503 `answers_vault_not_configured` |
+| `HUNTER_MODEL_KMS_KEY_ID` | *(unset)* | KMS key for users' own Bedrock API keys (the `model` purpose, ADR-030). Unset → personal keys are off: saving or testing one answers 503 `ai_keys_not_configured`, the Profile tab's AI model section says personal keys are not set up, and every Hunter AI call runs on the System key |
 | `HUNTER_KMS_REGION` | *(unset)* | AWS region for KMS operations. Unset → `AWS_REGION`. A key given as a full ARN always uses the ARN's own region, whatever this says |
-| `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The Bedrock model for resume parsing, tailoring and the mail fallback. Server-owned, like the chat model (ADR-023) |
+| `HUNTER_MODEL_ID` | `DEFAULT_MODEL_ID` | The **System key's** model: Hunter's AI features (resume parsing, tailoring, the mail fallback and the rest) on the instance role. Server-owned, like the chat model (ADR-023). A user's own active Bedrock API key overrides it for that user only, with the model id they named (ADR-030) |
 | `HUNTER_RESUME_MODEL_ID` | *(unset)* | A fallback name for `HUNTER_MODEL_ID`, read only when `HUNTER_MODEL_ID` is unset. It does not select a separate model for any task |
 | `HUNTER_AI_DAILY_CEILING_CENTS` | `500` | The ceiling, in whole cents, over every user's own daily AI budget. A profile asking for more → 422 `ai_budget_above_ceiling` |
 | `HUNTER_AI_INPUT_MICRO_USD_PER_1K` | `3000` | What the budget ledger charges per 1,000 input tokens, in micro-dollars |
@@ -387,7 +388,7 @@ neither required nor allowed.
   created by hand and holds column-level grants only (`docs/DATABASE.md`).
 - **It refuses to start, with exit code 78, while any of these is set and
   non-empty:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
-  `AWS_SECURITY_TOKEN`, `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
+  `AWS_SECURITY_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key; the API never sets it), `AWS_PROFILE`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
   `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN`,
   `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`, `AWS_WEB_IDENTITY_TOKEN_FILE`,
   `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `JWT_SECRET`,
@@ -448,8 +449,8 @@ Required permissions:
 | :--- | :--- |
 | `bedrock:InvokeModelWithResponseStream` | Anthropic models on `/chat/stream` |
 | `bedrock:InvokeModel` / Converse stream | Non-Anthropic models on `/chat/stream` |
-| `bedrock:InvokeModel` (Converse) | Hunter's resume parse, tailoring and mail fallback, on `HUNTER_MODEL_ID` |
-| `kms:GenerateDataKey`, `kms:Decrypt` | Hunter's vault, mailbox secrets and sealed answers - on the three Hunter keys only, conditioned on the encryption context (`docs/OPERATIONS.md`) |
+| `bedrock:InvokeModel` (Converse) | Hunter's AI features on the System key, on `HUNTER_MODEL_ID`. A call on a user's own Bedrock API key (ADR-030) is authorised by that key in the user's AWS account, never by the instance role |
+| `kms:GenerateDataKey`, `kms:Decrypt` | Hunter's vault, mailbox secrets and sealed answers - and users' own Bedrock API keys - on the four Hunter keys only, conditioned on the encryption context (`docs/OPERATIONS.md`) |
 | `sqs:ReceiveMessage`, `sqs:DeleteMessage`; `s3:GetObject`, `s3:DeleteObject` | Hunter's forward-only inbound mail, on its queue and bucket only |
 
 These are the API's. Hunter's browser worker holds no AWS credential: it refuses

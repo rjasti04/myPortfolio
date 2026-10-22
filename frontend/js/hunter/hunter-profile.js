@@ -13,6 +13,9 @@
  * - Pace & budget: the AI budget, the no-reply and follow-up windows, the
  *   pace and per-company limits, and a preview of the next slot.
  *
+ * After the form, as its own card and outside the form's payload and its
+ * unsaved-edits guard, sits the "AI model" section (hunter-ai-keys.js).
+ *
  * A pause reads in words (`PAUSE_REASONS`), with Resume unless the account
  * lifecycle set it. Unsaved
  * edits hold Refresh behind a confirm (`ctx.setBeforeRefresh`) and arm a
@@ -36,6 +39,7 @@ import {
 import { APPLY_MODES, REWRITE_LEVELS, applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
 import { automationPanel, isAutoMode, pacePreview, termsDialog } from "./hunter-automation.js";
 import { dismissStepUp, withStepUp } from "./hunter-stepup.js";
+import { createAIKeys } from "./hunter-ai-keys.js";
 
 /** `APPLY_MODES` in display order, Phase 1 first. */
 export const MODES = Object.keys(APPLY_MODES);
@@ -220,6 +224,18 @@ export function modePicker(current, available, autoOn = false) {
 export function createProfile(root, ctx = {}) {
   let seq = 0;
   let dirty = false;
+  /* The AI model section keeps its own host across renders and reloads
+     only with the tab, so a save that keeps the mode leaves its form alone. */
+  const aiHost = el("div", "hunter-ai-keys-host");
+  const aiKeys = createAIKeys(aiHost, {
+    get user() {
+      return ctx.user;
+    },
+    onDenied: () => {
+      clear();
+      ctx.onDenied?.();
+    },
+  });
 
   function onBeforeUnload(event) {
     event.preventDefault();
@@ -496,7 +512,7 @@ export function createProfile(root, ctx = {}) {
     });
 
     body.appendChild(form);
-    root.replaceChildren(node);
+    root.replaceChildren(node, aiHost);
     setDirty(false);
   }
 
@@ -588,7 +604,8 @@ export function createProfile(root, ctx = {}) {
     ctx.onProfile?.(result.data);
     // A failed status only keeps the auto modes unavailable: it is not the page.
     render(result.data, automation.ok ? automation.data : null);
-    return true;
+    await aiKeys.load();
+    return mine === seq;
   }
 
   /* Sign-out or a lost role: the edits go, and with them the unload guard.
@@ -597,6 +614,7 @@ export function createProfile(root, ctx = {}) {
     seq += 1;
     dismissStepUp();
     setDirty(false);
+    aiKeys.clear();
     root.replaceChildren();
   }
 

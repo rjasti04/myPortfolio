@@ -911,7 +911,7 @@ the target's next request.
 ## Hunter 🔒
 
 Hunter is the staff job-application copilot (ADR-027): a separate page,
-`/hunter.html`, over nine routers: `server/routes/hunter_routes.py`;
+`/hunter.html`, over ten routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
 `hunter_discovery_routes.py` (board-polling status and poll-now);
@@ -919,7 +919,8 @@ portal automation, and the unschedule and resolve-uncertain moves);
 `hunter_insights_routes.py` (resume experiments and retargeting),
 `hunter_network_routes.py` (contacts), `hunter_prep_routes.py` (interview
 practice and company briefs), `hunter_sponsor_routes.py` (H-1B / LCA sponsor
-data) and `hunter_language_routes.py` (translation and LinkedIn text). Its tables live in
+data) and `hunter_language_routes.py` (translation and LinkedIn text) - plus
+`hunter_ai_routes.py`, a user's own Bedrock API keys (ADR-030). Its tables live in
 their own `hunter` schema (`docs/DATABASE.md`), and its threat model is the
 "Hunter" section of `docs/SECURITY.md`.
 
@@ -937,7 +938,7 @@ it: the discovery loop has no switch of its own and runs whatever
 routes: it reaches the API process through a Unix-socket secrets broker, which
 is not HTTP and is not in the OpenAPI schema.
 
-**Gate.** `require_superuser` is set once on each of the nine Hunter routers, so
+**Gate.** `require_superuser` is set once on each of the ten Hunter routers, so
 a route added later inherits it: anonymous → 401, a regular user → 403, the
 configured admin and delegated superusers → 2xx. The role is read from the live
 user row on every request (ADR-026), and revoking the grant or deleting the
@@ -952,7 +953,7 @@ CI.
 | Tier | What it takes |
 | :--- | :--- |
 | **Staff** | `require_superuser` — every route below that is not marked otherwise |
-| **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, a vault export, a forget, saving a password the user typed, turning an automatic mode on (from a non-automatic one, on the profile or as a search's override) or confirming it, resuming a paused automation, enabling a portal vendor's automation, or turning an account's bot access on - and is spent by it; without one → 403 `step_up_required`. A route that needs one only for some requests checks its other refusals first and spends the grant last |
+| **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, a vault export, a forget, saving a password the user typed, turning an automatic mode on (from a non-automatic one, on the profile or as a search's override) or confirming it, resuming a paused automation, enabling a portal vendor's automation, turning an account's bot access on, or saving your own Bedrock API key - and is spent by it; without one → 403 `step_up_required`. A route that needs one only for some requests checks its other refusals first and spends the grant last |
 | **Cookie-bound** | No bearer token. Only the Gmail and Microsoft OAuth callbacks, each bound to the browser that started the flow |
 
 The per-user limits are counted in the database rather than by the per-IP
@@ -964,7 +965,9 @@ middleware, because they bound a signed-in user, not an address: link intake
 sessions `HUNTER_PREP_SESSIONS_PER_DAY` (10), company briefs
 `HUNTER_BRIEFS_PER_DAY` (10) and translations plus LinkedIn text together
 `HUNTER_TRANSLATIONS_PER_DAY` (20), and a ceiling of 2,000 contacts per user;
-every Phase-3 Bedrock call still goes through the same daily AI budget. `POST /hunter/step-up` is on the per-IP auth
+every Phase-3 Bedrock call still goes through the same daily AI budget - unless the
+user has their own Bedrock API key active, which bills their own AWS account and
+skips the budget (see [Your own AI keys](#your-own-ai-keys)). `POST /hunter/step-up` is on the per-IP auth
 budget as well. Error `detail`s are stable codes, not prose, so the page can
 branch on them; the automation ones are tabulated under
 [Automation codes](#automation-codes).
@@ -1176,6 +1179,51 @@ blocks: the row is stored with `passed: false` and its issues in
 | `GET /hunter/translations/{id}/docx` | Staff | A document translation rendered on the fly as a DOCX attachment (`resume-{lang}.docx`), with section headings in the target language; `Cache-Control: no-store`. A text or LinkedIn row → 409 `docx_unavailable` |
 | `POST /hunter/linkedin-text` → 201 | Staff · shares the 20 | `{document_id?, target_lang (default en), tone (neutral, confident, warm)}` → `{headline, about}`, two stored rows. From the active master, or the named one (not a master → 422 `not_a_master`; none active → 422 `no_master_resume`). Each is checked: no number the resume lacks, no employer, school or certification it does not name, the headline within 220 and the About within 2,600 characters (an over-long text is cut at a word boundary and flagged), and for another language the translation check against the English the same call returns |
 
+### Your own AI keys
+
+`hunter_ai_routes.py` (ADR-030). A user may save up to 10 Amazon Bedrock API
+keys of their own, each with a label, a region and a model id, and make one of
+them active. None active is the **System key**: the instance role and
+`HUNTER_MODEL_ID`, against the daily AI budget, exactly as before. While a key
+is active, every Hunter AI feature (resume parsing, tailoring, the mail
+fallback, job-description extraction, practice, briefs, translation and
+LinkedIn text) runs on it, in its region and on the model the user named, and
+skips the daily AI budget; prompts and token ceilings stay server-owned
+(ADR-023). A failure on the user's key is never retried on the System key: the
+feature answers with the key's code instead - 429 `ai_key_throttled`, or 502
+`ai_key_refused`, `ai_key_model_unavailable`, `ai_key_unreadable` or
+`ai_key_no_documents` (a resume parse on a model that cannot read files) - and
+the code is stored on the key as `last_error`. A tailoring job refused this way
+parks with that code as its `block_reason`.
+
+Every response is `no-store`, and the key is **write-only**: no response field
+carries it (`key_hint` is its last four characters), and a 422 on these routes
+never echoes the request - FastAPI's `input` and `ctx` are stripped from every
+validation error. Another user's key id → 404. Everything that seals or opens
+a key answers 503 `ai_keys_not_configured` until `HUNTER_MODEL_KMS_KEY_ID` is
+set; the list still answers, with `configured: false`.
+
+Adding or testing a key **probes** it before anything is stored: one Converse
+call with a system prompt at Hunter's longest answer ceiling (8,000 tokens),
+which must succeed, then one with a tiny PDF attached, whose success sets
+`reads_documents`. Probes, from either route, are limited to 10 per user per
+hour, counted from their audit rows and checked under a per-user lock → 429
+`ai_key_rate_limited`. A probe takes a background Bedrock slot like any Hunter
+call; none free → 429 `ai_busy`, before Bedrock and without counting.
+
+| Route | Tier | Returns or changes |
+| :--- | :--- | :--- |
+| `GET /hunter/ai-keys` | Staff | `{configured, active_key_id (null = System key), system_model_id, max_keys, regions[], model_suggestions[], keys[]}`, keys oldest first. Each key is `{id, label, region, model_id, key_hint, reads_documents, active, created_at, last_used_at, last_checked_at, last_error, calls, input_tokens, output_tokens}`. `regions` is the server's fixed list, the only regions a key may name; `model_suggestions` are suggestions only - the probe decides |
+| `POST /hunter/ai-keys` → 201 | **Step-up** | `{label (1-60, stripped), region, model_id, api_key (20-4,096 printable ASCII, no whitespace), activate?}` → the key. The step-up is a route dependency, so it is checked and spent first (→ 403 `step_up_required`); then, in order: a syntax error → 422 (no `input`); a user at 10 keys → 409 `ai_key_limit`; a label the user already has → 409 `ai_key_label_taken`; no `HUNTER_MODEL_KMS_KEY_ID` → 503 `ai_keys_not_configured`; over the probe limit → 429 `ai_key_rate_limited`. A refused probe stores nothing → 422 with its `ai_key_*` code (a timeout or unreachable endpoint reads as `ai_key_throttled`). `activate: true` makes it the active key in the same request |
+| `PUT /hunter/ai-keys/active` | Staff | `{key_id}` → the list, as `GET`. `null` makes the System key active; activation clears the previous key and sets the new one in one transaction |
+| `POST /hunter/ai-keys/{id}/test` | Staff · shares the 10 probes/hour | Re-probes a saved key → the key. A failed probe is a **200** with `last_error` set (`ai_key_unreadable` when its seal will not open); only the probe limit (429), a busy Bedrock (429 `ai_busy`) and an unconfigured server (503) refuse. A passing probe refreshes `reads_documents` and clears `last_error` |
+| `DELETE /hunter/ai-keys/{id}` → 204 | Staff | Deletes the key; deleting the active one leaves the System key active |
+
+Creating, activating, probing and deleting a key are audited
+(`hunter.ai_key.created`, `.activated`, `.probed`, `.deleted`) with the key's
+id, label, model and region and the probe's result - never the key, its hint or
+its ciphertext.
+
 ### Automation codes
 
 The `detail` codes the automation, discovery, follow-up, export, Microsoft
@@ -1213,6 +1261,12 @@ rest) are not repeated.
 | 422 | `no_structured_resume` | Translating a document with no structured resume to read |
 | 429 | `translation_limit` | More than `HUNTER_TRANSLATIONS_PER_DAY` translation or LinkedIn-text requests in the local day |
 | 502 | `translation_failed` | A failed or unusable model reply for a translation or LinkedIn text |
+| 409 | `ai_key_limit` | Saving an 11th Bedrock API key |
+| 409 | `ai_key_label_taken` | Saving a key under a label the user already has |
+| 422 | `ai_key_refused` · `ai_key_model_unavailable` · `ai_key_throttled` | A save-time probe AWS refused: the key itself; the model in that region; a throttle, quota, timeout or unreachable endpoint |
+| 429 | `ai_key_rate_limited` | More than 10 key probes (saves and tests) in the last hour |
+| 502 / 429 | `ai_key_refused` · `ai_key_model_unavailable` · `ai_key_unreadable` · `ai_key_no_documents` / `ai_key_throttled` | Any Hunter AI feature while the user's own key is active and failed; never retried on the System key |
+| 503 | `ai_keys_not_configured` | Saving or testing a key without `HUNTER_MODEL_KMS_KEY_ID` |
 | 409 | `docx_unavailable` | A DOCX asked of a text or LinkedIn row |
 | 422 | `unknown_status` | `status=` on the application list or export is not an application status |
 | 422 | `master_document_not_found` | A search's `master_document_id` is not one of the user's master resumes |
@@ -1230,7 +1284,10 @@ so the application came back), `confirmation_missing` (the autopilot's hand-back
 of an application that had already been clicked when it reached
 `awaiting_verification`, for the user to decide), and the discovery filters'
 `ghost_suspected`, `salary_below_min`, `salary_missing` and `sponsor_unknown`
-(a search's `require_sponsor` with sponsor data loaded). The worker adds its
+(a search's `require_sponsor` with sponsor data loaded); tailoring also parks the
+budget's `ai_budget_exhausted` and `ai_busy` and, with the user's own Bedrock key
+active, its `ai_key_refused`, `ai_key_throttled`, `ai_key_model_unavailable`,
+`ai_key_unreadable` or `ai_key_no_documents`. The worker adds its
 own failure reasons, `confirmation_missing` among them; the page's label map is
 `BLOCK_REASONS` in `frontend/js/hunter/hunter-labels.js`.
 
@@ -1302,7 +1359,7 @@ Validation errors carry the standard array form:
 | 413 | Body above `MAX_BODY_BYTES`, or a Hunter resume above 900 KB |
 | 415 | A Hunter resume that is neither PDF nor DOCX by its magic bytes |
 | 422 | Pydantic validation failure, unknown `event_type` on the single-event route, a bulk insert refused by a constraint; a coded Hunter refusal such as `profile_incomplete`, `terms_not_acknowledged`, `portal_consent_required` or `unknown_status` |
-| 429 | Rate budget exceeded, Bedrock slots saturated, or too many SSE streams for the session; a Hunter per-user limit (`link_rate_limited`, `reveal_rate_limited`, `export_limit`, `poll_too_soon`) or `ai_budget_exhausted` |
+| 429 | Rate budget exceeded, Bedrock slots saturated, or too many SSE streams for the session; a Hunter per-user limit (`link_rate_limited`, `reveal_rate_limited`, `export_limit`, `poll_too_soon`, `ai_key_rate_limited`), `ai_budget_exhausted`, or `ai_key_throttled` on the user's own Bedrock key |
 | 500 | Unhandled server error |
 | 503 | Database unreachable — `/health`, and `POST /events/bulk` so the client re-queues the batch; a Hunter feature whose KMS key or provider is not configured |
 

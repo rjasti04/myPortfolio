@@ -134,7 +134,8 @@
              server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
              mail_sync.py, mail_rules.py, mail_connect.py, alerts.py, retention.py,
              tailor.py, fetch.py, discovery.py, executors.py, broker.py,
-             portal_gate.py, followups.py, export.py), server/hunter_worker/ -->
+             portal_gate.py, followups.py, export.py, ai_keys.py),
+             server/services/bedrock_service.py, server/hunter_worker/ -->
         <div class="privacy-card">
           <h2 id="hunter">If you use Hunter</h2>
           <p>Hunter is a job-search tool open only to the site owner and the people he makes superusers. It collects
@@ -147,6 +148,9 @@
               own password;</li>
             <li>answers to sensitive questions, such as ethnicity, veteran status or disability, encrypted the same way
               and kept only when they choose to answer rather than decline;</li>
+            <li>Amazon Bedrock API keys they choose to save, with the name, AWS region and model they give each one,
+              encrypted the same way, never shown back, and deleted when they delete the key. Like every encrypted
+              value here, the site owner can technically decrypt one;</li>
             <li>if they turn on automatic submission or Workday automation, the time they accepted its terms, because
               that consent lapses after 30 days unless they confirm it again;</li>
             <li>if they connect a mailbox through Google or Microsoft, read-only access to it and never its password;
@@ -162,7 +166,10 @@
           </ul>
           <p>To do its work, Hunter sends <strong>Amazon Bedrock</strong> each resume once, to read its structure; then,
             without contact details, the resume and job description it is tailoring; and occasionally a job-related
-            email its own rules could not sort. Sensitive answers are never sent. It fetches job descriptions from the job site a link points to,
+            email its own rules could not sort. Sensitive answers are never sent. If a user makes one of their own
+            Bedrock API keys active, everything Hunter sends to Bedrock for them goes instead to Bedrock in their own
+            AWS account, in the region and to the model they chose for that key, which may be outside the United
+            States. It fetches job descriptions from the job site a link points to,
             checks the public job boards on <strong>Greenhouse</strong>, <strong>Lever</strong> and
             <strong>Ashby</strong> that a user's saved searches name, sending nothing about the user, and reads a
             connected mailbox through <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user

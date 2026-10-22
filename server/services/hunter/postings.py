@@ -337,11 +337,12 @@ async def extract_with_model(db: AsyncSession, profile: HunterProfile, jd_text: 
     Background-priority and on budget; returns {} rather than raise."""
     jd = re.sub(r"<<<|>>>", "", jd_text)[:12_000]
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
             [{"role": "user", "content": f"<<<JOB_DESCRIPTION\n{jd}\nJOB_DESCRIPTION>>>"}],
             max_tokens=EXTRACT_MAX_TOKENS,
             system=EXTRACT_SYSTEM_PROMPT,
+            target=target,
         )
 
     try:
