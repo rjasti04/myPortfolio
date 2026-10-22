@@ -107,6 +107,34 @@ describe('Admin visitors tab', () => {
     assert.ok(root.querySelector('details.admin-caveats'));
   });
 
+  it('shows an approximate location as plain text after the address (R10)', async () => {
+    respond = () => ok(page([
+      row({ location: { city: 'Milton Keynes', region: 'England', country: 'United Kingdom', country_code: 'GB' } }),
+      row({ ip_address: '198.51.100.4', location: null }),
+      row({ ip_address: '192.0.2.1', location: { city: null, region: '', country: null, country_code: null } }),
+      row({
+        ip_address: '192.0.2.2',
+        location: { city: '<img src=x onerror=alert(1)>', region: null, country: 'France', country_code: 'FR' },
+      }),
+    ]));
+    await visitors.load(30);
+
+    const headers = [...root.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    assert.equal(headers[1], 'Location');
+    assert.equal(headers[0], 'IP address');
+
+    const location = (tr) => tr.querySelector('td[data-label="Location"]');
+    const rows = root.querySelectorAll('tbody tr');
+    assert.equal(location(rows[0]).textContent.trim(), 'Milton Keynes, England, United Kingdom');
+    assert.equal(location(rows[1]).textContent.trim(), '—');
+    assert.ok(location(rows[1]).querySelector('.admin-muted'));
+    assert.equal(location(rows[2]).textContent.trim(), '—');
+    // An address the lookup service returned markup for renders it as text.
+    assert.equal(location(rows[3]).textContent.trim(), '<img src=x onerror=alert(1)>, France');
+    assert.equal(root.querySelector('tbody img'), null);
+    assert.match(root.querySelector('details.admin-caveats').textContent, /Locations are approximate/);
+  });
+
   it('searches by prefix and sorts through the API', async () => {
     respond = () => ok(page([row()]));
     await visitors.load(30);

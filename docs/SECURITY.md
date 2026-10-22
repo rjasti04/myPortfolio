@@ -567,6 +567,24 @@ addresses with first and last seen, session and event counts, devices and
 sign-in counts from `audit_events`. It returns no user agent and no account
 identity, and never joins an account to its browsing.
 
+Each address's `location` adds a server-side egress to GeoJS.
+`server/services/geoip_service.py` sends the page's public addresses that have
+no `ip_locations` row - at most 100, in one HTTPS `GET` to the fixed URL
+`https://get.geojs.io/v1/ip/geo.json`, no redirects followed, 3 s timeout, body
+capped at 256 KB - and stores the answer. An address is re-sent on later views
+only until an answer for it is stored: after a failed lookup, a failed write,
+or a reply that leaves it out. `httpx` and `httpcore` log at `WARNING`, so the
+request URL, which carries the addresses, never reaches the log. It runs server-side
+only: the SPA's CSP and `connect-src` are untouched. Private, loopback,
+link-local, reserved and unparseable addresses are never sent. The response is
+untrusted: only entries for a requested address are stored, strings are
+stripped and capped at 128 characters, `country_code` is kept only as two
+letters, and the admin page renders the result as text. A failure is logged
+without the addresses and leaves `location` `null`; it never changes the
+status code. `/privacy` names GeoJS among the recipients, and
+`IP_GEOLOCATION_ENABLED=false` stops every request while stored locations
+still show.
+
 `GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
 `require_admin`. The list serializes an explicit allowlist; password hashes,
 TOTP secrets and counters, the lockout tallies and token data are excluded -

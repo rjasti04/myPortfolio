@@ -56,6 +56,16 @@ class DeviceCount(BaseModel):
     count: int
 
 
+class IpLocation(BaseModel):
+    """Approximate, from GeoJS, and untrusted until geoip_service has
+    validated it: each field is text, at most 128 characters, or null."""
+
+    city: str | None
+    region: str | None
+    country: str | None
+    country_code: str | None
+
+
 class IpActivityItem(BaseModel):
     ip_address: str
     # The earliest session ever recorded from this address, not just in the
@@ -73,6 +83,9 @@ class IpActivityItem(BaseModel):
     # 127.0.0.0/8 or ::1: sessions recorded before the trusted-proxy fix carry
     # the proxy's loopback address rather than the visitor's.
     is_loopback: bool
+    # Null for a private, loopback or reserved address, and for one not yet
+    # looked up (GeoJS off, unreachable or silent about it).
+    location: IpLocation | None = None
 
 
 class IpActivityResponse(BaseModel):

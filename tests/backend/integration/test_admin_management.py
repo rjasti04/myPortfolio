@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -9,8 +10,10 @@ from server.db.database import get_db
 from server.main import app
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
+from server.models.ip_location import IpLocation
 from server.models.session import UserSession
 from server.models.user import User
+from server.services import geoip_service
 from tests.backend.helpers import register_verified_account
 
 ADMIN_EMAIL = "admin-management@example.com"
@@ -559,6 +562,64 @@ async def test_ip_activity_with_no_match_is_empty_not_an_error(async_client, adm
     body = response.json()
     assert body["total_ips"] == 0
     assert body["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_ip_activity_includes_stored_location(async_client, admin_configured, monkeypatch):
+    """R2: a stored `ip_locations` row reaches the item; an address without
+    one, or a private one, has `location: null`. Lookups are off in the suite
+    (conftest), so the page is served from stored rows alone."""
+    requests = []
+
+    def record(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    monkeypatch.setattr(geoip_service, "transport", httpx.MockTransport(record))
+    headers = await _admin_headers(async_client)
+    now = datetime.now(timezone.utc)
+    # Global (2a00:1450::/32), unlike the documentation-space fixture above.
+    prefix = f"2a00:1450:a{uuid.uuid4().hex[:3]}:"
+    located, unlocated = f"{prefix}:1", f"{prefix}:2"
+    generator, db = await _db_session()
+    try:
+        for ip in (located, unlocated):
+            db.add(UserSession(session_id=uuid.uuid4(), ip_address=ip, started_at=now, last_active_at=now))
+        db.add(
+            IpLocation(
+                ip_address=located,
+                city="Milton Keynes",
+                region="England",
+                country="United Kingdom",
+                country_code="GB",
+            )
+        )
+        await db.commit()
+    finally:
+        await generator.aclose()
+
+    response = await async_client.get(
+        f"/api/admin/analytics/ip-activity?days=7&q={prefix}", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    rows = {row["ip_address"]: row for row in response.json()["items"]}
+    assert rows[located]["location"] == {
+        "city": "Milton Keynes",
+        "region": "England",
+        "country": "United Kingdom",
+        "country_code": "GB",
+    }
+    assert rows[unlocated]["location"] is None
+    assert requests == []
+
+    # 2001:db8::/32 is documentation space: never located.
+    doc_prefix, _, _, _ = await _seed_ip_fixture(now)
+    body = (
+        await async_client.get(
+            f"/api/admin/analytics/ip-activity?days=30&q={doc_prefix}", headers=headers
+        )
+    ).json()
+    assert body["items"] and all(row["location"] is None for row in body["items"])
 
 
 @pytest.mark.asyncio

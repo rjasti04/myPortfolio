@@ -348,6 +348,11 @@ HUNTER_RETARGET_PERIOD_DAYS = _env_int("HUNTER_RETARGET_PERIOD_DAYS", 14)
 # (R115). Off: briefs cite the job description and the user's notes only.
 HUNTER_WIKIPEDIA_ENABLED = _env_flag("HUNTER_WIKIPEDIA_ENABLED", default=True)
 
+# The admin Visitors tab looks each unseen public address up once from GeoJS
+# (geoip_service) and stores the answer. Off: stored locations are still shown,
+# and no address leaves the server.
+IP_GEOLOCATION_ENABLED = _env_flag("IP_GEOLOCATION_ENABLED", default=True)
+
 # Microsoft Graph mail (R75), delegated Mail.Read. Unset: Outlook is not
 # offered. The redirect URI must be registered on the Entra app exactly.
 MICROSOFT_OAUTH_CLIENT_ID = _env_text("MICROSOFT_OAUTH_CLIENT_ID")

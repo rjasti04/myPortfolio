@@ -228,6 +228,24 @@ password, 2FA and magic link - and never by a refresh, which is why the admin's
 Visitors tab can count sign-ins per address. Nothing links a row to an
 analytics session (ADR-015).
 
+### `ip_locations`
+
+The admin Visitors tab's location cache: one row per public address, keyed by
+the address text and joined to `user_sessions.ip_address` (and `audit_events`)
+by value, with no FK. `server/services/geoip_service.py` writes a row the first
+time an address appears on a Visitors page, from one batch GeoJS lookup; a row
+whose four location fields are all `NULL` means GeoJS had no location, and the
+address is not queried again.
+
+| Column | Type | Null | Notes |
+| :--- | :--- | :--- | :--- |
+| `ip_address` | `VARCHAR(64)` | no | PK |
+| `city` | `VARCHAR(128)` | yes | |
+| `region` | `VARCHAR(128)` | yes | |
+| `country` | `VARCHAR(128)` | yes | |
+| `country_code` | `VARCHAR(2)` | yes | |
+| `looked_up_at` | `TIMESTAMPTZ` | no | `now()` |
+
 ---
 
 ## The `hunter` schema
@@ -460,7 +478,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Twenty-two revisions, a single linear chain, one head (`v5e6f7a8b9c0`). CI asserts exactly one head,
+Twenty-three revisions, a single linear chain, one head (`w6f7a8b9c0d1`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -488,7 +506,8 @@ head`).
 | 19 | `s2b3c4d5e6f7` | Tightens the three guard functions with `CREATE OR REPLACE` (the triggers are untouched): no move to `needs_input` once the click is journaled, and a NULL `confidence` / `to_state` / `actor` / `event_type` no longer slips past a refusal; the downgrade restores the earlier bodies (PostgreSQL only) |
 | 20 | `t3c4d5e6f7a8` | `users.username` lower-cased and trimmed, then the unique index `ix_users_username` |
 | 21 | `u4d5e6f7a8b9` | Hunter Phase 3: the nine [Phase-3 tables](#phase-3-tables) (26 in `hunter`), `applications.resume_experiment_id` with its composite FK and partial index, and the `target` `CHECK`s on `postings` and `applications` rewritten with `successfactors` and `oracle`. No grants - all nine are forbidden to `hunter_worker`. The new column is nullable, so the previous release runs against it; the downgrade maps a Phase-3-only target to `other` before restoring the old `CHECK`s |
-| 22 | `v5e6f7a8b9c0` | `portal_accounts.sign_in_started_at` and `sign_in_code_taken_at` (both nullable `TIMESTAMPTZ`): the broker stamps an email-code sign-in attempt's start in `portal_credentials('login')` and its one code in `mail_code`, replacing the worker-writable `last_login_at` bound (R98). No grant - neither column is in the worker's `portal_accounts` UPDATE list (head) |
+| 22 | `v5e6f7a8b9c0` | `portal_accounts.sign_in_started_at` and `sign_in_code_taken_at` (both nullable `TIMESTAMPTZ`): the broker stamps an email-code sign-in attempt's start in `portal_credentials('login')` and its one code in `mail_code`, replacing the worker-writable `last_login_at` bound (R98). No grant - neither column is in the worker's `portal_accounts` UPDATE list |
+| 23 | `w6f7a8b9c0d1` | The [`ip_locations`](#ip_locations) table, the Visitors tab's GeoJS location cache. A new table with no FK and no grant, so the previous release runs against it (head) |
 
 ---
 
@@ -584,6 +603,7 @@ seconds). Growth and lifecycle today:
 | `password_history` | Pruned to the most recent 5 per user on every password change |
 | `ai_conversations` | Retained until the owner deletes the conversation or the account |
 | `audit_events` | Retained; a purged account's rows as subject cascade with it, and its rows as actor keep a `NULL` actor |
+| `ip_locations` | Never refreshed and never expires: a row, including an all-`NULL` one, stays until removed by hand. Nothing cascades into it, so deleting sessions or accounts leaves their addresses' rows behind |
 | Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations. Before the purge existed they were kept for good unless the address registered again |
 | `hunter.mail_messages` | Only messages that matched an application or portal account are stored at all; `excerpt_redacted` is nulled 30 days after `received_at` (`hunter-retention`) |
 | `hunter.mail_codes` | Deleted once consumed or 900 seconds after arrival |

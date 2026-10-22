@@ -43,6 +43,7 @@ from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
 from server.models.session import UserSession
 from server.schemas.admin import IpActivityItem, IpActivityResponse
+from server.services import geoip_service
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
 # The same totals without authentication. Kept off /admin on purpose:
@@ -589,7 +590,10 @@ async def ip_activity(
     `is_new` means first seen within NEW_IP_DAYS, or within the window if that
     is shorter. The sort and the page are one statement; devices and sign-ins
     are then read for the page's addresses only, so their cost does not grow
-    with the window.
+    with the window. So is `location`: stored rows from `ip_locations`, plus at
+    most one GeoJS batch request for the page's unseen public addresses
+    (`geoip_service`), whose failure leaves those locations null and never
+    fails the page.
     """
     since, until, span_days = _resolve_window(days, start_date, end_date)
     now = datetime.now(timezone.utc)
@@ -726,6 +730,7 @@ async def ip_activity(
             )
         ).all()
         sign_ins = {row.ip_address: (int(row.count or 0), row.latest) for row in sign_in_rows}
+    locations = await geoip_service.locations_for(db, addresses)
 
     return IpActivityResponse(
         window_days=span_days,
@@ -748,6 +753,7 @@ async def ip_activity(
                 sign_ins=sign_ins.get(row.ip_address, (0, None))[0],
                 last_sign_in_at=sign_ins.get(row.ip_address, (0, None))[1],
                 is_loopback=_is_loopback(row.ip_address),
+                location=locations.get(row.ip_address),
             )
             for row in rows
         ],
