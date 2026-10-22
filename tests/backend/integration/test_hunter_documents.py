@@ -167,6 +167,25 @@ async def test_parse_assigns_stable_ids_and_the_fingerprint_once(async_client, b
     assert len(bedrock) == 1
 
 
+@pytest.mark.asyncio
+async def test_nulls_from_the_model_parse_as_absent(async_client, monkeypatch):
+    # The prompt allows null for anything absent; a null list or name is not a failed parse.
+    answer = copy.deepcopy(SAMPLE_RESUME)
+    answer.update(projects=None, certifications=None, summary=None)
+    answer["contact"]["links"] = None
+    answer["experience"][1]["employer"] = None
+    stub_converse(monkeypatch, lambda *_args, **_kwargs: answer)
+    account = await make_account(async_client, "docs-nulls")
+    created = (await _upload(async_client, account, PDF_BYTES)).json()
+    assert created["parsed"] is True
+    async with db_session() as db:
+        structured = await db.scalar(
+            select(HunterDocument.structured).where(HunterDocument.id == uuid.UUID(created["id"]))
+        )
+    assert structured["projects"] == [] and structured["contact"]["links"] == []
+    assert structured["experience"][1]["employer"] == ""
+
+
 def test_the_fingerprint_covers_exactly_the_immutables():
     resume = documents_service.assign_ids(documents_service.ResumeStructure(**copy.deepcopy(SAMPLE_RESUME)))
     base = documents_service.immutable_fingerprint(resume)

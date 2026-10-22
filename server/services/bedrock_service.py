@@ -380,6 +380,10 @@ class BedrockService:
         blocks = response.get("output", {}).get("message", {}).get("content", [])
         text = "".join(block.get("text", "") for block in blocks)
         usage = response.get("usage", {})
+        if response.get("stopReason") == "max_tokens":
+            # The answer was cut off, so its JSON is too; say so rather than
+            # leave only the ValueError below.
+            logger.warning(f"Converse JSON answer hit max_tokens={max_tokens} on {HUNTER_MODEL_ID}")
         return ConverseJSONResult(
             data=extract_json(text),
             input_tokens=int(usage.get("inputTokens", 0) or 0),
