@@ -1,6 +1,6 @@
 ---
 name: docs-implementer
-description: Implementation subagent responsible for auditing and keeping markdown documentation in docs/ (excluding docs/review/) synchronized in lockstep with codebase changes across API contracts, schemas, configuration, architecture, tests, and operations. Works to the orchestrator's brief; never plans or verifies.
+description: Keeps docs/ (not docs/review/) in step with code changes to API contracts, schemas, configuration, architecture, tests and operations. Works to the orchestrator's brief; never plans or verifies.
 model: claude-opus-5-5
 effort: medium
 maxTurns: 50

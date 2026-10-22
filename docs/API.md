@@ -840,9 +840,11 @@ query that eventually times out.
 
 The four aggregates - overview, funnel, commands and llm - are also served at
 `GET /analytics/app/{overview,funnel,commands,llm}` **without authentication**
-(no login required) for the SPA's Activity → App activity tab. Each is the same
-handler registered on both routers with a different gate, so the parameters and
-payload are identical and cannot drift. They sit outside `/admin` on purpose:
+(no login required) for the SPA's Activity → App activity tab. Funnel, commands
+and llm are the same handler registered on both routers with a different gate,
+so their parameters and payload are identical and cannot drift. Overview's twin
+is a thin wrapper (`app_overview`) that calls the same handler with `compare`
+forced off, so it never returns `previous`. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
 has no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window

@@ -1,6 +1,6 @@
 ---
 name: frontend-implementer
-description: Implementation subagent for one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and the frontend tests that prove them, under the ADR-001 and ADR-016 constraints. Works to the orchestrator's spec and plan step; never plans, classifies or verifies.
+description: Implements one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and their tests, under ADR-001 and ADR-016. Works to the spec; never plans/verifies.
 # Pinned rather than `inherit`, so the agent never runs on whatever the session
 # happens to be on, and to the session's own Opus 5.5, so no tier switches model.
 # `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it

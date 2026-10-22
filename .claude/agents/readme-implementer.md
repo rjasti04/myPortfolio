@@ -1,6 +1,6 @@
 ---
 name: readme-implementer
-description: Implementation subagent responsible for auditing and updating README.md in lockstep with codebase changes across frontend layout, server APIs, Alembic migrations, test suites, npm scripts, maintenance helpers, and documentation. Works to the orchestrator's brief; never plans or verifies.
+description: Keeps README.md in step with changes to layout, APIs, migrations, test suites, npm scripts and tooling. Works to the orchestrator's brief; never plans or verifies.
 model: claude-opus-5-5
 effort: medium
 maxTurns: 40

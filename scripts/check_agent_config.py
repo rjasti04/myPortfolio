@@ -637,6 +637,8 @@ def check_rules(errors):
         "database.md",
         "hunter-worker.md",
         "python-async.md",
+        "design-system.md",
+        "orchestration.md",
     ]
     for name in expected_rules:
         rule_file = rules_dir / name
