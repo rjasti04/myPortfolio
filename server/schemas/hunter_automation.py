@@ -93,3 +93,9 @@ class MoveIn(BaseModel):
     # `allowed_moves`, so an unknown target is a 409, not a 422.
     to: Annotated[str, Field(min_length=1, max_length=24)]
     version: Optional[int] = None
+
+
+class UndoIn(BaseModel):
+    """Reverse the application's latest board move or skip (spec 2026-10-22, R9)."""
+
+    version: Optional[int] = None

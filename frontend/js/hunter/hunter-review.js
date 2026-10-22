@@ -14,7 +14,9 @@
  * click fetches them from `GET /hunter/answers`.
  *
  * The buttons are the card's `allowed_actions` and nothing else, and the
- * outcome list is its `allowed_outcomes`. Every write carries the
+ * outcome list is its `allowed_outcomes`. A closed job's "Reopen as" list is
+ * its `allowed_moves`, and "Undo last move" reverses a board move or a skip
+ * made in the last ten minutes. Every write carries the
  * application's `version`, so a change made elsewhere is a 409 here rather
  * than a silent overwrite; on one the card reloads. A failed tailoring reloads
  * too, because the server parks the application in `needs_input`.
@@ -89,7 +91,7 @@ const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hun
 const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];
 const CONFIRMED_OUTCOMES = new Set(["rejected", "withdrawn"]);
 const OUTCOME_STATUSES = new Set(["submitted", "responded", "interviewing", "offer"]);
-const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "skip"];
+const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "reopen", "undo", "skip"];
 /* `ApplicationDetailOut.executor` values for which Hunter submits (R55). */
 const BOT_EXECUTORS = new Set(["form_bot", "portal_bot"]);
 /* Statuses where who submits is still ahead. */
@@ -693,6 +695,32 @@ export function createReview(root, ctx) {
           });
         });
         return form;
+      },
+
+      reopen() {
+        const moves = Array.isArray(application.allowed_moves) ? application.allowed_moves : [];
+        if (!moves.length) return null;
+        const form = el("form", "hunter-form hunter-form--inline");
+        const target = select(moves.map((value) => [value, statusLabel(value)]), moves[0], { name: "to" });
+        const go = button("Reopen", { variant: variant("reopen"), iconName: "rotate-right", type: "submit" });
+        form.append(field("Reopen as", target), go);
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const to = target.value;
+          act(`${API_BASE}/hunter/applications/${id}/move`, { to, version }, `Reopened as ${statusLabel(to)}.`, {
+            form,
+            btn: go,
+          });
+        });
+        return form;
+      },
+
+      undo() {
+        const undo = button("Undo last move", { iconName: "rotate-left" });
+        undo.addEventListener("click", () =>
+          act(`${API_BASE}/hunter/applications/${id}/undo`, { version }, "Move undone.", { btn: undo })
+        );
+        return undo;
       },
 
       skip() {

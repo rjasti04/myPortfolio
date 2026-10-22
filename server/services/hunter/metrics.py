@@ -6,6 +6,13 @@ the window. Response rates are grouped by what the "submitted" event recorded
 at the time - the apply mode, rewrite level, source and master resume - so a
 setting changed later does not rewrite history. "Ghosted" is derived: submitted,
 no response of any kind since, and older than the user's `ghost_after_days`.
+
+The ledger is replayed in `(created_at, id)` order into an effective path per
+application, so a board correction (spec 2026-10-22, R12) takes back what it
+corrects: a correction truncates the path to the last time the application
+was in the status it returns to, or, when it never was, replaces the last
+step. With no correction in the ledger the figures are exactly those of
+counting every event.
 """
 
 from collections import defaultdict
@@ -21,6 +28,7 @@ from server.schemas.hunter import FunnelOut, MetricsOut, RateRow
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
 from server.services.hunter.pipeline import RESPONSE_STATES
+from server.services.hunter.states import POST_SUBMISSION, TRANSITIONS
 
 GROUPS = (
     ("by_apply_mode", "apply_mode"),
@@ -32,6 +40,32 @@ GROUPS = (
 
 def _rate(submitted: int, responded: int) -> float:
     return round(responded / submitted, 4) if submitted else 0.0
+
+
+def _is_correction(from_status: Optional[str], to_status: Optional[str]) -> bool:
+    return from_status in POST_SUBMISSION and to_status not in TRANSITIONS.get(from_status, frozenset())
+
+
+def effective_paths(rows) -> dict:
+    """`{application_id: [(status, created, details, real), ...]}` from
+    `(application_id, from_status, to_status, details, created_at)` rows in
+    ledger order. `real` is False for a step a correction put in place of
+    another: it records no event that entered that status in the normal flow."""
+    paths: dict = defaultdict(list)
+    for application_id, from_status, to_status, details, created_at in rows:
+        path = paths[application_id]
+        step = (to_status, as_utc(created_at), details, True)
+        if not _is_correction(from_status, to_status):
+            path.append(step)
+            continue
+        last = next((index for index in range(len(path) - 1, -1, -1) if path[index][0] == to_status), None)
+        if last is not None:
+            del path[last + 1:]
+        elif path:
+            path[-1] = (to_status, step[1], details, False)
+        else:
+            path.append((to_status, step[1], details, False))
+    return paths
 
 
 def _variant_label(labels: dict[str, str], group: str) -> Optional[str]:
@@ -50,13 +84,16 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
         await db.execute(
             select(
                 HunterApplicationEvent.application_id,
+                HunterApplicationEvent.from_status,
                 HunterApplicationEvent.to_status,
                 HunterApplicationEvent.details,
                 HunterApplicationEvent.created_at,
-            ).where(
+            )
+            .where(
                 HunterApplicationEvent.user_id == user.id,
                 HunterApplicationEvent.event_type == "transition",
             )
+            .order_by(HunterApplicationEvent.created_at, HunterApplicationEvent.id)
         )
     ).all()
 
@@ -64,16 +101,16 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
     submitted_at: dict = {}
     submitted_details: dict = {}
     responded_ever: set = set()
-    for application_id, to_status, details, created_at in rows:
-        created = as_utc(created_at)
-        if to_status in RESPONSE_STATES:
-            responded_ever.add(application_id)
-        if created < since:
-            continue
-        in_window[to_status].add(application_id)
-        if to_status == "submitted":
-            submitted_at[application_id] = created
-            submitted_details[application_id] = details or {}
+    for application_id, path in effective_paths(rows).items():
+        for to_status, created, details, real in path:
+            if to_status in RESPONSE_STATES:
+                responded_ever.add(application_id)
+            if created < since:
+                continue
+            in_window[to_status].add(application_id)
+            if to_status == "submitted" and real:
+                submitted_at[application_id] = created
+                submitted_details[application_id] = details or {}
 
     submitted = set(submitted_at)
     responded_in_window = set().union(*(in_window[state] for state in RESPONSE_STATES))

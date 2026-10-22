@@ -67,6 +67,39 @@ PHASE2_TRANSITIONS: dict[str, dict[str, frozenset[str]]] = {
 
 PHASE2_STATUSES = ("scheduled", "submitting", "submit_uncertain", "awaiting_verification")
 
+# The statuses after a submission, in board order.
+POST_SUBMISSION = ("submitted", "responded", "interviewing", "offer", "rejected", "withdrawn")
+
+# Board corrections (spec 2026-10-22, R1): the moves `TRANSITIONS` refuses
+# that a person may still make from the board's "Move to" - and only there.
+# No actor's `allowed_moves()` includes them, so a mail suggestion, an outcome
+# or the worker can never make one (R2); `applications.move` and
+# `applications.undo` name them through `pipeline.transition(allowed=...)`.
+# Any post-submission status to any other; un-apply (`submitted ->
+# awaiting_submission`, for a user-reported submission only); and reopening a
+# skipped or failed job.
+CORRECTIONS: dict[str, frozenset[str]] = {
+    **{
+        status: frozenset(POST_SUBMISSION) - {status} - TRANSITIONS.get(status, frozenset())
+        for status in POST_SUBMISSION
+    },
+    "skipped": frozenset({"queued"}),
+    "failed": frozenset({"queued"}),
+}
+CORRECTIONS["submitted"] = CORRECTIONS["submitted"] | {"awaiting_submission"}
+
+# The (from, to) moves an undo may reverse (R9): each reverse lands in a state
+# the normal flow could have produced. Never un-apply, and never a requeue out
+# of Applying, whose approval the requeue cleared.
+UNDOABLE: frozenset[tuple[str, str]] = frozenset(
+    {(source, target) for source in POST_SUBMISSION for target in POST_SUBMISSION if source != target}
+    | {
+        (source, "skipped")
+        for source in ("discovered", "filtered_out", "needs_input", "ready_for_review", "awaiting_submission")
+    }
+    | {(source, "queued") for source in ("filtered_out", "needs_input", "ready_for_review", "skipped", "failed")}
+)
+
 # The keys an event's `details` may carry: ids, levels and codes - never an
 # answer, a JD, a mail subject or anything else a user wrote at length.
 EVENT_DETAIL_KEYS = frozenset({
@@ -77,6 +110,8 @@ EVENT_DETAIL_KEYS = frozenset({
     "executor", "adapter", "attempt", "worker_id", "scheduled_at", "confirmation_sha256",
     # Phase 3 (R106).
     "experiment_id",
+    # A board move or skip records the block it cleared, so an undo restores it.
+    "prior_block_reason",
 })
 
 # What the worker itself may write into an event's `details`. A subset of the

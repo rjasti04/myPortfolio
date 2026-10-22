@@ -1,6 +1,6 @@
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { useHunterDom, settle, ok, fail, bodyOf, find, route, container, click, submit, byText } from './hunter-test-helpers.js';
+import { useHunterDom, settle, dom, ok, fail, bodyOf, find, route, container, click, submit, byText } from './hunter-test-helpers.js';
 
 /* R86 (.claude/specs/2026-10-03-hunter.md, Revision 3): Home's List / Board
    toggle, the eight-column board with its "Move to" select, and the CSV and
@@ -25,11 +25,11 @@ const app = (overrides) => ({
   submitted_at: null, status_changed_at: '2026-10-01T12:00:00Z', ghosted: false, version: 4, allowed_moves: [], ...overrides,
 });
 
-async function mountHome(items, counts = {}) {
+async function mountHome(items, counts = {}, extra = {}) {
   route('GET /api/hunter/applications', ok({ items, counts }));
   route('GET /api/hunter/suggestions', ok({ items: [] }));
   const root = container();
-  const ctx = { announce: (text) => (document.getElementById('hunter-status').textContent = text) };
+  const ctx = { announce: (text) => (document.getElementById('hunter-status').textContent = text), ...extra };
   let pipeline = null;
   ctx.share = createShare({ openReview: (id) => pipeline.openReview(id), onLinked: () => pipeline.load() });
   ctx.share.admit();
@@ -247,5 +247,127 @@ describe('fit on the board cards (R17)', () => {
     assert.equal(fit.querySelector('[aria-hidden="true"]').textContent, 'Fit 82/100');
     assert.ok(fit.classList.contains('admin-badge--ok'));
     assert.equal(root.querySelector('.hunter-tile-btn[data-application-id="f2"] .hunter-fit'), null);
+  });
+});
+
+/* R13, R14 (.claude/specs/2026-10-22-hunter-board-corrections.md): the
+   un-apply confirm, and the Undo slot above the columns after a board move. */
+describe('corrections and undo on the board (R13, R14)', () => {
+  const moveAnswer = (overrides = {}) => ({
+    application: app({ id: 'a1', status: 'interviewing', title: 'Role', version: 5 }),
+    allowed_actions: ['outcome', 'undo'],
+    ...overrides,
+  });
+  const slotOf = (root) => root.querySelector('#hunter-board .hunter-msg-slot[role="status"]');
+
+  async function moveOnBoard(root, to) {
+    await toBoard(root);
+    const card = root.querySelector('.hunter-kanban-card');
+    card.querySelector('select[name="to"]').value = to;
+    submit(card.querySelector('form'));
+    await settle();
+    await settle();
+  }
+
+  it('confirms an un-apply with what it removes, sends nothing on cancel, and moves on confirm', async () => {
+    route('POST /api/hunter/applications/a1/move', ok({}));
+    const { root } = await mountHome([app({ id: 'a1', status: 'submitted', allowed_moves: ['responded', 'awaiting_submission'] })]);
+    await toBoard(root);
+    const card = root.querySelector('[data-column="applied"] .hunter-kanban-card');
+    assert.ok([...card.querySelectorAll('option')].some((option) => option.value === 'awaiting_submission'));
+    card.querySelector('select').value = 'awaiting_submission';
+    submit(card.querySelector('form'));
+    const modal = document.querySelector('.confirm-modal');
+    assert.match(modal.textContent, /Move back to Applying\?/);
+    assert.match(modal.textContent, /removes the record that you applied and the saved copy of the answers/);
+    assert.match(modal.textContent, /The tailored resume stays/);
+    assert.match(document.querySelector('.confirm-modal-confirm').textContent, /Move back/);
+    click(document.querySelector('.confirm-modal-cancel'));
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/a1/move').length, 0);
+
+    submit(card.querySelector('form'));
+    click(document.querySelector('.confirm-modal-confirm'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/a1/move')[0]), { to: 'awaiting_submission', version: 4 });
+  });
+
+  it('does not confirm a plain correction between post-submission statuses', async () => {
+    route('POST /api/hunter/applications/a1/move', ok({}));
+    const { root } = await mountHome([app({ id: 'a1', status: 'offer', allowed_moves: ['interviewing', 'rejected'] })]);
+    await moveOnBoard(root, 'interviewing');
+    assert.equal(document.querySelector('.confirm-modal.active'), null);
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/a1/move')[0]), { to: 'interviewing', version: 4 });
+  });
+
+  it('shows "Moved ..." with Undo above the columns, and Undo posts the new version, reloads and says so', async () => {
+    route('POST /api/hunter/applications/a1/move', ok(moveAnswer()));
+    route('POST /api/hunter/applications/a1/undo', ok(moveAnswer({ allowed_actions: ['outcome'] })));
+    const { root } = await mountHome([app({ id: 'a1', status: 'offer', allowed_moves: ['interviewing'] })]);
+    const empty = slotOf(root);
+    assert.equal(empty.textContent, '', 'the slot is there, empty, before any move');
+    await moveOnBoard(root, 'interviewing');
+
+    const slot = slotOf(root);
+    assert.equal(slot, empty, 'one slot, kept across the reload');
+    const columns = root.querySelector('.hunter-board-columns');
+    assert.ok(slot.compareDocumentPosition(columns) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'above the columns');
+    assert.match(slot.textContent, /Moved Role to Interviewing\./);
+    const undo = slot.querySelector('button');
+    assert.equal(undo.getAttribute('aria-label'), 'Undo: move Role back');
+    assert.equal(undo.textContent.trim(), 'Undo');
+
+    const loads = find('GET', '/api/hunter/applications').length;
+    click(undo);
+    await settle();
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/a1/undo')[0]), { version: 5 });
+    assert.equal(find('GET', '/api/hunter/applications').length, loads + 1, 'reloaded');
+    assert.equal(document.getElementById('hunter-status').textContent, 'Move undone.');
+    assert.equal(slotOf(root).textContent, '', 'the slot is emptied');
+  });
+
+  it('offers no Undo when the move\'s answer does not', async () => {
+    route('POST /api/hunter/applications/a1/move', ok(moveAnswer({ allowed_actions: ['outcome'] })));
+    const { root } = await mountHome([app({ id: 'a1', status: 'offer', allowed_moves: ['interviewing'] })]);
+    await moveOnBoard(root, 'interviewing');
+    assert.equal(slotOf(root).textContent, '');
+    assert.match(document.getElementById('hunter-status').textContent, /Moved Role to Interviewing/);
+  });
+
+  it('says a 409 from Undo in the same slot, as text, and the next load empties it', async () => {
+    route('POST /api/hunter/applications/a1/move', ok(moveAnswer({ application: app({ id: 'a1', title: '<b>x</b>', version: 5 }) })));
+    route('POST /api/hunter/applications/a1/undo', fail(409, 'undo_not_available'));
+    const { root, pipeline } = await mountHome([app({ id: 'a1', status: 'offer', title: '<b>x</b>', allowed_moves: ['interviewing'] })]);
+    await moveOnBoard(root, 'interviewing');
+    assert.equal(slotOf(root).querySelector('button').getAttribute('aria-label'), 'Undo: move <b>x</b> back');
+    assert.equal(slotOf(root).querySelector('b'), null, 'text, never markup');
+
+    click(slotOf(root).querySelector('button'));
+    await settle();
+    await settle();
+    const slot = slotOf(root);
+    assert.match(slot.textContent, /can no longer be undone/);
+    assert.equal(slot.querySelector('button'), null, 'Undo is gone');
+    assert.equal(slot.querySelector('[role="alert"]'), null, 'the slot is the live region');
+
+    await pipeline.load();
+    assert.equal(slotOf(root).textContent, '');
+  });
+
+  it('keeps Undo after a network failure, and hands a lost role to onDenied', async () => {
+    let denied = 0;
+    route('POST /api/hunter/applications/a1/move', ok(moveAnswer()));
+    route('POST /api/hunter/applications/a1/undo', [{ ok: false, status: 503, json: async () => ({}) }, fail(401)]);
+    const { root } = await mountHome([app({ id: 'a1', status: 'offer', allowed_moves: ['interviewing'] })], {}, { onDenied: () => (denied += 1) });
+    await moveOnBoard(root, 'interviewing');
+    click(slotOf(root).querySelector('button'));
+    await settle();
+    assert.ok(slotOf(root).querySelector('.hunter-msg--error'));
+    const again = slotOf(root).querySelector('button');
+    assert.equal(again.getAttribute('aria-label'), 'Undo: move Role back');
+    click(again);
+    await settle();
+    assert.equal(denied, 1);
   });
 });

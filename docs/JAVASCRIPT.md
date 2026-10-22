@@ -1714,7 +1714,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (486 lines)
+### `hunter-api.js` (488 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1728,7 +1728,7 @@ is `status: 0`) and returns `{ok, status, data, code, message}`.
 `AI_KEY_ERRORS`) or the status class; given
 the submitted `form`, a 422's field paths mark the matching labelled fields
 `aria-invalid` and focus the first. An unknown string detail is shown as
-sent, through `textContent`. `CONFLICT_CODES` names the version conflicts,
+sent, through `textContent`. `CONFLICT_CODES` names the version conflicts (and `undo_not_available`),
 and `isDenied()` separates a lost role from a step-up prompt.
 
 DOM helpers: labelled `field()` (its `action` option puts a button, or a list of
@@ -1811,7 +1811,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (690 lines)
+### `hunter-pipeline.js` (757 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1862,9 +1862,15 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `<details>`, folded but still rendered, whose summary chevron turns when open,
   holding a "Closed applications" table. **Board** is `renderKanban()` from
   `hunter-board.js`. After a card moves, `moved()` announces it, reloads, and puts
-  focus on that card's open button, else on the card's heading.
+  focus on that card's open button, else on the card's heading. When the move's
+  response offers `undo` in `allowed_actions`, the message goes instead into a
+  persistent `div.hunter-msg-slot` (`role="status"`) above the columns, as "Moved
+  {title} to {status}." with an Undo button ("Undo: move {title} back"). Undo posts
+  `POST /hunter/applications/{id}/undo` with the response's `version`, reloads and
+  announces "Move undone."; a 409 shows the server's message in the slot. Any other
+  load empties it.
 
-### `hunter-board.js` (225 lines)
+### `hunter-board.js` (236 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -1883,10 +1889,13 @@ Home's Board view and the applications export (R86), both drawn by
   the card's title) and a Move button named for the job; changing the select does
   nothing. Move with nothing chosen marks the select `aria-invalid` and says so
   inline. A move to `rejected`, `withdrawn` or `skipped` confirms first through
-  `confirmFirst` ("This closes the application."). The request is
+  `confirmFirst` ("This closes the application."), and an un-apply (`submitted` to
+  `awaiting_submission`) through its own ("Move back to Applying?": the record that
+  you applied and the saved answers are removed, the tailored resume stays). The request is
   `POST /hunter/applications/{id}/move` with `{to, version}`; a 401, or a 403 that
   is not a step-up prompt, hands over to `onDenied`, any other refusal shows inline
-  on the card, and success calls `onMoved("Moved {title} to {status}.", id)`.
+  on the card, and success calls `onMoved("Moved {title} to {status}.", id, detail)` with the
+  move's `ApplicationDetailOut`.
 - `exportRow({onDenied})` is the "Download CSV" and "Download XLSX" buttons with
   their message slot. `exportApplications(format, btn, slot, {onDenied})` fetches
   `GET /hunter/applications/export?format=csv|xlsx` through `authenticatedFetch`
@@ -1924,7 +1933,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (898 lines)
+### `hunter-review.js` (926 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1936,11 +1945,15 @@ application is submitted, one line saying who submits - "Hunter will submit this
 site." - then "Waiting on ..." (a warning, never
 an alert) only in `needs_input`, then the `allowed_actions` with this status's main
 one first and primary (`ACTION_ORDER`: `resolve_uncertain`, `approve`, `unschedule`,
-`tailor`, `applied`, `outcome`, `skip`). The tailor
+`tailor`, `applied`, `outcome`, `reopen`, `undo`, `skip`). The tailor
 form's "Base resume" select lists `GET /hunter/documents` masters and defaults to "",
 so `master_document_id` is sent only when picked. The outcome form offers only
 `allowed_outcomes` (every outcome if absent; hidden if empty). Skip, "I applied"
 (`destructive: false`), rejected and withdrawn go through `confirmFirst`.
+**Reopen**, on a closed card, is an inline "Reopen as" select over
+`application.allowed_moves` (labelled by `statusLabel`) posting `…/move`;
+**Undo last move** posts `POST /hunter/applications/{id}/undo` with `{version}`.
+Both go through `act()`.
 
 Phase 2 (R85) adds two actions. **Unschedule** (`#hunter-unschedule`, on a `scheduled`
 card) posts `POST /hunter/applications/{id}/unschedule` and says it is back in Ready

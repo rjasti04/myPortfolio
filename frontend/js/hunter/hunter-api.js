@@ -88,6 +88,7 @@ export const MESSAGES = {
   not_scheduled: "This application is no longer scheduled. Refresh the tab.",
   not_uncertain: "This submission was already resolved. Refresh the tab.",
   move_not_allowed: "That move is not available from the application's current status. Refresh the tab.",
+  undo_not_available: "That can no longer be undone. Use Move to on the board instead.",
   worker_unavailable: "Automatic submission is not running on this server right now. Try again later.",
   lease_invalid: "Hunter stopped this submission because it changed in the meantime. Refresh the tab.",
   paused: "Hunter is paused. Resume it in Profile first.",
@@ -131,8 +132,9 @@ export const MESSAGES = {
   ai_keys_not_configured: `${AI_KEY_ERRORS.ai_keys_not_configured}.`,
 };
 
-/** The 409 codes that mean "someone else moved this first". */
-export const CONFLICT_CODES = new Set(["version_conflict", "snapshot_mismatch"]);
+/** The 409 codes that mean "someone else moved this first" - or, for an
+ *  undo, that the move is no longer the last thing that happened. */
+export const CONFLICT_CODES = new Set(["version_conflict", "snapshot_mismatch", "undo_not_available"]);
 
 const cssEscape = (value) =>
   typeof globalThis.CSS?.escape === "function"

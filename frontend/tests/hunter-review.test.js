@@ -676,3 +676,60 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     assert.ok(root.querySelector('.hunter-sponsor'));
   });
 });
+
+/* R15 (.claude/specs/2026-10-22-hunter-board-corrections.md): "Undo last
+   move" and "Reopen as" on the card, both through its act(). */
+describe('undo and reopen on the card (R15)', () => {
+  const closed = (status, moves, actions = ['reopen']) => detail((value) => {
+    value.application.status = status;
+    value.application.allowed_moves = moves;
+    value.package = null;
+    value.allowed_actions = actions;
+  });
+
+  it('offers "Undo last move" only when allowed, posts the version and reloads with a note', async () => {
+    route('POST /api/hunter/applications/app1/undo', ok({}));
+    const none = await openCard(closed('interviewing', ['offer'], ['outcome']));
+    assert.equal(byText(none.root, 'button', 'Undo last move'), undefined);
+
+    const { root } = await openCard(closed('skipped', ['queued'], ['reopen', 'undo']));
+    const loads = find('GET', '/api/hunter/applications/app1').length;
+    click(byText(root, 'button', 'Undo last move'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/undo')[0]), { version: 3 });
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, loads + 1, 'the card reloaded');
+    assert.match(root.querySelector('.hunter-msg--ok').textContent, /Move undone\./);
+  });
+
+  it('reloads the card on undo_not_available and says why in words', async () => {
+    route('POST /api/hunter/applications/app1/undo', fail(409, 'undo_not_available'));
+    const { root } = await openCard(closed('skipped', ['queued'], ['reopen', 'undo']));
+    const loads = find('GET', '/api/hunter/applications/app1').length;
+    click(byText(root, 'button', 'Undo last move'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, loads + 1, 'the card reloaded');
+    assert.match(root.querySelector('[role="alert"]').textContent, /can no longer be undone/);
+  });
+
+  it('reopens a closed job through a labelled "Reopen as" select of status labels', async () => {
+    route('POST /api/hunter/applications/app1/move', ok({}));
+    const { root } = await openCard(closed('rejected', ['submitted', 'interviewing', 'withdrawn']));
+    const choice = root.querySelector('.hunter-actions form.hunter-form--inline select[name="to"]');
+    assert.equal(document.querySelector(`label[for="${choice.id}"]`).textContent, 'Reopen as');
+    assert.deepEqual([...choice.options].map((option) => [option.value, option.textContent]),
+      [['submitted', 'Submitted'], ['interviewing', 'Interviewing'], ['withdrawn', 'Withdrawn']]);
+    choice.value = 'interviewing';
+    submit(choice.form);
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/move')[0]), { to: 'interviewing', version: 3 });
+    assert.match(root.querySelector('.hunter-msg--ok').textContent, /Reopened as Interviewing\./);
+  });
+
+  it('offers no Reopen form without allowed_moves or without the action', async () => {
+    const empty = await openCard(closed('skipped', []));
+    assert.equal(empty.root.querySelector('select[name="to"]'), null);
+    assert.equal(byText(empty.root, 'button', 'Reopen'), undefined);
+    const notAllowed = await openCard(closed('skipped', ['queued'], []));
+    assert.equal(notAllowed.root.querySelector('select[name="to"]'), null);
+  });
+});

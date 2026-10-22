@@ -315,7 +315,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 38 paths: `router` (36) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
-| `hunter_automation_routes.py` | `/hunter` | `Hunter` | 10 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain` and `move` |
+| `hunter_automation_routes.py` | `/hunter` | `Hunter` | 11 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 2 paths: `GET /discovery/status` and `POST /searches/{search_id}/poll-now` (202) |
 | `hunter_export_routes.py` | `/hunter` | `Hunter` | 4 paths: `GET /follow-ups`, `POST /follow-ups/{application_id}/sent` and `/dismiss`, and `GET /applications/export` |
 | `hunter_insights_routes.py` | `/hunter` | `Hunter` | Phase 3, router-level `require_superuser`: `GET/POST /experiments`, `GET /experiments/{id}`, `POST /experiments/{id}/stop`, `GET /insights/retargeting`, `POST /insights/retargeting/{report_id}/dismiss` |
@@ -555,7 +555,7 @@ lease, and scope every query to that user.
 | `budget.py`, `fit.py` | The `ai_usage` reservation ledger and metered calls; the deterministic fit score. `run_metered(db, profile, estimate, call, *, needs_documents=False)` asks `ai_keys.active_target` first: with a user's own key active it skips the ledger, still takes a background slot, passes the `BedrockTarget` to `call(target)`, counts usage on the key's row and turns a `BedrockKeyError` into `ai_keys.AIKeyFailed` (never retried on the System key); `needs_documents` refuses a key whose model cannot read files (`ai_key_no_documents`) before Bedrock. `REFUSED` is the tuple of refusals a caller catches, and `as_http` maps them to 429 (`ai_budget_exhausted`, `ai_busy`, `ai_key_throttled`) or 502 (any other `ai_key_*`) |
 | `ai_keys.py` | A user's own Bedrock API keys (ADR-030): `list_keys`, `create` (registers the key with the log redactor, validates label, region in `REGIONS`, model id and key syntax, enforces `MAX_KEYS` (10), the unique label and `PROBES_PER_HOUR` (10, counted from `hunter.ai_key.probed` audit rows), probes, then seals under the `model` purpose with a context bound to user, row, version and region), `activate` (one transaction; `None` is the System key), `delete`, `test` (a re-probe whose failure is a 200 with `last_error`), and for the metered path `active_target`, `has_active_key`, `record_use` and `record_error`. Must not import `budget`, which imports it |
 | `links.py`, `fetch.py`, `postings.py` | Link normalisation and canonical keys (`classify` also knows iCIMS, SuccessFactors, Taleo and Oracle job URLs; `TARGETS` gains `successfactors` and `oracle`); the allowlisted, SSRF-guarded fetch, whose `host_allowed` admits one non-ATS path - `en.wikipedia.org/api/rest_v1/page/summary/` for company briefs; job-description extraction and intake, including `ingest_discovered` (a polled job becomes a posting and an application, with the filters applied, `sponsors.filter_reason` last) and `label_ghost` |
-| `states.py`, `pipeline.py`, `applications.py`, `metrics.py` | The transition tables as data; the compare-and-set transition and the events ledger; the application actions, including scheduling an approval and resolving a `submit_uncertain` one; the funnel |
+| `states.py`, `pipeline.py`, `applications.py`, `metrics.py` | The transition tables as data; the compare-and-set transition and the events ledger; the application actions, including scheduling an approval, resolving a `submit_uncertain` one, board moves and corrections, and `undo`; the funnel, replayed from the ledger as one effective path per application |
 | `portal_vendors.py` | Phase 3's one portal table, standard library only and shared with the worker: `VENDORS` (`workday` - Phase 2's hosts, sender domains and consent text verbatim -, `icims`, `successfactors`, `taleo`, `oracle`, `mygreenhouse`), each with its host rule (Oracle also a `/hcmUI/CandidateExperience/` path), `auth` (`password` or `email_code`), `applies`, `creates_accounts`, `verify_by_mail`, DKIM sender domains and its own consent text; `vendor_for_url`, `current_version` (date plus 8 hex of the text's sha256), `signs_in_by_mail`, `APPLYING` and `CONSENTABLE`. Every vendor but Workday is modelled from documentation and fixtures and marked experimental |
 | `executors.py` | Who can submit: `form_bot` for an exact Greenhouse, Lever or Ashby apply host, `portal_bot` for a portal vendor's tenant (`PORTAL_HOST_SUFFIXES` and `portal_vendor` derived from the registry's applying vendors) when that vendor is in `executor_for`'s `portal_vendors` set - the old `portal_automation=True` still means `{'workday'}` -, otherwise the user |
 | `pace.py` | The pure slot calculation: active window and days, daily cap (the lower of the user's and the admin's, 25 when unset), minimum interval, `next_eligible_at` and the per-company caps, in the user's time zone with the DST rules |
@@ -608,6 +608,37 @@ to `transition` as `allowed=`. Every transition writes one `application_events`
 row; `EVENT_DETAIL_KEYS` is the allowlist for its `details`, and
 `WORKER_EVENT_DETAIL_KEYS` and `WORKER_EVENT_TYPES` are the subsets the worker
 may write itself.
+
+**Board corrections and undo.** `states.CORRECTIONS` holds the moves
+`TRANSITIONS` refuses that a person may still make from the board: any
+post-submission status (`POST_SUBMISSION`: `submitted`, `responded`,
+`interviewing`, `offer`, `rejected`, `withdrawn`) to any other, `queued` from
+`skipped` or `failed`, and un-apply (`submitted` to `awaiting_submission`). No
+actor's `allowed_moves()` includes them, so a mail suggestion, `record_outcome`
+or the worker can never make one; only `applications.move` and
+`applications.undo` pass them to `pipeline.transition` as `allowed=`.
+`applications.allowed_moves` offers un-apply only for a `user_reported`
+submission with `submitted_via = "user"` (the server's column, so a worker-written
+proof cannot claim it), adds `ready_for_review` from Applying, and never offers `scheduled`,
+`submitting` or `tailoring`. A correction clears the `{from}_at` of the outcome
+it leaves, keeps or sets the `{to}_at` it enters, and back in `submitted`
+re-arms `follow_up_due_at` unless the follow-up was dismissed or sent twice.
+Un-apply clears the submission record and the sealed answers snapshot but keeps
+the tailored document, its lock and the approval. `tailor_application` from
+Applying first moves to `ready_for_review` with the approval cleared. Board
+moves record `details.via = "board"` and `/skip` records `"skip"`;
+`applications.undo` reverses the latest event only when it is such a user
+transition, at most `UNDO_WINDOW` (10 minutes) old, still current, and in
+`states.UNDOABLE`. The undo writes `via: "undo"`, so it is never undoable, and
+restores the block reason the move cleared, which the move or skip recorded as
+`details.prior_block_reason` (an `EVENT_DETAIL_KEYS` code).
+
+**Metrics.** `metrics.effective_paths` replays the transition ledger in
+`(created_at, id)` order into one path per application. A correction truncates
+the path to the last time the application held the status it returns to, or
+replaces the last step when it never did; the funnel, `response_rate`, ghosting
+and the group rates all come from those paths. With no correction in the ledger
+the figures equal counting every event.
 
 **Scheduling.** With `HUNTER_WORKER_ENABLED` on, approving an application in
 `review_each`, `review_documents`, `auto_strong` or `auto_all` (not `copilot` or

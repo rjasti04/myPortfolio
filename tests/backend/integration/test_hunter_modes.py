@@ -88,7 +88,8 @@ async def test_copilot_prepares_and_hands_over(async_client, bedrock):
     assert detail["application"]["status"] == "awaiting_submission"
     assert detail["application"]["block_reason"] == "user_mode_copilot"
     assert ("prepared", None) in await _events(application_id)
-    assert detail["allowed_actions"] == ["applied", "skip"]
+    # R3 (spec 2026-10-22): Applying can be re-tailored.
+    assert detail["allowed_actions"] == ["tailor", "applied", "skip"]
 
 
 @pytest.mark.asyncio
@@ -442,6 +443,32 @@ async def test_resolve_uncertain(async_client):
 # --- Phase 2, R82: board moves ---------------------------------------------------------------------
 
 
+# R82 and spec 2026-10-22 R4: what the table allows first, then back to
+# review from Applying, then the corrections. `submitted` here is not
+# user-reported, so it has no un-apply.
+EXPECTED_MOVES = {
+    "discovered": ["skipped"],
+    "filtered_out": ["queued", "skipped"],
+    "queued": [],
+    "tailoring": [],
+    "ready_for_review": ["queued", "skipped"],
+    "needs_input": ["queued", "skipped"],
+    "awaiting_submission": ["skipped", "ready_for_review"],
+    "submitted": ["responded", "interviewing", "offer", "rejected", "withdrawn"],
+    "responded": ["interviewing", "offer", "rejected", "withdrawn", "submitted"],
+    "interviewing": ["offer", "rejected", "withdrawn", "submitted", "responded"],
+    "offer": ["rejected", "withdrawn", "submitted", "responded", "interviewing"],
+    "rejected": ["submitted", "responded", "interviewing", "offer", "withdrawn"],
+    "withdrawn": ["submitted", "responded", "interviewing", "offer", "rejected"],
+    "skipped": ["queued"],
+    "failed": ["queued"],
+    "scheduled": [],
+    "submitting": [],
+    "submit_uncertain": ["skipped"],
+    "awaiting_verification": ["skipped", "ready_for_review"],
+}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", APPLICATION_STATUSES)
 async def test_allowed_moves_follow_the_state_machine(async_client, status):
@@ -449,14 +476,35 @@ async def test_allowed_moves_follow_the_state_machine(async_client, status):
     application_id = await make_application(account.user_id, status=status, **_status_values(status))
     items = (await async_client.get("/api/hunter/applications", headers=account.headers)).json()["items"]
     moves = next(item for item in items if item["id"] == str(application_id))["allowed_moves"]
-    expected = (["queued"] if status in ("filtered_out", "ready_for_review", "needs_input") else []) + [
-        o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status, ())
-    ]
+    assert moves == EXPECTED_MOVES[status]
+    # Everything the table lets the user move to on the board is still there.
+    forward = [o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status, ())]
+    assert set(forward) <= set(moves)
     if "skipped" in states.allowed_moves("user").get(status, ()):
-        expected.append("skipped")
-    assert moves == expected
-    # Never a move that approves, schedules or submits.
-    assert not {"scheduled", "awaiting_submission", "submitted", "submitting"} & set(moves)
+        assert "skipped" in moves
+    # Never a move that schedules, submits or tailors.
+    assert not {"scheduled", "submitting", "tailoring"} & set(moves)
+    # `submitted` only as a correction among the post-submission statuses, and
+    # `awaiting_submission` only as the un-apply of a user-reported submission.
+    if "submitted" in moves:
+        assert status in states.POST_SUBMISSION
+    assert "awaiting_submission" not in moves
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method, offered", [
+    ("user_reported", True), ("auto", False), ("user_resolved_uncertain", False),
+])
+async def test_unapply_is_offered_only_for_a_user_reported_submission(async_client, method, offered):
+    account = await make_account(async_client, "modes-unapply")
+    application_id = await make_application(
+        account.user_id, status="submitted", submitted_at=utcnow(), submitted_via="user",
+        submission_proof={"method": method},
+    )
+    items = (await async_client.get("/api/hunter/applications", headers=account.headers)).json()["items"]
+    moves = next(item for item in items if item["id"] == str(application_id))["allowed_moves"]
+    assert ("awaiting_submission" in moves) is offered
+    assert moves[:5] == EXPECTED_MOVES["submitted"]
 
 
 @pytest.mark.asyncio

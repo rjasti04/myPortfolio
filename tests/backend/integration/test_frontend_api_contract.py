@@ -78,6 +78,7 @@ HUNTER_PATHS = [
     "/hunter/applications/{}/unschedule",
     "/hunter/applications/{}/resolve-uncertain",
     "/hunter/applications/{}/move",
+    "/hunter/applications/{}/undo",
     "/hunter/follow-ups",
     "/hunter/follow-ups/{}/sent",
     "/hunter/follow-ups/{}/dismiss",

@@ -7,6 +7,8 @@ Phase-1 table is frozen here so moving it out of `pipeline.py` changed nothing.
 import ast
 from pathlib import Path
 
+import pytest
+
 from server.models.hunter._base import APPLICATION_STATUSES
 from server.services.hunter import pipeline, states
 
@@ -102,3 +104,52 @@ def test_the_shared_modules_import_the_standard_library_only():
                 imported.add(module.split(".")[0])
         allowed = {"asyncio", "json", "struct", "typing", "urllib", "hashlib", "re", "dataclasses"}
         assert imported <= allowed, (name, imported)
+
+
+# --- spec 2026-10-22: board corrections and undo (R1, R2, R9) ------------------------------------
+
+
+POST = ("submitted", "responded", "interviewing", "offer", "rejected", "withdrawn")
+
+
+def test_corrections_are_pinned():
+    assert states.POST_SUBMISSION == POST
+    assert {status: set(targets) for status, targets in states.CORRECTIONS.items()} == {
+        "submitted": {"awaiting_submission"},
+        "responded": {"submitted"},
+        "interviewing": {"submitted", "responded"},
+        "offer": {"submitted", "responded", "interviewing"},
+        "rejected": {"submitted", "responded", "interviewing", "offer", "withdrawn"},
+        "withdrawn": {"submitted", "responded", "interviewing", "offer", "rejected"},
+        "skipped": {"queued"},
+        "failed": {"queued"},
+    }
+    # Together with the forward table, every post-submission status reaches
+    # every other.
+    for status in POST:
+        assert set(POST) - {status} <= states.TRANSITIONS.get(status, frozenset()) | states.CORRECTIONS[status]
+
+
+@pytest.mark.parametrize("actor", ["user", "system", "mail", "worker"])
+def test_no_actor_may_make_a_correction(actor):
+    """R2: corrections live outside every actor's table, so a mail suggestion,
+    an outcome or the worker can never make one."""
+    moves = states.allowed_moves(actor)
+    for source, targets in states.CORRECTIONS.items():
+        assert not targets & moves.get(source, frozenset()), (actor, source)
+        for target in targets:
+            assert not states.is_allowed(source, target, actor), (actor, source, target)
+
+
+def test_undoable_pairs_are_pinned():
+    post_pairs = {(a, b) for a in POST for b in POST if a != b}
+    assert states.UNDOABLE == post_pairs | {
+        ("discovered", "skipped"), ("filtered_out", "skipped"), ("needs_input", "skipped"),
+        ("ready_for_review", "skipped"), ("awaiting_submission", "skipped"),
+        ("filtered_out", "queued"), ("needs_input", "queued"), ("ready_for_review", "queued"),
+        ("skipped", "queued"), ("failed", "queued"),
+    }
+    # Never un-apply, never a requeue out of Applying, never an approval.
+    assert ("submitted", "awaiting_submission") not in states.UNDOABLE
+    assert ("awaiting_submission", "ready_for_review") not in states.UNDOABLE
+    assert not {target for _, target in states.UNDOABLE} & {"scheduled", "submitting", "tailoring"}

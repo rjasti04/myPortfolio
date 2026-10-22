@@ -14,11 +14,16 @@
  * below; Board is hunter-board.js's eight columns with "Move to". The board
  * card carries the CSV and XLSX downloads, and "Follow-ups due"
  * (hunter-followups.js) sits after the inboxes.
+ *
+ * Corrections (R14): after a board move, a message slot above the columns
+ * says what moved and, while the server offers `undo`, carries an Undo button
+ * (`POST /hunter/applications/{id}/undo`). The slot is one node kept across
+ * reloads; any other load empties it.
  */
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, dataTable, failureCard, icon, skeleton } from "../admin-ui.js";
-import { busy, button, confirmFirst, humanize, isDenied, send, showMessage } from "./hunter-api.js";
+import { busy, button, confirmFirst, humanize, isDenied, message, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
 import { exportRow, renderKanban } from "./hunter-board.js";
 import { createFollowups } from "./hunter-followups.js";
@@ -200,6 +205,20 @@ export function createPipeline(root, ctx) {
       paintAttention();
     },
   });
+
+  /* R14: the board's message slot. One node, re-attached by every
+     renderBoard, so it is the same live region before and after a reload;
+     load() empties it, and a move or an undo fills it once the board is back. */
+  const undoSlot = el("div", "hunter-msg-slot");
+  undoSlot.setAttribute("role", "status");
+
+  /** A note for the slot. The slot is the live region, so an error here does
+   *  not alert as well. */
+  function slotNote(text, tone) {
+    const note = message(text, tone);
+    note.removeAttribute("role");
+    return note;
+  }
 
   let activeIndex = -1;
 
@@ -550,9 +569,7 @@ export function createPipeline(root, ctx) {
     return group;
   }
 
-  async function moved(text, id) {
-    ctx.announce?.(text, "ok");
-    await load();
+  function focusCard(id) {
     const target = boardHost.querySelector(`button[data-application-id="${id}"]`);
     if (target) target.focus();
     else {
@@ -564,6 +581,54 @@ export function createPipeline(root, ctx) {
     }
   }
 
+  /** "Moved {title} to {status}." in the slot, with Undo when `detail` (the
+   *  move's answer) offers it; otherwise said through the live region. */
+  async function moved(text, id, detail = null) {
+    const application = detail?.application;
+    const undoable = Array.isArray(detail?.allowed_actions) && detail.allowed_actions.includes("undo") && application;
+    if (!undoable) ctx.announce?.(text, "ok");
+    const loaded = await load();
+    if (undoable && loaded) {
+      const title = (application.title || "").trim() || jobName({ ...application, title: null, company: null });
+      const undo = button("Undo", { iconName: "rotate-left", label: `Undo: move ${title} back` });
+      undo.addEventListener("click", () => undoMove(id, application.version ?? null, undo));
+      const row = el("div", "hunter-action-row");
+      row.append(slotNote(text, "ok"), undo);
+      undoSlot.replaceChildren(row);
+    } else if (undoable) {
+      ctx.announce?.(text, "ok");
+    }
+    focusCard(id);
+  }
+
+  async function undoMove(id, version, trigger) {
+    const result = await busy(trigger, () =>
+      send(`${API_BASE}/hunter/applications/${id}/undo`, { method: "POST", json: { version } })
+    );
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (result.ok) {
+      ctx.announce?.("Move undone.", "ok");
+      await load();
+      focusCard(id);
+      return;
+    }
+    if (result.status === 409) {
+      // Too late, or the card changed: reload, then say why where Undo was.
+      await load();
+      undoSlot.replaceChildren(slotNote(result.message, "error"));
+      focusCard(id);
+      return;
+    }
+    // A network or server failure keeps Undo, to try again.
+    const row = el("div", "hunter-action-row");
+    row.append(slotNote(result.message, "error"), trigger);
+    undoSlot.replaceChildren(row);
+    trigger.focus();
+  }
+
   function renderBoard(data) {
     const items = data.items || [];
     const counts = data.counts || {};
@@ -573,7 +638,7 @@ export function createPipeline(root, ctx) {
     node.dataset.layout = view;
     const tools = el("div", "hunter-board-tools");
     tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }));
-    body.appendChild(tools);
+    body.append(tools, undoSlot);
     const columns = groupByStatus(items, counts);
     if (!columns.length) {
       body.appendChild(el("p", "hunter-hint", "No jobs yet. Add a job link above."));
@@ -619,6 +684,7 @@ export function createPipeline(root, ctx) {
   async function load() {
     build();
     const mine = ++seq;
+    undoSlot.replaceChildren();
     if (!boardHost.childNodes.length) boardHost.replaceChildren(skeleton(4));
     const [applications, suggestions, setup, due] = await Promise.all([
       send(`${API_BASE}/hunter/applications`),
@@ -675,6 +741,7 @@ export function createPipeline(root, ctx) {
     followups.clear();
     view = "list";
     lastData = null;
+    undoSlot.replaceChildren();
     attentionBase = null;
     followupsDue = 0;
     intakeHost.replaceChildren();

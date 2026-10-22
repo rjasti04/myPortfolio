@@ -38,10 +38,10 @@ export const STATUSES = {
   responded: { label: "Responded", tone: "new", group: "employer", nextStep: "The employer replied. Record what happens next." },
   interviewing: { label: "Interviewing", tone: "new", group: "employer", nextStep: "Record the outcome when you hear back." },
   offer: { label: "Offer", tone: "ok", group: "employer", nextStep: "Record whether you accept or withdraw." },
-  rejected: { label: "Rejected", tone: "muted", group: "closed", nextStep: "Nothing more to do." },
-  withdrawn: { label: "Withdrawn", tone: "muted", group: "closed", nextStep: "Nothing more to do." },
-  skipped: { label: "Skipped", tone: "muted", group: "closed", nextStep: "Nothing more to do." },
-  failed: { label: "Failed", tone: "danger", group: "closed", nextStep: "Hunter could not finish this one." },
+  rejected: { label: "Rejected", tone: "muted", group: "closed", nextStep: "Nothing more to do. Recorded by mistake? Move it back." },
+  withdrawn: { label: "Withdrawn", tone: "muted", group: "closed", nextStep: "Nothing more to do. Recorded by mistake? Move it back." },
+  skipped: { label: "Skipped", tone: "muted", group: "closed", nextStep: "Changed your mind? Reopen it to prepare it again." },
+  failed: { label: "Failed", tone: "danger", group: "closed", nextStep: "Hunter could not finish this one. Reopen it to try again." },
 };
 
 /* Your own Bedrock API keys (ADR-030): every `ai_key_*` code in

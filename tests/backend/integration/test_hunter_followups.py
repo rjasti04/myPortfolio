@@ -6,7 +6,7 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from server.models.hunter import HunterApplication, HunterPosting, HunterProfile
 from server.services.hunter import followups, pipeline, suggestions
@@ -209,3 +209,47 @@ async def test_another_users_follow_up_is_404_and_never_listed(async_client):
     assert (await async_client.get("/api/hunter/follow-ups", headers=other.headers)).json()["items"] == []
     row = await _row(application_id)
     assert row.follow_up_count == 0 and row.follow_up_dismissed_at is None
+
+
+# --- spec 2026-10-22, R7: a correction back to `submitted` restores the follow-up -----------------
+
+
+async def _set_after_days(user_id, days):
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == user_id))
+        profile.follow_up_after_days = days
+        await db.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sent, dismissed, restored", [
+    (0, False, True), (1, False, True), (2, False, False), (0, True, False),
+])
+async def test_correction_to_submitted_restores_follow_up(async_client, sent, dismissed, restored):
+    account = await make_account(async_client, "fu-correction")
+    profile = await async_client.get("/api/hunter/profile", headers=account.headers)
+    assert profile.status_code == 200, profile.text
+    await _set_after_days(account.user_id, 4)
+    submitted_at = utcnow() - timedelta(days=3)
+    application_id = await make_application(
+        account.user_id, status="submitted", submitted_at=submitted_at, follow_up_count=sent,
+        follow_up_due_at=submitted_at + timedelta(days=4 * (sent + 1)) if sent < 2 else None,
+        follow_up_dismissed_at=utcnow() if dismissed else None,
+    )
+    responded = await async_client.post(
+        f"/api/hunter/applications/{application_id}/move", json={"to": "responded"}, headers=account.headers
+    )
+    assert responded.status_code == 200, responded.text
+    assert (await _row(application_id)).follow_up_due_at is None
+
+    back = await async_client.post(
+        f"/api/hunter/applications/{application_id}/move", json={"to": "submitted"}, headers=account.headers
+    )
+    assert back.status_code == 200, back.text
+    row = await _row(application_id)
+    assert row.status == "submitted" and row.responded_at is None
+    if restored:
+        assert as_utc(row.follow_up_due_at) == submitted_at + timedelta(days=4 * (sent + 1))
+    else:
+        assert row.follow_up_due_at is None
+    assert row.follow_up_count == sent
