@@ -108,7 +108,7 @@ describe('AI model section: render', () => {
     assert.ok(statusSlots(root).length >= 1, 'a role="status" message slot');
   });
 
-  it('checks the active key, and offers the regions and model suggestions in the add form', async () => {
+  it('checks the active key, and sets up regions and user model input in the add form', async () => {
     const root = await mount(LIST({ active_key_id: KEY().id, keys: [KEY({ active: true })] }));
     assert.equal(checkedValue(root), KEY().id);
 
@@ -116,9 +116,10 @@ describe('AI model section: render', () => {
     const region = form.querySelector('select[name="region"]');
     assert.deepEqual([...region.options].map((option) => option.value), ['us-east-1', 'us-west-2', 'eu-west-1']);
     const model = form.querySelector('[name="model_id"]');
-    const list = document.getElementById(model.getAttribute('list'));
-    assert.equal(list.tagName, 'DATALIST');
-    assert.deepEqual([...list.options].map((option) => option.value), LIST().model_suggestions);
+    assert.equal(model.tagName, 'INPUT');
+    assert.equal(model.type, 'text');
+    assert.equal(model.getAttribute('list'), null);
+    assert.equal(form.querySelector('datalist'), null);
 
     const key = form.querySelector('[name="api_key"]');
     assert.equal(key.type, 'password');

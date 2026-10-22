@@ -196,11 +196,14 @@
   align-items: end;
 }
 
-/* The Profile and Searches forms hold fields where several have a hint under
-   them: align them to the top so each row's labels and inputs line up and a hint
-   hangs below its own field instead of lifting it out of line. */
+/* The Profile, Searches, Vault, AI keys and details forms hold fields where several
+   have a hint under them: align them to the top so each row's labels and inputs
+   line up and a hint hangs below its own field instead of lifting it out of line. */
 .hunter-profile-form .hunter-grid,
-.hunter-search-form {
+.hunter-search-form,
+.hunter-details .hunter-grid,
+#hunter-vault-add,
+#hunter-ai-key-add .hunter-grid {
   align-items: start;
 }
 
@@ -890,6 +893,27 @@
   font-weight: var(--weight-semibold);
 }
 
+#hunter-ai-key-add > .hunter-action-row,
+#hunter-ai-key-add > .admin-btn {
+  align-self: flex-start;
+}
+
+.hunter-ai-key {
+  flex-wrap: wrap;
+}
+
+.hunter-ai-key .hunter-mode-label {
+  flex: 1 1 calc(100% - 24px - var(--space-sm));
+  min-width: 0;
+}
+
+.hunter-ai-key .hunter-action-row {
+  width: 100%;
+  margin-top: auto;
+  padding-top: var(--space-xs);
+  justify-content: flex-end;
+}
+
 .hunter-profile-form > .hunter-fieldset {
   display: flex;
   flex-direction: column;
@@ -1019,6 +1043,12 @@
    visible (never announced) reveal countdown. */
 .hunter-vault-purpose {
   font-size: var(--text-sm);
+}
+
+#hunter-vault-add > .hunter-msg-slot,
+#hunter-vault-add > .hunter-action-row,
+#hunter-vault-add > .admin-btn {
+  grid-column: 1 / -1;
 }
 
 .hunter-account-meta {

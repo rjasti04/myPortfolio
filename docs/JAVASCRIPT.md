@@ -2039,7 +2039,7 @@ card of its own outside the form's payload and its unsaved-edits guard, sits the
 renders, loaded after the profile, and cleared with it. Covered by
 `frontend/tests/hunter-profile.test.js` and `hunter-automation.test.js`.
 
-### `hunter-ai-keys.js` (431 lines)
+### `hunter-ai-keys.js` (424 lines)
 
 The Profile tab's "AI model" card (ADR-030, spec 2026-10-22 R18): which Amazon
 Bedrock key Hunter's AI features run on. `createAIKeys(container, ctx)` returns
@@ -2058,10 +2058,9 @@ The System key keeps working.") and Retry.
   Delete goes through `confirmFirst` and, for the active key, falls back to the
   System key.
 - **The add form** (`#hunter-ai-key-add`, in a `<details>` open when no key is
-  saved): name, a region `<select>` from the server's `regions`, a model id with
-  a `<datalist>` of `model_suggestions`, the key as a password input, and "Make
-  it active". It posts `POST /hunter/ai-keys` through `withStepUp`, which asks
-  once and retries once. The key field is blanked on every submit, before the
+  saved): name, a region `<select>` from the server's `regions`, a model id text
+  input, the key as a password input, and "Make it active". It posts
+  `POST /hunter/ai-keys` through `withStepUp`, which asks once and retries once. The key field is blanked on every submit, before the
   request leaves, whatever the answer. `configured: false` replaces the form with
   "Personal keys are not set up on this server yet."; at `max_keys` it is hidden.
   The key field's hint says the operator can technically decrypt it.
@@ -2261,7 +2260,7 @@ loads beside the searches and the discovery status; when it says `data_loaded:
 false`, the checkbox is also described by "No sponsor data is loaded on this server
 yet, so this filter does nothing for now." A failed status drops only that note.
 
-### `hunter-vault.js` (544 lines)
+### `hunter-vault.js` (546 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's

@@ -259,19 +259,10 @@ export function createAIKeys(container, ctx = {}) {
       regions.includes("us-east-1") ? "us-east-1" : regions[0],
       { name: "region" }
     );
-    const listId = nextId("hunter-ai-models");
-    const models = el("datalist");
-    models.id = listId;
-    for (const suggestion of state.model_suggestions || []) {
-      const option = el("option");
-      option.value = suggestion;
-      models.appendChild(option);
-    }
     const model = input("text", {
       name: "model_id",
       required: true,
       maxlength: 128,
-      list: listId,
       autocomplete: "off",
       spellcheck: "false",
       autocapitalize: "off",
@@ -287,7 +278,7 @@ export function createAIKeys(container, ctx = {}) {
     grid.append(
       field("Name", name, { hint: "Up to 60 characters, e.g. \"Personal account\"." }),
       field("Region", region),
-      field("Model ID", model, { hint: "Pick a suggestion or paste a Bedrock model or inference profile ID." }),
+      field("Model ID", model, { hint: "Paste a Bedrock model or inference profile ID." }),
       field("Bedrock API key", secret, {
         hint:
           "Sent to AWS Bedrock in the region you chose, stored encrypted and never shown again. " +
@@ -299,10 +290,12 @@ export function createAIKeys(container, ctx = {}) {
     activate.name = "activate";
     const activateRow = el("label", "hunter-check");
     activateRow.append(activate, el("span", "hunter-check-label", "Make it active"));
+    const actions = el("div", "hunter-action-row");
     const save = button("Save key", { variant: "primary", iconName: "plus", type: "submit" });
+    actions.appendChild(save);
     const status = el("div", "hunter-msg-slot");
     status.setAttribute("role", "status");
-    form.append(grid, models, activateRow, save, status);
+    form.append(grid, activateRow, actions, status);
 
     async function submitKey() {
       say(status, "");
