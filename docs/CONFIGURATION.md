@@ -257,6 +257,7 @@ its HTML part and builds `Reply-To` with `formataddr` rather than an f-string.
 | :--- | :--- | :--- |
 | `ADMIN_EMAIL` | `inboxtorj@gmail.com` | The verified account that holds the admin role. Unset means the default; an explicitly empty value is the kill switch and disables the admin and every delegated superuser |
 | `OWNER_EMAIL` | *(legacy fallback)* | The pre-roles name, read only when `ADMIN_EMAIL` is not set at all; an explicitly empty value is also the kill switch |
+| `IP_GEOLOCATION_ENABLED` | `true` | Whether the Visitors tab (`GET /admin/analytics/ip-activity`) may look up the page's unseen public addresses at GeoJS (`get.geojs.io`). Off → no GeoJS request is made; locations already stored in `ip_locations` are still shown, and unseen addresses show none. `tests/backend/conftest.py` sets it `false`, so no test reaches the network |
 
 The configured admin and admin-granted superusers can read aggregate analytics
 and raw visitor IP activity. Only the configured admin can list users or change

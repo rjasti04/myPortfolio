@@ -53,8 +53,8 @@
               used.</li>
             <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
             <li>IP addresses are kept in full and do not expire.</li>
-            <li>Only the site owner sees addresses and accounts. People he trusts may see totals, never individual
-              visits.</li>
+            <li>Only the site owner and the superusers he appoints see addresses, and only the owner sees accounts.
+              Other signed-in people may see totals, never individual visits.</li>
           </ul>
         </div>
 
@@ -209,8 +209,8 @@
         </div>
 
         <!-- server/services/bedrock_service.py, hibp_service.py (range API,
-             first 5 characters), notification_service.py (SMTP),
-             js/form.js (FormSubmit fallback) -->
+             first 5 characters), geoip_service.py (GeoJS, Visitors tab only),
+             notification_service.py (SMTP), js/form.js (FormSubmit fallback) -->
         <div class="privacy-card">
           <h2 id="third-parties">Who else receives anything</h2>
           <ul>
@@ -219,6 +219,10 @@
               receives only the first five characters of the password's SHA-1 hash, never the password.</li>
             <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
               reached. Otherwise the site's server emails your message straight to me.</li>
+            <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner or a
+              superuser sees that address on the admin page, to look up its approximate city, region and country. Once
+              a location is stored with the address it is not sent again. Private and proxy addresses are never
+              sent.</li>
           </ul>
           <p>That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts, icons
             and scripts are served by this site itself, and no other service is contacted while you browse.</p>

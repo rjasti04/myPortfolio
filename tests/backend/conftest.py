@@ -6,6 +6,8 @@ os.environ.setdefault("DEFAULT_MODEL_ID", "dummy-model-id")
 # JWT_SECRET is required at import time and must clear the length floor; this
 # throwaway value is for the test process only.
 os.environ.setdefault("JWT_SECRET", "test-only-jwt-secret-not-for-any-real-deployment")
+# No test may reach GeoJS; the geoip tests switch lookups on with a mock transport.
+os.environ.setdefault("IP_GEOLOCATION_ENABLED", "false")
 
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession

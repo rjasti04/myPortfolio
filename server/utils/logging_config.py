@@ -69,5 +69,9 @@ def setup_logging():
         level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
         format="%(message)s",
     )
+    # httpx logs every request's full URL at INFO, and GeoJS's carries visitor
+    # addresses in its query (geoip_service): keep both libraries to warnings.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 logger = structlog.get_logger(__name__)

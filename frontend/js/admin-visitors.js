@@ -35,6 +35,7 @@ const SORTS = [
 ];
 const COLUMNS = [
   { key: "ip", label: "IP address", className: "admin-cell-ip" },
+  { key: "location", label: "Location" },
   { key: "first", label: "First seen" },
   { key: "last", label: "Last seen" },
   { key: "sessions", label: "Sessions", align: "end" },
@@ -53,6 +54,7 @@ function caveats() {
     "Only browsers that run JavaScript open a session, so crawlers and link previews mostly do not appear.",
     "Sessions recorded before the trusted-proxy fix carry the proxy's loopback address rather than the visitor's; those rows are marked Proxy.",
     "Sign-ins are counted from the day sign-in auditing shipped, and a sign-in is never tied to the session it came from.",
+    "Locations are approximate, looked up from GeoJS the first time an address appears here; private and proxy addresses have none.",
   ].forEach((text) => list.appendChild(el("li", "", text)));
   details.append(summary, list);
   return details;
@@ -67,6 +69,13 @@ function ipCell(row) {
   if (row.is_loopback) badges.appendChild(badge("Proxy", "muted"));
   if (badges.childElementCount) wrap.appendChild(badges);
   return wrap;
+}
+
+function locationCell(row) {
+  const loc = row.location;
+  const text = loc ? [loc.city, loc.region, loc.country].filter(Boolean).join(", ") : "";
+  if (!text) return el("span", "admin-muted", "—");
+  return el("span", "", text);
 }
 
 function eventsCell(row) {
@@ -215,6 +224,7 @@ export function createVisitors(root, { onDenied = () => {} } = {}) {
           cell: (row, column) => {
             switch (column.key) {
               case "ip": return ipCell(row);
+              case "location": return locationCell(row);
               case "first": return timeCell(row.first_seen_at);
               case "last": return timeCell(row.last_seen_at);
               case "sessions": return formatNumber(row.sessions);

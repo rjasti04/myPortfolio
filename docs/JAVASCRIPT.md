@@ -214,15 +214,18 @@ tile is a button calling `onOpenVisitors()`; both default off, so the App
 activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
 `renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
-### `admin-visitors.js` (258 lines)
+### `admin-visitors.js` (268 lines)
 
 `createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
-superusers, over `GET /admin/analytics/ip-activity`: per address, first and last
+superusers, over `GET /admin/analytics/ip-activity`: per address, its approximate
+location (city, region, country as text; "—" when the server has none), first and last
 seen, sessions, events and share, sign-ins and devices, with New, Live and Proxy
 badges, an IP-prefix search, four sort orders and 25-row pages. Its meta line
 says "anonymous sessions only", which is why its total can sit below the
 Overview's Distinct IPs (every session). The caveats on
-reading the figures sit in a `<details>` above the table.
+reading the figures sit in a `<details>` above the table, one of them that locations
+are approximate, looked up from GeoJS the first time an address appears there, and
+that private and proxy addresses have none.
 
 ### `admin-users.js` (372 lines)
 
