@@ -15,10 +15,9 @@
  *   names its source ("[S1] Job description"); activating the citation shows
  *   the quoted words highlighted in that source's stored text.
  *
- * `choose(applicationId)` (the review card's "Practice for this interview")
- * opens the tab with that application chosen. Every value the user or the
- * server wrote reaches the page through `textContent`. Nothing is stored in
- * the browser.
+ * `choose(applicationId)` opens the tab with that application chosen. Every
+ * value the user or the server wrote reaches the page through `textContent`.
+ * Nothing is stored in the browser.
  */
 
 import { API_BASE } from "../analytics.js";

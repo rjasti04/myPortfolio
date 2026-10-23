@@ -989,7 +989,7 @@ beyond what Hunter already does.
 
 ## ADR-030: Hunter users may run Hunter on their own Bedrock API key
 
-**Status**: Accepted
+**Status**: Accepted (narrowed by ADR-031)
 
 ### Context
 Every Hunter AI call - resume parse, tailoring, the mail fallback, posting
@@ -1057,3 +1057,51 @@ is `.claude/intents/2026-10-22-hunter-own-bedrock-keys.md` and
   unaffected.
 - Model quality is the user's choice: the deterministic verifier still checks
   every tailored resume, whatever model wrote it.
+
+---
+
+## ADR-031: Hunter users may set parse and tailoring output-token limits
+
+**Status**: Accepted
+
+### Context
+Resume tailoring at rewrite levels 2 and 3 capped output tokens at
+`TAILOR_MAX_TOKENS = 4000`, causing JSON truncation on long resumes. Resume
+parsing previously suffered a similar issue (fixed in `08c9d36` by raising its
+limit to 8000). While raising the default tailoring limit to 8000 resolves standard
+long resumes, users with unusually long resumes or models with larger output token
+windows (via BYOK under ADR-030) need configurable output token ceilings. ADR-030
+reiterated that token ceilings stay server-owned; allowing user-configurable ceilings
+requires an explicit, narrow exception. The plan is
+`.claude/intents/2026-10-22-hunter-token-limits.md` and
+`.claude/specs/2026-10-22-hunter-token-limits.md`.
+
+### Decision
+- Hunter users may configure `parse_max_tokens` and `tailor_max_tokens` in their
+  Profile (integers between 1,000 and 32,000, or null).
+- Blank (null) values fall back to code defaults (8,000 tokens for both parse and
+  tailoring).
+- The server enforces ceilings at call time: values are clamped to [1,000, 8,192]
+  on the System Bedrock key, and [1,000, 32,000] when the user's own Bedrock API key
+  is active.
+- Spend reservations against the daily AI budget follow the effective value on the
+  System key.
+- ADR-030 is narrowed: client-configured output token limits are accepted for Hunter
+  resume parse and tailoring only, bounded by hard server-enforced ceilings.
+
+### Rationale
+- 8,192 tokens matches the System model's maximum output token capability, protecting
+  server-paid Bedrock costs from arbitrary over-consumption while eliminating
+  truncation bugs.
+- Users utilizing their own Bedrock API keys fund their own API calls and may employ
+  models capable of up to 32,000 output tokens.
+- Hard clamping on the server guarantees security and budget integrity regardless of
+  database or client-side tampering.
+
+### Consequences
+- `hunter.profiles` adds nullable `parse_max_tokens` and `tailor_max_tokens` columns
+  (Alembic revision `y8b9c0d1e2f3`).
+- The Profile tab exposes both limits with clear hints regarding defaults and System
+  vs. BYOK ceilings.
+- Stored values above 8,192 remain intact in profile settings so that switching
+  between System and BYOK keys clamps dynamically at call time without data loss.

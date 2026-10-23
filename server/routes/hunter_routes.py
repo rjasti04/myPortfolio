@@ -49,6 +49,8 @@ from server.schemas.hunter import (
     DocumentOut,
     DocumentsOut,
     DocumentUpdateIn,
+    EnrichIn,
+    EnrichOut,
     ForwardOut,
     GoogleStartOut,
     ImapIn,
@@ -84,6 +86,7 @@ from server.services.hunter import answers as answers_service
 from server.services.hunter import applications as applications_service
 from server.services.hunter import catalog
 from server.services.hunter import documents as documents_service
+from server.services.hunter import enrichment as enrichment_service
 from server.services.hunter import mail_connect, mail_sync
 from server.services.hunter import metrics as metrics_service
 from server.services.hunter import postings as postings_service
@@ -442,6 +445,17 @@ async def skip_application(
     application_id: UUID, data: SkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.skip(db, user, application_id, data)
+
+
+@router.post("/enrich", response_model=EnrichOut)
+async def enrich_jobs(
+    data: Optional[EnrichIn] = None,
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    app_id = data.application_id if data else None
+    limit = data.limit if data else 20
+    return await enrichment_service.enrich_batch(db, user, app_id=app_id, limit=limit)
 
 
 # --- mail (R22-R24) -------------------------------------------------------------------------

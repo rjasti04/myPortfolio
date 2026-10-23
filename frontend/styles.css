@@ -1140,11 +1140,16 @@ body.dropdown-open .header-actions>*:not(.header-dropdown.is-open) {
 
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--accent-fill);
   border-radius: 10px;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .layout {

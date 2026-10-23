@@ -90,12 +90,15 @@ class ProfileFields(BaseModel):
     per_company_cap_30d: Optional[Annotated[int, Field(ge=1, le=5)]] = None
     max_open_per_company: Optional[Annotated[int, Field(ge=1, le=10)]] = None
     max_ready_backlog: Optional[Annotated[int, Field(ge=1, le=100)]] = None
-    ai_daily_budget_usd: Optional[Annotated[Decimal, Field(ge=0, le=100, max_digits=6, decimal_places=2)]] = None
+    ai_daily_budget_usd: Optional[Annotated[Decimal, Field(ge=5, le=100, max_digits=6, decimal_places=2)]] = None
     ghost_after_days: Optional[Annotated[int, Field(ge=7, le=180)]] = None
     regions: Optional[Annotated[list[Annotated[str, Field(min_length=2, max_length=8)]], Field(max_length=20)]] = None
     skills_inventory: Optional[Annotated[list[SkillItem], Field(max_length=200)]] = None
     use_plus_alias: Optional[bool] = None
+    job_checking_enabled: Optional[bool] = None
     follow_up_after_days: Optional[Annotated[int, Field(ge=1, le=60)]] = None
+    parse_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
+    tailor_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
 
     _tz = field_validator("pace_timezone")(lambda cls, v: _check_timezone(v))
 
@@ -146,11 +149,14 @@ class ProfileOut(BaseModel):
     regions: list[str]
     skills_inventory: list[SkillItem]
     use_plus_alias: bool
+    job_checking_enabled: bool = True
     paused_at: Optional[datetime]
     paused_reason: Optional[str]
     follow_up_after_days: int = 7
     auto_mode_confirmed_at: Optional[datetime] = None
     warmup_remaining: int = 0
+    parse_max_tokens: Optional[int] = None
+    tailor_max_tokens: Optional[int] = None
     # The modes this deployment can run: all six with the Phase-2 worker, else
     # the auto modes are refused with 409 `phase_unavailable` and shown disabled.
     available_modes: list[ApplyMode]
@@ -809,3 +815,19 @@ class SetupOut(BaseModel):
     applications: int
     # Profile, a default resume, every core answer and a first job; mail is optional.
     complete: bool
+
+
+# --- enrichment --------------------------------------------------------------------
+
+
+class EnrichIn(BaseModel):
+    application_id: Optional[UUID] = None
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class EnrichOut(BaseModel):
+    processed: int
+    enriched: int
+    failed: int
+    message: str
+

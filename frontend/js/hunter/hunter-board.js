@@ -18,7 +18,7 @@
 
 import { API_BASE } from "../analytics.js";
 import { authenticatedFetch } from "../auth.js";
-import { el, badge } from "../admin-ui.js";
+import { el, badge, pager } from "../admin-ui.js";
 import { announce, busy, button, confirmFirst, describeError, downloadBlob, field, nextId, select, send, showMessage } from "./hunter-api.js";
 import { BOARD_COLUMNS, boardColumn, statusLabel, statusTone } from "./hunter-labels.js";
 import { fitBadge } from "./hunter-ui.js";
@@ -128,6 +128,55 @@ export function exportRow({ onDenied = null } = {}) {
   return wrap;
 }
 
+export const KANBAN_COLUMN_LIMIT = 5;
+const columnOffsets = new Map();
+
+export function resetColumnOffsets() {
+  columnOffsets.clear();
+}
+
+function renderColumn(column, options) {
+  const section = el("section", "hunter-column");
+  section.dataset.column = column.id;
+  const headingId = nextId("hunter-kanban-col");
+  const head = el("h3", "hunter-column-title");
+  head.id = headingId;
+  head.append(el("span", "", column.title), el("span", "hunter-count", String(column.count)));
+  section.setAttribute("aria-labelledby", headingId);
+  const list = el("ul", "hunter-column-list");
+
+  const total = column.items.length;
+  let offset = columnOffsets.get(column.id) || 0;
+  if (offset >= total && total > 0) {
+    offset = Math.max(0, Math.floor((total - 1) / KANBAN_COLUMN_LIMIT) * KANBAN_COLUMN_LIMIT);
+  } else if (!total) {
+    offset = 0;
+  }
+  columnOffsets.set(column.id, offset);
+
+  const pagedItems = column.items.slice(offset, offset + KANBAN_COLUMN_LIMIT);
+  for (const item of pagedItems) list.appendChild(renderCard(item, options));
+  if (!column.items.length) list.appendChild(el("li", "hunter-hint", "Nothing here."));
+  section.append(head, list);
+
+  if (total > KANBAN_COLUMN_LIMIT) {
+    section.appendChild(
+      pager({
+        offset,
+        limit: KANBAN_COLUMN_LIMIT,
+        total,
+        noun: `${column.title} cards`,
+        compact: true,
+        onChange: (next) => {
+          columnOffsets.set(column.id, next);
+          section.replaceWith(renderColumn(column, options));
+        },
+      })
+    );
+  }
+  return section;
+}
+
 /**
  * The board. `options`: { name(item), age(item), onOpen(id),
  * onMoved(text, id, detail), onDenied() }; `detail` is the move's
@@ -137,18 +186,7 @@ export function renderKanban(data, options) {
   const board = el("div", "hunter-board hunter-kanban");
   const grid = el("div", "hunter-board-columns");
   for (const column of columnsOf(data.items || [], data.counts || {})) {
-    const section = el("section", "hunter-column");
-    section.dataset.column = column.id;
-    const headingId = nextId("hunter-kanban-col");
-    const head = el("h3", "hunter-column-title");
-    head.id = headingId;
-    head.append(el("span", "", column.title), el("span", "hunter-count", String(column.count)));
-    section.setAttribute("aria-labelledby", headingId);
-    const list = el("ul", "hunter-column-list");
-    for (const item of column.items) list.appendChild(renderCard(item, options));
-    if (!column.items.length) list.appendChild(el("li", "hunter-hint", "Nothing here."));
-    section.append(head, list);
-    grid.appendChild(section);
+    grid.appendChild(renderColumn(column, options));
   }
   board.appendChild(grid);
   return board;

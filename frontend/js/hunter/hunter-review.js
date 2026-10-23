@@ -27,8 +27,7 @@
  * until submission the card says who submits, from `executor`.
  *
  * Phase 3 (R117, R122, R123, R125): under the facts, a slot holds
- * "Practice for this interview" (opens Prep for this application), "You know
- * N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
+ * "You know N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
  * opens Network filtered to that company) and the sponsor chip from
  * `GET /hunter/sponsors/lookup?application_id=` with its source and fiscal
  * year and the server's disclaimer. The lookups start after the card's first
@@ -215,7 +214,8 @@ export function createReview(root, ctx) {
     const heading = built.node.querySelector(".admin-card-title");
     heading.classList.add("hunter-review-title");
     heading.tabIndex = -1;
-    return { ...built, heading };
+    const head = built.node.querySelector(".admin-card-head");
+    return { ...built, head, heading };
   }
 
   /** Loading and error both keep Close and offer Retry, which refetches. */
@@ -341,9 +341,10 @@ export function createReview(root, ctx) {
     return list;
   }
 
-  function renderDiff(pkg) {
-    const section = el("section", "hunter-review-section");
-    section.append(
+  function renderDiffHead(pkg) {
+    const bar = el("div", "hunter-diff-bar");
+    const meta = el("div", "hunter-diff-meta");
+    meta.append(
       el("h3", "hunter-subtitle", "Resume changes"),
       el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`)
     );
@@ -356,7 +357,12 @@ export function createReview(root, ctx) {
         else showMessage(messages, result.message, "error");
       })
     );
-    section.appendChild(download);
+    bar.append(meta, download);
+    return bar;
+  }
+
+  function renderDiff(pkg) {
+    const section = el("section", "hunter-review-section");
     const diff = pkg.diff || [];
     if (!diff.length) {
       section.appendChild(el("p", "admin-muted", "No changes from the base resume."));
@@ -487,7 +493,7 @@ export function createReview(root, ctx) {
 
   /** The next-step panel: what to do now, then the actions, main one first. */
   function renderNextStep(claims) {
-    const { application, package: pkg, allowed_actions: allowed = [] } = detail;
+    const { application, posting, package: pkg, allowed_actions: allowed = [] } = detail;
     const { id, version, status } = application;
     const primary = primaryAction(status, allowed);
     const variant = (name) => (name === primary ? "primary" : "quiet");
@@ -620,16 +626,51 @@ export function createReview(root, ctx) {
           jd.minLength = 50;
           jd.maxLength = 200000;
           jd.required = true;
+          const isLinkedIn =
+            posting?.target === "linkedin" ||
+            posting?.canonical_url?.includes("linkedin") ||
+            posting?.shared_url?.includes("linkedin");
+          const autoBtn = isLinkedIn
+            ? button("Auto-fill from LinkedIn", {
+                iconName: "rotate-right",
+                variant: "quiet",
+                label: "Fetch job description and title from LinkedIn",
+              })
+            : null;
+          if (autoBtn) {
+            autoBtn.id = "hunter-enrich-single-btn";
+            autoBtn.classList.add("hunter-enrich-single-btn");
+            autoBtn.addEventListener("click", () => {
+              act(
+                `${API_BASE}/hunter/enrich`,
+                { application_id: id },
+                "Job details fetched from LinkedIn.",
+                { btn: autoBtn, reload: true }
+              );
+            });
+          }
           form.appendChild(
-            field("Job description", jd, { hint: "Hunter could not fetch this posting. Paste its description (50 characters or more)." })
+            field("Job description", jd, {
+              hint: "Hunter could not fetch this posting. Paste its description (50 characters or more), or auto-fill directly from LinkedIn.",
+            })
           );
+          if (autoBtn) form.appendChild(autoBtn);
         }
+        const formId = `hunter-tailor-form-${id}`;
+        form.id = formId;
         const submitBtn = button(pkg ? "Re-tailor" : "Tailor resume", {
           variant: variant("tailor"),
           iconName: "wand-magic-sparkles",
           type: "submit",
         });
-        form.appendChild(submitBtn);
+        submitBtn.setAttribute("form", formId);
+        submitBtn.addEventListener("click", () => {
+          if (typeof form.requestSubmit === "function") {
+            form.requestSubmit(submitBtn);
+          } else {
+            form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          }
+        });
         form.addEventListener("submit", (event) => {
           event.preventDefault();
           const body = { version };
@@ -652,7 +693,8 @@ export function createReview(root, ctx) {
             reload: true,
           });
         });
-        return form;
+        section.appendChild(form);
+        return submitBtn;
       },
 
       applied() {
@@ -740,7 +782,7 @@ export function createReview(root, ctx) {
       if (!allowed.includes(name)) continue;
       const node = builders[name]();
       if (!node) continue;
-      if (name === primary || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
+      if ((name === primary && name !== "tailor") || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
       else row.appendChild(node);
     }
     if (row.childNodes.length) section.appendChild(row);
@@ -812,18 +854,8 @@ export function createReview(root, ctx) {
   /** Fills `slot` from what has answered so far for the open application. */
   function fillExtras(slot) {
     if (!slot || lookups.id !== currentId) return;
-    const id = currentId;
     const nodes = [];
     const links = el("div", "hunter-action-row hunter-review-links");
-    if (typeof ctx.openPrep === "function") {
-      const practice = button("Practice for this interview", { iconName: "dumbbell" });
-      practice.classList.add("hunter-review-practice");
-      practice.addEventListener("click", () => {
-        close();
-        ctx.openPrep(id);
-      });
-      links.appendChild(practice);
-    }
     const known = lookups.contacts;
     if (known && known.count > 0 && typeof ctx.openNetwork === "function") {
       const who = known.count === 1 ? "1 person" : `${known.count.toLocaleString()} people`;
@@ -872,7 +904,7 @@ export function createReview(root, ctx) {
     const href = safeHref(posting?.apply_url || application.apply_url) || safeHref(posting?.canonical_url) || safeHref(posting?.shared_url);
     const host = hostOf(href);
     const title = posting?.title || application.title || (host ? `Job at ${host}` : "Untitled job");
-    const { node, body } = frame(title);
+    const { node, head, body } = frame(title);
 
     const facts = el("p", "hunter-facts");
     const company = posting?.company || application.company;
@@ -891,16 +923,20 @@ export function createReview(root, ctx) {
       link.append(el("span", "", "Open posting"), icon("arrow-up-right-from-square"));
       facts.appendChild(link);
     }
-    body.appendChild(facts);
+    head.appendChild(facts);
     const extras = el("div", "hunter-review-extras");
     body.appendChild(extras);
 
     const claims = pkg ? renderClaims(pkg) : { node: null, boxes: [], countId: null };
-    body.appendChild(renderNextStep(claims));
+    const sticky = el("div", "hunter-review-sticky");
+    sticky.appendChild(renderNextStep(claims));
     if (pkg) {
+      sticky.appendChild(renderDiffHead(pkg));
+      body.appendChild(sticky);
       body.appendChild(renderDiff(pkg));
       if (claims.node) body.appendChild(claims.node);
     } else {
+      body.appendChild(sticky);
       body.appendChild(el("p", "admin-muted", "No tailored resume yet."));
     }
     body.appendChild(renderAnswers(plan));

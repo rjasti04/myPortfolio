@@ -97,9 +97,10 @@ export const PROFILE = {
   links: [], current_employer: null, current_title: null, apply_mode: 'copilot', auto_min_fit_score: 80,
   default_rewrite_level: 1, cover_letter_mode: 'when_required', pace_max_per_day: 5, pace_min_interval_minutes: 60,
   pace_active_start_min: 540, pace_active_end_min: 1080, pace_timezone: 'America/New_York', pace_active_days: 31,
-  per_company_cap_30d: 2, max_open_per_company: 3, max_ready_backlog: 10, ai_daily_budget_usd: '2.00',
+  per_company_cap_30d: 2, max_open_per_company: 3, max_ready_backlog: 10, ai_daily_budget_usd: '5.00',
   ai_daily_budget_ceiling_usd: '5.00', ghost_after_days: 21, regions: ['US'], skills_inventory: [],
-  use_plus_alias: false, paused_at: null, paused_reason: null,
+  use_plus_alias: false, job_checking_enabled: true, paused_at: null, paused_reason: null,
+  parse_max_tokens: null, tailor_max_tokens: null,
   available_modes: ['copilot', 'review_each', 'review_documents', 'paused'],
 };
 

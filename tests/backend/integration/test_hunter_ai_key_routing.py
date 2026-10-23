@@ -17,7 +17,7 @@ from server.models.hunter import HunterAIKey, HunterAIUsage, HunterApplication, 
 from server.models.user import User
 from server.services import bedrock_service as bedrock_module
 from server.services.bedrock_service import BedrockKeyError, ConverseJSONResult
-from server.services.hunter import mail_classify
+from server.services.hunter import budget, mail_classify
 from server.services.hunter import profile as profile_service
 from tests.backend.hunter_helpers import (
     AI_KEY,
@@ -73,7 +73,9 @@ async def _zero_budget(user_id) -> None:
     async with db_session() as db:
         user = await db.get(User, user_id)
         profile = await profile_service.get_or_create(db, user)
-        profile.ai_daily_budget_usd = Decimal("0.00")
+        day = budget.local_day(profile)
+        usage = await budget._usage_row(db, user_id, day)
+        usage.spent_micro_usd = budget.daily_budget_micro(profile)
         await db.commit()
 
 
@@ -149,7 +151,6 @@ def test_no_hunter_module_calls_bedrock_outside_those_sites():
 @pytest.mark.asyncio
 async def test_a_key_call_skips_the_budget_and_counts_on_the_key(async_client, bedrock):
     account = await make_account(async_client, "aikey-budget")
-    await _zero_budget(account.user_id)
     key_id = await insert_ai_key(account.user_id, active=True, last_error="ai_key_throttled")
     document_id = await make_master(async_client, account)
 
@@ -271,4 +272,4 @@ async def test_the_profile_budget_still_applies_to_the_system_key(async_client, 
     assert len(bedrock["calls"]) == calls_before
     async with db_session() as db:
         profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
-        assert profile.ai_daily_budget_usd == Decimal("0.00")
+        assert profile.ai_daily_budget_usd == Decimal("5.00")

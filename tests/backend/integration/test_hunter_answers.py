@@ -150,7 +150,7 @@ async def test_profile_defaults_and_bounds(async_client):
         {"pace_timezone": "Mars/Olympus"},
         {"pace_max_per_day": 26},
         {"pace_active_start_min": 600, "pace_active_end_min": 600},
-        {"ai_daily_budget_usd": "99.00"},
+        {"ai_daily_budget_usd": "4.99"},
     ):
         response = await async_client.put("/api/hunter/profile", json=body, headers=account.headers)
         assert response.status_code == 422, body

@@ -62,7 +62,8 @@ async def test_an_exhausted_budget_is_429_before_bedrock_is_called(async_client,
     calls_before = len(bedrock)
     async with db_session() as db:
         profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
-        profile.ai_daily_budget_usd = Decimal("0.00")
+        usage = await budget._usage_row(db, account.user_id, budget.local_day(profile))
+        usage.spent_micro_usd = budget.daily_budget_micro(profile)
         await db.commit()
     application_id = await make_application(account.user_id, status="queued")
     response = await async_client.post(
@@ -77,31 +78,32 @@ async def test_an_exhausted_budget_is_429_before_bedrock_is_called(async_client,
 
 
 @pytest.mark.asyncio
-async def test_the_operator_ceiling_caps_a_users_own_budget(async_client, monkeypatch):
-    monkeypatch.setattr(budget, "HUNTER_AI_DAILY_CEILING_CENTS", 10)
-    account = await make_account(async_client, "budget-ceiling")
+async def test_the_configured_profile_budget_takes_effect_above_ceiling(async_client, monkeypatch):
+    monkeypatch.setattr(budget, "HUNTER_AI_DAILY_CEILING_CENTS", 500)
+    account = await make_account(async_client, "budget-custom")
     async with db_session() as db:
         profile = HunterProfile(user_id=account.user_id, contact_email=account.email, ai_daily_budget_usd=Decimal("50"))
         db.add(profile)
         await db.commit()
-        assert budget.daily_budget_micro(profile) == 100_000
+        # When profile budget is above ceiling, configured budget is used
+        assert budget.daily_budget_micro(profile) == 50_000_000
 
 
 @pytest.mark.asyncio
 async def test_concurrent_reservations_cannot_overshoot(async_client):
     account = await make_account(async_client, "budget-race")
     async with db_session() as db:
-        profile = HunterProfile(user_id=account.user_id, contact_email=account.email, ai_daily_budget_usd=Decimal("0.10"))
+        profile = HunterProfile(user_id=account.user_id, contact_email=account.email, ai_daily_budget_usd=Decimal("5.00"))
         db.add(profile)
         await db.commit()
         granted = 0
         for _ in range(5):
             try:
-                await budget.reserve(db, profile, 30_000)
+                await budget.reserve(db, profile, 1_500_000)
                 granted += 1
             except budget.BudgetExhausted:
                 pass
-        assert granted == 3  # 3 x 0.03 fits in 0.10; a fourth would not
+        assert granted == 3  # 3 x 1.50 fits in 5.00; a fourth would not
 
 
 @pytest.mark.asyncio

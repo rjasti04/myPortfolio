@@ -285,6 +285,9 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
     if not found:
         return ProcessResult("ignored_job_alert", "job_alert")
     profile = await profile_service.get_or_create(db, user)
+    if profile.job_checking_enabled is False:
+        logger.info("hunter_mail_job_checking_disabled", user_id=str(user.id))
+        return ProcessResult("ignored_job_checking_disabled", "job_alert")
     remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
         db, user.id, discovery.day_start(profile, utcnow())
     )

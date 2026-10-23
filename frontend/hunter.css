@@ -319,6 +319,12 @@
   cursor: pointer;
 }
 
+.hunter-master-switch {
+  padding-bottom: var(--space-md);
+  margin-bottom: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
 .hunter-inline-checks {
   display: flex;
   flex-wrap: wrap;
@@ -355,8 +361,28 @@
 .hunter-triage-summary {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-xs);
   margin-bottom: var(--space-sm);
+}
+
+.hunter-enrich-btn {
+  font-size: var(--text-xs);
+  padding: var(--space-2xs) var(--space-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  cursor: pointer;
+}
+
+.hunter-enrich-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hunter-enrich-single-btn {
+  margin-top: var(--space-xs);
+  align-self: flex-start;
 }
 
 .hunter-list {
@@ -447,6 +473,18 @@
   padding: var(--space-sm);
   background: var(--wash-sink);
   border-radius: var(--radius-sm);
+}
+
+.hunter-column .admin-pager--compact {
+  margin-top: auto;
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
+#hunter-needs-input .admin-pager,
+.hunter-board-group .admin-pager {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
 }
 
 .hunter-column-title {
@@ -629,11 +667,42 @@
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   box-shadow: var(--glass-rim), var(--elev-4);
   background: var(--glass-sheen), var(--card-bg);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
   animation: hunter-slide-left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hunter-review-card .admin-card-head {
+  flex-shrink: 0;
+  margin-bottom: var(--space-md);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.hunter-review-card .admin-card-head .hunter-facts {
+  width: 100%;
+  flex: 1 1 100%;
+  margin-top: var(--space-xs);
+}
+
+.hunter-review-card .admin-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.hunter-review-card .admin-btn {
+  min-height: var(--min-touch-target);
+  min-width: var(--min-touch-target);
+}
+
+.hunter-review-title {
+  min-height: 24px;
 }
 
 @media (width <= 640px) {
@@ -669,18 +738,102 @@
   border-top: 1px solid var(--border);
 }
 
-.hunter-review-card .hunter-next {
+.hunter-review-card .hunter-review-sticky {
   position: sticky;
   top: 0;
   z-index: 10;
-  padding: var(--space-sm) var(--space-md);
-  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) var(--space-sm);
+  padding: var(--space-sm) 0;
+  margin: 0 0 var(--space-sm);
   background: var(--glass-sheen), var(--card-bg);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
   border-top: 0;
   border-bottom: 1px solid var(--border);
   box-shadow: var(--elev-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.hunter-review-card .hunter-review-sticky .hunter-next {
+  position: static;
+  padding: 0;
+  margin: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.hunter-review-card .hunter-review-sticky + .hunter-review-section {
+  border-top: 0;
+}
+
+.hunter-review-card .hunter-diff-bar {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
+.hunter-review-card .hunter-diff-bar .hunter-diff-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.hunter-review-card .hunter-diff-bar .hunter-subtitle {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-review-card .hunter-diff-bar .hunter-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.hunter-review-card .hunter-diff-bar .admin-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (width <= 480px) {
+  .hunter-review-card .hunter-diff-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+  }
+}
+
+
+.hunter-review-section.hunter-actions.hunter-next .hunter-action-row,
+.hunter-review-card .hunter-actions .hunter-action-row,
+.hunter-review-card .hunter-next .hunter-action-row,
+.hunter-actions.hunter-next .hunter-action-row,
+.hunter-next .hunter-action-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.hunter-review-section.hunter-actions.hunter-next .hunter-action-row .admin-btn,
+.hunter-review-card .hunter-actions .hunter-action-row .admin-btn,
+.hunter-review-card .hunter-next .hunter-action-row .admin-btn,
+.hunter-actions.hunter-next .hunter-action-row .admin-btn,
+.hunter-next .hunter-action-row .admin-btn,
+.hunter-review-section.hunter-actions.hunter-next .admin-btn--quiet {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hunter-link {

@@ -185,6 +185,7 @@ describe('review card layout (R35)', () => {
     const { root } = await openCard(detail());
     assert.equal(root.querySelector('.hunter-review-title').textContent, 'Staff Data Engineer');
     const facts = root.querySelector('.hunter-facts');
+    assert.ok(root.querySelector('.admin-card-head .hunter-facts'), 'hunter-facts is part of admin-card-head as secondary header');
     assert.match(facts.textContent, /Acme/);
     assert.match(facts.textContent, /Ready for review/);
     assert.match(facts.textContent, /Greenhouse/);
@@ -225,6 +226,41 @@ describe('review card layout (R35)', () => {
 });
 
 describe('resume changes (R35)', () => {
+  it('keeps next-step actions and resume diff header in hunter-review-sticky', async () => {
+    const { root } = await openCard(detail());
+    const sticky = root.querySelector('.hunter-review-sticky');
+    assert.ok(sticky, 'sticky container wraps the top controls');
+    assert.ok(sticky.querySelector('.hunter-next'), 'hunter-next is inside sticky');
+
+    const diffBar = sticky.querySelector('.hunter-diff-bar');
+    assert.ok(diffBar, 'diff bar is inside sticky');
+    assert.equal(diffBar.querySelector('.hunter-subtitle').textContent, 'Resume changes');
+    assert.match(diffBar.querySelector('.hunter-hint').textContent, /tailored\.pdf · L3/);
+    const download = diffBar.querySelector('.admin-btn.admin-btn--quiet');
+    assert.ok(download, 'download button is quiet admin-btn');
+    assert.match(download.textContent, /Download tailored resume/);
+  });
+
+  it('places Re-tailor and Skip buttons side-by-side in hunter-action-row', async () => {
+    route('POST /api/hunter/applications/app1/tailor', ok({}));
+    const { root } = await openCard(detail((val) => {
+      val.allowed_actions = ['tailor', 'skip'];
+    }));
+    const row = root.querySelector('.hunter-next .hunter-action-row');
+    assert.ok(row, 'action row is present');
+    const retailor = byText(row, 'button', 'Re-tailor');
+    const skip = byText(row, 'button', 'Skip');
+    assert.ok(retailor, 'Re-tailor button is in action row');
+    assert.ok(skip, 'Skip button is in action row');
+    assert.equal(retailor.parentElement, row);
+    assert.equal(skip.parentElement, row);
+    assert.equal(retailor.getAttribute('form'), 'hunter-tailor-form-app1');
+
+    click(retailor);
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/tailor').length, 1);
+  });
+
   it('labels each item by section, changed first, unchanged in a closed <details>', async () => {
     const { root } = await openCard(detail());
     const sections = [...root.querySelectorAll('.hunter-diff-section')].map((node) => node.textContent);
@@ -593,7 +629,7 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     await createReview(root, { openPrep: () => {}, openNetwork: () => {} }).open('app1');
     assert.ok(root.querySelector('.hunter-review-title'), 'the card is up');
     assert.equal(root.querySelector('.hunter-sponsor'), null);
-    assert.ok(root.querySelector('.hunter-review-practice'), 'Practice needs no lookup');
+    assert.equal(root.querySelector('.hunter-review-people'), null, 'contacts wait on lookup');
     release();
     await settle();
     assert.ok(root.querySelector('.hunter-sponsor'));
@@ -641,7 +677,7 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     assert.equal(card.root.querySelector('[role="alert"]'), null, 'advisory: a failed lookup says nothing');
   });
 
-  it('links "You know N people" to Network filtered by company_key, and Practice to Prep', async () => {
+  it('links "You know N people" to Network filtered by company_key', async () => {
     const { root, opened, first } = await openWith();
     await first;
     await settle();
@@ -651,12 +687,6 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     click(people);
     assert.deepEqual(opened.network, [{ company_key: 'acme', company: 'Acme' }]);
     assert.equal(root.hidden, true, 'the card closes');
-
-    const again = await openWith();
-    await again.first;
-    await settle();
-    click(byText(again.root, 'button', 'Practice for this interview'));
-    assert.deepEqual(again.opened.prep, ['app1']);
   });
 
   it('says nothing about people when there are none', async () => {

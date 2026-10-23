@@ -39,7 +39,7 @@ from server.models.hunter.document import MAX_DOCUMENT_BYTES
 from server.models.user import User
 from server.schemas.hunter import DocumentApplicationSummary, DocumentListItem, DocumentOut, DocumentsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, pipeline, profile as profile_service
+from server.services.hunter import ai_keys, budget, pipeline, profile as profile_service
 from server.services.hunter.common import coded, conflict, not_found, unprocessable, utcnow
 
 logger = structlog.get_logger(__name__)
@@ -600,13 +600,15 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     if document.structured is not None:
         return ResumeStructure(**document.structured)
     profile = await profile_service.get_or_create(db, user)
-    estimate = budget.estimate_micro(len(PARSE_SYSTEM_PROMPT) + 200, PARSE_MAX_TOKENS, document.size_bytes)
+    own_key_active = await ai_keys.has_active_key(db, user.id)
+    max_tokens = budget.effective_max_tokens(profile, "parse", own_key_active)
+    estimate = budget.estimate_micro(len(PARSE_SYSTEM_PROMPT) + 200, max_tokens, document.size_bytes)
     file_format = "pdf" if document.mime == PDF_MIME else "docx"
 
     async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
             [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
-            max_tokens=PARSE_MAX_TOKENS,
+            max_tokens=max_tokens,
             documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
             system=PARSE_SYSTEM_PROMPT,
             target=target,

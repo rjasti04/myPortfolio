@@ -258,7 +258,8 @@ can be backed up or purged without touching the site's tables. Revision
 `p9e0f1a2b3c4` runs `CREATE SCHEMA IF NOT EXISTS hunter` and creates the first 17
 tables; its downgrade drops them and then the schema, without `CASCADE`.
 Revision `u4d5e6f7a8b9` (Phase 3) adds nine more
-([below](#phase-3-tables)), and `x7a8b9c0d1e2` adds `ai_keys`. The models are in `server/models/hunter/`.
+([below](#phase-3-tables)), `x7a8b9c0d1e2` adds `ai_keys`, and `y8b9c0d1e2f3` adds
+the parse and tailoring token limits on `profiles`. The models are in `server/models/hunter/`.
 
 Shared shape, every table:
 
@@ -282,7 +283,7 @@ Shared shape, every table:
 
 | Table | Holds | Key constraints |
 | :--- | :--- | :--- |
-| `profiles` | One per user: legal and preferred name, `contact_email`, phone, address, links, current employer and title; `apply_mode` (`review_each` default; also `copilot`, `review_documents`, `auto_strong`, `auto_all`, `paused`), `default_rewrite_level` (1), `cover_letter_mode`; pace (`pace_max_per_day` 10, `pace_min_interval_minutes` 60, active window 540-1080 minutes, `pace_timezone`, `pace_active_days` bitmask 31, `per_company_cap_30d` 2, `max_open_per_company` 3, `max_ready_backlog` 15, `next_eligible_at`); automation (`auto_min_fit_score` 75, `auto_mode_confirmed_at` - the consent that lapses after `HUNTER_CONSENT_MAX_AGE_DAYS` -, `automation_terms_ack_at`, `warmup_remaining` 5, `paused_at`/`paused_reason`, the admin ceilings `admin_max_per_day` and `admin_suspended_at`); the Workday opt-in (`portal_automation` JSON, `portal_consent_version`, `portal_consent_at`); `follow_up_after_days` 7; `ai_daily_budget_usd` `NUMERIC(6,2)` 1.00, `ghost_after_days` 30, `skills_inventory`, `regions`, `use_plus_alias` | `UNIQUE(user_id)`; a `CHECK` for every bound (`apply_mode` values, rewrite level 0-3, auto fit score 0-100, pace 1-25 / 15-1440 / 0-1380 / 60-1440, start before end, days 1-127, company cap 1-5, open cap 1-10, backlog 1-100, budget 0-100, ghost days 7-180, follow-up days 1-60) |
+| `profiles` | One per user: legal and preferred name, `contact_email`, phone, address, links, current employer and title; `apply_mode` (`review_each` default; also `copilot`, `review_documents`, `auto_strong`, `auto_all`, `paused`), `default_rewrite_level` (1), `cover_letter_mode`; pace (`pace_max_per_day` 10, `pace_min_interval_minutes` 60, active window 540-1080 minutes, `pace_timezone`, `pace_active_days` bitmask 31, `per_company_cap_30d` 2, `max_open_per_company` 3, `max_ready_backlog` 15, `next_eligible_at`); automation (`auto_min_fit_score` 75, `auto_mode_confirmed_at` - the consent that lapses after `HUNTER_CONSENT_MAX_AGE_DAYS` -, `automation_terms_ack_at`, `warmup_remaining` 5, `paused_at`/`paused_reason`, the admin ceilings `admin_max_per_day` and `admin_suspended_at`); the Workday opt-in (`portal_automation` JSON, `portal_consent_version`, `portal_consent_at`); `follow_up_after_days` 7; `ai_daily_budget_usd` `NUMERIC(6,2)` 5.00, `ghost_after_days` 30, `skills_inventory`, `regions`, `use_plus_alias`, `job_checking_enabled` (`BOOLEAN`, default `TRUE`); `parse_max_tokens` and `tailor_max_tokens` (nullable integers, 1000..32000, ADR-031) | `UNIQUE(user_id)`; a `CHECK` for every bound (`apply_mode` values, rewrite level 0-3, auto fit score 0-100, pace 1-25 / 15-1440 / 0-1380 / 60-1440, start before end, days 1-127, company cap 1-5, open cap 1-10, backlog 1-100, budget 5-100, ghost days 7-180, follow-up days 1-60) |
 | `answers` | The answer bank: `question_key`, `scope` (`global` or `company:<key>`), `answer_mode` (`saved`/`ask`/`decline`), `sensitivity` (`normal`/`special`), `value_json` (`{"value": ...}`), the question's own text and options, `match_hash` (sha256 of the folded text), use counts; sealed columns, nullable | `UNIQUE(user_id, question_key, scope)`; index `(user_id, match_hash)`; `CHECK`: normal ⇒ `value_json` set and `ciphertext` NULL, special ⇒ `ciphertext` set and `value_json` NULL - the database refuses special-category plaintext |
 | `documents` | Master and tailored resumes: `kind`, `label`, `parent_id` (the master a tailored copy came from), `mime`, `filename`, `content` (`BYTEA`), `size_bytes` (≤ 921,600), `sha256`, the parsed `structured` JSON, `immutable_fingerprint`, `text_plain`, `rewrite_level`, `verification`, `active_since`, `archived_at`, `locked_at` | `UNIQUE(id, user_id)`; partial `UNIQUE(user_id) WHERE active_since IS NOT NULL` (one active master); index `(user_id, kind)`; `CHECK`s: active ⇒ master and not archived, tailored ⇒ parent. A locked row is never updated (an ORM `before_update` guard) |
 | `searches` | Saved searches: `name`, `criteria` JSON (roles, keywords, locations, workplace and employment types, seniority, salary), `auto_queue`, `master_document_id`, per-search rewrite-level and apply-mode overrides, `poll_interval_minutes` (360) | `UNIQUE(user_id, name)`, `UNIQUE(id, user_id)`; composite FK to `documents`; `CHECK` interval 60-1440 |
@@ -480,7 +481,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Twenty-four revisions, a single linear chain, one head (`x7a8b9c0d1e2`). CI asserts exactly one head,
+Twenty-six revisions, a single linear chain, one head (`z9c0d1e2f3a4`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -510,7 +511,10 @@ head`).
 | 21 | `u4d5e6f7a8b9` | Hunter Phase 3: the nine [Phase-3 tables](#phase-3-tables) (26 in `hunter`), `applications.resume_experiment_id` with its composite FK and partial index, and the `target` `CHECK`s on `postings` and `applications` rewritten with `successfactors` and `oracle`. No grants - all nine are forbidden to `hunter_worker`. The new column is nullable, so the previous release runs against it; the downgrade maps a Phase-3-only target to `other` before restoring the old `CHECK`s |
 | 22 | `v5e6f7a8b9c0` | `portal_accounts.sign_in_started_at` and `sign_in_code_taken_at` (both nullable `TIMESTAMPTZ`): the broker stamps an email-code sign-in attempt's start in `portal_credentials('login')` and its one code in `mail_code`, replacing the worker-writable `last_login_at` bound (R98). No grant - neither column is in the worker's `portal_accounts` UPDATE list |
 | 23 | `w6f7a8b9c0d1` | The [`ip_locations`](#ip_locations) table, the Visitors tab's GeoJS location cache. A new table with no FK and no grant, so the previous release runs against it |
-| 24 | `x7a8b9c0d1e2` | [`hunter.ai_keys`](#the-hunter-schema) (27 in `hunter`), a user's own Bedrock API keys (ADR-030), with `uq_hunter_ai_keys_user_label` and the partial `uq_hunter_ai_keys_one_active`. No grants - it is in `worker_grants.FORBIDDEN`. A new table only, so the previous release runs against it (head) |
+| 24 | `x7a8b9c0d1e2` | [`hunter.ai_keys`](#the-hunter-schema) (27 in `hunter`), a user's own Bedrock API keys (ADR-030), with `uq_hunter_ai_keys_user_label` and the partial `uq_hunter_ai_keys_one_active`. No grants - it is in `worker_grants.FORBIDDEN`. A new table only, so the previous release runs against it |
+| 25 | `y8b9c0d1e2f3` | Hunter token limits: `profiles.parse_max_tokens` and `tailor_max_tokens` (ADR-031). Both nullable integers, so the previous release runs against it |
+| 26 | `z9c0d1e2f3a4` | Hunter daily AI budget minimum floor ($5.00) and custom cap: migrates existing profiles `< 5.00` to `5.00`, replaces `ck_hunter_profiles_ai_budget` (5..100) and updates server default to `5.00` |
+| 27 | `a1b2c3d4e5f6` | Hunter profile master toggle for job checking: adds `profiles.job_checking_enabled` (`BOOLEAN`, not null, default `TRUE`) to allow pausing automated alert ingestion and board discovery from Profile (head) |
 
 ---
 

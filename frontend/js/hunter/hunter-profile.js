@@ -121,11 +121,6 @@ function byName(codes) {
   return codes.map((code) => [code, placeName(code)]).sort((a, b) => a[1].localeCompare(b[1]));
 }
 
-function usd(value) {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? `$${amount.toFixed(2)}` : String(value ?? "");
-}
-
 function toClock(minutes) {
   const value = Math.max(0, Math.min(1439, Number(minutes) || 0));
   return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -310,6 +305,27 @@ export function createProfile(root, ctx = {}) {
     // --- How Hunter works ----------------------------------------------------
     const how = fieldset("How Hunter works");
     const autoOn = Boolean(automation?.worker_enabled);
+
+    const masterSwitch = el("div", "hunter-master-switch");
+    const switchRow = el("label", "hunter-check");
+    controls.job_checking_enabled = el("input");
+    controls.job_checking_enabled.type = "checkbox";
+    controls.job_checking_enabled.name = "job_checking_enabled";
+    controls.job_checking_enabled.id = "hunter-job-checking-toggle";
+    controls.job_checking_enabled.checked = profile.job_checking_enabled !== false;
+    const switchLabel = el("span", "hunter-check-label");
+    switchLabel.append(
+      el("strong", "", "Check for new jobs (Master switch)"),
+      el(
+        "span",
+        "hunter-hint",
+        "When ON, Hunter monitors email alerts and searches for new postings. When OFF, automatic job checking is stopped."
+      )
+    );
+    switchRow.append(controls.job_checking_enabled, switchLabel);
+    masterSwitch.appendChild(switchRow);
+    how.appendChild(masterSwitch);
+
     how.appendChild(
       automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain })
     );
@@ -339,9 +355,9 @@ export function createProfile(root, ctx = {}) {
     const pace = fieldset("Pace & budget");
     const now = el("div", "hunter-grid");
     now.append(
-      field("Daily AI budget (USD)", number("ai_daily_budget_usd", Number(profile.ai_daily_budget_usd).toFixed(2), 0,
-        Number(profile.ai_daily_budget_ceiling_usd) || 100, "0.01"), {
-        hint: `What Hunter may spend on AI each day, up to ${usd(profile.ai_daily_budget_ceiling_usd)} a day.`,
+      field("Daily AI budget (USD)", number("ai_daily_budget_usd", Number(profile.ai_daily_budget_usd).toFixed(2), 5,
+        100, "0.01"), {
+        hint: "What Hunter may spend on AI each day ($5.00 to $100.00 a day).",
       }),
       field("Mark as no reply after (days)", number("ghost_after_days", profile.ghost_after_days, 7, 180), {
         hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
@@ -354,6 +370,14 @@ export function createProfile(root, ctx = {}) {
         })
       );
     }
+    now.append(
+      field("Parse token limit (tokens)", number("parse_max_tokens", profile.parse_max_tokens, 1000, 32000), {
+        hint: "Optional. 1,000 to 32,000. Default 8,000. Capped at 8,192 on the System key or 32,000 on your own key.",
+      }),
+      field("Tailoring token limit (tokens)", number("tailor_max_tokens", profile.tailor_max_tokens, 1000, 32000), {
+        hint: "Optional. 1,000 to 32,000. Default 8,000. Capped at 8,192 on the System key or 32,000 on your own key.",
+      })
+    );
     pace.appendChild(now);
 
     const later = fieldset("Pace and limits", "hunter-pace");
@@ -413,6 +437,7 @@ export function createProfile(root, ctx = {}) {
       data.regions = [...form.querySelectorAll('input[name="regions"]:checked')].map((box) => box.value);
       const mode = form.querySelector('input[name="apply_mode"]:checked');
       if (mode) data.apply_mode = mode.value;
+      if (controls.job_checking_enabled) data.job_checking_enabled = controls.job_checking_enabled.checked;
       data.default_rewrite_level = Number(controls.default_rewrite_level.value);
       if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
       for (const name of [
@@ -420,6 +445,11 @@ export function createProfile(root, ctx = {}) {
         "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
       ]) {
         if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
+      }
+      for (const name of ["parse_max_tokens", "tailor_max_tokens"]) {
+        if (controls[name]) {
+          data[name] = controls[name].value.trim() !== "" ? Number(controls[name].value) : null;
+        }
       }
       if (controls.ai_daily_budget_usd.value !== "") {
         data.ai_daily_budget_usd = Number(controls.ai_daily_budget_usd.value).toFixed(2);

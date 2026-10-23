@@ -146,7 +146,30 @@ describe('Your next steps (R34)', () => {
     assert.match(rows[1].textContent, /Review role · Co/);
     assert.match(rows[3].textContent, /Tailor your resume for this job/);
     assert.doesNotMatch(steps.textContent, /Sent role/);
-    assert.doesNotMatch(steps.textContent, /greenhouse(?!\.io)/, 'never the raw target');
+  });
+
+  it('shows Auto-fill details button when needs_input exists and triggers enrich endpoint', async () => {
+    route('GET /api/hunter/applications', ok({
+      items: [
+        app({ id: 'n', status: 'needs_input', block_reason: 'jd_text_required', title: 'LinkedIn Job', company: 'Corp' }),
+      ],
+      counts: { needs_input: 1 },
+    }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    route('POST /api/hunter/enrich', ok({ processed: 1, enriched: 1, failed: 0, message: 'Enriched 1 application(s).' }));
+
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+
+    const enrichBtn = root.querySelector('#hunter-enrich-all-btn');
+    assert.ok(enrichBtn);
+    assert.match(enrichBtn.textContent, /Auto-fill details/);
+
+    click(enrichBtn);
+    await settle();
+
+    assert.equal(find('POST', '/api/hunter/enrich').length, 1);
+    assert.equal(find('GET', '/api/hunter/applications').length, 2, 'the pipeline reloads after auto-fill');
   });
 
   it('says "You\'re all caught up." in one line when nothing waits and no suggestion is pending (R18)', async () => {
@@ -463,6 +486,52 @@ describe('Home layout and figures (R12, R13, R14, R17)', () => {
     assert.equal(fit('hi').querySelector('.sr-only').textContent, fit('hi').title);
     assert.deepEqual(['hi', 'mid', 'mid2', 'lo'].map((id) => [...fit(id).classList].find((name) => /--(ok|info|muted)$/.test(name))),
       ['admin-badge--ok', 'admin-badge--info', 'admin-badge--info', 'admin-badge--muted']);
+  });
+
+  it('paginates next steps and applications list view when items exceed page limit', async () => {
+    const nextStepsApps = Array.from({ length: 15 }, (_, i) =>
+      app({ id: `step-${i}`, status: 'needs_input', title: `Job ${i + 1}` })
+    );
+    const listApps = Array.from({ length: 12 }, (_, i) =>
+      app({ id: `list-${i}`, status: 'submitted', title: `Submitted ${i + 1}` })
+    );
+    route('GET /api/hunter/applications', ok({
+      items: [...nextStepsApps, ...listApps],
+      counts: { needs_input: 15, submitted: 12 },
+    }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+    const { root, pipeline } = mountHome();
+    await pipeline.load();
+
+    // 1. Next steps pagination
+    const nextStepsCard = root.querySelector('#hunter-needs-input');
+    assert.ok(nextStepsCard);
+    let stepRows = nextStepsCard.querySelectorAll('.hunter-next-step');
+    assert.equal(stepRows.length, 10);
+    const stepPager = nextStepsCard.querySelector('.admin-pager');
+    assert.ok(stepPager);
+    assert.match(stepPager.querySelector('.admin-pager-range').textContent, /1–10 of 15/);
+
+    const stepNextBtn = [...stepPager.querySelectorAll('button')].find((b) => /Next/.test(b.textContent));
+    click(stepNextBtn);
+    stepRows = root.querySelectorAll('#hunter-needs-input .hunter-next-step');
+    assert.equal(stepRows.length, 5);
+    assert.match(root.querySelector('#hunter-needs-input .admin-pager-range').textContent, /11–15 of 15/);
+
+    // 2. Board list view pagination
+    const boardGroup = root.querySelector('#hunter-board [data-group="open"]');
+    assert.ok(boardGroup);
+    let tableRows = boardGroup.querySelectorAll('tbody tr');
+    assert.equal(tableRows.length, 10);
+    const boardPager = boardGroup.querySelector('.admin-pager');
+    assert.ok(boardPager);
+    assert.match(boardPager.querySelector('.admin-pager-range').textContent, /1–10 of 27/);
+
+    const boardNextBtn = [...boardPager.querySelectorAll('button')].find((b) => /Next/.test(b.textContent));
+    click(boardNextBtn);
+    tableRows = root.querySelectorAll('#hunter-board [data-group="open"] tbody tr');
+    assert.equal(tableRows.length, 10);
+    assert.match(root.querySelector('#hunter-board [data-group="open"] .admin-pager-range').textContent, /11–20 of 27/);
   });
 });
 

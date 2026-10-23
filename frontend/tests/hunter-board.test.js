@@ -370,4 +370,30 @@ describe('corrections and undo on the board (R13, R14)', () => {
     await settle();
     assert.equal(denied, 1);
   });
+
+  it('paginates kanban column cards when exceeding column limit', async () => {
+    const items = Array.from({ length: 7 }, (_, i) =>
+      app({ id: `c-${i}`, status: 'ready_for_review', title: `Review ${i + 1}` })
+    );
+    const { root } = await mountHome(items, { ready_for_review: 7 });
+    await toBoard(root);
+
+    const col = root.querySelector('[data-column="review"]');
+    assert.ok(col);
+    let cards = col.querySelectorAll('.hunter-kanban-card');
+    assert.equal(cards.length, 5);
+
+    const pager = col.querySelector('.admin-pager--compact');
+    assert.ok(pager);
+    assert.match(pager.querySelector('.admin-pager-range').textContent, /1–5 of 7/);
+
+    const nextBtn = pager.querySelector('button[aria-label*="Next"]');
+    assert.ok(nextBtn);
+    click(nextBtn);
+
+    const updatedCol = root.querySelector('[data-column="review"]');
+    cards = updatedCol.querySelectorAll('.hunter-kanban-card');
+    assert.equal(cards.length, 2);
+    assert.match(updatedCol.querySelector('.admin-pager-range').textContent, /6–7 of 7/);
+  });
 });

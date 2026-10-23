@@ -10,9 +10,10 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
-from server.models.hunter import HunterApplication, HunterPortalAccount, HunterStatusSuggestion
-from server.services.hunter import autopilot
+from server.models.hunter import HunterAIUsage, HunterApplication, HunterPortalAccount, HunterProfile, HunterStatusSuggestion
+from server.services.hunter import autopilot, budget
 from tests.backend.hunter_automation_helpers import (
     EMPLOYER_URL,
     MONDAY_10,
@@ -204,7 +205,15 @@ async def test_tailoring_waits(async_client, monkeypatch, bedrock, profile, enab
 @pytest.mark.asyncio
 async def test_tailoring_waits_for_the_ai_budget(async_client, monkeypatch, bedrock):
     enable_worker(monkeypatch)
-    account = await _tailoring_user(async_client, "auto-tailor-budget", ai_daily_budget_usd=Decimal("0"))
+    account = await _tailoring_user(async_client, "auto-tailor-budget")
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        day = budget.local_day(profile, NOW)
+        db.add(HunterAIUsage(
+            id=uuid.uuid4(), user_id=account.user_id, usage_date=day,
+            spent_micro_usd=budget.daily_budget_micro(profile),
+        ))
+        await db.commit()
     application_id = await make_application(account.user_id, status="queued")
     await autopilot.tailor_queued(db_session, NOW)
     assert (await _app(application_id)).status == "queued"
@@ -214,7 +223,15 @@ async def test_tailoring_waits_for_the_ai_budget(async_client, monkeypatch, bedr
 async def test_tailoring_on_the_users_own_key_ignores_the_ai_budget(async_client, monkeypatch, bedrock):
     # ADR-030: the user's own key bills their account, so a spent daily budget does not hold it back.
     enable_worker(monkeypatch)
-    account = await _tailoring_user(async_client, "auto-tailor-own-key", ai_daily_budget_usd=Decimal("0"))
+    account = await _tailoring_user(async_client, "auto-tailor-own-key")
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        day = budget.local_day(profile, NOW)
+        db.add(HunterAIUsage(
+            id=uuid.uuid4(), user_id=account.user_id, usage_date=day,
+            spent_micro_usd=budget.daily_budget_micro(profile),
+        ))
+        await db.commit()
     await insert_ai_key(account.user_id, active=True)
     application_id = await make_application(account.user_id, status="queued")
     await autopilot.tailor_queued(db_session, NOW)

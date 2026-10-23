@@ -40,6 +40,7 @@ export const MESSAGES = {
     "The package changed after this card was opened. It has been reloaded: review it again before approving.",
   l3_claims_unacknowledged: "Tick every unverified claim before approving.",
   not_found: "That is no longer here. Refresh the tab.",
+  enrich_failed: "Could not auto-fill job details. Try again later.",
   // Documents and parsing
   document_in_use: "This resume is kept as an application's record. Delete its draft copies instead, or keep it.",
   document_locked: "This copy was approved or sent, so it can no longer change.",
@@ -100,6 +101,7 @@ export const MESSAGES = {
   code_host_mismatch: "The verification link pointed somewhere other than the portal, so Hunter ignored it.",
   microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",
   poll_too_soon: "This search was checked a few minutes ago. Try again in 10 minutes.",
+  job_checking_disabled: "Automatic job checking is turned off in your Profile. Turn it on to check for new jobs.",
   export_limit: "Too many downloads this hour. Try again later.",
   // Phase 3: portal vendors, experiments, contacts, prep, sponsors and translation
   unknown_vendor: "Hunter does not automate that portal.",
@@ -281,6 +283,14 @@ export function testAIKey(id) {
 /** `DELETE /hunter/ai-keys/{id}`: 204. */
 export function deleteAIKey(id) {
   return send(`${API_BASE}/hunter/ai-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** `POST /hunter/enrich`: `EnrichOut`. */
+export function enrichJobs({ applicationId = null, limit = 20 } = {}) {
+  const json = {};
+  if (applicationId) json.application_id = applicationId;
+  if (limit) json.limit = limit;
+  return send(`${API_BASE}/hunter/enrich`, { method: "POST", json });
 }
 
 /** A refusal that means the role is gone, as opposed to a step-up prompt. */

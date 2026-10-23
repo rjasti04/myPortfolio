@@ -1714,7 +1714,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (488 lines)
+### `hunter-api.js` (498 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1811,7 +1811,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (757 lines)
+### `hunter-pipeline.js` (865 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1870,7 +1870,7 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   announces "Move undone."; a 409 shows the server's message in the slot. Any other
   load empties it.
 
-### `hunter-board.js` (236 lines)
+### `hunter-board.js` (274 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -1933,7 +1933,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (926 lines)
+### `hunter-review.js` (962 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1981,8 +1981,7 @@ focuses the job-description box instead of closing while it holds text, and retu
 focus to the `[data-application-id]` element found afresh, else the board heading.
 
 Phase 3 (R117, R122, R123, R125) adds a slot under the facts
-(`.hunter-review-extras`). It holds "Practice for this interview" (closes the card
-and calls `ctx.openPrep(id)`), "You know N people at {company}" (only when the
+(`.hunter-review-extras`). It holds "You know N people at {company}" (only when the
 count is above zero; closes the card and calls `ctx.openNetwork({company_key,
 company})`) and the H-1B sponsor chip. The two lookups start after the card's
 first render and fill the slot as each answers: `GET
@@ -1999,7 +1998,7 @@ re-render or reload of the same card fills the slot without asking again;
 opening another application starts afresh. Covered by "Phase 3 links and sponsor
 chip" in `frontend/tests/hunter-review.test.js`.
 
-### `hunter-profile.js` (622 lines)
+### `hunter-profile.js` (652 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes
@@ -2515,7 +2514,7 @@ Every value reaches the page through `textContent`, a stale response is dropped 
 sequence number, a denial clears the tab, and nothing is stored in the browser.
 Covered by `frontend/tests/hunter-network.test.js`.
 
-### `hunter-prep.js` (748 lines)
+### `hunter-prep.js` (747 lines)
 
 `createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
 cited company briefs for one application; it returns `{load, clear, choose}`. A

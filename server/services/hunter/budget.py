@@ -74,7 +74,7 @@ def ceiling_usd() -> Decimal:
 
 
 def daily_budget_micro(profile: HunterProfile) -> int:
-    budget = min(Decimal(profile.ai_daily_budget_usd or 0), ceiling_usd())
+    budget = max(Decimal(profile.ai_daily_budget_usd or 5), ceiling_usd())
     return int(budget * MICRO)
 
 
@@ -82,6 +82,32 @@ def cost_micro(input_tokens: int, output_tokens: int) -> int:
     return (
         input_tokens * HUNTER_AI_INPUT_MICRO_USD_PER_1K + output_tokens * HUNTER_AI_OUTPUT_MICRO_USD_PER_1K
     ) // 1000
+
+
+DEFAULT_OUTPUT_TOKENS = {
+    "parse": 8000,
+    "tailor": 8000,
+}
+SYSTEM_TOKEN_CEILING = 8192
+OWN_KEY_TOKEN_CEILING = 32000
+MIN_TOKEN_FLOOR = 1000
+
+
+def effective_max_tokens(profile: Optional[HunterProfile], kind: str, own_key_active: bool) -> int:
+    """The output token ceiling for a parse or tailor Bedrock call (ADR-031).
+
+    Returns the code default (8000) when the stored value is null. Otherwise it
+    returns the value clamped to 1000 to 8192 on the System key, or 1000 to
+    32000 on an own key.
+    """
+    default = DEFAULT_OUTPUT_TOKENS.get(kind, 8000)
+    if profile is None:
+        return default
+    stored = getattr(profile, f"{kind}_max_tokens", None)
+    if stored is None:
+        return default
+    ceiling = OWN_KEY_TOKEN_CEILING if own_key_active else SYSTEM_TOKEN_CEILING
+    return max(MIN_TOKEN_FLOOR, min(int(stored), ceiling))
 
 
 def estimate_micro(input_chars: int, max_output_tokens: int, document_bytes: int = 0) -> int:

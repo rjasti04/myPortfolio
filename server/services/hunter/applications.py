@@ -55,7 +55,7 @@ from server.schemas.hunter import (
     TailorIn,
 )
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import answers as answers_service
+from server.services.hunter import ai_keys, answers as answers_service
 from server.services.hunter import budget, pipeline, render, states, tailor, variants, verify
 from server.services.hunter import documents as documents_service
 from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
@@ -355,14 +355,16 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
 
 async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
     system, prompt = tailor.build_prompt(master, jd_text, level, [s.get("name", "") for s in profile.skills_inventory or []])
+    own_key_active = await ai_keys.has_active_key(db, profile.user_id)
+    max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
     async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=tailor.TAILOR_MAX_TOKENS, system=system, target=target
+            [{"role": "user", "content": prompt}], max_tokens=max_tokens, system=system, target=target
         )
 
     result = await budget.run_metered(
-        db, profile, budget.estimate_micro(len(system) + len(prompt), tailor.TAILOR_MAX_TOKENS), call
+        db, profile, budget.estimate_micro(len(system) + len(prompt), max_tokens), call
     )
     return tailor.assemble(master, result.data, jd_text)
 
