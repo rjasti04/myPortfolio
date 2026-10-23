@@ -232,7 +232,7 @@ ruff's syntax target enforces it now.
 2. `pip-audit -r server/requirements.txt --require-hashes --disable-pip` —
    **blocking**
 3. `ruff check server tests`
-4. **Install Chromium for the `browser` tests** (5 min).
+4. **Install Chromium for the `browser` tests** (10 min).
    `python -m playwright install --with-deps chromium` (Playwright is already
    in the lock), then the step reads `chromium.executable_path` from
    Playwright, checks the file is executable, and exports

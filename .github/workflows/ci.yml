@@ -240,7 +240,7 @@ jobs:
   backend-check:
     name: Backend Lint & Pytest (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     concurrency:
       group: backend-check-${{ matrix.python-version }}-${{ github.ref }}
       cancel-in-progress: true
@@ -291,7 +291,7 @@ jobs:
       # missing or unlaunchable browser from a skip into a failure, so a broken
       # install can never make these tests quietly vanish from the run.
       - name: Install Chromium for the Browser Tests
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           python -m playwright install --with-deps chromium
           executable="$(python -c 'from playwright.sync_api import sync_playwright
