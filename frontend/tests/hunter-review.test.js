@@ -31,14 +31,24 @@ describe('approval card', () => {
 
     const approve = root.querySelector('#hunter-approve');
     const boxes = root.querySelectorAll('.hunter-claims input[type="checkbox"]');
+    const jump = root.querySelector('.hunter-claims-jump');
     assert.equal(boxes.length, 2);
     assert.equal(approve.disabled, true);
+    // A disabled Approve says why and leads to the first unticked claim.
+    assert.equal(jump.hidden, false);
+    assert.equal(jump.textContent.trim(), 'Confirm 2 claims first');
+    click(jump);
+    assert.equal(document.activeElement, boxes[0]);
     boxes[0].checked = true;
     boxes[0].dispatchEvent(new dom.window.Event('change'));
     assert.equal(approve.disabled, true, 'one tick of two is not enough');
+    assert.equal(jump.textContent.trim(), 'Confirm 1 claim first');
+    click(jump);
+    assert.equal(document.activeElement, boxes[1]);
     boxes[1].checked = true;
     boxes[1].dispatchEvent(new dom.window.Event('change'));
     assert.equal(approve.disabled, false);
+    assert.equal(jump.hidden, true);
 
     click(approve);
     await settle();
@@ -70,6 +80,14 @@ describe('approval card', () => {
     await settle();
     assert.equal(find('GET', '/api/hunter/answers').length, 1);
     assert.equal(answers[2].querySelector('.hunter-answer-value').textContent, 'Prefer not to say');
+    assert.match(answers[2].textContent, /Private/);
+    assert.doesNotMatch(root.textContent, /KMS/, 'no infrastructure name on the card');
+
+    // Hide takes the value out of the DOM again and puts Show back, focused.
+    click(byText(answers[2], 'button', 'Hide'));
+    assert.ok(!root.textContent.includes('Prefer not to say'));
+    const show = byText(answers[2], 'button', 'Show answer');
+    assert.equal(document.activeElement, show);
   });
 
   it('reloads on snapshot_mismatch and says why', async () => {
@@ -208,6 +226,56 @@ describe('review card layout (R35)', () => {
     assert.equal(root.querySelector('.hunter-review-title').textContent, 'Job at boards.greenhouse.io');
   });
 
+  it('is a modal dialog named by its title, with the page behind it inert until it closes', async () => {
+    route('GET /api/hunter/applications/app1', () => ok(detail()));
+    const shell = container();
+    const behind = document.createElement('button');
+    behind.className = 'hunter-tile-btn';
+    behind.dataset.applicationId = 'app1';
+    const live = document.createElement('p');
+    live.setAttribute('aria-live', 'polite');
+    const host = document.createElement('div');
+    shell.append(behind, live, host);
+    behind.focus();
+    const outside = container();
+    await createReview(host, {}).open('app1');
+
+    assert.equal(host.getAttribute('role'), 'dialog');
+    assert.equal(host.getAttribute('aria-modal'), 'true');
+    assert.equal(host.getAttribute('aria-labelledby'), host.querySelector('.hunter-review-title').id);
+    assert.equal(behind.hasAttribute('inert'), true, 'the page behind the card is out of reach');
+    assert.equal(live.hasAttribute('inert'), false, 'a live region stays audible');
+    assert.equal(outside.hasAttribute('inert'), false, 'body-level layers (confirm, toasts) stay live');
+
+    click(byText(host, 'button', 'Close'));
+    assert.equal(host.hidden, true);
+    assert.equal(behind.hasAttribute('inert'), false, 'closing gives the page back');
+    assert.equal(document.activeElement, behind, 'inert is lifted before focus returns to the tile');
+    shell.remove();
+    outside.remove();
+  });
+
+  it('shows fit as the board does, and "No reply" for a ghosted job', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.application.ghosted = true;
+    }));
+    const facts = root.querySelector('.hunter-facts');
+    assert.ok(facts.querySelector('.hunter-fit'), 'the toned fit badge');
+    assert.match(facts.textContent, /Fit 88\/100/);
+    assert.match(facts.textContent, /No reply/);
+    assert.doesNotMatch(facts.textContent, /Ghosted/);
+  });
+
+  it('says a package with no unverified claims traces to the resume, in plain words', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.package.unverified_claims = [];
+    }));
+    const shield = root.querySelector('.hunter-claims-shield');
+    assert.equal(shield.textContent, 'Every change traces to your resume');
+    assert.equal(root.querySelector('.hunter-claims-jump'), null, 'nothing to jump to');
+    assert.equal(root.querySelector('#hunter-approve').disabled, false);
+  });
+
   it('says "Waiting on" only in needs_input, as a warning that does not alert', async () => {
     const ready = await openCard(detail((value) => {
       value.application.block_reason = 'ai_busy';
@@ -226,14 +294,15 @@ describe('review card layout (R35)', () => {
 });
 
 describe('resume changes (R35)', () => {
-  it('keeps next-step actions and resume diff header in hunter-review-sticky', async () => {
+  it('pins only the next step; the resume diff header scrolls with the diff', async () => {
     const { root } = await openCard(detail());
     const sticky = root.querySelector('.hunter-review-sticky');
-    assert.ok(sticky, 'sticky container wraps the top controls');
+    assert.ok(sticky, 'sticky container wraps the next step');
     assert.ok(sticky.querySelector('.hunter-next'), 'hunter-next is inside sticky');
+    assert.equal(sticky.querySelector('.hunter-diff-bar'), null, 'the diff bar is not pinned');
 
-    const diffBar = sticky.querySelector('.hunter-diff-bar');
-    assert.ok(diffBar, 'diff bar is inside sticky');
+    const diffBar = root.querySelector('.hunter-diff-bar');
+    assert.equal(sticky.nextElementSibling, diffBar, 'the diff bar follows the pinned next step');
     assert.equal(diffBar.querySelector('.hunter-subtitle').textContent, 'Resume changes');
     assert.match(diffBar.querySelector('.hunter-hint').textContent, /tailored\.pdf · L3/);
     const download = diffBar.querySelector('.admin-btn.admin-btn--quiet');

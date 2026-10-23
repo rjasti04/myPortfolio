@@ -35,6 +35,10 @@
  * does a lookup with no sponsor data loaded. The contacts lookup uses the
  * application's own `company_key`, so it never waits on the sponsor lookup.
  *
+ * The root is a modal dialog (`role="dialog"`, `aria-modal`, named by the
+ * title): while it is open every sibling up to <body> is `inert`, live regions
+ * and body-level layers (confirm, toasts) excepted, and close gives them back.
+ *
  * Esc is handled on the card itself, never on `document`, so it does not
  * fight the page's other Esc handlers, and focus goes back to the tile or
  * next-step button for this application, looked up afresh by its
@@ -74,6 +78,7 @@ import {
   statusTone,
   vendorLabel,
 } from "./hunter-labels.js";
+import { fitBadge } from "./hunter-ui.js";
 
 /* The four kinds `tailor.py` writes into a diff item, and the event types and
    actors `pipeline.record_event()` stores. Local until hunter-labels.js
@@ -138,6 +143,32 @@ export function createReview(root, ctx) {
    *  re-renders: `{ id, sponsor, contacts }`. */
   let lookups = { id: null, sponsor: null, contacts: null };
   const messages = el("div", "hunter-msg-slot");
+  /** What `holdBackground()` made inert, so close gives back exactly that. */
+  let inerted = [];
+
+  // A modal drawer: the page behind it is out of reach while it is open.
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+
+  /** Every sibling on the way up to <body> goes inert. Body-level layers (the
+   *  confirm dialog, toasts, step-up) stay live, and so do live regions, so an
+   *  announcement made while the card is open is still heard. */
+  function holdBackground() {
+    if (inerted.length) return;
+    for (let node = root; node.parentElement && node.parentElement !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling === node || sibling.hasAttribute("inert")) continue;
+        if (sibling.matches('[aria-live], [role="status"], [role="alert"]')) continue;
+        sibling.setAttribute("inert", "");
+        inerted.push(sibling);
+      }
+    }
+  }
+
+  function releaseBackground() {
+    for (const node of inerted) node.removeAttribute("inert");
+    inerted = [];
+  }
 
   root.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !root.hidden) {
@@ -197,7 +228,10 @@ export function createReview(root, ctx) {
     lookups = { id: null, sponsor: null, contacts: null };
     root.replaceChildren();
     root.removeAttribute("aria-busy");
+    root.removeAttribute("aria-labelledby");
     root.hidden = true;
+    // Before the focus return: an inert tile cannot take focus.
+    releaseBackground();
     if (owned && id) returnFocus(id);
   }
 
@@ -214,6 +248,8 @@ export function createReview(root, ctx) {
     const heading = built.node.querySelector(".admin-card-title");
     heading.classList.add("hunter-review-title");
     heading.tabIndex = -1;
+    heading.id = "hunter-review-title";
+    root.setAttribute("aria-labelledby", heading.id);
     const head = built.node.querySelector(".admin-card-head");
     return { ...built, head, heading };
   }
@@ -240,6 +276,7 @@ export function createReview(root, ctx) {
     if (fresh && from?.dataset?.applicationId) originClass = from.className;
     currentId = id;
     root.hidden = false;
+    holdBackground();
     root.setAttribute("aria-busy", "true");
     if (fresh) {
       detail = null;
@@ -385,8 +422,8 @@ export function createReview(root, ctx) {
     const boxes = [];
     const claims = pkg.unverified_claims || [];
     if (!claims.length) {
-      const shield = el("div", "hunter-claims-shield admin-badge admin-badge--ok");
-      shield.append(icon("shield-halved"), el("span", "", "100% Grounded in Master"));
+      const shield = el("div", "hunter-claims-shield admin-badge admin-badge--info");
+      shield.append(icon("shield-halved"), el("span", "", "Every change traces to your resume"));
       return { node: shield, boxes, countId: null };
     }
     const fieldset = el("fieldset", "hunter-claims");
@@ -422,7 +459,7 @@ export function createReview(root, ctx) {
     }
     sync();
     if (claims.length > 1) {
-      const verifyAll = button("Confirm all claims", { iconName: "circle-check", variant: "quiet" });
+      const verifyAll = button("I've read them all — confirm all", { iconName: "circle-check", variant: "quiet" });
       verifyAll.className = "hunter-claims-all admin-btn admin-btn--quiet";
       verifyAll.addEventListener("click", () => {
         for (const box of boxes) {
@@ -438,8 +475,21 @@ export function createReview(root, ctx) {
     return { node: fieldset, boxes, countId: count.id };
   }
 
+  /** Shown, the value sits beside Hide, which takes it out of the DOM again
+   *  and puts the masked dots and Show back, as the Answers tab does. */
   function revealButton(row) {
     const reveal = button("Show answer", { iconName: "eye", label: `Show answer: ${row.question_text}` });
+    const shown = (value) => {
+      const wrap = el("span", "hunter-answer-shown");
+      const hide = button("Hide", { iconName: "eye-slash", label: `Hide answer: ${row.question_text}` });
+      hide.addEventListener("click", () => {
+        const again = revealButton(row);
+        wrap.replaceWith(again);
+        again.focus();
+      });
+      wrap.append(el("span", "hunter-answer-value", value), hide);
+      return wrap;
+    };
     reveal.addEventListener("click", () =>
       busy(reveal, async () => {
         const result = await send(`${API_BASE}/hunter/answers`);
@@ -453,7 +503,7 @@ export function createReview(root, ctx) {
         }
         const items = (result.data?.items || []).filter((answer) => answer.question_key === row.question_key);
         const answer = items.find((item) => item.scope === "global") || items[0];
-        reveal.replaceWith(el("span", "hunter-answer-value", answer ? formatValue(answer.value) : "No saved answer"));
+        reveal.replaceWith(shown(answer ? formatValue(answer.value) : "No saved answer"));
       })
     );
     return reveal;
@@ -480,7 +530,7 @@ export function createReview(root, ctx) {
       if (row.answer_mode === "decline") body.appendChild(el("span", "admin-muted", "Declined to answer"));
       else if (row.sensitivity === "special" || row.masked) {
         const kms = el("span", "hunter-kms-pill admin-badge admin-badge--muted");
-        kms.append(icon("lock"), el("span", "", "KMS Sealed"));
+        kms.append(icon("lock"), el("span", "", "Private"));
         body.append(el("span", "hunter-masked", "••••••"), kms, revealButton(row));
       } else if (row.answer_mode === "ask") body.appendChild(el("span", "admin-muted", "You answer this on the form"));
       else body.appendChild(el("span", "hunter-answer-value", formatValue(row.value)));
@@ -523,8 +573,20 @@ export function createReview(root, ctx) {
         const approve = button("Approve", { variant: variant("approve"), iconName: "check" });
         approve.id = "hunter-approve";
         if (claims.countId) approve.setAttribute("aria-describedby", claims.countId);
+        // The claims sit below the diff, so a disabled Approve says why and
+        // takes the user to the first claim still unticked.
+        const jump = button("", { variant: "quiet", iconName: "arrow-down" });
+        jump.classList.add("hunter-claims-jump");
+        jump.addEventListener("click", () => {
+          const first = claims.boxes.find((box) => !box.checked);
+          first?.scrollIntoView?.({ block: "center" });
+          first?.focus();
+        });
         const sync = () => {
-          approve.disabled = claims.boxes.some((box) => !box.checked);
+          const left = claims.boxes.filter((box) => !box.checked).length;
+          approve.disabled = left > 0;
+          jump.hidden = left === 0;
+          jump.querySelector("span:last-child").textContent = `Confirm ${left} ${left === 1 ? "claim" : "claims"} first`;
         };
         claims.boxes.forEach((box) => box.addEventListener("change", sync));
         sync();
@@ -542,7 +604,10 @@ export function createReview(root, ctx) {
             { btn: approve }
           )
         );
-        return approve;
+        if (!claims.boxes.length) return approve;
+        const wrap = el("div", "hunter-action-row hunter-approve-row");
+        wrap.append(approve, jump);
+        return wrap;
       },
 
       unschedule() {
@@ -911,10 +976,10 @@ export function createReview(root, ctx) {
     if (company) facts.appendChild(el("span", "hunter-company", company));
     facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
     if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
-    if (application.fit_score !== null && application.fit_score !== undefined) {
-      facts.appendChild(el("span", "", `Fit ${application.fit_score}`));
-    }
-    if (application.ghosted) facts.appendChild(badge("Ghosted", "muted"));
+    const fit = fitBadge(application.fit_score);
+    if (fit) facts.appendChild(fit);
+    // "No reply", as the status board says it.
+    if (application.ghosted) facts.appendChild(badge("No reply", "muted"));
     if (href) {
       const link = el("a", "hunter-link");
       link.href = href;
@@ -928,11 +993,13 @@ export function createReview(root, ctx) {
     body.appendChild(extras);
 
     const claims = pkg ? renderClaims(pkg) : { node: null, boxes: [], countId: null };
+    // Only the next step stays pinned, and CSS unpins it when it holds a form,
+    // so it can never cover the diff on a short screen.
     const sticky = el("div", "hunter-review-sticky");
     sticky.appendChild(renderNextStep(claims));
     if (pkg) {
-      sticky.appendChild(renderDiffHead(pkg));
       body.appendChild(sticky);
+      body.appendChild(renderDiffHead(pkg));
       body.appendChild(renderDiff(pkg));
       if (claims.node) body.appendChild(claims.node);
     } else {

@@ -860,6 +860,11 @@ export function createPipeline(root, ctx) {
     built = false;
   }
 
-  return { load, clear, openReview };
+  /** Leaving Home closes the card: a hidden card would keep the page inert. */
+  function closeReview() {
+    review.close();
+  }
+
+  return { load, clear, openReview, closeReview };
 }
 

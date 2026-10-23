@@ -651,7 +651,7 @@
   background: color-mix(in srgb, var(--bg) 65%, transparent);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
-  animation: hunter-fade-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: hunter-fade-in var(--motion-base) var(--ease-standard);
 }
 
 .hunter-review[hidden] {
@@ -672,7 +672,7 @@
   background: var(--glass-sheen), var(--card-bg);
   backdrop-filter: var(--glass-filter);
   -webkit-backdrop-filter: var(--glass-filter);
-  animation: hunter-slide-left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: hunter-slide-left var(--motion-base) var(--ease-standard);
 }
 
 .hunter-review-card .admin-card-head {
@@ -766,7 +766,14 @@
   box-shadow: none;
 }
 
-.hunter-review-card .hunter-review-sticky + .hunter-review-section {
+/* Pinned only while it is short: a form (Tailor, Outcome, Reopen) or the
+   submit_uncertain choice scrolls with the card instead. */
+.hunter-review-card .hunter-review-sticky:has(form, .hunter-resolve) {
+  position: static;
+  box-shadow: none;
+}
+
+.hunter-review-card .hunter-review-sticky + .hunter-diff-bar {
   border-top: 0;
 }
 
@@ -814,26 +821,15 @@
 }
 
 
-.hunter-review-section.hunter-actions.hunter-next .hunter-action-row,
-.hunter-review-card .hunter-actions .hunter-action-row,
-.hunter-review-card .hunter-next .hunter-action-row,
-.hunter-actions.hunter-next .hunter-action-row,
-.hunter-next .hunter-action-row {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--space-sm);
+/* The card's action rows wrap: the body clips sideways scroll, so a row
+   that could not wrap would push its last buttons out of reach. */
+.hunter-review-card .hunter-action-row {
+  flex-wrap: wrap;
 }
 
-.hunter-review-section.hunter-actions.hunter-next .hunter-action-row .admin-btn,
-.hunter-review-card .hunter-actions .hunter-action-row .admin-btn,
-.hunter-review-card .hunter-next .hunter-action-row .admin-btn,
-.hunter-actions.hunter-next .hunter-action-row .admin-btn,
-.hunter-next .hunter-action-row .admin-btn,
-.hunter-review-section.hunter-actions.hunter-next .admin-btn--quiet {
-  white-space: nowrap;
-  flex-shrink: 0;
+/* A disabled Approve and the way to the claims that hold it. */
+.hunter-approve-row .hunter-claims-jump[hidden] {
+  display: none;
 }
 
 .hunter-link {

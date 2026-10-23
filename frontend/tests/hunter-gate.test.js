@@ -384,6 +384,32 @@ describe('Hunter page gate (R26)', () => {
     }
   });
 
+  it('closes the review card on Back to another tab, so nothing is left inert', async () => {
+    const detail = {
+      application: { ...APPLICATIONS.items[0], title: 'Data Engineer', status: 'queued', block_reason: null },
+      posting: null, package: null, answers_plan: [], events: [], allowed_actions: [],
+    };
+    await admit({ '/api/hunter/applications/a1': () => ok(detail) });
+    const history = spyHistory();
+    try {
+      await ctx.openApplication('a1');
+      await settle();
+      const card = document.querySelector('.hunter-review');
+      assert.equal(card.hidden, false);
+      assert.equal(card.getAttribute('role'), 'dialog');
+      assert.equal($('hunter-tabs').closest('[inert]') !== null, true, 'the tab bar is out of reach behind the card');
+
+      dom.window.history.replaceState(null, '', '/hunter.html#network');
+      dom.window.dispatchEvent(new dom.window.Event('hashchange'));
+      await settle();
+      assert.equal(card.hidden, true, 'leaving Home closed the card');
+      assert.equal(visible('hunter-panel-network'), true);
+      assert.equal(document.querySelectorAll('[inert]').length, 0, 'nothing on the page is left inert');
+    } finally {
+      history.restore();
+    }
+  });
+
   it('reloads a tab on its next selection after ctx.invalidate (R43)', async () => {
     await admit({ '/api/hunter/metrics': () => ok(METRICS) });
     $('hunter-tab-dashboard').click();
