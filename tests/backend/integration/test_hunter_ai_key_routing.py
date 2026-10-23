@@ -1,0 +1,275 @@
+"""ADR-030: with a user's own key active, every Hunter AI call runs on it
+(R13), skips the daily AI budget and counts usage on the key (R14), and fails
+with an `ai_key_*` code - never retried on the System key (R15).
+"""
+
+import copy
+import re
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select
+
+from server.models.hunter import HunterAIKey, HunterAIUsage, HunterApplication, HunterDocument, HunterProfile
+from server.models.user import User
+from server.services import bedrock_service as bedrock_module
+from server.services.bedrock_service import BedrockKeyError, ConverseJSONResult
+from server.services.hunter import budget, mail_classify
+from server.services.hunter import profile as profile_service
+from tests.backend.hunter_helpers import (
+    AI_KEY,
+    AI_MODEL_ID,
+    SAMPLE_RESUME,
+    db_session,
+    insert_ai_key,
+    make_account,
+    make_application,
+    make_master,
+)
+
+TAILORED = {"experience": [{"ref": "e1", "bullets": [{"text": "Built a Kafka ingestion pipeline.", "sources": ["e1b1"]}]}]}
+CALL_SITES = ["documents", "applications", "mail_classify", "postings", "briefs", "linkedin_text", "translate", "prep"]
+HUNTER = Path(__file__).resolve().parents[3] / "server" / "services" / "hunter"
+
+
+@pytest.fixture
+def bedrock(monkeypatch):
+    """Stubbed `converse_json`. `state["fail"]` is an `ai_key_*` code a
+    user-key call raises; System-key calls always answer."""
+    state = {"calls": [], "fail": None}
+
+    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None):
+        state["calls"].append({"target": target, "documents": documents, "max_tokens": max_tokens})
+        if target is not None and state["fail"]:
+            raise BedrockKeyError(state["fail"])
+        if documents:
+            data = copy.deepcopy(SAMPLE_RESUME)
+        elif "EMAIL" in str(messages):
+            data = {"class": "rejection", "company": "Acme", "role": None, "confidence": 0.9}
+        else:
+            data = copy.deepcopy(TAILORED)
+        return ConverseJSONResult(
+            data=data, input_tokens=1000, output_tokens=500, model_id=target.model_id if target else "system-model"
+        )
+
+    monkeypatch.setattr(bedrock_module.bedrock_service, "converse_json", converse_json)
+    return state
+
+
+async def _key(key_id) -> HunterAIKey:
+    async with db_session() as db:
+        return await db.get(HunterAIKey, key_id)
+
+
+async def _usage(user_id) -> list[HunterAIUsage]:
+    async with db_session() as db:
+        return list((await db.execute(select(HunterAIUsage).where(HunterAIUsage.user_id == user_id))).scalars())
+
+
+async def _zero_budget(user_id) -> None:
+    async with db_session() as db:
+        user = await db.get(User, user_id)
+        profile = await profile_service.get_or_create(db, user)
+        day = budget.local_day(profile)
+        usage = await budget._usage_row(db, user_id, day)
+        usage.spent_micro_usd = budget.daily_budget_micro(profile)
+        await db.commit()
+
+
+async def _tailor(async_client, account, application_id):
+    return await async_client.post(
+        f"/api/hunter/applications/{application_id}/tailor", json={"rewrite_level": 2}, headers=account.headers
+    )
+
+
+async def _block_reason(application_id):
+    async with db_session() as db:
+        return (await db.get(HunterApplication, application_id)).block_reason
+
+
+# --- R13: every call site forwards the target ----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_parse_tailoring_and_mail_run_on_the_active_key(async_client, bedrock):
+    account = await make_account(async_client, "aikey-route")
+    key_id = await insert_ai_key(account.user_id, active=True, region="eu-west-1")
+    await make_master(async_client, account)
+    application_id = await make_application(account.user_id)
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        profile = await profile_service.get_or_create(db, user)
+        facts = SimpleNamespace(subject="Your application", body="We regret to inform you", from_domain="acme.com")
+        connection = SimpleNamespace(sync_cursor={})
+        assert await mail_classify.classify_with_model(db, profile, connection, facts) is not None
+
+    parse, tailoring, mail = bedrock["calls"]
+    assert parse["documents"] and tailoring["documents"] is None
+    for call in (parse, tailoring, mail):
+        target = call["target"]
+        assert target is not None and target.key_id == key_id
+        assert (target.api_key, target.region, target.model_id) == (AI_KEY, "eu-west-1", AI_MODEL_ID)
+
+
+@pytest.mark.asyncio
+async def test_with_no_key_active_the_system_key_is_used(async_client, bedrock):
+    account = await make_account(async_client, "aikey-system")
+    await insert_ai_key(account.user_id, active=False)
+    await make_master(async_client, account)
+    application_id = await make_application(account.user_id)
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    assert [call["target"] for call in bedrock["calls"]] == [None, None]
+    [usage] = await _usage(account.user_id)
+    assert usage.calls == 2
+
+
+@pytest.mark.parametrize("module", CALL_SITES)
+def test_every_call_site_forwards_the_target(module):
+    source = (HUNTER / f"{module}.py").read_text(encoding="utf-8")
+    starts = [match.end() for match in re.finditer(r"bedrock_service\.converse_json\(", source)]
+    assert starts
+    assert len(re.findall(r"async def call\(target\b", source)) == len(starts)
+    for start in starts:
+        # The call's own arguments end at the first line closing it.
+        arguments = source[start : source.index("\n        )", start)]
+        assert "target=target" in arguments, module
+    assert "run_metered(" in source
+
+
+def test_no_hunter_module_calls_bedrock_outside_those_sites():
+    callers = {path.stem for path in HUNTER.glob("*.py") if "converse_json(" in path.read_text(encoding="utf-8")}
+    assert callers == set(CALL_SITES)
+
+
+# --- R14: the user's key bills the user, not the budget ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_key_call_skips_the_budget_and_counts_on_the_key(async_client, bedrock):
+    account = await make_account(async_client, "aikey-budget")
+    key_id = await insert_ai_key(account.user_id, active=True, last_error="ai_key_throttled")
+    document_id = await make_master(async_client, account)
+
+    async with db_session() as db:
+        assert (await db.get(HunterDocument, uuid.UUID(document_id))).structured is not None
+    assert len(bedrock["calls"]) == 1 and bedrock["calls"][0]["target"].key_id == key_id
+    assert await _usage(account.user_id) == []
+    row = await _key(key_id)
+    assert (row.calls, row.input_tokens, row.output_tokens) == (1, 1000, 500)
+    assert row.last_used_at is not None and row.last_error is None
+
+    application_id = await make_application(account.user_id)
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    row = await _key(key_id)
+    assert (row.calls, row.input_tokens, row.output_tokens) == (2, 2000, 1000)
+    assert await _usage(account.user_id) == []
+
+
+# --- R15: fail with a code, never on the System key ----------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code, status", [
+    ("ai_key_refused", 502),
+    ("ai_key_throttled", 429),
+    ("ai_key_model_unavailable", 502),
+])
+async def test_a_key_failure_blocks_tailoring_with_its_code(async_client, bedrock, code, status):
+    account = await make_account(async_client, f"aikey-fail-{code[7:12]}")
+    await make_master(async_client, account)  # parsed on the System key, before any key is active
+    key_id = await insert_ai_key(account.user_id, active=True)
+    usage_before = [(u.calls, u.spent_micro_usd) for u in await _usage(account.user_id)]
+    bedrock["fail"] = code
+    application_id = await make_application(account.user_id)
+
+    response = await _tailor(async_client, account, application_id)
+    assert response.status_code == status and response.json()["detail"] == code
+    assert await _block_reason(application_id) == code
+    assert (await _key(key_id)).last_error == code
+    # One user-key attempt, no retry on the System key, nothing booked to the budget.
+    after_parse = bedrock["calls"][1:]
+    assert len(after_parse) == 1 and after_parse[0]["target"] is not None
+    assert [(u.calls, u.spent_micro_usd) for u in await _usage(account.user_id)] == usage_before
+
+
+@pytest.mark.asyncio
+async def test_a_key_that_cannot_read_documents_never_reaches_bedrock_for_a_parse(async_client, bedrock):
+    account = await make_account(async_client, "aikey-nodocs-route")
+    key_id = await insert_ai_key(account.user_id, active=True, reads_documents=False)
+    await make_master(async_client, account)  # the upload succeeds; its parse is deferred
+    assert bedrock["calls"] == []
+    assert (await _key(key_id)).last_error == "ai_key_no_documents"
+
+    application_id = await make_application(account.user_id)
+    response = await _tailor(async_client, account, application_id)
+    assert response.status_code == 502 and response.json()["detail"] == "ai_key_no_documents"
+    assert await _block_reason(application_id) == "ai_key_no_documents"
+    assert bedrock["calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_translating_an_unparsed_resume_keeps_the_key_code(async_client, bedrock):
+    account = await make_account(async_client, "aikey-nodocs-translate")
+    await insert_ai_key(account.user_id, active=True, reads_documents=False)
+    document_id = await make_master(async_client, account)  # its parse is deferred
+    response = await async_client.post(
+        "/api/hunter/translations",
+        json={"source": "document", "document_id": document_id, "target_lang": "fr"},
+        headers=account.headers,
+    )
+    assert response.status_code == 502 and response.json()["detail"] == "ai_key_no_documents"
+    assert bedrock["calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_key_that_will_not_open_fails_unreadable(async_client, bedrock):
+    account = await make_account(async_client, "aikey-seal-route")
+    await make_master(async_client, account)
+    key_id = await insert_ai_key(account.user_id, active=True)
+    async with db_session() as db:
+        row = await db.get(HunterAIKey, key_id)
+        row.version = 2  # the context binds the version: the seal no longer opens
+        await db.commit()
+    calls_before = len(bedrock["calls"])
+    application_id = await make_application(account.user_id)
+    response = await _tailor(async_client, account, application_id)
+    assert response.status_code == 502 and response.json()["detail"] == "ai_key_unreadable"
+    assert await _block_reason(application_id) == "ai_key_unreadable"
+    assert (await _key(key_id)).last_error == "ai_key_unreadable"
+    assert len(bedrock["calls"]) == calls_before
+
+
+@pytest.mark.asyncio
+async def test_a_key_failure_on_a_direct_feature_is_its_code(async_client, bedrock):
+    """The non-tailoring sites answer through `budget.as_http` too: a brief."""
+    account = await make_account(async_client, "aikey-brief")
+    application_id = await make_application(account.user_id)
+    await insert_ai_key(account.user_id, active=True)
+    bedrock["fail"] = "ai_key_throttled"
+    response = await async_client.post(
+        "/api/hunter/prep/briefs", json={"application_id": str(application_id), "include_wikipedia": False},
+        headers=account.headers,
+    )
+    assert response.status_code == 429 and response.json()["detail"] == "ai_key_throttled"
+    assert all(call["target"] is not None for call in bedrock["calls"])
+
+
+@pytest.mark.asyncio
+async def test_the_profile_budget_still_applies_to_the_system_key(async_client, bedrock):
+    """R17's other half: with no key active nothing changes - an exhausted
+    budget is still a 429 before Bedrock."""
+    account = await make_account(async_client, "aikey-budget-system")
+    await make_master(async_client, account)
+    await _zero_budget(account.user_id)
+    calls_before = len(bedrock["calls"])
+    application_id = await make_application(account.user_id)
+    response = await _tailor(async_client, account, application_id)
+    assert response.status_code == 429 and response.json()["detail"] == "ai_budget_exhausted"
+    assert len(bedrock["calls"]) == calls_before
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        assert profile.ai_daily_budget_usd == Decimal("5.00")

@@ -4,10 +4,16 @@ import time
 import logging
 import asyncio
 import threading
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from typing import AsyncGenerator, Callable, Dict, Any, Iterable, List, Optional
 
 import boto3
+import botocore.credentials
+import botocore.session
+import botocore.tokens
+from botocore.config import Config
+from botocore.exceptions import ClientError
 from server.config.resume_context import ABOUT_THIS_SITE, KEY_INFORMATION
 from server.config.bedrock import bedrock_config, bedrock_runtime
 from server.config.settings import (
@@ -16,6 +22,11 @@ from server.config.settings import (
     CHAT_STREAM_QUEUE_SIZE,
     DEFAULT_MODEL_ID,
     HUNTER_MODEL_ID,
+)
+from server.services.hunter.common import (
+    AI_KEY_MODEL_UNAVAILABLE,
+    AI_KEY_REFUSED,
+    AI_KEY_THROTTLED,
 )
 from server.utils.role_utils import ensure_alternating_roles
 
@@ -128,6 +139,145 @@ visitor asking what the site is built with is often reading the source alongside
 
 Always maintain a professional, concise, and engaging tone. Format output using clean Markdown syntax when helpful.
 """
+
+# Every Hunter `*_MAX_TOKENS` is at most this, and a user's own key must answer
+# a call this long before it is saved (ADR-030, probe call 1).
+HUNTER_LONGEST_ANSWER_TOKENS = 8000
+
+BEARER_TOKEN_VARIABLE = "AWS_BEARER_TOKEN_BEDROCK"
+
+_REFUSED_CODES = frozenset({
+    "AccessDeniedException", "UnrecognizedClientException", "ExpiredTokenException", "InvalidSignatureException",
+})
+_THROTTLED_CODES = frozenset({
+    "ThrottlingException", "ServiceQuotaExceededException", "ServiceUnavailableException", "TooManyRequestsException",
+})
+_MODEL_UNAVAILABLE_CODES = frozenset({"ResourceNotFoundException", "ValidationException", "ModelNotReadyException"})
+
+
+@dataclass(frozen=True)
+class BedrockTarget:
+    """A user's own Bedrock API key (ADR-030). Plaintext lives only for the call."""
+
+    key_id: uuid.UUID
+    api_key: str = field(repr=False)
+    region: str
+    model_id: str
+    reads_documents: bool
+
+
+class BedrockKeyError(Exception):
+    """A user-key call AWS refused; `.code` is an `ai_key_*` reason code."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _error_code(exc: ClientError) -> str:
+    return str((exc.response or {}).get("Error", {}).get("Code", ""))
+
+
+def map_key_error(exc: ClientError) -> Optional[str]:
+    """The `ai_key_*` code for a refused user-key call, or None when it is not
+    one AWS's answer pins on the key, the quota or the model."""
+    code = _error_code(exc)
+    if code in _REFUSED_CODES:
+        return AI_KEY_REFUSED
+    if code in _THROTTLED_CODES:
+        return AI_KEY_THROTTLED
+    if code in _MODEL_UNAVAILABLE_CODES:
+        return AI_KEY_MODEL_UNAVAILABLE
+    status = (exc.response or {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if status in (401, 403):
+        return AI_KEY_REFUSED
+    return None
+
+
+def _user_key_session(api_key: str) -> botocore.session.Session:
+    """A private botocore session that can only authenticate with `api_key`.
+
+    The token provider reads a dict of its own, never `os.environ`, so two
+    users' calls cannot race on a process-global variable. The credential
+    resolver has no providers at all, so the instance role (or any access key
+    in the environment) can never sign a user-key call: a missing token fails
+    with `NoAuthTokenError` instead of falling back to SigV4.
+    """
+    session = botocore.session.Session()
+    session.register_component("credential_provider", botocore.credentials.CredentialResolver(providers=[]))
+    environ = {BEARER_TOKEN_VARIABLE: api_key} if api_key else {}
+    session.register_component(
+        "token_provider",
+        botocore.tokens.TokenProviderChain(providers=[botocore.tokens.ScopedEnvTokenProvider(session, environ=environ)]),
+    )
+    return session
+
+
+def user_key_client(target: BedrockTarget):
+    """A bedrock-runtime client for one user-key call. Blocking (it builds a
+    botocore session): call it on the worker thread, with the call itself."""
+    # The endpoint is pinned and configured overrides (AWS_ENDPOINT_URL*, a
+    # config file's endpoint_url) are ignored: a user's key goes to AWS's own
+    # regional Bedrock endpoint and nowhere else.
+    return _user_key_session(target.api_key).create_client(
+        "bedrock-runtime",
+        region_name=target.region,
+        endpoint_url=f"https://bedrock-runtime.{target.region}.amazonaws.com",
+        config=bedrock_config.merge(
+            Config(auth_scheme_preference="httpBearerAuth", ignore_configured_endpoint_urls=True)
+        ),
+    )
+
+
+def _converse_with_key(target: BedrockTarget, request: Dict[str, Any]) -> Dict[str, Any]:
+    """One Converse call on the user's key. Blocking. A refusal AWS pins on
+    the key, its quota or the model becomes `BedrockKeyError`; anything else
+    (timeouts, connection errors) propagates unchanged."""
+    client = user_key_client(target)
+    try:
+        return client.converse(**{**request, "modelId": target.model_id})
+    except ClientError as exc:
+        code = map_key_error(exc)
+        if code is None:
+            raise
+        raise BedrockKeyError(code) from None
+
+
+def _minimal_pdf() -> bytes:
+    """A valid one-page PDF reading "Hunter probe", built with exact xref
+    offsets so a strict parser accepts it. Under 1 KB."""
+    stream = b"BT /F1 12 Tf 72 720 Td (Hunter probe) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += str(number).encode() + b" 0 obj\n" + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 " + str(len(objects) + 1).encode() + b"\n0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += b"trailer\n<< /Size " + str(len(objects) + 1).encode() + b" /Root 1 0 R >>\nstartxref\n"
+    out += str(xref).encode() + b"\n%%EOF\n"
+    return bytes(out)
+
+
+PROBE_PDF = _minimal_pdf()
+PROBE_SYSTEM = (
+    "You are checking that this model is reachable for a resume assistant. "
+    'Answer with the JSON object {"ok": true} and nothing else.'
+)
+PROBE_PROMPT = "Reply now."
+PROBE_DOCUMENT_PROMPT = "Reply with the words the attached document contains."
+PROBE_DOCUMENT_MAX_TOKENS = 16
+
 
 class BedrockService:
     """Service wrapper for AWS Bedrock runtime with prompt caching and streaming."""
@@ -347,6 +497,7 @@ class BedrockService:
         max_tokens: int,
         documents: Optional[List[Dict[str, Any]]] = None,
         system: Optional[str] = None,
+        target: Optional[BedrockTarget] = None,
     ) -> "ConverseJSONResult":
         """One non-streaming Converse call whose answer is a JSON document.
 
@@ -358,6 +509,12 @@ class BedrockService:
 
         Runs on a worker thread, like the streaming path, so the call never
         holds the event loop. Raises ValueError when the answer is not JSON.
+
+        `target` is the user's own Bedrock API key (ADR-030): the call then
+        runs on a private bearer-auth client in the key's region and on the
+        model the user named, and a refusal AWS pins on the key, its quota or
+        the model raises `BedrockKeyError`. Prompts and `max_tokens` stay the
+        caller's (server-owned) either way.
         """
         converse_messages = [
             {"role": message.get("role", "user"), "content": [{"text": str(message.get("content", ""))}]}
@@ -376,16 +533,81 @@ class BedrockService:
         }
         if system:
             request["system"] = [{"text": system}]
-        response = await asyncio.to_thread(self.client.converse, **request)
+        if target is None:
+            model_id = HUNTER_MODEL_ID
+            response = await asyncio.to_thread(self.client.converse, **request)
+        else:
+            model_id = target.model_id
+            # The client is built inside the worker thread too: a botocore
+            # session costs CPU the event loop should not pay.
+            response = await asyncio.to_thread(_converse_with_key, target, request)
         blocks = response.get("output", {}).get("message", {}).get("content", [])
         text = "".join(block.get("text", "") for block in blocks)
         usage = response.get("usage", {})
+        if response.get("stopReason") == "max_tokens":
+            # The answer was cut off, so its JSON is too; say so rather than
+            # leave only the ValueError below.
+            logger.warning(f"Converse JSON answer hit max_tokens={max_tokens} on {model_id}")
         return ConverseJSONResult(
             data=extract_json(text),
             input_tokens=int(usage.get("inputTokens", 0) or 0),
             output_tokens=int(usage.get("outputTokens", 0) or 0),
-            model_id=HUNTER_MODEL_ID,
+            model_id=model_id,
         )
+
+    async def probe_key(self, target: BedrockTarget) -> bool:
+        """Prove a user's key, region and model can do Hunter's work; return
+        whether the model reads documents (ADR-030).
+
+        Call 1 carries a system prompt and Hunter's longest answer ceiling,
+        and must succeed: every refusal raises `BedrockKeyError` (a
+        ValidationException as `ai_key_model_unavailable`). Call 2 attaches a
+        tiny PDF: success means the model reads documents, a
+        ValidationException means it does not, and any other refusal raises.
+        """
+        await asyncio.to_thread(
+            _converse_with_key,
+            target,
+            {
+                "messages": [{"role": "user", "content": [{"text": PROBE_PROMPT}]}],
+                "system": [{"text": PROBE_SYSTEM}],
+                "inferenceConfig": {"maxTokens": HUNTER_LONGEST_ANSWER_TOKENS, "temperature": 0.2},
+            },
+        )
+        document_request = {
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"document": {"format": "pdf", "name": "probe", "source": {"bytes": PROBE_PDF}}},
+                    {"text": PROBE_DOCUMENT_PROMPT},
+                ],
+            }],
+            "inferenceConfig": {"maxTokens": PROBE_DOCUMENT_MAX_TOKENS, "temperature": 0.2},
+        }
+        try:
+            await asyncio.to_thread(_probe_documents, target, document_request)
+        except _NoDocuments:
+            return False
+        return True
+
+
+class _NoDocuments(Exception):
+    pass
+
+
+def _probe_documents(target: BedrockTarget, request: Dict[str, Any]) -> None:
+    """Probe call 2: a ValidationException here means "no documents", not a
+    broken key, so it is told apart before the usual mapping."""
+    client = user_key_client(target)
+    try:
+        client.converse(**{**request, "modelId": target.model_id})
+    except ClientError as exc:
+        if _error_code(exc) == "ValidationException":
+            raise _NoDocuments() from None
+        code = map_key_error(exc)
+        if code is None:
+            raise
+        raise BedrockKeyError(code) from None
 
 
 @dataclass(frozen=True)

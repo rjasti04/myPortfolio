@@ -329,7 +329,14 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    add-form pattern and the follow-up-aware attention count took it to
    258.9 KiB JS and 37.9 KiB CSS. Same rule: rounded up to the next 2 KiB plus
    4 KiB of headroom - 264 KiB JS and 42 KiB CSS. */
-const HUNTER_BUDGETS_KIB = { js: 264, css: 42 };
+/* Own Bedrock API keys (2026-10-22, spec 2026-10-22-hunter-own-bedrock-keys,
+   ADR-030): the Profile tab's AI model section (hunter-ai-keys.js) took it to
+   268.3 KiB JS, CSS unchanged. Same rule: 274 KiB JS. */
+/* Job enrichment & UI pagination (2026-10-22): Auto-fill details button in
+   Next Steps and Review card, and client pagination for Next Steps, Applications
+   list and Kanban columns took it to 275.1 KiB JS. Same rule (round up to 2 KiB + 4 KiB):
+   280 KiB JS. */
+const HUNTER_BUDGETS_KIB = { js: 280, css: 42 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

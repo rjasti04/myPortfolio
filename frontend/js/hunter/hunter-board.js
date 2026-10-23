@@ -7,7 +7,8 @@
  *   approval card, and offers a labelled "Move to" <select> filled from the
  *   server's `allowed_moves` with a Move button: no drag and drop, and
  *   nothing happens on a mere change of the select. A move that closes the
- *   application confirms first. Columns stack on phones (hunter.css).
+ *   application, or un-applies it (Applied back to Applying), confirms first.
+ *   Columns stack on phones (hunter.css).
  * - `exportApplications()` fetches `GET /hunter/applications/export` through
  *   `authenticatedFetch` and saves the blob through a temporary
  *   <a download>, named from `Content-Disposition` when it is there.
@@ -17,7 +18,7 @@
 
 import { API_BASE } from "../analytics.js";
 import { authenticatedFetch } from "../auth.js";
-import { el, badge } from "../admin-ui.js";
+import { el, badge, pager } from "../admin-ui.js";
 import { announce, busy, button, confirmFirst, describeError, downloadBlob, field, nextId, select, send, showMessage } from "./hunter-api.js";
 import { BOARD_COLUMNS, boardColumn, statusLabel, statusTone } from "./hunter-labels.js";
 import { fitBadge } from "./hunter-ui.js";
@@ -127,26 +128,65 @@ export function exportRow({ onDenied = null } = {}) {
   return wrap;
 }
 
+export const KANBAN_COLUMN_LIMIT = 5;
+const columnOffsets = new Map();
+
+export function resetColumnOffsets() {
+  columnOffsets.clear();
+}
+
+function renderColumn(column, options) {
+  const section = el("section", "hunter-column");
+  section.dataset.column = column.id;
+  const headingId = nextId("hunter-kanban-col");
+  const head = el("h3", "hunter-column-title");
+  head.id = headingId;
+  head.append(el("span", "", column.title), el("span", "hunter-count", String(column.count)));
+  section.setAttribute("aria-labelledby", headingId);
+  const list = el("ul", "hunter-column-list");
+
+  const total = column.items.length;
+  let offset = columnOffsets.get(column.id) || 0;
+  if (offset >= total && total > 0) {
+    offset = Math.max(0, Math.floor((total - 1) / KANBAN_COLUMN_LIMIT) * KANBAN_COLUMN_LIMIT);
+  } else if (!total) {
+    offset = 0;
+  }
+  columnOffsets.set(column.id, offset);
+
+  const pagedItems = column.items.slice(offset, offset + KANBAN_COLUMN_LIMIT);
+  for (const item of pagedItems) list.appendChild(renderCard(item, options));
+  if (!column.items.length) list.appendChild(el("li", "hunter-hint", "Nothing here."));
+  section.append(head, list);
+
+  if (total > KANBAN_COLUMN_LIMIT) {
+    section.appendChild(
+      pager({
+        offset,
+        limit: KANBAN_COLUMN_LIMIT,
+        total,
+        noun: `${column.title} cards`,
+        compact: true,
+        onChange: (next) => {
+          columnOffsets.set(column.id, next);
+          section.replaceWith(renderColumn(column, options));
+        },
+      })
+    );
+  }
+  return section;
+}
+
 /**
- * The board. `options`: { name(item), age(item), onOpen(id), onMoved(text),
- * onDenied() }.
+ * The board. `options`: { name(item), age(item), onOpen(id),
+ * onMoved(text, id, detail), onDenied() }; `detail` is the move's
+ * `ApplicationDetailOut`, whose `allowed_actions` says whether Undo is offered.
  */
 export function renderKanban(data, options) {
   const board = el("div", "hunter-board hunter-kanban");
   const grid = el("div", "hunter-board-columns");
   for (const column of columnsOf(data.items || [], data.counts || {})) {
-    const section = el("section", "hunter-column");
-    section.dataset.column = column.id;
-    const headingId = nextId("hunter-kanban-col");
-    const head = el("h3", "hunter-column-title");
-    head.id = headingId;
-    head.append(el("span", "", column.title), el("span", "hunter-count", String(column.count)));
-    section.setAttribute("aria-labelledby", headingId);
-    const list = el("ul", "hunter-column-list");
-    for (const item of column.items) list.appendChild(renderCard(item, options));
-    if (!column.items.length) list.appendChild(el("li", "hunter-hint", "Nothing here."));
-    section.append(head, list);
-    grid.appendChild(section);
+    grid.appendChild(renderColumn(column, options));
   }
   board.appendChild(grid);
   return board;
@@ -199,7 +239,16 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
       return;
     }
     choice.removeAttribute("aria-invalid");
-    if (CLOSING_MOVES.has(to)) {
+    if (item.status === "submitted" && to === "awaiting_submission") {
+      // Un-apply (R13): the server drops the submission record and the
+      // sealed answers snapshot, so it asks first.
+      const ok = await confirmFirst({
+        title: "Move back to Applying?",
+        body: "This removes the record that you applied and the saved copy of the answers. The tailored resume stays.",
+        confirmLabel: "Move back",
+      });
+      if (!ok) return;
+    } else if (CLOSING_MOVES.has(to)) {
       const ok = await confirmFirst({
         title: `Move to ${statusLabel(to)}?`,
         body: "This closes the application. It moves to Closed.",
@@ -218,7 +267,7 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
       showMessage(slot, result.message, "error");
       return;
     }
-    await onMoved(`Moved ${title} to ${statusLabel(to)}.`, item.id);
+    await onMoved(`Moved ${title} to ${statusLabel(to)}.`, item.id, result.data);
   });
   entry.appendChild(form);
   return entry;

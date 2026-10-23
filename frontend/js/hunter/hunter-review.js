@@ -14,7 +14,9 @@
  * click fetches them from `GET /hunter/answers`.
  *
  * The buttons are the card's `allowed_actions` and nothing else, and the
- * outcome list is its `allowed_outcomes`. Every write carries the
+ * outcome list is its `allowed_outcomes`. A closed job's "Reopen as" list is
+ * its `allowed_moves`, and "Undo last move" reverses a board move or a skip
+ * made in the last ten minutes. Every write carries the
  * application's `version`, so a change made elsewhere is a 409 here rather
  * than a silent overwrite; on one the card reloads. A failed tailoring reloads
  * too, because the server parks the application in `needs_input`.
@@ -25,14 +27,17 @@
  * until submission the card says who submits, from `executor`.
  *
  * Phase 3 (R117, R122, R123, R125): under the facts, a slot holds
- * "Practice for this interview" (opens Prep for this application), "You know
- * N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
+ * "You know N people at {company}" (`GET /hunter/contacts?company_key=`, only when N > 0;
  * opens Network filtered to that company) and the sponsor chip from
  * `GET /hunter/sponsors/lookup?application_id=` with its source and fiscal
  * year and the server's disclaimer. The lookups start after the card's first
  * render and fill the slot when they answer; a failed one shows nothing, as
  * does a lookup with no sponsor data loaded. The contacts lookup uses the
  * application's own `company_key`, so it never waits on the sponsor lookup.
+ *
+ * The root is a modal dialog (`role="dialog"`, `aria-modal`, named by the
+ * title): while it is open every sibling up to <body> is `inert`, live regions
+ * and body-level layers (confirm, toasts) excepted, and close gives them back.
  *
  * Esc is handled on the card itself, never on `document`, so it does not
  * fight the page's other Esc handlers, and focus goes back to the tile or
@@ -73,6 +78,7 @@ import {
   statusTone,
   vendorLabel,
 } from "./hunter-labels.js";
+import { fitBadge } from "./hunter-ui.js";
 
 /* The four kinds `tailor.py` writes into a diff item, and the event types and
    actors `pipeline.record_event()` stores. Local until hunter-labels.js
@@ -89,7 +95,7 @@ const ACTORS = { user: "you", system: "Hunter", mail: "your email", worker: "Hun
 const OUTCOMES = ["responded", "interviewing", "offer", "rejected", "withdrawn"];
 const CONFIRMED_OUTCOMES = new Set(["rejected", "withdrawn"]);
 const OUTCOME_STATUSES = new Set(["submitted", "responded", "interviewing", "offer"]);
-const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "skip"];
+const ACTION_ORDER = ["resolve_uncertain", "approve", "unschedule", "tailor", "applied", "outcome", "reopen", "undo", "skip"];
 /* `ApplicationDetailOut.executor` values for which Hunter submits (R55). */
 const BOT_EXECUTORS = new Set(["form_bot", "portal_bot"]);
 /* Statuses where who submits is still ahead. */
@@ -137,6 +143,32 @@ export function createReview(root, ctx) {
    *  re-renders: `{ id, sponsor, contacts }`. */
   let lookups = { id: null, sponsor: null, contacts: null };
   const messages = el("div", "hunter-msg-slot");
+  /** What `holdBackground()` made inert, so close gives back exactly that. */
+  let inerted = [];
+
+  // A modal drawer: the page behind it is out of reach while it is open.
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+
+  /** Every sibling on the way up to <body> goes inert. Body-level layers (the
+   *  confirm dialog, toasts, step-up) stay live, and so do live regions, so an
+   *  announcement made while the card is open is still heard. */
+  function holdBackground() {
+    if (inerted.length) return;
+    for (let node = root; node.parentElement && node.parentElement !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling === node || sibling.hasAttribute("inert")) continue;
+        if (sibling.matches('[aria-live], [role="status"], [role="alert"]')) continue;
+        sibling.setAttribute("inert", "");
+        inerted.push(sibling);
+      }
+    }
+  }
+
+  function releaseBackground() {
+    for (const node of inerted) node.removeAttribute("inert");
+    inerted = [];
+  }
 
   root.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !root.hidden) {
@@ -196,7 +228,10 @@ export function createReview(root, ctx) {
     lookups = { id: null, sponsor: null, contacts: null };
     root.replaceChildren();
     root.removeAttribute("aria-busy");
+    root.removeAttribute("aria-labelledby");
     root.hidden = true;
+    // Before the focus return: an inert tile cannot take focus.
+    releaseBackground();
     if (owned && id) returnFocus(id);
   }
 
@@ -213,7 +248,10 @@ export function createReview(root, ctx) {
     const heading = built.node.querySelector(".admin-card-title");
     heading.classList.add("hunter-review-title");
     heading.tabIndex = -1;
-    return { ...built, heading };
+    heading.id = "hunter-review-title";
+    root.setAttribute("aria-labelledby", heading.id);
+    const head = built.node.querySelector(".admin-card-head");
+    return { ...built, head, heading };
   }
 
   /** Loading and error both keep Close and offer Retry, which refetches. */
@@ -238,6 +276,7 @@ export function createReview(root, ctx) {
     if (fresh && from?.dataset?.applicationId) originClass = from.className;
     currentId = id;
     root.hidden = false;
+    holdBackground();
     root.setAttribute("aria-busy", "true");
     if (fresh) {
       detail = null;
@@ -339,9 +378,10 @@ export function createReview(root, ctx) {
     return list;
   }
 
-  function renderDiff(pkg) {
-    const section = el("section", "hunter-review-section");
-    section.append(
+  function renderDiffHead(pkg) {
+    const bar = el("div", "hunter-diff-bar");
+    const meta = el("div", "hunter-diff-meta");
+    meta.append(
       el("h3", "hunter-subtitle", "Resume changes"),
       el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`)
     );
@@ -354,7 +394,12 @@ export function createReview(root, ctx) {
         else showMessage(messages, result.message, "error");
       })
     );
-    section.appendChild(download);
+    bar.append(meta, download);
+    return bar;
+  }
+
+  function renderDiff(pkg) {
+    const section = el("section", "hunter-review-section");
     const diff = pkg.diff || [];
     if (!diff.length) {
       section.appendChild(el("p", "admin-muted", "No changes from the base resume."));
@@ -377,8 +422,8 @@ export function createReview(root, ctx) {
     const boxes = [];
     const claims = pkg.unverified_claims || [];
     if (!claims.length) {
-      const shield = el("div", "hunter-claims-shield admin-badge admin-badge--ok");
-      shield.append(icon("shield-halved"), el("span", "", "100% Grounded in Master"));
+      const shield = el("div", "hunter-claims-shield admin-badge admin-badge--info");
+      shield.append(icon("shield-halved"), el("span", "", "Every change traces to your resume"));
       return { node: shield, boxes, countId: null };
     }
     const fieldset = el("fieldset", "hunter-claims");
@@ -414,7 +459,7 @@ export function createReview(root, ctx) {
     }
     sync();
     if (claims.length > 1) {
-      const verifyAll = button("Confirm all claims", { iconName: "circle-check", variant: "quiet" });
+      const verifyAll = button("I've read them all — confirm all", { iconName: "circle-check", variant: "quiet" });
       verifyAll.className = "hunter-claims-all admin-btn admin-btn--quiet";
       verifyAll.addEventListener("click", () => {
         for (const box of boxes) {
@@ -430,8 +475,21 @@ export function createReview(root, ctx) {
     return { node: fieldset, boxes, countId: count.id };
   }
 
+  /** Shown, the value sits beside Hide, which takes it out of the DOM again
+   *  and puts the masked dots and Show back, as the Answers tab does. */
   function revealButton(row) {
     const reveal = button("Show answer", { iconName: "eye", label: `Show answer: ${row.question_text}` });
+    const shown = (value) => {
+      const wrap = el("span", "hunter-answer-shown");
+      const hide = button("Hide", { iconName: "eye-slash", label: `Hide answer: ${row.question_text}` });
+      hide.addEventListener("click", () => {
+        const again = revealButton(row);
+        wrap.replaceWith(again);
+        again.focus();
+      });
+      wrap.append(el("span", "hunter-answer-value", value), hide);
+      return wrap;
+    };
     reveal.addEventListener("click", () =>
       busy(reveal, async () => {
         const result = await send(`${API_BASE}/hunter/answers`);
@@ -445,7 +503,7 @@ export function createReview(root, ctx) {
         }
         const items = (result.data?.items || []).filter((answer) => answer.question_key === row.question_key);
         const answer = items.find((item) => item.scope === "global") || items[0];
-        reveal.replaceWith(el("span", "hunter-answer-value", answer ? formatValue(answer.value) : "No saved answer"));
+        reveal.replaceWith(shown(answer ? formatValue(answer.value) : "No saved answer"));
       })
     );
     return reveal;
@@ -472,7 +530,7 @@ export function createReview(root, ctx) {
       if (row.answer_mode === "decline") body.appendChild(el("span", "admin-muted", "Declined to answer"));
       else if (row.sensitivity === "special" || row.masked) {
         const kms = el("span", "hunter-kms-pill admin-badge admin-badge--muted");
-        kms.append(icon("lock"), el("span", "", "KMS Sealed"));
+        kms.append(icon("lock"), el("span", "", "Private"));
         body.append(el("span", "hunter-masked", "••••••"), kms, revealButton(row));
       } else if (row.answer_mode === "ask") body.appendChild(el("span", "admin-muted", "You answer this on the form"));
       else body.appendChild(el("span", "hunter-answer-value", formatValue(row.value)));
@@ -485,7 +543,7 @@ export function createReview(root, ctx) {
 
   /** The next-step panel: what to do now, then the actions, main one first. */
   function renderNextStep(claims) {
-    const { application, package: pkg, allowed_actions: allowed = [] } = detail;
+    const { application, posting, package: pkg, allowed_actions: allowed = [] } = detail;
     const { id, version, status } = application;
     const primary = primaryAction(status, allowed);
     const variant = (name) => (name === primary ? "primary" : "quiet");
@@ -515,8 +573,20 @@ export function createReview(root, ctx) {
         const approve = button("Approve", { variant: variant("approve"), iconName: "check" });
         approve.id = "hunter-approve";
         if (claims.countId) approve.setAttribute("aria-describedby", claims.countId);
+        // The claims sit below the diff, so a disabled Approve says why and
+        // takes the user to the first claim still unticked.
+        const jump = button("", { variant: "quiet", iconName: "arrow-down" });
+        jump.classList.add("hunter-claims-jump");
+        jump.addEventListener("click", () => {
+          const first = claims.boxes.find((box) => !box.checked);
+          first?.scrollIntoView?.({ block: "center" });
+          first?.focus();
+        });
         const sync = () => {
-          approve.disabled = claims.boxes.some((box) => !box.checked);
+          const left = claims.boxes.filter((box) => !box.checked).length;
+          approve.disabled = left > 0;
+          jump.hidden = left === 0;
+          jump.querySelector("span:last-child").textContent = `Confirm ${left} ${left === 1 ? "claim" : "claims"} first`;
         };
         claims.boxes.forEach((box) => box.addEventListener("change", sync));
         sync();
@@ -534,7 +604,10 @@ export function createReview(root, ctx) {
             { btn: approve }
           )
         );
-        return approve;
+        if (!claims.boxes.length) return approve;
+        const wrap = el("div", "hunter-action-row hunter-approve-row");
+        wrap.append(approve, jump);
+        return wrap;
       },
 
       unschedule() {
@@ -618,16 +691,51 @@ export function createReview(root, ctx) {
           jd.minLength = 50;
           jd.maxLength = 200000;
           jd.required = true;
+          const isLinkedIn =
+            posting?.target === "linkedin" ||
+            posting?.canonical_url?.includes("linkedin") ||
+            posting?.shared_url?.includes("linkedin");
+          const autoBtn = isLinkedIn
+            ? button("Auto-fill from LinkedIn", {
+                iconName: "rotate-right",
+                variant: "quiet",
+                label: "Fetch job description and title from LinkedIn",
+              })
+            : null;
+          if (autoBtn) {
+            autoBtn.id = "hunter-enrich-single-btn";
+            autoBtn.classList.add("hunter-enrich-single-btn");
+            autoBtn.addEventListener("click", () => {
+              act(
+                `${API_BASE}/hunter/enrich`,
+                { application_id: id },
+                "Job details fetched from LinkedIn.",
+                { btn: autoBtn, reload: true }
+              );
+            });
+          }
           form.appendChild(
-            field("Job description", jd, { hint: "Hunter could not fetch this posting. Paste its description (50 characters or more)." })
+            field("Job description", jd, {
+              hint: "Hunter could not fetch this posting. Paste its description (50 characters or more), or auto-fill directly from LinkedIn.",
+            })
           );
+          if (autoBtn) form.appendChild(autoBtn);
         }
+        const formId = `hunter-tailor-form-${id}`;
+        form.id = formId;
         const submitBtn = button(pkg ? "Re-tailor" : "Tailor resume", {
           variant: variant("tailor"),
           iconName: "wand-magic-sparkles",
           type: "submit",
         });
-        form.appendChild(submitBtn);
+        submitBtn.setAttribute("form", formId);
+        submitBtn.addEventListener("click", () => {
+          if (typeof form.requestSubmit === "function") {
+            form.requestSubmit(submitBtn);
+          } else {
+            form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          }
+        });
         form.addEventListener("submit", (event) => {
           event.preventDefault();
           const body = { version };
@@ -650,7 +758,8 @@ export function createReview(root, ctx) {
             reload: true,
           });
         });
-        return form;
+        section.appendChild(form);
+        return submitBtn;
       },
 
       applied() {
@@ -695,6 +804,32 @@ export function createReview(root, ctx) {
         return form;
       },
 
+      reopen() {
+        const moves = Array.isArray(application.allowed_moves) ? application.allowed_moves : [];
+        if (!moves.length) return null;
+        const form = el("form", "hunter-form hunter-form--inline");
+        const target = select(moves.map((value) => [value, statusLabel(value)]), moves[0], { name: "to" });
+        const go = button("Reopen", { variant: variant("reopen"), iconName: "rotate-right", type: "submit" });
+        form.append(field("Reopen as", target), go);
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const to = target.value;
+          act(`${API_BASE}/hunter/applications/${id}/move`, { to, version }, `Reopened as ${statusLabel(to)}.`, {
+            form,
+            btn: go,
+          });
+        });
+        return form;
+      },
+
+      undo() {
+        const undo = button("Undo last move", { iconName: "rotate-left" });
+        undo.addEventListener("click", () =>
+          act(`${API_BASE}/hunter/applications/${id}/undo`, { version }, "Move undone.", { btn: undo })
+        );
+        return undo;
+      },
+
       skip() {
         const skip = button("Skip", { iconName: "times" });
         skip.addEventListener("click", async () => {
@@ -712,7 +847,7 @@ export function createReview(root, ctx) {
       if (!allowed.includes(name)) continue;
       const node = builders[name]();
       if (!node) continue;
-      if (name === primary || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
+      if ((name === primary && name !== "tailor") || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
       else row.appendChild(node);
     }
     if (row.childNodes.length) section.appendChild(row);
@@ -784,18 +919,8 @@ export function createReview(root, ctx) {
   /** Fills `slot` from what has answered so far for the open application. */
   function fillExtras(slot) {
     if (!slot || lookups.id !== currentId) return;
-    const id = currentId;
     const nodes = [];
     const links = el("div", "hunter-action-row hunter-review-links");
-    if (typeof ctx.openPrep === "function") {
-      const practice = button("Practice for this interview", { iconName: "dumbbell" });
-      practice.classList.add("hunter-review-practice");
-      practice.addEventListener("click", () => {
-        close();
-        ctx.openPrep(id);
-      });
-      links.appendChild(practice);
-    }
     const known = lookups.contacts;
     if (known && known.count > 0 && typeof ctx.openNetwork === "function") {
       const who = known.count === 1 ? "1 person" : `${known.count.toLocaleString()} people`;
@@ -844,17 +969,17 @@ export function createReview(root, ctx) {
     const href = safeHref(posting?.apply_url || application.apply_url) || safeHref(posting?.canonical_url) || safeHref(posting?.shared_url);
     const host = hostOf(href);
     const title = posting?.title || application.title || (host ? `Job at ${host}` : "Untitled job");
-    const { node, body } = frame(title);
+    const { node, head, body } = frame(title);
 
     const facts = el("p", "hunter-facts");
     const company = posting?.company || application.company;
     if (company) facts.appendChild(el("span", "hunter-company", company));
     facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
     if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
-    if (application.fit_score !== null && application.fit_score !== undefined) {
-      facts.appendChild(el("span", "", `Fit ${application.fit_score}`));
-    }
-    if (application.ghosted) facts.appendChild(badge("Ghosted", "muted"));
+    const fit = fitBadge(application.fit_score);
+    if (fit) facts.appendChild(fit);
+    // "No reply", as the status board says it.
+    if (application.ghosted) facts.appendChild(badge("No reply", "muted"));
     if (href) {
       const link = el("a", "hunter-link");
       link.href = href;
@@ -863,16 +988,22 @@ export function createReview(root, ctx) {
       link.append(el("span", "", "Open posting"), icon("arrow-up-right-from-square"));
       facts.appendChild(link);
     }
-    body.appendChild(facts);
+    head.appendChild(facts);
     const extras = el("div", "hunter-review-extras");
     body.appendChild(extras);
 
     const claims = pkg ? renderClaims(pkg) : { node: null, boxes: [], countId: null };
-    body.appendChild(renderNextStep(claims));
+    // Only the next step stays pinned, and CSS unpins it when it holds a form,
+    // so it can never cover the diff on a short screen.
+    const sticky = el("div", "hunter-review-sticky");
+    sticky.appendChild(renderNextStep(claims));
     if (pkg) {
+      body.appendChild(sticky);
+      body.appendChild(renderDiffHead(pkg));
       body.appendChild(renderDiff(pkg));
       if (claims.node) body.appendChild(claims.node);
     } else {
+      body.appendChild(sticky);
       body.appendChild(el("p", "admin-muted", "No tailored resume yet."));
     }
     body.appendChild(renderAnswers(plan));

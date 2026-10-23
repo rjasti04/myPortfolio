@@ -31,14 +31,24 @@ describe('approval card', () => {
 
     const approve = root.querySelector('#hunter-approve');
     const boxes = root.querySelectorAll('.hunter-claims input[type="checkbox"]');
+    const jump = root.querySelector('.hunter-claims-jump');
     assert.equal(boxes.length, 2);
     assert.equal(approve.disabled, true);
+    // A disabled Approve says why and leads to the first unticked claim.
+    assert.equal(jump.hidden, false);
+    assert.equal(jump.textContent.trim(), 'Confirm 2 claims first');
+    click(jump);
+    assert.equal(document.activeElement, boxes[0]);
     boxes[0].checked = true;
     boxes[0].dispatchEvent(new dom.window.Event('change'));
     assert.equal(approve.disabled, true, 'one tick of two is not enough');
+    assert.equal(jump.textContent.trim(), 'Confirm 1 claim first');
+    click(jump);
+    assert.equal(document.activeElement, boxes[1]);
     boxes[1].checked = true;
     boxes[1].dispatchEvent(new dom.window.Event('change'));
     assert.equal(approve.disabled, false);
+    assert.equal(jump.hidden, true);
 
     click(approve);
     await settle();
@@ -70,6 +80,14 @@ describe('approval card', () => {
     await settle();
     assert.equal(find('GET', '/api/hunter/answers').length, 1);
     assert.equal(answers[2].querySelector('.hunter-answer-value').textContent, 'Prefer not to say');
+    assert.match(answers[2].textContent, /Private/);
+    assert.doesNotMatch(root.textContent, /KMS/, 'no infrastructure name on the card');
+
+    // Hide takes the value out of the DOM again and puts Show back, focused.
+    click(byText(answers[2], 'button', 'Hide'));
+    assert.ok(!root.textContent.includes('Prefer not to say'));
+    const show = byText(answers[2], 'button', 'Show answer');
+    assert.equal(document.activeElement, show);
   });
 
   it('reloads on snapshot_mismatch and says why', async () => {
@@ -185,6 +203,7 @@ describe('review card layout (R35)', () => {
     const { root } = await openCard(detail());
     assert.equal(root.querySelector('.hunter-review-title').textContent, 'Staff Data Engineer');
     const facts = root.querySelector('.hunter-facts');
+    assert.ok(root.querySelector('.admin-card-head .hunter-facts'), 'hunter-facts is part of admin-card-head as secondary header');
     assert.match(facts.textContent, /Acme/);
     assert.match(facts.textContent, /Ready for review/);
     assert.match(facts.textContent, /Greenhouse/);
@@ -207,6 +226,56 @@ describe('review card layout (R35)', () => {
     assert.equal(root.querySelector('.hunter-review-title').textContent, 'Job at boards.greenhouse.io');
   });
 
+  it('is a modal dialog named by its title, with the page behind it inert until it closes', async () => {
+    route('GET /api/hunter/applications/app1', () => ok(detail()));
+    const shell = container();
+    const behind = document.createElement('button');
+    behind.className = 'hunter-tile-btn';
+    behind.dataset.applicationId = 'app1';
+    const live = document.createElement('p');
+    live.setAttribute('aria-live', 'polite');
+    const host = document.createElement('div');
+    shell.append(behind, live, host);
+    behind.focus();
+    const outside = container();
+    await createReview(host, {}).open('app1');
+
+    assert.equal(host.getAttribute('role'), 'dialog');
+    assert.equal(host.getAttribute('aria-modal'), 'true');
+    assert.equal(host.getAttribute('aria-labelledby'), host.querySelector('.hunter-review-title').id);
+    assert.equal(behind.hasAttribute('inert'), true, 'the page behind the card is out of reach');
+    assert.equal(live.hasAttribute('inert'), false, 'a live region stays audible');
+    assert.equal(outside.hasAttribute('inert'), false, 'body-level layers (confirm, toasts) stay live');
+
+    click(byText(host, 'button', 'Close'));
+    assert.equal(host.hidden, true);
+    assert.equal(behind.hasAttribute('inert'), false, 'closing gives the page back');
+    assert.equal(document.activeElement, behind, 'inert is lifted before focus returns to the tile');
+    shell.remove();
+    outside.remove();
+  });
+
+  it('shows fit as the board does, and "No reply" for a ghosted job', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.application.ghosted = true;
+    }));
+    const facts = root.querySelector('.hunter-facts');
+    assert.ok(facts.querySelector('.hunter-fit'), 'the toned fit badge');
+    assert.match(facts.textContent, /Fit 88\/100/);
+    assert.match(facts.textContent, /No reply/);
+    assert.doesNotMatch(facts.textContent, /Ghosted/);
+  });
+
+  it('says a package with no unverified claims traces to the resume, in plain words', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.package.unverified_claims = [];
+    }));
+    const shield = root.querySelector('.hunter-claims-shield');
+    assert.equal(shield.textContent, 'Every change traces to your resume');
+    assert.equal(root.querySelector('.hunter-claims-jump'), null, 'nothing to jump to');
+    assert.equal(root.querySelector('#hunter-approve').disabled, false);
+  });
+
   it('says "Waiting on" only in needs_input, as a warning that does not alert', async () => {
     const ready = await openCard(detail((value) => {
       value.application.block_reason = 'ai_busy';
@@ -225,6 +294,42 @@ describe('review card layout (R35)', () => {
 });
 
 describe('resume changes (R35)', () => {
+  it('pins only the next step; the resume diff header scrolls with the diff', async () => {
+    const { root } = await openCard(detail());
+    const sticky = root.querySelector('.hunter-review-sticky');
+    assert.ok(sticky, 'sticky container wraps the next step');
+    assert.ok(sticky.querySelector('.hunter-next'), 'hunter-next is inside sticky');
+    assert.equal(sticky.querySelector('.hunter-diff-bar'), null, 'the diff bar is not pinned');
+
+    const diffBar = root.querySelector('.hunter-diff-bar');
+    assert.equal(sticky.nextElementSibling, diffBar, 'the diff bar follows the pinned next step');
+    assert.equal(diffBar.querySelector('.hunter-subtitle').textContent, 'Resume changes');
+    assert.match(diffBar.querySelector('.hunter-hint').textContent, /tailored\.pdf · L3/);
+    const download = diffBar.querySelector('.admin-btn.admin-btn--quiet');
+    assert.ok(download, 'download button is quiet admin-btn');
+    assert.match(download.textContent, /Download tailored resume/);
+  });
+
+  it('places Re-tailor and Skip buttons side-by-side in hunter-action-row', async () => {
+    route('POST /api/hunter/applications/app1/tailor', ok({}));
+    const { root } = await openCard(detail((val) => {
+      val.allowed_actions = ['tailor', 'skip'];
+    }));
+    const row = root.querySelector('.hunter-next .hunter-action-row');
+    assert.ok(row, 'action row is present');
+    const retailor = byText(row, 'button', 'Re-tailor');
+    const skip = byText(row, 'button', 'Skip');
+    assert.ok(retailor, 'Re-tailor button is in action row');
+    assert.ok(skip, 'Skip button is in action row');
+    assert.equal(retailor.parentElement, row);
+    assert.equal(skip.parentElement, row);
+    assert.equal(retailor.getAttribute('form'), 'hunter-tailor-form-app1');
+
+    click(retailor);
+    await settle();
+    assert.equal(find('POST', '/api/hunter/applications/app1/tailor').length, 1);
+  });
+
   it('labels each item by section, changed first, unchanged in a closed <details>', async () => {
     const { root } = await openCard(detail());
     const sections = [...root.querySelectorAll('.hunter-diff-section')].map((node) => node.textContent);
@@ -593,7 +698,7 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     await createReview(root, { openPrep: () => {}, openNetwork: () => {} }).open('app1');
     assert.ok(root.querySelector('.hunter-review-title'), 'the card is up');
     assert.equal(root.querySelector('.hunter-sponsor'), null);
-    assert.ok(root.querySelector('.hunter-review-practice'), 'Practice needs no lookup');
+    assert.equal(root.querySelector('.hunter-review-people'), null, 'contacts wait on lookup');
     release();
     await settle();
     assert.ok(root.querySelector('.hunter-sponsor'));
@@ -641,7 +746,7 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     assert.equal(card.root.querySelector('[role="alert"]'), null, 'advisory: a failed lookup says nothing');
   });
 
-  it('links "You know N people" to Network filtered by company_key, and Practice to Prep', async () => {
+  it('links "You know N people" to Network filtered by company_key', async () => {
     const { root, opened, first } = await openWith();
     await first;
     await settle();
@@ -651,12 +756,6 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     click(people);
     assert.deepEqual(opened.network, [{ company_key: 'acme', company: 'Acme' }]);
     assert.equal(root.hidden, true, 'the card closes');
-
-    const again = await openWith();
-    await again.first;
-    await settle();
-    click(byText(again.root, 'button', 'Practice for this interview'));
-    assert.deepEqual(again.opened.prep, ['app1']);
   });
 
   it('says nothing about people when there are none', async () => {
@@ -674,5 +773,62 @@ describe('Phase 3 links and sponsor chip (R122, R123, R125)', () => {
     await settle();
     assert.equal(find('GET', '/api/hunter/sponsors/lookup').length, 1);
     assert.ok(root.querySelector('.hunter-sponsor'));
+  });
+});
+
+/* R15 (.claude/specs/2026-10-22-hunter-board-corrections.md): "Undo last
+   move" and "Reopen as" on the card, both through its act(). */
+describe('undo and reopen on the card (R15)', () => {
+  const closed = (status, moves, actions = ['reopen']) => detail((value) => {
+    value.application.status = status;
+    value.application.allowed_moves = moves;
+    value.package = null;
+    value.allowed_actions = actions;
+  });
+
+  it('offers "Undo last move" only when allowed, posts the version and reloads with a note', async () => {
+    route('POST /api/hunter/applications/app1/undo', ok({}));
+    const none = await openCard(closed('interviewing', ['offer'], ['outcome']));
+    assert.equal(byText(none.root, 'button', 'Undo last move'), undefined);
+
+    const { root } = await openCard(closed('skipped', ['queued'], ['reopen', 'undo']));
+    const loads = find('GET', '/api/hunter/applications/app1').length;
+    click(byText(root, 'button', 'Undo last move'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/undo')[0]), { version: 3 });
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, loads + 1, 'the card reloaded');
+    assert.match(root.querySelector('.hunter-msg--ok').textContent, /Move undone\./);
+  });
+
+  it('reloads the card on undo_not_available and says why in words', async () => {
+    route('POST /api/hunter/applications/app1/undo', fail(409, 'undo_not_available'));
+    const { root } = await openCard(closed('skipped', ['queued'], ['reopen', 'undo']));
+    const loads = find('GET', '/api/hunter/applications/app1').length;
+    click(byText(root, 'button', 'Undo last move'));
+    await settle();
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, loads + 1, 'the card reloaded');
+    assert.match(root.querySelector('[role="alert"]').textContent, /can no longer be undone/);
+  });
+
+  it('reopens a closed job through a labelled "Reopen as" select of status labels', async () => {
+    route('POST /api/hunter/applications/app1/move', ok({}));
+    const { root } = await openCard(closed('rejected', ['submitted', 'interviewing', 'withdrawn']));
+    const choice = root.querySelector('.hunter-actions form.hunter-form--inline select[name="to"]');
+    assert.equal(document.querySelector(`label[for="${choice.id}"]`).textContent, 'Reopen as');
+    assert.deepEqual([...choice.options].map((option) => [option.value, option.textContent]),
+      [['submitted', 'Submitted'], ['interviewing', 'Interviewing'], ['withdrawn', 'Withdrawn']]);
+    choice.value = 'interviewing';
+    submit(choice.form);
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/applications/app1/move')[0]), { to: 'interviewing', version: 3 });
+    assert.match(root.querySelector('.hunter-msg--ok').textContent, /Reopened as Interviewing\./);
+  });
+
+  it('offers no Reopen form without allowed_moves or without the action', async () => {
+    const empty = await openCard(closed('skipped', []));
+    assert.equal(empty.root.querySelector('select[name="to"]'), null);
+    assert.equal(byText(empty.root, 'button', 'Reopen'), undefined);
+    const notAllowed = await openCard(closed('skipped', ['queued'], []));
+    assert.equal(notAllowed.root.querySelector('select[name="to"]'), null);
   });
 });

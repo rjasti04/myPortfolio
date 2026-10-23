@@ -56,7 +56,7 @@ class HunterProfile(TimestampMixin, Base):
     per_company_cap_30d = Column(Integer, nullable=False, default=2, server_default=sa.text("2"))
     max_open_per_company = Column(Integer, nullable=False, default=3, server_default=sa.text("3"))
     max_ready_backlog = Column(Integer, nullable=False, default=15, server_default=sa.text("15"))
-    ai_daily_budget_usd = Column(Numeric(6, 2), nullable=False, default=1, server_default=sa.text("1.00"))
+    ai_daily_budget_usd = Column(Numeric(6, 2), nullable=False, default=5, server_default=sa.text("5.00"))
     ghost_after_days = Column(Integer, nullable=False, default=30, server_default=sa.text("30"))
 
     skills_inventory = Column(JSONType, nullable=True)
@@ -65,6 +65,7 @@ class HunterProfile(TimestampMixin, Base):
     portal_consent_version = Column(String(32), nullable=True)
     portal_consent_at = Column(DateTime(timezone=True), nullable=True)
     use_plus_alias = Column(Boolean, nullable=False, default=False, server_default=sa.false())
+    job_checking_enabled = Column(Boolean, nullable=False, default=True, server_default=sa.true())
 
     next_eligible_at = Column(DateTime(timezone=True), nullable=True)
     paused_at = Column(DateTime(timezone=True), nullable=True)
@@ -76,6 +77,8 @@ class HunterProfile(TimestampMixin, Base):
     automation_terms_ack_at = Column(DateTime(timezone=True), nullable=True)
     # Phase 2: days after submission before a follow-up is due (R81).
     follow_up_after_days = Column(SmallInteger, nullable=False, default=7, server_default=sa.text("7"))
+    parse_max_tokens = Column(Integer, nullable=True)
+    tailor_max_tokens = Column(Integer, nullable=True)
 
     __table_args__ = (
         sa.UniqueConstraint("user_id", name="uq_hunter_profiles_user"),
@@ -100,7 +103,7 @@ class HunterProfile(TimestampMixin, Base):
         CheckConstraint("max_open_per_company BETWEEN 1 AND 10", name="ck_hunter_profiles_open_cap"),
         CheckConstraint("max_ready_backlog BETWEEN 1 AND 100", name="ck_hunter_profiles_backlog"),
         CheckConstraint(
-            "ai_daily_budget_usd >= 0 AND ai_daily_budget_usd <= 100", name="ck_hunter_profiles_ai_budget"
+            "ai_daily_budget_usd >= 5 AND ai_daily_budget_usd <= 100", name="ck_hunter_profiles_ai_budget"
         ),
         CheckConstraint("ghost_after_days BETWEEN 7 AND 180", name="ck_hunter_profiles_ghost_days"),
         CheckConstraint("follow_up_after_days BETWEEN 1 AND 60", name="ck_hunter_profiles_follow_up_days"),

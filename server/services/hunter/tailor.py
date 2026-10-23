@@ -18,12 +18,12 @@ import json
 import re
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from server.services.hunter.documents import Bullet, ResumeStructure, iter_bullets
 from server.services.hunter.verify import VerificationResult, technologies_in
 
-TAILOR_MAX_TOKENS = 4000
+TAILOR_MAX_TOKENS = 8000
 MAX_BULLETS_PER_ROLE = 8
 MIN_BULLETS_PER_ROLE = 2
 JD_PROMPT_CHARS = 30_000
@@ -72,16 +72,31 @@ class _ModelBullet(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
     sources: list[str] = Field(default_factory=list, max_length=10)
 
+    @field_validator("sources", mode="before")
+    @classmethod
+    def _null_sources_to_empty(cls, v):
+        return [] if v is None else v
+
 
 class _ModelSection(BaseModel):
     ref: str = Field(max_length=20)
     bullets: list[_ModelBullet] = Field(default_factory=list, max_length=20)
+
+    @field_validator("bullets", mode="before")
+    @classmethod
+    def _null_bullets_to_empty(cls, v):
+        return [] if v is None else v
 
 
 class ModelTailoring(BaseModel):
     summary: list[_ModelBullet] = Field(default_factory=list, max_length=10)
     experience: list[_ModelSection] = Field(default_factory=list, max_length=40)
     projects: list[_ModelSection] = Field(default_factory=list, max_length=20)
+
+    @field_validator("summary", "experience", "projects", mode="before")
+    @classmethod
+    def _null_lists_to_empty(cls, v):
+        return [] if v is None else v
 
 
 class TailoringRejected(Exception):

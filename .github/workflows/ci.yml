@@ -240,7 +240,7 @@ jobs:
   backend-check:
     name: Backend Lint & Pytest (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     concurrency:
       group: backend-check-${{ matrix.python-version }}-${{ github.ref }}
       cancel-in-progress: true
@@ -291,7 +291,7 @@ jobs:
       # missing or unlaunchable browser from a skip into a failure, so a broken
       # install can never make these tests quietly vanish from the run.
       - name: Install Chromium for the Browser Tests
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           python -m playwright install --with-deps chromium
           executable="$(python -c 'from playwright.sync_api import sync_playwright
@@ -423,7 +423,7 @@ jobs:
       # Hunter's tables live in a schema of their own (ADR-027). `alembic check`
       # proves the models and the migrations agree; it does not prove where the
       # tables landed, and a model that lost its `schema="hunter"` would agree
-      # with a migration that lost it too. All 26 must be in `hunter`, and no
+      # with a migration that lost it too. All 27 must be in `hunter`, and no
       # `public` table may share a name with one - SQLite tests map both
       # schemas onto one database, where a shared name would collide.
       - name: Assert the Hunter Schema
@@ -434,7 +434,7 @@ jobs:
 
           import asyncpg
 
-          EXPECTED = 26
+          EXPECTED = 27
 
 
           async def main() -> None:

@@ -159,15 +159,15 @@ async def create(db: AsyncSession, user: User, data: LinkedInTextIn) -> LinkedIn
     # The contact block stays here: the model does not need it.
     prompt = json.dumps({"resume": resume.model_dump(mode="json", exclude={"contact"})}, ensure_ascii=False)
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=LINKEDIN_MAX_TOKENS, system=system
+            [{"role": "user", "content": prompt}], max_tokens=LINKEDIN_MAX_TOKENS, system=system, target=target
         )
 
     estimate = budget.estimate_micro(len(system) + len(prompt), LINKEDIN_MAX_TOKENS)
     try:
         result = await budget.run_metered(db, profile, estimate, call)
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
+    except budget.REFUSED as exc:
         raise budget.as_http(exc) from None
     except Exception as exc:  # noqa: BLE001 - a model or transport failure
         logger.warning("hunter_linkedin_text_failed", user_id=str(user.id), error=type(exc).__name__)

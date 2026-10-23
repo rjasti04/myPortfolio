@@ -5,16 +5,18 @@
  * the confirm wrapper, a Blob download).
  *
  * It exists so the tab modules need not import each other. Every URL is still
- * written at the call site, as a template literal that starts with API_BASE
- * and then the /hunter/ path, because
+ * written as a template literal that starts with API_BASE and then the
+ * /hunter/ path - at the call site, or in one of the few named helpers below
+ * (the AI keys, ADR-030) - because
  * `tests/backend/integration/test_frontend_api_contract.py` greps the modules
- * for exactly that form (and would read an example here as a real call).
+ * for exactly that form (and would read an example in prose as a real call).
  *
  * Text from the server or the user reaches the document through `textContent`
  * or a safe attribute setter, never through markup - the rule `admin-ui.js`
  * states, kept here.
  */
 
+import { API_BASE } from "../analytics.js";
 import { authenticatedFetch } from "../auth.js";
 import { el, icon } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
@@ -22,6 +24,7 @@ import { confirmAction } from "../confirm-dialog.js";
 export { confirmAction };
 // One fallback for unknown codes, kept where the tab modules import it from.
 export { humanize } from "./hunter-labels.js";
+import { AI_KEY_ERRORS } from "./hunter-labels.js";
 
 /* Every coded refusal the server raises (`server/services/hunter/*.py`,
    `server/routes/hunter_routes.py`), each worded as what to do next. Each is
@@ -37,6 +40,7 @@ export const MESSAGES = {
     "The package changed after this card was opened. It has been reloaded: review it again before approving.",
   l3_claims_unacknowledged: "Tick every unverified claim before approving.",
   not_found: "That is no longer here. Refresh the tab.",
+  enrich_failed: "Could not auto-fill job details. Try again later.",
   // Documents and parsing
   document_in_use: "This resume is kept as an application's record. Delete its draft copies instead, or keep it.",
   document_locked: "This copy was approved or sent, so it can no longer change.",
@@ -85,6 +89,7 @@ export const MESSAGES = {
   not_scheduled: "This application is no longer scheduled. Refresh the tab.",
   not_uncertain: "This submission was already resolved. Refresh the tab.",
   move_not_allowed: "That move is not available from the application's current status. Refresh the tab.",
+  undo_not_available: "That can no longer be undone. Use Move to on the board instead.",
   worker_unavailable: "Automatic submission is not running on this server right now. Try again later.",
   lease_invalid: "Hunter stopped this submission because it changed in the meantime. Refresh the tab.",
   paused: "Hunter is paused. Resume it in Profile first.",
@@ -96,6 +101,7 @@ export const MESSAGES = {
   code_host_mismatch: "The verification link pointed somewhere other than the portal, so Hunter ignored it.",
   microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",
   poll_too_soon: "This search was checked a few minutes ago. Try again in 10 minutes.",
+  job_checking_disabled: "Automatic job checking is turned off in your Profile. Turn it on to check for new jobs.",
   export_limit: "Too many downloads this hour. Try again later.",
   // Phase 3: portal vendors, experiments, contacts, prep, sponsors and translation
   unknown_vendor: "Hunter does not automate that portal.",
@@ -116,10 +122,21 @@ export const MESSAGES = {
   prep_failed: "Hunter could not prepare this just now. Try again in a minute.",
   translation_failed: "Hunter could not translate this just now. Try again in a minute.",
   docx_unavailable: "Only a translated resume can be downloaded as a Word file.",
+  // Your own Bedrock API keys (ADR-030): the label, as a sentence.
+  ai_key_refused: `${AI_KEY_ERRORS.ai_key_refused}.`,
+  ai_key_throttled: `${AI_KEY_ERRORS.ai_key_throttled}.`,
+  ai_key_model_unavailable: `${AI_KEY_ERRORS.ai_key_model_unavailable}.`,
+  ai_key_unreadable: `${AI_KEY_ERRORS.ai_key_unreadable}.`,
+  ai_key_no_documents: `${AI_KEY_ERRORS.ai_key_no_documents}.`,
+  ai_key_limit: `${AI_KEY_ERRORS.ai_key_limit}.`,
+  ai_key_label_taken: `${AI_KEY_ERRORS.ai_key_label_taken}.`,
+  ai_key_rate_limited: `${AI_KEY_ERRORS.ai_key_rate_limited}.`,
+  ai_keys_not_configured: `${AI_KEY_ERRORS.ai_keys_not_configured}.`,
 };
 
-/** The 409 codes that mean "someone else moved this first". */
-export const CONFLICT_CODES = new Set(["version_conflict", "snapshot_mismatch"]);
+/** The 409 codes that mean "someone else moved this first" - or, for an
+ *  undo, that the move is no longer the last thing that happened. */
+export const CONFLICT_CODES = new Set(["version_conflict", "snapshot_mismatch", "undo_not_available"]);
 
 const cssEscape = (value) =>
   typeof globalThis.CSS?.escape === "function"
@@ -236,6 +253,44 @@ export async function send(url, { json, as = "json", form = null, ...options } =
     code: typeof detail === "string" ? detail : null,
     message: response.ok ? "" : describeError({ status: response.status, detail }, form),
   };
+}
+
+// --- Your own Bedrock API keys (ADR-030) ---------------------------------------
+// Each resolves to a `send()` result. The key itself only ever travels in
+// `createAIKey`'s body; no answer carries it back.
+
+/** `GET /hunter/ai-keys`: `AIKeysOut`. */
+export function listAIKeys() {
+  return send(`${API_BASE}/hunter/ai-keys`);
+}
+
+/** `POST /hunter/ai-keys` (needs a fresh step-up): `AIKeyOut`. `form` lets a
+ *  422 mark the fields it names. */
+export function createAIKey(body, form = null) {
+  return send(`${API_BASE}/hunter/ai-keys`, { method: "POST", json: body, form });
+}
+
+/** `PUT /hunter/ai-keys/active`; `null` makes the System key active. */
+export function setActiveAIKey(keyId) {
+  return send(`${API_BASE}/hunter/ai-keys/active`, { method: "PUT", json: { key_id: keyId ?? null } });
+}
+
+/** `POST /hunter/ai-keys/{id}/test`: the re-probed `AIKeyOut`. */
+export function testAIKey(id) {
+  return send(`${API_BASE}/hunter/ai-keys/${encodeURIComponent(id)}/test`, { method: "POST" });
+}
+
+/** `DELETE /hunter/ai-keys/{id}`: 204. */
+export function deleteAIKey(id) {
+  return send(`${API_BASE}/hunter/ai-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** `POST /hunter/enrich`: `EnrichOut`. */
+export function enrichJobs({ applicationId = null, limit = 20 } = {}) {
+  const json = {};
+  if (applicationId) json.application_id = applicationId;
+  if (limit) json.limit = limit;
+  return send(`${API_BASE}/hunter/enrich`, { method: "POST", json });
 }
 
 /** A refusal that means the role is gone, as opposed to a step-up prompt. */

@@ -47,7 +47,7 @@ from server.models.user import User
 from server.schemas.hunter import BOARD_TOKEN_PATTERN, SearchCriteria
 from server.schemas.hunter_discovery import DiscoveryStatusOut, PollNowOut, SearchDiscoveryOut
 from server.services.hunter import budget, fit, links, pace, postings
-from server.services.hunter.common import as_utc, dialect_insert, too_many, utcnow, write_audit
+from server.services.hunter.common import as_utc, conflict, dialect_insert, too_many, utcnow, write_audit
 from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get, loggable
 
 logger = structlog.get_logger(__name__)
@@ -102,7 +102,11 @@ async def interests(db, user_id=None) -> list[Interest]:
     for search, user, profile in rows:
         if resolve_role(user) not in STAFF_ROLES:
             continue
-        if profile is not None and (profile.paused_at is not None or profile.admin_suspended_at is not None):
+        if profile is not None and (
+            profile.paused_at is not None
+            or profile.admin_suspended_at is not None
+            or profile.job_checking_enabled is False
+        ):
             continue
         try:
             criteria = SearchCriteria(**(search.criteria or {}))
@@ -713,6 +717,9 @@ async def poll_now(db, user: User, search_id, request=None) -> PollNowOut:
     from server.services.hunter import searches as searches_service
 
     search = await searches_service._owned(db, user, search_id)
+    profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user.id))).scalar_one_or_none()
+    if profile is not None and profile.job_checking_enabled is False:
+        raise conflict("job_checking_disabled")
     now = utcnow()
     recent = (
         await db.execute(

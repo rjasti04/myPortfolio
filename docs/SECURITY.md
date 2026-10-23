@@ -608,8 +608,9 @@ fails if an event type or the session cookie is missing from it.
 
 Hunter (ADR-027) is the one part of this service that holds a credential for
 somewhere else: staff users' job-portal passwords, a read-only mailbox token or
-app password, and the special-category answers (EEO, veteran, disability) that
-application forms ask for. It is staff-only, and each control below is sized
+app password, the special-category answers (EEO, veteran, disability) that
+application forms ask for, and - optionally - a user's own Amazon Bedrock API
+key (ADR-030). It is staff-only, and each control below is sized
 to that. With `HUNTER_WORKER_ENABLED` it can also submit applications by driving
 headless Chromium on pages the user does not control (ADR-028): the least
 trusted process in the project, which the worker, broker and database controls
@@ -628,9 +629,9 @@ deactivated or been paused is refused (`not_staff`, `paused`) and stops. `test_h
 every `/api/hunter` route from the OpenAPI schema, so an ungated one fails CI.
 
 **Sealing.** `services/hunter/vault_crypto.py` is KMS envelope encryption with
-one customer-managed key per purpose - portal, mail and answers - so a key
-policy or a CloudTrail query can tell a portal-password decrypt from a mailbox
-one. Each value gets its own data key from `GenerateDataKey` and is sealed with
+one customer-managed key per purpose - portal, mail, answers and model (users'
+own Bedrock API keys) - so a key policy or a CloudTrail query can tell a
+portal-password decrypt from a mailbox one. Each value gets its own data key from `GenerateDataKey` and is sealed with
 AES-256-GCM; only the wrapped key is stored. The encryption context
 `{app, purpose, user_id, owner_id, secret_id, version, tenant_hash}` is also
 the AES-GCM associated data, so a sealed value copied onto another user's,
@@ -655,7 +656,10 @@ spending it last, after every other check, so a refusal costs none: turning an
 automatic mode on (`PUT /profile`, a search's mode override, or the consent
 refresh `POST /automation/confirm`), resuming a paused automation, enabling
 Workday automation (`PUT /portal-automation`) and enabling bot access on a
-portal account. Narrowing is free: pausing, unscheduling, disabling Workday and
+portal account. Saving your own Bedrock API key (`POST /hunter/ai-keys`) needs
+one too, since it decides where the user's resumes and job descriptions are
+sent: there the grant is a route dependency, checked and spent before the
+request's other refusals. Narrowing is free: pausing, unscheduling, disabling Workday and
 turning bot access off need none.
 
 **Vault.**
@@ -765,7 +769,7 @@ script.
 | The hosts in `HUNTER_IMAP_ALLOWED_HOSTS` | App-password mailboxes | The allowlist and port 993 |
 | SQS and S3 | Forward-only inbound mail | The configured queue, and the bucket its notifications name |
 | `en.wikipedia.org/api/rest_v1/page/summary/*` | Phase 3's one new egress: the company's summary as an optional source of a company brief (`services/hunter/briefs.py`) | The same guard; `fetch.host_allowed` admits that host for that path prefix only, and nothing at all while `HUNTER_WIKIPEDIA_ENABLED` is off. A disambiguation page, a non-200, a refusal or any failure means the brief is built without it. A note's `url` and a contact's `linkedin_url` are stored as labels and never fetched |
-| Bedrock | Resume parse, tailoring, the mail fallback, and Phase 3's practice questions and feedback, briefs, translations and LinkedIn text | `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots |
+| Bedrock | Resume parse, tailoring, the mail fallback, and Phase 3's practice questions and feedback, briefs, translations and LinkedIn text | On the **System key**: the instance role, `HUNTER_MODEL_ID` and server-owned prompts (ADR-023), the per-user budget ledger, and never the last 2 of the shared chat slots. On a user's **own key** (ADR-030): `bedrock-runtime.<region>.amazonaws.com` only, the region taken from the server's fixed list, bearer auth on a private botocore session with no credential provider, the model the user named, the same server-owned prompts and token ceilings and the same background-slot rule; no budget ledger and no fallback to the System key |
 | The employer's application page (Greenhouse, Lever, Ashby and Workday hosts, and with Phase 3 the experimental iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud and MyGreenhouse hosts in `portal_vendors.py`), from the **worker**, not the API | Filling and submitting an approved application | The adapter's declared hosts only, enforced on each request and redirect hop and again on the page itself - see **Browser worker** below |
 
 **AI.** A job description is untrusted text. The tailoring prompt quotes it
@@ -780,6 +784,52 @@ Bedrock or a log. Every call first reserves its estimated cost in
 bounds, and a background call takes a Bedrock slot only while 2 remain for
 visitor chat.
 
+**Own Bedrock API keys.** A user may run Hunter's AI on their own AWS account
+(ADR-030, `services/hunter/ai_keys.py`), and the key is the most sensitive thing
+they hand over after a portal password, so:
+
+- **Write-only.** `api_key` arrives as a `SecretStr`, is passed to
+  `register_secret` once it is well-formed (the redactor is process-wide and
+  bounded, and a refused value is never echoed), and is never returned,
+  logged, exported or written to an audit row - a response carries only
+  `key_hint`, its last four characters, and the `hunter.ai_key.*` audit rows
+  name the key's id, label, model and region. A 422 on `/hunter/ai-keys*`
+  never echoes the request: the router strips FastAPI's `input` and `ctx`.
+  Every response is `no-store`.
+- **Sealed under its own purpose.** `model`, under `HUNTER_MODEL_KMS_KEY_ID`,
+  with the context bound to the user, the row, its version and its region, so
+  a ciphertext copied onto another row or re-pointed at another region will not
+  open. Unset key → 503 `ai_keys_not_configured`, never a fallback purpose.
+- **Step-up to add, probe before storing.** Saving needs a fresh step-up, so a
+  stolen bearer token cannot route the user's resumes to an attacker's AWS
+  account; switching, testing and deleting need none. Before anything is
+  stored, a probe proves the key, region and model answer Hunter's longest call
+  (and whether the model reads documents); a refused probe stores nothing.
+  Probes are capped at 10 per user per hour, counted from audit rows under a
+  per-user lock so concurrent requests cannot race past it, and each takes a
+  background Bedrock slot (none free → 429 `ai_busy`), so probes cannot crowd
+  out visitor chat; a user at 10 keys is refused.
+- **One destination.** The region must be one of the server's fixed list, and
+  the client pins `endpoint_url` with `ignore_configured_endpoint_urls`, so the
+  key is only ever sent to `bedrock-runtime.<region>.amazonaws.com` whatever
+  `AWS_ENDPOINT_URL*` or a config file says. The
+  call runs on a private botocore session whose credential resolver has no
+  providers and whose token provider reads a dict of its own: the instance
+  role never signs a user-key call, a missing token fails instead of falling
+  back to SigV4, and `os.environ` is never written, so two users' calls cannot
+  race on a process-global variable. `setup_logging` holds the `botocore` and
+  `urllib3` loggers at INFO or above even under `LOG_LEVEL=DEBUG`, since their
+  debug output carries request headers - the bearer key among them - and the
+  redactor only sees structlog.
+- **No fallback.** A user-key failure answers its `ai_key_*` code (502, or 429
+  for a throttle) and is stored on the key; it is never retried on the System
+  key.
+  A user-key call skips the daily budget ledger - it bills the user's account -
+  but still takes a background slot, so visitor chat keeps its last 2.
+- **The worker never sees one.** `ai_keys` is in `worker_grants.FORBIDDEN`, and
+  the worker also exits 78 if `AWS_BEARER_TOKEN_BEDROCK` reaches its
+  environment.
+
 **Browser worker.** `server/hunter_worker/` (ADR-028, `hunter-worker.service`)
 drives Chromium on employer pages, so it is built to be compromised without
 losing anything that matters.
@@ -790,7 +840,8 @@ losing anything that matters.
   refuses to start - exit **78**, which the unit's
   `RestartPreventExitStatus=78` honours, since a restart would only repeat
   it - if its environment holds a variable in `config.FORBIDDEN_VARIABLES` (an
-  AWS key or token, or one that points at credentials: `AWS_PROFILE`, the
+  AWS key or token - `AWS_BEARER_TOKEN_BEDROCK`, a Bedrock API key, among them -
+  or one that points at credentials: `AWS_PROFILE`, the
   `AWS_CONTAINER_*` endpoint and token variables, `AWS_WEB_IDENTITY_TOKEN_FILE`,
   `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`), `JWT_SECRET`
   or a `HUNTER_*KMS_KEY_ID`. It names the variable, never the value. Chromium
@@ -1137,9 +1188,11 @@ replaces one source and year in a transaction. The lookup returns a labelled
 `exact`/`likely` match with a disclaimer that it is not legal advice.
 
 **Operator access.** The operator runs the service and its KMS keys, so they
-can technically decrypt what is stored. Hunter does not pretend otherwise: the
-vault and mail screens show `operator_access_notice` before anything is saved,
-and `/privacy` says the same.
+can technically decrypt what is stored - portal passwords, mailbox tokens,
+special-category answers and users' own Bedrock API keys. Hunter does not
+pretend otherwise: the vault and mail screens show `operator_access_notice` before anything is saved,
+the Profile tab's AI model section says it beside the key form, and `/privacy`
+says the same.
 
 ---
 
@@ -1158,7 +1211,7 @@ and `/privacy` says the same.
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | HIBP fails open | An HIBP outage lets a breached password through | Deliberate; failing closed would block all password changes |
 | Deploy host key is TOFU without `EC2_HOST_KEY` | A first-run MITM on the deploy channel | Set the `EC2_HOST_KEY` secret |
-| Hunter's secrets are open to the operator | Whoever runs the host and its KMS keys can decrypt the vault, mailbox tokens and special-category answers | Disclosed on the vault and mail screens and on `/privacy`; every decrypt is a CloudTrail event carrying its encryption context |
+| Hunter's secrets are open to the operator | Whoever runs the host and its KMS keys can decrypt the vault, mailbox tokens, special-category answers and users' own Bedrock API keys | Disclosed on the vault and mail screens and on `/privacy`; every decrypt is a CloudTrail event carrying its encryption context |
 | Any site can hand Hunter a link | The share target and the bookmarklet ingest what they are given once the staff gate passes, so a page the user visits can add a posting - fetched only from an allowlisted host, or kept as pasted text - and spend some of the daily AI budget. Its apply link is kept only on a known ATS or the posting's own host, and, outside the automatic modes, nothing is submitted without the user | Confirm before ingesting, if junk postings appear |
 | Hunter's non-browser background work runs in the API process | The mail sync, retention, autopilot, discovery and broker loops share the API's instance role, so a compromise of any reaches KMS. Only the browser is outside it | The one process that runs untrusted pages is outside it (ADR-028); a separate unit for the rest is not planned |
 | A compromised worker can still act on what is already approved | It can fill and submit applications the user has approved and scheduled, early, read the documents and plans of every user, and write ledger rows of the few kinds the insert trigger allows. It cannot approve, resubmit, write `submitted` itself (only the broker's `complete_submission` does, and it takes the worker's report on trust), read a mailbox token or a vault entry other than a portal credential (next row), or reach the API's environment | The grants and triggers bound it; an application is sent only with the user's own approval or an autopilot approval inside the auto-mode gates |

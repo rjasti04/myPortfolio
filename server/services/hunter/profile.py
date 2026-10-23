@@ -92,11 +92,14 @@ def to_out(profile: HunterProfile) -> ProfileOut:
         regions=list(profile.regions or []),
         skills_inventory=[SkillItem(**item) for item in profile.skills_inventory or []],
         use_plus_alias=bool(profile.use_plus_alias),
+        job_checking_enabled=True if profile.job_checking_enabled is None else bool(profile.job_checking_enabled),
         paused_at=profile.paused_at,
         paused_reason=profile.paused_reason,
         follow_up_after_days=profile.follow_up_after_days,
         auto_mode_confirmed_at=profile.auto_mode_confirmed_at,
         warmup_remaining=profile.warmup_remaining,
+        parse_max_tokens=profile.parse_max_tokens,
+        tailor_max_tokens=profile.tailor_max_tokens,
         available_modes=available_modes(),
     )
 
@@ -150,10 +153,7 @@ async def update(
     unlocking = fields.get("apply_mode") in AUTO_MODES and profile.apply_mode not in AUTO_MODES
     refuse_auto_mode(fields.get("apply_mode"))
     if "ai_daily_budget_usd" in fields:
-        budget = Decimal(str(fields["ai_daily_budget_usd"]))
-        if budget > ceiling_usd():
-            raise unprocessable("ai_budget_above_ceiling")
-        fields["ai_daily_budget_usd"] = budget
+        fields["ai_daily_budget_usd"] = Decimal(str(fields["ai_daily_budget_usd"]))
     start = fields.get("pace_active_start_min", profile.pace_active_start_min)
     end = fields.get("pace_active_end_min", profile.pace_active_end_min)
     if start >= end:

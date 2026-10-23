@@ -339,6 +339,10 @@ function tabUrl(name) {
  */
 function selectTab(name, { history = "push", focus = false } = {}) {
   if (!TABS.includes(name)) name = "pipeline";
+  // The review card lives in Home's panel and makes the rest of the page
+  // inert while open; any other tab (a click, or Back through hashchange)
+  // closes it first, so the page is never left locked behind a hidden card.
+  if (name !== "pipeline") tabs?.pipeline.closeReview();
   activeTab = name;
   clearAnnounce();
   for (const tabName of TABS) {

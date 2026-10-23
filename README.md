@@ -30,6 +30,12 @@ V3 extension (`extension/hunter/`). Phase 3 (ADR-029) adds:
 - H-1B / LCA sponsor data from public USCIS and DOL files;
 - translation and LinkedIn-ready profile text.
 
+In Profile → "AI model" a staff user can also save their own Amazon Bedrock API
+keys (label, region, model id), each probed before it is saved, and pick the
+active one; the default is the System key — the instance role plus
+`HUNTER_MODEL_ID` (ADR-030). Personal keys stay off unless
+`HUNTER_MODEL_KMS_KEY_ID` is set.
+
 ---
 
 ## Table of contents
@@ -87,7 +93,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── cron/                # Cron expression inspector and schedule previewer
 │   │   ├── crypto/              # Cryptographic algorithms, hashing, HMAC, and ciphers
 │   │   ├── diff/                # Text diff calculation, tokenisation, and line alignment
-│   │   ├── hunter/              # Hunter tabs: pipeline, review, portal, vault, plus network, prep, experiments, translate, insights (Phase 3)
+│   │   ├── hunter/              # Hunter tabs: pipeline, review, portal, vault, plus network, prep, experiments, translate, insights (Phase 3); hunter-ai-keys.js for Profile → AI model
 │   │   ├── json/                # JSON parser, validator, JSONPath engine, and converters
 │   │   └── terminal/            # Command prompt: registry, output, history, keymap, palette
 │   ├── arcade.html / arcade.css # Standalone retro arcade games (2048, Tetris, Flapper, Stack, Snake, Breaker)
@@ -111,18 +117,18 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 26 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 27 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
-│   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ...)
+│   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
-│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text)
+│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (23 revisions, single head; head w6f7a8b9c0d1 adds ip_locations for the Visitors tab)
+│   ├── alembic/                 # Migrations (27 revisions, single head; head a1b2c3d4e5f6 adds hunter job checking master toggle)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)

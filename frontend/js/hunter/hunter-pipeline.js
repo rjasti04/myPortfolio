@@ -14,11 +14,16 @@
  * below; Board is hunter-board.js's eight columns with "Move to". The board
  * card carries the CSV and XLSX downloads, and "Follow-ups due"
  * (hunter-followups.js) sits after the inboxes.
+ *
+ * Corrections (R14): after a board move, a message slot above the columns
+ * says what moved and, while the server offers `undo`, carries an Undo button
+ * (`POST /hunter/applications/{id}/undo`). The slot is one node kept across
+ * reloads; any other load empties it.
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, dataTable, failureCard, icon, skeleton } from "../admin-ui.js";
-import { busy, button, confirmFirst, humanize, isDenied, send, showMessage } from "./hunter-api.js";
+import { el, badge, card, dataTable, failureCard, icon, pager, skeleton } from "../admin-ui.js";
+import { busy, button, confirmFirst, enrichJobs, humanize, isDenied, message, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
 import { exportRow, renderKanban } from "./hunter-board.js";
 import { createFollowups } from "./hunter-followups.js";
@@ -172,6 +177,11 @@ export function createPipeline(root, ctx) {
   let view = "list";
   let lastData = null;
   let suggestionNotice = null;
+  const NEXT_STEPS_LIMIT = 10;
+  const BOARD_LIST_LIMIT = 10;
+  let nextStepsOffset = 0;
+  let openOffset = 0;
+  let closedOffset = 0;
 
   const review = createReview(reviewHost, {
     announce: ctx.announce,
@@ -200,6 +210,20 @@ export function createPipeline(root, ctx) {
       paintAttention();
     },
   });
+
+  /* R14: the board's message slot. One node, re-attached by every
+     renderBoard, so it is the same live region before and after a reload;
+     load() empties it, and a move or an undo fills it once the board is back. */
+  const undoSlot = el("div", "hunter-msg-slot");
+  undoSlot.setAttribute("role", "status");
+
+  /** A note for the slot. The slot is the live region, so an error here does
+   *  not alert as well. */
+  function slotNote(text, tone) {
+    const note = message(text, tone);
+    note.removeAttribute("role");
+    return note;
+  }
 
   let activeIndex = -1;
 
@@ -363,10 +387,45 @@ export function createPipeline(root, ctx) {
     }
     if (counts.needs_input) {
       triage.appendChild(badge(`${counts.needs_input} Needs input`, "warn", "pen"));
+      const enrichSlot = el("span", "hunter-enrich-slot");
+      const enrichBtn = button("Auto-fill details", {
+        iconName: "rotate-right",
+        variant: "quiet",
+        label: "Auto-fill job titles and descriptions from LinkedIn",
+      });
+      enrichBtn.id = "hunter-enrich-all-btn";
+      enrichBtn.classList.add("hunter-enrich-btn");
+      enrichBtn.addEventListener("click", async () => {
+        enrichBtn.disabled = true;
+        const textSpan = enrichBtn.querySelector("span:last-child");
+        const origText = textSpan ? textSpan.textContent : "Auto-fill details";
+        if (textSpan) textSpan.textContent = "Auto-filling...";
+        enrichBtn.classList.add("is-busy");
+        enrichSlot.replaceChildren();
+        try {
+          const res = await enrichJobs({ limit: 20 });
+          if (res.ok && res.data) {
+            await load();
+          } else {
+            showMessage(enrichSlot, res.message || "Auto-fill failed.", "error");
+          }
+        } catch {
+          showMessage(enrichSlot, "Auto-fill failed.", "error");
+        } finally {
+          enrichBtn.disabled = false;
+          enrichBtn.classList.remove("is-busy");
+          if (textSpan) textSpan.textContent = origText;
+        }
+      });
+      triage.append(enrichBtn, enrichSlot);
     }
     if (triage.children.length) body.appendChild(triage);
+    if (nextStepsOffset >= waiting.length) {
+      nextStepsOffset = Math.max(0, Math.floor((waiting.length - 1) / NEXT_STEPS_LIMIT) * NEXT_STEPS_LIMIT);
+    }
+    const pagedWaiting = waiting.slice(nextStepsOffset, nextStepsOffset + NEXT_STEPS_LIMIT);
     const list = el("ul", "hunter-list");
-    for (const item of waiting) {
+    for (const item of pagedWaiting) {
       const name = jobName(item);
       const row = el("li", "hunter-list-item hunter-next-step");
       row.dataset.status = item.status;
@@ -385,6 +444,22 @@ export function createPipeline(root, ctx) {
       list.appendChild(row);
     }
     body.appendChild(list);
+
+    if (waiting.length > NEXT_STEPS_LIMIT) {
+      body.appendChild(
+        pager({
+          offset: nextStepsOffset,
+          limit: NEXT_STEPS_LIMIT,
+          total: waiting.length,
+          noun: "next steps",
+          onChange: (next) => {
+            nextStepsOffset = next;
+            node.replaceWith(renderNextSteps(items));
+          },
+        })
+      );
+    }
+
     return node;
   }
 
@@ -550,9 +625,7 @@ export function createPipeline(root, ctx) {
     return group;
   }
 
-  async function moved(text, id) {
-    ctx.announce?.(text, "ok");
-    await load();
+  function focusCard(id) {
     const target = boardHost.querySelector(`button[data-application-id="${id}"]`);
     if (target) target.focus();
     else {
@@ -564,6 +637,54 @@ export function createPipeline(root, ctx) {
     }
   }
 
+  /** "Moved {title} to {status}." in the slot, with Undo when `detail` (the
+   *  move's answer) offers it; otherwise said through the live region. */
+  async function moved(text, id, detail = null) {
+    const application = detail?.application;
+    const undoable = Array.isArray(detail?.allowed_actions) && detail.allowed_actions.includes("undo") && application;
+    if (!undoable) ctx.announce?.(text, "ok");
+    const loaded = await load();
+    if (undoable && loaded) {
+      const title = (application.title || "").trim() || jobName({ ...application, title: null, company: null });
+      const undo = button("Undo", { iconName: "rotate-left", label: `Undo: move ${title} back` });
+      undo.addEventListener("click", () => undoMove(id, application.version ?? null, undo));
+      const row = el("div", "hunter-action-row");
+      row.append(slotNote(text, "ok"), undo);
+      undoSlot.replaceChildren(row);
+    } else if (undoable) {
+      ctx.announce?.(text, "ok");
+    }
+    focusCard(id);
+  }
+
+  async function undoMove(id, version, trigger) {
+    const result = await busy(trigger, () =>
+      send(`${API_BASE}/hunter/applications/${id}/undo`, { method: "POST", json: { version } })
+    );
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (result.ok) {
+      ctx.announce?.("Move undone.", "ok");
+      await load();
+      focusCard(id);
+      return;
+    }
+    if (result.status === 409) {
+      // Too late, or the card changed: reload, then say why where Undo was.
+      await load();
+      undoSlot.replaceChildren(slotNote(result.message, "error"));
+      focusCard(id);
+      return;
+    }
+    // A network or server failure keeps Undo, to try again.
+    const row = el("div", "hunter-action-row");
+    row.append(slotNote(result.message, "error"), trigger);
+    undoSlot.replaceChildren(row);
+    trigger.focus();
+  }
+
   function renderBoard(data) {
     const items = data.items || [];
     const counts = data.counts || {};
@@ -573,7 +694,7 @@ export function createPipeline(root, ctx) {
     node.dataset.layout = view;
     const tools = el("div", "hunter-board-tools");
     tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }));
-    body.appendChild(tools);
+    body.append(tools, undoSlot);
     const columns = groupByStatus(items, counts);
     if (!columns.length) {
       body.appendChild(el("p", "hunter-hint", "No jobs yet. Add a job link above."));
@@ -594,8 +715,33 @@ export function createPipeline(root, ctx) {
     const closedColumns = columns.filter((column) => statusGroup(column.status) === "closed");
     const main = el("section", "hunter-board-group");
     main.dataset.group = "open";
-    if (open.length) main.appendChild(applicationTable("Applications", open));
-    else main.appendChild(el("p", "hunter-hint", "Nothing in progress."));
+    if (open.length) {
+      if (openOffset >= open.length) {
+        openOffset = Math.max(0, Math.floor((open.length - 1) / BOARD_LIST_LIMIT) * BOARD_LIST_LIMIT);
+      }
+      const pagedOpen = open.slice(openOffset, openOffset + BOARD_LIST_LIMIT);
+      main.appendChild(applicationTable("Applications", pagedOpen));
+      if (open.length > BOARD_LIST_LIMIT) {
+        main.appendChild(
+          pager({
+            offset: openOffset,
+            limit: BOARD_LIST_LIMIT,
+            total: open.length,
+            noun: "applications",
+            onChange: (next) => {
+              openOffset = next;
+              const wasClosedOpen = node.querySelector("details.hunter-closed")?.open;
+              const nextBoard = renderBoard(data);
+              const nextClosed = nextBoard.querySelector("details.hunter-closed");
+              if (wasClosedOpen && nextClosed) nextClosed.open = true;
+              node.replaceWith(nextBoard);
+            },
+          })
+        );
+      }
+    } else {
+      main.appendChild(el("p", "hunter-hint", "Nothing in progress."));
+    }
     board.appendChild(main);
     if (closedColumns.length) {
       const count = closedColumns.reduce((sum, column) => sum + Number(column.count || 0), 0);
@@ -604,10 +750,34 @@ export function createPipeline(root, ctx) {
       const summary = el("summary", "hunter-board-group-title");
       summary.append(icon("chevron-right", "hunter-chevron"), el("span", "", "Closed"), el("span", "hunter-count", String(count)));
       const closedItems = rowsOf((group) => group === "closed");
-      closed.append(
-        summary,
-        closedItems.length ? applicationTable("Closed applications", closedItems) : el("p", "hunter-hint", "None on this page.")
-      );
+      closed.appendChild(summary);
+      if (closedItems.length) {
+        if (closedOffset >= closedItems.length) {
+          closedOffset = Math.max(0, Math.floor((closedItems.length - 1) / BOARD_LIST_LIMIT) * BOARD_LIST_LIMIT);
+        }
+        const pagedClosed = closedItems.slice(closedOffset, closedOffset + BOARD_LIST_LIMIT);
+        closed.appendChild(applicationTable("Closed applications", pagedClosed));
+        if (closedItems.length > BOARD_LIST_LIMIT) {
+          closed.appendChild(
+            pager({
+              offset: closedOffset,
+              limit: BOARD_LIST_LIMIT,
+              total: closedItems.length,
+              noun: "closed applications",
+              onChange: (next) => {
+                closedOffset = next;
+                const wasClosedOpen = node.querySelector("details.hunter-closed")?.open;
+                const nextBoard = renderBoard(data);
+                const nextClosed = nextBoard.querySelector("details.hunter-closed");
+                if (wasClosedOpen && nextClosed) nextClosed.open = true;
+                node.replaceWith(nextBoard);
+              },
+            })
+          );
+        }
+      } else {
+        closed.appendChild(el("p", "hunter-hint", "None on this page."));
+      }
       board.appendChild(closed);
     }
     body.appendChild(board);
@@ -619,6 +789,7 @@ export function createPipeline(root, ctx) {
   async function load() {
     build();
     const mine = ++seq;
+    undoSlot.replaceChildren();
     if (!boardHost.childNodes.length) boardHost.replaceChildren(skeleton(4));
     const [applications, suggestions, setup, due] = await Promise.all([
       send(`${API_BASE}/hunter/applications`),
@@ -671,10 +842,14 @@ export function createPipeline(root, ctx) {
   function clear() {
     seq += 1;
     suggestionNotice = null;
+    nextStepsOffset = 0;
+    openOffset = 0;
+    closedOffset = 0;
     review.close();
     followups.clear();
     view = "list";
     lastData = null;
+    undoSlot.replaceChildren();
     attentionBase = null;
     followupsDue = 0;
     intakeHost.replaceChildren();
@@ -685,6 +860,11 @@ export function createPipeline(root, ctx) {
     built = false;
   }
 
-  return { load, clear, openReview };
+  /** Leaving Home closes the card: a hidden card would keep the page inert. */
+  function closeReview() {
+    review.close();
+  }
+
+  return { load, clear, openReview, closeReview };
 }
 

@@ -40,7 +40,7 @@ from server.models.hunter import (
 from server.models.hunter.document import MAX_DOCUMENT_BYTES
 from server.config import settings
 from server.models.user import User
-from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UnscheduleIn
+from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UndoIn, UnscheduleIn
 from server.schemas.hunter import (
     AppliedIn,
     ApplicationDetailOut,
@@ -55,7 +55,7 @@ from server.schemas.hunter import (
     TailorIn,
 )
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import answers as answers_service
+from server.services.hunter import ai_keys, answers as answers_service
 from server.services.hunter import budget, pipeline, render, states, tailor, variants, verify
 from server.services.hunter import documents as documents_service
 from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
@@ -64,6 +64,7 @@ from server.services.hunter.common import (
     CLAIMS_UNACKNOWLEDGED,
     SNAPSHOT_MISMATCH,
     VERSION_CONFLICT,
+    as_utc,
     conflict,
     not_found,
     unavailable,
@@ -74,7 +75,13 @@ from server.services.hunter.vault_crypto import SealerUnavailable, build_context
 
 logger = structlog.get_logger(__name__)
 
-TAILORABLE = frozenset({"discovered", "filtered_out", "queued", "needs_input", "ready_for_review"})
+TAILORABLE = frozenset({
+    "discovered", "filtered_out", "queued", "needs_input", "ready_for_review",
+    # Re-tailoring from Applying clears the approval first (R3).
+    "awaiting_submission", "awaiting_verification",
+})
+# Applying: a re-tailor or a board move back to review starts from these.
+APPLYING = frozenset({"awaiting_submission", "awaiting_verification"})
 SKIPPABLE = frozenset({"discovered", "filtered_out", "ready_for_review", "needs_input", "awaiting_submission"})
 
 
@@ -124,7 +131,8 @@ def _summary(application: HunterApplication, posting: HunterPosting, ghost_after
     )
 
 
-def allowed_actions(application: HunterApplication) -> list[str]:
+def allowed_actions(application: HunterApplication, *, undoable: bool = False) -> list[str]:
+    """`undoable`: the caller found the latest event reversible (R9, R11)."""
     status_ = application.status
     actions = []
     if status_ in TAILORABLE:
@@ -141,23 +149,45 @@ def allowed_actions(application: HunterApplication) -> list[str]:
         actions.append("unschedule")
     if status_ == "submit_uncertain":
         actions.append("resolve_uncertain")
+    if undoable:
+        actions.append("undo")
+    if status_ in REOPENABLE and allowed_moves(application):
+        actions.append("reopen")
     return actions
 
 
 # R82: the board's "Move to" targets besides the outcomes and `skipped`.
 REQUEUE_FROM = frozenset({"filtered_out", "ready_for_review", "needs_input"})
+# R11: a closed job's review card offers "Reopen" when it has somewhere to go.
+REOPENABLE = frozenset({"skipped", "failed", "rejected", "withdrawn"})
+# The order corrections are listed in, after the moves the table allows.
+_CORRECTION_ORDER = (*states.POST_SUBMISSION, "awaiting_submission", "queued")
+
+
+def _user_reported(application: HunterApplication) -> bool:
+    # `submitted_via` is set by the server; the proof's `method` alone could
+    # come from the worker (`broker._proof`), so it never decides this alone.
+    return application.submitted_via == "user" and (application.submission_proof or {}).get("method") == "user_reported"
 
 
 def allowed_moves(application: HunterApplication) -> list[str]:
-    """What the board may move a card to (R82): back to `queued` from the
-    review states, the outcomes the table allows, and `skipped` where the
-    user may skip. Never `scheduled`, `awaiting_submission` or `submitted`:
-    those need an approval or a submission, not a drag."""
+    """What the board may move a card to (R82, and spec 2026-10-22 R4): back
+    to `queued` from the review states, the outcomes the table allows,
+    `skipped` where the user may skip, back to review from Applying, and the
+    corrections in `states.CORRECTIONS`. `awaiting_submission` only as the
+    un-apply of a submission the user reported; never `scheduled`,
+    `submitting` or `tailoring`, which need an approval or the worker."""
     status_ = application.status
     moves = ["queued"] if status_ in REQUEUE_FROM else []
     moves += [o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(status_, frozenset())]
     if "skipped" in states.allowed_moves("user").get(status_, frozenset()):
         moves.append("skipped")
+    if status_ in APPLYING:
+        moves.append("ready_for_review")
+    corrections = set(states.CORRECTIONS.get(status_, frozenset()))
+    if status_ == "submitted" and not _user_reported(application):
+        corrections.discard("awaiting_submission")
+    moves += [target for target in _CORRECTION_ORDER if target in corrections and target not in moves]
     return moves
 
 
@@ -221,6 +251,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
             .order_by(HunterApplicationEvent.id)
         )
     ).scalars().all()
+    latest = max(events, key=lambda event: (as_utc(event.created_at), event.id), default=None)
     return ApplicationDetailOut(
         application=_summary(application, posting, profile.ghost_after_days),
         posting=posting_out(posting),
@@ -237,7 +268,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
             )
             for event in events
         ],
-        allowed_actions=allowed_actions(application),
+        allowed_actions=allowed_actions(application, undoable=_undo_target(application, latest) is not None),
         allowed_outcomes=[
             o for o in pipeline.OUTCOMES if o in pipeline.TRANSITIONS.get(application.status, frozenset())
         ],
@@ -324,14 +355,16 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
 
 async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
     system, prompt = tailor.build_prompt(master, jd_text, level, [s.get("name", "") for s in profile.skills_inventory or []])
+    own_key_active = await ai_keys.has_active_key(db, profile.user_id)
+    max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
-    async def call():
+    async def call(target):
         return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=tailor.TAILOR_MAX_TOKENS, system=system
+            [{"role": "user", "content": prompt}], max_tokens=max_tokens, system=system, target=target
         )
 
     result = await budget.run_metered(
-        db, profile, budget.estimate_micro(len(system) + len(prompt), tailor.TAILOR_MAX_TOKENS), call
+        db, profile, budget.estimate_micro(len(system) + len(prompt), max_tokens), call
     )
     return tailor.assemble(master, result.data, jd_text)
 
@@ -348,6 +381,10 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
         set_jd(posting, data.jd_text.strip(), "user_text")
         await score_fit(db, user, posting, application)
     master = await _master_for(db, user, application, data.master_document_id)
+    if application.status in APPLYING:
+        # R3: re-tailoring from Applying withdraws the approval first, so the
+        # new package goes through review again. The locked document stays.
+        await pipeline.transition(db, application, "ready_for_review", actor="user", values=dict(_APPROVAL_CLEARED))
 
     if level >= 1 and not posting.jd_text:
         if application.status != "needs_input":
@@ -378,8 +415,11 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
             )
             content = render.render_docx(output_struct)
             mime, filename = documents_service.DOCX_MIME, "resume.docx"
-    except (budget.BudgetExhausted, budget.SlotUnavailable) as exc:
-        reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
+    except budget.REFUSED as exc:
+        if isinstance(exc, budget.ai_keys.AIKeyFailed):
+            reason = exc.code
+        else:
+            reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
         await _block(db, application, reason)
         raise budget.as_http(exc) from None
     except HTTPException as exc:
@@ -651,7 +691,7 @@ async def skip(db: AsyncSession, user: User, application_id, data: SkipIn) -> Ap
         raise conflict("invalid_transition")
     await pipeline.transition(
         db, application, "skipped", actor="user", expected_version=data.version, reason_code="user_skipped",
-        values={"notes": (data.reason or application.notes)},
+        details={"via": "skip", "prior_block_reason": application.block_reason}, values={"notes": (data.reason or application.notes)},
     )
     await db.commit()
     return await detail(db, user, application.id)
@@ -797,23 +837,143 @@ async def seal_submission(
     )
 
 
+# Un-apply (R8): the submission record and the sealed answers snapshot go;
+# the tailored document, its lock and the approval stay, so "I applied" works
+# again at once.
+_SUBMISSION_CLEARED = {
+    "submitted_at": None,
+    "submitted_via": None,
+    "submitted_document_id": None,
+    "submitted_document_sha256": None,
+    "submission_proof": None,
+    "confirmation": None,
+    "submitted_answers_ciphertext": None,
+    "submitted_answers_nonce": None,
+    "submitted_answers_wrapped_dek": None,
+    "submitted_answers_kms_key_arn": None,
+    "submitted_answers_alg": None,
+    "submitted_answers_enc_context": None,
+    "follow_up_due_at": None,
+    "follow_up_count": 0,
+}
+
+
+async def _correction_values(db: AsyncSession, application: HunterApplication, to_status: str) -> dict:
+    """The columns a correction (or the undo of a post-submission move) sets
+    alongside the status (R6-R8). The outcome left loses its timestamp; the
+    one entered keeps its own, else now; back in `submitted` the follow-up
+    returns unless dismissed or both were sent; un-apply clears the record."""
+    from_status = application.status
+    values: dict = {}
+    if from_status in pipeline.OUTCOMES:
+        values[f"{from_status}_at"] = None
+    if to_status in pipeline.OUTCOMES:
+        values[f"{to_status}_at"] = getattr(application, f"{to_status}_at") or utcnow()
+    if to_status == "submitted":
+        count = application.follow_up_count or 0
+        if application.follow_up_dismissed_at is None and count < followups.MAX_SENT and application.submitted_at:
+            after_days = await db.scalar(
+                select(HunterProfile.follow_up_after_days).where(HunterProfile.user_id == application.user_id)
+            )
+            after_days = after_days or followups.DEFAULT_AFTER_DAYS
+            values["follow_up_due_at"] = as_utc(application.submitted_at) + timedelta(days=after_days * (count + 1))
+    if from_status == "submitted" and to_status == "awaiting_submission":
+        values.update(_SUBMISSION_CLEARED)
+    return values
+
+
 async def move(db: AsyncSession, user: User, application_id, data: MoveIn) -> ApplicationDetailOut:
     """One board move (R82), or 409 `move_not_allowed`. A move never
-    approves, schedules or submits."""
+    approves, schedules or submits. Corrections (`states.CORRECTIONS`) go
+    through here only, by naming the table to `pipeline.transition`."""
     application, _ = await _owned(db, user.id, application_id)
     if data.to not in allowed_moves(application):
         raise conflict("move_not_allowed")
+    from_status = application.status
     values: dict = {}
     reason = None
-    if data.to in pipeline.OUTCOMES:
+    if data.to in states.CORRECTIONS.get(from_status, frozenset()):
+        values.update(await _correction_values(db, application, data.to))
+    elif data.to in pipeline.OUTCOMES:
         values[f"{data.to}_at"] = utcnow()
-    elif data.to == "skipped":
+    if data.to == "skipped":
         reason = "user_skipped"
-    elif data.to == "queued":
+    elif data.to in ("queued", "ready_for_review"):
         values.update(_APPROVAL_CLEARED)
+    details = {
+        "via": "board", "prior_block_reason": application.block_reason,
+        **({"outcome": data.to} if data.to in pipeline.OUTCOMES else {}),
+    }
+    allowed = {
+        from_status: states.allowed_moves("user").get(from_status, frozenset())
+        | states.CORRECTIONS.get(from_status, frozenset())
+    }
     await pipeline.transition(
         db, application, data.to, actor="user", expected_version=data.version, reason_code=reason,
-        details={"outcome": data.to} if data.to in pipeline.OUTCOMES else None, values=values,
+        details=details, values=values, allowed=allowed,
+    )
+    await db.commit()
+    return await detail(db, user, application.id)
+
+
+# --- undo (spec 2026-10-22, R9-R11) -------------------------------------------------------------
+
+
+UNDO_WINDOW = timedelta(minutes=10)
+UNDO_VIA = frozenset({"board", "skip"})
+
+
+def _undo_target(application: HunterApplication, event: Optional[HunterApplicationEvent], now=None) -> Optional[str]:
+    """The status an undo would restore, or None when the application's
+    latest event is not a recent board move or skip the allowlist reverses."""
+    if event is None or event.event_type != "transition" or event.actor != "user":
+        return None
+    if (event.details or {}).get("via") not in UNDO_VIA:
+        return None
+    created = as_utc(event.created_at)
+    if created is None or (now or utcnow()) - created > UNDO_WINDOW:
+        return None
+    if event.to_status != application.status or (event.from_status, event.to_status) not in states.UNDOABLE:
+        return None
+    return event.from_status
+
+
+async def _latest_event(db: AsyncSession, application: HunterApplication) -> Optional[HunterApplicationEvent]:
+    return (
+        await db.execute(
+            select(HunterApplicationEvent)
+            .where(
+                HunterApplicationEvent.application_id == application.id,
+                HunterApplicationEvent.user_id == application.user_id,
+            )
+            .order_by(HunterApplicationEvent.created_at.desc(), HunterApplicationEvent.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def undo(db: AsyncSession, user: User, application_id, data: UndoIn) -> ApplicationDetailOut:
+    """Reverse the application's latest event when it is a board move or a
+    skip made in the last ten minutes, or 409 `undo_not_available`. An undo
+    is itself never undoable: its event carries `via: "undo"`."""
+    application, _ = await _owned(db, user.id, application_id)
+    latest = await _latest_event(db, application)
+    target = _undo_target(application, latest)
+    if target is None:
+        raise conflict("undo_not_available")
+    values: dict = {}
+    if target in states.CORRECTIONS.get(application.status, frozenset()):
+        # R10: the reverse of a forward move is a correction (R6, R7).
+        values = await _correction_values(db, application, target)
+    elif target in pipeline.OUTCOMES:
+        # The reverse of a correction is a forward move: the outcome entered
+        # keeps its timestamp if it still has one, as a correction would.
+        values[f"{target}_at"] = getattr(application, f"{target}_at") or utcnow()
+    await pipeline.transition(
+        db, application, target, actor="user", expected_version=data.version,
+        # The block the row had when the move cleared it (R10).
+        block_reason=(latest.details or {}).get("prior_block_reason"),
+        details={"via": "undo"}, values=values, allowed={application.status: frozenset({target})},
     )
     await db.commit()
     return await detail(db, user, application.id)

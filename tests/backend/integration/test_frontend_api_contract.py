@@ -32,6 +32,11 @@ FRONTEND_JS = sorted((REPO / "frontend" / "js").glob("*.js")) + sorted(
 # listed route the backend does not serve.
 HUNTER_PATHS = [
     "/hunter/profile",
+    # A user's own Bedrock API keys (ADR-030).
+    "/hunter/ai-keys",
+    "/hunter/ai-keys/active",
+    "/hunter/ai-keys/{}",
+    "/hunter/ai-keys/{}/test",
     "/hunter/catalog",
     "/hunter/answers",
     "/hunter/answers/{}",
@@ -50,6 +55,7 @@ HUNTER_PATHS = [
     "/hunter/applications/{}/applied",
     "/hunter/applications/{}/outcome",
     "/hunter/applications/{}/skip",
+    "/hunter/enrich",
     "/hunter/step-up",
     "/hunter/vault/accounts",
     "/hunter/vault/accounts/{}",
@@ -73,6 +79,7 @@ HUNTER_PATHS = [
     "/hunter/applications/{}/unschedule",
     "/hunter/applications/{}/resolve-uncertain",
     "/hunter/applications/{}/move",
+    "/hunter/applications/{}/undo",
     "/hunter/follow-ups",
     "/hunter/follow-ups/{}/sent",
     "/hunter/follow-ups/{}/dismiss",

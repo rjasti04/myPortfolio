@@ -1615,8 +1615,9 @@ splitting group so its bytes carry the `hunter-*` prefix and count against
 state in its own closure: nothing Hunter shows is written to `localStorage` or
 `sessionStorage`. The one key it keeps in web storage is `hunter-ui.js`'s
 `hunter.notes.dismissed`, the names of the explanatory notes the user hid -
-never data. Every API URL is written at the call site as
-`${API_BASE}/hunter/...`, the form `test_frontend_api_contract.py` greps for.
+never data. Every API URL is written as `${API_BASE}/hunter/...` - at the call
+site, or for the AI keys in one of `hunter-api.js`'s named helpers - the form
+`test_frontend_api_contract.py` greps for.
 
 Every dialog Hunter builds itself - the step-up, the automation terms, the
 follow-up draft - is a native `<dialog>` made by `createModal()` in
@@ -1626,9 +1627,10 @@ not a `<dialog>`. `hunter-automation.js` and `hunter-portal.js` are not tabs: th
 hold the pieces `hunter-profile.js` and `hunter-vault.js` draw, and `hunter-board.js`
 and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-experiments.js` and `hunter-translate.js` are cards Resumes draws, and
-`hunter-insights.js` is a card Insights draws.
+`hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
+"AI model" card Profile draws after its form.
 
-### `hunter.js` (517 lines)
+### `hunter.js` (521 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
@@ -1673,7 +1675,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (575 lines)
+### `hunter-labels.js` (601 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1698,16 +1700,21 @@ eight columns and the column each status sits in), `WORKER_STATES` and
 `RETARGET_RULES`, `RETARGET_ACTIONS` and `RETARGET_EVIDENCE` (each evidence count
 reads "{n} {words}"); `VENDORS` gains Oracle Recruiting Cloud (`oracle`) and
 MyGreenhouse and names Taleo and SuccessFactors as Oracle's and SAP's, and
-`BLOCK_REASONS` gains `sponsor_unknown`. Readers: `label(map, value)`,
+`BLOCK_REASONS` gains `sponsor_unknown`. `AI_KEY_ERRORS` (ADR-030) words every
+`ai_key_*` code and `ai_keys_not_configured` once; `BLOCK_REASONS` reuses the
+five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
+`ai_key_model_unavailable`, `ai_key_unreadable`, `ai_key_no_documents`), and
+`hunter-api.js`'s `MESSAGES` adds a full stop. Readers: `label(map, value)`,
 `statusLabel`/`statusTone`/`statusNextStep`/`statusGroup`, `boardColumn(status)`
 (the map, else the column of the status's group), `blockReasonLabel`,
+`aiKeyErrorLabel`,
 `vendorLabel`, `rewriteLevelLabel`, `applyModeLabel`, the `mail*Label`/
 `mailStateTone` and `oauthReasonLabel` readers, `workplaceLabel`, `flagLabel`
 (a diff flag such as `number:40%`) and `claimReasons`. A tone is an
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (443 lines)
+### `hunter-api.js` (498 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1717,10 +1724,11 @@ is `status: 0`) and returns `{ok, status, data, code, message}`.
 `paused`, `lease_invalid`, `worker_unavailable`, `portal_consent_required`,
 `poll_too_soon`, `export_limit` - and Phase 3's, such as `experiment_active`,
 `no_winner`, `contacts_limit`, `invalid_csv`, `prep_limit`, `brief_limit`,
-`translation_limit` and `unknown_vendor`) or the status class; given
+`translation_limit` and `unknown_vendor`, and every `ai_key_*` code, worded from
+`AI_KEY_ERRORS`) or the status class; given
 the submitted `form`, a 422's field paths mark the matching labelled fields
 `aria-invalid` and focus the first. An unknown string detail is shown as
-sent, through `textContent`. `CONFLICT_CODES` names the version conflicts,
+sent, through `textContent`. `CONFLICT_CODES` names the version conflicts (and `undo_not_available`),
 and `isDenied()` separates a lost role from a step-up prompt.
 
 DOM helpers: labelled `field()` (its `action` option puts a button, or a list of
@@ -1735,6 +1743,11 @@ step-up, the terms, a follow-up draft) is up; `dismissConfirm()` cancels an
 open one. Also `downloadBlob()`, `formatValue()`, `splitList()` and
 `safeHref()`, which refuses any non-http(s) link a server value could carry.
 `humanize` is re-exported from `hunter-labels.js`.
+
+The AI keys (ADR-030) are the one place the URLs live here rather than at the
+call site: `listAIKeys()`, `createAIKey(body, form)` (needs a fresh step-up; the
+key only ever travels in this body), `setActiveAIKey(keyId)` (`null` is the
+System key), `testAIKey(id)` and `deleteAIKey(id)`, each a `send()` result.
 
 ### `hunter-stepup.js` (245 lines)
 
@@ -1798,7 +1811,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (690 lines)
+### `hunter-pipeline.js` (870 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1849,9 +1862,15 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `<details>`, folded but still rendered, whose summary chevron turns when open,
   holding a "Closed applications" table. **Board** is `renderKanban()` from
   `hunter-board.js`. After a card moves, `moved()` announces it, reloads, and puts
-  focus on that card's open button, else on the card's heading.
+  focus on that card's open button, else on the card's heading. When the move's
+  response offers `undo` in `allowed_actions`, the message goes instead into a
+  persistent `div.hunter-msg-slot` (`role="status"`) above the columns, as "Moved
+  {title} to {status}." with an Undo button ("Undo: move {title} back"). Undo posts
+  `POST /hunter/applications/{id}/undo` with the response's `version`, reloads and
+  announces "Move undone."; a 409 shows the server's message in the slot. Any other
+  load empties it.
 
-### `hunter-board.js` (225 lines)
+### `hunter-board.js` (274 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -1870,10 +1889,13 @@ Home's Board view and the applications export (R86), both drawn by
   the card's title) and a Move button named for the job; changing the select does
   nothing. Move with nothing chosen marks the select `aria-invalid` and says so
   inline. A move to `rejected`, `withdrawn` or `skipped` confirms first through
-  `confirmFirst` ("This closes the application."). The request is
+  `confirmFirst` ("This closes the application."), and an un-apply (`submitted` to
+  `awaiting_submission`) through its own ("Move back to Applying?": the record that
+  you applied and the saved answers are removed, the tailored resume stays). The request is
   `POST /hunter/applications/{id}/move` with `{to, version}`; a 401, or a 403 that
   is not a step-up prompt, hands over to `onDenied`, any other refusal shows inline
-  on the card, and success calls `onMoved("Moved {title} to {status}.", id)`.
+  on the card, and success calls `onMoved("Moved {title} to {status}.", id, detail)` with the
+  move's `ApplicationDetailOut`.
 - `exportRow({onDenied})` is the "Download CSV" and "Download XLSX" buttons with
   their message slot. `exportApplications(format, btn, slot, {onDenied})` fetches
   `GET /hunter/applications/export?format=csv|xlsx` through `authenticatedFetch`
@@ -1911,7 +1933,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (898 lines)
+### `hunter-review.js` (1,029 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1923,11 +1945,15 @@ application is submitted, one line saying who submits - "Hunter will submit this
 site." - then "Waiting on ..." (a warning, never
 an alert) only in `needs_input`, then the `allowed_actions` with this status's main
 one first and primary (`ACTION_ORDER`: `resolve_uncertain`, `approve`, `unschedule`,
-`tailor`, `applied`, `outcome`, `skip`). The tailor
+`tailor`, `applied`, `outcome`, `reopen`, `undo`, `skip`). The tailor
 form's "Base resume" select lists `GET /hunter/documents` masters and defaults to "",
 so `master_document_id` is sent only when picked. The outcome form offers only
 `allowed_outcomes` (every outcome if absent; hidden if empty). Skip, "I applied"
 (`destructive: false`), rejected and withdrawn go through `confirmFirst`.
+**Reopen**, on a closed card, is an inline "Reopen as" select over
+`application.allowed_moves` (labelled by `statusLabel`) posting `…/move`;
+**Undo last move** posts `POST /hunter/applications/{id}/undo` with `{version}`.
+Both go through `act()`.
 
 Phase 2 (R85) adds two actions. **Unschedule** (`#hunter-unschedule`, on a `scheduled`
 card) posts `POST /hunter/applications/{id}/unschedule` and says it is back in Ready
@@ -1955,8 +1981,7 @@ focuses the job-description box instead of closing while it holds text, and retu
 focus to the `[data-application-id]` element found afresh, else the board heading.
 
 Phase 3 (R117, R122, R123, R125) adds a slot under the facts
-(`.hunter-review-extras`). It holds "Practice for this interview" (closes the card
-and calls `ctx.openPrep(id)`), "You know N people at {company}" (only when the
+(`.hunter-review-extras`). It holds "You know N people at {company}" (only when the
 count is above zero; closes the card and calls `ctx.openNetwork({company_key,
 company})`) and the H-1B sponsor chip. The two lookups start after the card's
 first render and fill the slot as each answers: `GET
@@ -1973,7 +1998,7 @@ re-render or reload of the same card fills the slot without asking again;
 opening another application starts afresh. Covered by "Phase 3 links and sponsor
 chip" in `frontend/tests/hunter-review.test.js`.
 
-### `hunter-profile.js` (604 lines)
+### `hunter-profile.js` (652 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes
@@ -2020,8 +2045,40 @@ the tab, announces the result and focuses the section's heading. `input`/`change
 mark the form dirty, which arms a `beforeunload` guard
 until load, save or `clear()`; `load()` registers `ctx.setBeforeRefresh`, which on the
 Profile tab with unsaved edits asks "Discard your unsaved changes?" and cancels Refresh
-on Keep editing. `clear()` also dismisses an open step-up. Covered by
+on Keep editing. `clear()` also dismisses an open step-up. After the form, as a
+card of its own outside the form's payload and its unsaved-edits guard, sits the
+"AI model" section: `createAIKeys` (`hunter-ai-keys.js`) on a host kept across
+renders, loaded after the profile, and cleared with it. Covered by
 `frontend/tests/hunter-profile.test.js` and `hunter-automation.test.js`.
+
+### `hunter-ai-keys.js` (424 lines)
+
+The Profile tab's "AI model" card (ADR-030, spec 2026-10-22 R18): which Amazon
+Bedrock key Hunter's AI features run on. `createAIKeys(container, ctx)` returns
+`{load, clear}`; `ctx` is `{user, onDenied}`. `load()` is
+`GET /hunter/ai-keys`; a failure leaves a warning ("Could not load your AI keys.
+The System key keeps working.") and Retry.
+
+- **The list** is a `role="radiogroup"` labelled by the card's heading: "System
+  key" (the server's `system_model_id`, "Counts against your daily AI budget")
+  and one radio per saved key with its label, model, region and `…` plus the last
+  four characters, a "Reads resumes" or "Can't read resume files" badge, its
+  `last_error` through `aiKeyErrorLabel`, and its usage (`usageText`, exported:
+  "1 call · 1,200 in / 340 out tokens"). Changing the radio is
+  `PUT /hunter/ai-keys/active`; a refusal puts the previous radio back. Test
+  re-probes a key and reports the result in the list's `role="status"` slot;
+  Delete goes through `confirmFirst` and, for the active key, falls back to the
+  System key.
+- **The add form** (`#hunter-ai-key-add`, in a `<details>` open when no key is
+  saved): name, a region `<select>` from the server's `regions`, a model id text
+  input, the key as a password input, and "Make it active". It posts
+  `POST /hunter/ai-keys` through `withStepUp`, which asks once and retries once. The key field is blanked on every submit, before the
+  request leaves, whatever the answer. `configured: false` replaces the form with
+  "Personal keys are not set up on this server yet."; at `max_keys` it is hidden.
+  The key field's hint says the operator can technically decrypt it.
+- Server text reaches the page through `textContent` only; nothing is kept in
+  web storage, and `clear()` drops every loaded or typed value. Covered by
+  `frontend/tests/hunter-ai-keys.test.js`.
 
 ### `hunter-automation.js` (198 lines)
 
@@ -2215,7 +2272,7 @@ loads beside the searches and the discovery status; when it says `data_loaded:
 false`, the checkbox is also described by "No sponsor data is loaded on this server
 yet, so this filter does nothing for now." A failed status drops only that note.
 
-### `hunter-vault.js` (544 lines)
+### `hunter-vault.js` (546 lines)
 
 `createVault(root, ctx)` - portal accounts under `/hunter/vault/*`, loaded together
 with `GET /hunter/automation/status` and drawn in this order: the server's
@@ -2457,7 +2514,7 @@ Every value reaches the page through `textContent`, a stale response is dropped 
 sequence number, a denial clears the tab, and nothing is stored in the browser.
 Covered by `frontend/tests/hunter-network.test.js`.
 
-### `hunter-prep.js` (748 lines)
+### `hunter-prep.js` (747 lines)
 
 `createPrep(root, ctx)` - the Prep tab (R123, `#prep`), interview practice and
 cited company briefs for one application; it returns `{load, clear, choose}`. A

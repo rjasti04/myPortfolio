@@ -27,6 +27,7 @@ from server.schemas.hunter_automation import (
     PortalVendorStatusOut,
     ResolveUncertainIn,
     StatusChecksIn,
+    UndoIn,
     UnscheduleIn,
 )
 from server.services.hunter import applications as applications_service
@@ -206,3 +207,11 @@ async def move_application(
     application_id: UUID, data: MoveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.move(db, user, application_id, data)
+
+
+@router.post("/applications/{application_id}/undo", response_model=ApplicationDetailOut)
+async def undo_application(
+    application_id: UUID, data: UndoIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    """Reverse the latest board move or skip within ten minutes, or 409 `undo_not_available`."""
+    return await applications_service.undo(db, user, application_id, data)

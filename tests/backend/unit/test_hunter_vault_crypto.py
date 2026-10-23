@@ -96,7 +96,7 @@ def test_no_key_and_no_testing_means_unavailable(monkeypatch):
     monkeypatch.setattr(vault_crypto, "_sealer", None)
     from server.config import settings
 
-    for name in ("HUNTER_PORTAL_KMS_KEY_ID", "HUNTER_MAIL_KMS_KEY_ID", "HUNTER_ANSWERS_KMS_KEY_ID"):
+    for name in ("HUNTER_PORTAL_KMS_KEY_ID", "HUNTER_MAIL_KMS_KEY_ID", "HUNTER_ANSWERS_KMS_KEY_ID", "HUNTER_MODEL_KMS_KEY_ID"):
         monkeypatch.setattr(settings, name, "")
     with pytest.raises(SealerUnavailable):
         vault_crypto.get_sealer()

@@ -2,7 +2,7 @@
 
 Each secret gets its own data key: KMS `GenerateDataKey` returns the key in the
 clear and wrapped under a per-purpose customer-managed key (portal, mail,
-answers); the value is sealed with AES-256-GCM under the clear key, which is then
+answers, model); the value is sealed with AES-256-GCM under the clear key, which is then
 dropped, and only the wrapped copy is stored. Opening asks KMS to unwrap it.
 
 The encryption context binds a ciphertext to its row: the app, the purpose, the
@@ -30,7 +30,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 APP = "rjwebapp-hunter"
-PURPOSES = ("portal", "mail", "answers")
+PURPOSES = ("portal", "mail", "answers", "model")
 ALG_KMS = "AES-256-GCM+KMS"
 ALG_LOCAL = "AES-256-GCM+LOCAL-TEST"
 _SEALED_FIELDS = ("ciphertext", "nonce", "wrapped_dek", "kms_key_arn", "alg", "enc_context")
@@ -245,6 +245,7 @@ def get_sealer() -> Sealer:
         "portal": settings.HUNTER_PORTAL_KMS_KEY_ID,
         "mail": settings.HUNTER_MAIL_KMS_KEY_ID,
         "answers": settings.HUNTER_ANSWERS_KMS_KEY_ID,
+        "model": settings.HUNTER_MODEL_KMS_KEY_ID,
     }
     if any(keys.values()):
         _sealer = KmsSealer(keys)

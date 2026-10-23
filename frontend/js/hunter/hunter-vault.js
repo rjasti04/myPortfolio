@@ -346,7 +346,9 @@ export function createVault(root, ctx) {
     vendor.addEventListener("change", syncPassword);
     syncPassword();
     const addStatus = el("div", "hunter-msg-slot hunter-vault-add-msg");
+    const actions = el("div", "hunter-action-row");
     const save = button("Save account", { variant: "primary", iconName: "lock", type: "submit" });
+    actions.appendChild(save);
     form.append(
       field("How", mode),
       field("Portal", vendor),
@@ -356,7 +358,7 @@ export function createVault(root, ctx) {
       field("Company", company),
       passwordField,
       addStatus,
-      save
+      actions
     );
     async function submitAdd() {
       showMessage(addStatus, "");

@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**030** — append the record at the end of the file and add its row above. The
+**031** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -47,6 +47,7 @@ superseded` section, and cut the body back to a summary.
 | 027 | Hunter, a job-application copilot for staff users | Amended |
 | 028 | Hunter's browser worker holds no API credential | Accepted |
 | 029 | Hunter's browser extension holds no credential | Accepted |
+| 030 | Hunter users may run Hunter on their own Bedrock API key | Accepted |
 
 ---
 
@@ -537,7 +538,7 @@ and returns DOM nodes built by `terminal/output.js`; it never touches
 
 ## ADR-023: Server owns the chat persona and its cost ceilings
 
-**Status**: Accepted
+**Status**: Accepted (narrowed for Hunter by ADR-030)
 
 ### Context
 `/chat` spends money per call and takes no authentication. It once accepted a
@@ -983,3 +984,124 @@ beyond what Hunter already does.
 - Store publication, and the extension id that comes with it, are the owner's
   step; this repo only ships the unpacked directory (`docs/OPERATIONS.md`).
 - Each send opens a tab.
+
+---
+
+## ADR-030: Hunter users may run Hunter on their own Bedrock API key
+
+**Status**: Accepted (narrowed by ADR-031)
+
+### Context
+Every Hunter AI call - resume parse, tailoring, the mail fallback, posting
+extraction, briefs, LinkedIn text, translation and interview prep - ran on one
+server-owned model (`HUNTER_MODEL_ID`) through the instance role, billed to the
+site's AWS account and capped by the per-user daily budget. The owner asked to
+use his own Bedrock keys, with a model per key, and to pick which one Hunter
+uses. ADR-023 lists client-chosen models as a non-goal, and ADR-027 brought
+Hunter in under that rule, so this is a deliberate, scoped exception. The plan
+is `.claude/intents/2026-10-22-hunter-own-bedrock-keys.md` and
+`.claude/specs/2026-10-22-hunter-own-bedrock-keys.md`.
+
+### Decision
+- A Hunter user may save up to ten **Bedrock API keys** (the single bearer key
+  from the Bedrock console - not IAM key pairs, not other providers), each with
+  a label, a region from a server list and a model id they type. One may be
+  active; with none active the **System key** - the instance role and
+  `HUNTER_MODEL_ID` - is used, exactly as before.
+- Prompts and token ceilings stay server-owned for every key. Only a call
+  billed to the user's own key may run on a model the user named. `/chat` and
+  the System key's model are untouched.
+- A key is accepted only after a probe on it succeeds: a system prompt with an
+  8,000-token ceiling (Hunter's largest), then a one-page PDF that decides
+  whether the key may parse resumes. The probe, not a model list kept here,
+  decides what works.
+- Calls go out with bearer auth on a per-call botocore session whose token
+  provider reads a private dictionary and which has no credential provider:
+  the instance role never signs a user-key call, and `os.environ` is never
+  written.
+- A failure on a user key fails with its reason and is never retried on the
+  System key. User-key calls do not reserve or spend the daily AI budget; their
+  usage is counted on the key.
+- Keys are sealed with KMS envelope encryption under a fourth purpose key,
+  `HUNTER_MODEL_KMS_KEY_ID`, bound to user, row, version and region (ADR-027);
+  adding one needs a fresh step-up; a key is never returned, logged or exported;
+  the browser worker may not read the table (ADR-028).
+
+### Rationale
+- ADR-023 exists so an anonymous caller cannot turn the site's AWS account into
+  a free LLM. A staff user spending on their own AWS account does not do that,
+  and the parts of ADR-023 that still matter - server-owned prompts and
+  ceilings - hold for every key.
+- A model allowlist kept in code would go stale within months and could not
+  promise what a model does in the user's region; the probe measures it.
+- Bedrock API keys reach Bedrock only, so a leaked one cannot touch the rest of
+  the user's AWS account, unlike an IAM key pair.
+- The process-wide `AWS_BEARER_TOKEN_BEDROCK` variable would let two users'
+  calls race and the instance role sign a user call; a private token provider
+  per session does not.
+- Step-up on add answers the one theft that matters: a stolen bearer token
+  adding the thief's key and so routing the user's resumes to the thief's AWS
+  account. Switching among one's own keys, testing or deleting one cannot.
+
+### Consequences
+- A fourth KMS key and its IAM grant are manual setup (`docs/OPERATIONS.md`);
+  until then the Profile tab says personal keys are not set up, and Hunter runs
+  on the System key.
+- The operator can technically decrypt a stored key, as with the vault; the
+  Profile tab says so.
+- A user-key call builds a fresh botocore session (~100 ms of CPU, on the worker
+  thread). Hunter's call rate makes that acceptable; a busier caller would want
+  a short-lived client cache.
+- A model that cannot read documents leaves the resume parse failing with
+  `ai_key_no_documents` while it is active; a resume already parsed is
+  unaffected.
+- Model quality is the user's choice: the deterministic verifier still checks
+  every tailored resume, whatever model wrote it.
+
+---
+
+## ADR-031: Hunter users may set parse and tailoring output-token limits
+
+**Status**: Accepted
+
+### Context
+Resume tailoring at rewrite levels 2 and 3 capped output tokens at
+`TAILOR_MAX_TOKENS = 4000`, causing JSON truncation on long resumes. Resume
+parsing previously suffered a similar issue (fixed in `08c9d36` by raising its
+limit to 8000). While raising the default tailoring limit to 8000 resolves standard
+long resumes, users with unusually long resumes or models with larger output token
+windows (via BYOK under ADR-030) need configurable output token ceilings. ADR-030
+reiterated that token ceilings stay server-owned; allowing user-configurable ceilings
+requires an explicit, narrow exception. The plan is
+`.claude/intents/2026-10-22-hunter-token-limits.md` and
+`.claude/specs/2026-10-22-hunter-token-limits.md`.
+
+### Decision
+- Hunter users may configure `parse_max_tokens` and `tailor_max_tokens` in their
+  Profile (integers between 1,000 and 32,000, or null).
+- Blank (null) values fall back to code defaults (8,000 tokens for both parse and
+  tailoring).
+- The server enforces ceilings at call time: values are clamped to [1,000, 8,192]
+  on the System Bedrock key, and [1,000, 32,000] when the user's own Bedrock API key
+  is active.
+- Spend reservations against the daily AI budget follow the effective value on the
+  System key.
+- ADR-030 is narrowed: client-configured output token limits are accepted for Hunter
+  resume parse and tailoring only, bounded by hard server-enforced ceilings.
+
+### Rationale
+- 8,192 tokens matches the System model's maximum output token capability, protecting
+  server-paid Bedrock costs from arbitrary over-consumption while eliminating
+  truncation bugs.
+- Users utilizing their own Bedrock API keys fund their own API calls and may employ
+  models capable of up to 32,000 output tokens.
+- Hard clamping on the server guarantees security and budget integrity regardless of
+  database or client-side tampering.
+
+### Consequences
+- `hunter.profiles` adds nullable `parse_max_tokens` and `tailor_max_tokens` columns
+  (Alembic revision `y8b9c0d1e2f3`).
+- The Profile tab exposes both limits with clear hints regarding defaults and System
+  vs. BYOK ceilings.
+- Stored values above 8,192 remain intact in profile settings so that switching
+  between System and BYOK keys clamps dynamically at call time without data loss.

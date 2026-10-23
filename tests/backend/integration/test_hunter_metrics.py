@@ -134,3 +134,102 @@ async def test_two_masters_with_the_same_label_stay_two_rows(async_client):
         str(first): ("Resume", 1), str(second): ("Resume", 2),
     }
 
+
+
+# --- spec 2026-10-22, R12: the ledger is replayed, and a correction takes back what it corrects ----
+
+
+async def _replay(user_id, application_id, moves):
+    """(from_status, to_status, minutes_ago, details) rows, in order."""
+    async with db_session() as db:
+        for from_status, to_status, minutes_ago, details in moves:
+            db.add(HunterApplicationEvent(
+                application_id=application_id, user_id=user_id, event_type="transition", from_status=from_status,
+                to_status=to_status, actor="user", details=details,
+                created_at=utcnow() - timedelta(minutes=minutes_ago),
+            ))
+        await db.commit()
+
+
+APPLIED = [
+    ("tailoring", "ready_for_review", 60, None),
+    ("ready_for_review", "awaiting_submission", 50, None),
+    ("awaiting_submission", "submitted", 40, SUBMITTED),
+]
+
+
+async def _metrics(async_client, account) -> dict:
+    response = await async_client.get("/api/hunter/metrics?days=30", headers=account.headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_corrections_responded_then_back_to_submitted_is_not_a_response(async_client):
+    account = await make_account(async_client, "metrics-corr-responded")
+    application_id = await make_application(account.user_id, status="submitted", submitted_at=utcnow())
+    await _replay(account.user_id, application_id, [
+        *APPLIED, ("submitted", "responded", 30, None), ("responded", "submitted", 20, {"via": "board"}),
+    ])
+    body = await _metrics(async_client, account)
+    assert body["funnel"]["submitted"] == 1 and body["funnel"]["responded"] == 0
+    assert body["response_rate"] == 0.0
+    assert body["by_apply_mode"] == [
+        {"key": "copilot", "submitted": 1, "responded": 0, "response_rate": 0.0, "label": None},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_corrections_unapply_drops_the_submission(async_client):
+    account = await make_account(async_client, "metrics-corr-unapply")
+    application_id = await make_application(account.user_id, status="awaiting_submission")
+    await _replay(account.user_id, application_id, [
+        *APPLIED, ("submitted", "awaiting_submission", 30, {"via": "board"}),
+    ])
+    body = await _metrics(async_client, account)
+    assert body["funnel"]["tailored"] == 1
+    assert body["funnel"]["submitted"] == 0 and body["by_apply_mode"] == []
+
+
+@pytest.mark.asyncio
+async def test_corrections_rejected_to_withdrawn_stays_responded(async_client):
+    account = await make_account(async_client, "metrics-corr-withdrawn")
+    application_id = await make_application(account.user_id, status="withdrawn", submitted_at=utcnow())
+    await _replay(account.user_id, application_id, [
+        *APPLIED, ("submitted", "interviewing", 30, None), ("interviewing", "rejected", 20, None),
+        ("rejected", "withdrawn", 10, {"via": "board"}),
+    ])
+    body = await _metrics(async_client, account)
+    assert body["funnel"]["submitted"] == 1
+    assert body["funnel"]["responded"] == 1 and body["funnel"]["interviewing"] == 1
+    assert body["funnel"]["rejected"] == 0
+    assert body["response_rate"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_corrections_an_undone_correction_counts_again(async_client):
+    """A correction, then its undo (a forward move): the response is back."""
+    account = await make_account(async_client, "metrics-corr-undo")
+    application_id = await make_application(account.user_id, status="offer", submitted_at=utcnow())
+    await _replay(account.user_id, application_id, [
+        *APPLIED, ("submitted", "interviewing", 30, None), ("interviewing", "offer", 25, None),
+        ("offer", "submitted", 20, {"via": "board"}), ("submitted", "offer", 15, {"via": "undo"}),
+    ])
+    body = await _metrics(async_client, account)
+    assert body["funnel"]["interviewing"] == 0 and body["funnel"]["offer"] == 1
+    assert body["funnel"]["responded"] == 1 and body["response_rate"] == 1.0
+
+
+def test_corrections_without_any_the_path_is_every_event():
+    from server.services.hunter.metrics import effective_paths
+
+    now = utcnow()
+    rows = [("a", None, "submitted", {}, now), ("a", "submitted", "responded", None, now),
+            ("a", "responded", "interviewing", None, now)]
+    assert [step[0] for step in effective_paths(rows)["a"]] == ["submitted", "responded", "interviewing"]
+    # A correction truncates to the last time the path was in its target...
+    rows.append(("a", "interviewing", "responded", None, now))
+    assert [step[0] for step in effective_paths(rows)["a"]] == ["submitted", "responded"]
+    # ...or, when it never was, replaces the last step, which then records no real entry.
+    replaced = effective_paths([("b", None, "offer", None, now), ("b", "offer", "interviewing", None, now)])["b"]
+    assert [(step[0], step[3]) for step in replaced] == [("interviewing", False)]

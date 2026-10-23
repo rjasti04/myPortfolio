@@ -40,6 +40,7 @@ import re
 import socket
 import stat
 import struct
+import sys
 import time
 import unicodedata
 import uuid
@@ -1161,14 +1162,23 @@ async def dispatch(session_factory: Callable, op: str, args: dict[str, Any]) -> 
 
 def peer_uid(sock: Optional[socket.socket]) -> Optional[int]:
     """The connecting process's uid from `SO_PEERCRED`, or None."""
-    if sock is None or not hasattr(socket, "SO_PEERCRED"):
+    if sock is None:
         return None
-    try:
-        creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-    except OSError:
-        return None
-    _pid, uid, _gid = struct.unpack("3i", creds)
-    return uid
+    if hasattr(socket, "SO_PEERCRED"):
+        try:
+            creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        except OSError:
+            return None
+        _pid, uid, _gid = struct.unpack("3i", creds)
+        return uid
+    if sys.platform == "darwin":
+        try:
+            creds = sock.getsockopt(0, 1, 128)
+            _version, uid = struct.unpack("II", creds[:8])
+            return uid
+        except OSError:
+            return None
+    return None
 
 
 class BrokerServer:
