@@ -292,7 +292,11 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
     operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
         db, user.id, since
     )
-    alerts_cap = 10 if profile.jobs_per_day_alerts is None else profile.jobs_per_day_alerts
+    alerts_cap = (
+        10
+        if profile is None or profile.jobs_per_day_alerts is None
+        else profile.jobs_per_day_alerts
+    )
     alerts_remaining = alerts_cap - await postings.discovered_since(
         db, user.id, since, kinds=("job_alert",)
     )

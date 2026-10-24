@@ -300,3 +300,104 @@ def test_ai_keys_revision_creates_and_drops_the_table():
     assert "'uq_hunter_ai_keys_one_active'" in source and "'uq_hunter_ai_keys_user_label'" in source
     assert "op.drop_table('ai_keys', schema='hunter')" in source
     assert "GRANT" not in source
+
+
+def test_hunter_intake_caps_auto_enrich_checks():
+    profile_checks = _checks("profiles")
+    assert profile_checks["ck_hunter_profiles_jobs_per_day_searches"] == "jobs_per_day_searches BETWEEN 1 AND 50"
+    assert profile_checks["ck_hunter_profiles_jobs_per_day_alerts"] == "jobs_per_day_alerts BETWEEN 1 AND 50"
+    assert profile_checks["ck_hunter_profiles_enrich_batch"] == "enrich_batch_size BETWEEN 1 AND 50"
+    assert profile_checks["ck_hunter_profiles_enrich_retry"] == "enrich_retry_minutes BETWEEN 15 AND 1440"
+
+    search_checks = _checks("searches")
+    assert search_checks["ck_hunter_searches_max_new_per_day"] == "max_new_per_day IS NULL OR max_new_per_day BETWEEN 1 AND 50"
+
+    app_checks = _checks("applications")
+    assert app_checks["ck_hunter_applications_enrich_attempts"] == "enrich_attempts >= 0"
+
+
+def test_hunter_intake_caps_revision():
+    source = (REPO / "server/alembic/versions/b2c3d4e5f6a7_hunter_intake_caps_auto_enrich.py").read_text(encoding="utf-8")
+    assert "down_revision: Union[str, Sequence[str], None] = 'a1b2c3d4e5f6'" in source
+    assert "jobs_per_day_searches" in source
+    assert "jobs_per_day_alerts" in source
+    assert "auto_enrich_enabled" in source
+    assert "enrich_batch_size" in source
+    assert "enrich_retry_minutes" in source
+    assert "max_new_per_day" in source
+    assert "enrich_attempts" in source
+    assert "enrich_next_at" in source
+    assert "GRANT" not in source
+
+
+def test_pydantic_hunter_intake_validation():
+    from pydantic import ValidationError
+    from server.schemas.hunter import EnrichIn, EnrichOut, ProfileIn, SearchIn, SearchPatch
+
+    # Valid ProfileIn
+    p = ProfileIn(
+        jobs_per_day_searches=10,
+        jobs_per_day_alerts=15,
+        auto_enrich_enabled=True,
+        enrich_batch_size=30,
+        enrich_retry_minutes=120,
+    )
+    assert p.jobs_per_day_searches == 10
+    assert p.jobs_per_day_alerts == 15
+    assert p.auto_enrich_enabled is True
+    assert p.enrich_batch_size == 30
+    assert p.enrich_retry_minutes == 120
+
+    # Invalid ProfileIn boundaries
+    with pytest.raises(ValidationError):
+        ProfileIn(jobs_per_day_searches=0)
+    with pytest.raises(ValidationError):
+        ProfileIn(jobs_per_day_searches=51)
+    with pytest.raises(ValidationError):
+        ProfileIn(jobs_per_day_alerts=0)
+    with pytest.raises(ValidationError):
+        ProfileIn(jobs_per_day_alerts=51)
+    with pytest.raises(ValidationError):
+        ProfileIn(enrich_batch_size=0)
+    with pytest.raises(ValidationError):
+        ProfileIn(enrich_batch_size=51)
+    with pytest.raises(ValidationError):
+        ProfileIn(enrich_retry_minutes=14)
+    with pytest.raises(ValidationError):
+        ProfileIn(enrich_retry_minutes=1441)
+
+    # SearchIn & SearchPatch max_new_per_day
+    s = SearchIn(name="Data Jobs", criteria={}, max_new_per_day=5)
+    assert s.max_new_per_day == 5
+    s_none = SearchIn(name="Data Jobs", criteria={}, max_new_per_day=None)
+    assert s_none.max_new_per_day is None
+
+    patch_set = SearchPatch(max_new_per_day=20)
+    assert patch_set.max_new_per_day == 20
+    patch_clear = SearchPatch(max_new_per_day=None)
+    assert patch_clear.max_new_per_day is None
+
+    with pytest.raises(ValidationError):
+        SearchIn(name="Data Jobs", criteria={}, max_new_per_day=0)
+    with pytest.raises(ValidationError):
+        SearchIn(name="Data Jobs", criteria={}, max_new_per_day=51)
+    with pytest.raises(ValidationError):
+        SearchPatch(max_new_per_day=0)
+    with pytest.raises(ValidationError):
+        SearchPatch(max_new_per_day=51)
+
+    # EnrichIn limit defaults to None
+    e = EnrichIn()
+    assert e.limit is None
+    e_explicit = EnrichIn(limit=25)
+    assert e_explicit.limit == 25
+    with pytest.raises(ValidationError):
+        EnrichIn(limit=0)
+    with pytest.raises(ValidationError):
+        EnrichIn(limit=51)
+
+    # EnrichOut throttled default
+    out = EnrichOut(processed=0, enriched=0, failed=0, message="done")
+    assert out.throttled is False
+    out_throttled = EnrichOut(processed=1, enriched=0, failed=0, throttled=True, message="rate limited")
+    assert out_throttled.throttled is True

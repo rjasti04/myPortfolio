@@ -551,7 +551,11 @@ async def apply_listing(
     operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
         db, user.id, since
     )
-    searches_cap = 10 if profile.jobs_per_day_searches is None else profile.jobs_per_day_searches
+    searches_cap = (
+        10
+        if profile is None or profile.jobs_per_day_searches is None
+        else profile.jobs_per_day_searches
+    )
     searches_remaining = searches_cap - await postings.discovered_since(
         db, user.id, since, kinds=("board_poll",)
     )
