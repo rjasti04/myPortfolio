@@ -30,6 +30,7 @@ def to_out(search: HunterSearch) -> SearchOut:
         rewrite_level_override=search.rewrite_level_override,
         apply_mode_override=search.apply_mode_override,
         poll_interval_minutes=search.poll_interval_minutes,
+        max_new_per_day=search.max_new_per_day,
         last_matched_at=search.last_matched_at,
         paused_at=search.paused_at,
         created_at=search.created_at,
@@ -116,6 +117,7 @@ async def create(db: AsyncSession, user: User, data: SearchIn, sid: Optional[str
         rewrite_level_override=data.rewrite_level_override,
         apply_mode_override=data.apply_mode_override,
         poll_interval_minutes=data.poll_interval_minutes,
+        max_new_per_day=data.max_new_per_day,
     )
     db.add(search)
     try:

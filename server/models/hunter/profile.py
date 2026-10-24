@@ -66,6 +66,14 @@ class HunterProfile(TimestampMixin, Base):
     portal_consent_at = Column(DateTime(timezone=True), nullable=True)
     use_plus_alias = Column(Boolean, nullable=False, default=False, server_default=sa.false())
     job_checking_enabled = Column(Boolean, nullable=False, default=True, server_default=sa.true())
+    # New jobs per local day, by source; the operator's
+    # HUNTER_DISCOVERY_MAX_NEW_PER_DAY stays a combined ceiling above both.
+    jobs_per_day_searches = Column(Integer, nullable=False, default=10, server_default=sa.text("10"))
+    jobs_per_day_alerts = Column(Integer, nullable=False, default=10, server_default=sa.text("10"))
+    # Auto-fill (LinkedIn guest lookups for `needs_input` jobs).
+    auto_enrich_enabled = Column(Boolean, nullable=False, default=False, server_default=sa.false())
+    enrich_batch_size = Column(Integer, nullable=False, default=20, server_default=sa.text("20"))
+    enrich_retry_minutes = Column(Integer, nullable=False, default=60, server_default=sa.text("60"))
 
     next_eligible_at = Column(DateTime(timezone=True), nullable=True)
     paused_at = Column(DateTime(timezone=True), nullable=True)
@@ -107,6 +115,12 @@ class HunterProfile(TimestampMixin, Base):
         ),
         CheckConstraint("ghost_after_days BETWEEN 7 AND 180", name="ck_hunter_profiles_ghost_days"),
         CheckConstraint("follow_up_after_days BETWEEN 1 AND 60", name="ck_hunter_profiles_follow_up_days"),
+        CheckConstraint(
+            "jobs_per_day_searches BETWEEN 1 AND 50", name="ck_hunter_profiles_jobs_per_day_searches"
+        ),
+        CheckConstraint("jobs_per_day_alerts BETWEEN 1 AND 50", name="ck_hunter_profiles_jobs_per_day_alerts"),
+        CheckConstraint("enrich_batch_size BETWEEN 1 AND 50", name="ck_hunter_profiles_enrich_batch"),
+        CheckConstraint("enrich_retry_minutes BETWEEN 15 AND 1440", name="ck_hunter_profiles_enrich_retry"),
         {"schema": HUNTER_SCHEMA},
     )
 

@@ -351,6 +351,45 @@ export function createProfile(root, ctx = {}) {
     }
     how.appendChild(howGrid);
 
+    // --- Job intake -----------------------------------------------------------
+    const intake = fieldset("Job intake");
+    const intakeGrid = el("div", "hunter-grid");
+    intakeGrid.append(
+      field("Jobs per day from searches", number("jobs_per_day_searches", profile.jobs_per_day_searches ?? 10, 1, 50), {
+        hint: "Max new postings captured per day from board searches (1 to 50).",
+      }),
+      field("Jobs per day from email alerts", number("jobs_per_day_alerts", profile.jobs_per_day_alerts ?? 10, 1, 50), {
+        hint: "Max new postings captured per day from email alerts (1 to 50).",
+      }),
+      field("Auto-fill batch size", number("enrich_batch_size", profile.enrich_batch_size ?? 20, 1, 50), {
+        hint: "How many applications the manual Auto-fill button processes per click.",
+      }),
+      field("Auto-fill retry every (minutes)", number("enrich_retry_minutes", profile.enrich_retry_minutes ?? 60, 15, 1440), {
+        hint: "Cadence for automatic retries of failed lookups (15 to 1440 minutes).",
+      })
+    );
+
+    const autoEnrichSwitch = el("div", "hunter-master-switch");
+    const autoEnrichRow = el("label", "hunter-check");
+    controls.auto_enrich_enabled = el("input");
+    controls.auto_enrich_enabled.type = "checkbox";
+    controls.auto_enrich_enabled.name = "auto_enrich_enabled";
+    controls.auto_enrich_enabled.id = "hunter-auto-enrich-toggle";
+    controls.auto_enrich_enabled.checked = Boolean(profile.auto_enrich_enabled);
+    const autoEnrichLabel = el("span", "hunter-check-label");
+    autoEnrichLabel.append(
+      el("strong", "", "Auto-fill details automatically"),
+      el(
+        "span",
+        "hunter-hint",
+        "When ON, Hunter automatically queries LinkedIn for missing details right after capturing new postings, with periodic retries."
+      )
+    );
+    autoEnrichRow.append(controls.auto_enrich_enabled, autoEnrichLabel);
+    autoEnrichSwitch.appendChild(autoEnrichRow);
+
+    intake.append(intakeGrid, autoEnrichSwitch);
+
     // --- Pace & budget -------------------------------------------------------
     const pace = fieldset("Pace & budget");
     const now = el("div", "hunter-grid");
@@ -419,7 +458,7 @@ export function createProfile(root, ctx = {}) {
     pace.appendChild(later);
 
     const save = button("Save profile", { variant: "primary", iconName: "check", type: "submit" });
-    form.append(about, how, pace, save, status);
+    form.append(about, how, intake, pace, save, status);
 
     form.addEventListener("input", () => setDirty(true));
     form.addEventListener("change", () => setDirty(true));
@@ -438,11 +477,13 @@ export function createProfile(root, ctx = {}) {
       const mode = form.querySelector('input[name="apply_mode"]:checked');
       if (mode) data.apply_mode = mode.value;
       if (controls.job_checking_enabled) data.job_checking_enabled = controls.job_checking_enabled.checked;
+      if (controls.auto_enrich_enabled) data.auto_enrich_enabled = controls.auto_enrich_enabled.checked;
       data.default_rewrite_level = Number(controls.default_rewrite_level.value);
       if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
       for (const name of [
         "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
         "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
+        "jobs_per_day_searches", "jobs_per_day_alerts", "enrich_batch_size", "enrich_retry_minutes",
       ]) {
         if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
       }

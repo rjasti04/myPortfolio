@@ -454,7 +454,7 @@ async def enrich_jobs(
     db: AsyncSession = Depends(get_db),
 ):
     app_id = data.application_id if data else None
-    limit = data.limit if data else 20
+    limit = data.limit if data else None
     return await enrichment_service.enrich_batch(db, user, app_id=app_id, limit=limit)
 
 

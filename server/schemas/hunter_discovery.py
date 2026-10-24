@@ -20,6 +20,8 @@ class SearchDiscoveryOut(BaseModel):
     # board_disabled | board_http_error | board_unreachable, or None.
     last_error: Optional[str]
     found_last_24h: int
+    found_today: int = 0
+    daily_cap: Optional[int] = None
     last_matched_at: Optional[datetime]
 
 

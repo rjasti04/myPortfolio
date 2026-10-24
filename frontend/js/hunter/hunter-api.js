@@ -286,7 +286,7 @@ export function deleteAIKey(id) {
 }
 
 /** `POST /hunter/enrich`: `EnrichOut`. */
-export function enrichJobs({ applicationId = null, limit = 20 } = {}) {
+export function enrichJobs({ applicationId = null, limit = null } = {}) {
   const json = {};
   if (applicationId) json.application_id = applicationId;
   if (limit) json.limit = limit;

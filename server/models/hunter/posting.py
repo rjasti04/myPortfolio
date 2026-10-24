@@ -47,6 +47,8 @@ class HunterSearch(TimestampMixin, Base):
     rewrite_level_override = Column(SmallInteger, nullable=True)
     apply_mode_override = Column(String(24), nullable=True)
     poll_interval_minutes = Column(Integer, nullable=False, default=360, server_default=sa.text("360"))
+    # New postings this search may create per local day; NULL = only the profile cap.
+    max_new_per_day = Column(Integer, nullable=True)
     last_matched_at = Column(DateTime(timezone=True), nullable=True)
     paused_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -64,6 +66,10 @@ class HunterSearch(TimestampMixin, Base):
         CheckConstraint(
             "apply_mode_override IS NULL OR " + in_list("apply_mode_override", APPLY_MODES),
             name="ck_hunter_searches_apply_mode",
+        ),
+        CheckConstraint(
+            "max_new_per_day IS NULL OR max_new_per_day BETWEEN 1 AND 50",
+            name="ck_hunter_searches_max_new_per_day",
         ),
         {"schema": HUNTER_SCHEMA},
     )
