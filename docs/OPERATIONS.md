@@ -1130,7 +1130,7 @@ holds no AWS credential, no `JWT_SECRET` and no KMS key id, and asks the API's
 broker for each secret one lease at a time. The variables are in
 `docs/CONFIGURATION.md` ("The browser worker's environment"), the grants in
 `docs/DATABASE.md` ("The `hunter_worker` role") and the reasons in
-`docs/SECURITY.md`, "Hunter". Do the steps in this order. Playwright's Python
+`docs/SECURITY.md`, "Hunter" (the full architecture diagrams, workflows, and operational command cheat sheet are in [`server/hunter_worker/README.md`](../server/hunter_worker/README.md)). Do the steps in this order. Playwright's Python
 package arrives with the deploy's hash-checked install; the Chromium binary and
 everything below are operator steps.
 
