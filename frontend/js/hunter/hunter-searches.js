@@ -221,6 +221,14 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
   const locations = input("text", { name: "locations", value: crit.locations.join(", "), autocomplete: "off", placeholder: "London, Remote EU" });
   const salary = input("number", { name: "min_salary", value: crit.min_salary ?? "", min: 0, max: 10000000, step: 1000, inputmode: "numeric" });
   const currency = input("text", { name: "salary_currency", value: crit.salary_currency ?? "", maxlength: 3, autocomplete: "off", placeholder: "USD" });
+  const maxNew = input("number", {
+    name: "max_new_per_day",
+    value: search?.max_new_per_day ?? "",
+    min: 1,
+    max: 50,
+    step: 1,
+    inputmode: "numeric",
+  });
 
   const nameError = el("div", "hunter-msg-slot");
   nameError.id = `${idBase}-name-error`;
@@ -299,6 +307,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     field("Locations", locations),
     field("Minimum salary", salary, { hint: "Jobs whose pay range tops out below this are left off your board." }),
     field("Currency", currency, { hint: "Three letters, such as USD." }),
+    field("Jobs per day", maxNew, { hint: "At most 50 new jobs saved per day from this search. Leave blank for no limit." }),
     workplaces,
     filters,
     boards.node
@@ -365,11 +374,14 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
       require_salary: requireSalary.checked,
       require_sponsor: requireSponsor.checked,
     };
+    const maxNewVal = maxNew.value.trim();
+    const maxNewPerDay = maxNewVal === "" ? null : Number(maxNewVal);
     busy(save, () =>
       onSubmit({
         form,
         name: name.value.trim(),
         criteria,
+        max_new_per_day: maxNewPerDay,
         auto_queue: autoQueue ? autoQueue.checked : undefined,
         paused: paused ? paused.checked : undefined,
         showError: (result) => {
@@ -422,8 +434,11 @@ export function createSearches(root, ctx = {}) {
     const { form } = searchForm({
       sponsorData,
       submitText: "Save search",
-      onSubmit: async ({ form: node, name, criteria, showError }) => {
+      onSubmit: async ({ form: node, name, criteria, max_new_per_day: maxNewPerDay, showError }) => {
         const body = { name, criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)) };
+        if (maxNewPerDay !== null && maxNewPerDay !== undefined) {
+          body.max_new_per_day = maxNewPerDay;
+        }
         const result = await request(`${API_BASE}/hunter/searches`, { method: "POST", json: body, form: node }, null, showError);
         if (!result) return;
         newOpen = false;
@@ -445,10 +460,11 @@ export function createSearches(root, ctx = {}) {
       search,
       submitText: "Save changes",
       onCancel: restore,
-      onSubmit: async ({ form: node, name: newName, criteria, auto_queue: autoQueue, paused, showError }) => {
+      onSubmit: async ({ form: node, name: newName, criteria, max_new_per_day: maxNewPerDay, auto_queue: autoQueue, paused, showError }) => {
         const body = {};
         if (newName !== search.name) body.name = newName;
         if (!sameCriteria(criteria, search.criteria)) body.criteria = criteria;
+        if (maxNewPerDay !== (search.max_new_per_day ?? null)) body.max_new_per_day = maxNewPerDay;
         if (autoQueue !== Boolean(search.auto_queue)) body.auto_queue = autoQueue;
         if (paused !== Boolean(search.paused_at)) body.paused = paused;
         if (!Object.keys(body).length) {
@@ -499,6 +515,11 @@ export function createSearches(root, ctx = {}) {
     if (status.next_poll_at && !search.paused_at) {
       chips.appendChild(badge(`Next check ${formatDate(status.next_poll_at, { short: true })}`, "muted"));
     }
+    const today = Number(status.found_today || 0);
+    const cap = status.daily_cap ?? search.max_new_per_day;
+    chips.appendChild(
+      badge(cap != null ? `${today} of ${cap} today` : `${today} today`, today ? "ok" : "muted")
+    );
     const found = Number(status.found_last_24h || 0);
     chips.appendChild(badge(`${found} found in the last 24 hours`, found ? "ok" : "muted"));
     wrap.appendChild(chips);
