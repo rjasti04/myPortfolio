@@ -76,16 +76,49 @@ describe('mode picker', () => {
 });
 
 describe('profile form (R38)', () => {
-  it('is one form of three fieldsets: About you, How Hunter works, Pace & budget', async () => {
+  it('is one form of four fieldsets: About you, How Hunter works, Job intake, Pace & budget', async () => {
     const root = await mount();
     assert.equal(root.querySelectorAll('form').length, 1);
     const sections = [...root.querySelector('form').querySelectorAll(':scope > fieldset')];
-    assert.deepEqual(sections.map(legendOf), ['About you', 'How Hunter works', 'Pace & budget']);
+    assert.deepEqual(sections.map(legendOf), ['About you', 'How Hunter works', 'Job intake', 'Pace & budget']);
+  });
+
+  it('renders Job intake fields and submits them on save', async () => {
+    route('PUT /api/hunter/profile', ok(PROFILE));
+    const root = await mount();
+    const searches = root.querySelector('[name="jobs_per_day_searches"]');
+    const alerts = root.querySelector('[name="jobs_per_day_alerts"]');
+    const autoEnrich = root.querySelector('[name="auto_enrich_enabled"]');
+    const batchSize = root.querySelector('[name="enrich_batch_size"]');
+    const retryMin = root.querySelector('[name="enrich_retry_minutes"]');
+
+    assert.ok(searches && alerts && autoEnrich && batchSize && retryMin);
+    assert.equal(searches.value, '10');
+    assert.equal(alerts.value, '10');
+    assert.equal(autoEnrich.checked, false);
+    assert.equal(batchSize.value, '20');
+    assert.equal(retryMin.value, '60');
+
+    searches.value = '15';
+    alerts.value = '5';
+    autoEnrich.checked = true;
+    batchSize.value = '25';
+    retryMin.value = '120';
+
+    submit(root.querySelector('form'));
+    await settle();
+
+    const sent = bodyOf(find('PUT', '/api/hunter/profile')[0]);
+    assert.equal(sent.jobs_per_day_searches, 15);
+    assert.equal(sent.jobs_per_day_alerts, 5);
+    assert.equal(sent.auto_enrich_enabled, true);
+    assert.equal(sent.enrich_batch_size, 25);
+    assert.equal(sent.enrich_retry_minutes, 120);
   });
 
   it('keeps the AI budget, no-reply and follow-up windows, and the pace limits, with no Phase 2 marker (R84)', async () => {
     const root = await mount({ ...PROFILE, follow_up_after_days: 7 });
-    const pace = [...root.querySelectorAll('form > fieldset')][2];
+    const pace = [...root.querySelectorAll('form > fieldset')][3];
     for (const name of ['ai_daily_budget_usd', 'ghost_after_days', 'follow_up_after_days']) {
       const control = root.querySelector(`[name="${name}"]`);
       assert.equal(fieldsetOf(control), pace, `${name} sits directly in Pace & budget`);

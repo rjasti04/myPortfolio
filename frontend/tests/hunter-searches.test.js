@@ -21,6 +21,7 @@ const SEARCH = () => ({
     roles: ['Data engineer'], keywords: ['Spark', 'Kafka'], exclude_keywords: ['Perl'], locations: ['London'],
     workplace_types: ['onsite', 'remote'], employment_types: [], seniority: [], min_salary: 120000, salary_currency: 'USD',
   },
+  max_new_per_day: null,
   auto_queue: false, master_document_id: null, rewrite_level_override: null, apply_mode_override: null,
   poll_interval_minutes: 360, last_matched_at: '2026-09-30T12:00:00Z', paused_at: null, created_at: '2026-09-01T00:00:00Z',
 });
