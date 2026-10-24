@@ -100,6 +100,8 @@ export const PROFILE = {
   per_company_cap_30d: 2, max_open_per_company: 3, max_ready_backlog: 10, ai_daily_budget_usd: '5.00',
   ai_daily_budget_ceiling_usd: '5.00', ghost_after_days: 21, regions: ['US'], skills_inventory: [],
   use_plus_alias: false, job_checking_enabled: true, paused_at: null, paused_reason: null,
+  jobs_per_day_searches: 10, jobs_per_day_alerts: 10, auto_enrich_enabled: false,
+  enrich_batch_size: 20, enrich_retry_minutes: 60,
   parse_max_tokens: null, tailor_max_tokens: null,
   available_modes: ['copilot', 'review_each', 'review_documents', 'paused'],
 };
