@@ -72,9 +72,10 @@ export function createDashboard(root, ctx = {}) {
     invalidate: (tabId) => ctx.invalidate?.(tabId),
   });
 
-  const picker = el("div", "admin-window hunter-window");
+  const picker = ctx.pickerSlot || el("div", "admin-window hunter-window");
   picker.setAttribute("role", "group");
   picker.setAttribute("aria-label", "Reporting window");
+  picker.replaceChildren();
   for (const value of WINDOWS) {
     const option = el("button", "admin-window-btn", windowLabel(value));
     option.type = "button";
@@ -166,7 +167,13 @@ export function createDashboard(root, ctx = {}) {
 
   async function load(withSuggestions = true) {
     const mine = ++seq;
-    if (!root.contains(picker)) root.replaceChildren(picker, content, insights.node);
+    if (ctx.pickerSlot && !root.contains(ctx.pickerSlot)) {
+      if (!root.contains(content)) root.replaceChildren(content, insights.node);
+    } else {
+      if (!root.contains(picker) || !root.contains(content)) {
+        root.replaceChildren(picker, content, insights.node);
+      }
+    }
     if (withSuggestions) void insights.load();
     if (!content.childNodes.length) content.replaceChildren(skeleton(4));
     // The figures on screen stay until the new window's arrive.
@@ -192,7 +199,8 @@ export function createDashboard(root, ctx = {}) {
     insights.clear();
     content.removeAttribute("aria-busy");
     content.replaceChildren();
-    root.replaceChildren();
+    if (picker) root.replaceChildren(picker);
+    else root.replaceChildren();
   }
 
   return {

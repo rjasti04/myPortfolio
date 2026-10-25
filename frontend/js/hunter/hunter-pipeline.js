@@ -163,9 +163,10 @@ function pendingOf(data) {
   return (data?.items || []).filter((item) => !item.status || item.status === "pending");
 }
 
-/** `ctx`: { announce, onDenied, share, openTab, openApplication, setTabBadge } */
-export function createPipeline(root, ctx) {
+/** `ctx`: { announce, onDenied, share, openTab, openApplication, setTabBadge, kpiSlot } */
+export function createPipeline(root, ctx = {}) {
   let seq = 0;
+  const kpiHost = ctx?.kpiSlot || root.querySelector("#hunter-kpi-bar");
   const intakeHost = el("div", "hunter-intake-host");
   const reviewHost = el("div", "hunter-review");
   reviewHost.hidden = true;
@@ -255,7 +256,11 @@ export function createPipeline(root, ctx) {
     built = true;
     ctx.share?.renderIntake(intakeHost);
     root.addEventListener("keydown", handleKeydown);
-    root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
+    if (kpiHost) {
+      root.replaceChildren(kpiHost, intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
+    } else {
+      root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
+    }
   }
 
   function openReview(id) {
@@ -859,7 +864,8 @@ export function createPipeline(root, ctx) {
     setupHost.replaceChildren();
     inboxHost.replaceChildren();
     boardHost.replaceChildren();
-    root.replaceChildren();
+    if (kpiHost) root.replaceChildren(kpiHost);
+    else root.replaceChildren();
     built = false;
   }
 

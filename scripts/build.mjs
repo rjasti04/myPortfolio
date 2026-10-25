@@ -336,7 +336,11 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    Next Steps and Review card, and client pagination for Next Steps, Applications
    list and Kanban columns took it to 275.1 KiB JS. Same rule (round up to 2 KiB + 4 KiB):
    280 KiB JS. */
-const HUNTER_BUDGETS_KIB = { js: 280, css: 42 };
+/* Hunter shell sidebar & utility header (2026-10-24, spec 2026-10-24-hunter-sidebar-shell):
+   persistent left sidebar for 10 tabs, slim utility header, compact KPI chips,
+   and Daily/Setup group indicators took CSS to 43.9 KiB. Same rule (round up to
+   next 2 KiB + 4 KiB): 48 KiB CSS. */
+const HUNTER_BUDGETS_KIB = { js: 280, css: 48 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>
