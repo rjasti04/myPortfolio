@@ -334,6 +334,8 @@ async def enrich_batch(
         }
     finally:
         lock.release()
+        if not lock.locked():
+            _user_locks.pop(user.id, None)
 
 
 async def auto_enrich_sweep(session_factory: Callable) -> None:

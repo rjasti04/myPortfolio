@@ -320,6 +320,8 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
         except Exception as exc:  # noqa: BLE001 - one link must not lose the rest
             await db.rollback()
             await db.refresh(user)
+            if connection is not None:
+                await db.refresh(connection)
             logger.warning("hunter_alert_link_failed", user_id=str(user_id), error=type(exc).__name__)
             continue
         created += int(new)

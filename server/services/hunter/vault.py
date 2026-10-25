@@ -414,6 +414,11 @@ async def rotate(
     return PortalAccountCreatedOut(account=_account_out(account, secret), generated_password=generated)
 
 
+REVEAL_EVENT = "hunter.vault.secret_revealed"
+EXPORT_EVENT = "hunter.vault.exported"
+HUNTER_VAULT_EXPORTS_PER_HOUR = 5
+
+
 async def _reveals_in_last_hour(db: AsyncSession, user: User) -> int:
     since = utcnow() - timedelta(hours=1)
     return (
@@ -423,6 +428,21 @@ async def _reveals_in_last_hour(db: AsyncSession, user: User) -> int:
             .where(
                 AuditEvent.subject_user_id == user.id,
                 AuditEvent.event_type == REVEAL_EVENT,
+                AuditEvent.created_at >= since,
+            )
+        )
+    ).scalar_one()
+
+
+async def _exports_in_last_hour(db: AsyncSession, user: User) -> int:
+    since = utcnow() - timedelta(hours=1)
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.subject_user_id == user.id,
+                AuditEvent.event_type == EXPORT_EVENT,
                 AuditEvent.created_at >= since,
             )
         )
@@ -480,6 +500,8 @@ async def export_csv(
     Every cell but the password is formula-guarded; the password is exported
     verbatim, because a prefixed one would no longer be the password.
     """
+    if await _exports_in_last_hour(db, user) >= HUNTER_VAULT_EXPORTS_PER_HOUR:
+        raise too_many("export_rate_limited")
     accounts = (
         await db.execute(
             select(HunterPortalAccount)
@@ -487,12 +509,27 @@ async def export_csv(
             .order_by(HunterPortalAccount.created_at, HunterPortalAccount.id)
         )
     ).scalars().all()
+    account_ids = [a.id for a in accounts]
+    current_secrets: dict[uuid.UUID, HunterPortalSecret] = {}
+    if account_ids:
+        secrets = (
+            await db.execute(
+                select(HunterPortalSecret).where(
+                    HunterPortalSecret.user_id == user.id,
+                    HunterPortalSecret.account_id.in_(account_ids),
+                    HunterPortalSecret.kind == "password",
+                    HunterPortalSecret.status == "current",
+                )
+            )
+        ).scalars().all()
+        current_secrets = {s.account_id: s for s in secrets}
+
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(BITWARDEN_COLUMNS)
     exported = 0
     for account in accounts:
-        secret = await _current_password(db, account)
+        secret = current_secrets.get(account.id)
         if secret is None:
             continue
         password = await _open_password(account, secret)
@@ -510,7 +547,7 @@ async def export_csv(
             "",
         ])
         exported += 1
-    write_audit(db, user.id, "hunter.vault.exported", request, {"accounts": exported})
+    write_audit(db, user.id, EXPORT_EVENT, request, {"accounts": exported})
     await db.commit()
     if background_tasks is not None:
         background_tasks.add_task(

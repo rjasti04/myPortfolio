@@ -33,7 +33,9 @@ import { AI_KEY_ERRORS } from "./hunter-labels.js";
 export const MESSAGES = {
   // Step-up, mode and versioning
   step_up_required: "Confirm it is you to continue.",
+  totp_required_for_step_up: "Two-factor authentication (2FA) is required. Set up 2FA in Account Settings first.",
   code_required: "Enter the 6-digit code from your authenticator app.",
+  export_rate_limited: "Too many vault downloads this hour. Try again later.",
   phase_unavailable: "That mode arrives in Phase 2. Choose another mode for now.",
   version_conflict: "This application changed since it was loaded. It has been reloaded; try again.",
   snapshot_mismatch:

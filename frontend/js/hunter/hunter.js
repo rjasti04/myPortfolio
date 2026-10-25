@@ -187,8 +187,8 @@ function clearPrivateContent() {
   if (kpiActive) kpiActive.textContent = "—";
   const kpiAttention = $("kpi-attention");
   if (kpiAttention) kpiAttention.textContent = "—";
-  const kpiInterviews = $("kpi-interviews");
-  if (kpiInterviews) kpiInterviews.textContent = "—";
+  const kpiEmployer = $("kpi-employer") || $("kpi-interviews");
+  if (kpiEmployer) kpiEmployer.textContent = "—";
   const status = $("hunter-status");
   if (status) status.textContent = "";
   const badgeNode = $("hunter-role-badge");

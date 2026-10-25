@@ -369,7 +369,9 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> documents_ser
     return tailor.assemble(master, result.data, jd_text)
 
 
-async def tailor_application(db: AsyncSession, user: User, application_id, data: TailorIn) -> ApplicationDetailOut:
+async def tailor_application(
+    db: AsyncSession, user: User, application_id, data: TailorIn, *, is_autopilot: bool = False
+) -> ApplicationDetailOut:
     application, posting = await _owned(db, user.id, application_id)
     if application.status not in TAILORABLE:
         raise conflict("invalid_transition")
@@ -420,7 +422,12 @@ async def tailor_application(db: AsyncSession, user: User, application_id, data:
             reason = exc.code
         else:
             reason = "ai_budget_exhausted" if isinstance(exc, budget.BudgetExhausted) else "ai_busy"
-        await _block(db, application, reason)
+        if is_autopilot and reason == "ai_busy":
+            await pipeline.transition(db, application, "needs_input", actor="system", block_reason=reason)
+            await pipeline.transition(db, application, "queued", actor="system")
+            await db.commit()
+        else:
+            await _block(db, application, reason)
         raise budget.as_http(exc) from None
     except HTTPException as exc:
         await _block(db, application, str(exc.detail)[:48])

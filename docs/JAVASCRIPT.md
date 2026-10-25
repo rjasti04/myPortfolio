@@ -1710,7 +1710,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (498 lines)
+### `hunter-api.js` (500 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1745,7 +1745,7 @@ call site: `listAIKeys()`, `createAIKey(body, form)` (needs a fresh step-up; the
 key only ever travels in this body), `setActiveAIKey(keyId)` (`null` is the
 System key), `testAIKey(id)` and `deleteAIKey(id)`, each a `send()` result.
 
-### `hunter-stepup.js` (245 lines)
+### `hunter-stepup.js` (249 lines)
 
 Hunter's modal dialogs and the step-up they share. `createModal({id, title,
 onClose, className, canClose})` returns `{dialog, body, show, close, isOpen}`: a
