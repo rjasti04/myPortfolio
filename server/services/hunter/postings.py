@@ -678,18 +678,22 @@ def workplace_of(description: JobDescription) -> Optional[str]:
     return description.workplace_type or _workplace(" ".join(description.locations))
 
 
-async def discovered_since(db: AsyncSession, user_id, since) -> int:
-    """Postings discovery created for the user since `since` - the per-day cap
-    (`HUNTER_DISCOVERY_MAX_NEW_PER_DAY`) counts board polls and alerts alike."""
+async def discovered_since(
+    db: AsyncSession, user_id, since, kinds=DISCOVERED_KINDS, search_id=None
+) -> int:
+    """Postings discovery created for the user since `since`."""
+    conditions = [
+        HunterPosting.user_id == user_id,
+        HunterPosting.source_kind.in_(kinds),
+        HunterPosting.created_at >= since,
+    ]
+    if search_id is not None:
+        conditions.append(HunterPosting.search_id == search_id)
     return (
         await db.execute(
             select(func.count())
             .select_from(HunterPosting)
-            .where(
-                HunterPosting.user_id == user_id,
-                HunterPosting.source_kind.in_(DISCOVERED_KINDS),
-                HunterPosting.created_at >= since,
-            )
+            .where(*conditions)
         )
     ).scalar_one()
 

@@ -21,6 +21,7 @@ const SEARCH = () => ({
     roles: ['Data engineer'], keywords: ['Spark', 'Kafka'], exclude_keywords: ['Perl'], locations: ['London'],
     workplace_types: ['onsite', 'remote'], employment_types: [], seniority: [], min_salary: 120000, salary_currency: 'USD',
   },
+  max_new_per_day: null,
   auto_queue: false, master_document_id: null, rewrite_level_override: null, apply_mode_override: null,
   poll_interval_minutes: 360, last_matched_at: '2026-09-30T12:00:00Z', paused_at: null, created_at: '2026-09-01T00:00:00Z',
 });
@@ -99,6 +100,37 @@ describe('Hunter Searches (R41)', () => {
     assert.deepEqual(bodyOf(patches[0]), { name: 'Data platform roles', paused: true });
   });
 
+  it('sends max_new_per_day on create and patch, and clears it when blanked', async () => {
+    const root = await mount();
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    create.querySelector('[name="name"]').value = 'Capped Search';
+    create.querySelector('[name="max_new_per_day"]').value = '15';
+    submit(create);
+    await settle();
+    const createdBody = bodyOf(find('POST', '/api/hunter/searches')[0]);
+    assert.equal(createdBody.max_new_per_day, 15);
+
+    route('PATCH /api/hunter/searches/s1', ok(SEARCH()));
+    const form = await openEdit(root);
+    form.querySelector('[name="max_new_per_day"]').value = '25';
+    submit(form);
+    await settle();
+    const patchedBody = bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]);
+    assert.equal(patchedBody.max_new_per_day, 25);
+
+    const root2 = await mount([{ ...SEARCH(), id: 's2', max_new_per_day: 20 }]);
+    route('PATCH /api/hunter/searches/s2', ok(SEARCH()));
+    click(root2.querySelector('.hunter-search[data-search-id="s2"] .hunter-search-edit'));
+    await settle();
+    const form2 = root2.querySelector('.hunter-search[data-search-id="s2"] form');
+    form2.querySelector('[name="max_new_per_day"]').value = '';
+    submit(form2);
+    await settle();
+    const clearedPatch = bodyOf(find('PATCH', '/api/hunter/searches/s2')[0]);
+    assert.equal(clearedPatch.max_new_per_day, null);
+  });
+
   it('sends the whole criteria object when one criterion changes', async () => {
     const root = await mount();
     route('PATCH /api/hunter/searches/s1', ok(SEARCH()));
@@ -164,7 +196,7 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
   });
   const STATUS = (over = {}) => ({
     search_id: 's1', name: 'Data roles', paused: false, boards: 2, last_polled_at: '2026-10-07T10:00:00Z',
-    next_poll_at: '2026-10-07T16:00:00Z', last_error: null, found_last_24h: 3, last_matched_at: null, ...over,
+    next_poll_at: '2026-10-07T16:00:00Z', last_error: null, found_last_24h: 3, found_today: 2, daily_cap: 10, last_matched_at: null, ...over,
   });
   async function mountWith(items, status) {
     if (status !== undefined) route('GET /api/hunter/discovery/status', status);
@@ -179,6 +211,7 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     assert.match(text, /Last checked /);
     assert.match(text, /Next check /);
     assert.match(text, /3 found in the last 24 hours/);
+    assert.match(text, /2 of 10 today/);
     assert.match(text, /A board refused the request/);
     assert.match(text, /Check the board's type and token in Edit/);
     assert.doesNotMatch(text, /board_http_error/);
@@ -189,6 +222,13 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     for (const code of ['board_disabled', 'board_http_error', 'board_unreachable']) {
       assert.ok(DISCOVERY_ERRORS[code].label && DISCOVERY_ERRORS[code].help, code);
     }
+  });
+
+  it('shows "N today" when uncapped and "N of M today" when capped', async () => {
+    const root = await mountWith([BOARDED()], ok({ items: [STATUS({ found_today: 5, daily_cap: null })] }));
+    const status = row(root).querySelector('.hunter-search-status');
+    assert.match(status.textContent, /5 today/);
+    assert.doesNotMatch(status.textContent, /5 of/);
   });
 
   it('says a search with no boards only scores added jobs, and opens its editor at the boards', async () => {

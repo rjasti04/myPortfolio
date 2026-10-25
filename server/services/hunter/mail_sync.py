@@ -288,9 +288,19 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
     if profile.job_checking_enabled is False:
         logger.info("hunter_mail_job_checking_disabled", user_id=str(user.id))
         return ProcessResult("ignored_job_checking_disabled", "job_alert")
-    remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
-        db, user.id, discovery.day_start(profile, utcnow())
+    since = discovery.day_start(profile, utcnow())
+    operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
+        db, user.id, since
     )
+    alerts_cap = (
+        10
+        if profile is None or profile.jobs_per_day_alerts is None
+        else profile.jobs_per_day_alerts
+    )
+    alerts_remaining = alerts_cap - await postings.discovered_since(
+        db, user.id, since, kinds=("job_alert",)
+    )
+    remaining = min(operator_remaining, alerts_remaining)
     row = _message_row(user.id, connection, facts, "job_alert", class_source, credential=False, sensitive=False,
                        extracted={"links": len(found)})
     row.excerpt_redacted = None
@@ -788,6 +798,9 @@ async def run_mail_sync(session_factory: Optional[Callable] = None) -> None:
             async with factory() as db:
                 await sync_all(db)
             await poll_inbound(factory)
+            from server.services.hunter import enrichment as enrichment_service
+
+            await enrichment_service.auto_enrich_sweep(factory)
         except Exception as exc:  # noqa: BLE001 - one bad pass must not end the loop
             logger.error("hunter_mail_sync_pass_failed", error=type(exc).__name__)
         await asyncio.sleep(settings.HUNTER_MAIL_SYNC_INTERVAL_SECONDS)

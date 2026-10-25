@@ -38,6 +38,7 @@ from server.services.auth_service import run_account_purger
 from server.services.hunter import autopilot as hunter_autopilot
 from server.services.hunter import broker as hunter_broker
 from server.services.hunter import discovery as hunter_discovery
+from server.services.hunter import enrichment as hunter_enrichment
 from server.services.hunter import mail_sync as hunter_mail_sync
 from server.services.hunter import retention as hunter_retention
 from server.utils.logging_config import setup_logging
@@ -86,6 +87,7 @@ async def lifespan(app: FastAPI):
         if settings.HUNTER_BROKER_SOCKET:
             background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
         background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
+        background.append(asyncio.create_task(hunter_enrichment.run_auto_enrich(), name="hunter-auto-enrich"))
         logger.info("Pipeline workers started: %s", [t.get_name() for t in background])
 
     try:

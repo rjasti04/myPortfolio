@@ -194,11 +194,23 @@ async def test_an_alert_signed_by_its_own_domain_but_not_a_job_board_ingests_not
 @pytest.mark.asyncio
 async def test_a_forty_link_alert_is_capped_at_25(async_client, fetched):
     account = await _setup(async_client, "alert-forty")
-    text = "\n".join(f"https://www.linkedin.com/comm/jobs/view/{3800000000 + n}/" for n in range(40))
-    result = await _process(account, alert("jobalerts-noreply@linkedin.com", "40 new jobs", text=text))
+    # Verify default cap of 10
+    text = "\n".join(f"https://www.linkedin.com/comm/jobs/view/{3800000000 + n}/" for n in range(15))
+    result = await _process(account, alert("jobalerts-noreply@linkedin.com", "15 new jobs", text=text))
     assert result.action == "alert_ingested"
-    assert len(await _applications(account.user_id)) == 25
-    assert all(application.status == "needs_input" for _, application in await _applications(account.user_id))
+    assert len(await _applications(account.user_id)) == 10
+
+    # Verify configured cap of 25
+    account2 = await _setup(async_client, "alert-custom-cap")
+    res = await async_client.put(
+        "/api/hunter/profile", json={"jobs_per_day_alerts": 25}, headers=account2.headers
+    )
+    assert res.status_code == 200
+    text40 = "\n".join(f"https://www.linkedin.com/comm/jobs/view/{3900000000 + n}/" for n in range(40))
+    result2 = await _process(account2, alert("jobalerts-noreply@linkedin.com", "40 new jobs", text=text40))
+    assert result2.action == "alert_ingested"
+    assert len(await _applications(account2.user_id)) == 25
+    assert all(application.status == "needs_input" for _, application in await _applications(account2.user_id))
 
 
 @pytest.mark.asyncio

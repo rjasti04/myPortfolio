@@ -1811,7 +1811,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (870 lines)
+### `hunter-pipeline.js` (873 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1998,17 +1998,20 @@ re-render or reload of the same card fills the slot without asking again;
 opening another application starts afresh. Covered by "Phase 3 links and sponsor
 chip" in `frontend/tests/hunter-review.test.js`.
 
-### `hunter-profile.js` (652 lines)
+### `hunter-profile.js` (693 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes
-unavailable, it is not the page. One form of three
+unavailable, it is not the page. One form of four
 fieldsets. **About you**: the identity, contact and address fields (real `autocomplete`
 tokens; the phone is sent with spaces and punctuation stripped, for E.164), a country
 `<select>` of ISO codes named through `Intl.DisplayNames`, links as a textarea read one
 "name address" per line, and "Where you apply" checkboxes - `REGION_CODES`, the codes
 `question_catalog.json` tags questions with less `GLOBAL`, which the test pins to the
-catalog. **How Hunter works**: the "Automatic submission" section
+catalog. **Job intake**: daily caps and auto-fill preferences - "Jobs per day from searches"
+(1 to 50, default 10), "Jobs per day from email alerts" (1 to 50, default 10), "Auto-fill details automatically"
+toggle (`auto_enrich_enabled`), "Auto-fill batch size" (1 to 50, default 20), and "Auto-fill retry every (minutes)"
+(15 to 1440, default 60). **How Hunter works**: the "Automatic submission" section
 (`automationPanel`, see `hunter-automation.js`), then `modePicker(current, available,
 autoOn)`, which builds the radios from `APPLY_MODES`. With the worker enabled
 (`worker_enabled` in the status) all six modes sit in one group; otherwise the
@@ -2222,7 +2225,7 @@ Model output is only ever a textarea's value or `textContent`, and a server code
 such as `translation_limit` shows by its form. Covered by
 `frontend/tests/hunter-translate.test.js`.
 
-### `hunter-searches.js` (648 lines)
+### `hunter-searches.js` (669 lines)
 
 `createSearches(root, ctx)` - saved searches (R41, R87). A note (a
 `dismissibleNote`, key `searches`) says what a
@@ -2249,13 +2252,13 @@ inline error and focused. A **Filters** fieldset holds two checkboxes, each with
 tied by `aria-describedby`: "Hide jobs that look like they are not really open"
 (`hide_ghost`, on by default) and "Only jobs that show a pay range"
 (`require_salary`). The minimum salary field says jobs whose pay range tops out below
-it are left off the board.
+it are left off the board. An optional "Jobs per day" number field (1 to 50, blank for uncapped, clearing to null on patch) caps daily intake for the search.
 
 Each row also shows its polling status from `GET /hunter/discovery/status`, loaded
 beside the searches: with no boards, "No job boards: Hunter only scores the jobs you
 add." and an "Add a job board" button that opens that row's editor at the boards
 control; otherwise chips for the board count, "Last checked {date}" (else "Not
-checked yet"), "Next check {date}" (not while paused), "n found in the last 24 hours"
+checked yet"), "Next check {date}" (not while paused), "n of m today" (or "n today" when uncapped), "n found in the last 24 hours"
 and, after a failure, the last error in words (`DISCOVERY_ERRORS`) with its help
 sentence below. A failed status request (other than a denial, which clears the tab)
 drops only the chips: a row with boards shows its count and "Polling status

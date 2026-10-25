@@ -403,8 +403,11 @@ export function createPipeline(root, ctx) {
         enrichBtn.classList.add("is-busy");
         enrichSlot.replaceChildren();
         try {
-          const res = await enrichJobs({ limit: 20 });
+          const res = await enrichJobs();
           if (res.ok && res.data) {
+            if (res.data.throttled) {
+              showMessage(enrichSlot, res.data.message || "LinkedIn is throttling — try again later.", "warn");
+            }
             await load();
           } else {
             showMessage(enrichSlot, res.message || "Auto-fill failed.", "error");

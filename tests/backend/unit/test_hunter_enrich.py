@@ -99,12 +99,15 @@ async def test_enrich_application_updates_and_transitions():
     posting.workplace_type = None
     posting.locations = None
     posting.jd_text = None
+    posting.closed_at = None
 
     app = MagicMock(spec=HunterApplication)
     app.id = uuid.uuid4()
     app.status = "needs_input"
     app.fit_score = None
     app.block_reason = "jd_text_required"
+    app.enrich_attempts = 1
+    app.enrich_next_at = None
 
     db = AsyncMock()
 
@@ -129,9 +132,50 @@ async def test_enrich_application_updates_and_transitions():
     assert posting.jd_text == "Build scalable cloud systems."
     assert posting.jd_source == "page"
     assert posting.resolution_state == "resolved"
+    assert app.enrich_attempts == 0
+    assert app.enrich_next_at is None
     mock_fit.assert_awaited_once_with(db, user, posting, app)
     mock_trans.assert_awaited_once_with(
         db, app, "queued", actor="user", details={"via": "enrich_hunter_jobs", "fit_score": app.fit_score}
     )
     assert app.block_reason is None
+    db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enrich_application_throttling_raises():
+    user = MagicMock(spec=User)
+    posting = MagicMock(spec=HunterPosting)
+    posting.external_id = "4467798009"
+    posting.closed_at = None
+    app = MagicMock(spec=HunterApplication)
+    app.enrich_attempts = 0
+    db = AsyncMock()
+
+    for code in (429, 999):
+        transport = httpx.MockTransport(lambda req, c=code: httpx.Response(c, text="Blocked"))
+        async with httpx.AsyncClient(transport=transport) as client:
+            with pytest.raises(enrichment.LinkedInThrottled):
+                await enrichment.enrich_application(db, user, app, posting, client)
+        # Verify attempt was NOT incremented on throttling
+        assert app.enrich_attempts == 0
+
+
+@pytest.mark.asyncio
+async def test_enrich_application_expired_closes_posting():
+    user = MagicMock(spec=User)
+    posting = MagicMock(spec=HunterPosting)
+    posting.external_id = "4467798009"
+    posting.closed_at = None
+    app = MagicMock(spec=HunterApplication)
+    app.enrich_attempts = 0
+    db = AsyncMock()
+
+    transport = httpx.MockTransport(lambda req: httpx.Response(404, text="Not Found"))
+    async with httpx.AsyncClient(transport=transport) as client:
+        success = await enrichment.enrich_application(db, user, app, posting, client)
+
+    assert success is False
+    assert posting.closed_at is not None
+    assert app.enrich_attempts == 0
     db.commit.assert_awaited()

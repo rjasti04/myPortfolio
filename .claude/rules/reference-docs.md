@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~277,000
+**These docs are also too big to read whole.** Together they are ~278,000
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -29,9 +29,9 @@ whole doc only when you genuinely need all of it.
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
 | `docs/ARCHITECTURE.md` | ~9,500 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (20 headings) |
-| `docs/API.md` | ~29,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
+| `docs/API.md` | ~29,500 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
 | `docs/BACKEND.md` | ~19,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (36 headings) |
-| `docs/DATABASE.md` | ~14,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (22 headings) |
+| `docs/DATABASE.md` | ~14,500 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (22 headings) |
 | `docs/JAVASCRIPT.md` | ~44,500 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (117 module sections) |
 | `docs/FRONTEND.md` | ~17,500 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |

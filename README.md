@@ -128,7 +128,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (27 revisions, single head; head a1b2c3d4e5f6 adds hunter job checking master toggle)
+│   ├── alembic/                 # Migrations (28 revisions, single head; head b2c3d4e5f6a7 adds hunter intake caps and auto-enrich)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)

@@ -9,17 +9,19 @@ applications to the queued state.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta
 import html
 import re
-from typing import Optional
+from typing import Callable, Optional
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 import structlog
 
-from server.models.hunter import HunterApplication, HunterPosting
+from server.config import settings
+from server.models.hunter import HunterApplication, HunterPosting, HunterProfile
 from server.models.user import User
 from server.services.hunter import links, pipeline, postings
 
@@ -36,6 +38,19 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
     "Cache-Control": "max-age=0",
 }
+
+_user_locks: dict[UUID, asyncio.Lock] = {}
+
+
+def _get_user_lock(user_id: UUID) -> asyncio.Lock:
+    if user_id not in _user_locks:
+        _user_locks[user_id] = asyncio.Lock()
+    return _user_locks[user_id]
+
+
+class LinkedInThrottled(Exception):
+    """Raised when LinkedIn guest endpoints return 429 or 999 bot mitigation status."""
+    pass
 
 
 def clean_html(raw_html: str) -> str:
@@ -77,6 +92,10 @@ async def fetch_linkedin_job(client: httpx.AsyncClient, job_id: str) -> Optional
     except Exception as exc:
         logger.warning("linkedin_guest_fetch_failed", job_id=job_id, error=str(exc))
         return None
+
+    if resp.status_code in (429, 999):
+        logger.warning("linkedin_guest_throttled", job_id=job_id, status_code=resp.status_code)
+        raise LinkedInThrottled(f"HTTP {resp.status_code}")
 
     if resp.status_code in (404, 410):
         logger.info("linkedin_job_expired", job_id=job_id, status_code=resp.status_code)
@@ -139,19 +158,33 @@ async def enrich_application(
     app: HunterApplication,
     posting: HunterPosting,
     client: httpx.AsyncClient,
+    profile: Optional[HunterProfile] = None,
+    now: Optional[datetime] = None,
 ) -> bool:
     """Enrich a single application and move it to queued if successful."""
+    now = now or postings.utcnow()
+    if posting.closed_at is not None:
+        return False
+
     ext_id = extract_linkedin_job_id(posting)
     if not ext_id:
         logger.info("enrich_skip_no_linkedin_id", application_id=str(app.id))
+        app.enrich_attempts = (app.enrich_attempts or 0) + 1
+        retry_mins = profile.enrich_retry_minutes if profile and profile.enrich_retry_minutes else 60
+        app.enrich_next_at = now + timedelta(minutes=retry_mins)
+        await db.commit()
         return False
 
     data = await fetch_linkedin_job(client, ext_id)
     if not data:
+        app.enrich_attempts = (app.enrich_attempts or 0) + 1
+        retry_mins = profile.enrich_retry_minutes if profile and profile.enrich_retry_minutes else 60
+        app.enrich_next_at = now + timedelta(minutes=retry_mins)
+        await db.commit()
         return False
 
     if data.get("status") == "expired":
-        posting.closed_at = postings.utcnow()
+        posting.closed_at = now
         await db.commit()
         return False
 
@@ -189,6 +222,9 @@ async def enrich_application(
         )
         app.block_reason = None
 
+    app.enrich_attempts = 0
+    app.enrich_next_at = None
+
     await db.commit()
     return True
 
@@ -197,53 +233,139 @@ async def enrich_batch(
     db: AsyncSession,
     user: User,
     app_id: Optional[UUID] = None,
-    limit: int = 20,
+    limit: Optional[int] = None,
     delay: float = 0.5,
+    auto: bool = False,
 ) -> dict:
     """Enrich pending LinkedIn applications for the user."""
-    query = (
-        select(HunterApplication, HunterPosting)
-        .join(HunterPosting, HunterApplication.posting_id == HunterPosting.id)
-        .where(
-            HunterApplication.user_id == user.id,
-            HunterPosting.target == "linkedin",
-        )
-    )
-
-    if app_id:
-        query = query.where(HunterApplication.id == app_id)
-    else:
-        query = query.where(HunterApplication.status == "needs_input")
-
-    query = query.order_by(HunterApplication.created_at.asc()).limit(limit)
-    rows = (await db.execute(query)).all()
-
-    total = len(rows)
-    if total == 0:
+    lock = _get_user_lock(user.id)
+    try:
+        await asyncio.wait_for(lock.acquire(), timeout=1.0)
+    except (asyncio.TimeoutError, TimeoutError):
         return {
             "processed": 0,
             "enriched": 0,
             "failed": 0,
-            "message": "No pending applications to enrich.",
+            "throttled": False,
+            "message": "Auto-fill is already running for your account.",
         }
 
-    enriched = 0
-    failed = 0
+    try:
+        from server.services.hunter import profile as profile_service
 
-    async with httpx.AsyncClient(follow_redirects=True) as client:
-        for idx, (app, posting) in enumerate(rows, 1):
-            success = await enrich_application(db, user, app, posting, client)
-            if success:
-                enriched += 1
-            else:
-                failed += 1
+        profile = await profile_service.get_or_create(db, user)
+        now = postings.utcnow()
 
-            if idx < total and delay > 0:
-                await asyncio.sleep(delay)
+        query = (
+            select(HunterApplication, HunterPosting)
+            .join(HunterPosting, HunterApplication.posting_id == HunterPosting.id)
+            .where(
+                HunterApplication.user_id == user.id,
+                HunterPosting.target == "linkedin",
+                HunterPosting.closed_at.is_(None),
+            )
+        )
 
-    return {
-        "processed": total,
-        "enriched": enriched,
-        "failed": failed,
-        "message": f"Enriched {enriched} of {total} application(s).",
-    }
+        if app_id:
+            query = query.where(HunterApplication.id == app_id)
+        else:
+            query = query.where(HunterApplication.status == "needs_input")
+
+        if auto:
+            query = query.where(
+                HunterApplication.enrich_attempts < 3,
+                or_(HunterApplication.enrich_next_at.is_(None), HunterApplication.enrich_next_at <= now),
+            )
+
+        query = query.order_by(
+            HunterApplication.enrich_attempts.asc(),
+            HunterApplication.created_at.asc(),
+        )
+
+        if not auto:
+            effective_limit = limit if limit is not None else (profile.enrich_batch_size or 20)
+            query = query.limit(effective_limit)
+
+        rows = (await db.execute(query)).all()
+
+        total = len(rows)
+        if total == 0:
+            return {
+                "processed": 0,
+                "enriched": 0,
+                "failed": 0,
+                "throttled": False,
+                "message": "No pending applications to enrich.",
+            }
+
+        enriched = 0
+        failed = 0
+        throttled = False
+        processed = 0
+
+        async with httpx.AsyncClient(follow_redirects=True) as client:
+            for idx, (app, posting) in enumerate(rows, 1):
+                try:
+                    success = await enrich_application(db, user, app, posting, client, profile=profile, now=now)
+                    processed += 1
+                    if success:
+                        enriched += 1
+                    else:
+                        failed += 1
+                except LinkedInThrottled as exc:
+                    logger.warning("linkedin_guest_throttled", user_id=str(user.id), error=str(exc))
+                    throttled = True
+                    break
+
+                if idx < total and delay > 0:
+                    await asyncio.sleep(delay)
+
+        if throttled:
+            msg = f"LinkedIn is throttling requests. Enriched {enriched} of {processed} processed application(s)."
+        else:
+            msg = f"Enriched {enriched} of {total} application(s)."
+
+        return {
+            "processed": processed,
+            "enriched": enriched,
+            "failed": failed,
+            "throttled": throttled,
+            "message": msg,
+        }
+    finally:
+        lock.release()
+
+
+async def auto_enrich_sweep(session_factory: Callable) -> None:
+    """Enrich due applications for all users who have auto-enrich enabled."""
+    async with session_factory() as db:
+        users = (
+            await db.execute(
+                select(User)
+                .join(HunterProfile, HunterProfile.user_id == User.id)
+                .where(
+                    HunterProfile.auto_enrich_enabled.is_(True),
+                    User.is_active.is_(True),
+                    User.deleted_at.is_(None),
+                )
+            )
+        ).scalars().all()
+    for user in users:
+        try:
+            async with session_factory() as db:
+                await enrich_batch(db, user, auto=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("auto_enrich_user_failed", user_id=str(user.id), error=type(exc).__name__)
+
+
+async def run_auto_enrich(session_factory: Optional[Callable] = None) -> None:
+    """Lifespan task for periodic retry sweep of auto-fill; skipped under TESTING."""
+    from server.db.database import AsyncSessionLocal
+
+    factory = session_factory or AsyncSessionLocal
+    while True:
+        try:
+            await auto_enrich_sweep(factory)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("hunter_auto_enrich_pass_failed", error=type(exc).__name__)
+        await asyncio.sleep(settings.HUNTER_AUTO_ENRICH_INTERVAL_SECONDS)

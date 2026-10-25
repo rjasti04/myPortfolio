@@ -547,15 +547,45 @@ async def apply_listing(
         if relisted:
             await postings.label_ghost(db, posting, now=now)
 
-    remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
-        db, user.id, day_start(profile, now)
+    since = day_start(profile, now)
+    operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
+        db, user.id, since
     )
+    searches_cap = (
+        10
+        if profile is None or profile.jobs_per_day_searches is None
+        else profile.jobs_per_day_searches
+    )
+    searches_remaining = searches_cap - await postings.discovered_since(
+        db, user.id, since, kinds=("board_poll",)
+    )
+    remaining = min(operator_remaining, searches_remaining)
+
+    search_left: dict[Any, Optional[int]] = {}
+    for i in mine:
+        sid = i.search.id
+        if sid not in search_left:
+            if i.search.max_new_per_day is not None:
+                used = await postings.discovered_since(
+                    db, user.id, since, kinds=("board_poll",), search_id=sid
+                )
+                search_left[sid] = max(0, i.search.max_new_per_day - used)
+            else:
+                search_left[sid] = None
+
     created = 0
     matched = set()
     for job in considered:
         if job.link.external_id in known:
             continue
-        interest = next((i for i in mine if matches(i.criteria, job)), None)
+        interest = next(
+            (
+                i for i in mine
+                if (search_left[i.search.id] is None or search_left[i.search.id] > 0)
+                and matches(i.criteria, job)
+            ),
+            None,
+        )
         if interest is None:
             continue
         other = (
@@ -584,6 +614,8 @@ async def apply_listing(
         if application is not None:
             created += 1
             remaining -= 1
+            if search_left[interest.search.id] is not None:
+                search_left[interest.search.id] -= 1
             matched.add(interest.search.id)
     if matched:
         # `updated_at` is kept as it was: it marks the user's own edits, which
@@ -616,6 +648,12 @@ async def run_pass(session_factory: Callable, now: Optional[datetime] = None, tr
             outcome = "error"
             logger.error("hunter_discovery_board_error", board_id=str(board_id), error=type(exc).__name__)
         tally[outcome] = tally.get(outcome, 0) + 1
+    try:
+        from server.services.hunter import enrichment as enrichment_service
+
+        await enrichment_service.auto_enrich_sweep(session_factory)
+    except Exception as exc:  # noqa: BLE001 - one bad sweep must not fail the pass
+        logger.error("hunter_discovery_auto_enrich_error", error=type(exc).__name__)
     return tally
 
 
@@ -686,6 +724,21 @@ async def status(db, user: User) -> DiscoveryStatusOut:
             )
         ).all()
     )
+    profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user.id))).scalar_one_or_none()
+    since = day_start(profile, now)
+    found_today_map = dict(
+        (
+            await db.execute(
+                select(HunterPosting.search_id, func.count())
+                .where(
+                    HunterPosting.user_id == user.id,
+                    HunterPosting.source_kind == "board_poll",
+                    HunterPosting.created_at >= since,
+                )
+                .group_by(HunterPosting.search_id)
+            )
+        ).all()
+    )
     items = []
     for search in rows:
         try:
@@ -705,6 +758,8 @@ async def status(db, user: User) -> DiscoveryStatusOut:
             next_poll_at=min(upcoming) if upcoming else None,
             last_error=last_error(boards),
             found_last_24h=found.get(search.id, 0),
+            found_today=found_today_map.get(search.id, 0),
+            daily_cap=search.max_new_per_day,
             last_matched_at=search.last_matched_at,
         ))
     return DiscoveryStatusOut(items=items)

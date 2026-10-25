@@ -96,6 +96,11 @@ class ProfileFields(BaseModel):
     skills_inventory: Optional[Annotated[list[SkillItem], Field(max_length=200)]] = None
     use_plus_alias: Optional[bool] = None
     job_checking_enabled: Optional[bool] = None
+    jobs_per_day_searches: Optional[Annotated[int, Field(ge=1, le=50)]] = None
+    jobs_per_day_alerts: Optional[Annotated[int, Field(ge=1, le=50)]] = None
+    auto_enrich_enabled: Optional[bool] = None
+    enrich_batch_size: Optional[Annotated[int, Field(ge=1, le=50)]] = None
+    enrich_retry_minutes: Optional[Annotated[int, Field(ge=15, le=1440)]] = None
     follow_up_after_days: Optional[Annotated[int, Field(ge=1, le=60)]] = None
     parse_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
     tailor_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
@@ -150,6 +155,11 @@ class ProfileOut(BaseModel):
     skills_inventory: list[SkillItem]
     use_plus_alias: bool
     job_checking_enabled: bool = True
+    jobs_per_day_searches: int = 10
+    jobs_per_day_alerts: int = 10
+    auto_enrich_enabled: bool = False
+    enrich_batch_size: int = 20
+    enrich_retry_minutes: int = 60
     paused_at: Optional[datetime]
     paused_reason: Optional[str]
     follow_up_after_days: int = 7
@@ -357,6 +367,7 @@ class SearchIn(BaseModel):
     rewrite_level_override: Optional[RewriteLevel] = None
     apply_mode_override: Optional[ApplyMode] = None
     poll_interval_minutes: Annotated[int, Field(ge=60, le=1440)] = 360
+    max_new_per_day: Optional[Annotated[int, Field(ge=1, le=50)]] = None
 
 
 class SearchPatch(BaseModel):
@@ -367,6 +378,7 @@ class SearchPatch(BaseModel):
     rewrite_level_override: Optional[RewriteLevel] = None
     apply_mode_override: Optional[ApplyMode] = None
     poll_interval_minutes: Optional[Annotated[int, Field(ge=60, le=1440)]] = None
+    max_new_per_day: Optional[Annotated[int, Field(ge=1, le=50)]] = None
     paused: Optional[bool] = None
 
 
@@ -379,6 +391,7 @@ class SearchOut(BaseModel):
     rewrite_level_override: Optional[int]
     apply_mode_override: Optional[str]
     poll_interval_minutes: int
+    max_new_per_day: Optional[int] = None
     last_matched_at: Optional[datetime]
     paused_at: Optional[datetime]
     created_at: Optional[datetime]
@@ -822,7 +835,7 @@ class SetupOut(BaseModel):
 
 class EnrichIn(BaseModel):
     application_id: Optional[UUID] = None
-    limit: int = Field(default=20, ge=1, le=50)
+    limit: Optional[Annotated[int, Field(ge=1, le=50)]] = None
 
 
 class EnrichOut(BaseModel):
@@ -830,4 +843,5 @@ class EnrichOut(BaseModel):
     enriched: int
     failed: int
     message: str
+    throttled: bool = False
 

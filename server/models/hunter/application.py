@@ -118,6 +118,11 @@ class HunterApplication(TimestampMixin, Base):
     follow_up_count = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
     follow_up_dismissed_at = Column(DateTime(timezone=True), nullable=True)
 
+    # Auto-fill (LinkedIn guest lookup) bookkeeping: failed attempts and when
+    # the automatic sweep may try again. Cleared when a lookup succeeds.
+    enrich_attempts = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
+    enrich_next_at = Column(DateTime(timezone=True), nullable=True)
+
     # Phase 3 (R106): the resume experiment whose variant tailoring picked.
     resume_experiment_id = Column(sa.UUID(as_uuid=True), nullable=True)
 
@@ -188,6 +193,7 @@ class HunterApplication(TimestampMixin, Base):
             name="ck_hunter_applications_rewrite_level",
         ),
         CheckConstraint("version >= 1", name="ck_hunter_applications_version"),
+        CheckConstraint("enrich_attempts >= 0", name="ck_hunter_applications_enrich_attempts"),
         {"schema": HUNTER_SCHEMA},
     )
 

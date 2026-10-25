@@ -727,6 +727,7 @@ async def test_status(async_client):
     assert response.headers["cache-control"] == "no-store"
     [item] = response.json()["items"]
     assert item["search_id"] == search_id and item["boards"] == 2 and item["found_last_24h"] == 1
+    assert item["found_today"] == 1 and item["daily_cap"] is None
     assert item["last_polled_at"] and item["next_poll_at"] and item["last_matched_at"]
     # The Lever board answered 404.
     assert item["last_error"] == "board_http_error"
@@ -770,3 +771,42 @@ async def test_poll_now_re_enables_and_makes_the_board_due(async_client):
     hits = vendor.hits(f"/v1/boards/{tok}/jobs")
     assert len(hits) == 2 and "if-none-match" not in hits[-1].headers
     assert json.loads(json.dumps(response.json()))["search_id"] == search_id
+
+
+@pytest.mark.asyncio
+async def test_discovery_respects_profile_and_per_search_caps(async_client):
+    tok = token()
+    account = await make_account(async_client, "disc-caps")
+    # Set profile searches cap to 2
+    res_prof = await async_client.put(
+        "/api/hunter/profile",
+        json={"jobs_per_day_searches": 2},
+        headers=account.headers,
+    )
+    assert res_prof.status_code == 200, res_prof.text
+
+    # Create search with max_new_per_day = 1
+    res_s1 = await async_client.post(
+        "/api/hunter/searches",
+        json={
+            "name": f"s-capped-{uuid.uuid4().hex[:6]}",
+            "max_new_per_day": 1,
+            "poll_interval_minutes": 60,
+            "criteria": {"boards": [{"ats": "greenhouse", "token": tok}]},
+        },
+        headers=account.headers,
+    )
+    assert res_s1.status_code == 201, res_s1.text
+    s1_id = res_s1.json()["id"]
+
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(1011), gh_job(1012), gh_job(1013)])
+    await run(vendor, utcnow())
+
+    # Check that search 1 only got 1 job due to max_new_per_day=1
+    res_status = await async_client.get("/api/hunter/discovery/status", headers=account.headers)
+    assert res_status.status_code == 200
+    [item] = res_status.json()["items"]
+    assert item["search_id"] == s1_id
+    assert item["found_today"] == 1
+    assert item["daily_cap"] == 1
