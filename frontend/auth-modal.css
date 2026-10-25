@@ -302,6 +302,9 @@
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
+  background: var(--glass-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .nav-dropdown-item {

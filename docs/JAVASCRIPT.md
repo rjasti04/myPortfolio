@@ -265,7 +265,7 @@ nothing resolved to read.
 
 ## Core services
 
-### `config.js` (53 lines)
+### `config.js` (54 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -955,27 +955,23 @@ See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
 
-### `theme.js` (202 lines)
+### `theme.js` (132 lines)
 
-`initTheme()`, `applyTheme(isDark)`, `toggleTheme()`. `toggleTheme` is exported
+`initTheme()`, `applyTheme(isDark)`, `toggleTheme()`, `cycleTheme()`. `toggleTheme` is exported
 so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
 
-Both `localStorage` reads go through `readStoredTheme()`, which returns `null`
-for "no stored choice" and for "storage is unreachable" alike, because the
-caller falls back to the OS either way. Reading storage *throws* where it is
-blocked, and `initTheme` is the first call in `main.js` — an uncaught throw
-here used to unwind the whole `DOMContentLoaded` handler.
+Both `localStorage` reads guard against storage access errors, defaulting to
+`"light"` (or `false` for `isDark`) when nothing is stored or storage throws.
+Reading storage *throws* where it is blocked, and `initTheme` is the first call in
+`main.js` — an uncaught throw here used to unwind the whole `DOMContentLoaded` handler.
 Calls `syncThemeColorMeta()` from `theme-customizer.js` after
 `reapplyCustomTheme`, which covers the plain light/dark flip on the shipped
 colours — the palette paths sync the tag themselves.
 
-The header button advances through `nextThemeMode()`, which reads the OS: from
-"system" it goes to the theme the OS is *not* showing, then to the one it is,
-then back to "system". The one press that cannot repaint the page therefore
-comes last; a fixed light → dark → system order made it the first press for
-every visitor on a light OS. The glyph names the mode in effect (sun, moon,
-display), and the OS `change` listener re-syncs the label because the next
-mode depends on it.
+The header button advances through `nextThemeMode()`, which toggles strictly
+between `"light"` and `"dark"`, keeping light as the default theme.
+The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
+and the button's accessible name and tooltip indicate the current mode and next state.
 
 ### `theme-customizer.js` (1,193 lines)
 
@@ -1630,7 +1626,7 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (521 lines)
+### `hunter.js` (543 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
@@ -1811,7 +1807,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (873 lines)
+### `hunter-pipeline.js` (879 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -2431,7 +2427,7 @@ else "Job at {host}", never the raw `target`) and offers "Open it", which calls
 `ctx.openReview`. An error stays inline. An outcome that lands before the card is
 drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (205 lines)
+### `hunter-dashboard.js` (213 lines)
 
 `createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
 With no submission in the window an empty state replaces the figures: on the longest

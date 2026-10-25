@@ -38,7 +38,7 @@
          admin.html. -->
     <header id="header">
       <div class="header-left">
-        <a href="/" class="logo-text" id="logo-home-link" aria-label="Rajeev Jasti - Home">RJ</a>
+        <a href="/" class="logo-text" id="logo-home-link" aria-label="RJ - Rajeev Jasti, home">RJ</a>
       </div>
 
       <nav id="nav-menu" aria-label="Primary">
@@ -244,19 +244,17 @@
           <i class="fas fa-trophy" aria-hidden="true"></i>
         </a>
 
-        <div class="nav-auth-container" id="nav-auth-container"></div>
-
-        <!-- Cycles system -> the theme the OS is not showing -> the one it is
-             -> system, so the first press always repaints (js/theme.js,
-             nextThemeMode). No aria-pressed: three states are
-             not a pressed/unpressed control, and js/theme.js rewrites the
-             label and icon on every press to name the mode now in effect.
-             The attributes here are only what ships before that runs. -->
+        <!-- Toggles between light and dark theme, with light as default.
+             js/theme.js rewrites the label and icon on every press to name
+             the mode now in effect. The attributes here are what ships before
+             that runs. -->
         <button type="button" class="header-icon-btn js-only" id="theme-toggle"
-          title="Theme: following system. Switch to light."
-          aria-label="Theme: following system. Switch to light.">
-          <i class="fas fa-display" id="theme-icon" aria-hidden="true"></i>
+          title="Theme: light. Switch to dark."
+          aria-label="Theme: light. Switch to dark.">
+          <i class="fas fa-sun" id="theme-icon" aria-hidden="true"></i>
         </button>
+
+        <div class="nav-auth-container" id="nav-auth-container"></div>
 
       </div>
     </header>
@@ -299,34 +297,15 @@
       <!-- Holds no data in its markup: every panel is fetched after /auth/me
            confirms a staff role, and cleared again on sign-out. -->
       <div class="admin-shell hunter-shell" id="hunter-state-content" hidden>
-        <div class="admin-hero">
+        <div class="admin-hero hunter-topbar">
           <div class="admin-hero-text">
+            <h1 class="section-title admin-title">Hunter</h1>
             <p class="admin-eyebrow">
               <span class="admin-badge" id="hunter-role-badge"></span>
               <span class="admin-eyebrow-who" id="hunter-who"></span>
             </p>
-            <h1 class="section-title admin-title">Hunter</h1>
           </div>
-        </div>
 
-        <div class="hunter-kpi-bar js-only" id="hunter-kpi-bar" aria-label="Pipeline metrics summary">
-          <div class="hunter-kpi-tile" data-metric="active">
-            <span class="hunter-kpi-label">Active Applications</span>
-            <span class="hunter-kpi-value" id="kpi-active">—</span>
-          </div>
-          <div class="hunter-kpi-tile" data-metric="attention">
-            <span class="hunter-kpi-label">Needs Attention</span>
-            <span class="hunter-kpi-value" id="kpi-attention">—</span>
-          </div>
-          <div class="hunter-kpi-tile" data-metric="interviews">
-            <span class="hunter-kpi-label">With Employers</span>
-            <span class="hunter-kpi-value" id="kpi-interviews">—</span>
-          </div>
-        </div>
-
-        <p class="hunter-status" id="hunter-status" role="status" aria-live="polite"></p>
-
-        <div class="admin-nav">
           <div class="hunter-tab-select-wrap js-only" id="hunter-tab-select-wrap">
             <label for="hunter-tab-select" class="sr-only">Choose section</label>
             <select id="hunter-tab-select" class="hunter-tab-select hunter-input">
@@ -346,6 +325,15 @@
               </optgroup>
             </select>
           </div>
+          <button type="button" class="admin-refresh" id="hunter-refresh" title="Refresh this tab"
+            aria-label="Refresh this tab">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <p class="hunter-status" id="hunter-status" role="status" aria-live="polite"></p>
+
+        <div class="admin-nav">
           <div class="admin-tabs" id="hunter-tabs" role="tablist" aria-label="Hunter sections">
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-pipeline" data-tab="pipeline"
               aria-controls="hunter-panel-pipeline" aria-selected="true">
@@ -388,18 +376,29 @@
               <i class="fas fa-key" aria-hidden="true"></i><span>Vault</span>
             </button>
           </div>
-          <div class="admin-controls" id="hunter-controls">
-            <button type="button" class="admin-refresh" id="hunter-refresh" title="Refresh this tab"
-              aria-label="Refresh this tab">
-              <i class="fas fa-rotate-right" aria-hidden="true"></i>
-            </button>
-          </div>
         </div>
 
         <div class="admin-panel hunter-panel" id="hunter-panel-pipeline" role="tabpanel"
-          aria-labelledby="hunter-tab-pipeline" tabindex="0"></div>
+          aria-labelledby="hunter-tab-pipeline" tabindex="0">
+          <div class="hunter-kpi-bar js-only" id="hunter-kpi-bar" aria-label="Pipeline metrics summary">
+            <div class="hunter-kpi-tile" data-metric="active">
+              <span class="hunter-kpi-label">Active Applications</span>
+              <span class="hunter-kpi-value" id="kpi-active">—</span>
+            </div>
+            <div class="hunter-kpi-tile" data-metric="attention">
+              <span class="hunter-kpi-label">Needs Attention</span>
+              <span class="hunter-kpi-value" id="kpi-attention">—</span>
+            </div>
+            <div class="hunter-kpi-tile" data-metric="interviews">
+              <span class="hunter-kpi-label">With Employers</span>
+              <span class="hunter-kpi-value" id="kpi-interviews">—</span>
+            </div>
+          </div>
+        </div>
         <div class="admin-panel hunter-panel" id="hunter-panel-dashboard" role="tabpanel"
-          aria-labelledby="hunter-tab-dashboard" tabindex="0" hidden></div>
+          aria-labelledby="hunter-tab-dashboard" tabindex="0" hidden>
+          <div class="admin-window hunter-window js-only" id="hunter-window" role="group" aria-label="Reporting window" hidden></div>
+        </div>
         <div class="admin-panel hunter-panel" id="hunter-panel-network" role="tabpanel"
           aria-labelledby="hunter-tab-network" tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-prep" role="tabpanel"

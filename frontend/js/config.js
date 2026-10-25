@@ -10,6 +10,7 @@ export const supportsHover = window.matchMedia("(hover: hover) and (pointer: fin
 // Phones only: coarse pointer (touch) AND narrow screen (≤768px).
 // iPads are typically 768px+ in portrait; laptops always have a fine pointer.
 export const mobileDevice = window.matchMedia("(pointer: coarse) and (max-width: 768px)");
+export const hunterSidebarViewport = window.matchMedia("(min-width: 1024px) and (orientation: landscape)");
 
 /* The motion scale lives in `styles.css`'s token region, and JS that animates
    alongside CSS has to read it rather than restate it: `animations.js` carried

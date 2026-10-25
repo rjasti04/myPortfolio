@@ -125,7 +125,7 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(visible('hunter-state-content'), false);
       assert.deepEqual(paths(), ['/api/auth/me']);
       assert.deepEqual(hunterCalls(), []);
-      assert.equal($('hunter-panel-pipeline').textContent, '');
+      assert.deepEqual([...$('hunter-panel-pipeline').children].map((el) => el.id), ['hunter-kpi-bar']);
     });
   }
 
@@ -192,7 +192,7 @@ describe('Hunter page gate (R26)', () => {
     await settle();
     assert.equal(visible('hunter-state-denied'), true);
     assert.equal(paths().filter((path) => path.endsWith('/auth/me')).length, 2);
-    assert.equal($('hunter-panel-pipeline').textContent, '');
+    assert.deepEqual([...$('hunter-panel-pipeline').children].map((el) => el.id), ['hunter-kpi-bar']);
   });
 
   /* R43: the shell. */
@@ -236,6 +236,7 @@ describe('Hunter page gate (R26)', () => {
       [['Daily', TAB_ORDER.slice(0, 4)], ['Setup', TAB_ORDER.slice(4)]]);
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
     assert.match(css, /\[data-group-start="setup"\]/);
+    assert.match(css, /content: "Daily" \/ ""/);
     assert.match(css, /content: "Setup" \/ ""/);
     const panels = [...document.querySelectorAll('.hunter-shell [role=tabpanel]')];
     assert.deepEqual(panels.map((panel) => panel.id), TAB_ORDER.map((id) => `hunter-panel-${id}`));
@@ -252,11 +253,10 @@ describe('Hunter page gate (R26)', () => {
     assert.deepEqual([...select.options].map((option) => option.value), TAB_ORDER);
   });
 
-  it('swaps the strip for the select at 768px or in portrait (R43)', () => {
+  it('swaps the strip for the select below 1024px or in portrait, and shows persistent sidebar on desktop landscape (R2, R3)', () => {
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
-    assert.match(css, /@media \(width <= 768px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
-    // Ten tabs: the select also takes over below 1,180px.
-    assert.match(css, /@media \(width <= 1180px\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
+    assert.match(css, /@media \(width < 1024px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
+    assert.match(css, /@media \(width >= 1024px\) and \(orientation: landscape\) \{\s*\.hunter-shell \{\s*display: grid;/);
   });
 
   it('opens Network filtered to a company and Prep with an application, pushing history (R122, R123)', async () => {
@@ -285,7 +285,7 @@ describe('Hunter page gate (R26)', () => {
     assert.match($('hunter-panel-prep').textContent, /Practice sessions/);
   });
 
-  it('pushes history for a click and the select, and replaces it for arrow keys (R43)', async () => {
+  it('pushes history for a click and the select, and replaces it for arrow keys (R43, R8)', async () => {
     await admit();
     const history = spyHistory();
     try {
@@ -299,16 +299,39 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(document.activeElement, $('hunter-tab-profile'));
       assert.equal(dom.window.location.hash, '#profile');
 
+      $('hunter-tab-profile').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      assert.deepEqual([history.push, history.replace], [1, 2]);
+      assert.equal($('hunter-tab-answers').getAttribute('aria-selected'), 'true');
+      assert.equal(document.activeElement, $('hunter-tab-answers'));
+      assert.equal(dom.window.location.hash, '#answers');
+
+      $('hunter-tab-answers').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      assert.deepEqual([history.push, history.replace], [1, 3]);
+      assert.equal($('hunter-tab-profile').getAttribute('aria-selected'), 'true');
+      assert.equal(document.activeElement, $('hunter-tab-profile'));
+
       const select = $('hunter-tab-select');
       select.value = 'vault';
       select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-      assert.deepEqual([history.push, history.replace], [2, 1]);
+      assert.deepEqual([history.push, history.replace], [2, 3]);
       assert.equal($('hunter-tab-vault').getAttribute('aria-selected'), 'true');
       assert.notEqual(document.activeElement, $('hunter-tab-vault'), 'the select never moves focus');
     } finally {
       history.restore();
     }
     await settle();
+  });
+
+  it('sets aria-orientation on the tabs container (R8)', async () => {
+    await admit();
+    const list = $('hunter-tabs');
+    assert.ok(list.getAttribute('aria-orientation') === 'horizontal' || list.getAttribute('aria-orientation') === 'vertical');
+  });
+
+  it('gives the logo an accessible name containing its visible text RJ (WCAG 2.5.3, R9)', () => {
+    const logo = $('logo-home-link');
+    assert.ok(logo);
+    assert.match(logo.getAttribute('aria-label'), /^RJ\b/);
   });
 
   it('counts a due follow-up in Needs attention and the Home badge, on first load and after Refresh (R12)', async () => {
@@ -340,8 +363,13 @@ describe('Hunter page gate (R26)', () => {
     const key = (node, name) => node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true }));
     try {
       assert.equal($('hunter-kpi-bar').hidden, false, 'Home shows it');
+      assert.equal($('hunter-window').hidden, true, 'Home hides window picker');
+      $('hunter-tab-dashboard').click();
+      assert.equal($('hunter-kpi-bar').hidden, true, 'Insights hides KPI bar');
+      assert.equal($('hunter-window').hidden, false, 'Insights shows window picker');
       $('hunter-tab-prep').click();
       assert.equal($('hunter-kpi-bar').hidden, true);
+      assert.equal($('hunter-window').hidden, true);
       key($('hunter-tab-prep'), 'ArrowRight');
       assert.equal($('hunter-tab-resumes').getAttribute('aria-selected'), 'true');
       key($('hunter-tab-resumes'), 'ArrowLeft');
@@ -349,9 +377,11 @@ describe('Hunter page gate (R26)', () => {
       key($('hunter-tab-prep'), 'End');
       assert.equal($('hunter-tab-vault').getAttribute('aria-selected'), 'true');
       assert.equal($('hunter-kpi-bar').hidden, true);
+      assert.equal($('hunter-window').hidden, true);
       key($('hunter-tab-vault'), 'Home');
       assert.equal($('hunter-tab-pipeline').getAttribute('aria-selected'), 'true');
       assert.equal($('hunter-kpi-bar').hidden, false, 'back on Home it shows again');
+      assert.equal($('hunter-window').hidden, true, 'back on Home window picker is hidden');
       assert.equal(document.querySelector('#kpi-budget, [data-metric="budget"]'), null, 'no AI Status tile (R13)');
       assert.equal(document.querySelectorAll('.hunter-kpi-tile').length, 3);
     } finally {
@@ -467,6 +497,32 @@ describe('Hunter page gate (R26)', () => {
       [['/admin', 'Dashboard'], ['/hunter', 'Hunter'], ['/', 'View site']]);
     assert.deepEqual(links.map((link) => link.getAttribute('aria-current')), [null, 'page', null]);
     assert.equal(doc.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
+  });
+
+  it('places hunter-refresh and mobile nav in hunter-topbar, moves hunter-window and hunter-kpi-bar outside topbar, and eliminates admin-controls', () => {
+    const doc = new JSDOM(readFileSync(new URL('../hunter.html', import.meta.url), 'utf8')).window.document;
+    const refresh = doc.getElementById('hunter-refresh');
+    assert.ok(refresh, 'hunter-refresh exists');
+    assert.equal(refresh.parentElement.classList.contains('hunter-topbar'), true, 'parent is hunter-topbar');
+    assert.equal(refresh.parentElement.classList.contains('admin-hero'), true, 'parent is admin-hero');
+    const selectWrap = doc.getElementById('hunter-tab-select-wrap');
+    assert.ok(selectWrap, 'hunter-tab-select-wrap exists');
+    assert.equal(selectWrap.parentElement.classList.contains('hunter-topbar'), true, 'mobile select is in hunter-topbar');
+    const windowPicker = doc.getElementById('hunter-window');
+    assert.ok(windowPicker, 'hunter-window exists');
+    assert.equal(windowPicker.parentElement.classList.contains('hunter-topbar'), false, 'hunter-window parent is outside hunter-topbar');
+    const kpiBar = doc.getElementById('hunter-kpi-bar');
+    assert.ok(kpiBar, 'hunter-kpi-bar exists');
+    assert.equal(kpiBar.parentElement.classList.contains('hunter-topbar'), false, 'hunter-kpi-bar parent is outside hunter-topbar');
+    assert.equal(kpiBar.parentElement.id, 'hunter-panel-pipeline', 'hunter-kpi-bar is inside hunter-panel-pipeline');
+    assert.equal(doc.getElementById('hunter-controls'), null, 'hunter-controls container removed');
+    assert.equal(doc.querySelector('.admin-nav .admin-controls'), null, 'no admin-controls in admin-nav');
+  });
+
+  it('aligns admin-nav vertical height to match hunter-panel on desktop landscape', () => {
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    assert.match(css, /align-items: stretch;/);
+    assert.match(css, /\.hunter-shell \.admin-nav \{\s*grid-column: 1;[\s\S]*?height: 100%;/);
   });
 
   describe('module source', () => {

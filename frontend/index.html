@@ -464,7 +464,7 @@
   <div class="layout">
     <header id="header">
       <div class="header-left">
-        <a href="#home" class="logo-text" id="logo-home-link" data-target="home" aria-label="Rajeev Jasti - Home">RJ</a>
+        <a href="#home" class="logo-text" id="logo-home-link" data-target="home" aria-label="RJ - Rajeev Jasti, home">RJ</a>
       </div>
 
       <nav id="nav-menu" aria-label="Primary">
@@ -692,23 +692,21 @@
           <i class="fas fa-trophy" aria-hidden="true"></i>
         </a>
 
+        <!-- Toggles between light and dark theme, with light as default.
+             js/theme.js rewrites the label and icon on every press to name
+             the mode now in effect. The attributes here are what ships before
+             that runs. -->
+        <button type="button" class="header-icon-btn js-only" id="theme-toggle"
+          title="Theme: light. Switch to dark." aria-label="Theme: light. Switch to dark.">
+          <i class="fas fa-sun" id="theme-icon" aria-hidden="true"></i>
+        </button>
+
         <div class="nav-auth-container" id="nav-auth-container">
           <button type="button" class="header-icon-btn nav-auth-btn" id="nav-login-btn" title="Sign in"
             aria-label="Sign in">
             <i class="fas fa-right-to-bracket" aria-hidden="true"></i>
           </button>
         </div>
-
-        <!-- Cycles system -> the theme the OS is not showing -> the one it is
-             -> system, so the first press always repaints (js/theme.js,
-             nextThemeMode). No aria-pressed: three states are
-             not a pressed/unpressed control, and js/theme.js rewrites the
-             label and icon on every press to name the mode now in effect.
-             The attributes here are only what ships before that runs. -->
-        <button type="button" class="header-icon-btn js-only" id="theme-toggle"
-          title="Theme: following system. Switch to light." aria-label="Theme: following system. Switch to light.">
-          <i class="fas fa-display" id="theme-icon" aria-hidden="true"></i>
-        </button>
 
       </div>
     </header>

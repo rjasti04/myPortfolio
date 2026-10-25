@@ -33,6 +33,7 @@ import {
 import { initTheme } from "../theme.js";
 import { initThemeCustomizer } from "../theme-customizer.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
+import { hunterSidebarViewport } from "../config.js";
 import { el, icon } from "../admin-ui.js";
 import { announce, busy, clearAnnounce, dismissConfirm } from "./hunter-api.js";
 import { createShare } from "./hunter-share.js";
@@ -153,14 +154,14 @@ function getTabs() {
   if (!tabs) {
     ctx.share = getShare();
     tabs = {
-      pipeline: createPipeline($("hunter-panel-pipeline"), ctx),
+      pipeline: createPipeline($("hunter-panel-pipeline"), { ...ctx, kpiSlot: $("hunter-kpi-bar") }),
       profile: createProfile($("hunter-panel-profile"), ctx),
       answers: createAnswers($("hunter-panel-answers"), ctx),
       resumes: createResumes($("hunter-panel-resumes"), ctx),
       searches: createSearches($("hunter-panel-searches"), ctx),
       vault: createVault($("hunter-panel-vault"), ctx),
       mail: createMail($("hunter-panel-mail"), ctx),
-      dashboard: createDashboard($("hunter-panel-dashboard"), ctx),
+      dashboard: createDashboard($("hunter-panel-dashboard"), { ...ctx, pickerSlot: $("hunter-window") }),
       network: createNetwork($("hunter-panel-network"), ctx),
       prep: createPrep($("hunter-panel-prep"), ctx),
     };
@@ -194,6 +195,8 @@ function clearPrivateContent() {
   if (badgeNode) badgeNode.replaceChildren();
   const who = $("hunter-who");
   if (who) who.textContent = "";
+  const windowPicker = $("hunter-window");
+  if (windowPicker) windowPicker.hidden = true;
 }
 
 // --- Account menu -----------------------------------------------------------
@@ -360,6 +363,8 @@ function selectTab(name, { history = "push", focus = false } = {}) {
   // The pipeline figures describe Home; on any other tab they are noise.
   const kpiBar = $("hunter-kpi-bar");
   if (kpiBar) kpiBar.hidden = name !== "pipeline";
+  const windowPicker = $("hunter-window");
+  if (windowPicker) windowPicker.hidden = name !== "dashboard";
   const mobileSelect = $("hunter-tab-select");
   if (mobileSelect && mobileSelect.value !== name) {
     mobileSelect.value = name;
@@ -401,14 +406,31 @@ function bindTabs() {
   list.addEventListener("keydown", (event) => {
     const index = TABS.indexOf(activeTab);
     let next = null;
-    if (event.key === "ArrowRight") next = TABS[(index + 1) % TABS.length];
-    else if (event.key === "ArrowLeft") next = TABS[(index - 1 + TABS.length) % TABS.length];
-    else if (event.key === "Home") next = TABS[0];
-    else if (event.key === "End") next = TABS[TABS.length - 1];
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      next = TABS[(index + 1) % TABS.length];
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      next = TABS[(index - 1 + TABS.length) % TABS.length];
+    } else if (event.key === "Home") {
+      next = TABS[0];
+    } else if (event.key === "End") {
+      next = TABS[TABS.length - 1];
+    }
     if (!next) return;
     event.preventDefault();
     selectTab(next, { history: "replace", focus: true });
   });
+
+  const updateOrientation = () => {
+    if (!list) return;
+    const isVertical = Boolean(hunterSidebarViewport?.matches);
+    list.setAttribute("aria-orientation", isVertical ? "vertical" : "horizontal");
+  };
+  updateOrientation();
+  if (hunterSidebarViewport?.addEventListener) {
+    hunterSidebarViewport.addEventListener("change", updateOrientation);
+  } else if (hunterSidebarViewport?.addListener) {
+    hunterSidebarViewport.addListener(updateOrientation);
+  }
 
   // The phone's labelled select: pushes like a click, and never moves focus.
   const mobileSelect = $("hunter-tab-select");
