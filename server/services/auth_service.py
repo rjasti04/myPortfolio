@@ -299,20 +299,25 @@ async def consume_totp(db: AsyncSession, user: User, code: str) -> bool:
         return False
     totp = pyotp.TOTP(user.totp_secret)
     moment = datetime.fromtimestamp(_totp_time(), timezone.utc)
-    if not totp.verify(code, for_time=moment):
+    matched_step = None
+    for offset in (0, -1, 1):
+        candidate = moment + timedelta(seconds=offset * 30)
+        if totp.verify(code, for_time=candidate):
+            matched_step = totp.timecode(candidate)
+            break
+    if matched_step is None:
         return False
-    step = totp.timecode(moment)
     claimed = await db.execute(
         update(User)
         .where(User.id == user.id)
-        .where(or_(User.totp_last_step.is_(None), User.totp_last_step < step))
-        .values(totp_last_step=step)
+        .where(or_(User.totp_last_step.is_(None), User.totp_last_step < matched_step))
+        .values(totp_last_step=matched_step)
         .execution_options(synchronize_session=False)
     )
     if claimed.rowcount != 1:
         logger.warning("2fa_code_replayed", user_id=str(user.id))
         return False
-    set_committed_value(user, "totp_last_step", step)
+    set_committed_value(user, "totp_last_step", matched_step)
     return True
 
 
