@@ -167,8 +167,10 @@ routers = [
     # A user's own Bedrock API keys (ADR-030); staff-only on the router.
     hunter_ai_routes.router,
     system_routes.router,
-    dev_routes.router,
 ]
+
+if os.getenv("TESTING", "").lower() == "true" or os.getenv("ALLOW_DEV_SEED", "").lower() == "true":
+    routers.append(dev_routes.router)
 
 for router in routers:
     app.include_router(router, prefix="/api")

@@ -35,3 +35,12 @@ async def test_seed_endpoint_validation_error(async_client: AsyncClient):
     # Exceeding le=100
     response = await async_client.post("/api/dev/seed", json={"user_count": 500})
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_seed_endpoint_forbidden_outside_dev_or_testing(async_client: AsyncClient, monkeypatch):
+    monkeypatch.setenv("TESTING", "false")
+    monkeypatch.delenv("ALLOW_DEV_SEED", raising=False)
+    response = await async_client.post("/api/dev/seed", json={"user_count": 1})
+    assert response.status_code == 403
+    assert "disabled outside" in response.json()["detail"].lower()

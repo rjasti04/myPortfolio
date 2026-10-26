@@ -41,3 +41,6 @@ dist/
 
 # Playwright MCP screenshots, snapshots and console logs from browser sessions.
 .playwright-mcp/
+
+# External video compositions and render cache
+portfolio-intro/
