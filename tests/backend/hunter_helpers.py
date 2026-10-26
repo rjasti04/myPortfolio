@@ -79,6 +79,14 @@ async def step_up(async_client, account: Account, password: str = PASSWORD, code
     body = {"password": password}
     if code is not None:
         body["code"] = code
+    elif getattr(account, "totp_secret", None):
+        async with db_session() as db:
+            user = await db.scalar(select(User).where(User.id == account.user_id))
+            if user:
+                user.totp_last_step = None
+                await db.commit()
+        from server.services import auth_service
+        body["code"] = pyotp.TOTP(account.totp_secret).at(auth_service._totp_time())
     return await async_client.post("/api/hunter/step-up", json=body, headers=account.headers)
 
 
