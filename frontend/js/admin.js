@@ -148,6 +148,10 @@ function renderAccountMenu(user) {
 
   const dropdown = el("div", "nav-user-dropdown");
   dropdown.id = "nav-user-dropdown";
+  const dropdownContainer = el("div", "nav-user-dropdown-container");
+  const head = el("p", "nav-dropdown-head", "Signed in as ");
+  const strong = el("strong", "", name);
+  head.appendChild(strong);
   const adminLink = el("a", "nav-dropdown-item");
   adminLink.id = "nav-admin-btn";
   adminLink.href = "/admin";
@@ -167,7 +171,8 @@ function renderAccountMenu(user) {
   // Hunter is staff-only (its router requires a superuser): the link is
   // offered only to the roles that can use it, as hunter.html's own menu does.
   const staff = user.role === "admin" || user.role === "superuser";
-  dropdown.append(adminLink, ...(staff ? [hunterLink] : []), home, logout);
+  dropdownContainer.append(head, adminLink, ...(staff ? [hunterLink] : []), home, logout);
+  dropdown.appendChild(dropdownContainer);
   container.replaceChildren(button, dropdown);
 
   // The same disclosure pattern as the SPA's menu in auth-ui.js.
@@ -175,6 +180,8 @@ function renderAccountMenu(user) {
   const close = ({ restoreFocus = false } = {}) => {
     dropdown.classList.remove("show");
     button.setAttribute("aria-expanded", "false");
+    container.classList.remove("is-open");
+    document.body.classList.remove("dropdown-open");
     if (restoreFocus) button.focus();
   };
   button.addEventListener("click", (event) => {
@@ -186,6 +193,8 @@ function renderAccountMenu(user) {
     closeAllDropdowns();
     dropdown.classList.add("show");
     button.setAttribute("aria-expanded", "true");
+    container.classList.add("is-open");
+    document.body.classList.add("dropdown-open");
     requestAnimationFrame(() => items()[0]?.focus());
   });
   dropdown.addEventListener("keydown", (event) => {

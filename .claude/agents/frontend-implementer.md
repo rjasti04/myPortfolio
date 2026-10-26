@@ -60,3 +60,8 @@ evidence. You do not decide what the task is, and you do not decide whether it i
 - Navigate the large files by recipe, never whole: `.claude/rules/navigation.md`. An
   inline `<script>` edit in `index.html` changes a pinned CSP hash, and `npm run format`
   breaks all three.
+- Design Standards: All UI elements must follow `.claude/rules/design-system.md`. Never
+  render an unstyled native `<select>` dropdown in user-facing UI (use the Liquid Glass
+  combobox helper, e.g. `select()` in `hunter-api.js`, with an accessible `.sr-only` native
+  select). Always use design tokens for surfaces (`--surface-soft`, `--surface-overlay`),
+  rims (`--glass-rim`), elevations (`--elev-*`), and minimum 44px touch targets.

@@ -306,7 +306,7 @@
 
           <div class="hunter-tab-select-wrap js-only" id="hunter-tab-select-wrap">
             <label for="hunter-tab-select" class="sr-only">Choose section</label>
-            <select id="hunter-tab-select" class="hunter-tab-select hunter-input">
+            <select id="hunter-tab-select" class="hunter-tab-select hunter-input sr-only" tabindex="-1" aria-hidden="true">
               <optgroup label="Daily">
                 <option value="pipeline" selected>Home</option>
                 <option value="dashboard">Insights</option>
@@ -322,6 +322,74 @@
                 <option value="vault">Vault</option>
               </optgroup>
             </select>
+
+            <button type="button" class="hunter-section-trigger" id="hunter-section-trigger" aria-haspopup="listbox"
+              aria-expanded="false" aria-controls="hunter-section-menu" aria-label="Choose section">
+              <span class="hunter-section-trigger-content">
+                <i class="fas fa-table-list hunter-section-trigger-icon" id="hunter-section-trigger-icon" aria-hidden="true"></i>
+                <span class="hunter-section-trigger-label" id="hunter-section-trigger-label">Home</span>
+              </span>
+              <i class="fas fa-chevron-down hunter-section-trigger-arrow" aria-hidden="true"></i>
+            </button>
+
+            <div class="hunter-section-menu" id="hunter-section-menu" role="listbox" aria-label="Hunter sections" hidden>
+              <div class="hunter-section-group">
+                <div class="hunter-section-group-label" role="presentation">Daily</div>
+                <button type="button" role="option" class="hunter-section-item" data-tab="pipeline" aria-selected="true">
+                  <i class="fas fa-table-list hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Home</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="dashboard" aria-selected="false">
+                  <i class="fas fa-chart-line hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Insights</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="network" aria-selected="false">
+                  <i class="fas fa-share-nodes hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Network</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="prep" aria-selected="false">
+                  <i class="fas fa-dumbbell hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Prep</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+              </div>
+              <div class="hunter-section-group">
+                <div class="hunter-section-group-label" role="presentation">Setup</div>
+                <button type="button" role="option" class="hunter-section-item" data-tab="resumes" aria-selected="false">
+                  <i class="fas fa-file-lines hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Resumes</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="profile" aria-selected="false">
+                  <i class="fas fa-sliders hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Profile</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="answers" aria-selected="false">
+                  <i class="fas fa-pen hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Answers</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="searches" aria-selected="false">
+                  <i class="fas fa-magnifying-glass hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Searches</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="mail" aria-selected="false">
+                  <i class="fas fa-envelope hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Email</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+                <button type="button" role="option" class="hunter-section-item" data-tab="vault" aria-selected="false">
+                  <i class="fas fa-key hunter-section-item-icon" aria-hidden="true"></i>
+                  <span class="hunter-section-item-text">Vault</span>
+                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
           </div>
           <button type="button" class="admin-refresh" id="hunter-refresh" title="Refresh this tab"
             aria-label="Refresh this tab">
@@ -395,8 +463,12 @@
         </div>
         <div class="admin-panel hunter-panel" id="hunter-panel-dashboard" role="tabpanel"
           aria-labelledby="hunter-tab-dashboard" tabindex="0" hidden>
-          <div class="admin-window hunter-window js-only" id="hunter-window" role="group" aria-label="Reporting window"
-            hidden></div>
+          <div class="admin-window hunter-window js-only" id="hunter-window" role="group" aria-label="Reporting window" hidden>
+            <button type="button" class="admin-window-btn" data-days="30" aria-pressed="true">30 days</button>
+            <button type="button" class="admin-window-btn" data-days="90" aria-pressed="false">90 days</button>
+            <button type="button" class="admin-window-btn" data-days="365" aria-pressed="false">1 year</button>
+            <button type="button" class="admin-window-btn" id="hunter-custom-btn" data-custom="true" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false"><span>Custom</span></button>
+          </div>
         </div>
         <div class="admin-panel hunter-panel" id="hunter-panel-network" role="tabpanel"
           aria-labelledby="hunter-tab-network" tabindex="0" hidden></div>

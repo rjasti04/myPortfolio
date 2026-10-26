@@ -93,7 +93,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,832 lines)
+### `auth-ui.js` (1,838 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -125,7 +125,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (495 lines)
+### `admin.js` (504 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -177,7 +177,7 @@ reaches the document through `textContent`; no admin module uses `innerHTML`.
 `dataTable` sets `data-label` on every cell, which `admin.css` prints above
 each value once the table reflows into cards below 640px.
 
-### `date-range-picker.js` (426 lines)
+### `date-range-picker.js` (427 lines)
 
 `createDateRangePicker({anchor, onApply, onReset, initialRange})` - interactive
 popover calendar for custom date range selection across App activity and the Admin
@@ -728,7 +728,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (744 lines)
+### `navigation.js` (761 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -1626,7 +1626,7 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (543 lines)
+### `hunter.js` (667 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
@@ -1710,7 +1710,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (500 lines)
+### `hunter-api.js` (780 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -2427,7 +2427,7 @@ else "Job at {host}", never the raw `target`) and offers "Open it", which calls
 `ctx.openReview`. An error stays inline. An outcome that lands before the card is
 drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (213 lines)
+### `hunter-dashboard.js` (298 lines)
 
 `createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
 With no submission in the window an empty state replaces the figures: on the longest

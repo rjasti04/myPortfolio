@@ -782,6 +782,8 @@ class RateRow(BaseModel):
 
 class MetricsOut(BaseModel):
     days: int
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
     funnel: FunnelOut
     response_rate: float
     by_apply_mode: list[RateRow]

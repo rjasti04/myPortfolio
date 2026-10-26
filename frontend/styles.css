@@ -1122,7 +1122,7 @@ body.dropdown-open .mobile-bottom-nav {
    exemption protected nothing and left the login icon lit beside the open
    palette while the theme toggle faded. */
 body.nav-open .header-actions>*,
-body.dropdown-open .header-actions>*:not(.header-dropdown.is-open) {
+body.dropdown-open .header-actions>*:not(.header-dropdown.is-open):not(.nav-auth-container.is-open) {
   opacity: 0.35;
   pointer-events: none;
   transition: opacity var(--motion-base) var(--ease-standard);

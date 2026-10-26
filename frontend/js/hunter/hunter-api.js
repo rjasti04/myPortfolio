@@ -355,15 +355,295 @@ export function input(type, { name = "", value = "", required = false, ...attrs 
 }
 
 export function select(options, value, { name = "" } = {}) {
-  const node = el("select", "hunter-input");
-  if (name) node.name = name;
-  for (const [optionValue, text] of options) {
-    const option = el("option", "", text);
-    option.value = String(optionValue);
-    option.selected = String(optionValue) === String(value ?? "");
-    node.appendChild(option);
+  const wrap = el("div", "hunter-select-wrap");
+  const nativeSelect = el("select", "hunter-input sr-only");
+  nativeSelect.tabIndex = -1;
+  nativeSelect.setAttribute("aria-hidden", "true");
+  if (name) nativeSelect.name = name;
+
+  const trigger = el("div", "hunter-select-trigger");
+  trigger.tabIndex = 0;
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+
+  const triggerLabel = el("span", "hunter-select-label");
+  const triggerArrow = el("i", "fas fa-chevron-down hunter-select-arrow");
+  triggerArrow.setAttribute("aria-hidden", "true");
+  trigger.append(triggerLabel, triggerArrow);
+
+  const menu = el("div", "hunter-select-menu");
+  menu.setAttribute("role", "listbox");
+  menu.hidden = true;
+
+  wrap.append(nativeSelect, trigger, menu);
+
+  const itemsMap = new Map();
+
+  function syncUI() {
+    const curVal = String(nativeSelect.value ?? "");
+    let selectedText = "";
+    for (const [val, { item, text }] of itemsMap) {
+      const isSel = val === curVal;
+      item.setAttribute("aria-selected", String(isSel));
+      if (isSel) selectedText = text;
+    }
+    if (!selectedText && nativeSelect.options.length) {
+      selectedText = nativeSelect.options[nativeSelect.selectedIndex]?.textContent || "";
+    }
+    triggerLabel.textContent = selectedText || "Choose…";
   }
-  return node;
+
+  function setOptions(opts, initVal) {
+    nativeSelect.replaceChildren();
+    menu.replaceChildren();
+    itemsMap.clear();
+
+    const targetVal = String(initVal ?? "");
+    let hasMatch = false;
+
+    for (const opt of opts) {
+      const [optVal, text] = Array.isArray(opt) ? opt : [opt, opt];
+      const sVal = String(optVal);
+      const sText = String(text ?? optVal);
+
+      const option = el("option", "", sText);
+      option.value = sVal;
+      if (sVal === targetVal) {
+        option.selected = true;
+        hasMatch = true;
+      }
+      nativeSelect.appendChild(option);
+
+      const item = el("div", "hunter-select-item");
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      item.dataset.value = sVal;
+
+      const itemText = el("span", "hunter-select-item-text", sText);
+      const itemCheck = el("i", "fas fa-check hunter-select-check");
+      itemCheck.setAttribute("aria-hidden", "true");
+      item.append(itemText, itemCheck);
+      menu.appendChild(item);
+
+      itemsMap.set(sVal, { item, text: sText });
+    }
+
+    if (!hasMatch && nativeSelect.options.length && initVal === undefined) {
+      nativeSelect.selectedIndex = 0;
+    }
+
+    syncUI();
+  }
+
+  setOptions(options, value);
+
+  function closeMenu({ restoreFocus = false } = {}) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    wrap.classList.remove("is-open");
+    if (restoreFocus) trigger.focus();
+  }
+
+  function openMenu() {
+    if (!menu.hidden || nativeSelect.disabled) return;
+    document.querySelectorAll(".hunter-select-wrap.is-open").forEach((other) => {
+      if (other !== wrap) other.closeMenu?.();
+    });
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    wrap.classList.add("is-open");
+    const selectedItem = menu.querySelector('.hunter-select-item[aria-selected="true"]') || menu.querySelector(".hunter-select-item");
+    if (selectedItem) selectedItem.focus();
+  }
+
+  wrap.closeMenu = closeMenu;
+
+  trigger.addEventListener("click", () => {
+    if (menu.hidden) openMenu();
+    else closeMenu();
+  });
+
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openMenu();
+    }
+  });
+
+  menu.addEventListener("click", (event) => {
+    const item = event.target.closest(".hunter-select-item");
+    if (!item) return;
+    const newVal = item.dataset.value;
+    if (newVal !== undefined && newVal !== nativeSelect.value) {
+      nativeSelect.value = newVal;
+      syncUI();
+      closeMenu({ restoreFocus: true });
+      nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      wrap.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      closeMenu({ restoreFocus: true });
+    }
+  });
+
+  menu.addEventListener("keydown", (event) => {
+    const items = [...menu.querySelectorAll(".hunter-select-item")];
+    const currentIndex = items.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(currentIndex + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu({ restoreFocus: true });
+    } else if (event.key === "Tab") {
+      closeMenu();
+    }
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.hidden && !wrap.contains(event.target)) {
+      closeMenu();
+    }
+  });
+
+  nativeSelect.addEventListener("change", () => {
+    syncUI();
+  });
+
+  nativeSelect.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openMenu();
+    }
+  });
+
+  Object.defineProperty(wrap, "value", {
+    get() {
+      return nativeSelect.value;
+    },
+    set(val) {
+      nativeSelect.value = String(val ?? "");
+      syncUI();
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "name", {
+    get() {
+      return nativeSelect.name;
+    },
+    set(val) {
+      nativeSelect.name = String(val ?? "");
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "disabled", {
+    get() {
+      return nativeSelect.disabled;
+    },
+    set(val) {
+      const d = Boolean(val);
+      nativeSelect.disabled = d;
+      trigger.setAttribute("aria-disabled", String(d));
+      trigger.tabIndex = d ? -1 : 0;
+      wrap.classList.toggle("is-disabled", d);
+      if (d) closeMenu();
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "options", {
+    get() {
+      return nativeSelect.options;
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "selectedIndex", {
+    get() {
+      return nativeSelect.selectedIndex;
+    },
+    set(val) {
+      nativeSelect.selectedIndex = val;
+      syncUI();
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "selectedOptions", {
+    get() {
+      return nativeSelect.selectedOptions;
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  Object.defineProperty(wrap, "id", {
+    get() {
+      return nativeSelect.id || trigger.id || wrap.getAttribute("id") || "";
+    },
+    set(val) {
+      nativeSelect.id = val;
+      trigger.id = `${val}-trigger`;
+      trigger.setAttribute("aria-labelledby", `${val} ${val}-trigger`);
+    },
+    configurable: true,
+    enumerable: true,
+  });
+
+  wrap.focus = function focus(opts) {
+    nativeSelect.focus(opts);
+  };
+
+  const origAddEventListener = wrap.addEventListener.bind(wrap);
+  wrap.addEventListener = function addEventListener(type, listener, options) {
+    origAddEventListener(type, listener, options);
+    nativeSelect.addEventListener(type, listener, options);
+  };
+
+  const origRemoveEventListener = wrap.removeEventListener.bind(wrap);
+  wrap.removeEventListener = function removeEventListener(type, listener, options) {
+    origRemoveEventListener(type, listener, options);
+    nativeSelect.removeEventListener(type, listener, options);
+  };
+
+  const origSetAttribute = wrap.setAttribute.bind(wrap);
+  wrap.setAttribute = function setAttribute(attrName, attrVal) {
+    origSetAttribute(attrName, attrVal);
+    if (attrName.startsWith("aria-")) {
+      trigger.setAttribute(attrName, attrVal);
+      nativeSelect.setAttribute(attrName, attrVal);
+    }
+  };
+
+  const origRemoveAttribute = wrap.removeAttribute.bind(wrap);
+  wrap.removeAttribute = function removeAttribute(attrName) {
+    origRemoveAttribute(attrName);
+    if (attrName.startsWith("aria-")) {
+      trigger.removeAttribute(attrName);
+      nativeSelect.removeAttribute(attrName);
+    }
+  };
+
+  wrap.updateOptions = setOptions;
+
+  return wrap;
 }
 
 /**

@@ -66,6 +66,32 @@ export const TABS = [
 ];
 export const STAFF_ROLES = new Set(["admin", "superuser"]);
 
+const TAB_ICONS = {
+  pipeline: "table-list",
+  dashboard: "chart-line",
+  network: "share-nodes",
+  prep: "dumbbell",
+  resumes: "file-lines",
+  profile: "sliders",
+  answers: "pen",
+  searches: "magnifying-glass",
+  mail: "envelope",
+  vault: "key",
+};
+
+const TAB_LABELS = {
+  pipeline: "Home",
+  dashboard: "Insights",
+  network: "Network",
+  prep: "Prep",
+  resumes: "Resumes",
+  profile: "Profile",
+  answers: "Answers",
+  searches: "Searches",
+  mail: "Email",
+  vault: "Vault",
+};
+
 let booted = false;
 let gateSeq = 0;
 let admitted = false;
@@ -237,6 +263,10 @@ function renderAccountMenu(user) {
 
   const dropdown = el("div", "nav-user-dropdown");
   dropdown.id = "nav-user-dropdown";
+  const dropdownContainer = el("div", "nav-user-dropdown-container");
+  const head = el("p", "nav-dropdown-head", "Signed in as ");
+  const strong = el("strong", "", name);
+  head.appendChild(strong);
   const items = [];
   if (STAFF_ROLES.has(user.role)) {
     const hunter = el("a", "nav-dropdown-item");
@@ -257,13 +287,16 @@ function renderAccountMenu(user) {
   logout.type = "button";
   logout.id = "nav-logout-btn";
   logout.append(icon("right-from-bracket"), " Logout");
-  dropdown.append(...items, home, logout);
+  dropdownContainer.append(head, ...items, home, logout);
+  dropdown.appendChild(dropdownContainer);
   container.replaceChildren(button, dropdown);
 
   const list = () => [...dropdown.querySelectorAll(".nav-dropdown-item")];
   const close = ({ restoreFocus = false } = {}) => {
     dropdown.classList.remove("show");
     button.setAttribute("aria-expanded", "false");
+    container.classList.remove("is-open");
+    document.body.classList.remove("dropdown-open");
     if (restoreFocus) button.focus();
   };
   button.addEventListener("click", (event) => {
@@ -275,6 +308,8 @@ function renderAccountMenu(user) {
     closeAllDropdowns();
     dropdown.classList.add("show");
     button.setAttribute("aria-expanded", "true");
+    container.classList.add("is-open");
+    document.body.classList.add("dropdown-open");
     requestAnimationFrame(() => list()[0]?.focus());
   });
   dropdown.addEventListener("keydown", (event) => {
@@ -369,6 +404,21 @@ function selectTab(name, { history = "push", focus = false } = {}) {
   if (mobileSelect && mobileSelect.value !== name) {
     mobileSelect.value = name;
   }
+  const triggerLabel = $("hunter-section-trigger-label");
+  if (triggerLabel && TAB_LABELS[name]) {
+    triggerLabel.textContent = TAB_LABELS[name];
+  }
+  const triggerIcon = $("hunter-section-trigger-icon");
+  if (triggerIcon && TAB_ICONS[name]) {
+    triggerIcon.className = `fas fa-${TAB_ICONS[name]} hunter-section-trigger-icon`;
+  }
+  const sectionMenu = $("hunter-section-menu");
+  if (sectionMenu) {
+    for (const item of sectionMenu.querySelectorAll(".hunter-section-item")) {
+      const isSelected = item.dataset.tab === name;
+      item.setAttribute("aria-selected", String(isSelected));
+    }
+  }
   if (focus) $(`hunter-tab-${name}`)?.focus();
   if (history === "push" || history === "replace") {
     const target = tabUrl(name);
@@ -437,6 +487,80 @@ function bindTabs() {
   if (mobileSelect) {
     mobileSelect.addEventListener("change", (event) => {
       selectTab(event.target.value, { history: "push" });
+    });
+  }
+
+  // Custom Liquid Glass section dropdown for mobile viewports
+  const sectionTrigger = $("hunter-section-trigger");
+  const sectionMenu = $("hunter-section-menu");
+
+  function closeSectionMenu() {
+    if (!sectionMenu || sectionMenu.hidden) return;
+    sectionMenu.hidden = true;
+    sectionTrigger?.setAttribute("aria-expanded", "false");
+  }
+
+  function openSectionMenu() {
+    if (!sectionMenu || !sectionMenu.hidden) return;
+    sectionMenu.hidden = false;
+    sectionTrigger?.setAttribute("aria-expanded", "true");
+    const activeItem = sectionMenu.querySelector('.hunter-section-item[aria-selected="true"]');
+    if (activeItem) activeItem.focus();
+  }
+
+  if (sectionTrigger && sectionMenu) {
+    sectionTrigger.addEventListener("click", () => {
+      if (sectionMenu.hidden) openSectionMenu();
+      else closeSectionMenu();
+    });
+
+    sectionMenu.addEventListener("click", (event) => {
+      const item = event.target.closest(".hunter-section-item");
+      if (!item) return;
+      const tabName = item.dataset.tab;
+      if (tabName) {
+        closeSectionMenu();
+        sectionTrigger.focus();
+        if (mobileSelect) mobileSelect.value = tabName;
+        selectTab(tabName, { history: "push" });
+      }
+    });
+
+    sectionMenu.addEventListener("keydown", (event) => {
+      const items = [...sectionMenu.querySelectorAll(".hunter-section-item")];
+      const currentIndex = items.indexOf(document.activeElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        const nextIndex = (currentIndex + 1) % items.length;
+        items[nextIndex]?.focus();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        const prevIndex = (currentIndex - 1 + items.length) % items.length;
+        items[prevIndex]?.focus();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        items[0]?.focus();
+      } else if (event.key === "End") {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeSectionMenu();
+        sectionTrigger.focus();
+      }
+    });
+
+    document.addEventListener("pointerdown", (event) => {
+      if (sectionMenu.hidden) return;
+      if (sectionMenu.contains(event.target) || sectionTrigger.contains(event.target)) return;
+      closeSectionMenu();
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !sectionMenu.hidden) {
+        closeSectionMenu();
+        sectionTrigger.focus();
+      }
     });
   }
 

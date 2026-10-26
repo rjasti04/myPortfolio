@@ -62,6 +62,7 @@ until you have produced the evidence yourself.
      - the `AGENTS.md` "Non-Goals" table;
      - `docs/SECURITY.md`'s pre-merge checklist, when auth, session tokens, rate limits,
        the CSP or user-controlled output changed;
+     - `.claude/rules/design-system.md`, when frontend UI, components, or styles changed;
      - `.claude/skills/alembic-guard/SKILL.md`, when a model or migration changed.
 2. **Read the change.** Use `git status`, `git diff`, and `git diff <base>` for committed
    work.
@@ -99,6 +100,7 @@ PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
 npm run lint
 npm test
 npm run build
+python3 scripts/check_ui_standards.py
 
 # 3. Hash & Documentation Drift Checks (if docs, CSS, HTML, or JS modules modified)
 python3 scripts/check_csp_hashes.py

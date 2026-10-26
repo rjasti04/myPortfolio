@@ -1628,28 +1628,30 @@ async function setupNavUI() {
                         <span class="nav-user-icon" aria-hidden="true">${escapeHTML(initial)}</span>
                     </button>
                     <div class="nav-user-dropdown" id="nav-user-dropdown">
-                        <p class="nav-dropdown-head">Signed in as <strong id="nav-user-email"></strong></p>
-                        ${adminItem}
-                        <button type="button" class="nav-dropdown-item" id="nav-username-btn">
-                            <i class="fas fa-user" aria-hidden="true"></i> ${user.username ? 'Change username' : 'Set username'}
-                        </button>
-                        <button type="button" class="nav-dropdown-item" id="nav-change-pw-btn">
-                            <i class="fas fa-key" aria-hidden="true"></i> Change password
-                        </button>
-                        <button type="button" class="nav-dropdown-item" id="nav-2fa-btn">
-                            <i class="fas fa-shield-halved" aria-hidden="true"></i> ${user.is_totp_enabled ? 'Manage 2FA' : 'Set up 2FA'}
-                        </button>
-                        <button type="button" class="nav-dropdown-item" id="nav-sessions-btn">
-                            <i class="fas fa-laptop" aria-hidden="true"></i> Signed-in devices
-                        </button>
-                        <hr class="nav-dropdown-sep">
-                        <button type="button" class="nav-dropdown-item" id="nav-logout-btn">
-                            <i class="fas fa-right-from-bracket" aria-hidden="true"></i> Sign out
-                        </button>
-                        <hr class="nav-dropdown-sep">
-                        <button type="button" class="nav-dropdown-item nav-dropdown-item--danger" id="nav-delete-account-btn">
-                            <i class="fas fa-trash-can" aria-hidden="true"></i> Delete account
-                        </button>
+                        <div class="nav-user-dropdown-container">
+                            <p class="nav-dropdown-head">Signed in as <strong id="nav-user-email"></strong></p>
+                            ${adminItem}
+                            <button type="button" class="nav-dropdown-item" id="nav-username-btn">
+                                <i class="fas fa-user" aria-hidden="true"></i> ${user.username ? 'Change username' : 'Set username'}
+                            </button>
+                            <button type="button" class="nav-dropdown-item" id="nav-change-pw-btn">
+                                <i class="fas fa-key" aria-hidden="true"></i> Change password
+                            </button>
+                            <button type="button" class="nav-dropdown-item" id="nav-2fa-btn">
+                                <i class="fas fa-shield-halved" aria-hidden="true"></i> ${user.is_totp_enabled ? 'Manage 2FA' : 'Set up 2FA'}
+                            </button>
+                            <button type="button" class="nav-dropdown-item" id="nav-sessions-btn">
+                                <i class="fas fa-laptop" aria-hidden="true"></i> Signed-in devices
+                            </button>
+                            <hr class="nav-dropdown-sep">
+                            <button type="button" class="nav-dropdown-item" id="nav-logout-btn">
+                                <i class="fas fa-right-from-bracket" aria-hidden="true"></i> Sign out
+                            </button>
+                            <hr class="nav-dropdown-sep">
+                            <button type="button" class="nav-dropdown-item nav-dropdown-item--danger" id="nav-delete-account-btn">
+                                <i class="fas fa-trash-can" aria-hidden="true"></i> Delete account
+                            </button>
+                        </div>
                     </div>
                 `;
                 document.getElementById('nav-user-email').textContent = user.username || user.email;
@@ -1673,6 +1675,8 @@ async function setupNavUI() {
                 const closeMenu = ({ restoreFocus = false } = {}) => {
                     dropdown.classList.remove('show');
                     profileBtn.setAttribute('aria-expanded', 'false');
+                    authContainer.classList.remove('is-open');
+                    document.body.classList.remove('dropdown-open');
                     if (restoreFocus) profileBtn.focus();
                 };
 
@@ -1680,6 +1684,8 @@ async function setupNavUI() {
                     closeAllDropdowns();
                     dropdown.classList.add('show');
                     profileBtn.setAttribute('aria-expanded', 'true');
+                    authContainer.classList.add('is-open');
+                    document.body.classList.add('dropdown-open');
                     // Next frame: the panel transitions in from
                     // visibility:hidden and cannot take focus until that has
                     // applied - the same reason as the header dropdowns in

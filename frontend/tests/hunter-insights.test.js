@@ -84,6 +84,18 @@ describe('Hunter Insights (R42)', () => {
     }
   });
 
+  it('co-locates response rate kpi tile and reporting window inside .hunter-dashboard-top', async () => {
+    const root = await mount(() => ok(METRICS()));
+    const topRow = root.querySelector('.hunter-dashboard-top');
+    assert.ok(topRow, 'hunter-dashboard-top container exists');
+    const kpis = topRow.querySelector('.hunter-kpis');
+    const windowPicker = topRow.querySelector('.hunter-window');
+    assert.ok(kpis, 'hunter-kpis is inside hunter-dashboard-top');
+    assert.ok(windowPicker, 'hunter-window is inside hunter-dashboard-top');
+    assert.equal(topRow.firstElementChild, kpis, 'kpis comes first in DOM order for row layout');
+    assert.equal(topRow.lastElementChild, windowPicker, 'window picker comes after kpis');
+  });
+
   it('labels splits in words: the base resume by label, never its id', async () => {
     const root = await mount(() => ok(METRICS()));
     const labels = (key) => [...root.querySelectorAll(`[data-split="${key}"] .admin-bar-label`)].map((node) => node.textContent);
@@ -124,6 +136,50 @@ describe('Hunter Insights (R42)', () => {
     assert.equal(root.querySelector('.hunter-dashboard').hasAttribute('aria-busy'), false);
     assert.match(root.textContent, /50\.0%/);
     assert.match(root.textContent, /last 90 days/);
+  });
+
+  it('supports custom date range button and popover', async () => {
+    const root = await mount(() => ok(METRICS()));
+    const customBtn = root.querySelector('#hunter-custom-btn');
+    assert.ok(customBtn, 'custom button exists in hunter-window');
+    assert.equal(customBtn.textContent.trim(), 'Custom');
+
+    click(customBtn);
+    const popovers = document.querySelectorAll('.admin-calendar-popover');
+    const popover = popovers[popovers.length - 1];
+    assert.ok(popover, 'popover opens on custom button click');
+    assert.equal(popover.hidden, false);
+    assert.equal(customBtn.getAttribute('aria-expanded'), 'true');
+
+    // Click cancel to close
+    const cancelBtn = popover.querySelector('.admin-calendar-btn--cancel');
+    click(cancelBtn);
+    assert.equal(popover.hidden, true);
+    assert.equal(customBtn.getAttribute('aria-expanded'), 'false');
+  });
+
+  it('supports custom date range query and refetches with start_date and end_date', async () => {
+    const root = await mount(() => ok(METRICS()));
+    const customBtn = root.querySelector('#hunter-custom-btn');
+    click(customBtn);
+    const popovers = document.querySelectorAll('.admin-calendar-popover');
+    const popover = popovers[popovers.length - 1];
+
+    const activeDays1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    assert.ok(activeDays1.length >= 2);
+    click(activeDays1[0]);
+    const activeDays2 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    click(activeDays2[1]);
+    const applyBtn = popover.querySelector('.admin-calendar-btn--apply');
+    assert.equal(applyBtn.disabled, false);
+    click(applyBtn);
+    await settle();
+
+    const metrics = find('GET', '/api/hunter/metrics');
+    const lastCall = metrics[metrics.length - 1];
+    assert.ok(lastCall.url.searchParams.get('start_date'));
+    assert.ok(lastCall.url.searchParams.get('end_date'));
+    assert.equal(customBtn.getAttribute('aria-pressed'), 'true');
   });
 });
 

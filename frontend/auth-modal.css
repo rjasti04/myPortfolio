@@ -277,34 +277,49 @@
      menu's top 8.2px inside the 72px bar. */
   top: calc(50% + var(--header-height) / 2 + var(--space-md));
   right: 0;
-  /* The same dense Liquid Glass as .header-dropdown-container (NAV-1): it was
-     an opaque --bg under a 12px blur with nothing to show, and --shadow-xl,
-     which keeps its light value in the dark theme (TOK-1). */
-  background: var(--glass-sheen), var(--glass-dense);
-  backdrop-filter: var(--glass-filter);
-  -webkit-backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--sheen-edge-strong);
-  border-radius: var(--radius-lg);
-  min-width: 220px;
-  box-shadow: var(--glass-rim), var(--elev-4);
-  padding: var(--space-xs);
+  min-width: 240px;
+  max-width: calc(100vw - 24px);
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-8px);
+  transform: translateY(-12px) scale(0.98);
+  pointer-events: none;
   transition:
-    opacity var(--motion-base) var(--ease-standard),
-    visibility var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-enter);
+    opacity var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-enter),
+    visibility var(--motion-medium) var(--ease-standard);
   z-index: 1300;
 }
 
 .nav-user-dropdown.show {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
-  background: var(--glass-solid);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-medium) var(--ease-standard),
+    transform var(--motion-medium) var(--ease-enter),
+    visibility 0s;
+}
+
+/* 2-tier structure matching .header-dropdown-menu + .header-dropdown-container:
+   the outer wrapper owns position, transform motion, and visibility/opacity, while
+   this inner container owns the Liquid Glass dense fill, backdrop blur, sheen border,
+   and rim shadow without being degraded by GPU hardware-transform compositing. */
+.nav-user-dropdown-container {
+  width: 100%;
+  background: var(--glass-sheen), var(--glass-dense);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--sheen-edge-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-rim), var(--elev-4);
+  padding: var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--header-height) - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
 }
 
 .nav-dropdown-item {
@@ -313,7 +328,7 @@
   gap: 8px;
   width: 100%;
   text-align: left;
-  min-height: 40px;
+  min-height: 38px;
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -327,7 +342,7 @@
   font-size: var(--text-sm);
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 0.2s, color 0.2s;
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 
 .nav-dropdown-item:hover,
@@ -359,10 +374,11 @@
 }
 
 .nav-dropdown-head {
-  margin: 0;
-  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  margin: 0 0 var(--space-xs);
+  padding: var(--space-xs) var(--space-sm) var(--space-xs);
   font-size: var(--text-xs);
   color: var(--muted);
+  border-bottom: 1px solid var(--sheen-edge-strong);
 }
 
 .nav-dropdown-head strong {
@@ -371,7 +387,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
   color: var(--text);
+  margin-top: 2px;
 }
 
 .nav-dropdown-sep {

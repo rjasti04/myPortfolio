@@ -190,4 +190,35 @@ describe('Hunter LinkedIn text (R121, R124)', () => {
     assert.equal(bodyOf(find('POST', '/api/hunter/linkedin-text')[0]).document_id, 'd1');
     assert.match(form.querySelector('[role="alert"]').textContent, /Choose a default resume/);
   });
+
+  it('renders bespoke Liquid Glass dropdowns for LinkedIn options with custom listbox menus', () => {
+    const { host } = mount();
+    const form = host.querySelector('.hunter-linkedin-form');
+    const toneWrap = form.querySelector('[name="tone"]').closest('.hunter-select-wrap');
+    assert.ok(toneWrap, 'toneWrap exists');
+    const trigger = toneWrap.querySelector('.hunter-select-trigger');
+    const menu = toneWrap.querySelector('.hunter-select-menu');
+    assert.ok(trigger, 'trigger exists');
+    assert.ok(menu, 'menu exists');
+    assert.equal(trigger.getAttribute('role'), 'combobox');
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(menu.hidden, true);
+    assert.equal(toneWrap.querySelector('.hunter-select-label').textContent.trim(), 'Neutral');
+
+    // Click trigger opens menu
+    trigger.click();
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(menu.hidden, false);
+
+    // Pick "Confident"
+    const confidentItem = menu.querySelector('.hunter-select-item[data-value="confident"]');
+    assert.ok(confidentItem, 'confident option exists');
+    confidentItem.click();
+
+    assert.equal(menu.hidden, true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(form.querySelector('[name="tone"]').value, 'confident');
+    assert.equal(toneWrap.querySelector('.hunter-select-label').textContent.trim(), 'Confident');
+    assert.equal(confidentItem.getAttribute('aria-selected'), 'true');
+  });
 });

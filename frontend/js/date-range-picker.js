@@ -234,30 +234,30 @@ export function createDateRangePicker({
     }
   }
 
-  const mobileQuery = typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(max-width: 768px), (orientation: portrait)")
-    : { matches: false };
-
   // --- Popover Positioning -------------------------------------------------
   function updatePosition() {
     if (popover.hidden) return;
-    if (mobileQuery.matches) {
-      popover.style.top = "";
-      popover.style.left = "";
-      backdrop.hidden = false;
-      return;
-    }
-    backdrop.hidden = true;
     const rect = anchor.getBoundingClientRect();
-    const popoverWidth = 320;
+    const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 360;
+    const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 640;
+    const popoverWidth = Math.min(320, Math.max(280, viewportWidth - 24));
+
     let left = rect.right - popoverWidth;
     if (left < 12) left = 12;
-    if (left + popoverWidth > window.innerWidth - 12) {
-      left = Math.max(12, window.innerWidth - popoverWidth - 12);
+    if (left + popoverWidth > viewportWidth - 12) {
+      left = Math.max(12, viewportWidth - popoverWidth - 12);
     }
-    const top = rect.bottom + 8;
+
+    const popoverHeight = popover.offsetHeight || 360;
+    let top = rect.bottom + 8;
+    if (top + popoverHeight > viewportHeight - 12 && rect.top - popoverHeight - 8 >= 12) {
+      top = rect.top - popoverHeight - 8;
+    }
+    if (top < 12) top = 12;
+
     popover.style.top = `${top}px`;
     popover.style.left = `${left}px`;
+    popover.style.width = `${popoverWidth}px`;
   }
 
   // --- State & Lifecycle ---------------------------------------------------
@@ -275,6 +275,7 @@ export function createDateRangePicker({
     }
     render();
     popover.hidden = false;
+    backdrop.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
     updatePosition();
     applyBtn.focus();

@@ -16,9 +16,10 @@ counting every event.
 """
 
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Optional
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,9 +77,52 @@ def _variant_label(labels: dict[str, str], group: str) -> Optional[str]:
     return labels.get(group) or "Deleted resume"
 
 
-async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
+def _resolve_window(
+    days: int,
+    start_date: Optional[date],
+    end_date: Optional[date],
+) -> tuple[datetime, datetime, int]:
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Both start_date and end_date must be provided for a custom date range",
+        )
+    if start_date is not None and end_date is not None:
+        if start_date > end_date:
+            raise HTTPException(
+                status_code=422,
+                detail="start_date must be before or equal to end_date",
+            )
+        today_utc = utcnow().date()
+        if end_date > today_utc:
+            raise HTTPException(
+                status_code=422,
+                detail="end_date cannot be in the future",
+            )
+        span = (end_date - start_date).days + 1
+        if span > 366:
+            raise HTTPException(
+                status_code=422,
+                detail="Date range cannot exceed 366 days",
+            )
+        since = datetime.combine(start_date, dt_time.min, tzinfo=timezone.utc)
+        until = datetime.combine(end_date, dt_time.max, tzinfo=timezone.utc)
+        return since, until, span
+
     now = utcnow()
     since = now - timedelta(days=days)
+    return since, now, days
+
+
+async def metrics(
+    db: AsyncSession,
+    user: User,
+    days: int = 30,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> MetricsOut:
+    now = utcnow()
+    since, until, span_days = _resolve_window(days, start_date, end_date)
     profile = await profile_service.get_or_create(db, user)
 
     active_app_ids = (
@@ -118,7 +162,7 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
         for to_status, created, details, real in path:
             if to_status in RESPONSE_STATES:
                 responded_ever.add(application_id)
-            if created < since:
+            if created < since or created > until:
                 continue
             in_window[to_status].add(application_id)
             if to_status == "submitted" and real:
@@ -160,7 +204,9 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
 
     responded_of_submitted = len(submitted & responded_ever)
     return MetricsOut(
-        days=days,
+        days=span_days,
+        start_date=start_date.isoformat() if start_date else None,
+        end_date=end_date.isoformat() if end_date else None,
         funnel=FunnelOut(
             tailored=len(in_window["ready_for_review"]),
             submitted=len(submitted),
