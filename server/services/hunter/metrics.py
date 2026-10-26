@@ -80,6 +80,18 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
     now = utcnow()
     since = now - timedelta(days=days)
     profile = await profile_service.get_or_create(db, user)
+
+    active_app_ids = (
+        select(HunterApplicationEvent.application_id)
+        .where(
+            HunterApplicationEvent.user_id == user.id,
+            HunterApplicationEvent.event_type == "transition",
+            HunterApplicationEvent.created_at >= since,
+        )
+        .distinct()
+        .scalar_subquery()
+    )
+
     rows = (
         await db.execute(
             select(
@@ -92,6 +104,7 @@ async def metrics(db: AsyncSession, user: User, days: int) -> MetricsOut:
             .where(
                 HunterApplicationEvent.user_id == user.id,
                 HunterApplicationEvent.event_type == "transition",
+                HunterApplicationEvent.application_id.in_(active_app_ids),
             )
             .order_by(HunterApplicationEvent.created_at, HunterApplicationEvent.id)
         )

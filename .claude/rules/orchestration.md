@@ -43,7 +43,12 @@ implementer that finds a spec gap reports it back. Roles and contracts are in
     so `README.md` stays synchronized before verification;
   - `docs-implementer`: must be dispatched whenever changes alter API contracts,
     models, schemas, configuration, architecture, or test suites (`docs/*.md`).
-- `*-reviewer` is read-only and returns findings;
+- `*-reviewer` is read-only and returns findings:
+  - `backend-reviewer`: routes, async correctness, SQLAlchemy ORM patterns, rate limiting, and Pydantic schemas;
+  - `frontend-reviewer`: vanilla ES modules, CSP compliance, DOM sanitization, CSS tokens, and performance;
+  - `security-reviewer`: authentication, API endpoints, secret handling, CSP, DOM sanitization, and egress policies;
+  - `docs-reviewer`: documentation drift, dead links, formatting, and token budget invariants;
+  - `performance-reviewer`: bundle sizes, CSS paint bottlenecks, memory leaks, and query latency (dispatched on bundle size changes, heavy queries, caching, or latency optimizations);
 - `verifier` is read-only and returns the verdict.
 
 There is no database or devops agent. Models and migrations belong to
