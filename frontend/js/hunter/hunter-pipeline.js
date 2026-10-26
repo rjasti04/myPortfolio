@@ -834,7 +834,7 @@ export function createPipeline(root, ctx = {}) {
     paintAttention();
 
     const kpiActive = document.getElementById("kpi-active");
-    const kpiInterviews = document.getElementById("kpi-interviews");
+    const kpiEmployer = document.getElementById("kpi-employer") || document.getElementById("kpi-interviews");
 
     const closedStatuses = new Set(["rejected", "withdrawn", "skipped", "failed", "filtered_out"]);
     const activeTotal = Object.entries(counts).reduce((sum, [st, cnt]) => !closedStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => !closedStatuses.has(i.status)).length;
@@ -842,7 +842,7 @@ export function createPipeline(root, ctx = {}) {
     const employerTotal = Object.entries(counts).reduce((sum, [st, cnt]) => employerStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => employerStatuses.has(i.status)).length;
 
     if (kpiActive) kpiActive.textContent = String(activeTotal);
-    if (kpiInterviews) kpiInterviews.textContent = String(employerTotal);
+    if (kpiEmployer) kpiEmployer.textContent = String(employerTotal);
 
     return true;
   }

@@ -141,7 +141,7 @@ const FUNCTIONAL = [
   ["header", ""],
   [".header-dropdown-container", ""],
   ["#nav-menu", /width <=1150px/],
-  [".nav-user-dropdown", ""],
+  [".nav-user-dropdown-container", ""],
   [".custom-color-popover", ""],
   [".chat-dialog", ""],
 ];

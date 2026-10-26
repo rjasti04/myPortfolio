@@ -10,13 +10,18 @@ router = APIRouter(prefix="/dev", tags=["Development / Testing"])
 
 
 def _check_dev_environment() -> None:
-    """Enforces that development seeding cannot run in production."""
+    """Enforces that development seeding cannot run in production or outside dev/testing."""
     env = os.getenv("ENVIRONMENT", "").lower()
     app_env = os.getenv("APP_ENV", "").lower()
     if env == "production" or app_env == "production":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Seeding is disabled in production environments.",
+        )
+    if os.getenv("TESTING", "").lower() != "true" and os.getenv("ALLOW_DEV_SEED", "").lower() != "true":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Seeding is disabled outside explicit dev/testing environments.",
         )
 
 

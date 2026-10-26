@@ -71,20 +71,21 @@ async def grant_step_up(
     session_row = await _live_session(db, user, sid, now)
     await auth_service.check_current_password(db, user, data.password, now, "hunter_step_up")
 
-    if user.is_totp_enabled:
-        if not data.code:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="code_required")
-        if not await auth_service.reserve_attempt(
-            db, user, auth_service.CODE_TALLY, now, "hunter_step_up_rejected_code_locked"
-        ):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=auth_service.CODE_LOCKED_DETAIL)
-        if not await auth_service.consume_totp(db, user, data.code):
-            auth_service.record_failure(
-                db, user, auth_service.CODE_TALLY, now, "account_locked_due_to_failed_hunter_step_up"
-            )
-            await db.commit()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid 2FA code")
-        auth_service.clear_tally(db, user, auth_service.CODE_TALLY)
+    if not user.is_totp_enabled:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="totp_required_for_step_up")
+    if not data.code:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="code_required")
+    if not await auth_service.reserve_attempt(
+        db, user, auth_service.CODE_TALLY, now, "hunter_step_up_rejected_code_locked"
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=auth_service.CODE_LOCKED_DETAIL)
+    if not await auth_service.consume_totp(db, user, data.code):
+        auth_service.record_failure(
+            db, user, auth_service.CODE_TALLY, now, "account_locked_due_to_failed_hunter_step_up"
+        )
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid 2FA code")
+    auth_service.clear_tally(db, user, auth_service.CODE_TALLY)
 
     granted = await db.execute(
         update(RefreshToken)

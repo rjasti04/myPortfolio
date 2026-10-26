@@ -164,6 +164,14 @@ async def test_another_users_session_cannot_carry_the_grant(async_client):
 
 
 @pytest.mark.asyncio
+async def test_step_up_refused_if_totp_not_enabled(async_client):
+    account = await make_account(async_client, "stepup-nototp", enable_totp=False)
+    response = await async_client.post("/api/hunter/step-up", json={"password": PASSWORD}, headers=account.headers)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "totp_required_for_step_up"
+
+
+@pytest.mark.asyncio
 async def test_totp_is_required_when_enabled(async_client, monkeypatch):
     account = await make_account(async_client, "stepup-totp")
     secret = pyotp.random_base32()
@@ -172,10 +180,11 @@ async def test_totp_is_required_when_enabled(async_client, monkeypatch):
         user.totp_secret = secret
         user.is_totp_enabled = True
         await db.commit()
+    account.totp_secret = secret
     now = time.time()
     monkeypatch.setattr(auth_service, "_totp_time", lambda: now)
 
-    missing = await step_up(async_client, account)
+    missing = await async_client.post("/api/hunter/step-up", json={"password": PASSWORD}, headers=account.headers)
     assert missing.status_code == 400
     assert missing.json()["detail"] == "code_required"
 

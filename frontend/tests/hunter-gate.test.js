@@ -253,6 +253,43 @@ describe('Hunter page gate (R26)', () => {
     assert.deepEqual([...select.options].map((option) => option.value), TAB_ORDER);
   });
 
+  it('provides a bespoke Liquid Glass section dropdown synchronized with the hidden select', async () => {
+    await admit();
+    const trigger = $('hunter-section-trigger');
+    const menu = $('hunter-section-menu');
+    const select = $('hunter-tab-select');
+    assert.ok(trigger, 'trigger exists');
+    assert.ok(menu, 'menu exists');
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(menu.hidden, true);
+    assert.equal($('hunter-section-trigger-label').textContent.trim(), 'Home');
+
+    // Click trigger opens menu
+    trigger.click();
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(menu.hidden, false);
+
+    // Clicking an option switches tab and synchronizes
+    const insightsOption = menu.querySelector('.hunter-section-item[data-tab="dashboard"]');
+    assert.ok(insightsOption);
+    insightsOption.click();
+    await settle();
+
+    assert.equal(menu.hidden, true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(select.value, 'dashboard');
+    assert.equal($('hunter-section-trigger-label').textContent.trim(), 'Insights');
+    assert.equal(insightsOption.getAttribute('aria-selected'), 'true');
+    assert.equal(visible('hunter-panel-dashboard'), true);
+
+    // Reopen and test Escape key to close
+    trigger.click();
+    assert.equal(menu.hidden, false);
+    menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(menu.hidden, true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  });
+
   it('swaps the strip for the select below 1024px or in portrait, and shows persistent sidebar on desktop landscape (R2, R3)', () => {
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
     assert.match(css, /@media \(width < 1024px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);

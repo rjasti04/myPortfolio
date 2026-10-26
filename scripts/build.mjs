@@ -340,7 +340,18 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    persistent left sidebar for 10 tabs, slim utility header, compact KPI chips,
    and Daily/Setup group indicators took CSS to 43.9 KiB. Same rule (round up to
    next 2 KiB + 4 KiB): 48 KiB CSS. */
-const HUNTER_BUDGETS_KIB = { js: 280, css: 48 };
+/* Hunter Insights custom date filter (2026-10-25): date-range-picker.js wired
+   into hunter-dashboard.js brings custom date filtering to Hunter insights,
+   taking Hunter JS to 287.3 KiB. Same rule (round up to next 2 KiB + 4 KiB):
+   292 KiB JS. */
+/* Hunter mobile section dropdown & form select polish (2026-10-25): bespoke
+   Liquid Glass section switcher and SVG chevrons took CSS to 49.0 KiB.
+   Same rule (round up to next 2 KiB + 4 KiB): 54 KiB CSS. */
+/* Hunter Liquid Glass custom form select component across all tabs (2026-10-25):
+   accessible combobox/listbox select component with floating popover menus,
+   checkmarks, and full two-way sync took Hunter JS to 294.2 KiB.
+   Same rule (round up to next 2 KiB + 4 KiB): 300 KiB JS. */
+const HUNTER_BUDGETS_KIB = { js: 300, css: 54 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

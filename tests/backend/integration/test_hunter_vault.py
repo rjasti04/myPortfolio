@@ -243,6 +243,20 @@ async def test_export_needs_a_step_up(async_client, breached, mail):
 
 
 @pytest.mark.asyncio
+async def test_export_rate_limiting(async_client, breached, mail):
+    account = await make_account(async_client, "vault-export-rate")
+    await _create(async_client, account)
+    for _ in range(5):
+        assert (await step_up(async_client, account)).status_code == 200
+        res = await async_client.post("/api/hunter/vault/export", headers=account.headers)
+        assert res.status_code == 200
+    assert (await step_up(async_client, account)).status_code == 200
+    res = await async_client.post("/api/hunter/vault/export", headers=account.headers)
+    assert res.status_code == 429
+    assert res.json()["detail"] == "export_rate_limited"
+
+
+@pytest.mark.asyncio
 async def test_forget_deletes_secrets_and_tombstones_the_account(async_client, breached, mail):
     account = await make_account(async_client, "vault-forget")
     account_id = (await _create(async_client, account)).json()["account"]["id"]

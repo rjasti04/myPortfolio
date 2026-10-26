@@ -137,6 +137,7 @@ class HunterApplication(TimestampMixin, Base):
         owned_fk("applications", "portal_account_id", "portal_accounts", required=False),
         owned_fk("applications", "resume_experiment_id", "resume_experiments", required=False),
         Index("ix_hunter_applications_user_status", "user_id", "status"),
+        Index("ix_hunter_applications_user_status_changed", "user_id", "status_changed_at"),
         # Phase 2: one browser submission per user at a time.
         Index(
             "uq_hunter_applications_one_submitting",

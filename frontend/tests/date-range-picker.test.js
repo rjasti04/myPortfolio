@@ -63,32 +63,64 @@ describe("date-range-picker popover component", () => {
     delete global.MouseEvent;
   });
 
-  it("toggles popover visibility when clicking anchor", () => {
+  it("toggles popover and backdrop visibility when clicking anchor", () => {
     const picker = createDateRangePicker({ anchor });
     const popover = dom.window.document.querySelector(".admin-calendar-popover");
+    const backdrop = dom.window.document.querySelector(".admin-calendar-backdrop");
     assert.ok(popover, "popover exists in DOM");
+    assert.ok(backdrop, "backdrop exists in DOM");
     assert.equal(popover.hidden, true);
+    assert.equal(backdrop.hidden, true);
 
     anchor.click();
     assert.equal(popover.hidden, false);
+    assert.equal(backdrop.hidden, false);
     assert.equal(anchor.getAttribute("aria-expanded"), "true");
 
     anchor.click();
     assert.equal(popover.hidden, true);
+    assert.equal(backdrop.hidden, true);
     assert.equal(anchor.getAttribute("aria-expanded"), "false");
     picker.destroy();
   });
 
-  it("closes popover on Escape key", () => {
+  it("closes popover and hides backdrop on Escape key", () => {
     const picker = createDateRangePicker({ anchor });
     const popover = dom.window.document.querySelector(".admin-calendar-popover");
+    const backdrop = dom.window.document.querySelector(".admin-calendar-backdrop");
 
     picker.open();
     assert.equal(popover.hidden, false);
+    assert.equal(backdrop.hidden, false);
 
     dom.window.document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" }));
     assert.equal(popover.hidden, true);
+    assert.equal(backdrop.hidden, true);
     picker.destroy();
+  });
+
+  it("closes popover and hides backdrop when clicking backdrop", () => {
+    const picker = createDateRangePicker({ anchor });
+    const popover = dom.window.document.querySelector(".admin-calendar-popover");
+    const backdrop = dom.window.document.querySelector(".admin-calendar-backdrop");
+
+    picker.open();
+    assert.equal(popover.hidden, false);
+    assert.equal(backdrop.hidden, false);
+
+    backdrop.click();
+    assert.equal(popover.hidden, true);
+    assert.equal(backdrop.hidden, true);
+    picker.destroy();
+  });
+
+  it("removes popover and backdrop on destroy", () => {
+    const picker = createDateRangePicker({ anchor });
+    assert.ok(dom.window.document.querySelector(".admin-calendar-popover"));
+    assert.ok(dom.window.document.querySelector(".admin-calendar-backdrop"));
+    picker.destroy();
+    assert.equal(dom.window.document.querySelector(".admin-calendar-popover"), null);
+    assert.equal(dom.window.document.querySelector(".admin-calendar-backdrop"), null);
   });
 
   it("selects start and end date and enables Apply button", () => {
@@ -137,6 +169,25 @@ describe("date-range-picker popover component", () => {
 
     assert.equal(resetCalled, true);
     assert.equal(popover.hidden, true);
+    picker.destroy();
+  });
+
+  it("positions popover anchored below the button and clamped to viewport", () => {
+    anchor.getBoundingClientRect = () => ({
+      top: 100,
+      bottom: 132,
+      left: 150,
+      right: 250,
+      width: 100,
+      height: 32,
+    });
+    const picker = createDateRangePicker({ anchor });
+    picker.open();
+
+    const popover = dom.window.document.querySelector(".admin-calendar-popover");
+    assert.equal(popover.style.top, "140px");
+    assert.ok(popover.style.left);
+    assert.ok(popover.style.width);
     picker.destroy();
   });
 });

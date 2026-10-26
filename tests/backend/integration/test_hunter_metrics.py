@@ -233,3 +233,55 @@ def test_corrections_without_any_the_path_is_every_event():
     # ...or, when it never was, replaces the last step, which then records no real entry.
     replaced = effective_paths([("b", None, "offer", None, now), ("b", "offer", "interviewing", None, now)])["b"]
     assert [(step[0], step[3]) for step in replaced] == [("interviewing", False)]
+
+
+@pytest.mark.asyncio
+async def test_metrics_custom_date_range(async_client):
+    account = await make_account(async_client, "metrics-custom-date")
+    user = account.user_id
+    app1 = await make_application(user, status="submitted", submitted_at=utcnow())
+    app2 = await make_application(user, status="interviewing", submitted_at=utcnow())
+
+    # app1 submitted 15 days ago, app2 submitted 5 days ago
+    await _ledger(user, app1, [("ready_for_review", 20, None), ("submitted", 15, SUBMITTED)])
+    await _ledger(user, app2, [("ready_for_review", 6, None), ("submitted", 5, SUBMITTED), ("interviewing", 2, None)])
+
+    today = utcnow().date()
+    start_10 = (today - timedelta(days=10)).isoformat()
+    end_today = today.isoformat()
+
+    # Query range from 10 days ago to today: app1 (15 days ago) is outside, app2 is inside
+    res = await async_client.get(
+        f"/api/hunter/metrics?start_date={start_10}&end_date={end_today}",
+        headers=account.headers,
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["start_date"] == start_10
+    assert data["end_date"] == end_today
+    assert data["days"] == 11
+    assert data["funnel"]["submitted"] == 1
+    assert data["funnel"]["interviewing"] == 1
+
+    # Validation: only start_date provided
+    bad1 = await async_client.get(
+        f"/api/hunter/metrics?start_date={start_10}",
+        headers=account.headers,
+    )
+    assert bad1.status_code == 422
+
+    # Validation: start_date > end_date
+    bad2 = await async_client.get(
+        f"/api/hunter/metrics?start_date={end_today}&end_date={start_10}",
+        headers=account.headers,
+    )
+    assert bad2.status_code == 422
+
+    # Validation: future end_date
+    future = (today + timedelta(days=5)).isoformat()
+    bad3 = await async_client.get(
+        f"/api/hunter/metrics?start_date={start_10}&end_date={future}",
+        headers=account.headers,
+    )
+    assert bad3.status_code == 422
+

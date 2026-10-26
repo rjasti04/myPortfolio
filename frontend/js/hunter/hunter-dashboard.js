@@ -17,6 +17,7 @@ import { el, barList, card, emptyState, failureCard, formatPercent, skeleton, st
 import { announce, busy, button, humanize, isDenied, send } from "./hunter-api.js";
 import { createInsights } from "./hunter-insights.js";
 import { applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
+import { createDateRangePicker, formatRangeLabel } from "../date-range-picker.js";
 
 export const WINDOWS = [30, 90, 365];
 const LONGEST = Math.max(...WINDOWS);
@@ -63,6 +64,9 @@ export function rateText(rate, submitted) {
 export function createDashboard(root, ctx = {}) {
   let seq = 0;
   let days = 30;
+  let customRange = null;
+  let datePicker = null;
+
   const insights = createInsights({
     onDenied: () => {
       clear();
@@ -82,11 +86,18 @@ export function createDashboard(root, ctx = {}) {
     option.dataset.days = String(value);
     option.setAttribute("aria-pressed", String(value === days));
     option.addEventListener("click", () => {
-      if (value === days) return;
+      if (value === days && !customRange) return;
       days = value;
-      for (const node of picker.querySelectorAll("button")) {
+      customRange = null;
+      for (const node of picker.querySelectorAll("button[data-days]")) {
         node.setAttribute("aria-pressed", String(Number(node.dataset.days) === days));
       }
+      if (customBtn) {
+        customBtn.setAttribute("aria-pressed", "false");
+        const span = customBtn.querySelector("span");
+        if (span) span.textContent = "Custom";
+      }
+      datePicker?.clearRange();
       busy(option, async () => {
         if (await load(false)) announce(`Showing the last ${windowLabel(value)}.`);
       });
@@ -94,11 +105,61 @@ export function createDashboard(root, ctx = {}) {
     picker.appendChild(option);
   }
 
+  const customBtn = el("button", "admin-window-btn");
+  customBtn.type = "button";
+  customBtn.id = "hunter-custom-btn";
+  customBtn.dataset.custom = "true";
+  customBtn.setAttribute("aria-pressed", "false");
+  customBtn.setAttribute("aria-haspopup", "dialog");
+  customBtn.setAttribute("aria-expanded", "false");
+  const customSpan = el("span", "", "Custom");
+  customBtn.appendChild(customSpan);
+  picker.appendChild(customBtn);
+
+  datePicker = createDateRangePicker({
+    anchor: customBtn,
+    onApply: ({ startDate, endDate }) => {
+      customRange = { startDate, endDate };
+      for (const node of picker.querySelectorAll("button[data-days]")) {
+        node.setAttribute("aria-pressed", "false");
+      }
+      customBtn.setAttribute("aria-pressed", "true");
+      customSpan.textContent = formatRangeLabel(startDate, endDate);
+      busy(customBtn, async () => {
+        if (await load(false)) {
+          announce(`Showing custom range from ${startDate} to ${endDate}.`);
+        }
+      });
+    },
+    onReset: () => {
+      customRange = null;
+      days = 30;
+      customBtn.setAttribute("aria-pressed", "false");
+      customSpan.textContent = "Custom";
+      for (const node of picker.querySelectorAll("button[data-days]")) {
+        node.setAttribute("aria-pressed", String(Number(node.dataset.days) === 30));
+      }
+      busy(customBtn, async () => {
+        if (await load(false)) {
+          announce("Reset to the last 30 days.");
+        }
+      });
+    },
+  });
+
+  const topRow = el("div", "hunter-dashboard-top");
+  topRow.appendChild(picker);
+
   const content = el("div", "hunter-dashboard");
 
   function renderEmpty() {
     const { node, body } = card({ title: "Insights", iconName: "chart-line" });
-    if (days === LONGEST) {
+    if (customRange) {
+      body.appendChild(
+        emptyState(`No applications sent between ${customRange.startDate} and ${customRange.endDate}.`, "chart-line")
+      );
+      body.appendChild(el("p", "hunter-hint", "Try selecting a broader date range or choosing a preset window."));
+    } else if (days === LONGEST) {
       body.appendChild(
         emptyState("Insights appear once you've sent your first application. Mark a job as applied from Home.", "chart-line")
       );
@@ -111,7 +172,8 @@ export function createDashboard(root, ctx = {}) {
       body.appendChild(el("p", "hunter-hint", `Try a longer window: ${longer.join(" or ")}.`));
     }
     node.classList.add("hunter-insights-empty");
-    content.replaceChildren(node);
+    topRow.replaceChildren(picker);
+    content.replaceChildren(topRow, node);
   }
 
   function render(data) {
@@ -122,15 +184,21 @@ export function createDashboard(root, ctx = {}) {
       return;
     }
 
+    const rangeText = customRange
+      ? `between ${customRange.startDate} and ${customRange.endDate}`
+      : `in the last ${days} days`;
+
     const tiles = el("div", "admin-kpis hunter-kpis");
     tiles.appendChild(
       statTile({
         label: "Response rate",
         value: rateText(data.response_rate, submitted),
-        hint: `Of ${submitted} sent in the last ${days} days`,
+        hint: `Of ${submitted} sent ${rangeText}`,
         iconName: "chart-line",
       })
     );
+
+    topRow.replaceChildren(tiles, picker);
 
     const funnelCard = card({ title: "Funnel", iconName: "filter" });
     funnelCard.body.appendChild(
@@ -159,26 +227,29 @@ export function createDashboard(root, ctx = {}) {
     }
 
     content.replaceChildren(
-      tiles,
+      topRow,
       grid,
-      el("p", "hunter-hint", `Bars count applications in the last ${days} days. Each split shows how many heard back.`)
+      el("p", "hunter-hint", `Bars count applications ${rangeText}. Each split shows how many heard back.`)
     );
   }
 
   async function load(withSuggestions = true) {
     const mine = ++seq;
-    if (ctx.pickerSlot && !root.contains(ctx.pickerSlot)) {
-      if (!root.contains(content)) root.replaceChildren(content, insights.node);
-    } else {
-      if (!root.contains(picker) || !root.contains(content)) {
-        root.replaceChildren(picker, content, insights.node);
-      }
+    if (!root.contains(content)) {
+      root.replaceChildren(content, insights.node);
+    }
+    if (!content.contains(topRow)) {
+      topRow.replaceChildren(picker);
+      content.prepend(topRow);
     }
     if (withSuggestions) void insights.load();
     if (!content.childNodes.length) content.replaceChildren(skeleton(4));
     // The figures on screen stay until the new window's arrive.
     content.setAttribute("aria-busy", "true");
-    const result = await send(`${API_BASE}/hunter/metrics?days=${days}`);
+    const query = customRange
+      ? `start_date=${customRange.startDate}&end_date=${customRange.endDate}`
+      : `days=${days}`;
+    const result = await send(`${API_BASE}/hunter/metrics?${query}`);
     if (mine !== seq) return false;
     content.removeAttribute("aria-busy");
     if (isDenied(result)) {
@@ -199,8 +270,16 @@ export function createDashboard(root, ctx = {}) {
     insights.clear();
     content.removeAttribute("aria-busy");
     content.replaceChildren();
-    if (picker) root.replaceChildren(picker);
-    else root.replaceChildren();
+    customRange = null;
+    if (customBtn) {
+      customBtn.setAttribute("aria-pressed", "false");
+      const span = customBtn.querySelector("span");
+      if (span) span.textContent = "Custom";
+    }
+    datePicker?.clearRange();
+    topRow.replaceChildren(picker);
+    content.appendChild(topRow);
+    root.replaceChildren(content);
   }
 
   return {
@@ -208,6 +287,12 @@ export function createDashboard(root, ctx = {}) {
     clear,
     get days() {
       return days;
+    },
+    get customRange() {
+      return customRange;
+    },
+    destroy() {
+      datePicker?.destroy();
     },
   };
 }

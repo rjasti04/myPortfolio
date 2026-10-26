@@ -216,7 +216,11 @@ export function stepUp(user) {
         error,
         // The server answers a wrong password or code with 400 - deliberately not
         // 401, which authenticatedFetch would treat as a dead session.
-        [400, 401, 403].includes(result.status) ? "That password or code was not accepted." : result.message,
+        result.detail === "totp_required_for_step_up"
+          ? "Two-factor authentication (2FA) is required. Please enable 2FA in Account Settings."
+          : [400, 401, 403].includes(result.status)
+            ? "That password or code was not accepted."
+            : result.message,
         "error"
       );
       password.focus();

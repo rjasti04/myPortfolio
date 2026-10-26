@@ -9,15 +9,17 @@ let themeBtn, themeIcon;
  */
 export const THEME_MODES = ["light", "dark"];
 
-/** The stored mode, defaulting to "light" when nothing is stored. */
+/** The stored mode, defaulting to system preference (or "light") when nothing is stored. */
 export function readThemeMode() {
   try {
     const stored = localStorage.getItem("theme");
-    return THEME_MODES.includes(stored) ? stored : "light";
+    if (THEME_MODES.includes(stored)) return stored;
   } catch {
-    // Storage blocked - default to light.
-    return "light";
+    // Storage blocked - fall back to system preference below.
   }
+  return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 }
 
 function writeThemeMode(mode) {
@@ -108,14 +110,19 @@ export function toggleTheme() {
 }
 
 /**
- * The saved theme, defaulting to false (light) when nothing is stored or storage fails.
+ * The saved theme, or fallback to system preference when nothing is stored or storage fails.
+ * Must match the inline bootstrap in index.html to prevent flash at DOMContentLoaded.
  */
 function readStoredTheme() {
   try {
-    return localStorage.getItem("theme") === "dark";
+    const saved = localStorage.getItem("theme");
+    if (saved !== null) return saved === "dark";
   } catch {
-    return false;
+    // Storage blocked - fall back to system preference below.
   }
+  return typeof window !== "undefined" && window.matchMedia
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches
+    : false;
 }
 
 export function initTheme() {

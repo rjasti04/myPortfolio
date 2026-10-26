@@ -269,7 +269,11 @@ async def tailor_queued(session_factory: Callable, now: datetime) -> None:
         queued = (
             await db.execute(
                 select(HunterApplication)
-                .where(HunterApplication.user_id == user_id, HunterApplication.status == "queued")
+                .where(
+                    HunterApplication.user_id == user_id,
+                    (HunterApplication.status == "queued")
+                    | ((HunterApplication.status == "needs_input") & (HunterApplication.block_reason == "ai_busy")),
+                )
                 .order_by(HunterApplication.status_changed_at, HunterApplication.id)
                 .limit(20)
             )
@@ -284,7 +288,7 @@ async def tailor_queued(session_factory: Callable, now: datetime) -> None:
                 return
             try:
                 # `rewrite_level=None`: the search's override, else the profile default.
-                await applications_service.tailor_application(db, user, application.id, TailorIn())
+                await applications_service.tailor_application(db, user, application.id, TailorIn(), is_autopilot=True)
             except HTTPException as exc:
                 logger.info("hunter_autopilot_tailor_refused", user_id=str(user_id), detail=str(exc.detail)[:48])
             room -= 1

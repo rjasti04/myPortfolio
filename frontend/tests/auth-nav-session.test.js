@@ -241,6 +241,8 @@ describe('Header session handling', () => {
 
       assert.equal(btn.getAttribute('aria-expanded'), 'true');
       assert.ok(dropdown.classList.contains('show'));
+      assert.ok(document.body.classList.contains('dropdown-open'));
+      assert.ok(document.getElementById('nav-auth-container').classList.contains('is-open'));
       assert.equal(document.activeElement.id, 'nav-username-btn');
 
       for (let i = 0; i < 6; i += 1) key(document.activeElement, 'ArrowDown');
@@ -255,6 +257,8 @@ describe('Header session handling', () => {
       key(document.activeElement, 'Escape');
       assert.equal(btn.getAttribute('aria-expanded'), 'false');
       assert.ok(!dropdown.classList.contains('show'));
+      assert.ok(!document.body.classList.contains('dropdown-open'));
+      assert.ok(!document.getElementById('nav-auth-container').classList.contains('is-open'));
       assert.equal(document.activeElement, btn);
     });
 

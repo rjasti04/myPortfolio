@@ -14,6 +14,7 @@ the PKCE verifier and the account's own address
 Every query is scoped to the caller's `user_id`; another user's id is a 404.
 """
 
+from datetime import date
 from typing import Optional
 from uuid import UUID
 
@@ -539,10 +540,14 @@ async def decline_suggestion(
 @router.get("/metrics", response_model=MetricsOut)
 async def get_metrics(
     days: int = Query(default=30, ge=1, le=365),
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
     user: User = Depends(require_superuser),
     db: AsyncSession = Depends(get_db),
 ):
-    return await metrics_service.metrics(db, user, days)
+    return await metrics_service.metrics(
+        db, user, days=days, start_date=start_date, end_date=end_date
+    )
 
 
 # --- Microsoft Graph mail (R75) --------------------------------------------------------------

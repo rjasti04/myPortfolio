@@ -300,8 +300,9 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   inset: 0;
   z-index: 1400;
   background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
+  animation: backdrop-fade-in var(--motion-base) var(--ease-standard);
 }
 
 .admin-calendar-popover {
@@ -1350,20 +1351,22 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   outline: none;
 }
 
-/* The OS chevron differed per browser and vanished on some fills. One drawn
-   in the text colour, for the admin filters and every Hunter select
+/* Modern crisp chevron drawn in SVG for admin filters and Hunter selects
    (select.hunter-input outranks hunter.css's later background shorthand). */
 .admin-select,
 select.hunter-input {
   appearance: none;
   padding-right: var(--space-2xl);
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 15px center, right 10px center;
-  background-size: 5px 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-position: right 14px center;
+  background-size: 16px 16px;
   background-repeat: no-repeat;
   cursor: pointer;
+}
+
+[data-theme="dark"] .admin-select,
+[data-theme="dark"] select.hunter-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
 }
 
 /* The admin select is borderless inside its pill, so the pill takes the edge. */
@@ -1861,13 +1864,7 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   }
 
   .admin-calendar-popover {
-    top: auto !important;
-    right: var(--space-md) !important;
-    bottom: var(--space-md) !important;
-    left: var(--space-md) !important;
-    width: auto !important;
-    max-width: 360px;
-    margin: 0 auto;
+    max-width: calc(100vw - 24px);
   }
 
   .admin-card {

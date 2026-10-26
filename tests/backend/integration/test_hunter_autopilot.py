@@ -238,6 +238,45 @@ async def test_tailoring_on_the_users_own_key_ignores_the_ai_budget(async_client
     assert (await _app(application_id)).status == "ready_for_review"
 
 
+@pytest.mark.asyncio
+async def test_autopilot_recovers_ai_busy_applications(async_client, monkeypatch, bedrock):
+    enable_worker(monkeypatch)
+    account = await _tailoring_user(async_client, "auto-tailor-busy")
+    application_id = await make_application(account.user_id, status="needs_input")
+    async with db_session() as db:
+        app = await db.scalar(select(HunterApplication).where(HunterApplication.id == application_id))
+        app.block_reason = "ai_busy"
+        await db.commit()
+    await autopilot.tailor_queued(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "ready_for_review"
+    assert application.rewrite_level == 1 and application.document_id is not None
+
+
+@pytest.mark.asyncio
+async def test_autopilot_ai_busy_requeues_instead_of_blocking(async_client, monkeypatch, bedrock):
+    from fastapi import HTTPException
+    from server.models.user import User
+    from server.schemas.hunter import TailorIn
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, "auto-requeue-busy")
+    application_id = await make_application(account.user_id, status="queued")
+
+    async def fake_model(*_args, **_kwargs):
+        raise budget.SlotUnavailable()
+
+    monkeypatch.setattr(applications_service, "_model_tailoring", fake_model)
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        with pytest.raises(HTTPException):
+            await applications_service.tailor_application(
+                db, user, application_id, TailorIn(rewrite_level=2), is_autopilot=True
+            )
+    application = await _app(application_id)
+    assert application.status == "queued"
+
+
 # --- R62: Workday promotion and R74's exact suggestions --------------------------------------
 
 

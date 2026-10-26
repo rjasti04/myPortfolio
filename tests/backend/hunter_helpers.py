@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+import pyotp
+from typing import Optional
 from sqlalchemy import select
 
 from server.db.database import get_db
@@ -40,6 +42,7 @@ class Account:
     user_id: uuid.UUID
     access_token: str
     refresh_token: str
+    totp_secret: Optional[str] = None
 
     @property
     def headers(self) -> dict:
@@ -52,7 +55,9 @@ async def login(async_client, email: str, password: str = PASSWORD) -> dict:
     return response.json()
 
 
-async def make_account(async_client, label: str = "hunter", role: str = "superuser", monkeypatch=None) -> Account:
+async def make_account(
+    async_client, label: str = "hunter", role: str = "superuser", monkeypatch=None, enable_totp: bool = True
+) -> Account:
     """A verified, signed-in account with the given role.
 
     `admin` needs `monkeypatch`: the admin is whoever ADMIN_EMAIL names, so the
@@ -72,13 +77,28 @@ async def make_account(async_client, label: str = "hunter", role: str = "superus
 
         monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", email)
     tokens = await login(async_client, email)
-    return Account(email, user_id, tokens["access_token"], tokens["refresh_token"])
+    totp_secret = pyotp.random_base32() if enable_totp else None
+    if enable_totp:
+        async with db_session() as db:
+            user = await db.scalar(select(User).where(User.id == user_id))
+            user.totp_secret = totp_secret
+            user.is_totp_enabled = True
+            await db.commit()
+    return Account(email, user_id, tokens["access_token"], tokens["refresh_token"], totp_secret)
 
 
 async def step_up(async_client, account: Account, password: str = PASSWORD, code=None):
     body = {"password": password}
     if code is not None:
         body["code"] = code
+    elif getattr(account, "totp_secret", None):
+        async with db_session() as db:
+            user = await db.scalar(select(User).where(User.id == account.user_id))
+            if user:
+                user.totp_last_step = None
+                await db.commit()
+        from server.services import auth_service
+        body["code"] = pyotp.TOTP(account.totp_secret).at(auth_service._totp_time())
     return await async_client.post("/api/hunter/step-up", json=body, headers=account.headers)
 
 
