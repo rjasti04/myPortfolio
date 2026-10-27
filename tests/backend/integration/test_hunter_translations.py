@@ -12,7 +12,6 @@ from sqlalchemy import select
 
 from server.models.hunter import HunterTranslation
 from server.services.hunter import documents as documents_service
-from server.services.hunter import translate as translate_service
 from tests.backend.hunter_helpers import SAMPLE_RESUME, db_session, make_account, make_master, stub_converse
 
 

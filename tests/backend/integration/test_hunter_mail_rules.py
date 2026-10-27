@@ -21,7 +21,7 @@ from server.models.hunter import (
     HunterStatusSuggestion,
 )
 from server.models.user import User
-from server.services.hunter import mail_auth, mail_classify, mail_rules, mail_sync
+from server.services.hunter import mail_auth, mail_rules, mail_sync
 from tests.backend.hunter_helpers import db_session, make_account, make_application, stub_converse
 
 TRUSTED = "mx.google.com"
