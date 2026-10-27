@@ -78,3 +78,26 @@ async def test_a_locked_document_is_never_updated(async_client, resume):
         with pytest.raises(LockedDocumentError):
             await db.commit()
         await db.rollback()
+
+
+def test_render_docx_has_natural_metadata_and_target_title(resume):
+    resume.target_title = "Staff Backend Engineer"
+    content = render.render_docx(resume)
+    doc = Document(io.BytesIO(content))
+    props = doc.core_properties
+    assert props.author == "Ada Example"
+    assert props.last_modified_by == "Ada Example"
+    assert props.revision >= 3
+    assert props.created.year >= 2026
+    assert props.modified.year >= 2026
+    paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+    assert "Staff Backend Engineer" in paragraphs
+    assert paragraphs.index("Ada Example") < paragraphs.index("Staff Backend Engineer") < paragraphs.index("Summary")
+
+
+def test_render_pdf_generates_valid_ats_pdf(resume):
+    resume.target_title = "Staff Backend Engineer"
+    content = render.render_pdf(resume)
+    assert content.startswith(b"%PDF-")
+    assert len(content) > 1000
+

@@ -186,7 +186,7 @@ async def test_notes_are_bounded_and_a_note_url_must_be_https(async_client, monk
 
 
 @pytest.mark.asyncio
-async def test_briefs_are_capped_per_local_day(async_client, monkeypatch):
+async def test_briefs_are_not_capped_per_local_day(async_client, monkeypatch):
     monkeypatch.setattr(settings, "HUNTER_BRIEFS_PER_DAY", 1)
     wikipedia(monkeypatch, lambda request: httpx.Response(404))
     model = stub_converse(monkeypatch, lambda *a, **k: reply(*GOOD))
@@ -196,9 +196,9 @@ async def test_briefs_are_capped_per_local_day(async_client, monkeypatch):
     assert first.status_code == 201
     assert (await async_client.delete(f"/api/hunter/prep/briefs/{first.json()['id']}", headers=account.headers)).status_code == 204
 
-    refused = await _build(async_client, account, application_id)
-    assert refused.status_code == 429 and refused.json()["detail"] == "brief_limit"
-    assert len(model) == 1
+    second = await _build(async_client, account, application_id)
+    assert second.status_code == 201
+    assert len(model) == 2
 
 
 @pytest.mark.asyncio

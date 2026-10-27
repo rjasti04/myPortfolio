@@ -105,6 +105,7 @@ def to_out(profile: HunterProfile) -> ProfileOut:
         warmup_remaining=profile.warmup_remaining,
         parse_max_tokens=profile.parse_max_tokens,
         tailor_max_tokens=profile.tailor_max_tokens,
+        preferred_format=profile.preferred_format if getattr(profile, "preferred_format", None) in ("pdf", "docx") else "pdf",
         available_modes=available_modes(),
     )
 

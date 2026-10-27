@@ -81,6 +81,7 @@ from server.schemas.hunter import (
     SuggestionOut,
     SuggestionsOut,
     TailorIn,
+    TargetTitleUpdateIn,
 )
 from server.models.hunter._base import APPLICATION_STATUSES
 from server.services.hunter import answers as answers_service
@@ -299,18 +300,50 @@ async def list_documents(user: User = Depends(require_superuser), db: AsyncSessi
 
 @router.get("/documents/{document_id}/file")
 async def download_document(
-    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    document_id: UUID,
+    format: Optional[str] = Query(default=None, pattern=r"^(?i:pdf|docx)$"),
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
 ):
     document = await documents_service.owned(db, user.id, document_id)
+    content = document.content
+    mime = document.mime
+    filename = document.filename
+
+    if format and document.structured:
+        from server.services.hunter import render
+        from server.services.hunter.documents import ResumeStructure
+        struct = ResumeStructure.model_validate(document.structured)
+        base_name = filename.rsplit(".", 1)[0]
+        fmt = format.lower().strip()
+        if fmt == "pdf" and document.mime != "application/pdf":
+            content = render.render_pdf(struct)
+            mime = "application/pdf"
+            filename = f"{base_name}.pdf"
+        elif fmt == "docx" and document.mime != documents_service.DOCX_MIME:
+            content = render.render_docx(struct)
+            mime = documents_service.DOCX_MIME
+            filename = f"{base_name}.docx"
+
     return Response(
-        content=document.content,
-        media_type=document.mime,
+        content=content,
+        media_type=mime,
         headers={
-            "Content-Disposition": f'attachment; filename="{document.filename}"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.patch("/documents/{document_id}/target-title", response_model=DocumentOut)
+async def update_target_title(
+    data: TargetTitleUpdateIn,
+    document_id: UUID,
+    user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    return await documents_service.update_target_title(db, user, document_id, data.target_title)
 
 
 @router.patch("/documents/{document_id}", response_model=DocumentOut)

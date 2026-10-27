@@ -121,6 +121,7 @@ async def chat_stream_endpoint(
                 messages=messages_payload,
                 model_id=DEFAULT_MODEL_ID,
                 session_id=str(session_uuid) if session_uuid else None,
+                max_tokens=4096,
             ):
                 if chunk["type"] == "delta":
                     text_delta = chunk["text"]
@@ -238,7 +239,7 @@ async def chat_summarize_endpoint(
             messages=messages_payload,
             system_prompt="Summarize the key points of the preceding conversation concisely in 2-3 sentences.",
             session_id=str(session_uuid) if session_uuid else None,
-            max_tokens=250,
+            max_tokens=4096,
         ):
             if chunk.get("type") == "delta":
                 summary_text += chunk.get("text", "")

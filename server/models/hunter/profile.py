@@ -87,9 +87,11 @@ class HunterProfile(TimestampMixin, Base):
     follow_up_after_days = Column(SmallInteger, nullable=False, default=7, server_default=sa.text("7"))
     parse_max_tokens = Column(Integer, nullable=True)
     tailor_max_tokens = Column(Integer, nullable=True)
+    preferred_format = Column(String(10), nullable=False, default="pdf", server_default="pdf")
 
     __table_args__ = (
         sa.UniqueConstraint("user_id", name="uq_hunter_profiles_user"),
+        CheckConstraint(in_list("preferred_format", ("pdf", "docx")), name="ck_hunter_profiles_preferred_format"),
         CheckConstraint(in_list("apply_mode", APPLY_MODES), name="ck_hunter_profiles_apply_mode"),
         CheckConstraint("auto_min_fit_score BETWEEN 0 AND 100", name="ck_hunter_profiles_auto_min_fit"),
         CheckConstraint("default_rewrite_level BETWEEN 0 AND 3", name="ck_hunter_profiles_rewrite_level"),

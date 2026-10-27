@@ -45,6 +45,7 @@ HUNTER_PATHS = [
     "/hunter/documents/{}",
     "/hunter/documents/{}/activate",
     "/hunter/documents/{}/file",
+    "/hunter/documents/{}/target-title",
     "/hunter/searches",
     "/hunter/searches/{}",
     "/hunter/links",

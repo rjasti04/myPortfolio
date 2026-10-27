@@ -240,6 +240,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                     for c in application.unverified_claims or []
                 ],
                 verification={key: verification.get(key) for key in ("level", "status", "violations", "flags")},
+                target_title=(document.structured or {}).get("target_title") if isinstance(document.structured, dict) else None,
             )
     events = (
         await db.execute(
@@ -354,19 +355,42 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
 
 
 async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
-    system, prompt = tailor.build_prompt(master, jd_text, level, [s.get("name", "") for s in profile.skills_inventory or []])
     own_key_active = await ai_keys.has_active_key(db, profile.user_id)
     max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
     async def call(target):
-        return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": prompt}], max_tokens=max_tokens, system=system, target=target
+        last_result = None
+
+        async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.2, top_p: Optional[float] = None):
+            nonlocal last_result
+            res = await bedrock_module.bedrock_service.converse_json(
+                [{"role": "user", "content": prompt}],
+                max_tokens=max_tokens,
+                system=system,
+                target=target,
+                temperature=temperature,
+                top_p=top_p,
+            )
+            last_result = res
+            return res.data
+
+        output_struct, _ = await tailor.run_agentic_tailoring(
+            call_fn,
+            master,
+            jd_text,
+            level,
+            [s.get("name", "") for s in profile.skills_inventory or []],
+        )
+        return bedrock_module.ConverseJSONResult(
+            data=output_struct,
+            input_tokens=last_result.input_tokens if last_result else 1000,
+            output_tokens=last_result.output_tokens if last_result else 500,
+            model_id=last_result.model_id if last_result else "agentic-tailor",
         )
 
-    result = await budget.run_metered(
-        db, profile, budget.estimate_micro(len(system) + len(prompt), max_tokens), call
-    )
-    return tailor.assemble(master, result.data, jd_text)
+    estimate = budget.estimate_micro(len(jd_text) + 2000, max_tokens)
+    result = await budget.run_metered(db, profile, estimate, call)
+    return result.data
 
 
 async def tailor_application(
@@ -415,8 +439,12 @@ async def tailor_application(
                 skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
                 master_fingerprint=master.immutable_fingerprint,
             )
-            content = render.render_docx(output_struct)
-            mime, filename = documents_service.DOCX_MIME, "resume.docx"
+            if getattr(profile, "preferred_format", "pdf") == "pdf":
+                content = render.render_pdf(output_struct)
+                mime, filename = "application/pdf", "resume.pdf"
+            else:
+                content = render.render_docx(output_struct)
+                mime, filename = documents_service.DOCX_MIME, "resume.docx"
     except budget.REFUSED as exc:
         if isinstance(exc, budget.ai_keys.AIKeyFailed):
             reason = exc.code

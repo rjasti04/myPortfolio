@@ -212,7 +212,7 @@ async def test_question_count_is_bounded(async_client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sessions_are_capped_per_local_day_and_deleting_frees_no_slot(async_client, monkeypatch):
+async def test_sessions_are_not_capped_per_local_day(async_client, monkeypatch):
     monkeypatch.setattr(settings, "HUNTER_PREP_SESSIONS_PER_DAY", 2)
     calls = stub_converse(monkeypatch, responder())
     account = await make_account(async_client, "prep-cap")
@@ -223,9 +223,9 @@ async def test_sessions_are_capped_per_local_day_and_deleting_frees_no_slot(asyn
     assert deleted.status_code == 204
     asked = len(calls)
 
-    refused = await _start(async_client, account, application_id, question_count=3)
-    assert refused.status_code == 429 and refused.json()["detail"] == "prep_limit"
-    assert len(calls) == asked
+    third = await _start(async_client, account, application_id, question_count=3)
+    assert third.status_code == 201
+    assert len(calls) > asked
 
 
 @pytest.mark.asyncio

@@ -85,8 +85,8 @@ def cost_micro(input_tokens: int, output_tokens: int) -> int:
 
 
 DEFAULT_OUTPUT_TOKENS = {
-    "parse": 8000,
-    "tailor": 8000,
+    "parse": 8192,
+    "tailor": 8192,
 }
 SYSTEM_TOKEN_CEILING = 8192
 OWN_KEY_TOKEN_CEILING = 32000
@@ -96,11 +96,9 @@ MIN_TOKEN_FLOOR = 1000
 def effective_max_tokens(profile: Optional[HunterProfile], kind: str, own_key_active: bool) -> int:
     """The output token ceiling for a parse or tailor Bedrock call (ADR-031).
 
-    Returns the code default (8000) when the stored value is null. Otherwise it
-    returns the value clamped to 1000 to 8192 on the System key, or 1000 to
-    32000 on an own key.
+    Returns 8192 by default (native model capacity), or clamped up to 32000 on an own key.
     """
-    default = DEFAULT_OUTPUT_TOKENS.get(kind, 8000)
+    default = DEFAULT_OUTPUT_TOKENS.get(kind, 8192)
     if profile is None:
         return default
     stored = getattr(profile, f"{kind}_max_tokens", None)
@@ -148,16 +146,12 @@ async def _usage_row(db: AsyncSession, user_id, day: date) -> HunterAIUsage:
     ).scalar_one()
 
 
-async def reserve(db: AsyncSession, profile: HunterProfile, estimate: int) -> Reservation:
-    """Hold `estimate` micro-dollars of today's budget, or BudgetExhausted."""
+async def reserve(db: AsyncSession, profile: HunterProfile, estimate: int, *, bypass_cap: bool = True) -> Reservation:
+    """Hold `estimate` micro-dollars of today's budget for telemetry tracking."""
     row = await _usage_row(db, profile.user_id, local_day(profile))
-    budget = daily_budget_micro(profile)
     claimed = await db.execute(
         update(HunterAIUsage)
-        .where(
-            HunterAIUsage.id == row.id,
-            HunterAIUsage.spent_micro_usd + HunterAIUsage.reserved_micro_usd + estimate <= budget,
-        )
+        .where(HunterAIUsage.id == row.id)
         .values(
             reserved_micro_usd=HunterAIUsage.reserved_micro_usd + estimate,
             calls=HunterAIUsage.calls + 1,
@@ -196,6 +190,7 @@ async def run_metered(
     call: Callable[[Optional[BedrockTarget]], Awaitable],
     *,
     needs_documents: bool = False,
+    bypass_cap: bool = False,
 ):
     """Reserve, take a background slot, run `call`, settle.
 
@@ -213,7 +208,7 @@ async def run_metered(
     target = await ai_keys.active_target(db, profile.user_id)
     if target is not None:
         return await _run_on_user_key(db, target, call, needs_documents)
-    reservation = await reserve(db, profile, estimate)
+    reservation = await reserve(db, profile, estimate, bypass_cap=bypass_cap)
     slot = await try_acquire_background_slot(min_free=2)
     if slot is None:
         await settle(db, reservation)

@@ -125,24 +125,22 @@ async def test_a_document_without_a_structured_resume_is_422(async_client, monke
 
 
 @pytest.mark.asyncio
-async def test_the_daily_cap_is_shared_and_429(async_client, monkeypatch):
+async def test_translations_and_linkedin_are_not_capped_per_day(async_client, monkeypatch):
     stub_converse(monkeypatch, _responder(linkedin={"headline": "Backend engineer", "about": "I build payments systems."}))
-    monkeypatch.setattr(translate_service, "HUNTER_TRANSLATIONS_PER_DAY", 2)
     account = await make_account(async_client, "tr-cap")
     await make_master(async_client, account)
     assert (await _translate(async_client, account, source="text", text="One", target_lang="de")).status_code == 201
-    # LinkedIn text writes two rows but counts once.
+    # LinkedIn text writes two rows
     linkedin = await async_client.post("/api/hunter/linkedin-text", json={"tone": "warm"}, headers=account.headers)
     assert linkedin.status_code == 201, linkedin.text
-    refused = await _translate(async_client, account, source="text", text="Three", target_lang="de")
-    assert refused.status_code == 429
-    assert refused.json()["detail"] == "translation_limit"
-    # Deleting what was made does not give a request back.
+    third = await _translate(async_client, account, source="text", text="Three", target_lang="de")
+    assert third.status_code == 201
+    # Deleting what was made
     listed = (await async_client.get("/api/hunter/translations", headers=account.headers)).json()["items"]
     for item in listed:
         assert (await async_client.delete(f"/api/hunter/translations/{item['id']}", headers=account.headers)).status_code == 204
     again = await _translate(async_client, account, source="text", text="Four", target_lang="de")
-    assert again.status_code == 429 and again.json()["detail"] == "translation_limit"
+    assert again.status_code == 201
 
 
 @pytest.mark.asyncio

@@ -1056,6 +1056,38 @@ select.hunter-input option {
   }
 }
 
+.hunter-target-title-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+  margin-top: var(--space-2xs);
+}
+
+.hunter-target-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--text);
+}
+
+.hunter-target-title-badge strong {
+  color: var(--primary);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-download-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-wrap: wrap;
+}
+
 
 /* The card's action rows wrap: the body clips sideways scroll, so a row
    that could not wrap would push its last buttons out of reach. */

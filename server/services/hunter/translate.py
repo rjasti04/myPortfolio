@@ -26,24 +26,22 @@ from typing import Optional
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.config.settings import HUNTER_TRANSLATIONS_PER_DAY
-from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterDocument, HunterProfile, HunterTranslation
 from server.models.user import User
 from server.schemas.hunter_language import TranslationIn, TranslationListItem, TranslationOut, TranslationsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, pace, render, translate_check
+from server.services.hunter import budget, render, translate_check
 from server.services.hunter import documents as documents_service
 from server.services.hunter import profile as profile_service
-from server.services.hunter.common import coded, conflict, not_found, too_many, unprocessable, utcnow, write_audit
+from server.services.hunter.common import coded, conflict, not_found, unprocessable, utcnow, write_audit
 from server.services.hunter.translate_check import LANGUAGES
 
 logger = structlog.get_logger(__name__)
 
-TRANSLATE_MAX_TOKENS = 4000
+TRANSLATE_MAX_TOKENS = 8192
 # 502 for a failed or unusable model reply; 409 for a download of a row with no resume.
 TRANSLATION_FAILED = "translation_failed"
 DOCX_UNAVAILABLE = "docx_unavailable"
@@ -134,19 +132,8 @@ def record_request(db: AsyncSession, user: User, kind: str) -> None:
 
 
 async def enforce_daily_cap(db: AsyncSession, profile: HunterProfile, now: Optional[datetime] = None) -> None:
-    """429 `translation_limit` once today's requests reach the cap. Translations
-    and LinkedIn text share it; the day is the user's own."""
-    day_start, day_end = pace.local_day_bounds(profile.pace_timezone, now or utcnow())
-    used = await db.scalar(
-        select(func.count(AuditEvent.id)).where(
-            AuditEvent.subject_user_id == profile.user_id,
-            AuditEvent.event_type == REQUEST_EVENT,
-            AuditEvent.created_at >= day_start,
-            AuditEvent.created_at < day_end,
-        )
-    )
-    if (used or 0) >= HUNTER_TRANSLATIONS_PER_DAY:
-        raise too_many("translation_limit")
+    """Translations and LinkedIn text are unconstrained by daily request caps."""
+    return None
 
 
 async def structured_resume(db: AsyncSession, user: User, document: HunterDocument) -> documents_service.ResumeStructure:

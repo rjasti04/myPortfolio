@@ -36,14 +36,14 @@ from server.schemas.hunter_prep import BriefIn, BriefItem, BriefOut, BriefsOut
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import budget, citations, fetch
 from server.services.hunter import profile as profile_service
-from server.services.hunter.common import as_utc, not_found, too_many, unprocessable, utcnow, write_audit
-from server.services.hunter.prep import model_failed, owned_application, started_today, unmarked
+from server.services.hunter.common import as_utc, not_found, unprocessable, utcnow, write_audit
+from server.services.hunter.prep import model_failed, owned_application, unmarked
 
 logger = structlog.get_logger(__name__)
 
 BRIEF_EVENT = "hunter.prep.brief_built"
 SOURCE_TEXT_CHARS = 20_000
-BRIEF_MAX_TOKENS = 3000
+BRIEF_MAX_TOKENS = 8192
 WIKIPEDIA_SUMMARY_URL = f"https://{fetch.WIKIPEDIA_HOST}{fetch.WIKIPEDIA_SUMMARY_PATH}"
 WIKIPEDIA_PAGE_PREFIX = f"https://{fetch.WIKIPEDIA_HOST}/wiki/"
 LIST_LIMIT = 50
@@ -172,8 +172,6 @@ async def create_brief(db: AsyncSession, user: User, data: BriefIn, request=None
     if not (posting.jd_text or "").strip():
         raise unprocessable("jd_text_required")
     profile = await profile_service.get_or_create(db, user)
-    if await started_today(db, user, profile, BRIEF_EVENT) >= settings.HUNTER_BRIEFS_PER_DAY:
-        raise too_many("brief_limit")
     sources = await _sources(posting, data)
     prompt = brief_prompt(posting, sources)
 

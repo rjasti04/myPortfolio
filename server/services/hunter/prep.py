@@ -24,7 +24,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.config import settings
 from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterApplication, HunterInterviewSession, HunterPosting, HunterProfile
 from server.models.user import User
@@ -45,7 +44,6 @@ from server.services.hunter.common import (
     as_utc,
     conflict,
     not_found,
-    too_many,
     unprocessable,
     utcnow,
     write_audit,
@@ -54,8 +52,8 @@ from server.services.hunter.common import (
 logger = structlog.get_logger(__name__)
 
 SESSION_EVENT = "hunter.prep.session_started"
-QUESTIONS_MAX_TOKENS = 1500
-FEEDBACK_MAX_TOKENS = 800
+QUESTIONS_MAX_TOKENS = 8192
+FEEDBACK_MAX_TOKENS = 8192
 FEEDBACK_JD_CHARS = 4000
 QUESTION_MAX_CHARS = 500
 COMPETENCY_MAX_CHARS = 60
@@ -330,8 +328,6 @@ async def create_session(db: AsyncSession, user: User, data: PrepSessionIn, requ
     if not (posting.jd_text or "").strip():
         raise unprocessable("jd_text_required")
     profile = await profile_service.get_or_create(db, user)
-    if await started_today(db, user, profile, SESSION_EVENT) >= settings.HUNTER_PREP_SESSIONS_PER_DAY:
-        raise too_many("prep_limit")
     candidate = await _candidate(db, user)
     questions = await _ask(
         db, profile, QUESTIONS_SYSTEM, questions_prompt(data.kind, data.question_count, posting, candidate),

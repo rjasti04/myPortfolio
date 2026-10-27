@@ -142,7 +142,7 @@ Always maintain a professional, concise, and engaging tone. Format output using 
 
 # Every Hunter `*_MAX_TOKENS` is at most this, and a user's own key must answer
 # a call this long before it is saved (ADR-030, probe call 1).
-HUNTER_LONGEST_ANSWER_TOKENS = 8000
+HUNTER_LONGEST_ANSWER_TOKENS = 8192
 
 BEARER_TOKEN_VARIABLE = "AWS_BEARER_TOKEN_BEDROCK"
 
@@ -322,7 +322,7 @@ class BedrockService:
         system_prompt: Optional[str] = None,
         model_id: Optional[str] = None,
         session_id: Optional[str] = None,
-        max_tokens: int = 2048,
+        max_tokens: int = 4096,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Stream chat completions from Amazon Bedrock using converse_stream or raw invoke model stream.
@@ -498,6 +498,8 @@ class BedrockService:
         documents: Optional[List[Dict[str, Any]]] = None,
         system: Optional[str] = None,
         target: Optional[BedrockTarget] = None,
+        temperature: float = 0.2,
+        top_p: Optional[float] = None,
     ) -> "ConverseJSONResult":
         """One non-streaming Converse call whose answer is a JSON document.
 
@@ -526,10 +528,13 @@ class BedrockService:
                 {"document": {"format": doc["format"], "name": doc["name"], "source": {"bytes": doc["bytes"]}}}
                 for doc in documents
             ] + first_user["content"]
+        inference_config: Dict[str, Any] = {"maxTokens": max_tokens, "temperature": temperature}
+        if top_p is not None:
+            inference_config["topP"] = top_p
         request: Dict[str, Any] = {
             "modelId": HUNTER_MODEL_ID,
             "messages": converse_messages,
-            "inferenceConfig": {"maxTokens": max_tokens, "temperature": 0.2},
+            "inferenceConfig": inference_config,
         }
         if system:
             request["system"] = [{"text": system}]

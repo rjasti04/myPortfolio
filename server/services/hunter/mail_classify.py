@@ -14,7 +14,6 @@ from typing import Optional
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.config.settings import HUNTER_MAIL_LLM_DAILY_LIMIT
 from server.models.hunter import HunterMailConnection, HunterProfile
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import budget
@@ -47,8 +46,6 @@ async def classify_with_model(
     """{class, company, role, confidence}, or None when the cap, the budget or
     a busy Bedrock says no."""
     day = budget.local_day(profile).isoformat()
-    if _calls_today(connection, day) >= HUNTER_MAIL_LLM_DAILY_LIMIT:
-        return None
     subject = redact(facts.subject, 200) or ""
     body = redact(facts.body, 2000) or ""
     content = re.sub(r"<<<|>>>", "", f"From domain: {facts.from_domain}\nSubject: {subject}\n\n{body}")

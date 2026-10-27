@@ -145,9 +145,9 @@ def stub_converse(monkeypatch, responder):
 
     calls = []
 
-    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None):
+    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None, **kwargs):
         calls.append({
-            "messages": messages, "max_tokens": max_tokens, "documents": documents, "system": system, "target": target,
+            "messages": messages, "max_tokens": max_tokens, "documents": documents, "system": system, "target": target, **kwargs
         })
         data = responder(messages, documents=documents, system=system)
         return bedrock_module.ConverseJSONResult(data=data, input_tokens=1000, output_tokens=500, model_id="test-model")
