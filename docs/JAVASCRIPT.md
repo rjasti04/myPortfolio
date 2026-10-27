@@ -1710,7 +1710,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (780 lines)
+### `hunter-api.js` (782 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1929,7 +1929,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,029 lines)
+### `hunter-review.js` (1,084 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1994,7 +1994,7 @@ re-render or reload of the same card fills the slot without asking again;
 opening another application starts afresh. Covered by "Phase 3 links and sponsor
 chip" in `frontend/tests/hunter-review.test.js`.
 
-### `hunter-profile.js` (693 lines)
+### `hunter-profile.js` (692 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes

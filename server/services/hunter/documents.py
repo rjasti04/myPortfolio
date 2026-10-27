@@ -51,7 +51,7 @@ DOCX_MAX_UNCOMPRESSED = 20 * 1024 * 1024
 DOCX_MAX_ENTRIES = 1000
 # The parse copies every bullet verbatim, so a three-page resume needs ~4,000
 # output tokens on its own; 8,000 stays under an 8,192-token model ceiling.
-PARSE_MAX_TOKENS = 8000
+PARSE_MAX_TOKENS = 8192
 # Statuses a job leaves for `queued` when its draft is deleted: it has nothing
 # left to review, so it waits to be tailored again.
 REQUEUE_ON_DELETE = frozenset({"ready_for_review", "needs_input"})
@@ -119,6 +119,7 @@ class Contact(_Section):
 
 class ResumeStructure(_Section):
     contact: Contact = Field(default_factory=Contact)
+    target_title: Optional[str] = Field(default=None, max_length=200)
     summary: list[Bullet] = Field(default_factory=list, max_length=10)
     experience: list[Experience] = Field(default_factory=list, max_length=40)
     education: list[Education] = Field(default_factory=list, max_length=20)
@@ -238,6 +239,9 @@ def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **k
     """The document's public fields. Reads nothing `list_documents` defers
     (`content`, `text_plain`, `verification`): a lazy load there would raise
     under the async session."""
+    target_title = None
+    if document.structured and isinstance(document.structured, dict):
+        target_title = document.structured.get("target_title")
     return model(
         id=document.id,
         kind=document.kind,
@@ -254,6 +258,7 @@ def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **k
         locked_at=document.locked_at,
         parsed=document.structured is not None,
         created_at=document.created_at,
+        target_title=target_title,
         **kwargs,
     )
 
@@ -286,6 +291,37 @@ async def rename(db: AsyncSession, user: User, document_id: uuid.UUID, label: st
         raise conflict("document_locked")
     await db.commit()
     return to_out(await owned(db, user_id, document_id))
+
+
+async def update_target_title(
+    db: AsyncSession, user: User, document_id: uuid.UUID, target_title: str
+) -> DocumentOut:
+    """Updates target professional headline on an unlocked tailored resume and re-renders file content."""
+    from server.services.hunter import render
+
+    document = await owned(db, user.id, document_id)
+    if document.kind != "tailored_resume":
+        raise conflict("not_a_tailored_resume")
+    if document.locked_at is not None:
+        raise conflict("document_locked")
+    if not document.structured:
+        raise conflict("document_not_structured")
+
+    struct = ResumeStructure.model_validate(document.structured)
+    struct.target_title = target_title.strip()[:200]
+
+    if document.mime == "application/pdf":
+        new_content = render.render_pdf(struct)
+    else:
+        new_content = render.render_docx(struct)
+
+    document.structured = struct.model_dump(mode="json")
+    document.content = new_content
+    document.size_bytes = len(new_content)
+    document.sha256 = hashlib.sha256(new_content).hexdigest()
+
+    await db.commit()
+    return to_out(document)
 
 
 async def upload(

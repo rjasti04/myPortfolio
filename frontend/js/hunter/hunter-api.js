@@ -46,7 +46,9 @@ export const MESSAGES = {
   // Documents and parsing
   document_in_use: "This resume is kept as an application's record. Delete its draft copies instead, or keep it.",
   document_locked: "This copy was approved or sent, so it can no longer change.",
+  document_not_structured: "This resume must be parsed before its headline can be edited.",
   not_a_master: "Only a base resume can be renamed or made the default.",
+  not_a_tailored_resume: "Only tailored resume copies have a target headline.",
   docx_too_large_uncompressed: "That Word file expands too large. Save it again as a smaller .docx or as a PDF.",
   docx_too_many_entries: "That Word file has too many parts. Save it again as a fresh .docx or as a PDF.",
   empty_file: "That file is empty. Choose the resume file again.",

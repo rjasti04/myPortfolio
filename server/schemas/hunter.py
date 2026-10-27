@@ -104,6 +104,7 @@ class ProfileFields(BaseModel):
     follow_up_after_days: Optional[Annotated[int, Field(ge=1, le=60)]] = None
     parse_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
     tailor_max_tokens: Optional[Annotated[int, Field(ge=1000, le=32000)]] = None
+    preferred_format: Optional[Literal["pdf", "docx"]] = None
 
     _tz = field_validator("pace_timezone")(lambda cls, v: _check_timezone(v))
 
@@ -167,6 +168,7 @@ class ProfileOut(BaseModel):
     warmup_remaining: int = 0
     parse_max_tokens: Optional[int] = None
     tailor_max_tokens: Optional[int] = None
+    preferred_format: Literal["pdf", "docx"] = "pdf"
     # The modes this deployment can run: all six with the Phase-2 worker, else
     # the auto modes are refused with 409 `phase_unavailable` and shown disabled.
     available_modes: list[ApplyMode]
@@ -266,6 +268,7 @@ class DocumentOut(BaseModel):
     locked_at: Optional[datetime]
     parsed: bool
     created_at: Optional[datetime]
+    target_title: Optional[str] = None
 
 
 DeleteBlocked = Literal["kept_as_record", "has_kept_copies"]
@@ -293,6 +296,10 @@ class DocumentsOut(BaseModel):
 class DocumentUpdateIn(BaseModel):
     # Stripped before the length check, so a whitespace-only label is a 422.
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class TargetTitleUpdateIn(BaseModel):
+    target_title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 # --- searches -----------------------------------------------------------------
@@ -514,6 +521,7 @@ class PackageOut(BaseModel):
     diff: list[DiffItem]
     unverified_claims: list[UnverifiedClaim]
     verification: dict[str, Any]
+    target_title: Optional[str] = None
 
 
 class PlannedAnswer(BaseModel):

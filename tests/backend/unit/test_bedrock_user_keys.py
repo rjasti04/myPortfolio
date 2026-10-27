@@ -209,7 +209,7 @@ async def test_probe_call_one_is_the_longest_answer_with_a_system_prompt(bedrock
     assert await bedrock_service.bedrock_service.probe_key(_target()) is True
     first, second = (_body(request) for request in bedrock["requests"])
     assert first["system"] == [{"text": bedrock_service.PROBE_SYSTEM}]
-    assert first["inferenceConfig"]["maxTokens"] == HUNTER_LONGEST_ANSWER_TOKENS == 8000
+    assert first["inferenceConfig"]["maxTokens"] == HUNTER_LONGEST_ANSWER_TOKENS == 8192
     document = second["messages"][0]["content"][0]["document"]
     assert (document["format"], document["name"]) == ("pdf", "probe")
     assert base64.b64decode(document["source"]["bytes"]) == PROBE_PDF

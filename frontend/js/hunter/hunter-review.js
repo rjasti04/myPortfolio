@@ -385,16 +385,71 @@ export function createReview(root, ctx) {
       el("h3", "hunter-subtitle", "Resume changes"),
       el("p", "hunter-hint", `${pkg.filename} · ${rewriteLevelLabel(pkg.rewrite_level)}`)
     );
-    const download = button("Download tailored resume", { iconName: "download" });
-    download.addEventListener("click", () =>
-      busy(download, async () => {
+
+    if (pkg.target_title) {
+      const titleRow = el("div", "hunter-target-title-bar");
+      const titleBadge = el("span", "hunter-target-title-badge");
+      const titleText = el("span", "hunter-target-title-text", pkg.target_title);
+      titleBadge.append(el("strong", "", "Target Headline: "), titleText);
+      const editBtn = button("Edit", { iconName: "pen", tone: "ghost" });
+      editBtn.addEventListener("click", () => {
+        const nextTitle = prompt("Edit target professional headline:", pkg.target_title);
+        if (nextTitle && nextTitle.trim() && nextTitle.trim() !== pkg.target_title) {
+          busy(editBtn, async () => {
+            const res = await send(`${API_BASE}/hunter/documents/${pkg.document_id}/target-title`, {
+              method: "PATCH",
+              body: { target_title: nextTitle.trim() },
+            });
+            if (res.ok) {
+              pkg.target_title = nextTitle.trim();
+              titleText.textContent = pkg.target_title;
+              showMessage(messages, "Target headline updated", "success");
+            } else if (isDenied(res)) {
+              ctx.onDenied?.();
+            } else {
+              showMessage(messages, res.message || "Failed to update headline", "error");
+            }
+          });
+        }
+      });
+      titleRow.append(titleBadge, editBtn);
+      meta.appendChild(titleRow);
+    }
+
+    const downloadGroup = el("div", "hunter-download-group");
+    const isPdf = (pkg.filename || "").toLowerCase().endsWith(".pdf");
+    const primaryLabel = isPdf ? "Download tailored resume (PDF)" : "Download tailored resume (DOCX)";
+    const altLabel = isPdf ? "Word (.docx)" : "PDF";
+    const altFormat = isPdf ? "docx" : "pdf";
+    const altExt = isPdf ? ".docx" : ".pdf";
+    const baseName = (pkg.filename || "resume").replace(/\.(pdf|docx)$/i, "");
+
+    const primaryBtn = button(primaryLabel, { iconName: "download" });
+    primaryBtn.addEventListener("click", () =>
+      busy(primaryBtn, async () => {
         const result = await send(`${API_BASE}/hunter/documents/${pkg.document_id}/file`, { as: "blob" });
         if (result.ok) downloadBlob(result.data, pkg.filename || "resume");
         else if (isDenied(result)) ctx.onDenied?.();
         else showMessage(messages, result.message, "error");
       })
     );
-    bar.append(meta, download);
+
+    const altBtn = button(`as ${altLabel}`, { iconName: "file-lines", tone: "ghost" });
+    altBtn.title = `Download alternate format: ${altLabel}`;
+    altBtn.addEventListener("click", () =>
+      busy(altBtn, async () => {
+        const result = await send(
+          `${API_BASE}/hunter/documents/${pkg.document_id}/file?format=${altFormat}`,
+          { as: "blob" }
+        );
+        if (result.ok) downloadBlob(result.data, `${baseName}${altExt}`);
+        else if (isDenied(result)) ctx.onDenied?.();
+        else showMessage(messages, result.message, "error");
+      })
+    );
+
+    downloadGroup.append(primaryBtn, altBtn);
+    bar.append(meta, downloadGroup);
     return bar;
   }
 

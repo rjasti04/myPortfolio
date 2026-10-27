@@ -684,3 +684,112 @@ async def test_deleting_a_document_clears_phase3_references(async_client, bedroc
     async with db_session() as db:
         assert (await db.get(HunterResumeExperiment, experiment_id)).winner_document_id is None
         assert (await db.get(HunterTranslation, translation_id)).source_document_id is None
+
+
+@pytest.mark.asyncio
+async def test_download_supports_on_the_fly_format_conversion(async_client, bedrock):
+    account = await make_account(async_client, "docs-convert-download")
+    uploaded = (await _upload(async_client, account, PDF_BYTES, name="CV.pdf")).json()
+    doc_id = uploaded["id"]
+
+    # 1. Download as docx (original was pdf)
+    docx_resp = await async_client.get(
+        f"/api/hunter/documents/{doc_id}/file?format=docx", headers=account.headers
+    )
+    assert docx_resp.status_code == 200
+    assert docx_resp.headers["content-disposition"] == 'attachment; filename="CV.docx"'
+    assert docx_resp.content.startswith(b"PK")  # Zip/Docx header
+
+    # 2. Download as pdf (returns original or re-rendered pdf)
+    pdf_resp = await async_client.get(
+        f"/api/hunter/documents/{doc_id}/file?format=pdf", headers=account.headers
+    )
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-disposition"] == 'attachment; filename="CV.pdf"'
+    assert pdf_resp.content.startswith(b"%PDF")
+
+    # 3. Invalid format returns 422
+    bad_resp = await async_client.get(
+        f"/api/hunter/documents/{doc_id}/file?format=invalid", headers=account.headers
+    )
+    assert bad_resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_target_title_lifecycle(async_client, bedrock):
+    from server.services.hunter import render
+
+    owner = await make_account(async_client, "docs-title-owner")
+    other = await make_account(async_client, "docs-title-other")
+    master = (await _upload(async_client, owner, PDF_BYTES, name="Master.pdf")).json()
+    master_id = uuid.UUID(master["id"])
+
+    # 1. Attempting to update target_title on master resume fails with 409
+    res_master = await async_client.patch(
+        f"/api/hunter/documents/{master_id}/target-title",
+        json={"target_title": "Lead Software Engineer"},
+        headers=owner.headers,
+    )
+    assert res_master.status_code == 409
+    assert res_master.json()["detail"] == "not_a_tailored_resume"
+
+    # Create a tailored resume draft
+    struct = documents_service.assign_ids(documents_service.ResumeStructure(**copy.deepcopy(SAMPLE_RESUME)))
+    struct.target_title = "Initial Target"
+    pdf_content = render.render_pdf(struct)
+    tailored_id = uuid.uuid4()
+    async with db_session() as db:
+        db.add(
+            HunterDocument(
+                id=tailored_id,
+                user_id=owner.user_id,
+                kind="tailored_resume",
+                parent_id=master_id,
+                mime="application/pdf",
+                filename="Tailored.pdf",
+                label="Tailored Draft",
+                content=pdf_content,
+                size_bytes=len(pdf_content),
+                sha256=hashlib.sha256(pdf_content).hexdigest(),
+                structured=struct.model_dump(mode="json"),
+            )
+        )
+        await db.commit()
+
+    # 2. Update target title on tailored draft succeeds and updates content
+    res_update = await async_client.patch(
+        f"/api/hunter/documents/{tailored_id}/target-title",
+        json={"target_title": "Senior Staff Architect"},
+        headers=owner.headers,
+    )
+    assert res_update.status_code == 200, res_update.text
+    updated_data = res_update.json()
+    assert updated_data["target_title"] == "Senior Staff Architect"
+    async with db_session() as db:
+        row = await db.get(HunterDocument, tailored_id)
+        assert row.structured["target_title"] == "Senior Staff Architect"
+        assert row.content.startswith(b"%PDF")
+        assert any("Senior Staff Architect" in line for line in render.extract_text(row.content))
+
+    # 3. Other user cannot update target title (404)
+    res_other = await async_client.patch(
+        f"/api/hunter/documents/{tailored_id}/target-title",
+        json={"target_title": "Hacker"},
+        headers=other.headers,
+    )
+    assert res_other.status_code == 404
+
+    # 4. Locked document cannot be updated (409)
+    async with db_session() as db:
+        row = await db.get(HunterDocument, tailored_id)
+        row.locked_at = documents_service.utcnow()
+        await db.commit()
+
+    res_locked = await async_client.patch(
+        f"/api/hunter/documents/{tailored_id}/target-title",
+        json={"target_title": "Post-Lock Title"},
+        headers=owner.headers,
+    )
+    assert res_locked.status_code == 409
+    assert res_locked.json()["detail"] == "document_locked"
+

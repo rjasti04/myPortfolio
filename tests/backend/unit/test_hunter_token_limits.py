@@ -17,8 +17,8 @@ def master():
 
 
 def test_tailor_max_tokens_default():
-    """R1: tailor.TAILOR_MAX_TOKENS is 8000."""
-    assert tailor.TAILOR_MAX_TOKENS == 8000
+    """R1: tailor.TAILOR_MAX_TOKENS is 8192."""
+    assert tailor.TAILOR_MAX_TOKENS == 8192
 
 
 def test_assemble_accepts_null_sources_and_null_bullets(master):
@@ -56,10 +56,10 @@ def test_assemble_rejects_non_dict_data(master):
 @pytest.mark.parametrize(
     ("stored_parse", "stored_tailor", "kind", "own_key_active", "expected"),
     [
-        (None, None, "parse", False, 8000),
-        (None, None, "tailor", False, 8000),
-        (None, None, "parse", True, 8000),
-        (None, None, "tailor", True, 8000),
+        (None, None, "parse", False, 8192),
+        (None, None, "tailor", False, 8192),
+        (None, None, "parse", True, 8192),
+        (None, None, "tailor", True, 8192),
         (500, None, "parse", False, 1000),
         (None, 500, "tailor", True, 1000),
         (4000, None, "parse", False, 4000),
@@ -80,5 +80,5 @@ def test_effective_max_tokens_clamping(stored_parse, stored_tailor, kind, own_ke
 
 def test_effective_max_tokens_with_none_profile():
     """R5: effective_max_tokens falls back to default when profile is None."""
-    assert budget.effective_max_tokens(None, "parse", False) == 8000
-    assert budget.effective_max_tokens(None, "tailor", True) == 8000
+    assert budget.effective_max_tokens(None, "parse", False) == 8192
+    assert budget.effective_max_tokens(None, "tailor", True) == 8192

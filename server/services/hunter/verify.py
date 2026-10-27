@@ -52,6 +52,20 @@ NOT_TECH = frozenset({
     "e.g", "i.e", "etc", "u.s", "u.k", "vs",
 })
 
+# Bidirectional tech acronyms and synonym mappings for ATS alignment.
+TECH_ALIASES = {
+    "k8s": "kubernetes", "kubernetes": "k8s",
+    "aws": "amazon web services",
+    "gcp": "google cloud platform",
+    "postgres": "postgresql", "postgresql": "postgres",
+    "ts": "typescript", "typescript": "ts",
+    "js": "javascript", "javascript": "js",
+    "ci/cd": "continuous integration", "cicd": "ci/cd",
+    "ml": "machine learning",
+    "dl": "deep learning",
+    "nlp": "natural language processing",
+}
+
 # Verbs that claim scope or ownership, by lemma.
 SCOPE_VERBS = {
     "lead": ("lead", "leads", "led", "leading"),
@@ -217,7 +231,18 @@ def verify(
         source_text = " ".join(sources[source] for source in cited)
         allowed = f"{source_text} {inventory}"
         new_numbers = numbers_in(bullet.text) - numbers_in(allowed)
-        new_tech = technologies_in(bullet.text) - technologies_in(allowed) - set(allowed.lower().split())
+        allowed_tech = technologies_in(allowed) | set(allowed.lower().split())
+        allowed_expanded = set(allowed_tech)
+        for t in allowed_tech:
+            if t in TECH_ALIASES:
+                alias = TECH_ALIASES[t]
+                allowed_expanded.add(alias)
+                allowed_expanded.update(alias.split())
+        raw_new_tech = technologies_in(bullet.text) - allowed_tech
+        new_tech = {
+            t for t in raw_new_tech
+            if t not in allowed_expanded and TECH_ALIASES.get(t) not in allowed_expanded
+        }
         new_verbs = scope_verbs_in(bullet.text) - scope_verbs_in(source_text)
         for kind, tokens in (("number", new_numbers), ("technology", new_tech), ("scope_verb", new_verbs)):
             result.flags += [Flag(bullet.id, kind, token) for token in sorted(tokens)]

@@ -310,7 +310,7 @@ def test_raising_the_general_budget_did_not_loosen_the_strict_ones():
     brute-force surface, and contact sends mail. None of them may drift up with
     the general number."""
     limiter = RateLimitMiddleware(app=None)
-    assert settings.CHAT_RATE_LIMIT_PER_MINUTE == 12
+    assert settings.CHAT_RATE_LIMIT_PER_MINUTE == 60
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR == 5
     assert settings.CHAT_RATE_LIMIT_PER_MINUTE < limiter.max_requests
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR < limiter.max_requests

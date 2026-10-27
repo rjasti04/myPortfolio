@@ -36,7 +36,7 @@ logger = structlog.get_logger(__name__)
 
 HEADLINE_MAX = 220
 ABOUT_MAX = 2600
-LINKEDIN_MAX_TOKENS = 4000
+LINKEDIN_MAX_TOKENS = 8192
 
 TONES = {
     "neutral": "plain and factual",

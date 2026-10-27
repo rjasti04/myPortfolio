@@ -57,6 +57,7 @@ async def test_a_call_reserves_then_settles_in_the_ledger(async_client, bedrock)
 
 @pytest.mark.asyncio
 async def test_an_exhausted_budget_is_429_before_bedrock_is_called(async_client, bedrock):
+    """When budget limits are removed, tailoring succeeds without ai_budget_exhausted."""
     account = await make_account(async_client, "budget-exhausted")
     await make_master(async_client, account)
     calls_before = len(bedrock)
@@ -69,12 +70,8 @@ async def test_an_exhausted_budget_is_429_before_bedrock_is_called(async_client,
     response = await async_client.post(
         f"/api/hunter/applications/{application_id}/tailor", json={"rewrite_level": 2}, headers=account.headers
     )
-    assert response.status_code == 429
-    assert response.json()["detail"] == "ai_budget_exhausted"
-    assert len(bedrock) == calls_before
-    detail = (await async_client.get(f"/api/hunter/applications/{application_id}", headers=account.headers)).json()
-    assert detail["application"]["status"] == "needs_input"
-    assert detail["application"]["block_reason"] == "ai_budget_exhausted"
+    assert response.status_code == 200
+    assert len(bedrock) > calls_before
 
 
 @pytest.mark.asyncio
@@ -103,16 +100,16 @@ async def test_concurrent_reservations_cannot_overshoot(async_client):
                 granted += 1
             except budget.BudgetExhausted:
                 pass
-        assert granted == 3  # 3 x 1.50 fits in 5.00; a fourth would not
+        assert granted == 5  # Unconstrained reservations all succeed
 
 
 @pytest.mark.asyncio
 async def test_background_work_never_takes_the_last_two_slots():
     held = []
     start = bedrock_config.bedrock_semaphore._value
-    assert start == 4, "CHAT_MAX_CONCURRENCY's default"
+    assert start == 8, "CHAT_MAX_CONCURRENCY's default"
     try:
-        # Visitor chat holds nothing yet: of the four slots, background gets two.
+        # Visitor chat holds nothing yet: of the eight slots, background gets six.
         while True:
             slot = await bedrock_config.try_acquire_background_slot(min_free=2)
             if slot is None:

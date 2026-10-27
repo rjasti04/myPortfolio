@@ -41,14 +41,32 @@ def bedrock(monkeypatch):
     user-key call raises; System-key calls always answer."""
     state = {"calls": [], "fail": None}
 
-    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None):
-        state["calls"].append({"target": target, "documents": documents, "max_tokens": max_tokens})
+    async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None, **kwargs):
+        state["calls"].append({"target": target, "documents": documents, "max_tokens": max_tokens, **kwargs})
         if target is not None and state["fail"]:
             raise BedrockKeyError(state["fail"])
         if documents:
             data = copy.deepcopy(SAMPLE_RESUME)
         elif "EMAIL" in str(messages):
             data = {"class": "rejection", "company": "Acme", "role": None, "confidence": 0.9}
+        elif "decomposition" in str(system).lower():
+            data = {
+                "target_title": "Senior Engineer",
+                "core_mission": "Build systems",
+                "hard_requirements": ["Kafka"],
+                "nice_to_haves": [],
+                "primary_stack": ["Kafka"],
+                "acronyms": {},
+            }
+        elif "blueprint" in str(system).lower():
+            data = {
+                "target_title": "Senior Engineer",
+                "hero_roles": ["e1"],
+                "executive_summary": [],
+                "role_strategies": [],
+            }
+        elif "auditor" in str(system).lower() or "critic" in str(system).lower():
+            data = {"score": 95, "passed": True, "critique": "All checks passed", "flagged_bullets": []}
         else:
             data = copy.deepcopy(TAILORED)
         return ConverseJSONResult(
@@ -107,9 +125,11 @@ async def test_parse_tailoring_and_mail_run_on_the_active_key(async_client, bedr
         connection = SimpleNamespace(sync_cursor={})
         assert await mail_classify.classify_with_model(db, profile, connection, facts) is not None
 
-    parse, tailoring, mail = bedrock["calls"]
-    assert parse["documents"] and tailoring["documents"] is None
-    for call in (parse, tailoring, mail):
+    parse = bedrock["calls"][0]
+    tailoring_calls = bedrock["calls"][1:-1]
+    mail = bedrock["calls"][-1]
+    assert parse["documents"] and all(t["documents"] is None for t in tailoring_calls)
+    for call in (parse, *tailoring_calls, mail):
         target = call["target"]
         assert target is not None and target.key_id == key_id
         assert (target.api_key, target.region, target.model_id) == (AI_KEY, "eu-west-1", AI_MODEL_ID)
@@ -122,7 +142,7 @@ async def test_with_no_key_active_the_system_key_is_used(async_client, bedrock):
     await make_master(async_client, account)
     application_id = await make_application(account.user_id)
     assert (await _tailor(async_client, account, application_id)).status_code == 200
-    assert [call["target"] for call in bedrock["calls"]] == [None, None]
+    assert all(call["target"] is None for call in bedrock["calls"])
     [usage] = await _usage(account.user_id)
     assert usage.calls == 2
 
@@ -259,17 +279,16 @@ async def test_a_key_failure_on_a_direct_feature_is_its_code(async_client, bedro
 
 
 @pytest.mark.asyncio
-async def test_the_profile_budget_still_applies_to_the_system_key(async_client, bedrock):
-    """R17's other half: with no key active nothing changes - an exhausted
-    budget is still a 429 before Bedrock."""
+async def test_the_system_key_is_not_blocked_by_exhausted_budget(async_client, bedrock):
+    """With AI daily budget limits removed, an exhausted budget does not refuse calls."""
     account = await make_account(async_client, "aikey-budget-system")
     await make_master(async_client, account)
     await _zero_budget(account.user_id)
     calls_before = len(bedrock["calls"])
     application_id = await make_application(account.user_id)
     response = await _tailor(async_client, account, application_id)
-    assert response.status_code == 429 and response.json()["detail"] == "ai_budget_exhausted"
-    assert len(bedrock["calls"]) == calls_before
+    assert response.status_code == 200
+    assert len(bedrock["calls"]) > calls_before
     async with db_session() as db:
         profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
         assert profile.ai_daily_budget_usd == Decimal("5.00")

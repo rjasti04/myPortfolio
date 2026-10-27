@@ -338,6 +338,16 @@ export function createProfile(root, ctx = {}) {
         hint: "How far Hunter may change your resume for a posting.",
       })
     );
+    const formats = [
+      ["pdf", "PDF (ATS-friendly, recommended)"],
+      ["docx", "Word (.docx)"],
+    ];
+    controls.preferred_format = select(formats, profile.preferred_format || "pdf", { name: "preferred_format" });
+    howGrid.appendChild(
+      field("Preferred resume format", controls.preferred_format, {
+        hint: "Default format when generating tailored resumes.",
+      })
+    );
     if (profile.cover_letter_mode !== undefined) {
       controls.cover_letter_mode = select(COVER, profile.cover_letter_mode, { name: "cover_letter_mode" });
       howGrid.appendChild(field("Cover letters", controls.cover_letter_mode));
@@ -394,10 +404,6 @@ export function createProfile(root, ctx = {}) {
     const pace = fieldset("Pace & budget");
     const now = el("div", "hunter-grid");
     now.append(
-      field("Daily AI budget (USD)", number("ai_daily_budget_usd", Number(profile.ai_daily_budget_usd).toFixed(2), 5,
-        100, "0.01"), {
-        hint: "What Hunter may spend on AI each day ($5.00 to $100.00 a day).",
-      }),
       field("Mark as no reply after (days)", number("ghost_after_days", profile.ghost_after_days, 7, 180), {
         hint: `An application with no answer after ${profile.ghost_after_days} days is marked as no reply. 7 to 180.`,
       })
@@ -409,14 +415,6 @@ export function createProfile(root, ctx = {}) {
         })
       );
     }
-    now.append(
-      field("Parse token limit (tokens)", number("parse_max_tokens", profile.parse_max_tokens, 1000, 32000), {
-        hint: "Optional. 1,000 to 32,000. Default 8,000. Capped at 8,192 on the System key or 32,000 on your own key.",
-      }),
-      field("Tailoring token limit (tokens)", number("tailor_max_tokens", profile.tailor_max_tokens, 1000, 32000), {
-        hint: "Optional. 1,000 to 32,000. Default 8,000. Capped at 8,192 on the System key or 32,000 on your own key.",
-      })
-    );
     pace.appendChild(now);
 
     const later = fieldset("Pace and limits", "hunter-pace");
@@ -479,6 +477,7 @@ export function createProfile(root, ctx = {}) {
       if (controls.job_checking_enabled) data.job_checking_enabled = controls.job_checking_enabled.checked;
       if (controls.auto_enrich_enabled) data.auto_enrich_enabled = controls.auto_enrich_enabled.checked;
       data.default_rewrite_level = Number(controls.default_rewrite_level.value);
+      if (controls.preferred_format) data.preferred_format = controls.preferred_format.value;
       if (controls.cover_letter_mode) data.cover_letter_mode = controls.cover_letter_mode.value;
       for (const name of [
         "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
@@ -492,7 +491,7 @@ export function createProfile(root, ctx = {}) {
           data[name] = controls[name].value.trim() !== "" ? Number(controls[name].value) : null;
         }
       }
-      if (controls.ai_daily_budget_usd.value !== "") {
+      if (controls.ai_daily_budget_usd && controls.ai_daily_budget_usd.value !== "") {
         data.ai_daily_budget_usd = Number(controls.ai_daily_budget_usd.value).toFixed(2);
       }
       data.pace_active_start_min = fromClock(controls.pace_active_start_min.value, profile.pace_active_start_min);
