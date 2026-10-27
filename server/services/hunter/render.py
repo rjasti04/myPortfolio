@@ -241,7 +241,7 @@ def render_pdf(resume: ResumeStructure, headings: Optional[dict[str, str]] = Non
         pdf.multi_cell(w=epw, h=4.5, text=_clean_text(", ".join(resume.skills)))
 
     created, modified, revision = _human_timestamps()
-    pdf.set_title("Resume")
+    pdf.set_title(_clean_text(f"{contact.name} - Resume") if contact.name else "Resume")
     pdf.set_author(contact.name or "User")
     pdf.set_creator("Microsoft Word for Microsoft 365")
     pdf.set_creation_date(created)

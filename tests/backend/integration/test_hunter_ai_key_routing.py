@@ -3,8 +3,8 @@
 with an `ai_key_*` code - never retried on the System key (R15).
 """
 
+import ast
 import copy
-import re
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -147,17 +147,37 @@ async def test_with_no_key_active_the_system_key_is_used(async_client, bedrock):
     assert usage.calls == 2
 
 
+def _converse_calls(node: ast.AST) -> list[ast.Call]:
+    return [
+        call
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "converse_json"
+        and isinstance(call.func.value, ast.Attribute)
+        and call.func.value.attr == "bedrock_service"
+    ]
+
+
 @pytest.mark.parametrize("module", CALL_SITES)
 def test_every_call_site_forwards_the_target(module):
-    source = (HUNTER / f"{module}.py").read_text(encoding="utf-8")
-    starts = [match.end() for match in re.finditer(r"bedrock_service\.converse_json\(", source)]
-    assert starts
-    assert len(re.findall(r"async def call\(target\b", source)) == len(starts)
-    for start in starts:
-        # The call's own arguments end at the first line closing it.
-        arguments = source[start : source.index("\n        )", start)]
-        assert "target=target" in arguments, module
-    assert "run_metered(" in source
+    tree = ast.parse((HUNTER / f"{module}.py").read_text(encoding="utf-8"))
+    calls = _converse_calls(tree)
+    assert calls
+    # One metered `call(target)` wrapper may hold a fallback call too, so every
+    # call must sit inside a wrapper and forward that wrapper's target.
+    wrappers = [
+        fn
+        for fn in ast.walk(tree)
+        if isinstance(fn, ast.AsyncFunctionDef) and fn.name == "call" and [a.arg for a in fn.args.args][:1] == ["target"]
+    ]
+    assert 1 <= len(wrappers) <= len(calls)
+    wrapped = {id(call) for fn in wrappers for call in _converse_calls(fn)}
+    for call in calls:
+        assert id(call) in wrapped, f"{module}:{call.lineno}"
+        target = next((kw.value for kw in call.keywords if kw.arg == "target"), None)
+        assert isinstance(target, ast.Name) and target.id == "target", f"{module}:{call.lineno}"
+    assert "run_metered(" in ast.unparse(tree)
 
 
 def test_no_hunter_module_calls_bedrock_outside_those_sites():

@@ -20,6 +20,7 @@ next slot the pace allows instead; the user can unschedule it, resolve a
 import hashlib
 import json
 import re
+import unicodedata
 import uuid
 from datetime import timedelta
 from typing import Optional
@@ -354,6 +355,15 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
     await db.commit()
 
 
+def _tailored_filename(resume, company: str, filename: str) -> str:
+    """`Jane-Doe-resume.pdf`: what a recruiter expects, not a machine's
+    `acme-resume.pdf`. Falls back to the company key without a usable name."""
+    name = getattr(getattr(resume, "contact", None), "name", None) or ""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", ascii_name).strip("-")[:60]
+    return f"{slug or company}-{filename}"
+
+
 async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
     own_key_active = await ai_keys.has_active_key(db, profile.user_id)
     max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
@@ -421,6 +431,7 @@ async def tailor_application(
     await pipeline.walk(db, application, path, actor="user", details={"rewrite_level": level})
     await db.commit()
 
+    inventory = [s.get("name", "") for s in profile.skills_inventory or []]
     try:
         master_struct = await documents_service.ensure_parsed(db, user, master) if (level >= 1 or master.structured) else None
         if level == 0:
@@ -429,7 +440,7 @@ async def tailor_application(
             result = verify.verify_bytes(master.content, content)
         else:
             if level == 1:
-                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
             else:
                 try:
                     output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
@@ -441,12 +452,12 @@ async def tailor_application(
                         user_id=str(user.id),
                         error=type(exc).__name__,
                     )
-                    output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+                    output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
             result = verify.verify(
                 master_struct,
                 output_struct,
                 level,
-                skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
+                skills_inventory=inventory,
                 master_fingerprint=master.immutable_fingerprint,
             )
             if result.status == verify.REJECTED and level > 1:
@@ -455,12 +466,12 @@ async def tailor_application(
                     user_id=str(user.id),
                     violations=result.violations,
                 )
-                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
                 result = verify.verify(
                     master_struct,
                     output_struct,
                     level=1,
-                    skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
+                    skills_inventory=inventory,
                     master_fingerprint=master.immutable_fingerprint,
                 )
             if getattr(profile, "preferred_format", "pdf") == "pdf":
@@ -510,7 +521,7 @@ async def tailor_application(
         label=f"{posting.title or 'Tailored resume'}"[:120],
         parent_id=master.id,
         mime=mime,
-        filename=f"{company}-{filename}" if level else filename,
+        filename=_tailored_filename(output_struct, company, filename) if level else filename,
         content=content,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),

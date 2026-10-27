@@ -208,8 +208,8 @@ def test_assemble_with_positional_fallback_and_missing_sources(master_resume):
     # First role matched positionally
     assert len(assembled.experience[0].bullets) == 1
     assert assembled.experience[0].bullets[0].text == "Engineered real-time Kafka event processor."
-    # Sources recovered from role's master bullets so it does not fail with missing_source at L2
-    assert "e1b1" in assembled.experience[0].bullets[0].sources
+    # An uncited bullet stays uncited: L2 must reject it and L3 must surface it as a claim
+    assert assembled.experience[0].bullets[0].sources == []
 
 
 @pytest.mark.asyncio
@@ -233,3 +233,58 @@ async def test_run_agentic_tailoring_synthesis_failure_falls_back(master_resume)
     # Sentences are from master resume
     assert "Built distributed payments pipeline" in res.experience[0].bullets[0].text
 
+
+
+def test_ranked_skills_adds_inventory_skills_the_jd_names(master_resume):
+    jd_text = "Must know Python, Terraform and Go. Good communication."
+    ranked = tailor._ranked_skills(master_resume.skills, jd_text, ["Terraform", "Rust", "python", "Go", ""])
+    assert "Terraform" in ranked and "Go" in ranked
+    assert "Rust" not in ranked  # the job does not name it
+    assert sum(s.lower() == "python" for s in ranked) == 1  # no duplicate of a master skill
+    assert set(ranked[:3]) == {"Python", "Terraform", "Go"}
+
+
+def test_ranked_skills_matches_whole_words_only():
+    ranked = tailor._ranked_skills(["SQL"], "Good written skills.", ["Go", "C"])
+    assert ranked == ["SQL"]
+
+
+def test_l1_ranking_ignores_filler_words():
+    master = ResumeStructure(
+        experience=[
+            Experience(
+                id="e1",
+                employer="Acme",
+                title="Engineer",
+                start="2020",
+                end="2024",
+                bullets=[
+                    Bullet(id="e1b1", text="Worked with the team and the other teams on all of the work for the years."),
+                    Bullet(id="e1b2", text="Tuned Kafka consumers."),
+                    Bullet(id="e1b3", text="Wrote internal docs."),
+                ],
+            )
+        ],
+    )
+    jd = "You will work with the team on Kafka for all the years ahead."
+    output = tailor.select_and_reorder(master, jd)
+    assert output.experience[0].bullets[0].id == "e1b2"
+
+
+def test_prompt_recommended_verbs_are_not_scope_verbs():
+    from server.services.hunter.verify import scope_verbs_in
+
+    line = next(row for row in tailor._COMMON_RULES.splitlines() if "prefer plain verbs" in row)
+    recommended = line.split("prefer plain verbs like", 1)[1]
+    assert scope_verbs_in(recommended) == set()
+
+
+def test_tailored_filename_uses_candidate_name(master_resume):
+    from server.services.hunter.applications import _tailored_filename
+    from server.services.hunter.documents import Contact
+
+    named = master_resume.model_copy(update={"contact": Contact(name="Jane  O'Doe")})
+    assert _tailored_filename(named, "acme", "resume.pdf") == "Jane-O-Doe-resume.pdf"
+    assert _tailored_filename(master_resume, "acme", "resume.pdf") == "acme-resume.pdf"
+    accented = master_resume.model_copy(update={"contact": Contact(name="José Müller")})
+    assert _tailored_filename(accented, "acme", "resume.docx") == "Jose-Muller-resume.docx"
