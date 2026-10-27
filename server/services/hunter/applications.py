@@ -364,7 +364,7 @@ def _tailored_filename(resume, company: str, filename: str) -> str:
     return f"{slug or company}-{filename}"
 
 
-async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
+async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.TailoringOutcome:
     own_key_active = await ai_keys.has_active_key(db, profile.user_id)
     max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
@@ -384,7 +384,7 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> documents_ser
             last_result = res
             return res.data
 
-        output_struct, _ = await tailor.run_agentic_tailoring(
+        outcome = await tailor.run_agentic_tailoring(
             call_fn,
             master,
             jd_text,
@@ -392,7 +392,7 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> documents_ser
             [s.get("name", "") for s in profile.skills_inventory or []],
         )
         return bedrock_module.ConverseJSONResult(
-            data=output_struct,
+            data=outcome,
             input_tokens=last_result.input_tokens if last_result else 1000,
             output_tokens=last_result.output_tokens if last_result else 500,
             model_id=last_result.model_id if last_result else "agentic-tailor",
@@ -439,11 +439,16 @@ async def tailor_application(
             output_struct = master_struct
             result = verify.verify_bytes(master.content, content)
         else:
+            # The terms `verification.coverage` measures: the model's
+            # decomposition at L2/L3, the job text's own on any L1 path.
+            l1_requirements = tailor.requirement_terms(None, posting.jd_text)
+            requirements = l1_requirements
             if level == 1:
                 output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
             else:
                 try:
-                    output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                    outcome = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                    output_struct, requirements = outcome.resume, outcome.requirements
                 except (*budget.REFUSED, HTTPException):
                     raise
                 except Exception as exc:
@@ -453,6 +458,7 @@ async def tailor_application(
                         error=type(exc).__name__,
                     )
                     output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
+                    requirements = l1_requirements
             result = verify.verify(
                 master_struct,
                 output_struct,
@@ -467,6 +473,7 @@ async def tailor_application(
                     violations=result.violations,
                 )
                 output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
+                requirements = l1_requirements
                 result = verify.verify(
                     master_struct,
                     output_struct,
@@ -514,6 +521,10 @@ async def tailor_application(
     company = (posting.company_key or "resume")[:40]
     verification_json = result.to_json()
     verification_json["diff"] = tailor.diff(master_struct, output_struct, result) if master_struct else []
+    if level >= 1:
+        verification_json["coverage"] = tailor.coverage(
+            master_struct, output_struct, requirements, inventory
+        ).to_json()
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,

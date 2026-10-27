@@ -994,6 +994,10 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
                 system=PARSE_SYSTEM_PROMPT,
                 target=target,
             )
+        except bedrock_module.BedrockKeyError:
+            # The user's own key failed: the text call would fail on it again
+            # and be billed a second time, so the fallback is not tried.
+            raise
         except Exception as exc:
             text = document.text_plain
             if not text and document.mime == DOCX_MIME:

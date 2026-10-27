@@ -37,6 +37,9 @@ L3_ANSWER = {
     "experience": [
         {"ref": "e1", "bullets": [
             {"text": "Built a Kafka ingestion pipeline handling 40,000 events per second.", "sources": ["e1b1"]},
+            # Kept so the draft covers the job as well as the L1 reorder does,
+            # which the tailoring floor requires before a draft is used.
+            {"text": "Reduced p99 latency of the ledger API by 35% with PostgreSQL index tuning.", "sources": ["e1b2"]},
             {"text": "Designed a fraud detection platform for global merchants.", "sources": []},
         ]},
     ],

@@ -1,9 +1,14 @@
-"""Unit tests for Hunter 4-pass agentic resume tailoring, burstiness, anti-cliché, and tech aliases."""
+"""Unit tests for Hunter agentic resume tailoring: the deterministic coverage gate, the length
+budget, banned words and tech aliases."""
+
+import json
+from datetime import datetime, timezone
 
 import pytest
 
 from server.services.hunter import tailor
 from server.services.hunter.documents import Bullet, Experience, Project, ResumeStructure
+from server.services.hunter.verify import verify
 
 
 @pytest.fixture
@@ -83,87 +88,138 @@ async def test_decompose_jd():
     assert "elite technical recruiter" in calls[0]["system"]
 
 
-@pytest.mark.asyncio
-async def test_critic_flags_banned_ai_words(master_resume):
+JD = "Job description for Python and Kafka"
+GOOD_DRAFT = {
+    "summary": [{"text": "Engineered distributed systems with high availability.", "sources": ["s1"]}],
+    "experience": [{"ref": "e1", "bullets": [
+        {"text": "Built payments pipeline in Python and Kafka processing 50k events/sec.", "sources": ["e1b1"]},
+    ]}],
+    "projects": [],
+}
+# The same draft without Kafka in any bullet: an evidence gap.
+NO_KAFKA_DRAFT = {
+    "summary": [{"text": "Engineered distributed systems with high availability.", "sources": ["s1"]}],
+    "experience": [{"ref": "e1", "bullets": [
+        {"text": "Built payments pipeline in Python processing 50k events/sec.", "sources": ["e1b1"]},
+    ]}],
+    "projects": [],
+}
+
+
+def _pipeline(log, drafts, *, fail_on=None):
+    """A mock `call_fn`: decompose and blueprint answer, each synthesis call
+    takes the next of `drafts`. `fail_on` maps a call number to an exception."""
+    synthesis = iter(drafts)
+
     async def mock_call(system, prompt, temperature=0.2, top_p=None, max_tokens=16000):
-        return {"passed": True, "critique": "OK", "flagged_bullets": []}
-
-    draft_with_cliche = {
-        "summary": [{"text": "Spearheaded and leveraged seamless paradigms as a testament to innovation.", "sources": ["s1"]}],
-        "experience": [],
-        "projects": [],
-    }
-
-    passed, critique, flagged = await tailor.critic_and_polish(
-        mock_call, draft_with_cliche, master_resume, {}, 2
-    )
-    assert not passed
-    assert "Found forbidden AI cliché words" in critique
-    assert "spearheaded" in critique or "leveraged" in critique
-
-
-@pytest.mark.asyncio
-async def test_run_agentic_tailoring_full_loop(master_resume):
-    call_log = []
-
-    async def mock_call(system, prompt, temperature=0.2, top_p=None, max_tokens=16000):
-        call_log.append({"system": system, "temperature": temperature, "top_p": top_p})
+        log.append({"system": system, "prompt": prompt, "temperature": temperature, "top_p": top_p})
+        if fail_on and len(log) in fail_on:
+            raise fail_on[len(log)]
         if "recruiter" in system:
             return {"target_title": "Staff Platform Engineer", "hard_requirements": ["Python"]}
-        if "architect" in system:
+        if "resume architect" in system:  # the level prompts say "architected" too
             return {"target_title": "Staff Platform Engineer", "hero_roles": ["e1"], "executive_summary": []}
-        if "auditor" in system or "critic" in system:
-            return {"passed": True, "critique": "All checks passed", "flagged_bullets": []}
-        # Synthesis pass
-        return {
-            "summary": [{"text": "Engineered distributed systems with high availability.", "sources": ["s1"]}],
-            "experience": [{"ref": "e1", "bullets": [{"text": "Built Kafka pipeline processing 50k eps.", "sources": ["e1b1"]}]}],
-            "projects": [],
-        }
+        return next(synthesis)
 
-    res, title = await tailor.run_agentic_tailoring(
-        mock_call, master_resume, "Job description for Python and Kafka", 2, ["Python"]
-    )
-    assert title == "Staff Platform Engineer"
+    return mock_call
+
+
+@pytest.mark.asyncio
+async def test_run_agentic_tailoring_happy_path_is_three_calls_and_no_critic(master_resume):
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(_pipeline(call_log, [GOOD_DRAFT]), master_resume, JD, 2, ["Python"])
+    res, title, requirements = outcome
+    assert title == outcome.target_title == "Staff Platform Engineer"
     assert res.target_title == "Staff Platform Engineer"
-    assert len(call_log) == 4
+    assert {"kafka", "python"} <= set(requirements)
+    assert res.experience[0].bullets[0].text == GOOD_DRAFT["experience"][0]["bullets"][0]["text"]
+    assert len(call_log) == 3
+    assert not any("auditor" in call["system"] for call in call_log)
+    assert not hasattr(tailor, "critic_and_polish") and not hasattr(tailor, "CRITIC_PROMPT")
     # Check temperatures across passes
     assert call_log[0]["temperature"] == 0.1  # Decompose
     assert call_log[1]["temperature"] == 0.3  # Blueprint
-    assert call_log[2]["temperature"] == 0.65 # Synthesis
+    assert call_log[2]["temperature"] == 0.65  # Synthesis
     assert call_log[2]["top_p"] == 0.9
-    assert call_log[3]["temperature"] == 0.2  # Critic
 
 
 @pytest.mark.asyncio
-async def test_run_agentic_tailoring_retry_on_critic_failure(master_resume):
-    call_count = 0
-
-    async def mock_call(system, prompt, temperature=0.2, top_p=None, max_tokens=16000):
-        nonlocal call_count
-        call_count += 1
-        if "recruiter" in system:
-            return {"target_title": "Staff Platform Engineer"}
-        if "architect" in system:
-            return {"target_title": "Staff Platform Engineer", "hero_roles": ["e1"]}
-        if "auditor" in system or "critic" in system:
-            # Fail first critic call, pass second
-            if call_count == 4:
-                return {"passed": False, "critique": "Sentence length is too repetitive. Vary structure.", "flagged_bullets": ["e1b1"]}
-            return {"passed": True, "critique": "All checks passed", "flagged_bullets": []}
-        # Synthesis pass
-        return {
-            "summary": [{"text": "Engineered scalable infrastructure.", "sources": ["s1"]}],
-            "experience": [{"ref": "e1", "bullets": [{"text": "Built Kafka pipeline.", "sources": ["e1b1"]}]}],
-            "projects": [],
-        }
-
-    res, title = await tailor.run_agentic_tailoring(
-        mock_call, master_resume, "Job description", 2, ["Python"]
+async def test_an_evidence_gap_retries_once_with_feedback_and_keeps_the_better_draft(master_resume):
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [NO_KAFKA_DRAFT, GOOD_DRAFT]), master_resume, JD, 2, ["Python"]
     )
-    assert res.target_title == "Staff Platform Engineer"
-    # Pass 1 (decomp), Pass 2 (blueprint), Pass 3 (synthesis), Pass 4 (critic fail), Pass 5 (retry synthesis), Pass 6 (critic pass)
-    assert call_count == 6
+    assert len(call_log) == 4
+    feedback = call_log[3]["prompt"].split("FEEDBACK FROM PREVIOUS DRAFT", 1)[1]
+    assert "kafka" in feedback
+    assert "FEEDBACK FROM PREVIOUS DRAFT" not in call_log[2]["prompt"]
+    assert outcome.resume.experience[0].bullets[0].text == GOOD_DRAFT["experience"][0]["bullets"][0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_banned_words_trigger_the_retry_and_reach_its_feedback(master_resume):
+    cliche = {
+        "summary": [{"text": "Leveraged distributed systems with high availability.", "sources": ["s1"]}],
+        "experience": GOOD_DRAFT["experience"],
+        "projects": [],
+    }
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [cliche, GOOD_DRAFT]), master_resume, JD, 2, ["Python"]
+    )
+    assert len(call_log) == 4
+    assert "leveraged" in call_log[3]["prompt"].split("FEEDBACK FROM PREVIOUS DRAFT", 1)[1]
+    assert outcome.resume.summary[0].text == GOOD_DRAFT["summary"][0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_on_the_retry_propagates(master_resume):
+    class BudgetExhausted(Exception):
+        pass
+
+    call_log = []
+    with pytest.raises(BudgetExhausted):
+        await tailor.run_agentic_tailoring(
+            _pipeline(call_log, [NO_KAFKA_DRAFT, GOOD_DRAFT], fail_on={4: BudgetExhausted()}),
+            master_resume, JD, 2, ["Python"],
+        )
+    assert len(call_log) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_draft_covering_less_than_l1_returns_the_l1_baseline(master_resume):
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [NO_KAFKA_DRAFT, NO_KAFKA_DRAFT]), master_resume, JD, 2, ["Python"]
+    )
+    assert len(call_log) == 4
+    # The drafts verify: it is the floor, not a rejection, that discards them.
+    draft = tailor.assemble(master_resume, NO_KAFKA_DRAFT, JD, skills_inventory=["Python"])
+    assert verify(master_resume, draft, 2, skills_inventory=["Python"]).status != "rejected"
+    baseline = tailor.select_and_reorder(master_resume, JD, ["Python"])
+    texts = [[b.text for b in role.bullets] for role in outcome.resume.experience]
+    assert texts == [[b.text for b in role.bullets] for role in baseline.experience]
+    assert [b.text for b in outcome.resume.summary] == [b.text for b in baseline.summary]
+    assert outcome.resume.target_title == outcome.target_title == "Staff Platform Engineer"
+
+
+@pytest.mark.asyncio
+async def test_the_bullet_budget_reaches_the_prompt_and_cuts_the_draft(master_resume):
+    long_draft = {
+        "summary": GOOD_DRAFT["summary"],
+        "experience": [{"ref": "e1", "bullets": [
+            {"text": f"Built payments pipeline {i} in Python and Kafka processing 50k events/sec.", "sources": ["e1b1"]}
+            for i in range(10)
+        ]}],
+        "projects": [],
+    }
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(_pipeline(call_log, [long_draft]), master_resume, JD, 2, ["Python"])
+    assert len(call_log) == 3
+    synthesis = call_log[2]["prompt"]
+    budget = json.dumps(tailor.bullet_budget(master_resume, ["e1"]))
+    assert "BULLET BUDGET" in synthesis and budget in synthesis.split("BULLET BUDGET", 1)[1]
+    assert len(outcome.resume.experience[0].bullets) == tailor.HERO_ROLE_BULLETS == 6
 
 
 def test_model_tailoring_schema_coercion():
@@ -212,26 +268,65 @@ def test_assemble_with_positional_fallback_and_missing_sources(master_resume):
     assert assembled.experience[0].bullets[0].sources == []
 
 
+def _is_baseline(outcome, master):
+    baseline = tailor.select_and_reorder(master, JD, ["Python"])
+    texts = [[b.text for b in role.bullets] for role in outcome.resume.experience]
+    return texts == [[b.text for b in role.bullets] for role in baseline.experience]
+
+
 @pytest.mark.asyncio
 async def test_run_agentic_tailoring_synthesis_failure_falls_back(master_resume):
-    # If synthesis raises TailoringRejected or unexpected error, it tries direct prompt then select_and_reorder
-    async def mock_call(system, prompt, temperature=0.2, top_p=None, max_tokens=16000):
-        if "recruiter" in system:
-            return {"target_title": "Backend Lead"}
-        if "architect" in system:
-            return {"target_title": "Backend Lead", "hero_roles": ["e1"]}
-        # Fails synthesis and direct prompt
-        raise ValueError("Model failed to generate valid response")
-
-    res, title = await tailor.run_agentic_tailoring(
-        mock_call, master_resume, "Python JD", 2, ["Python"]
+    # Synthesis and the single-turn prompt both fail: the L1 baseline, no retry.
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [], fail_on={3: ValueError("bad"), 4: ValueError("bad")}),
+        master_resume, JD, 2, ["Python"],
     )
-    # Should fall back to select_and_reorder cleanly
-    assert res is not None
-    assert res.target_title == "Backend Lead"
-    assert len(res.experience[0].bullets) > 0
-    # Sentences are from master resume
-    assert "Built distributed payments pipeline" in res.experience[0].bullets[0].text
+    assert len(call_log) == 4
+    assert call_log[3]["system"] == tailor.LEVEL_PROMPTS[2] and call_log[3]["temperature"] == 0.3
+    assert _is_baseline(outcome, master_resume)
+    assert outcome.resume.target_title == "Staff Platform Engineer"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_synthesis_uses_the_single_turn_draft(master_resume):
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [GOOD_DRAFT], fail_on={3: ValueError("bad")}), master_resume, JD, 2, ["Python"]
+    )
+    assert len(call_log) == 4
+    assert call_log[3]["temperature"] == 0.3
+    assert outcome.resume.experience[0].bullets[0].text == GOOD_DRAFT["experience"][0]["bullets"][0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_a_draft_that_fails_the_schema_returns_the_baseline_without_a_retry(master_resume):
+    too_long = {"summary": [{"text": f"Line {i}.", "sources": ["s1"]} for i in range(16)]}
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [too_long]), master_resume, JD, 2, ["Python"]
+    )
+    assert len(call_log) == 3
+    assert _is_baseline(outcome, master_resume)
+
+
+@pytest.mark.asyncio
+async def test_when_no_draft_verifies_the_baseline_is_returned(master_resume):
+    uncited = {"experience": [{"ref": "e1", "bullets": [{"text": "Built a Kafka pipeline.", "sources": []}]}]}
+    draft = tailor.assemble(master_resume, uncited, JD, skills_inventory=["Python"])
+    assert verify(master_resume, draft, 2, skills_inventory=["Python"]).status == "rejected"
+    call_log = []
+    outcome = await tailor.run_agentic_tailoring(
+        _pipeline(call_log, [uncited, uncited]), master_resume, JD, 2, ["Python"]
+    )
+    assert len(call_log) == 4
+    assert "missing_source" in call_log[3]["prompt"].split("FEEDBACK FROM PREVIOUS DRAFT", 1)[1]
+    assert _is_baseline(outcome, master_resume)
+
+
+def test_a_malformed_hero_list_is_ignored(master_resume):
+    assert tailor.bullet_budget(master_resume, 7) == tailor.bullet_budget(master_resume)
+    assert tailor.bullet_budget(master_resume, {"e1": True}) == tailor.bullet_budget(master_resume)
 
 
 
@@ -288,3 +383,121 @@ def test_tailored_filename_uses_candidate_name(master_resume):
     assert _tailored_filename(master_resume, "acme", "resume.pdf") == "acme-resume.pdf"
     accented = master_resume.model_copy(update={"contact": Contact(name="José Müller")})
     assert _tailored_filename(accented, "acme", "resume.docx") == "Jose-Muller-resume.docx"
+
+
+# --- Banned words ---------------------------------------------------------------------------
+
+
+def test_every_banned_word_is_in_the_prompt_rules():
+    assert "comprehensive" in tailor.BANNED_AI_WORDS
+    for word in tailor.BANNED_AI_WORDS:
+        assert f"'{word}'" in tailor._COMMON_RULES
+
+
+def test_banned_words_count_only_when_the_sources_lack_them(master_resume):
+    output = master_resume.model_copy(deep=True)
+    output.experience[0].bullets = [Bullet(id="e1t1", text="Leveraged Kafka.", sources=["e1b1"])]
+    assert tailor.banned_words_in(master_resume, output) == ["leveraged"]
+
+    own_voice = master_resume.model_copy(deep=True)
+    own_voice.experience[0].bullets[0].text = "Leveraged Kafka to rebuild the payments pipeline."
+    carried = tailor.select_and_reorder(own_voice, "Kafka")
+    assert any("Leveraged" in b.text for b in carried.experience[0].bullets)
+    assert tailor.banned_words_in(own_voice, carried) == []
+
+
+# --- The length budget ----------------------------------------------------------------------
+
+NOW = datetime.now(timezone.utc).year
+
+
+def _long_career() -> ResumeStructure:
+    ends = ["Present", str(NOW), str(NOW - 3), str(NOW - 9), f"Jan {NOW - 14} – Mar {NOW - 12}"]
+    return ResumeStructure(
+        experience=[
+            Experience(
+                id=f"e{r}", employer=f"Employer {r}", title="Engineer", start="2000", end=end,
+                bullets=[Bullet(id=f"e{r}b{i}", text=f"Tuned Kafka consumer {r}-{i}.") for i in range(1, 9)],
+            )
+            for r, end in enumerate(ends, 1)
+        ],
+        projects=[
+            Project(
+                id=f"p{p}", name=f"Project {p}",
+                bullets=[Bullet(id=f"p{p}b{i}", text=f"Shipped Kafka tool {p}-{i}.") for i in range(1, 6)],
+            )
+            for p in (1, 2)
+        ],
+    )
+
+
+def _total(resume: ResumeStructure) -> int:
+    return sum(len(section.bullets) for section in [*resume.experience, *resume.projects])
+
+
+def test_bullet_budget_weights_recent_roles():
+    budget = tailor.bullet_budget(_long_career())
+    assert budget == {"e1": 6, "e2": 6, "e3": 4, "e4": 2, "e5": 2, "p1": 3, "p2": 3}
+    # Named hero roles win over recency, at most MAX_HERO_ROLES of them, unknown ids ignored.
+    named = tailor.bullet_budget(_long_career(), ["e3", "nope", "e4", "e5"])
+    assert (named["e3"], named["e4"], named["e5"], named["e1"]) == (6, 6, 2, 4)
+
+
+def test_apply_length_budget_caps_then_trims_projects_first():
+    master = _long_career()
+    trimmed = tailor.apply_length_budget(master, tailor.bullet_budget(master))
+    assert _total(trimmed) == tailor.TOTAL_BULLET_BUDGET == 20
+    assert [len(p.bullets) for p in trimmed.projects] == [1, 1]
+    assert [len(r.bullets) for r in trimmed.experience] == [6, 6, 4, 1, 1]
+    assert trimmed.experience[0].bullets[0].id == "e1b1"  # the first bullets are kept
+    assert _total(master) == 50  # a copy: the input is untouched
+
+
+def test_end_years_parse_from_free_text():
+    assert tailor._end_year("Present", 2030) == 2030
+    assert tailor._end_year("", 2030) == 2030
+    assert tailor._end_year(None, 2030) == 2030
+    assert tailor._end_year("2019", 2030) == 2019
+    assert tailor._end_year("Jan 2014 – Mar 2016", 2030) == 2016
+    assert tailor._end_year("Summer", 2030) == 2030  # unparseable counts as recent
+
+
+def test_select_and_reorder_fits_the_total_budget():
+    output = tailor.select_and_reorder(_long_career(), "Kafka consumer tool")
+    assert _total(output) <= tailor.TOTAL_BULLET_BUDGET
+
+
+# --- Requirement terms and coverage ---------------------------------------------------------
+
+
+def test_requirement_terms_merge_the_jd_and_the_decomposition():
+    profile = {
+        "hard_requirements": ["Kafka.", "  Distributed   systems ", "A very long requirement with many words", "C", "team"],
+        "primary_stack": ["PostgreSQL", "kafka"],
+    }
+    terms = tailor.requirement_terms(profile, "We use Terraform and Kafka.")
+    assert terms == sorted(set(terms))
+    assert {"kafka", "terraform", "postgresql", "distributed systems"} <= set(terms)
+    assert "c" not in terms and "team" not in terms
+    assert not any("many words" in term for term in terms)
+    assert len(tailor.requirement_terms({"primary_stack": [f"Tool{i}x" for i in range(100)]}, "")) == 60
+
+
+def test_coverage_counts_only_what_the_candidate_evidences(master_resume):
+    output = tailor.select_and_reorder(master_resume, "Python")
+    report = tailor.coverage(master_resume, output, ["rust", "scala", "python"], ["Rust"])
+    assert report.supported == ["python", "rust"]  # rust from the inventory only
+    assert "scala" not in report.supported and "scala" not in report.missing
+    assert report.missing == ["rust"] and report.score == 0.5
+    assert set(report.to_json()) == {"supported", "covered", "in_bullets", "missing", "score", "bullet_score"}
+
+
+def test_coverage_matches_aliases_and_defaults_to_full():
+    master = ResumeStructure(
+        experience=[Experience(id="e1", employer="A", title="SRE", bullets=[Bullet(id="e1b1", text="Ran k8s clusters.")])],
+        skills=["k8s"],
+    )
+    report = tailor.coverage(master, master, tailor.requirement_terms(None, "Kubernetes in production"))
+    assert report.covered == ["kubernetes"] and report.in_bullets == ["kubernetes"]
+    empty = tailor.coverage(master, master, ["scala"])
+    assert empty.supported == [] and empty.score == 1.0 and empty.bullet_score == 1.0

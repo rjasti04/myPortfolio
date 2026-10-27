@@ -312,3 +312,39 @@ async def test_the_system_key_is_not_blocked_by_exhausted_budget(async_client, b
     async with db_session() as db:
         profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
         assert profile.ai_daily_budget_usd == Decimal("5.00")
+
+
+@pytest.mark.asyncio
+async def test_a_key_failure_on_a_parse_is_not_retried_as_text(async_client, bedrock):
+    """The plain-text fallback is for a model that cannot read the document
+    block; a failed user key would fail again and be billed twice."""
+    account = await make_account(async_client, "aikey-parse-noretry")
+    await insert_ai_key(account.user_id, active=True)
+    bedrock["fail"] = "ai_key_throttled"
+    document_id = await make_master(async_client, account)  # its parse is deferred
+    calls_before = len(bedrock["calls"])
+
+    response = await async_client.post(f"/api/hunter/documents/{document_id}/parse", headers=account.headers)
+    assert response.status_code == 429 and response.json()["detail"] == "ai_key_throttled"
+    new_calls = bedrock["calls"][calls_before:]
+    assert len(new_calls) == 1 and new_calls[0]["documents"]
+    async with db_session() as db:
+        assert (await db.get(HunterDocument, uuid.UUID(document_id))).structured is None
+
+
+# --- Coverage: the tailored document records its requirement coverage --------------------
+
+
+@pytest.mark.asyncio
+async def test_a_tailored_document_stores_its_coverage(async_client, bedrock):
+    account = await make_account(async_client, "aikey-coverage")
+    await make_master(async_client, account)
+    application_id = await make_application(account.user_id)
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    async with db_session() as db:
+        application = await db.get(HunterApplication, application_id)
+        document = await db.get(HunterDocument, application.document_id)
+    report = document.verification["coverage"]
+    assert set(report) == {"supported", "covered", "in_bullets", "missing", "score", "bullet_score"}
+    assert 0.0 <= report["score"] <= 1.0 and 0.0 <= report["bullet_score"] <= 1.0
+    assert "kafka" in report["supported"]

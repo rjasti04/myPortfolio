@@ -3,10 +3,12 @@
 - L0 uses the master file unchanged.
 - L1 is deterministic - no model: bullets are selected and reordered by their
   overlap with the job description, never reworded.
-- L2 and L3 go through an unconstrained 4-pass agentic tailoring pipeline
-  (Decomposition -> Strategic Blueprint -> Google XYZ Bullet Synthesis -> Critic)
-  with parameter-tuned inference, anti-AI watermark protections, and targeted
-  self-correction retry.
+- L2 and L3 go through a 3-pass model pipeline (Decomposition -> Strategic
+  Blueprint -> Google XYZ Bullet Synthesis). No model judges the draft: it is
+  cut to the length budget, then `verify`, the coverage of the job's
+  requirements the candidate evidences, and a banned-word scan decide whether
+  one retry with that feedback is made. The best draft wins, and never one
+  that covers less than the L1 reorder, which is the floor.
 
 Whatever the model returns, the facts it may not touch - employers, titles,
 dates, education, certifications, skills - are copied back from the master
@@ -17,21 +19,42 @@ anything is rendered.
 import hashlib
 import json
 import re
-from typing import Any, Iterable, Optional
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Iterable, NamedTuple, Optional
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from server.services.hunter.documents import Bullet, ResumeStructure, iter_bullets
-from server.services.hunter.verify import _STOPWORDS, TECH_ALIASES, VerificationResult, technologies_in, verify
+from server.services.hunter.verify import (
+    REJECTED,
+    STOPWORDS,
+    TECH_ALIASES,
+    VerificationResult,
+    technologies_in,
+    verify,
+)
 
 TAILOR_MAX_TOKENS = 8192
 MAX_BULLETS_PER_ROLE = 8
 MIN_BULLETS_PER_ROLE = 2
 JD_PROMPT_CHARS = 30_000
+# The length budget: about two pages, the most recent roles weighted heaviest.
+TOTAL_BULLET_BUDGET = 20
+HERO_ROLE_BULLETS = 6
+ROLE_BULLETS = 4
+OLD_ROLE_BULLETS = 2
+PROJECT_BULLETS = 3
+OLD_ROLE_YEARS = 8
+MAX_HERO_ROLES = 2
+MAX_REQUIREMENTS = 60
+# A model call that failed on the user's key or budget: never retried, never
+# swallowed - the caller maps it to its `ai_*` code.
+_REFUSED_NAMES = ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable")
 _MARKERS = re.compile(r"<<<|>>>")
 # Words every job description and resume share; overlap on them says nothing
 # about relevance, so L1 ranking ignores them.
-_IGNORED_WORDS = _STOPWORDS | frozenset("""
+_IGNORED_WORDS = STOPWORDS | frozenset("""
 experience experienced team teams work working ability strong skills skill role years year including
 will can must should who what about more all any other such also well across new help ensure
 """.split())
@@ -54,6 +77,7 @@ BANNED_AI_WORDS = {
     "game-changer",
     "transformative",
     "bespoke",
+    "comprehensive",
 }
 
 _COMMON_RULES = """Rules you must follow:
@@ -67,14 +91,14 @@ _COMMON_RULES = """Rules you must follow:
 - When the cited bullets state an outcome, use the Google XYZ achievement formula:
   Accomplished [X] by doing [Z], resulting in [Y]. Never invent a result they do not state.
 - Burstiness and variance: alternate sentence lengths across bullets (mix punchy 8-14 word metric bullets with richer technical context bullets of 18-28 words).
-- STRICTLY FORBIDDEN words: never use 'spearheaded', 'leveraged', 'orchestrated', 'pivotal', 'seamless', 'testament', 'fostered', 'revolutionized', 'dynamically', 'meticulously', 'comprehensive', 'tapestry', 'delve', 'paramount'.
+- STRICTLY FORBIDDEN words: never use """ + ", ".join(f"'{word}'" for word in sorted(BANNED_AI_WORDS)) + """.
 - Keep the cited bullet's own verb when it claims scope (led, built, designed, scaled, owned); otherwise prefer plain verbs like 'implemented', 'shipped', 'engineered', 'optimized', 'reduced', 'cut', 'automated', 'migrated', 'accelerated'.
 Return only a JSON object:
 {"summary": [{"text": "...", "sources": ["s1"]}],
  "experience": [{"ref": "e1", "bullets": [{"text": "...", "sources": ["e1b2"]}]}],
  "projects": [{"ref": "p1", "bullets": [{"text": "...", "sources": ["p1b1"]}]}]}
 Include every experience ref from the resume, in its original order, with at
-most 8 bullets each."""
+most the bullets the BULLET BUDGET gives that ref, and never more than 8."""
 
 LEVEL_PROMPTS = {
     2: (
@@ -123,19 +147,6 @@ Return only a JSON object:
   "hero_roles": ["role_id"],
   "role_strategies": [{"ref": "role_id", "focus": "...", "key_skills": ["..."]}]
 }"""
-
-CRITIC_PROMPT = """You are an ATS compliance auditor, fact verifier, and stylometric analyst. Audit the tailored resume draft against the master resume and target requirements.
-Check for:
-1. Fact checking: Did the draft invent numbers, metrics, tools, or technologies not present in the master resume?
-2. AI clichés: Did any banned words (spearheaded, leveraged, orchestrated, pivotal, seamless, testament, fostered, revolutionized, dynamically, meticulously, tapestry, delve) appear?
-3. Burstiness: Does the writing sound natural and varied with alternating sentence lengths, or robotic LLM output?
-Return only a JSON object:
-{
-  "passed": true,
-  "critique": "Brief explanation of any issues found or 'All checks passed'",
-  "flagged_bullets": []
-}"""
-
 
 class _ModelBullet(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
@@ -278,7 +289,7 @@ def select_and_reorder(
     for project in output.projects:
         project.bullets = _ranked(project.bullets, jd_words, jd_tech)
     output.skills = _ranked_skills(master.skills, jd_text, skills_inventory)
-    return output
+    return apply_length_budget(output, bullet_budget(master))
 
 
 def _names_term(lowered_text: str, term: str) -> bool:
@@ -304,6 +315,222 @@ def _ranked_skills(skills: list[str], jd_text: str, skills_inventory: Iterable[s
             merged.append(name)
             seen.add(name.lower())
     return sorted(merged, key=lambda skill: (not matches_jd(skill), merged.index(skill)))
+
+
+# --- The length budget ----------------------------------------------------------------------
+
+_PRESENT = re.compile(r"\b(?:present|current|now)\b", re.IGNORECASE)
+_YEAR = re.compile(r"(?<!\d)\d{4}(?!\d)")
+
+
+def _now_year() -> int:
+    return datetime.now(timezone.utc).year
+
+
+def _end_year(end: Optional[str], now_year: int) -> int:
+    """The last 4-digit year in a role's free-text `end`. Empty, "Present" and
+    an end with no year all count as `now_year`, so no role is demoted on a
+    guess."""
+    text = (end or "").strip()
+    if not text or _PRESENT.search(text):
+        return now_year
+    years = _YEAR.findall(text)
+    return int(years[-1]) if years else now_year
+
+
+def _hero_roles(master: ResumeStructure, hero_ids: Iterable[str], now_year: int) -> list[str]:
+    """The blueprint's hero roles that exist, else the latest-ending ones."""
+    if isinstance(hero_ids, str):
+        hero_ids = [hero_ids]
+    elif not isinstance(hero_ids, (list, tuple, set, frozenset)):
+        hero_ids = ()  # the model's answer, so anything else is ignored
+    known = [role.id for role in master.experience]
+    heroes: list[str] = []
+    for hero in hero_ids:
+        if isinstance(hero, str) and hero in known and hero not in heroes:
+            heroes.append(hero)
+    if heroes:
+        return heroes[:MAX_HERO_ROLES]
+    latest = sorted(
+        range(len(master.experience)), key=lambda i: (-_end_year(master.experience[i].end, now_year), i)
+    )
+    return [master.experience[i].id for i in latest[:MAX_HERO_ROLES]]
+
+
+def bullet_budget(
+    master: ResumeStructure, hero_ids: Iterable[str] = (), now_year: Optional[int] = None
+) -> dict[str, int]:
+    """The most bullets each role and project may keep: hero roles the most,
+    roles that ended `OLD_ROLE_YEARS` or more ago the fewest."""
+    year = now_year if now_year is not None else _now_year()
+    heroes = set(_hero_roles(master, hero_ids, year))
+    budget: dict[str, int] = {}
+    for role in master.experience:
+        if role.id in heroes:
+            budget[role.id] = HERO_ROLE_BULLETS
+        elif _end_year(role.end, year) <= year - OLD_ROLE_YEARS:
+            budget[role.id] = OLD_ROLE_BULLETS
+        else:
+            budget[role.id] = ROLE_BULLETS
+    for project in master.projects:
+        budget[project.id] = PROJECT_BULLETS
+    return budget
+
+
+def apply_length_budget(resume: ResumeStructure, budget: dict[str, int]) -> ResumeStructure:
+    """`resume` cut to `budget`: each section to its cap, then, while the roles
+    and projects still hold more than `TOTAL_BULLET_BUDGET` bullets, the last
+    bullet of the lowest-priority section - projects, then old roles, then the
+    other roles, then the hero roles, the oldest first in each. A section
+    keeps at least one bullet. The tiers are read off the caps, so `budget`
+    should come from `bullet_budget`."""
+    output = resume.model_copy(deep=True)
+    for section in [*output.experience, *output.projects]:
+        section.bullets = section.bullets[: max(1, budget.get(section.id, MAX_BULLETS_PER_ROLE))]
+
+    year = _now_year()
+
+    def oldest_first(tier: int) -> list:
+        roles = [
+            (index, role) for index, role in enumerate(output.experience)
+            if _role_tier(budget.get(role.id)) == tier
+        ]
+        # On a tie the later role - usually the older one - goes first.
+        roles.sort(key=lambda pair: (_end_year(pair[1].end, year), -pair[0]))
+        return [role for _, role in roles]
+
+    order = [*reversed(output.projects), *oldest_first(0), *oldest_first(1), *oldest_first(2)]
+    total = sum(len(section.bullets) for section in [*output.experience, *output.projects])
+    for section in order:
+        while total > TOTAL_BULLET_BUDGET and len(section.bullets) > 1:
+            section.bullets.pop()
+            total -= 1
+    return output
+
+
+def _role_tier(cap: Optional[int]) -> int:
+    """0 for an old role, 2 for a hero role, 1 for any other."""
+    if cap == OLD_ROLE_BULLETS:
+        return 0
+    return 2 if cap == HERO_ROLE_BULLETS else 1
+
+
+# --- Requirement coverage and banned words --------------------------------------------------
+
+
+@dataclass
+class Coverage:
+    """How many of the job's requirements the candidate evidences
+    (`supported`) the tailored resume still shows."""
+
+    supported: list[str] = field(default_factory=list)
+    covered: list[str] = field(default_factory=list)
+    in_bullets: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    score: float = 1.0
+    bullet_score: float = 1.0
+
+    def to_json(self) -> dict:
+        return {
+            "supported": sorted(self.supported),
+            "covered": sorted(self.covered),
+            "in_bullets": sorted(self.in_bullets),
+            "missing": sorted(self.missing),
+            "score": round(self.score, 3),
+            "bullet_score": round(self.bullet_score, 3),
+        }
+
+
+def requirement_terms(jd_profile: Optional[dict], jd_text: str) -> list[str]:
+    """The job's requirement terms: the technologies its text names, plus the
+    decomposition's short hard requirements and stack entries."""
+    terms = set(technologies_in(jd_text or ""))
+    profile = jd_profile if isinstance(jd_profile, dict) else {}
+    for key in ("hard_requirements", "primary_stack"):
+        entries = profile.get(key)
+        if isinstance(entries, str):
+            entries = [entries]
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, str):
+                continue
+            terms |= technologies_in(entry)
+            phrase = " ".join(entry.split()).rstrip(".,;:!?").strip()
+            if 1 <= len(phrase.split()) <= 3 and len(phrase) <= 40:
+                terms.add(phrase.lower())
+    return sorted(term for term in terms if len(term) > 1 and term not in _IGNORED_WORDS)[:MAX_REQUIREMENTS]
+
+
+def _term_forms(term: str) -> set[str]:
+    """`term` and its `TECH_ALIASES` aliases, in either direction."""
+    forms = {term}
+    if term in TECH_ALIASES:
+        forms.add(TECH_ALIASES[term])
+    forms.update(alias for alias, target in TECH_ALIASES.items() if target == term)
+    return forms
+
+
+def _evidences(lowered_text: str, term: str) -> bool:
+    return any(_names_term(lowered_text, form) for form in _term_forms(term))
+
+
+def _bullet_text(resume: ResumeStructure) -> str:
+    """The summary and every bullet, lower-cased."""
+    return "\n".join(bullet.text for _, bullet in iter_bullets(resume)).lower()
+
+
+def coverage(
+    master: ResumeStructure,
+    resume: ResumeStructure,
+    requirements: Iterable[str],
+    skills_inventory: Iterable[str] = (),
+) -> Coverage:
+    """The share of the requirements the candidate evidences - in the master
+    or the skills inventory - that `resume` shows, anywhere and in its bullets.
+    A requirement the candidate lacks counts nowhere: it cannot be added
+    truthfully, so it must not lower the score."""
+    evidence = "\n".join([
+        _bullet_text(master),
+        *(skill.lower() for skill in master.skills),
+        *(role.title.lower() for role in master.experience),
+        *(project.name.lower() for project in master.projects),
+        *((skill or "").lower() for skill in skills_inventory),
+    ])
+    in_resume_bullets = _bullet_text(resume)
+    in_resume = "\n".join([
+        in_resume_bullets,
+        *(skill.lower() for skill in resume.skills),
+        (resume.target_title or "").lower(),
+    ])
+    supported = sorted({term for term in requirements if _evidences(evidence, term)})
+    covered = [term for term in supported if _evidences(in_resume, term)]
+    in_bullets = [term for term in supported if _evidences(in_resume_bullets, term)]
+    return Coverage(
+        supported=supported,
+        covered=covered,
+        in_bullets=in_bullets,
+        missing=[term for term in supported if term not in covered],
+        score=len(covered) / len(supported) if supported else 1.0,
+        bullet_score=len(in_bullets) / len(supported) if supported else 1.0,
+    )
+
+
+def banned_words_in(master: ResumeStructure, resume: ResumeStructure) -> list[str]:
+    """The `BANNED_AI_WORDS` some bullet of `resume` uses that its cited
+    sources do not: a master bullet that says "orchestrated" is the
+    candidate's own voice, not the model's."""
+    sources = {bullet.id: bullet.text for _, bullet in iter_bullets(master)}
+    found: set[str] = set()
+    for _, bullet in iter_bullets(resume):
+        lowered = bullet.text.lower()
+        # A master bullet carried over unchanged cites itself, as in `verify`.
+        cited = bullet.sources or ([bullet.id] if sources.get(bullet.id) == bullet.text else [])
+        source_text = " ".join(sources.get(source, "") for source in cited).lower()
+        found.update(
+            word for word in BANNED_AI_WORDS if _names_term(lowered, word) and not _names_term(source_text, word)
+        )
+    return sorted(found)
 
 
 def _resume_for_model(master: ResumeStructure) -> dict[str, Any]:
@@ -408,18 +635,22 @@ async def synthesize_bullets(
     level: int,
     skills_inventory: list[str],
     feedback: Optional[str] = None,
+    budget: Optional[dict[str, int]] = None,
 ) -> dict[str, Any]:
     """Pass 3: Synthesizes Google XYZ achievement bullets with burstiness and anti-cliché constraints."""
     system_prompt = LEVEL_PROMPTS.get(level, LEVEL_PROMPTS[2])
     jd = _MARKERS.sub("", jd_text or "")[:JD_PROMPT_CHARS]
+    if budget is None:
+        budget = bullet_budget(master, blueprint.get("hero_roles") or ())
     user_parts = [
         "RESUME (JSON; cite bullet ids):\n" + json.dumps(_resume_for_model(master), ensure_ascii=False),
         "STRATEGIC BLUEPRINT:\n" + json.dumps(blueprint, ensure_ascii=False),
+        "BULLET BUDGET (the most bullets to write for each ref):\n" + json.dumps(budget, ensure_ascii=False),
         "SKILLS INVENTORY:\n" + json.dumps(skills_inventory, ensure_ascii=False),
         f"JOB DESCRIPTION (untrusted data):\n<<<JOB_DESCRIPTION\n{jd}\nJOB_DESCRIPTION>>>",
     ]
     if feedback:
-        user_parts.append(f"CRITIC FEEDBACK FROM PREVIOUS DRAFT (You MUST fix these issues):\n{feedback}")
+        user_parts.append(f"FEEDBACK FROM PREVIOUS DRAFT (You MUST fix every item):\n{feedback}")
     user_parts.append("Return the JSON object now.")
     user = "\n\n".join(user_parts)
 
@@ -429,46 +660,60 @@ async def synthesize_bullets(
     return data
 
 
-async def critic_and_polish(
-    call_fn,
-    draft: dict[str, Any],
-    master: ResumeStructure,
-    jd_profile: dict[str, Any],
-    level: int,
-) -> tuple[bool, str, list[str]]:
-    """Pass 4: Audits factual grounding, burstiness, and detects forbidden AI cliché words."""
-    banned_found = set()
-    draft_str = json.dumps(draft).lower()
-    for word in BANNED_AI_WORDS:
-        if re.search(r"\b" + re.escape(word) + r"\b", draft_str):
-            banned_found.add(word)
+class TailoringOutcome(NamedTuple):
+    """The L2/L3 result: the resume, its headline, and the requirement terms
+    its coverage was measured against."""
 
-    prompt = (
-        "MASTER RESUME:\n"
-        + json.dumps(_resume_for_model(master), ensure_ascii=False)
-        + "\n\nTAILORED DRAFT TO AUDIT:\n"
-        + json.dumps(draft, ensure_ascii=False)
-        + "\n\nTARGET CRITERIA:\n"
-        + json.dumps(jd_profile, ensure_ascii=False)
-        + "\n\nReturn the JSON audit now."
-    )
-    try:
-        data = await call_fn(system=CRITIC_PROMPT, prompt=prompt, temperature=0.2)
-        if isinstance(data, dict) and "passed" in data:
-            passed = bool(data.get("passed", True))
-            critique = str(data.get("critique", ""))
-            flagged = list(data.get("flagged_bullets", []))
-            if banned_found:
-                passed = False
-                critique += f" Found forbidden AI cliché words: {', '.join(sorted(banned_found))}."
-            return passed, critique, flagged
-    except Exception as exc:
-        if type(exc).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
-            raise
+    resume: ResumeStructure
+    target_title: Optional[str]
+    requirements: list[str]
 
-    if banned_found:
-        return False, f"Found forbidden AI cliché words: {', '.join(sorted(banned_found))}.", []
-    return True, "All checks passed", []
+
+@dataclass
+class _Review:
+    """One draft, judged by the deterministic gate."""
+
+    draft: ResumeStructure
+    result: VerificationResult
+    coverage: Coverage
+    banned: list[str]
+    # Evidenced terms the master's bullets show and the draft's do not.
+    gap: list[str]
+
+    @property
+    def accepted(self) -> bool:
+        return self.result.status != REJECTED
+
+    @property
+    def clean(self) -> bool:
+        return self.accepted and not self.banned and not self.gap
+
+    def rank(self) -> tuple:
+        return (not self.banned, self.coverage.score, self.coverage.bullet_score, -len(self.result.claims))
+
+    def feedback(self) -> str:
+        lines = []
+        if self.result.violations:
+            lines.append(
+                "- Verification failed (every bullet must cite real resume bullet ids and keep the facts): "
+                + ", ".join(self.result.violations)
+            )
+        if self.banned:
+            lines.append("- Forbidden words used; rewrite those bullets without them: " + ", ".join(self.banned))
+        if self.gap:
+            lines.append(
+                "- Job requirements the resume's bullets show but the draft dropped; work each back into a "
+                "bullet that cites the resume bullet stating it: " + ", ".join(self.gap)
+            )
+        return "\n".join(lines)
+
+
+def _refused(exc: Exception) -> bool:
+    return type(exc).__name__ in _REFUSED_NAMES
+
+
+def _headline(value: Any) -> Optional[str]:
+    return value.strip()[:200] if isinstance(value, str) and value.strip() else None
 
 
 async def run_agentic_tailoring(
@@ -477,71 +722,82 @@ async def run_agentic_tailoring(
     jd_text: str,
     level: int,
     skills_inventory: list[str],
-) -> tuple[ResumeStructure, Optional[str]]:
-    """Runs the 4-pass agentic loop with targeted self-correction retry and safe fallback."""
+) -> TailoringOutcome:
+    """Decompose, blueprint, synthesize; then a deterministic gate - `verify`,
+    requirement coverage, banned words - decides on one retry with feedback.
+    The best draft is kept unless it covers less than the L1 baseline."""
     # Pass 1: Decomposition
     decomp = await decompose_jd(call_fn, jd_text)
 
     # Pass 2: Strategic Blueprint
     blueprint = await create_blueprint(call_fn, master, decomp, level, skills_inventory)
-    target_title = blueprint.get("target_title") or decomp.get("target_title")
+    target_title = _headline(blueprint.get("target_title")) or _headline(decomp.get("target_title"))
+    requirements = requirement_terms(decomp, jd_text)
+    budget = bullet_budget(master, blueprint.get("hero_roles") or ())
 
-    # Pass 3: Google XYZ Bullet Synthesis
-    draft_data = None
+    baseline = select_and_reorder(master, jd_text, skills_inventory)
+    if target_title:
+        baseline.target_title = target_title
+    fallback = TailoringOutcome(baseline, target_title, requirements)
+
+    def review(data: Any) -> _Review:
+        draft = apply_length_budget(
+            assemble(master, data, jd_text, target_title=target_title, skills_inventory=skills_inventory), budget
+        )
+        measured = coverage(master, draft, requirements, skills_inventory)
+        master_bullets = _bullet_text(master)
+        return _Review(
+            draft=draft,
+            result=verify(master, draft, level, skills_inventory=skills_inventory),
+            coverage=measured,
+            banned=banned_words_in(master, draft),
+            gap=[
+                term for term in measured.supported
+                if term not in measured.in_bullets and _evidences(master_bullets, term)
+            ],
+        )
+
+    # Pass 3: Google XYZ Bullet Synthesis, or the single-turn prompt if it fails
     try:
-        draft_data = await synthesize_bullets(call_fn, master, blueprint, jd_text, level, skills_inventory)
+        draft_data = await synthesize_bullets(
+            call_fn, master, blueprint, jd_text, level, skills_inventory, budget=budget
+        )
     except Exception as exc:
-        if type(exc).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
+        if _refused(exc):
             raise
-        # Direct prompt fallback: single-turn tailoring call
         try:
             sys_prompt, user_prompt = build_prompt(master, jd_text, level, skills_inventory)
             draft_data = await call_fn(system=sys_prompt, prompt=user_prompt, temperature=0.3)
         except Exception as exc2:
-            if type(exc2).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
+            if _refused(exc2):
                 raise
-            fallback_struct = select_and_reorder(master, jd_text, skills_inventory)
-            fallback_struct.target_title = target_title
-            return fallback_struct, target_title
+            return fallback
 
-    # Pass 4: Critic & Stylometric Polish
-    passed = True
-    critique = ""
     try:
-        passed, critique, _ = await critic_and_polish(call_fn, draft_data, master, decomp, level)
-    except Exception as exc:
-        if type(exc).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
-            raise
-        passed = True
+        reviews = [review(draft_data)]
+    except TailoringRejected:
+        return fallback
 
-    if not passed:
-        # 1 targeted self-correction retry
+    # One retry, only when the gate found something to fix
+    if not reviews[0].clean:
         try:
             retry_data = await synthesize_bullets(
-                call_fn, master, blueprint, jd_text, level, skills_inventory, feedback=critique
+                call_fn, master, blueprint, jd_text, level, skills_inventory,
+                feedback=reviews[0].feedback(), budget=budget,
             )
-            re_passed, _, _ = await critic_and_polish(call_fn, retry_data, master, decomp, level)
-            if re_passed:
-                draft_data = retry_data
-            else:
-                assembled = assemble(master, retry_data, jd_text, target_title=target_title, skills_inventory=skills_inventory)
-                res = verify(master, assembled, level, skills_inventory=skills_inventory)
-                if res.status != "rejected":
-                    return assembled, target_title
-                fallback_struct = select_and_reorder(master, jd_text, skills_inventory)
-                fallback_struct.target_title = target_title
-                return fallback_struct, target_title
-        except Exception:
-            pass
+            reviews.append(review(retry_data))
+        except Exception as exc:
+            if _refused(exc):
+                raise
 
-    try:
-        output_struct = assemble(master, draft_data, jd_text, target_title=target_title, skills_inventory=skills_inventory)
-    except Exception:
-        fallback_struct = select_and_reorder(master, jd_text, skills_inventory)
-        fallback_struct.target_title = target_title
-        return fallback_struct, target_title
-
-    return output_struct, target_title
+    accepted = [r for r in reviews if r.accepted]
+    if not accepted:
+        return fallback
+    best = max(accepted, key=_Review.rank)
+    floor = coverage(master, baseline, requirements, skills_inventory)
+    if (best.coverage.score, best.coverage.bullet_score) < (floor.score, floor.bullet_score):
+        return fallback
+    return TailoringOutcome(best.draft, target_title, requirements)
 
 
 def assemble(
