@@ -351,7 +351,10 @@ const BUDGETS_KIB = { js: 442, css: 350 };
    accessible combobox/listbox select component with floating popover menus,
    checkmarks, and full two-way sync took Hunter JS to 294.2 KiB.
    Same rule (round up to next 2 KiB + 4 KiB): 300 KiB JS. */
-const HUNTER_BUDGETS_KIB = { js: 300, css: 54 };
+/* Hunter review-card Job match block (2026-10-27, spec 2026-10-27-hunter-
+   tailoring-followups R11): measured 297.1 KiB JS and 53.5 KiB CSS.
+   Same rule (round up to next 2 KiB + 4 KiB): 302 KiB JS, 58 KiB CSS. */
+const HUNTER_BUDGETS_KIB = { js: 302, css: 58 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

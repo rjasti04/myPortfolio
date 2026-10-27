@@ -11,6 +11,7 @@ and activation swaps in one transaction. A locked document is evidence of what
 an application sent and is never updated or deleted.
 """
 
+import asyncio
 import hashlib
 import io
 import json
@@ -542,18 +543,69 @@ def docx_text(content: bytes) -> str:
     return "\n".join(p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip())
 
 
+# A Flate stream that inflates past this is dropped. Equal to
+# `render.MAX_STREAM_BYTES`; render imports this module, so it is not shared.
+MAX_STREAM_BYTES = 8 * 1024 * 1024
+# The whole file's inflated streams share one allowance, and the text kept is
+# capped too: many small bombs must not add up to what one large one may not.
+MAX_TOTAL_INFLATED_BYTES = MAX_STREAM_BYTES
+MAX_TEXT_CHARS = 200_000
+# Inflation runs in chunks of this size, each charged as it is produced, so an
+# attempt that fails partway has still paid for what it inflated.
+INFLATE_CHUNK_BYTES = 64 * 1024
+
+
+def _inflate(data: bytes, wbits: int, limit: int) -> tuple[Optional[bytes], int, bool]:
+    """(the inflated stream or None, bytes inflated, whether it ran past
+    `limit`). None is a stream this form cannot read: corrupt or truncated.
+    `max_length` is never 0 here, which zlib reads as "no limit"."""
+    inflater = zlib.decompressobj(wbits)
+    parts: list[bytes] = []
+    spent = 0
+    pending = data
+    try:
+        while True:
+            room = min(INFLATE_CHUNK_BYTES, limit - spent)
+            if room <= 0:
+                return None, spent, True
+            chunk = inflater.decompress(pending, room)
+            spent += len(chunk)
+            parts.append(chunk)
+            if inflater.eof:
+                return b"".join(parts), spent, False
+            pending = inflater.unconsumed_tail
+            if not pending and len(chunk) < room:
+                return None, spent, False
+    except zlib.error:
+        return None, spent, False
+
+
 def extract_pdf_text(data: bytes) -> str:
     """Extract plain text from PDF stream objects without external dependencies."""
     text_chunks: list[str] = []
+    kept = 0
+    allowance = MAX_TOTAL_INFLATED_BYTES
     for match in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", data, re.DOTALL):
+        if allowance <= 0 or kept >= MAX_TEXT_CHARS:
+            break
         stream_data = match.group(1)
         decompressed = None
         for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS, 32 + zlib.MAX_WBITS):
-            try:
-                decompressed = zlib.decompress(stream_data, wbits)
+            if allowance <= 0:
+                decompressed = b""
                 break
-            except Exception:
-                pass
+            # Every attempt spends the allowance, kept, failed or not: inflating
+            # and discarding is the cost a bomb imposes.
+            inflated, spent, over = _inflate(stream_data, wbits, min(MAX_STREAM_BYTES, allowance))
+            allowance -= spent
+            if over:
+                # Inflates past the cap: a bomb, not a resume. Dropped.
+                decompressed = b""
+                break
+            if inflated is not None:
+                decompressed = inflated
+                break
+            # Corrupt or truncated in this form: try the next.
         if decompressed is None:
             decompressed = stream_data
 
@@ -561,8 +613,9 @@ def extract_pdf_text(data: bytes) -> str:
             raw = m.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
             try:
                 txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
-                if txt:
+                if txt and kept < MAX_TEXT_CHARS:
                     text_chunks.append(txt)
+                    kept += len(txt)
             except Exception:
                 pass
         for tj_arr in re.finditer(rb"\[(.*?)\]\s*TJ", decompressed, re.DOTALL):
@@ -570,12 +623,13 @@ def extract_pdf_text(data: bytes) -> str:
                 raw = part.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
                 try:
                     txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
-                    if txt:
+                    if txt and kept < MAX_TEXT_CHARS:
                         text_chunks.append(txt)
+                        kept += len(txt)
                 except Exception:
                     pass
 
-    return " ".join(text_chunks).strip()
+    return " ".join(text_chunks).strip()[:MAX_TEXT_CHARS]
 
 
 def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **kwargs) -> DocumentOut:
@@ -654,9 +708,9 @@ async def update_target_title(
     struct.target_title = target_title.strip()[:200]
 
     if document.mime == "application/pdf":
-        new_content = render.render_pdf(struct)
+        new_content = await asyncio.to_thread(render.render_pdf, struct)
     else:
-        new_content = render.render_docx(struct)
+        new_content = await asyncio.to_thread(render.render_docx, struct)
 
     document.structured = struct.model_dump(mode="json")
     document.content = new_content
@@ -678,7 +732,11 @@ async def upload(
     if not content:
         raise unprocessable("empty_file")
     mime, content = _sniff(content)
-    text_plain = docx_text(content) if mime == DOCX_MIME else (extract_pdf_text(content) or None)
+    # CPU-bound parsing of an uploaded file runs off the event loop.
+    if mime == DOCX_MIME:
+        text_plain = await asyncio.to_thread(docx_text, content)
+    else:
+        text_plain = await asyncio.to_thread(extract_pdf_text, content) or None
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -1001,9 +1059,9 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
         except Exception as exc:
             text = document.text_plain
             if not text and document.mime == DOCX_MIME:
-                text = docx_text(document.content)
+                text = await asyncio.to_thread(docx_text, document.content)
             elif not text and document.mime == PDF_MIME:
-                text = extract_pdf_text(document.content)
+                text = await asyncio.to_thread(extract_pdf_text, document.content)
             if text and len(text.strip()) > 30:
                 logger.info("hunter_resume_parse_fallback_to_text", user_id=str(user.id), reason=type(exc).__name__)
                 return await bedrock_module.bedrock_service.converse_json(

@@ -1109,6 +1109,51 @@ select.hunter-input option {
   font-weight: var(--weight-semibold);
 }
 
+/* R11: the Job match block between the diff bar and the diff. Terms wrap as
+   chips, so a long list reflows at phone width rather than scrolling. */
+.hunter-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-xs);
+  background: var(--wash-sink);
+}
+
+.hunter-coverage-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.hunter-coverage-line {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.hunter-coverage-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hunter-coverage-missing li {
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-3xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
 .hunter-diff,
 .hunter-answers,
 .hunter-events {

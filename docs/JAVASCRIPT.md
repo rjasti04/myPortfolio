@@ -1929,7 +1929,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,084 lines)
+### `hunter-review.js` (1,121 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1963,7 +1963,14 @@ telling the user to submit by hand. These are tested in
 `frontend/tests/hunter-review.test.js` under "Phase 2 states (R85)".
 
 Below it: changed diff items labelled by `section_label`, unchanged ones in a closed
-`<details>`; a tick per unverified claim, with a live "x of y claims confirmed", gating
+`<details>`. Directly after the diff bar in "Resume changes", a Job match block
+(`section.hunter-coverage`) reads `package.verification.coverage`: "Covers N of M job
+requirements you have (P%)" (N `covered`, M `supported`, P `round(score × 100)`, falling
+back to N/M when `score` is not finite), or "Covers all M job requirements you have"
+when nothing is missing; otherwise a `ul.hunter-coverage-missing` lists each missing term
+via `textContent` with a hint to add any the user truly has to the skills inventory and
+re-tailor. It is not rendered when coverage is absent or `supported` is empty. Then a tick
+per unverified claim, with a live "x of y claims confirmed", gating
 Approve; planned answers badged by source, special ones fetched only on click. Flags,
 claim reasons, vendors and event types (`EVENT_TYPES`, which now includes the lease,
 submit-click, auto-approval and consent events) are worded through `hunter-labels.js`;

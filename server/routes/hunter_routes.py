@@ -14,6 +14,7 @@ the PKCE verifier and the account's own address
 Every query is scoped to the caller's `user_id`; another user's id is a 404.
 """
 
+import asyncio
 from datetime import date
 from typing import Optional
 from uuid import UUID
@@ -317,11 +318,11 @@ async def download_document(
         base_name = filename.rsplit(".", 1)[0]
         fmt = format.lower().strip()
         if fmt == "pdf" and document.mime != "application/pdf":
-            content = render.render_pdf(struct)
+            content = await asyncio.to_thread(render.render_pdf, struct)
             mime = "application/pdf"
             filename = f"{base_name}.pdf"
         elif fmt == "docx" and document.mime != documents_service.DOCX_MIME:
-            content = render.render_docx(struct)
+            content = await asyncio.to_thread(render.render_docx, struct)
             mime = documents_service.DOCX_MIME
             filename = f"{base_name}.docx"
 

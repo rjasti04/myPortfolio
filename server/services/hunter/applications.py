@@ -17,6 +17,7 @@ next slot the pace allows instead; the user can unschedule it, resolve a
 `submit_uncertain` one, or move a card on the board (R67, R82).
 """
 
+import asyncio
 import hashlib
 import json
 import re
@@ -240,7 +241,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                     {"id": c["id"], "bullet_id": c.get("bullet_id"), "text": c["text"], "reason": c["reason"]}
                     for c in application.unverified_claims or []
                 ],
-                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags")},
+                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags", "coverage")},
                 target_title=(document.structured or {}).get("target_title") if isinstance(document.structured, dict) else None,
             )
     events = (
@@ -369,10 +370,11 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.Tailor
     max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
     async def call(target):
-        last_result = None
+        # Every converse_json of the run is metered, not just the last: a run
+        # makes three to five calls (decompose, blueprint, synthesis, retry).
+        results = []
 
         async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.2, top_p: Optional[float] = None):
-            nonlocal last_result
             res = await bedrock_module.bedrock_service.converse_json(
                 [{"role": "user", "content": prompt}],
                 max_tokens=max_tokens,
@@ -381,21 +383,27 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.Tailor
                 temperature=temperature,
                 top_p=top_p,
             )
-            last_result = res
+            results.append(res)
             return res.data
 
-        outcome = await tailor.run_agentic_tailoring(
-            call_fn,
-            master,
-            jd_text,
-            level,
-            [s.get("name", "") for s in profile.skills_inventory or []],
-        )
+        try:
+            outcome = await tailor.run_agentic_tailoring(
+                call_fn,
+                master,
+                jd_text,
+                level,
+                [s.get("name", "") for s in profile.skills_inventory or []],
+            )
+        except Exception as exc:
+            # The calls that returned were billed even though the run failed;
+            # `budget.run_metered` meters them from here.
+            exc.metered = (sum(r.input_tokens for r in results), sum(r.output_tokens for r in results))
+            raise
         return bedrock_module.ConverseJSONResult(
             data=outcome,
-            input_tokens=last_result.input_tokens if last_result else 1000,
-            output_tokens=last_result.output_tokens if last_result else 500,
-            model_id=last_result.model_id if last_result else "agentic-tailor",
+            input_tokens=sum(r.input_tokens for r in results) if results else 1000,
+            output_tokens=sum(r.output_tokens for r in results) if results else 500,
+            model_id=results[-1].model_id if results else "agentic-tailor",
         )
 
     estimate = budget.estimate_micro(len(jd_text) + 2000, max_tokens)
@@ -482,10 +490,10 @@ async def tailor_application(
                     master_fingerprint=master.immutable_fingerprint,
                 )
             if getattr(profile, "preferred_format", "pdf") == "pdf":
-                content = render.render_pdf(output_struct)
+                content = await asyncio.to_thread(render.render_pdf, output_struct)
                 mime, filename = "application/pdf", "resume.pdf"
             else:
-                content = render.render_docx(output_struct)
+                content = await asyncio.to_thread(render.render_docx, output_struct)
                 mime, filename = documents_service.DOCX_MIME, "resume.docx"
     except budget.REFUSED as exc:
         if isinstance(exc, budget.ai_keys.AIKeyFailed):

@@ -38,12 +38,15 @@ HUNTER = Path(__file__).resolve().parents[3] / "server" / "services" / "hunter"
 @pytest.fixture
 def bedrock(monkeypatch):
     """Stubbed `converse_json`. `state["fail"]` is an `ai_key_*` code a
-    user-key call raises; System-key calls always answer."""
-    state = {"calls": [], "fail": None}
+    user-key call raises - every one, or with `state["fail_from"]` = N only
+    the Nth user-key call onwards; System-key calls always answer."""
+    state = {"calls": [], "fail": None, "fail_from": None, "key_calls": 0}
 
     async def converse_json(messages, *, max_tokens, documents=None, system=None, target=None, **kwargs):
         state["calls"].append({"target": target, "documents": documents, "max_tokens": max_tokens, **kwargs})
-        if target is not None and state["fail"]:
+        if target is not None:
+            state["key_calls"] += 1
+        if target is not None and state["fail"] and state["key_calls"] >= (state["fail_from"] or 1):
             raise BedrockKeyError(state["fail"])
         if documents:
             data = copy.deepcopy(SAMPLE_RESUME)
@@ -204,9 +207,33 @@ async def test_a_key_call_skips_the_budget_and_counts_on_the_key(async_client, b
 
     application_id = await make_application(account.user_id)
     assert (await _tailor(async_client, account, application_id)).status_code == 200
+    # One metered call for the run, whose tokens are every tailoring call's sum.
+    tailoring_calls = len(bedrock["calls"]) - 1
     row = await _key(key_id)
-    assert (row.calls, row.input_tokens, row.output_tokens) == (2, 2000, 1000)
+    assert (row.calls, row.input_tokens, row.output_tokens) == (
+        2, 1000 + 1000 * tailoring_calls, 500 + 500 * tailoring_calls
+    )
     assert await _usage(account.user_id) == []
+
+
+@pytest.mark.asyncio
+async def test_every_tailoring_call_is_metered_on_the_key(async_client, bedrock):
+    # 2026-10-27 R9: the run's 3-5 converse_json calls all reach the key's counters.
+    account = await make_account(async_client, "aikey-meter")
+    await make_master(async_client, account)  # parsed on the System key
+    key_id = await insert_ai_key(account.user_id, active=True)
+    before = await _key(key_id)
+    calls_before = len(bedrock["calls"])
+    application_id = await make_application(account.user_id)
+
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    tailoring = bedrock["calls"][calls_before:]
+    n = len(tailoring)
+    assert n >= 3 and all(call["target"] is not None and call["target"].key_id == key_id for call in tailoring)
+    after = await _key(key_id)
+    assert after.input_tokens - before.input_tokens == 1000 * n
+    assert after.output_tokens - before.output_tokens == 500 * n
+    assert after.calls - before.calls == 1
 
 
 # --- R15: fail with a code, never on the System key ----------------------------------------
@@ -234,6 +261,76 @@ async def test_a_key_failure_blocks_tailoring_with_its_code(async_client, bedroc
     after_parse = bedrock["calls"][1:]
     assert len(after_parse) == 1 and after_parse[0]["target"] is not None
     assert [(u.calls, u.spent_micro_usd) for u in await _usage(account.user_id)] == usage_before
+
+
+@pytest.mark.asyncio
+async def test_a_key_failure_partway_still_meters_the_calls_that_returned(async_client, bedrock):
+    # Round 2 R17: decompose and blueprint answer, the synthesis fails on the key.
+    account = await make_account(async_client, "aikey-partial")
+    await make_master(async_client, account)  # parsed on the System key
+    key_id = await insert_ai_key(account.user_id, active=True)
+    before = await _key(key_id)
+    bedrock["fail"], bedrock["fail_from"] = "ai_key_throttled", 3
+    application_id = await make_application(account.user_id)
+
+    response = await _tailor(async_client, account, application_id)
+    assert response.status_code == 429 and response.json()["detail"] == "ai_key_throttled"
+    assert bedrock["key_calls"] == 3
+    after = await _key(key_id)
+    assert after.input_tokens - before.input_tokens == 1000 * 2
+    assert after.output_tokens - before.output_tokens == 500 * 2
+    assert after.last_error == "ai_key_throttled"
+    assert await _block_reason(application_id) == "ai_key_throttled"
+
+
+@pytest.mark.asyncio
+async def test_a_system_key_failure_partway_settles_more_than_the_estimate(async_client):
+    # Round 2 R17: the failure settles the calls that returned plus the one-call estimate.
+    account = await make_account(async_client, "sys-partial")
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        profile = await profile_service.get_or_create(db, user)
+        estimate = budget.estimate_micro(1000, 500)
+        metered = (3000, 1500)
+
+        async def call(target):
+            assert target is None
+            exc = RuntimeError("synthesis failed")
+            exc.metered = metered
+            raise exc
+
+        with pytest.raises(RuntimeError):
+            await budget.run_metered(db, profile, estimate, call)
+    estimated_in, estimated_out = budget._estimate_tokens(estimate)
+    [usage] = await _usage(account.user_id)
+    assert (usage.input_tokens, usage.output_tokens) == (3000 + estimated_in, 1500 + estimated_out)
+    assert usage.spent_micro_usd == budget.cost_micro(3000 + estimated_in, 1500 + estimated_out)
+    assert usage.spent_micro_usd > budget.cost_micro(*budget._estimate_tokens(estimate))
+    assert usage.reserved_micro_usd == 0
+
+
+@pytest.mark.asyncio
+async def test_a_non_key_failure_partway_still_meters_the_key(async_client):
+    # The user-key twin of the test above: a failure that is not the key's still
+    # counts the calls that returned, and leaves no key error behind.
+    account = await make_account(async_client, "key-partial-other")
+    key_id = await insert_ai_key(account.user_id, active=True)
+    before = await _key(key_id)
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        profile = await profile_service.get_or_create(db, user)
+
+        async def call(target):
+            assert target is not None and target.key_id == key_id
+            exc = RuntimeError("assembly bug")
+            exc.metered = (2000, 1000)
+            raise exc
+
+        with pytest.raises(RuntimeError):
+            await budget.run_metered(db, profile, 1, call)
+    after = await _key(key_id)
+    assert (after.input_tokens - before.input_tokens, after.output_tokens - before.output_tokens) == (2000, 1000)
+    assert after.last_error is None
 
 
 @pytest.mark.asyncio
@@ -348,3 +445,31 @@ async def test_a_tailored_document_stores_its_coverage(async_client, bedrock):
     assert set(report) == {"supported", "covered", "in_bullets", "missing", "score", "bullet_score"}
     assert 0.0 <= report["score"] <= 1.0 and 0.0 <= report["bullet_score"] <= 1.0
     assert "kafka" in report["supported"]
+
+
+@pytest.mark.asyncio
+async def test_the_application_detail_exposes_coverage(async_client, bedrock):
+    # 2026-10-27 R10: the review card reads coverage from package.verification.
+    account = await make_account(async_client, "aikey-coverage-out")
+    await make_master(async_client, account)
+    application_id = await make_application(account.user_id)
+    assert (await _tailor(async_client, account, application_id)).status_code == 200
+    response = await async_client.get(f"/api/hunter/applications/{application_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    report = response.json()["package"]["verification"]["coverage"]
+    assert set(report) == {"supported", "covered", "in_bullets", "missing", "score", "bullet_score"}
+    assert "kafka" in report["supported"]
+
+
+@pytest.mark.asyncio
+async def test_a_package_without_coverage_reports_none(async_client, bedrock):
+    # L0 sends the master as-is: nothing measured, so coverage is null, not absent.
+    account = await make_account(async_client, "aikey-coverage-l0")
+    await make_master(async_client, account)
+    application_id = await make_application(account.user_id)
+    response = await async_client.post(
+        f"/api/hunter/applications/{application_id}/tailor", json={"rewrite_level": 0}, headers=account.headers
+    )
+    assert response.status_code == 200, response.text
+    verification = response.json()["package"]["verification"]
+    assert "coverage" in verification and verification["coverage"] is None

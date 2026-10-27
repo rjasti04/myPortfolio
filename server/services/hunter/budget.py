@@ -215,11 +215,14 @@ async def run_metered(
         raise SlotUnavailable()
     try:
         result = await call(None)
-    except Exception:
+    except Exception as exc:
         await slot.release()
         # Bedrock may have billed a failed call; the estimate is the honest
-        # upper bound, so it is recorded as spent rather than dropped.
-        await settle(db, reservation, *_estimate_tokens(estimate))
+        # upper bound, so it is recorded as spent rather than dropped. A
+        # multi-call run that failed partway adds the calls that returned.
+        metered_in, metered_out = _metered(exc)
+        estimated_in, estimated_out = _estimate_tokens(estimate)
+        await settle(db, reservation, metered_in + estimated_in, metered_out + estimated_out)
         raise
     await slot.release()
     await settle(db, reservation, result.input_tokens, result.output_tokens)
@@ -237,14 +240,38 @@ async def _run_on_user_key(db: AsyncSession, target: BedrockTarget, call, needs_
         result = await call(target)
     except BedrockKeyError as exc:
         await slot.release()
+        # The calls that returned before the failure, counted first: record_use
+        # clears last_error, so the failure has to be the last word on the row.
+        metered = _metered(exc)
+        if any(metered):
+            await ai_keys.record_use(db, target.key_id, *metered)
         await ai_keys.record_error(db, target.key_id, exc.code)
         raise ai_keys.AIKeyFailed(exc.code) from None
+    except Exception as exc:
+        await slot.release()
+        # Not the key's fault, but the calls that returned were still billed to it.
+        metered = _metered(exc)
+        if any(metered):
+            await ai_keys.record_use(db, target.key_id, *metered)
+        raise
     except BaseException:
         await slot.release()
         raise
     await slot.release()
     await ai_keys.record_use(db, target.key_id, result.input_tokens, result.output_tokens)
     return result
+
+
+def _metered(exc: BaseException) -> tuple[int, int]:
+    """The (input, output) tokens a failed multi-call run attached to its
+    exception as `metered` - the calls that did return - or (0, 0)."""
+    metered = getattr(exc, "metered", None)
+    if not isinstance(metered, tuple) or len(metered) != 2:
+        return 0, 0
+    try:
+        return max(int(metered[0]), 0), max(int(metered[1]), 0)
+    except (TypeError, ValueError):
+        return 0, 0
 
 
 def _estimate_tokens(estimate: int) -> tuple[int, int]:

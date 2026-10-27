@@ -453,6 +453,41 @@ export function createReview(root, ctx) {
     return bar;
   }
 
+  /* R11: how much of the job's requirements the tailored resume covers. The
+     terms come from the job description, so they reach the DOM only as
+     textContent. Nothing renders when the package has no coverage or the job
+     names nothing the user has. */
+  function renderCoverage(pkg) {
+    const coverage = pkg.verification?.coverage;
+    const supported = Array.isArray(coverage?.supported) ? coverage.supported : [];
+    if (!supported.length) return null;
+    const covered = Array.isArray(coverage.covered) ? coverage.covered : [];
+    const missing = Array.isArray(coverage.missing) ? coverage.missing : [];
+    const total = supported.length;
+    const section = el("section", "hunter-coverage");
+    section.appendChild(el("h4", "hunter-coverage-title", "Job match"));
+    if (missing.length) {
+      const ratio = Number.isFinite(coverage.score) ? coverage.score : covered.length / total;
+      section.appendChild(
+        el(
+          "p",
+          "hunter-coverage-line",
+          `Covers ${covered.length} of ${total} job requirements you have (${Math.round(ratio * 100)}%)`
+        )
+      );
+      const list = el("ul", "hunter-coverage-missing");
+      list.setAttribute("aria-label", "Requirements not in this resume");
+      for (const term of missing) list.appendChild(el("li", "", String(term)));
+      section.append(
+        list,
+        el("p", "hunter-hint", "Add any you truly have to your skills inventory, then re-tailor.")
+      );
+    } else {
+      section.appendChild(el("p", "hunter-coverage-line", `Covers all ${total} job requirements you have`));
+    }
+    return section;
+  }
+
   function renderDiff(pkg) {
     const section = el("section", "hunter-review-section");
     const diff = pkg.diff || [];
@@ -1055,6 +1090,8 @@ export function createReview(root, ctx) {
     if (pkg) {
       body.appendChild(sticky);
       body.appendChild(renderDiffHead(pkg));
+      const coverage = renderCoverage(pkg);
+      if (coverage) body.appendChild(coverage);
       body.appendChild(renderDiff(pkg));
       if (claims.node) body.appendChild(claims.node);
     } else {
