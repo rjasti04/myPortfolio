@@ -24,6 +24,7 @@ from server.routes import (
     hunter_routes,
     hunter_sponsor_routes,
     system_routes,
+    theme_routes,
     dev_routes,
 )
 from server.config import settings
@@ -166,6 +167,9 @@ routers = [
     hunter_language_routes.router,
     # A user's own Bedrock API keys (ADR-030); staff-only on the router.
     hunter_ai_routes.router,
+    # The site default theme (ADR-033): an anonymous GET and the admin's writes.
+    theme_routes.router,
+    theme_routes.admin_router,
     system_routes.router,
 ]
 

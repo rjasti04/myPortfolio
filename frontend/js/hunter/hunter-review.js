@@ -945,6 +945,40 @@ export function createReview(root, ctx) {
     return section;
   }
 
+  /** R13: what an Autonomous approval sent unconfirmed. The claims come from
+   *  the newest `auto_approved` event marked `autonomous`, as plain text. */
+  function renderSentClaims(events) {
+    const sent = [...events]
+      .reverse()
+      .find((event) => event.event_type === "auto_approved" && event.details?.autonomous === true);
+    if (!sent) return null;
+    const claims = Array.isArray(sent.details.unconfirmed_claims) ? sent.details.unconfirmed_claims : [];
+    const section = el("section", "hunter-review-section hunter-sent-claims");
+    const heading = el(
+      "h3",
+      "hunter-subtitle",
+      `Sent with ${claims.length} unconfirmed ${claims.length === 1 ? "claim" : "claims"}`
+    );
+    heading.id = `hunter-sent-claims-${detail.application.id}`;
+    section.setAttribute("aria-labelledby", heading.id);
+    section.appendChild(heading);
+    section.appendChild(
+      el("p", "hunter-hint", "Autonomous mode submitted these without your tick. Each is logged here as it was sent.")
+    );
+    if (claims.length) {
+      const list = el("ul", "hunter-sent-claims-list");
+      for (const claim of claims) {
+        const item = el("li", "");
+        item.appendChild(el("span", "hunter-claim-text", String(claim?.text ?? "")));
+        const reasons = claimReasons(claim?.reason);
+        if (reasons.length) item.appendChild(el("span", "hunter-hint", joinWords(reasons)));
+        list.appendChild(item);
+      }
+      section.appendChild(list);
+    }
+    return section;
+  }
+
   function renderEvents(events) {
     if (!events.length) return null;
     const details = el("details", "hunter-details");
@@ -1099,6 +1133,8 @@ export function createReview(root, ctx) {
       body.appendChild(el("p", "admin-muted", "No tailored resume yet."));
     }
     body.appendChild(renderAnswers(plan));
+    const sentClaims = renderSentClaims(events);
+    if (sentClaims) body.appendChild(sentClaims);
     const history = renderEvents(events);
     if (history) body.appendChild(history);
     root.replaceChildren(node);

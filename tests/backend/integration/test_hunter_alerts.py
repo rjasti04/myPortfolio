@@ -223,3 +223,27 @@ async def test_an_alert_without_job_links_stores_nothing(async_client, fetched):
         assert await db.scalar(
             select(func.count()).select_from(HunterMailMessage).where(HunterMailMessage.user_id == account.user_id)
         ) == 0
+
+
+@pytest.mark.asyncio
+async def test_an_alert_cap_of_zero_captures_nothing(async_client, fetched):
+    """R4: 0 turns alert capture off; the PUT accepts it and it round-trips."""
+    account = await _setup(async_client, "alert-zero")
+    res = await async_client.put("/api/hunter/profile", json={"jobs_per_day_alerts": 0}, headers=account.headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["jobs_per_day_alerts"] == 0
+    profile = await async_client.get("/api/hunter/profile", headers=account.headers)
+    assert profile.json()["jobs_per_day_alerts"] == 0
+    text = "\n".join(f"https://www.linkedin.com/comm/jobs/view/{3700000000 + n}/" for n in range(5))
+    result = await _process(account, alert("jobalerts-noreply@linkedin.com", "5 new jobs", text=text))
+    assert result.action == "alert_ingested"
+    assert await _applications(account.user_id) == []
+    assert fetched == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [-1, 51])
+async def test_the_alert_cap_stays_bounded(async_client, value):
+    account = await _setup(async_client, "alert-bounds")
+    res = await async_client.put("/api/hunter/profile", json={"jobs_per_day_alerts": value}, headers=account.headers)
+    assert res.status_code == 422

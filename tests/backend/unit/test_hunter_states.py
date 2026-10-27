@@ -153,3 +153,16 @@ def test_undoable_pairs_are_pinned():
     assert ("submitted", "awaiting_submission") not in states.UNDOABLE
     assert ("awaiting_submission", "ready_for_review") not in states.UNDOABLE
     assert not {target for _, target in states.UNDOABLE} & {"scheduled", "submitting", "tailoring"}
+
+
+def test_only_the_claim_log_keeps_its_structure():
+    """ADR-032: `unconfirmed_claims` is stored as its list; every other value is still flattened."""
+    claims = [{"id": "c1", "text": "t", "reason": "r"}]
+    cleaned = pipeline._clean({
+        "autonomous": True, "unconfirmed_claims": claims, "executor": "form_bot",
+        "via": ["not", "kept", "as", "a", "list"], "answer": "never stored",
+    })
+    assert cleaned == {"autonomous": True, "unconfirmed_claims": claims, "executor": "form_bot",
+                       "via": "['not', 'kept', 'as', 'a', 'list']"}
+    assert states.STRUCTURED_DETAIL_KEYS <= states.EVENT_DETAIL_KEYS
+    assert not states.STRUCTURED_DETAIL_KEYS & states.WORKER_EVENT_DETAIL_KEYS

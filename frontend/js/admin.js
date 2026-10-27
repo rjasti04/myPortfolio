@@ -24,16 +24,18 @@ import {
 } from "./auth.js";
 import { initTheme } from "./theme.js";
 import { initThemeCustomizer } from "./theme-customizer.js";
+import { loadSiteTheme } from "./site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "./navigation.js";
 import { PullToRefresh } from "./swipe-handler.js";
 import { createOverview } from "./admin-overview.js";
 import { createVisitors } from "./admin-visitors.js";
 import { createUsers } from "./admin-users.js";
+import { createTheme } from "./admin-theme.js";
 import { el, icon } from "./admin-ui.js";
 import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
-const TABS = ["overview", "visitors", "users"];
-const ADMIN_ONLY_TABS = new Set(["users"]);
+const TABS = ["overview", "visitors", "users", "theme"];
+const ADMIN_ONLY_TABS = new Set(["users", "theme"]);
 // Tabs whose figures depend on the reporting window.
 const WINDOWED_TABS = new Set(["overview", "visitors"]);
 
@@ -46,9 +48,9 @@ let customRange = null;
 let datePicker = null;
 let tabs = null;
 // The window each tab last loaded for; null means "not loaded since reset".
-const loadedFor = { overview: null, visitors: null, users: null };
+const loadedFor = { overview: null, visitors: null, users: null, theme: null };
 // When each tab last painted, for the "Updated" line beside the refresh.
-const loadedAt = { overview: null, visitors: null, users: null };
+const loadedAt = { overview: null, visitors: null, users: null, theme: null };
 let menuListeners = null;
 // Set when a tab's own request was refused. The gate then asks /auth/me again:
 // a revoked role reads as denied, and a role the API still reports but the
@@ -84,6 +86,7 @@ function getTabs() {
       }),
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
+      theme: createTheme($("admin-panel-theme"), { onDenied }),
     };
   }
   return tabs;
@@ -270,7 +273,7 @@ function loadTab(name, { force = false } = {}) {
   if (!force && windowMatches(loadedFor[name], wanted)) return;
   loadedFor[name] = typeof wanted === "object" ? { ...wanted } : wanted;
   const tab = getTabs()[name];
-  const pending = name === "users" ? tab.load() : tab.load(activeWindow);
+  const pending = WINDOWED_TABS.has(name) ? tab.load(activeWindow) : tab.load();
   return Promise.resolve(pending).then((painted) => {
     if (painted) {
       loadedAt[name] = new Date();
@@ -477,6 +480,7 @@ function boot() {
   initTheme();
   initHeaderControls();
   initThemeCustomizer();
+  loadSiteTheme();
   bindTabs();
   bindWindowPicker();
   bindRefresh();

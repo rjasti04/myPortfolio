@@ -1,14 +1,64 @@
 (function () {
+  // The admin's site default theme (cached by site-theme.js as
+  // `rj_theme_default`) sits UNDER the visitor's own choices: it applies only
+  // where the visitor has saved no `theme` and no `rj_theme_palette`. Read
+  // here, before first paint, because fetching it first would block paint.
+  var HEX = /^#[0-9a-fA-F]{6}$/;
+  // Only what getDerivedPalette emits: its own keys, and values made of hex,
+  // numbers, percentages and the hsl()/hsla()/radial-gradient() functions. Any
+  // other function - url(), image-set(), var(), env() - is refused, so a
+  // tampered cache can neither fetch nor reach past the palette.
+  var SAFE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
+  var PALETTE_KEYS = {
+    "--accent-fill": 1, "--accent-hover": 1, "--accent-mild": 1, "--accent-soft": 1, "--accent-text": 1,
+    "--bg-gradient": 1, "--data-fill": 1, "--data-text": 1, "--on-accent": 1, "--on-accent-hover": 1,
+    "--secondary-fill": 1, "--secondary-text": 1, "--skill-bg": 1
+  };
+  function safeValue(value) {
+    if (typeof value !== "string" || !SAFE_VALUE.test(value)) return false;
+    return value.replace(/\b(?:hsla?|radial-gradient)\(/g, "").indexOf("(") === -1;
+  }
+  var site = null;
+  try {
+    var cached = JSON.parse(localStorage.getItem("rj_theme_default") || "null");
+    var raw = cached && cached.raw;
+    if (raw && HEX.test(raw.primary) && HEX.test(raw.secondary) && HEX.test(raw.accent)) {
+      site = cached;
+    }
+  } catch (e) {
+    site = null;
+  }
+
+  // The mode. Unset means no key at all - the same test the inline bootstrap
+  // in index.html and readStoredTheme() in theme.js apply to `theme`.
+  try {
+    if (site && (site.mode === "light" || site.mode === "dark") && localStorage.getItem("theme") === null) {
+      document.body.classList.toggle("dark-theme", site.mode === "dark");
+      document.documentElement.style.colorScheme = site.mode;
+      // admin.html and hunter.html also carry theme-prepaint's root attribute.
+      if (document.documentElement.hasAttribute("data-theme")) {
+        document.documentElement.setAttribute("data-theme", site.mode);
+      }
+    }
+  } catch (e) {
+    /* Storage blocked: the inline bootstrap's choice stands. */
+  }
+
   try {
     var savedPalette = localStorage.getItem("rj_theme_palette");
-    if (savedPalette) {
-      var palette = JSON.parse(savedPalette);
+    var palette = savedPalette ? JSON.parse(savedPalette) : site && site.palette;
+    // The visitor's own palette is applied as it was saved; the site default
+    // came over the network, so each entry is checked before it is painted.
+    var checked = !savedPalette;
+    if (palette) {
       var isDark = document.body.classList.contains("dark-theme");
       var modeColors = isDark ? palette.dark : palette.light;
       if (modeColors) {
         for (var key in modeColors) {
           if (Object.prototype.hasOwnProperty.call(modeColors, key)) {
-            document.body.style.setProperty(key, modeColors[key]);
+            var value = modeColors[key];
+            if (checked && !(PALETTE_KEYS.hasOwnProperty(key) && safeValue(value))) continue;
+            document.body.style.setProperty(key, value);
           }
         }
 
@@ -25,8 +75,9 @@
         // to read yet. `syncThemeColorMeta()` in theme-customizer.js takes over
         // from here and does read the live one.
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta && modeColors["--accent-fill"]) {
-          meta.setAttribute("content", modeColors["--accent-fill"]);
+        var accent = modeColors["--accent-fill"];
+        if (meta && accent && (!checked || (typeof accent === "string" && SAFE_VALUE.test(accent)))) {
+          meta.setAttribute("content", accent);
         }
       }
     }

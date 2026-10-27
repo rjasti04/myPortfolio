@@ -305,7 +305,8 @@ def test_ai_keys_revision_creates_and_drops_the_table():
 def test_hunter_intake_caps_auto_enrich_checks():
     profile_checks = _checks("profiles")
     assert profile_checks["ck_hunter_profiles_jobs_per_day_searches"] == "jobs_per_day_searches BETWEEN 1 AND 50"
-    assert profile_checks["ck_hunter_profiles_jobs_per_day_alerts"] == "jobs_per_day_alerts BETWEEN 1 AND 50"
+    # R4 (2026-10-27): 0 turns alert capture off.
+    assert profile_checks["ck_hunter_profiles_jobs_per_day_alerts"] == "jobs_per_day_alerts BETWEEN 0 AND 50"
     assert profile_checks["ck_hunter_profiles_enrich_batch"] == "enrich_batch_size BETWEEN 1 AND 50"
     assert profile_checks["ck_hunter_profiles_enrich_retry"] == "enrich_retry_minutes BETWEEN 15 AND 1440"
 
@@ -353,8 +354,7 @@ def test_pydantic_hunter_intake_validation():
         ProfileIn(jobs_per_day_searches=0)
     with pytest.raises(ValidationError):
         ProfileIn(jobs_per_day_searches=51)
-    with pytest.raises(ValidationError):
-        ProfileIn(jobs_per_day_alerts=0)
+    assert ProfileIn(jobs_per_day_alerts=0).jobs_per_day_alerts == 0
     with pytest.raises(ValidationError):
         ProfileIn(jobs_per_day_alerts=51)
     with pytest.raises(ValidationError):
@@ -401,3 +401,103 @@ def test_pydantic_hunter_intake_validation():
     assert out.throttled is False
     out_throttled = EnrichOut(processed=1, enriched=0, failed=0, throttled=True, message="rate limited")
     assert out_throttled.throttled is True
+
+
+# --- 2026-10-27: autonomous mode, alert capture off, the site theme (R1, R4, R5) ---------
+
+THEME_REVISION = REPO / "server/alembic/versions/e5f6a7b8c9d0_site_theme_and_autonomous_mode.py"
+
+
+def test_the_apply_mode_checks_admit_autonomous():
+    assert "'autonomous'" in _checks("profiles")["ck_hunter_profiles_apply_mode"]
+    assert "'autonomous'" in _checks("searches")["ck_hunter_searches_apply_mode"]
+
+
+def test_the_site_theme_table_is_one_row_in_public():
+    table = Base.metadata.tables["site_theme"]
+    assert table.schema is None
+    assert [column.name for column in table.primary_key.columns] == ["id"]
+    for name in ("primary_hex", "secondary_hex", "accent_hex"):
+        assert table.c[name].nullable is False and table.c[name].type.length == 7, name
+    assert table.c["mode"].nullable is True
+    assert table.c["updated_at"].nullable is False
+    (fk,) = table.c["updated_by"].foreign_keys
+    assert fk.target_fullname == "users.id" and fk.ondelete == "SET NULL" and table.c["updated_by"].nullable
+    checks = {c.name: str(c.sqltext) for c in table.constraints if c.__class__.__name__ == "CheckConstraint"}
+    assert checks == {
+        "ck_site_theme_single_row": "id = 1",
+        "ck_site_theme_mode": "mode IS NULL OR mode IN ('light', 'dark')",
+    }
+
+
+def _revision_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("theme_revision", THEME_REVISION)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_theme_revision_is_the_single_head():
+    """One new head on top of the previous one, and nothing else revises it."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config()
+    config.set_main_option("script_location", str(REPO / "server/alembic"))
+    script = ScriptDirectory.from_config(config)
+    assert script.get_heads() == ["e5f6a7b8c9d0"]
+    assert script.get_revision("e5f6a7b8c9d0").down_revision == "d4e5f6a7b8c9"
+
+
+def test_the_theme_revision_round_trips(monkeypatch):
+    """Upgrade then downgrade, recorded: the downgrade rewrites the rows the
+    narrower checks would refuse before it narrows them, then drops the table
+    the upgrade created (spec §3). CI runs the real round trip and
+    `alembic check` against Postgres."""
+    module = _revision_module()
+    calls = []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: calls.append((name, args, kwargs))
+
+    monkeypatch.setattr(module, "op", Recorder())
+
+    module.upgrade()
+    assert calls[0][0] == "create_table" and calls[0][1][0] == "site_theme"
+    created = {(args[0], args[2]) for name, args, _ in calls if name == "create_check_constraint"}
+    assert created == {
+        ("ck_hunter_profiles_apply_mode",
+         "apply_mode IN ('copilot', 'review_each', 'review_documents', 'auto_strong', 'auto_all', "
+         "'autonomous', 'paused')"),
+        ("ck_hunter_searches_apply_mode",
+         "apply_mode_override IS NULL OR apply_mode_override IN ('copilot', 'review_each', "
+         "'review_documents', 'auto_strong', 'auto_all', 'autonomous', 'paused')"),
+        ("ck_hunter_profiles_jobs_per_day_alerts", "jobs_per_day_alerts BETWEEN 0 AND 50"),
+    }
+    # The revision's text matches what the models declare, so `alembic check` agrees.
+    assert dict(created)["ck_hunter_profiles_apply_mode"] == _checks("profiles")["ck_hunter_profiles_apply_mode"]
+    assert dict(created)["ck_hunter_searches_apply_mode"] == _checks("searches")["ck_hunter_searches_apply_mode"]
+    assert (
+        dict(created)["ck_hunter_profiles_jobs_per_day_alerts"]
+        == _checks("profiles")["ck_hunter_profiles_jobs_per_day_alerts"]
+    )
+
+    calls.clear()
+    module.downgrade()
+    names = [name for name, _, _ in calls]
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert executes == [
+        "UPDATE hunter.profiles SET apply_mode = 'auto_strong' WHERE apply_mode = 'autonomous'",
+        "UPDATE hunter.searches SET apply_mode_override = 'auto_strong' WHERE apply_mode_override = 'autonomous'",
+        "UPDATE hunter.profiles SET jobs_per_day_alerts = 1 WHERE jobs_per_day_alerts = 0",
+    ]
+    assert names.index("create_check_constraint") > max(i for i, n in enumerate(names) if n == "execute")
+    assert names[-1] == "drop_table" and calls[-1][1] == ("site_theme",)
+    narrowed = {args[0]: args[2] for name, args, _ in calls if name == "create_check_constraint"}
+    assert "autonomous" not in narrowed["ck_hunter_profiles_apply_mode"]
+    assert "autonomous" not in narrowed["ck_hunter_searches_apply_mode"]
+    assert narrowed["ck_hunter_profiles_jobs_per_day_alerts"] == "jobs_per_day_alerts BETWEEN 1 AND 50"
+    assert "GRANT" not in THEME_REVISION.read_text(encoding="utf-8")

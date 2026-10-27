@@ -576,6 +576,10 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 .admin-btn:focus-visible,
 .admin-field:focus-within,
 .admin-search-input:focus-visible,
+.admin-combo-trigger:focus-visible,
+.admin-combo-item:focus-visible,
+.admin-theme-hex:focus-visible,
+.admin-theme-picker:focus-visible,
 .admin-caveats summary:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -1769,7 +1773,251 @@ body:not(.dark-theme) .admin-btn--primary:hover:not(:disabled) {
   }
 }
 
+/* --- Theme tab -------------------------------------------------------------- */
+
+.admin-theme-intro {
+  margin: 0 0 var(--space-lg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.admin-theme-form {
+  display: grid;
+  gap: var(--space-xl);
+}
+
+.admin-theme-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.admin-theme-label {
+  padding: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+/* The mode combobox: a pill trigger and an anchored listbox, over a hidden
+   native <select> (design-system rule 2). */
+.admin-combo {
+  position: relative;
+  max-width: 320px;
+}
+
+.admin-combo-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
+  cursor: pointer;
+}
+
+.admin-combo-trigger:hover {
+  border-color: var(--accent-mild);
+}
+
+.admin-combo-arrow {
+  color: var(--muted);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.admin-combo-trigger[aria-expanded="true"] .admin-combo-arrow {
+  transform: rotate(180deg);
+}
+
+.admin-combo-menu {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  padding: var(--space-xs);
+  background: var(--surface-overlay, var(--surface-soft));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-rim), var(--elev-4);
+  backdrop-filter: blur(var(--blur-md));
+  -webkit-backdrop-filter: blur(var(--blur-md));
+  animation: backdrop-fade-in var(--motion-base) var(--ease-standard);
+}
+
+.admin-combo-menu[hidden] {
+  display: none;
+}
+
+.admin-combo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-md);
+  color: var(--text);
+  font-size: var(--text-base);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.admin-combo-item:hover,
+.admin-combo-item:focus-visible {
+  background: var(--wash-raise);
+}
+
+.admin-combo-check {
+  color: var(--accent-text);
+  visibility: hidden;
+}
+
+.admin-combo-item[aria-selected="true"] .admin-combo-check {
+  visibility: visible;
+}
+
+.admin-theme-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--space-lg);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-theme-colors > legend {
+  margin-bottom: var(--space-sm);
+}
+
+.admin-theme-color-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.admin-theme-picker {
+  flex: none;
+  width: var(--min-touch-target);
+  height: var(--min-touch-target);
+  padding: var(--space-3xs);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--glass-rim);
+  cursor: pointer;
+}
+
+.admin-theme-hex {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg);
+  color: var(--text);
+  font-family: var(--admin-mono);
+  font-size: var(--text-base);
+  background: var(--select-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-full);
+  box-shadow: var(--glass-rim);
+}
+
+.admin-theme-hex[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+/* Text, not colour alone, says what is wrong. */
+.admin-theme-error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--text-xs);
+}
+
+/* The derived palette is set on this element, so it paints as the page would. */
+.admin-theme-preview {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--bg-gradient);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-rim);
+}
+
+.admin-theme-preview-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.admin-theme-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md) var(--space-lg);
+}
+
+.admin-theme-sample-title {
+  color: var(--accent-text);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.admin-theme-sample-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  background: var(--accent-fill);
+  border-radius: var(--radius-full);
+}
+
+.admin-theme-sample-secondary {
+  color: var(--secondary-text);
+  font-weight: var(--weight-semibold);
+}
+
+.admin-theme-sample-data {
+  color: var(--data-text);
+  font-weight: var(--weight-semibold);
+}
+
+.admin-theme-swatches {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.admin-theme-swatch {
+  width: var(--space-xl);
+  height: var(--space-xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+}
+
+.admin-theme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .admin-combo-menu,
   .admin-spinner,
   .admin-skeleton-line,
   .admin-refresh[aria-busy="true"] .fas,

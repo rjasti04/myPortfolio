@@ -297,7 +297,13 @@ const SKIP_DIRS = new Set(["tests"]);
 /* JS raised 432 -> 442 for custom date range calendar picker module,
    interactive month popover, and date bounds querying (2026-10-19).
    Measured at 438.3 KiB, leaving 3.7 KiB of JS headroom. */
-const BUDGETS_KIB = { js: 442, css: 350 };
+/* JS raised 442 -> 458 for the site default theme (2026-10-27, spec
+   2026-10-27-hunter-autonomy-and-site-theme R8-R10): the admin-only Theme tab
+   (admin-theme.js, ~8.9 KiB, loads only on /admin), the default-theme cache
+   and precedence (site-theme.js plus theme, theme-bootstrap and customiser
+   edits, ~2.7 KiB). Measured 452.1 KiB. Same rule as Hunter's line (round up
+   to next 2 KiB + 4 KiB): 458 KiB. CSS stays inside 350. */
+const BUDGETS_KIB = { js: 458, css: 350 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
@@ -354,7 +360,11 @@ const BUDGETS_KIB = { js: 442, css: 350 };
 /* Hunter review-card Job match block (2026-10-27, spec 2026-10-27-hunter-
    tailoring-followups R11): measured 297.1 KiB JS and 53.5 KiB CSS.
    Same rule (round up to next 2 KiB + 4 KiB): 302 KiB JS, 58 KiB CSS. */
-const HUNTER_BUDGETS_KIB = { js: 302, css: 58 };
+/* Hunter profile UX (2026-10-27, spec 2026-10-27-hunter-autonomy-and-site-
+   theme R11-R16): inline validation, the countries multi-select, the skills
+   inventory editor and the Autonomous claim log took Hunter JS to 311.2 KiB.
+   Same rule (round up to next 2 KiB + 4 KiB): 316 KiB JS; CSS stays inside 58. */
+const HUNTER_BUDGETS_KIB = { js: 316, css: 58 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

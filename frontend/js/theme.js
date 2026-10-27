@@ -1,5 +1,5 @@
 import { trackEvent } from "./analytics.js";
-import { reapplyCustomTheme, syncThemeColorMeta } from "./theme-customizer.js";
+import { readSiteDefault, reapplyCustomTheme, syncThemeColorMeta } from "./theme-customizer.js";
 
 let themeBtn, themeIcon;
 
@@ -9,7 +9,10 @@ let themeBtn, themeIcon;
  */
 export const THEME_MODES = ["light", "dark"];
 
-/** The stored mode, defaulting to system preference (or "light") when nothing is stored. */
+/**
+ * The mode in effect: the visitor's saved mode, then the admin's site default
+ * mode (site-theme.js), then the system preference (or "light").
+ */
 export function readThemeMode() {
   try {
     const stored = localStorage.getItem("theme");
@@ -17,6 +20,8 @@ export function readThemeMode() {
   } catch {
     // Storage blocked - fall back to system preference below.
   }
+  const siteMode = readSiteDefault()?.mode;
+  if (siteMode) return siteMode;
   return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
@@ -110,8 +115,9 @@ export function toggleTheme() {
 }
 
 /**
- * The saved theme, or fallback to system preference when nothing is stored or storage fails.
- * Must match the inline bootstrap in index.html to prevent flash at DOMContentLoaded.
+ * The saved theme, then the site default mode, then the system preference.
+ * Must match the inline bootstrap in index.html, plus theme-bootstrap.js's
+ * site-default step, to prevent a flash at DOMContentLoaded.
  */
 function readStoredTheme() {
   try {
@@ -120,6 +126,8 @@ function readStoredTheme() {
   } catch {
     // Storage blocked - fall back to system preference below.
   }
+  const siteMode = readSiteDefault()?.mode;
+  if (siteMode) return siteMode === "dark";
   return typeof window !== "undefined" && window.matchMedia
     ? window.matchMedia("(prefers-color-scheme: dark)").matches
     : false;
@@ -136,4 +144,16 @@ export function initTheme() {
   themeBtn?.addEventListener("click", () => {
     cycleTheme();
   });
+}
+
+/**
+ * Re-resolve the mode and palette from storage and paint them. site-theme.js
+ * calls this when a fetched site default changes the cache, so a visitor with
+ * no choices of their own picks the new default up without a reload; their
+ * own `theme` and palette, when saved, still win inside the two readers.
+ */
+export function reapplyStoredTheme() {
+  const isDark = readStoredTheme();
+  applyTheme(isDark);
+  syncThemeButton(isDark ? "dark" : "light");
 }

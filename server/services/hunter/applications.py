@@ -268,6 +268,8 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                 id=event.id, event_type=event.event_type, from_status=event.from_status,
                 to_status=event.to_status, actor=event.actor, reason_code=event.reason_code,
                 created_at=event.created_at,
+                # Only the autopilot's approval: its claim log (R3, ADR-032).
+                details=event.details if event.event_type == "auto_approved" else None,
             )
             for event in events
         ],
@@ -688,7 +690,7 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
 
 
 # R55: the modes in which an approval hands the submission to the worker.
-SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all"})
+SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all", "autonomous"})
 
 
 async def _mode_override(db: AsyncSession, application: HunterApplication) -> Optional[str]:

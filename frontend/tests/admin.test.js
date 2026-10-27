@@ -124,7 +124,7 @@ describe('Admin page', () => {
 
     assert.equal(visible('admin-state-content'), true);
     assert.equal(visible('admin-tabs'), true);
-    for (const tab of ['overview', 'visitors', 'users']) {
+    for (const tab of ['overview', 'visitors', 'users', 'theme']) {
       assert.equal(visible(`admin-tab-${tab}`), true, tab);
     }
     assert.match($('admin-role-badge').textContent, /Admin/);
@@ -198,6 +198,7 @@ describe('Admin page', () => {
     assert.equal(visible('admin-tab-overview'), true);
     assert.equal(visible('admin-tab-visitors'), true);
     assert.equal(visible('admin-tab-users'), false);
+    assert.equal(visible('admin-tab-theme'), false, 'the Theme tab is admin-only (R10)');
     assert.equal(visible('admin-panel-overview'), true, 'an admin-only hash falls back to the overview');
     assert.match($('admin-role-badge').textContent, /Superuser/);
     assert.equal(paths().some((path) => path.endsWith('/ip-activity')), false, 'visitors loads only when opened');
@@ -207,6 +208,33 @@ describe('Admin page', () => {
     assert.equal(visible('admin-panel-visitors'), true);
     assert.equal(paths().filter((path) => path.endsWith('/ip-activity')).length, 1);
     assert.equal(paths().some((path) => path.includes('/admin/users')), false);
+  });
+
+  it('keeps the Theme tab from a superuser, even by address, and asks for no theme route (R10)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser');
+    dom.window.history.replaceState(null, '', '/admin#theme');
+
+    await initAdminPage();
+
+    assert.equal(visible('admin-tab-theme'), false);
+    assert.equal(visible('admin-panel-theme'), false);
+    assert.equal(visible('admin-panel-overview'), true);
+    assert.equal(paths().some((path) => path.endsWith('/theme')), false);
+  });
+
+  it('opens the Theme tab for the admin, with no reporting window (R10)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin', { '/api/theme': () => ok({ theme: null }) });
+    dom.window.history.replaceState(null, '', '/admin#theme');
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-panel-theme'), true);
+    assert.equal(paths().filter((path) => path.endsWith('/api/theme')).length, 1);
+    assert.equal($('admin-window').classList.contains('admin-window--concealed'), true);
+    assert.ok($('admin-panel-theme').querySelector('[role="combobox"]'));
   });
 
   it('opens the tab named in the address', async () => {
@@ -234,7 +262,7 @@ describe('Admin page', () => {
     assert.equal($('admin-tab-visitors').tabIndex, 0);
     assert.equal($('admin-tab-overview').tabIndex, -1);
     key('End');
-    assert.equal(document.activeElement, $('admin-tab-users'));
+    assert.equal(document.activeElement, $('admin-tab-theme'), 'Theme is the last tab (R10)');
     key('ArrowRight');
     assert.equal(document.activeElement, $('admin-tab-overview'));
     await settle();

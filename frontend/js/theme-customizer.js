@@ -66,7 +66,7 @@ function hslToHex(h, s, l) {
 // The palette the site ships with. Mirrors the --accent-fill / --secondary-fill
 // / --data-fill tokens in styles.css, which are what the page paints when no
 // custom palette is stored; the picker reports these, so the two have to agree.
-const DEFAULT_COLORS = {
+export const DEFAULT_COLORS = {
   primary: '#D88D31',
   secondary: '#36C987',
   accent: '#9442D7'
@@ -168,9 +168,12 @@ function generateVariants(primaryHex, isDark) {
  * initialiser because the home page's shuffle needs it too and it closes over
  * nothing but the helpers above.
  *
+ * Exported for the site default theme (site-theme.js, admin-theme.js), which
+ * derives the admin's three raw colours exactly as a visitor's are derived.
+ *
  * @returns {{version: number, raw: object, light: object, dark: object}}
  */
-function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
+export function getDerivedPalette(rawPrimary, rawSecondary, rawAccent) {
   const buildMode = (isDark) => {
     const primary = generateVariants(rawPrimary, isDark);
     const secondary = generateVariants(rawSecondary, isDark);
@@ -242,6 +245,42 @@ function readSavedPalette() {
   }
 }
 
+// ── The site default theme ──
+// The admin's default palette and light/dark mode, cached by site-theme.js
+// after `GET /api/theme`. It sits under the visitor's own choices and over the
+// shipped colours: a visitor's `theme` and `rj_theme_palette` always win.
+export const SITE_THEME_KEY = 'rj_theme_default';
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** The one colour shape the site default accepts, on the server and here. */
+export function isHexColor(value) {
+  return typeof value === 'string' && HEX_COLOR.test(value);
+}
+
+/**
+ * The cached site default, or null. The palette is RE-DERIVED from the three
+ * raw colours rather than read back from storage, so nothing reaches
+ * `style.setProperty` that did not pass the hex check first.
+ *
+ * @returns {{mode: 'light'|'dark'|null, raw: object, palette: object}|null}
+ */
+export function readSiteDefault() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(SITE_THEME_KEY) || 'null');
+    const raw = cached?.raw;
+    if (!raw || ![raw.primary, raw.secondary, raw.accent].every(isHexColor)) return null;
+    const mode = cached.mode === 'light' || cached.mode === 'dark' ? cached.mode : null;
+    return { mode, raw, palette: getDerivedPalette(raw.primary, raw.secondary, raw.accent) };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** What the page should wear: the visitor's own palette, else the site default. */
+function readActivePalette() {
+  return readSavedPalette() || readSiteDefault()?.palette || null;
+}
+
 /**
  * Copy the live accent into the `theme-color` meta tag - what the mobile
  * browser paints its toolbar with, and what tints the top bar of the installed
@@ -307,8 +346,11 @@ export function reapplyCustomTheme(isDark) {
     return;
   }
 
-  const palette = readSavedPalette();
+  // No palette of either kind clears what is painted, so a site default the
+  // admin has just removed (site-theme.js re-applies live) goes with it.
+  const palette = readActivePalette();
   if (palette) applyPaletteVariables(palette, isDark);
+  else clearCustomPalette();
 }
 
 /**
@@ -326,7 +368,7 @@ export function reapplyCustomTheme(isDark) {
  */
 export function applyRandomTheme() {
   const current = unsavedRawPalette?.primary
-    || readSavedPalette()?.raw?.primary
+    || readActivePalette()?.raw?.primary
     || DEFAULT_COLORS.primary;
 
   const rolled = randomPalette(current);
@@ -611,7 +653,7 @@ export function initThemeCustomizer() {
   // the landing view and the controls have to show that roll, or Apply would
   // quietly save a palette the visitor never saw.
   function loadDefaults() {
-    const active = unsavedRawPalette || readSavedPalette()?.raw || defaultColors;
+    const active = unsavedRawPalette || readActivePalette()?.raw || defaultColors;
     setColorValue('primary', active.primary || defaultColors.primary);
     setColorValue('secondary', active.secondary || defaultColors.secondary);
     setColorValue('accent', active.accent || defaultColors.accent);
@@ -675,6 +717,9 @@ export function initThemeCustomizer() {
       } catch (e) {
         /* storage unavailable - nothing to clean up that we can reach */
       }
+      // With no palette of their own, the visitor wears the site default.
+      const fallback = readSiteDefault();
+      if (fallback) applyPaletteVariables(fallback.palette, document.body.classList.contains('dark-theme'));
     }
   }
 
@@ -1187,7 +1232,11 @@ export function initThemeCustomizer() {
     paletteOnOpen = null;
     setActiveTheme(null);
     clearCustomPalette();
+    // Reset removes the visitor's own palette, so the admin's site default -
+    // when there is one - is what they fall back to, not the shipped colours.
+    const fallback = readSiteDefault();
+    if (fallback) applyPaletteVariables(fallback.palette, document.body.classList.contains('dark-theme'));
     closeModal();
-    showToast('Colors reset.', 'info');
+    showToast(fallback ? 'Colors reset to the site default.' : 'Colors reset.', 'info');
   });
 }

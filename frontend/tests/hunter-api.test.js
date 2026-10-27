@@ -1,5 +1,6 @@
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { useHunterDom, settle, dom, fail, route, container, click } from './hunter-test-helpers.js';
 
 /* R36 and R44 (.claude/specs/2026-10-03-hunter.md, Revision 2): the shared
@@ -141,5 +142,146 @@ describe('label parsers', () => {
     assert.equal(labels.label(labels.MAIL_STATES, 'pending'), 'Setup not finished');
     assert.equal(labels.label(labels.STATUSES, 'brand_new_state'), 'Brand new state');
     assert.equal(labels.oauthReasonLabel('no_refresh_token').length > 0, true);
+  });
+});
+
+/* .claude/specs/2026-10-27-hunter-autonomy-and-site-theme.md R15: the one
+   inline-validation helper, driven by each control's own constraints. */
+describe('inline validation (R15)', () => {
+  const fire = (node, kind = 'input') => node.dispatchEvent(new dom.window.Event(kind, { bubbles: true }));
+
+  it('words each constraint the control carries, and passes an empty optional field', () => {
+    const cases = [
+      [api.input('number', { min: 15, max: 1440, value: '1' }), 'Must be at least 15.'],
+      [api.input('number', { min: 0, max: 50, value: '51' }), 'Must be at most 50.'],
+      [api.input('number', { min: 0, max: 50, value: '2.5' }), 'Use a whole number.'],
+      [api.input('number', { min: 0, max: 60, step: 0.5, value: '2.25' }), 'Use steps of 0.5.'],
+      [api.input('number', { min: 0, max: 60, step: 0.5, value: '2.5' }), ''],
+      [api.input('email', { value: 'not-an-address' }), 'Enter a full email address.'],
+      [api.input('url', { value: 'example' }), 'Enter a full web address, including its scheme.'],
+      [api.input('text', { maxlength: 3, value: 'abcd' }), 'Use at most 3 characters.'],
+      [api.input('text', { minlength: 3, value: 'ab' }), 'Use at least 3 characters.'],
+      [api.input('text', { pattern: '[A-Z]{2}', title: 'Two capital letters.', value: 'u' }), 'Two capital letters.'],
+      [api.input('text', { required: true, value: '' }), 'This field is required.'],
+      [api.input('number', { min: 15, value: '' }), ''],
+    ];
+    for (const [control, expected] of cases) assert.equal(api.constraintMessage(control), expected, control.outerHTML);
+  });
+
+  it('marks, describes and clears a field() control on input, and leaves a hint in place', () => {
+    const form = document.createElement('form');
+    const control = api.input('text', { name: 'title', required: true, value: 'x' });
+    form.appendChild(api.field('Title', control, { hint: 'A short title.' }));
+    container().appendChild(form);
+    const hintId = `${control.id}-hint`;
+    control.value = '';
+    fire(control);
+    assert.equal(control.getAttribute('aria-invalid'), 'true');
+    assert.deepEqual(control.getAttribute('aria-describedby').split(' '), [hintId, `${control.id}-error`]);
+    assert.equal(document.getElementById(`${control.id}-error`).textContent, 'This field is required.');
+    control.value = 'Back';
+    fire(control);
+    assert.equal(control.hasAttribute('aria-invalid'), false);
+    assert.equal(control.getAttribute('aria-describedby'), hintId);
+    assert.equal(document.getElementById(`${control.id}-error`), null);
+  });
+
+  it('validateForm() returns and focuses the first invalid control, and leaves a 422 marking alone', () => {
+    const form = document.createElement('form');
+    const ok = api.input('number', { name: 'a', min: 1, value: '5' });
+    const bad = api.input('number', { name: 'b', min: 1, value: '0' });
+    const marked = api.input('text', { name: 'c', value: 'fine' });
+    form.append(api.field('A', ok), api.field('B', bad), api.field('C', marked));
+    container().appendChild(form);
+    marked.setAttribute('aria-invalid', 'true');
+    assert.equal(api.validateForm(form), bad);
+    assert.equal(document.activeElement, bad);
+    assert.equal(marked.getAttribute('aria-invalid'), 'true', 'only its own marking is cleared');
+    bad.value = '2';
+    assert.equal(api.validateForm(form), null);
+  });
+});
+
+/* R14: every Hunter dropdown or popover is opaque - an opaque surface token,
+   no backdrop blur. */
+describe('opaque Hunter dropdowns (R14)', () => {
+  const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => [match[1].trim(), match[2]]);
+
+  it('gives every menu, popover and listbox rule no backdrop-filter but none', () => {
+    const dropdowns = rules.filter(([selector]) => /menu|popover|listbox|dropdown|multi/.test(selector));
+    assert.ok(dropdowns.length >= 4);
+    for (const [selector, body] of dropdowns) {
+      for (const match of body.matchAll(/backdrop-filter:\s*([^;]+);/g)) {
+        assert.equal(match[1].trim(), 'none', selector);
+      }
+    }
+  });
+
+  it('paints each dropdown container with the opaque --glass-solid', () => {
+    for (const name of ['.hunter-select-menu', '.hunter-section-menu', '.nav-user-dropdown-container']) {
+      const rule = rules.find(([selector, body]) => selector === name && /background:/.test(body));
+      assert.ok(rule, name);
+      assert.match(rule[1], /background:\s*var\(--glass-solid\);/, name);
+    }
+    const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+    assert.match(styles, /--glass-solid:\s*#fff;/, 'an opaque light value');
+    assert.match(styles, /--glass-solid:\s*#0f172a;/, 'an opaque dark-theme value');
+  });
+
+  it('builds the multi-select popover on .hunter-select-menu, so it is opaque too', () => {
+    const box = api.multiSelect([{ label: 'A', options: [['x', 'X']] }], []);
+    assert.ok(box.querySelector('.hunter-multi-menu').classList.contains('hunter-select-menu'));
+  });
+});
+
+describe('guardInvalidSubmits() (R15, every Hunter form)', () => {
+  function form({ self = false } = {}) {
+    const f = document.createElement('form');
+    if (self) f.dataset.validates = 'self';
+    const input = api.input('number', { name: 'n', value: '1', min: 5, max: 10 });
+    f.append(api.field('N', input));
+    document.body.append(f);
+    let submitted = 0;
+    f.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitted += 1;
+    });
+    return { f, input, count: () => submitted };
+  }
+
+  before(() => api.guardInvalidSubmits(document));
+
+  it('stops an invalid form before its own handler, focusing the field', () => {
+    const { f, input, count } = form();
+    f.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    assert.equal(count(), 0);
+    assert.equal(document.activeElement, input);
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    f.remove();
+  });
+
+  it('lets a valid form through', () => {
+    const { f, input, count } = form();
+    input.value = '7';
+    f.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    assert.equal(count(), 1);
+    f.remove();
+  });
+
+  it('leaves a form that validates itself to its own handler', () => {
+    const { f, count } = form({ self: true });
+    f.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    assert.equal(count(), 1);
+    f.remove();
+  });
+});
+
+describe('Autonomous in the automation panel (R13)', () => {
+  it('counts as an auto mode, and the terms name its exception', async () => {
+    const automation = await import('../js/hunter/hunter-automation.js');
+    assert.equal(automation.isAutoMode('autonomous'), true);
+    const source = readFileSync(new URL('../js/hunter/hunter-automation.js', import.meta.url), 'utf8');
+    assert.match(source, /Autonomous is the one exception/);
   });
 });

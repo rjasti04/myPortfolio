@@ -112,7 +112,12 @@ EVENT_DETAIL_KEYS = frozenset({
     "experiment_id",
     # A board move or skip records the block it cleared, so an undo restores it.
     "prior_block_reason",
+    # ADR-032: an `autonomous` approval logs every unconfirmed claim it sends -
+    # the one key that keeps its structure, bounded by `autopilot.claim_log`.
+    "autonomous", "unconfirmed_claims",
 })
+# Kept as the list of `{id, text, reason}` it is, not flattened to a string.
+STRUCTURED_DETAIL_KEYS = frozenset({"unconfirmed_claims"})
 
 # What the worker itself may write into an event's `details`. A subset of the
 # above, so a worker-written event survives the API's own filter unchanged.

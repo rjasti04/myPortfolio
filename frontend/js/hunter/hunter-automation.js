@@ -21,13 +21,14 @@ import { button, message, showMessage } from "./hunter-api.js";
 import { createModal } from "./hunter-stepup.js";
 import { APPLY_MODES, CONSENT_STATES, PAUSE_REASONS, WORKER_STATES, label } from "./hunter-labels.js";
 
-export const AUTO_MODES = new Set(["auto_strong", "auto_all"]);
+export const AUTO_MODES = new Set(["auto_strong", "auto_all", "autonomous"]);
 
 export const isAutoMode = (mode) => AUTO_MODES.has(mode);
 
 const TERMS = [
   "Hunter submits applications for you on employers' sites, in your name, at the pace and within the limits you set here.",
   "It submits only what passes every check: resume changes verified against your own resume, every question answered from your saved answers, and, for Auto (strong fits), a fit score at or above your minimum. Anything else waits for you.",
+  "Autonomous is the one exception: at or above your minimum fit score it also submits resumes with claims you have not confirmed, and logs every such claim on the application.",
   "The first submissions after you turn this on still wait for your approval (the warm-up).",
   "Your consent lasts 30 days. After that Hunter goes back to asking you each time until you confirm it again.",
   "Pause everything stops it at once. You remain responsible for what is sent in your name.",

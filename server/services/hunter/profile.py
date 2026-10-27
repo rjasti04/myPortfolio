@@ -15,11 +15,11 @@ from server.services.hunter import catalog
 from server.services.hunter.budget import ceiling_usd
 from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
 
-SETTABLE_MODES = ("copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused")
+SETTABLE_MODES = ("copilot", "review_each", "review_documents", "auto_strong", "auto_all", "autonomous", "paused")
 # What runs without the Phase-2 worker. With `HUNTER_WORKER_ENABLED` off the
 # automatic modes are refused with 409 `phase_unavailable` and shown disabled.
 PHASE1_MODES = ("copilot", "review_each", "review_documents", "paused")
-AUTO_MODES = frozenset({"auto_strong", "auto_all"})
+AUTO_MODES = frozenset({"auto_strong", "auto_all", "autonomous"})
 # A first unlock trusts nothing yet: this many user approvals come before the
 # autopilot approves anything itself (R60, R63).
 WARMUP_APPROVALS = 5
@@ -156,7 +156,13 @@ async def update(
     profile = await get_or_create(db, user)
     fields = data.model_dump(exclude_unset=True, mode="json")
     terms_ack = bool(fields.pop("automation_terms_ack", False))
-    unlocking = fields.get("apply_mode") in AUTO_MODES and profile.apply_mode not in AUTO_MODES
+    new_mode = fields.get("apply_mode")
+    # Entering Autonomous is an unlock of its own, even from another auto mode:
+    # it is the one mode that sends unconfirmed claims (ADR-032), so the
+    # terms acknowledged for the others do not carry over, nor does the step-up.
+    unlocking = new_mode in AUTO_MODES and (
+        profile.apply_mode not in AUTO_MODES or (new_mode == "autonomous" and profile.apply_mode != "autonomous")
+    )
     refuse_auto_mode(fields.get("apply_mode"))
     if "ai_daily_budget_usd" in fields:
         fields["ai_daily_budget_usd"] = Decimal(str(fields["ai_daily_budget_usd"]))

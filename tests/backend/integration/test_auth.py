@@ -104,8 +104,12 @@ def _totp_now(secret):
 
 
 def _totp_current(secret):
-    """The code for the step the server's clock is in now, without moving it."""
-    return pyotp.TOTP(secret).at(int(_TOTP_CLOCK[0]))
+    """The code for the step the server's clock is in now, without moving it.
+
+    Built from an aware UTC datetime, as the server's `consume_totp` is: an int
+    goes through a naive local datetime, which can land on the wrong step in a
+    DST fall-back hour."""
+    return pyotp.TOTP(secret).at(datetime.fromtimestamp(_TOTP_CLOCK[0], timezone.utc))
 
 
 async def _auth_header_2fa(async_client, email, password, secret):

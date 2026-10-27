@@ -43,12 +43,28 @@ async def test_without_the_worker_the_auto_modes_stay_phase_2(async_client, monk
     account = await make_account(async_client, "auto-off")
     refused = await _put(async_client, account, {"apply_mode": "auto_all", "automation_terms_ack": True})
     assert refused.status_code == 409 and refused.json()["detail"] == "phase_unavailable"
+    refused = await _put(async_client, account, {"apply_mode": "autonomous", "automation_terms_ack": True})
+    assert refused.status_code == 409 and refused.json()["detail"] == "phase_unavailable"
     profile = (await async_client.get(PROFILE, headers=account.headers)).json()
     assert profile["available_modes"] == list(profile_service.PHASE1_MODES)
+    assert "autonomous" not in profile["available_modes"]
+
+
+def test_autonomous_is_an_auto_mode_everywhere_the_others_are():
+    """R1: one list per layer, and `autonomous` sits beside the other auto modes in each."""
+    from server.models.hunter._base import APPLY_MODES
+    from server.schemas.hunter import ApplyMode
+    from server.services.hunter import applications
+
+    assert "autonomous" in APPLY_MODES and "autonomous" in ApplyMode.__args__
+    assert set(APPLY_MODES) == set(ApplyMode.__args__) == set(profile_service.SETTABLE_MODES)
+    assert leases.AUTO_MODES == profile_service.AUTO_MODES == {"auto_strong", "auto_all", "autonomous"}
+    assert "autonomous" in applications.SCHEDULING_MODES
+    assert "autonomous" not in profile_service.PHASE1_MODES
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["auto_strong", "auto_all"])
+@pytest.mark.parametrize("mode", ["auto_strong", "auto_all", "autonomous"])
 async def test_the_unlock_refuses_in_order_then_succeeds(async_client, monkeypatch, mode):
     enable_worker(monkeypatch)
     account = await make_account(async_client, "auto-unlock")
@@ -521,3 +537,28 @@ async def test_status_reports_the_operators_portal_switch(async_client, monkeypa
     body = (await async_client.get(STATUS, headers=account.headers)).json()
     assert body["portal_automation_offered"] is offered
     assert body["portal_automation_available"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("current", ["auto_strong", "auto_all"])
+async def test_entering_autonomous_from_another_auto_mode_is_its_own_unlock(async_client, monkeypatch, current):
+    """ADR-032: the terms and step-up given for the other auto modes do not
+    carry over to the one mode that sends unconfirmed claims."""
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "auto-to-autonomous")
+    await set_profile(account.user_id, **{**READY_PROFILE, "apply_mode": current}, auto_mode_confirmed_at=utcnow(),
+                      automation_terms_ack_at=utcnow(), warmup_remaining=0)
+    await add_master(account.user_id, active=True)
+
+    refused = await _put(async_client, account, {"apply_mode": "autonomous"})
+    assert refused.status_code == 422 and refused.json()["detail"] == "terms_not_acknowledged"
+    refused = await _put(async_client, account, {"apply_mode": "autonomous", "automation_terms_ack": True})
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    assert (await get_profile(account.user_id)).apply_mode == current
+
+    await step_up(async_client, account)
+    unlocked = await _put(async_client, account, {"apply_mode": "autonomous", "automation_terms_ack": True})
+    assert unlocked.status_code == 200, unlocked.text
+    assert unlocked.json()["apply_mode"] == "autonomous"
+    # Leaving it for another auto mode needs nothing.
+    assert (await _put(async_client, account, {"apply_mode": current})).status_code == 200

@@ -27,7 +27,7 @@ from server.services.hunter.lifecycle import INACTIVE
 
 logger = structlog.get_logger(__name__)
 
-AUTO_MODES = frozenset({"auto_strong", "auto_all"})
+AUTO_MODES = frozenset({"auto_strong", "auto_all", "autonomous"})
 # Approved and on their way to the employer: what counts against a company's
 # caps before anything was submitted.
 IN_FLIGHT = ("scheduled", "submitting", "submit_uncertain", "awaiting_verification")

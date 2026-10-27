@@ -58,6 +58,14 @@ TAILOR_PER_PASS = 1
 AUTO_APPROVE_PER_PASS = 5
 # How many `ready_for_review` rows one pass looks at per user to find them.
 AUTO_APPROVE_SCAN = 100
+# ADR-032: the one mode whose approvals may carry unconfirmed L3 claims. Fit
+# stands in for the claim brakes, and every claim sent is logged (R2, R3).
+AUTONOMOUS = "autonomous"
+# What `autonomous` still refuses: a document verification rejected, or one
+# never verified at all. `flagged` is the brake it lifts.
+AUTONOMOUS_VERIFICATIONS = frozenset({verify.PASS, verify.FLAGGED})
+CLAIM_LOG_LIMIT = 200
+CLAIM_TEXT_LIMIT = 500
 NOT_AUTOMATED = frozenset({"copilot", "paused"})
 
 
@@ -333,18 +341,22 @@ async def auto_approve_reason(
         return "paused"
     if (profile.warmup_remaining or 0) > 0:
         return "warmup"
-    if application.unverified_claims:
+    autonomous = mode == AUTONOMOUS
+    if application.unverified_claims and not autonomous:
         return "unverified_claims"
-    if application.rewrite_level is None or application.rewrite_level > 2:
+    if (application.rewrite_level is None or application.rewrite_level > 2) and not autonomous:
         return "rewrite_level"
     document = await db.get(HunterDocument, application.document_id) if application.document_id else None
-    if document is None or (document.verification or {}).get("status") != verify.PASS:
+    status = (document.verification or {}).get("status") if document is not None else None
+    if status not in (AUTONOMOUS_VERIFICATIONS if autonomous else {verify.PASS}):
         return "verification"
     if not _answers_resolved(application.answers_plan):
         return "answers_unresolved"
     if await _executor(db, application) is None:
         return "no_executor"
-    if mode == "auto_strong" and (application.fit_score is None or application.fit_score < profile.auto_min_fit_score):
+    if mode in ("auto_strong", AUTONOMOUS) and (
+        application.fit_score is None or application.fit_score < profile.auto_min_fit_score
+    ):
         return "fit_below_minimum"
     scheduled = await db.scalar(
         select(func.count(HunterApplication.id)).where(
@@ -354,6 +366,20 @@ async def auto_approve_reason(
     if (scheduled or 0) >= profile.max_ready_backlog:
         return "backlog_full"
     return None
+
+
+def claim_log(claims) -> list[dict]:
+    """The unconfirmed claims an autonomous approval sends, as the
+    `auto_approved` event records them (R3): `{id, text, reason}`, bounded."""
+    return [
+        {
+            "id": str(claim.get("id") or "")[:64],
+            "text": str(claim.get("text") or "")[:CLAIM_TEXT_LIMIT],
+            "reason": str(claim.get("reason") or "")[:CLAIM_TEXT_LIMIT],
+        }
+        for claim in (claims or [])[:CLAIM_LOG_LIMIT]
+        if isinstance(claim, dict)
+    ]
 
 
 async def auto_approve(session_factory: Callable, now: datetime) -> None:
@@ -402,14 +428,24 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
             await db.refresh(profile)
             if leases.is_paused(profile) or not leases.consent_valid(profile, now):
                 return
+            # The mode may have changed since the check above (it read the
+            # pass's snapshot): decide again on the fresh profile, so the claim
+            # brakes hold outside Autonomous (R2).
+            if await auto_approve_reason(db, profile, application, now) is not None:
+                continue
             executor = await _executor(db, application)
             document = await db.get(HunterDocument, application.document_id)
             if document.locked_at is None:
                 document.locked_at = utcnow()
-            pipeline.record_event(
-                db, application, "auto_approved", actor="system",
-                details={"package_sha256": application.package_sha256, "executor": executor},
-            )
+            mode = leases.effective_mode(profile, now, await _override(db, application, HunterSearch.apply_mode_override))
+            details = {"package_sha256": application.package_sha256, "executor": executor}
+            if mode == AUTONOMOUS:
+                details["autonomous"] = True
+            if application.unverified_claims:
+                # ADR-032: every claim the user never confirmed, on the record -
+                # whatever the mode, so nothing can be sent unlogged (R3).
+                details["unconfirmed_claims"] = claim_log(application.unverified_claims)
+            pipeline.record_event(db, application, "auto_approved", actor="system", details=details)
             await pipeline.transition(
                 db, application, "scheduled", actor="system",
                 details={"executor": executor, "scheduled_at": slot.at.isoformat()},
@@ -419,9 +455,7 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
                     "approved_by": "system",
                     "executor": executor,
                     "scheduled_at": slot.at,
-                    "apply_mode_at_decision": leases.effective_mode(
-                        profile, now, await _override(db, application, HunterSearch.apply_mode_override)
-                    ),
+                    "apply_mode_at_decision": mode,
                     "attempt_count": 0,
                 },
             )

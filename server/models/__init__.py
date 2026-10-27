@@ -17,6 +17,7 @@ from server.models.ai_conversation import AIConversation
 from server.models.one_time_token import OneTimeToken
 from server.models.audit_event import AuditEvent
 from server.models.ip_location import IpLocation
+from server.models.site_theme import SiteTheme
 from server.models.hunter import HUNTER_MODELS
 
 __all__ = [
@@ -30,5 +31,6 @@ __all__ = [
     "OneTimeToken",
     "AuditEvent",
     "IpLocation",
+    "SiteTheme",
     "HUNTER_MODELS",
 ]

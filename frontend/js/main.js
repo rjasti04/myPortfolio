@@ -44,6 +44,7 @@ import { initExperienceGroups } from "./experience-groups.js";
 import { initRipple } from "./ripple.js";
 import { initScrollToTop } from "./scroll-to-top.js";
 import { initThemeCustomizer, initHomeThemeShuffle } from "./theme-customizer.js";
+import { loadSiteTheme } from "./site-theme.js";
 import { initHomePortrait } from "./home-portrait.js";
 import { PullToRefresh } from "./swipe-handler.js";
 
@@ -141,6 +142,8 @@ document.addEventListener("DOMContentLoaded", () => {
   boot("ripple", initRipple);
   boot("scrollToTop", initScrollToTop);
   boot("themeCustomizer", initThemeCustomizer);
+  // The admin's site default theme: fetched after paint, never awaited.
+  boot("siteTheme", loadSiteTheme);
   boot("homeThemeShuffle", initHomeThemeShuffle);
   boot("homePortrait", initHomePortrait);
 

@@ -1,6 +1,7 @@
 """Round 2 R16: `documents.extract_pdf_text` inflates each Flate stream to at
 most `MAX_STREAM_BYTES` and drops one that would inflate further."""
 
+import random
 import zlib
 
 from server.services.hunter import documents, render
@@ -103,10 +104,14 @@ def test_a_stream_exactly_at_the_limit_is_kept():
     # compression level, so a stream of exactly `limit` bytes ends before the
     # cap check and is kept; one byte more is a stream past the cap.
     size = 3 * documents.INFLATE_CHUNK_BYTES
+    for payload in (b"a" * size, random.Random(0).randbytes(size)):
+        for level in (0, 1, 6, 9):
+            for wbits in (zlib.MAX_WBITS, 32 + zlib.MAX_WBITS):
+                inflated, spent, over = documents._inflate(zlib.compress(payload, level), wbits, size)
+                assert (inflated, spent, over) == (payload, size, False), (level, wbits)
+            raw = zlib.compressobj(level, wbits=-zlib.MAX_WBITS)
+            deflated = raw.compress(payload) + raw.flush()
+            assert documents._inflate(deflated, -zlib.MAX_WBITS, size) == (payload, size, False), (level, "raw")
     payload = b"a" * size
-    for level in (0, 1, 6, 9):
-        for wbits in (zlib.MAX_WBITS, 32 + zlib.MAX_WBITS):
-            inflated, spent, over = documents._inflate(zlib.compress(payload, level), wbits, size)
-            assert (inflated, spent, over) == (payload, size, False), (level, wbits)
     inflated, spent, over = documents._inflate(zlib.compress(payload + b"a", 9), zlib.MAX_WBITS, size)
     assert inflated is None and over is True
