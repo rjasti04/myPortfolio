@@ -793,3 +793,188 @@ async def test_update_target_title_lifecycle(async_client, bedrock):
     assert res_locked.status_code == 409
     assert res_locked.json()["detail"] == "document_locked"
 
+
+@pytest.mark.asyncio
+async def test_normalize_resume_data_handles_loose_formats():
+    """Verify normalize_resume_data converts non-standard LLM outputs into valid ResumeStructure."""
+    raw = {
+        "contact": "John Doe",
+        "target_title": "Senior Engineer",
+        "summary": "Experienced software architect with 10 years experience.",
+        "experience": [
+            {
+                "employer": "Acme Corp",
+                "title": "Lead Dev",
+                "bullets": ["Engineered core microservices", "Reduced latency by 40%"],
+            }
+        ],
+        "education": ["BS in Computer Science, University of Illinois"],
+        "certifications": ["AWS Certified Solutions Architect"],
+        "skills": "Python, PostgreSQL, Docker, Kubernetes; Go",
+        "projects": [
+            {
+                "name": "Side Project",
+                "bullets": "Created open source CLI tool",
+            }
+        ],
+    }
+    normalized = documents_service.normalize_resume_data(raw)
+    resume = documents_service.ResumeStructure(**normalized)
+    assigned = documents_service.assign_ids(resume)
+
+    assert assigned.contact.name == "John Doe"
+    assert len(assigned.summary) == 1
+    assert assigned.summary[0].text.startswith("Experienced software architect")
+    assert assigned.summary[0].id == "s1"
+    assert len(assigned.experience) == 1
+    assert assigned.experience[0].employer == "Acme Corp"
+    assert len(assigned.experience[0].bullets) == 2
+    assert assigned.experience[0].bullets[0].id == "e1b1"
+    assert len(assigned.education) == 1
+    assert assigned.education[0].institution == "BS in Computer Science, University of Illinois"
+    assert len(assigned.certifications) == 1
+    assert assigned.certifications[0].name == "AWS Certified Solutions Architect"
+    assert "Python" in assigned.skills and "PostgreSQL" in assigned.skills and "Go" in assigned.skills
+    assert len(assigned.projects) == 1
+    assert assigned.projects[0].name == "Side Project"
+    assert assigned.projects[0].bullets[0].id == "p1b1"
+
+
+@pytest.mark.asyncio
+async def test_normalize_resume_data_clamps_excess_items():
+    """List counts and text lengths exceeding schema limits are gracefully clamped."""
+    raw = {
+        "contact": {"name": "A" * 300, "links": [f"https://link{i}.com" for i in range(20)]},
+        "summary": [f"Summary point {i}" for i in range(25)],
+        "experience": [
+            {"employer": f"Company {i}", "title": "Dev", "bullets": [f"B {j}" for j in range(50)]}
+            for i in range(60)
+        ],
+        "education": [f"Degree {i}" for i in range(30)],
+        "certifications": [f"Cert {i}" for i in range(50)],
+        "skills": [f"Skill_{i}" for i in range(300)],
+        "projects": [{"name": f"Proj {i}", "bullets": ["A"]} for i in range(30)],
+    }
+    normalized = documents_service.normalize_resume_data(raw)
+    resume = documents_service.ResumeStructure(**normalized)
+    assert len(resume.summary) <= 10
+    assert len(resume.experience) <= 40
+    assert len(resume.experience[0].bullets) <= 30
+    assert len(resume.education) <= 20
+    assert len(resume.certifications) <= 40
+    assert len(resume.skills) <= 200
+    assert len(resume.projects) <= 20
+    assert len(resume.contact.links) <= 10
+    assert len(resume.contact.name) <= 200
+
+
+@pytest.mark.asyncio
+async def test_reparse_endpoint(async_client, monkeypatch):
+    """POST /documents/{id}/parse re-parses an unparsed master resume."""
+    account = await make_account(async_client, "docs-reparse")
+    # First upload fails parse deferred
+    def fail_first(*_args, **_kwargs):
+        raise ValueError("Model transient failure")
+    stub_converse(monkeypatch, fail_first)
+
+    doc = (await _upload(async_client, account, PDF_BYTES)).json()
+    assert doc["parsed"] is False
+
+    # Now make Bedrock succeed and call the reparse endpoint
+    stub_converse(monkeypatch, lambda *_args, **_kwargs: copy.deepcopy(SAMPLE_RESUME))
+    reparse_res = await async_client.post(f"/api/hunter/documents/{doc['id']}/parse", headers=account.headers)
+    assert reparse_res.status_code == 200
+    assert reparse_res.json()["parsed"] is True
+
+    # Re-reading listing shows parsed is True
+    listing = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    matched = next(item for item in listing if item["id"] == doc["id"])
+    assert matched["parsed"] is True
+
+
+@pytest.mark.asyncio
+async def test_parse_fallback_to_plain_text(async_client, monkeypatch):
+    """When Bedrock DocumentBlock fails, ensure_parsed falls back to text prompt if text is available."""
+    account = await make_account(async_client, "docs-fallback")
+    call_log = []
+
+    def mock_converse(*_args, **kwargs):
+        call_log.append(kwargs)
+        # If documents passed (first try), simulate Bedrock DocumentBlock decode failure
+        if kwargs.get("documents"):
+            raise RuntimeError("The document could not be decoded.")
+        # If no documents, fallback succeeded with text prompt
+        return copy.deepcopy(SAMPLE_RESUME)
+
+    stub_converse(monkeypatch, mock_converse)
+
+    # Use DOCX which has text_plain extracted on upload
+    docx_data = docx_bytes("Candidate Name\nSummary of experience\nLead Engineer at Acme Corp")
+    doc = (await _upload(async_client, account, docx_data, name="resume.docx")).json()
+    assert doc["parsed"] is True
+    assert len(call_log) == 2
+    assert bool(call_log[0].get("documents")) is True
+    assert not call_log[1].get("documents")
+
+
+def test_sniff_handles_bom_and_offset_headers():
+    """ISO 32000-1 §7.5.2 allows %PDF- within the first 1024 bytes. _sniff slices content to %PDF-."""
+    bom_pdf = b"\xef\xbb\xbf%PDF-1.7\n1 0 obj\n<<>>\nendobj"
+    mime, sliced = documents_service._sniff(bom_pdf)
+    assert mime == documents_service.PDF_MIME
+    assert sliced.startswith(b"%PDF-")
+    assert sliced == b"%PDF-1.7\n1 0 obj\n<<>>\nendobj"
+
+    comment_pdf = b"%!Header-Comment\r\n\n   %PDF-1.4\ntrailer\n<<>>"
+    mime, sliced = documents_service._sniff(comment_pdf)
+    assert mime == documents_service.PDF_MIME
+    assert sliced.startswith(b"%PDF-")
+
+
+@pytest.mark.asyncio
+async def test_upload_accepts_bom_pdf_and_uppercase_extensions(async_client, bedrock):
+    """Uploading PDFs with UTF-8 BOM or uppercase .PDF/.DOCX succeeds."""
+    account = await make_account(async_client, "docs-bom")
+    bom_content = b"\xef\xbb\xbf" + PDF_BYTES
+    res_pdf = await _upload(async_client, account, bom_content, name="MY_RESUME.PDF")
+    assert res_pdf.status_code == 201, res_pdf.text
+    assert res_pdf.json()["mime"] == documents_service.PDF_MIME
+    assert res_pdf.json()["filename"] == "MY_RESUME.PDF"
+
+    res_docx = await _upload(async_client, account, docx_bytes(), name="MY_RESUME.DOCX")
+    assert res_docx.status_code == 201, res_docx.text
+    assert res_docx.json()["mime"] == documents_service.DOCX_MIME
+    assert res_docx.json()["filename"] == "MY_RESUME.DOCX"
+
+
+def test_resume_coercion_and_bullet_bounds():
+    """Ensure Bullet handles strings >1500 chars and integer dates without ValidationError."""
+    long_text = "Led architecture " + "x" * 1600
+    bullet = documents_service.Bullet(text=long_text)
+    assert len(bullet.text) == 1500
+
+    raw = {
+        "summary": "Seasoned software engineer with 10 years experience",
+        "experience": [
+            {
+                "id": "e1",
+                "employer": "Tech Co",
+                "title": "Staff Engineer",
+                "start": 2015,
+                "end": 2021,
+                "bullets": [long_text, {"id": "e1b2", "text": "Built data pipelines", "sources": ["s1"]}],
+            }
+        ],
+        "education": [{"institution": "MIT", "start": 2011, "end": 2015}],
+        "skills": {"languages": ["Python", "Rust"], "cloud": "AWS, GCP"},
+    }
+    resume = documents_service.ResumeStructure.model_validate(raw)
+    assert len(resume.summary) == 1
+    assert resume.summary[0].text.startswith("Seasoned software engineer")
+    assert resume.experience[0].start == "2015"
+    assert resume.experience[0].end == "2021"
+    assert resume.experience[0].id == "e1"
+    assert len(resume.experience[0].bullets[0].text) == 1500
+    assert resume.experience[0].bullets[1].id == "e1b2"
+    assert resume.experience[0].bullets[1].sources == ["s1"]
+    assert "Python" in resume.skills and "GCP" in resume.skills

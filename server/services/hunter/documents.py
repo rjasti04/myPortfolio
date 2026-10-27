@@ -11,6 +11,7 @@ and activation swaps in one transaction. A locked document is evidence of what
 an application sent and is never updated or deleted.
 """
 
+import asyncio
 import hashlib
 import io
 import json
@@ -18,7 +19,8 @@ import re
 import unicodedata
 import uuid
 import zipfile
-from typing import Optional
+import zlib
+from typing import Any, Optional
 
 import structlog
 from fastapi import HTTPException, UploadFile, status
@@ -59,6 +61,201 @@ REQUEUE_ON_DELETE = frozenset({"ready_for_review", "needs_input"})
 # --- the structured resume ---------------------------------------------------------
 
 
+def _clean_str(val: Any, max_len: int) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s[:max_len] if s else None
+
+
+def _to_dict(obj: Any) -> Any:
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    return obj
+
+
+def _norm_bullets(raw_bullets: Any, limit: int = 30) -> list[dict[str, Any]]:
+    bullets: list[dict[str, Any]] = []
+    if isinstance(raw_bullets, str):
+        b = raw_bullets.strip()
+        if b:
+            bullets.append({"text": b[:1500]})
+    elif isinstance(raw_bullets, list):
+        for item in raw_bullets:
+            item = _to_dict(item)
+            if isinstance(item, str):
+                t = item.strip()
+                if t:
+                    bullets.append({"text": t[:1500]})
+            elif isinstance(item, dict):
+                t = str(item.get("text", "")).strip()
+                if t:
+                    b_dict: dict[str, Any] = {"text": t[:1500]}
+                    if item.get("id"):
+                        b_dict["id"] = str(item["id"])[:20]
+                    if "sources" in item and isinstance(item["sources"], list):
+                        b_dict["sources"] = [str(s)[:20] for s in item["sources"][:10]]
+                    bullets.append(b_dict)
+    return bullets[:limit]
+
+
+def normalize_resume_data(data: Any) -> dict[str, Any]:
+    """Sanitise and normalize arbitrary LLM JSON output to match ResumeStructure schema.
+
+    Handles variations: string bullets, string summaries, string or dict skills,
+    string certifications/education, empty bullets, and bounds on list lengths.
+    """
+    data = _to_dict(data)
+    if not isinstance(data, dict):
+        data = {}
+
+    # Normalise contact
+    raw_contact = _to_dict(data.get("contact"))
+    if not isinstance(raw_contact, dict):
+        raw_contact = {"name": str(raw_contact).strip()[:200]} if raw_contact else {}
+    raw_links = raw_contact.get("links")
+    links: list[str] = []
+    if isinstance(raw_links, str):
+        links = [s.strip()[:200] for s in raw_links.split() if s.strip()]
+    elif isinstance(raw_links, list):
+        links = [str(item).strip()[:200] for item in raw_links if item and str(item).strip()]
+    contact = {
+        "name": _clean_str(raw_contact.get("name"), 200),
+        "email": _clean_str(raw_contact.get("email"), 255),
+        "phone": _clean_str(raw_contact.get("phone"), 40),
+        "location": _clean_str(raw_contact.get("location"), 200),
+        "links": links[:10],
+    }
+
+    # Normalise summary bullets
+    summary = _norm_bullets(data.get("summary"), limit=10)
+
+    # Normalise experience
+    raw_exp = data.get("experience")
+    experience: list[dict[str, Any]] = []
+    if isinstance(raw_exp, list):
+        for role in raw_exp:
+            role = _to_dict(role)
+            if not isinstance(role, dict):
+                continue
+            exp_dict: dict[str, Any] = {
+                "employer": _clean_str(role.get("employer"), 200) or "",
+                "title": _clean_str(role.get("title"), 200) or "",
+                "location": _clean_str(role.get("location"), 200),
+                "start": _clean_str(role.get("start"), 40),
+                "end": _clean_str(role.get("end"), 40),
+                "bullets": _norm_bullets(role.get("bullets"), limit=30),
+            }
+            if role.get("id"):
+                exp_dict["id"] = str(role["id"])[:20]
+            experience.append(exp_dict)
+    experience = experience[:40]
+
+    # Normalise education
+    raw_edu = data.get("education")
+    education: list[dict[str, Any]] = []
+    if isinstance(raw_edu, list):
+        for entry in raw_edu:
+            entry = _to_dict(entry)
+            if isinstance(entry, str):
+                e = entry.strip()
+                if e:
+                    education.append({"institution": e[:200], "degree": None, "field": None, "start": None, "end": None})
+            elif isinstance(entry, dict):
+                edu_dict: dict[str, Any] = {
+                    "institution": _clean_str(entry.get("institution"), 200) or "",
+                    "degree": _clean_str(entry.get("degree"), 200),
+                    "field": _clean_str(entry.get("field"), 200),
+                    "start": _clean_str(entry.get("start"), 40),
+                    "end": _clean_str(entry.get("end"), 40),
+                }
+                if entry.get("id"):
+                    edu_dict["id"] = str(entry["id"])[:20]
+                education.append(edu_dict)
+    education = education[:20]
+
+    # Normalise certifications
+    raw_cert = data.get("certifications")
+    certifications: list[dict[str, Any]] = []
+    if isinstance(raw_cert, list):
+        for cert in raw_cert:
+            cert = _to_dict(cert)
+            if isinstance(cert, str):
+                c = cert.strip()
+                if c:
+                    certifications.append({"name": c[:200], "issuer": None, "date": None})
+            elif isinstance(cert, dict):
+                cert_dict: dict[str, Any] = {
+                    "name": _clean_str(cert.get("name"), 200) or "",
+                    "issuer": _clean_str(cert.get("issuer"), 200),
+                    "date": _clean_str(cert.get("date"), 40),
+                }
+                if cert.get("id"):
+                    cert_dict["id"] = str(cert["id"])[:20]
+                certifications.append(cert_dict)
+    certifications = certifications[:40]
+
+    # Normalise skills
+    raw_skills = data.get("skills")
+    skills: list[str] = []
+    if isinstance(raw_skills, str):
+        skills = [s.strip()[:100] for s in re.split(r"[,;\n•|]+", raw_skills) if s.strip()]
+    elif isinstance(raw_skills, dict):
+        for val in raw_skills.values():
+            if isinstance(val, list):
+                for item in val:
+                    if item and str(item).strip():
+                        skills.append(str(item).strip()[:100])
+            elif isinstance(val, str):
+                skills.extend(s.strip()[:100] for s in re.split(r"[,;\n•|]+", val) if s.strip())
+    elif isinstance(raw_skills, list):
+        for item in raw_skills:
+            if isinstance(item, str):
+                s = item.strip()
+                if s:
+                    skills.append(s[:100])
+            elif isinstance(item, dict):
+                name = item.get("name") or next((v for v in item.values() if isinstance(v, str)), None)
+                if name and str(name).strip():
+                    skills.append(str(name).strip()[:100])
+    seen_skills = set()
+    deduped_skills: list[str] = []
+    for s in skills:
+        key = s.lower()
+        if key not in seen_skills:
+            seen_skills.add(key)
+            deduped_skills.append(s)
+    skills = deduped_skills[:200]
+
+    # Normalise projects
+    raw_projects = data.get("projects")
+    projects: list[dict[str, Any]] = []
+    if isinstance(raw_projects, list):
+        for proj in raw_projects:
+            proj = _to_dict(proj)
+            if not isinstance(proj, dict):
+                continue
+            proj_dict: dict[str, Any] = {
+                "name": _clean_str(proj.get("name"), 200) or "",
+                "bullets": _norm_bullets(proj.get("bullets"), limit=30),
+            }
+            if proj.get("id"):
+                proj_dict["id"] = str(proj["id"])[:20]
+            projects.append(proj_dict)
+    projects = projects[:20]
+
+    return {
+        "contact": contact,
+        "target_title": _clean_str(data.get("target_title"), 200),
+        "summary": summary,
+        "experience": experience,
+        "education": education,
+        "certifications": certifications,
+        "skills": skills,
+        "projects": projects,
+    }
+
+
 class _Section(BaseModel):
     """A null from the model means absent: the field keeps its default, so a
     `"projects": null` or an `"employer": null` is not a failed parse."""
@@ -76,6 +273,23 @@ class Bullet(_Section):
     # Empty on a master.
     sources: list[str] = Field(default_factory=list, max_length=10)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_bullet(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"text": data[:1500]}
+        if isinstance(data, dict):
+            text = str(data.get("text", "") or "")
+            sources = data.get("sources")
+            if not isinstance(sources, list):
+                sources = []
+            return {
+                "id": str(data.get("id", "") or "")[:20],
+                "text": text[:1500],
+                "sources": [str(s)[:20] for s in sources[:10]],
+            }
+        return data
+
 
 class Experience(_Section):
     id: str = ""
@@ -86,6 +300,22 @@ class Experience(_Section):
     end: Optional[str] = Field(default=None, max_length=40)
     bullets: list[Bullet] = Field(default_factory=list, max_length=60)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("employer", "title", "location"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            for k in ("start", "end"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:40]
+            if "bullets" in cleaned and isinstance(cleaned["bullets"], list):
+                cleaned["bullets"] = cleaned["bullets"][:30]
+            return cleaned
+        return data
+
 
 class Education(_Section):
     id: str = ""
@@ -95,6 +325,22 @@ class Education(_Section):
     start: Optional[str] = Field(default=None, max_length=40)
     end: Optional[str] = Field(default=None, max_length=40)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"institution": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("institution", "degree", "field"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            for k in ("start", "end"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:40]
+            return cleaned
+        return data
+
 
 class Certification(_Section):
     id: str = ""
@@ -102,11 +348,38 @@ class Certification(_Section):
     issuer: Optional[str] = Field(default=None, max_length=200)
     date: Optional[str] = Field(default=None, max_length=40)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"name": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("name", "issuer"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            if "date" in cleaned and cleaned["date"] is not None:
+                cleaned["date"] = str(cleaned["date"])[:40]
+            return cleaned
+        return data
+
 
 class Project(_Section):
     id: str = ""
     name: str = Field(default="", max_length=200)
     bullets: list[Bullet] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            if "name" in cleaned and cleaned["name"] is not None:
+                cleaned["name"] = str(cleaned["name"])[:200]
+            if "bullets" in cleaned and isinstance(cleaned["bullets"], list):
+                cleaned["bullets"] = cleaned["bullets"][:30]
+            return cleaned
+        return data
 
 
 class Contact(_Section):
@@ -115,6 +388,28 @@ class Contact(_Section):
     phone: Optional[str] = Field(default=None, max_length=40)
     location: Optional[str] = Field(default=None, max_length=200)
     links: list[str] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"name": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("name", "location"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            if "email" in cleaned and cleaned["email"] is not None:
+                cleaned["email"] = str(cleaned["email"])[:255]
+            if "phone" in cleaned and cleaned["phone"] is not None:
+                cleaned["phone"] = str(cleaned["phone"])[:40]
+            if "links" in cleaned:
+                if isinstance(cleaned["links"], str):
+                    cleaned["links"] = [s[:200] for s in cleaned["links"].split()][:10]
+                elif isinstance(cleaned["links"], list):
+                    cleaned["links"] = [str(x)[:200] for x in cleaned["links"] if x is not None][:10]
+            return cleaned
+        return data
 
 
 class ResumeStructure(_Section):
@@ -126,6 +421,13 @@ class ResumeStructure(_Section):
     certifications: list[Certification] = Field(default_factory=list, max_length=40)
     skills: list[str] = Field(default_factory=list, max_length=200)
     projects: list[Project] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_structure(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return normalize_resume_data(data)
+        return data
 
 
 def assign_ids(resume: ResumeStructure) -> ResumeStructure:
@@ -198,11 +500,17 @@ def plain_text(resume: ResumeStructure) -> str:
 # --- upload ------------------------------------------------------------------------
 
 
-def _sniff(content: bytes) -> str:
+def _sniff(content: bytes) -> tuple[str, bytes]:
     """The real type from the bytes, or 415. A DOCX is a zip holding a Word
-    document part; anything else claiming to be one is refused."""
-    if content.startswith(b"%PDF-"):
-        return PDF_MIME
+    document part; anything else claiming to be one is refused.
+    Per ISO 32000-1 §7.5.2, %PDF- may appear within the first 1024 bytes
+    (e.g. following a UTF-8 BOM, comments, or leading whitespace).
+    Slices content to start at %PDF- so downstream parsers and Bedrock Converse
+    accept it cleanly.
+    """
+    pdf_idx = content[:1024].find(b"%PDF-")
+    if pdf_idx != -1:
+        return PDF_MIME, content[pdf_idx:]
     if content.startswith(b"PK\x03\x04"):
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -215,7 +523,7 @@ def _sniff(content: bytes) -> str:
         if sum(info.file_size for info in infos) > DOCX_MAX_UNCOMPRESSED:
             raise unprocessable("docx_too_large_uncompressed")
         if "word/document.xml" in names and "[Content_Types].xml" in names:
-            return DOCX_MIME
+            return DOCX_MIME, content
     raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported_file_type")
 
 
@@ -233,6 +541,95 @@ def docx_text(content: bytes) -> str:
     from docx import Document
 
     return "\n".join(p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip())
+
+
+# A Flate stream that inflates past this is dropped. Equal to
+# `render.MAX_STREAM_BYTES`; render imports this module, so it is not shared.
+MAX_STREAM_BYTES = 8 * 1024 * 1024
+# The whole file's inflated streams share one allowance, and the text kept is
+# capped too: many small bombs must not add up to what one large one may not.
+MAX_TOTAL_INFLATED_BYTES = MAX_STREAM_BYTES
+MAX_TEXT_CHARS = 200_000
+# Inflation runs in chunks of this size, each charged as it is produced, so an
+# attempt that fails partway has still paid for what it inflated.
+INFLATE_CHUNK_BYTES = 64 * 1024
+
+
+def _inflate(data: bytes, wbits: int, limit: int) -> tuple[Optional[bytes], int, bool]:
+    """(the inflated stream or None, bytes inflated, whether it ran past
+    `limit`). None is a stream this form cannot read: corrupt or truncated.
+    `max_length` is never 0 here, which zlib reads as "no limit"."""
+    inflater = zlib.decompressobj(wbits)
+    parts: list[bytes] = []
+    spent = 0
+    pending = data
+    try:
+        while True:
+            room = min(INFLATE_CHUNK_BYTES, limit - spent)
+            if room <= 0:
+                return None, spent, True
+            chunk = inflater.decompress(pending, room)
+            spent += len(chunk)
+            parts.append(chunk)
+            if inflater.eof:
+                return b"".join(parts), spent, False
+            pending = inflater.unconsumed_tail
+            if not pending and len(chunk) < room:
+                return None, spent, False
+    except zlib.error:
+        return None, spent, False
+
+
+def extract_pdf_text(data: bytes) -> str:
+    """Extract plain text from PDF stream objects without external dependencies."""
+    text_chunks: list[str] = []
+    kept = 0
+    allowance = MAX_TOTAL_INFLATED_BYTES
+    for match in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", data, re.DOTALL):
+        if allowance <= 0 or kept >= MAX_TEXT_CHARS:
+            break
+        stream_data = match.group(1)
+        decompressed = None
+        for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS, 32 + zlib.MAX_WBITS):
+            if allowance <= 0:
+                decompressed = b""
+                break
+            # Every attempt spends the allowance, kept, failed or not: inflating
+            # and discarding is the cost a bomb imposes.
+            inflated, spent, over = _inflate(stream_data, wbits, min(MAX_STREAM_BYTES, allowance))
+            allowance -= spent
+            if over:
+                # Inflates past the cap: a bomb, not a resume. Dropped.
+                decompressed = b""
+                break
+            if inflated is not None:
+                decompressed = inflated
+                break
+            # Corrupt or truncated in this form: try the next.
+        if decompressed is None:
+            decompressed = stream_data
+
+        for m in re.finditer(rb"\(((?:\\.|[^()\\])*)\)\s*(?:Tj|\x27|\x22|T\*)", decompressed):
+            raw = m.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
+            try:
+                txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
+                if txt and kept < MAX_TEXT_CHARS:
+                    text_chunks.append(txt)
+                    kept += len(txt)
+            except Exception:
+                pass
+        for tj_arr in re.finditer(rb"\[(.*?)\]\s*TJ", decompressed, re.DOTALL):
+            for part in re.finditer(rb"\(((?:\\.|[^()\\])*)\)", tj_arr.group(1)):
+                raw = part.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
+                try:
+                    txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
+                    if txt and kept < MAX_TEXT_CHARS:
+                        text_chunks.append(txt)
+                        kept += len(txt)
+                except Exception:
+                    pass
+
+    return " ".join(text_chunks).strip()[:MAX_TEXT_CHARS]
 
 
 def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **kwargs) -> DocumentOut:
@@ -311,9 +708,9 @@ async def update_target_title(
     struct.target_title = target_title.strip()[:200]
 
     if document.mime == "application/pdf":
-        new_content = render.render_pdf(struct)
+        new_content = await asyncio.to_thread(render.render_pdf, struct)
     else:
-        new_content = render.render_docx(struct)
+        new_content = await asyncio.to_thread(render.render_docx, struct)
 
     document.structured = struct.model_dump(mode="json")
     document.content = new_content
@@ -334,7 +731,12 @@ async def upload(
         raise coded(413, "file_too_large")
     if not content:
         raise unprocessable("empty_file")
-    mime = _sniff(content)
+    mime, content = _sniff(content)
+    # CPU-bound parsing of an uploaded file runs off the event loop.
+    if mime == DOCX_MIME:
+        text_plain = await asyncio.to_thread(docx_text, content)
+    else:
+        text_plain = await asyncio.to_thread(extract_pdf_text, content) or None
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -345,7 +747,7 @@ async def upload(
         content=content,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
-        text_plain=docx_text(content) if mime == DOCX_MIME else None,
+        text_plain=text_plain,
     )
     db.add(document)
     await db.commit()
@@ -634,7 +1036,7 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     user's other data is sent. Metered against the user's daily AI budget.
     """
     if document.structured is not None:
-        return ResumeStructure(**document.structured)
+        return ResumeStructure(**dict(document.structured))
     profile = await profile_service.get_or_create(db, user)
     own_key_active = await ai_keys.has_active_key(db, user.id)
     max_tokens = budget.effective_max_tokens(profile, "parse", own_key_active)
@@ -642,13 +1044,33 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     file_format = "pdf" if document.mime == PDF_MIME else "docx"
 
     async def call(target):
-        return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
-            max_tokens=max_tokens,
-            documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
-            system=PARSE_SYSTEM_PROMPT,
-            target=target,
-        )
+        try:
+            return await bedrock_module.bedrock_service.converse_json(
+                [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
+                max_tokens=max_tokens,
+                documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
+                system=PARSE_SYSTEM_PROMPT,
+                target=target,
+            )
+        except bedrock_module.BedrockKeyError:
+            # The user's own key failed: the text call would fail on it again
+            # and be billed a second time, so the fallback is not tried.
+            raise
+        except Exception as exc:
+            text = document.text_plain
+            if not text and document.mime == DOCX_MIME:
+                text = await asyncio.to_thread(docx_text, document.content)
+            elif not text and document.mime == PDF_MIME:
+                text = await asyncio.to_thread(extract_pdf_text, document.content)
+            if text and len(text.strip()) > 30:
+                logger.info("hunter_resume_parse_fallback_to_text", user_id=str(user.id), reason=type(exc).__name__)
+                return await bedrock_module.bedrock_service.converse_json(
+                    [{"role": "user", "content": f"Convert the following resume text to the JSON described:\n\n{text}"}],
+                    max_tokens=max_tokens,
+                    system=PARSE_SYSTEM_PROMPT,
+                    target=target,
+                )
+            raise
 
     try:
         result = await budget.run_metered(db, profile, estimate, call, needs_documents=True)
@@ -658,8 +1080,10 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
         logger.warning("hunter_resume_parse_failed", user_id=str(user.id), error=type(exc).__name__)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="parse_failed") from None
     try:
-        resume = assign_ids(ResumeStructure(**result.data))
-    except (TypeError, ValidationError):
+        normalized = normalize_resume_data(result.data)
+        resume = assign_ids(ResumeStructure(**normalized))
+    except (TypeError, ValidationError) as exc:
+        logger.warning("hunter_resume_validation_failed", user_id=str(user.id), error=str(exc))
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="parse_failed") from None
     document.structured = resume.model_dump(mode="json")
     document.immutable_fingerprint = immutable_fingerprint(resume)

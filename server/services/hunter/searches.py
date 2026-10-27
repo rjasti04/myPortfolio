@@ -93,7 +93,9 @@ async def _check_mode_override(db: AsyncSession, user: User, mode, current=None)
     profile = await profile_service.find(db, user.id)
     if profile is None or not leases.consent_valid(profile, utcnow()):
         raise unprocessable("terms_not_acknowledged")
-    return current not in AUTO_MODES
+    # Moving a search onto Autonomous needs the step-up even from another
+    # auto mode (ADR-032).
+    return current not in AUTO_MODES or (mode == "autonomous" and current != "autonomous")
 
 
 async def _spend_step_up(db: AsyncSession, user: User, sid: Optional[str]) -> None:

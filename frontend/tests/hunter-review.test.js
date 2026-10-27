@@ -379,6 +379,75 @@ describe('resume changes (R35)', () => {
   });
 });
 
+/* R11 (.claude/specs/2026-10-27-hunter-tailoring-followups.md): the Job match
+   block from package.verification.coverage, directly after the diff bar. */
+
+const COVERAGE = (edit = () => {}) => {
+  const coverage = {
+    supported: ['Kafka', 'Flink', 'Spark', 'Airflow'],
+    covered: ['Kafka', 'Flink', 'Spark'],
+    in_bullets: ['Kafka'],
+    missing: ['Airflow'],
+    score: 0.75,
+    bullet_score: 0.25,
+  };
+  edit(coverage);
+  return detail((value) => { value.package.verification = { coverage }; });
+};
+
+describe('job match coverage (R11)', () => {
+  it('renders the line and the missing list right after the diff bar', async () => {
+    const { root } = await openCard(COVERAGE((coverage) => {
+      coverage.missing = ['Airflow', 'dbt'];
+    }));
+    const block = root.querySelector('section.hunter-coverage');
+    assert.ok(block, 'the Job match block renders');
+    assert.equal(root.querySelector('.hunter-diff-bar').nextElementSibling, block, 'directly after the diff bar');
+    assert.equal(block.querySelector('h4').textContent, 'Job match');
+    assert.equal(block.querySelector('.hunter-coverage-line').textContent,
+      'Covers 3 of 4 job requirements you have (75%)');
+    const list = block.querySelector('ul.hunter-coverage-missing');
+    assert.equal(list.getAttribute('aria-label'), 'Requirements not in this resume');
+    assert.deepEqual([...list.querySelectorAll('li')].map((li) => li.textContent), ['Airflow', 'dbt']);
+    assert.equal(block.querySelector('.hunter-hint').textContent,
+      'Add any you truly have to your skills inventory, then re-tailor.');
+  });
+
+  it('uses the all-covered wording and no list when nothing is missing', async () => {
+    const { root } = await openCard(COVERAGE((coverage) => {
+      coverage.covered = [...coverage.supported];
+      coverage.missing = [];
+      coverage.score = 1;
+    }));
+    const block = root.querySelector('section.hunter-coverage');
+    assert.equal(block.querySelector('.hunter-coverage-line').textContent, 'Covers all 4 job requirements you have');
+    assert.equal(block.querySelector('ul'), null);
+    assert.equal(block.querySelector('.hunter-hint'), null);
+  });
+
+  it('renders nothing when coverage is absent, null or has no supported terms', async () => {
+    for (const value of [
+      detail(),
+      detail((v) => { v.package.verification = { coverage: null }; }),
+      detail((v) => { delete v.package.verification; }),
+      COVERAGE((coverage) => { coverage.supported = []; coverage.covered = []; coverage.missing = []; }),
+    ]) {
+      const { root } = await openCard(value);
+      assert.ok(root.querySelector('.hunter-diff-bar'), 'the card still renders');
+      assert.equal(root.querySelector('.hunter-coverage'), null);
+    }
+  });
+
+  it('sets a hostile missing term as literal text, never markup', async () => {
+    const term = '<img src=x onerror=alert(1)>';
+    const { root } = await openCard(COVERAGE((coverage) => { coverage.missing = [term]; }));
+    const list = root.querySelector('ul.hunter-coverage-missing');
+    assert.equal(root.querySelector('.hunter-coverage img'), null, 'no img element');
+    assert.equal(list.querySelector('li').textContent, term);
+    assert.equal(list.querySelector('li').children.length, 0);
+  });
+});
+
 describe('tailoring (R35)', () => {
   it('lists the masters under Base resume, defaults to "", and keeps the body exact', async () => {
     route('GET /api/hunter/documents', ok(MASTERS));
@@ -830,5 +899,51 @@ describe('undo and reopen on the card (R15)', () => {
     assert.equal(byText(empty.root, 'button', 'Reopen'), undefined);
     const notAllowed = await openCard(closed('skipped', ['queued'], []));
     assert.equal(notAllowed.root.querySelector('select[name="to"]'), null);
+  });
+});
+
+/* R13 (.claude/specs/2026-10-27-hunter-autonomy-and-site-theme.md): an
+   Autonomous approval's `auto_approved` event lists the claims it sent
+   unconfirmed; the card shows them as plain text. */
+describe('claims an Autonomous approval sent (R13)', () => {
+  const approved = (details) => ({
+    id: 7, event_type: 'auto_approved', from_status: null, to_status: null, actor: 'system', reason_code: null,
+    created_at: '2026-10-27T10:00:00Z', details,
+  });
+
+  it('says "Sent with N unconfirmed claims" and lists each claim as literal text', async () => {
+    const value = detail((v) => {
+      v.events = [
+        { id: 6, event_type: 'transition', from_status: 'queued', to_status: 'ready_for_review', actor: 'system', reason_code: null, created_at: '2026-10-27T09:00:00Z', details: null },
+        approved({
+          autonomous: true,
+          unconfirmed_claims: [
+            { id: 'c1', text: '<img src=x onerror=alert(1)>Led Kafka', reason: 'leadership_not_in_master' },
+            { id: 'c2', text: 'Flink', reason: 'skill_not_in_master' },
+          ],
+        }),
+      ];
+    });
+    const { root } = await openCard(value);
+    const section = root.querySelector('.hunter-sent-claims');
+    assert.ok(section, 'the section renders');
+    assert.equal(section.querySelector('h3').textContent, 'Sent with 2 unconfirmed claims');
+    assert.equal(section.getAttribute('aria-labelledby'), section.querySelector('h3').id);
+    const texts = [...section.querySelectorAll('li .hunter-claim-text')].map((node) => node.textContent);
+    assert.deepEqual(texts, ['<img src=x onerror=alert(1)>Led Kafka', 'Flink']);
+    assert.equal(section.querySelector('img'), null, 'the XSS term stays text');
+    assert.match(section.textContent, /Skill not in master/);
+  });
+
+  it('says one claim in the singular, and shows nothing for a non-autonomous approval', async () => {
+    const one = await openCard(detail((v) => {
+      v.events = [approved({ autonomous: true, unconfirmed_claims: [{ id: 'c1', text: 'Flink', reason: 'skill_not_in_master' }] })];
+    }));
+    assert.equal(one.root.querySelector('.hunter-sent-claims h3').textContent, 'Sent with 1 unconfirmed claim');
+
+    const plain = await openCard(detail((v) => {
+      v.events = [approved(null), approved({ autonomous: false, unconfirmed_claims: [{ id: 'c1', text: 'Flink' }] })];
+    }));
+    assert.equal(plain.root.querySelector('.hunter-sent-claims'), null);
   });
 });

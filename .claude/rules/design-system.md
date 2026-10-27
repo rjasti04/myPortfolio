@@ -47,6 +47,7 @@ All cards, panels, popovers, and modal containers must use the Liquid Glass desi
 - **Surface**:
   - Base cards & panels: `background: var(--surface-soft)` (or `--bg-card`).
   - Floating popovers, dropdown menus & modals: `background: var(--surface-overlay)`. Never hardcode `rgba()` or hex backgrounds.
+  - **Exception, Hunter (2026-10-27, owner's request):** every Hunter dropdown, listbox and popover container is **opaque** - an opaque surface token with a `body.dark-theme` value, and no `backdrop-filter`.
 - **Glass Rim & Border**: `border: 1px solid var(--border-soft)` combined with `box-shadow: inset 0 0 0 1px var(--glass-rim)`.
 - **Blur**: `backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);` (or token `--blur-md`).
 - **Elevation**:
@@ -62,7 +63,7 @@ All cards, panels, popovers, and modal containers must use the Liquid Glass desi
   - Accessibility: `tabindex="0"`, `aria-haspopup="listbox"`, `aria-expanded="false"|"true"`, `aria-labelledby`.
   - Visual: Liquid Glass styling with active label, animated chevron arrow (`.hunter-select-arrow`), and standard focus ring (`var(--focus-ring)`).
 - **Popover Menu (`[role="listbox"]`)**:
-  - Floating anchored popover using `var(--surface-overlay)`, `var(--blur-md)`, `var(--glass-rim)`, `var(--elev-4)`, `var(--radius-lg)`.
+  - Floating anchored popover using `var(--surface-overlay)`, `var(--blur-md)`, `var(--glass-rim)`, `var(--elev-4)`, `var(--radius-lg)`. In Hunter it is opaque instead: no blur (see §1's exception).
   - Animated entry (`enter` keyframes with opacity and subtle transform).
 - **Options (`[role="option"]`)**:
   - Option text paired with an active checkmark icon (`.hunter-select-check`).

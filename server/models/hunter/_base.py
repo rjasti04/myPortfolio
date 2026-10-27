@@ -98,7 +98,9 @@ OptionalSealedMixin = _sealed_mixin(nullable=True)
 
 # The values every CHECK below spells out. Kept here so the services, the
 # Pydantic schemas and the constraints read one list.
-APPLY_MODES = ("copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused")
+APPLY_MODES = (
+    "copilot", "review_each", "review_documents", "auto_strong", "auto_all", "autonomous", "paused",
+)
 TARGETS = (
     "greenhouse", "lever", "ashby", "workday", "linkedin", "indeed",
     "icims", "taleo", "smartrecruiters", "successfactors", "oracle", "other",

@@ -249,7 +249,8 @@ Three layers, which must agree or the theme visibly changes after load:
 1. **Inline bootstrap** (CSP-pinned) — applies `.dark-theme` before first paint
    from `localStorage.theme`, else `prefers-color-scheme`.
 2. **`js/theme-bootstrap.js`** — replays a saved custom palette from
-   `localStorage.rj_theme_palette` onto `document.body` inline properties.
+   `localStorage.rj_theme_palette` onto `document.body` inline properties, and
+   otherwise the site default cached in `rj_theme_default` (below).
 3. **`js/theme.js` `initTheme()`** — applies the identical rule, wires the
    header toggle, updates the `theme-color` meta from the computed
    `--accent-fill`, and follows OS changes only while no explicit choice is
@@ -259,6 +260,29 @@ Three layers, which must agree or the theme visibly changes after load:
 variants from one hex value, checks contrast, writes CSS custom properties onto
 `document.body`, and persists the palette. `reapplyCustomTheme(isDark)` is
 called from `applyTheme` so a light/dark flip re-derives the right variant set.
+
+**The site default theme** (ADR-033) is the admin's palette and mode, set in
+the `/admin` Theme tab and served by the anonymous `GET /api/theme`
+(`Cache-Control: public, max-age=300`). Precedence, in every reader:
+
+1. the visitor's own choices - `theme` for the mode, `rj_theme_palette` for the
+   colours - always win;
+2. then the admin default, from `rj_theme_default`;
+3. then the OS `prefers-color-scheme` and the shipped palette.
+
+`js/site-theme.js` `loadSiteTheme()` fetches the default after
+`DOMContentLoaded`, never before first paint (the SPA, `/admin` and `/hunter`
+call it), validates each colour against `^#[0-9a-fA-F]{6}$` and the mode, derives
+both palettes with the customiser's `getDerivedPalette`, and caches
+`{mode, raw, palette, updated_at}` in `localStorage.rj_theme_default` (removed on
+`{"theme": null}`; a failure leaves it untouched). A changed cache repaints live
+unless the visitor has their own palette. `theme-bootstrap.js`, already an
+external script, applies the cache before first paint on the next load, so no
+pinned CSP hash changes; the inline bootstrap still only reads `theme` and the
+OS, and the external script corrects the mode where `theme` is unset. A
+**first visit therefore shows the built-in theme** until the fetch lands. The
+customiser's Reset removes the visitor's palette and falls back to the default.
+`ucl.html` and `worldcup.html` are excluded: they load neither script.
 
 The shipped defaults are amber `#D88D31`, emerald `#36C987` and violet
 `#9442D7` — hues 33, 153 and 273, an exact triad, so no two sit closer than 60
@@ -345,6 +369,7 @@ save that did nothing.
 | `theme` | `"dark"` or `"light"` — an explicit user choice |
 | `rj_theme_palette` | `{light: {...}, dark: {...}}` custom accent palette |
 | `rj_theme_library` | Up to 12 `{id, name, raw}` themes the visitor saved and named |
+| `rj_theme_default` | The admin's site default, `{mode, raw, palette, updated_at}`, ranked below the two keys above |
 
 ---
 
@@ -565,12 +590,18 @@ None has an inline script, so each carries its own CSP with
   `<optgroup>`s) at
   `(width <= 768px), (orientation: portrait)` and, since ten tabs need about
   1,100px, at `(width <= 1180px)` as well.
+  Every Hunter dropdown and popover - `.hunter-select-menu`,
+  `.hunter-section-menu`, the multi-select popover, and the account dropdown
+  (`.nav-user-dropdown-container`, overridden in `hunter.css`) - is **opaque**:
+  `var(--glass-solid)`, which has light and dark values, and no
+  `backdrop-filter`, so a list never shows the page through it. Site chrome
+  and modal backdrops elsewhere keep their glass.
   Its CSP is admin.html's - `connect-src 'self'` plus the API origins,
   `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
   `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
   `index.html`. Built as its own esbuild entry with its own budget line
-  (`HUNTER_BUDGETS_KIB`: 274 KiB of JS and 42 KiB of CSS, each the measured
+  (`HUNTER_BUDGETS_KIB`: 316 KiB of JS and 58 KiB of CSS, each the measured
   size rounded up to the next 2 KiB plus 4 KiB of headroom), so it never spends
   the SPA's headroom.
   `noindex`, absent from the sitemap, and linked from the account menu for the

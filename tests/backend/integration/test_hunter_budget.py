@@ -51,8 +51,11 @@ async def test_a_call_reserves_then_settles_in_the_ledger(async_client, bedrock)
     usage = rows[0]
     assert usage.calls == 2  # the parse and the tailoring
     assert usage.reserved_micro_usd == 0, "every reservation was settled"
-    assert usage.spent_micro_usd == 2 * budget.cost_micro(1000, 500)
-    assert usage.input_tokens == 2000 and usage.output_tokens == 1000
+    # The tailoring settles the sum of every converse_json its run made.
+    n = len(bedrock) - 1
+    assert n >= 3
+    assert usage.spent_micro_usd == budget.cost_micro(1000, 500) + budget.cost_micro(1000 * n, 500 * n)
+    assert usage.input_tokens == 1000 * (n + 1) and usage.output_tokens == 500 * (n + 1)
 
 
 @pytest.mark.asyncio

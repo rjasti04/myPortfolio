@@ -23,6 +23,7 @@ from server.models.hunter import HunterApplication, HunterApplicationEvent
 from server.services.hunter.common import VERSION_CONFLICT, conflict, utcnow
 from server.services.hunter.states import (  # noqa: F401 - re-exported
     EVENT_DETAIL_KEYS,
+    STRUCTURED_DETAIL_KEYS,
     LIFECYCLE_TRANSITIONS,
     PHASE2_TRANSITIONS,
     TRANSITIONS,
@@ -40,7 +41,11 @@ def _clean(details: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if not details:
         return None
     kept = {key: value for key, value in details.items() if key in EVENT_DETAIL_KEYS and value is not None}
-    return {key: (str(value) if not isinstance(value, (int, float, bool)) else value) for key, value in kept.items()} or None
+    return {
+        key: value if isinstance(value, (int, float, bool)) or (key in STRUCTURED_DETAIL_KEYS and isinstance(value, list))
+        else str(value)
+        for key, value in kept.items()
+    } or None
 
 
 def can_transition(from_status: str, to_status: str) -> bool:

@@ -32,10 +32,11 @@ import {
 } from "../auth.js";
 import { initTheme } from "../theme.js";
 import { initThemeCustomizer } from "../theme-customizer.js";
+import { loadSiteTheme } from "../site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { hunterSidebarViewport } from "../config.js";
 import { el, icon } from "../admin-ui.js";
-import { announce, busy, clearAnnounce, dismissConfirm } from "./hunter-api.js";
+import { announce, busy, clearAnnounce, dismissConfirm, guardInvalidSubmits } from "./hunter-api.js";
 import { createShare } from "./hunter-share.js";
 import { createPipeline } from "./hunter-pipeline.js";
 import { createProfile } from "./hunter-profile.js";
@@ -648,6 +649,8 @@ function boot() {
   initTheme();
   initHeaderControls();
   initThemeCustomizer();
+  loadSiteTheme();
+  guardInvalidSubmits(document);
   bindTabs();
   // Read the share-target params and start listening for the bookmarklet
   // before the gate's round trip, so nothing sent meanwhile is lost.

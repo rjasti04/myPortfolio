@@ -101,7 +101,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 # Below this share of a sentence's content words found in its sources, an L3
 # sentence is a claim the sources do not support.
 SUPPORT_THRESHOLD = 0.6
-_STOPWORDS = frozenset("""
+STOPWORDS = frozenset("""
 a an the and or of to in on for with by at from as into via per over under across within using used use
 that this these those is are was were be been being it its their our my your his her we i you they
 """.split())
@@ -168,7 +168,7 @@ def scope_verbs_in(text: str) -> set[str]:
 
 
 def _content_words(text: str) -> set[str]:
-    return {word for word in re.findall(r"[a-z0-9][a-z0-9+#.-]*", text.lower()) if word not in _STOPWORDS}
+    return {word for word in re.findall(r"[a-z0-9][a-z0-9+#.-]*", text.lower()) if word not in STOPWORDS}
 
 
 def claim_id(bullet_id: str, sentence: str) -> str:

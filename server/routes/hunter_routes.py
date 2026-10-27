@@ -14,6 +14,7 @@ the PKCE verifier and the account's own address
 Every query is scoped to the caller's `user_id`; another user's id is a 404.
 """
 
+import asyncio
 from datetime import date
 from typing import Optional
 from uuid import UUID
@@ -317,11 +318,11 @@ async def download_document(
         base_name = filename.rsplit(".", 1)[0]
         fmt = format.lower().strip()
         if fmt == "pdf" and document.mime != "application/pdf":
-            content = render.render_pdf(struct)
+            content = await asyncio.to_thread(render.render_pdf, struct)
             mime = "application/pdf"
             filename = f"{base_name}.pdf"
         elif fmt == "docx" and document.mime != documents_service.DOCX_MIME:
-            content = render.render_docx(struct)
+            content = await asyncio.to_thread(render.render_docx, struct)
             mime = documents_service.DOCX_MIME
             filename = f"{base_name}.docx"
 
@@ -361,6 +362,17 @@ async def activate_document(
     document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await documents_service.activate(db, user, document_id)
+
+
+@router.post("/documents/{document_id}/parse", response_model=DocumentOut)
+async def parse_document(
+    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    document = await documents_service.owned(db, user.id, document_id)
+    if document.kind != "master_resume":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="not_a_master")
+    await documents_service.ensure_parsed(db, user, document)
+    return documents_service.to_out(document)
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

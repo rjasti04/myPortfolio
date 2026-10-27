@@ -120,7 +120,8 @@ class HunterProfile(TimestampMixin, Base):
         CheckConstraint(
             "jobs_per_day_searches BETWEEN 1 AND 50", name="ck_hunter_profiles_jobs_per_day_searches"
         ),
-        CheckConstraint("jobs_per_day_alerts BETWEEN 1 AND 50", name="ck_hunter_profiles_jobs_per_day_alerts"),
+        # 0 turns alert capture off.
+        CheckConstraint("jobs_per_day_alerts BETWEEN 0 AND 50", name="ck_hunter_profiles_jobs_per_day_alerts"),
         CheckConstraint("enrich_batch_size BETWEEN 1 AND 50", name="ck_hunter_profiles_enrich_batch"),
         CheckConstraint("enrich_retry_minutes BETWEEN 15 AND 1440", name="ck_hunter_profiles_enrich_retry"),
         {"schema": HUNTER_SCHEMA},

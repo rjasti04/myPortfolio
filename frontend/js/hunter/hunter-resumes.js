@@ -36,7 +36,7 @@ import { createTranslate } from "./hunter-translate.js";
 import { dismissibleNote } from "./hunter-ui.js";
 import { COPY_STATES, DELETE_BLOCKED, label, rewriteLevelLabel, statusLabel, statusTone } from "./hunter-labels.js";
 
-const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const ACCEPT = ".pdf,.docx,.PDF,.DOCX,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/octet-stream";
 const NAME_MAX = 120;
 
 function sizeText(bytes) {
@@ -102,6 +102,13 @@ export function createResumes(root, ctx) {
     if (isDenied(result)) return ctx.onDenied?.();
     if (!result.ok) return showMessage(slot, result.message, "error");
     return changed(`${nameOf(doc)} is now your default resume.`, `[data-id="${doc.id}"] .hunter-resume-name`);
+  }
+
+  async function retryParse(doc, slot, btn) {
+    const result = await busy(btn, send(`${API_BASE}/hunter/documents/${doc.id}/parse`, { method: "POST" }));
+    if (isDenied(result)) return ctx.onDenied?.();
+    if (!result.ok) return showMessage(slot, result.message, "error");
+    return changed(`${nameOf(doc)} was parsed successfully.`, `[data-id="${doc.id}"] .hunter-resume-name`);
   }
 
   async function download(doc, slot, btn) {
@@ -286,6 +293,13 @@ export function createResumes(root, ctx) {
       make.classList.add("admin-btn--sm", "hunter-make-default");
       make.addEventListener("click", () => activate(doc, slot, make));
       actions.appendChild(make);
+    }
+
+    if (doc.parsed === false) {
+      const retry = button("Retry reading", { variant: "outline", iconName: "rotate-right", label: `Retry reading: ${name}` });
+      retry.classList.add("admin-btn--sm", "hunter-retry-parse");
+      retry.addEventListener("click", () => retryParse(doc, slot, retry));
+      actions.appendChild(retry);
     }
 
     const renameBtn = button("Rename", { iconName: "pen", label: `Rename ${name}` });

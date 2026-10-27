@@ -216,7 +216,7 @@ Append-only: nothing updates or deletes a row except the cascade below.
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGINT` | no | PK (`INTEGER` under SQLite, as `user_activity_events`) |
 | `created_at` | `TIMESTAMPTZ` | no | `now()`, indexed |
-| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted` or `admin_superuser_revoked`; indexed |
+| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted`, `admin_superuser_revoked`, `admin_theme_updated` or `admin_theme_reset`; indexed |
 | `actor_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: an admin's action outlives the actor's account |
 | `subject_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE CASCADE`: a purged account takes its own history with it |
 | `ip_address` | `VARCHAR(64)` | yes | The request's client address, through the trusted-proxy reader |
@@ -245,6 +245,23 @@ address is not queried again.
 | `country` | `VARCHAR(128)` | yes | |
 | `country_code` | `VARCHAR(2)` | yes | |
 | `looked_up_at` | `TIMESTAMPTZ` | no | `now()` |
+
+### `site_theme`
+
+The site default theme (ADR-033): at most one row, written by the admin through
+`PUT /api/admin/theme`, removed by `DELETE`, and read by every visitor through the
+anonymous `GET /api/theme`. No row means the built-in theme. Model:
+`server/models/site_theme.py`.
+
+| Column | Type | Null | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | no | PK, always 1: `ck_site_theme_single_row` (`id = 1`) |
+| `mode` | `VARCHAR(5)` | yes | `light` or `dark`; `NULL` follows each visitor's system preference (`ck_site_theme_mode`) |
+| `primary_hex` | `VARCHAR(7)` | no | `#rrggbb`, lower-cased; the pattern is enforced by the API schema, not the table |
+| `secondary_hex` | `VARCHAR(7)` | no | As `primary_hex` |
+| `accent_hex` | `VARCHAR(7)` | no | As `primary_hex` |
+| `updated_at` | `TIMESTAMPTZ` | no | `now()`; set on every save |
+| `updated_by` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: the theme outlives the account that saved it |
 
 ---
 
@@ -283,7 +300,7 @@ Shared shape, every table:
 
 | Table | Holds | Key constraints |
 | :--- | :--- | :--- |
-| `profiles` | One per user: legal and preferred name, `contact_email`, phone, address, links, current employer and title; `apply_mode` (`review_each` default; also `copilot`, `review_documents`, `auto_strong`, `auto_all`, `paused`), `default_rewrite_level` (1), `cover_letter_mode`; pace (`pace_max_per_day` 10, `pace_min_interval_minutes` 60, active window 540-1080 minutes, `pace_timezone`, `pace_active_days` bitmask 31, `per_company_cap_30d` 2, `max_open_per_company` 3, `max_ready_backlog` 15, `next_eligible_at`); automation (`auto_min_fit_score` 75, `auto_mode_confirmed_at` - the consent that lapses after `HUNTER_CONSENT_MAX_AGE_DAYS` -, `automation_terms_ack_at`, `warmup_remaining` 5, `paused_at`/`paused_reason`, the admin ceilings `admin_max_per_day` and `admin_suspended_at`); the Workday opt-in (`portal_automation` JSON, `portal_consent_version`, `portal_consent_at`); `follow_up_after_days` 7; `ai_daily_budget_usd` `NUMERIC(6,2)` 5.00, `ghost_after_days` 30, `skills_inventory`, `regions`, `use_plus_alias`, `job_checking_enabled` (`BOOLEAN`, default `TRUE`); `jobs_per_day_searches` (10), `jobs_per_day_alerts` (10), `auto_enrich_enabled` (`BOOLEAN`, default `FALSE`), `enrich_batch_size` (20), `enrich_retry_minutes` (60); `parse_max_tokens` and `tailor_max_tokens` (nullable integers, 1000..32000, ADR-031) | `UNIQUE(user_id)`; a `CHECK` for every bound (`apply_mode` values, rewrite level 0-3, auto fit score 0-100, pace 1-25 / 15-1440 / 0-1380 / 60-1440, start before end, days 1-127, company cap 1-5, open cap 1-10, backlog 1-100, budget 5-100, ghost days 7-180, follow-up days 1-60, searches intake 1-50, alerts intake 1-50, batch size 1-50, retry minutes 15-1440) |
+| `profiles` | One per user: legal and preferred name, `contact_email`, phone, address, links, current employer and title; `apply_mode` (`review_each` default; also `copilot`, `review_documents`, `auto_strong`, `auto_all`, `autonomous`, `paused`), `default_rewrite_level` (1), `cover_letter_mode`; pace (`pace_max_per_day` 10, `pace_min_interval_minutes` 60, active window 540-1080 minutes, `pace_timezone`, `pace_active_days` bitmask 31, `per_company_cap_30d` 2, `max_open_per_company` 3, `max_ready_backlog` 15, `next_eligible_at`); automation (`auto_min_fit_score` 75, `auto_mode_confirmed_at` - the consent that lapses after `HUNTER_CONSENT_MAX_AGE_DAYS` -, `automation_terms_ack_at`, `warmup_remaining` 5, `paused_at`/`paused_reason`, the admin ceilings `admin_max_per_day` and `admin_suspended_at`); the Workday opt-in (`portal_automation` JSON, `portal_consent_version`, `portal_consent_at`); `follow_up_after_days` 7; `ai_daily_budget_usd` `NUMERIC(6,2)` 5.00, `ghost_after_days` 30, `skills_inventory`, `regions`, `use_plus_alias`, `job_checking_enabled` (`BOOLEAN`, default `TRUE`); `jobs_per_day_searches` (10), `jobs_per_day_alerts` (10), `auto_enrich_enabled` (`BOOLEAN`, default `FALSE`), `enrich_batch_size` (20), `enrich_retry_minutes` (60); `parse_max_tokens` and `tailor_max_tokens` (nullable integers, 1000..32000, ADR-031) | `UNIQUE(user_id)`; a `CHECK` for every bound (`apply_mode` values, rewrite level 0-3, auto fit score 0-100, pace 1-25 / 15-1440 / 0-1380 / 60-1440, start before end, days 1-127, company cap 1-5, open cap 1-10, backlog 1-100, budget 5-100, ghost days 7-180, follow-up days 1-60, searches intake 1-50, alerts intake 0-50 (`ck_hunter_profiles_jobs_per_day_alerts`; 0 turns alert capture off), batch size 1-50, retry minutes 15-1440) |
 | `answers` | The answer bank: `question_key`, `scope` (`global` or `company:<key>`), `answer_mode` (`saved`/`ask`/`decline`), `sensitivity` (`normal`/`special`), `value_json` (`{"value": ...}`), the question's own text and options, `match_hash` (sha256 of the folded text), use counts; sealed columns, nullable | `UNIQUE(user_id, question_key, scope)`; index `(user_id, match_hash)`; `CHECK`: normal ⇒ `value_json` set and `ciphertext` NULL, special ⇒ `ciphertext` set and `value_json` NULL - the database refuses special-category plaintext |
 | `documents` | Master and tailored resumes: `kind`, `label`, `parent_id` (the master a tailored copy came from), `mime`, `filename`, `content` (`BYTEA`), `size_bytes` (≤ 921,600), `sha256`, the parsed `structured` JSON, `immutable_fingerprint`, `text_plain`, `rewrite_level`, `verification`, `active_since`, `archived_at`, `locked_at` | `UNIQUE(id, user_id)`; partial `UNIQUE(user_id) WHERE active_since IS NOT NULL` (one active master); index `(user_id, kind)`; `CHECK`s: active ⇒ master and not archived, tailored ⇒ parent. A locked row is never updated (an ORM `before_update` guard) |
 | `searches` | Saved searches: `name`, `criteria` JSON (roles, keywords, locations, workplace and employment types, seniority, salary), `auto_queue`, `master_document_id`, `max_new_per_day` (nullable integer, intake cap on captured jobs per day), per-search rewrite-level and apply-mode overrides, `poll_interval_minutes` (360) | `UNIQUE(user_id, name)`, `UNIQUE(id, user_id)`; composite FK to `documents`; `CHECK` interval 60-1440, `max_new_per_day` NULL or 1-50 |
@@ -481,7 +498,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Twenty-six revisions, a single linear chain, one head (`z9c0d1e2f3a4`). CI asserts exactly one head,
+Thirty-one revisions, a single linear chain, one head (`e5f6a7b8c9d0`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -515,7 +532,10 @@ head`).
 | 25 | `y8b9c0d1e2f3` | Hunter token limits: `profiles.parse_max_tokens` and `tailor_max_tokens` (ADR-031). Both nullable integers, so the previous release runs against it |
 | 26 | `z9c0d1e2f3a4` | Hunter daily AI budget minimum floor ($5.00) and custom cap: migrates existing profiles `< 5.00` to `5.00`, replaces `ck_hunter_profiles_ai_budget` (5..100) and updates server default to `5.00` |
 | 27 | `a1b2c3d4e5f6` | Hunter profile master toggle for job checking: adds `profiles.job_checking_enabled` (`BOOLEAN`, not null, default `TRUE`) to allow pausing automated alert ingestion and board discovery from Profile |
-| 28 | `b2c3d4e5f6a7` | Hunter intake caps and auto-enrich: adds `profiles.jobs_per_day_searches` (1-50, default 10), `jobs_per_day_alerts` (1-50, default 10), `auto_enrich_enabled` (default false), `enrich_batch_size` (1-50, default 20), `enrich_retry_minutes` (15-1440, default 60); `searches.max_new_per_day` (NULL or 1-50); `applications.enrich_attempts` (default 0) and `enrich_next_at` (timestamptz) (head) |
+| 28 | `b2c3d4e5f6a7` | Hunter intake caps and auto-enrich: adds `profiles.jobs_per_day_searches` (1-50, default 10), `jobs_per_day_alerts` (1-50, default 10), `auto_enrich_enabled` (default false), `enrich_batch_size` (1-50, default 20), `enrich_retry_minutes` (15-1440, default 60); `searches.max_new_per_day` (NULL or 1-50); `applications.enrich_attempts` (default 0) and `enrich_next_at` (timestamptz) |
+| 29 | `c3d4e5f6a7b8` | `ix_hunter_applications_user_status_changed` on `hunter.applications (user_id, status_changed_at)`, so the Home pipeline queries avoid an in-memory sort |
+| 30 | `d4e5f6a7b8c9` | `profiles.preferred_format` (`VARCHAR(10)`, default `pdf`, `CHECK` `pdf`/`docx`) for dual-format resumes |
+| 31 | `e5f6a7b8c9d0` | The [`site_theme`](#site_theme) table (ADR-033); `ck_hunter_profiles_apply_mode` and `ck_hunter_searches_apply_mode` recreated to admit `autonomous` (ADR-032); `ck_hunter_profiles_jobs_per_day_alerts` widened to `BETWEEN 0 AND 50`. Expand only, so the previous release runs against it. The downgrade first rewrites the rows the narrower checks would refuse - `autonomous` to `auto_strong` in `profiles.apply_mode` and `searches.apply_mode_override`, and an alert cap of 0 to 1 - then restores the checks and drops `site_theme` (head) |
 
 ---
 

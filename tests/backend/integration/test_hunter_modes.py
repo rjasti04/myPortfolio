@@ -37,6 +37,9 @@ L3_ANSWER = {
     "experience": [
         {"ref": "e1", "bullets": [
             {"text": "Built a Kafka ingestion pipeline handling 40,000 events per second.", "sources": ["e1b1"]},
+            # Kept so the draft covers the job as well as the L1 reorder does,
+            # which the tailoring floor requires before a draft is used.
+            {"text": "Reduced p99 latency of the ledger API by 35% with PostgreSQL index tuning.", "sources": ["e1b2"]},
             {"text": "Designed a fraud detection platform for global merchants.", "sources": []},
         ]},
     ],
@@ -608,3 +611,24 @@ async def test_approval_and_not_submitted_reset_the_attempts(async_client, monke
     async with db_session() as db:
         assert (await db.get(HunterApplication, handed_back)).attempt_count == 0
         assert (await db.get(HunterApplication, uncertain)).attempt_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_search_moving_onto_autonomous_spends_a_step_up(async_client, monkeypatch):
+    """ADR-032: even from another auto mode."""
+    enable_worker(monkeypatch)
+    account = await make_account(async_client, "modes-search-autonomous")
+    await set_profile(account.user_id, auto_mode_confirmed_at=utcnow())
+    body = {"name": "Backend", "criteria": {"roles": ["Backend Engineer"]}, "apply_mode_override": "auto_all"}
+    await step_up(async_client, account)
+    created = await async_client.post("/api/hunter/searches", json=body, headers=account.headers)
+    assert created.status_code in (200, 201), created.text
+    url = f"/api/hunter/searches/{created.json()['id']}"
+
+    refused = await async_client.patch(url, json={"apply_mode_override": "autonomous"}, headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+    await step_up(async_client, account)
+    patched = await async_client.patch(url, json={"apply_mode_override": "autonomous"}, headers=account.headers)
+    assert patched.status_code == 200, patched.text
+    back = await async_client.patch(url, json={"apply_mode_override": "auto_all"}, headers=account.headers)
+    assert back.status_code == 200, back.text

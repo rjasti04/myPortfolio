@@ -11,6 +11,7 @@ Status: Draft
     - Pass 2: `create_blueprint(master, jd_profile, level)` maps candidate experience to requirements, selects hero roles/bullets, generates targeted professional title headline, and drafts narrative summary (`temperature: 0.3`).
     - Pass 3: `synthesize_bullets(master, blueprint, jd_profile, level)` rewrites bullets using the Google XYZ formula ("Accomplished [X] by doing [Z], resulting in [Y]"), alternating sentence length (burstiness), using `temperature: 0.65` and `top_p: 0.9`. Explicitly bans AI cliché vocabulary (*spearheaded, leveraged, orchestrated, pivotal, seamless, testament, fostered*).
     - Pass 4: `critic_and_polish(tailored_draft, master, jd_profile, level)` verifies keyword density, recency weighting, citation alignment, and burstiness before returning the final `ResumeStructure`.
+      - *Superseded by `.claude/specs/2026-10-26-hunter-tailoring-coverage-gate.md`: the LLM critic is removed; a deterministic coverage, banned-word and length-budget gate decides acceptance.*
   - Check: Unit tests with mock Bedrock responses asserting 4 sequential calls with correct temperatures and schema output.
 
 - **R2: Parameterized Bedrock Converse JSON**

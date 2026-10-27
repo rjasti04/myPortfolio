@@ -12,7 +12,14 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from server.models.hunter import HunterAIUsage, HunterApplication, HunterPortalAccount, HunterProfile, HunterStatusSuggestion
+from server.models.hunter import (
+    HunterAIUsage,
+    HunterApplication,
+    HunterApplicationEvent,
+    HunterPortalAccount,
+    HunterProfile,
+    HunterStatusSuggestion,
+)
 from server.services.hunter import autopilot, budget
 from tests.backend.hunter_automation_helpers import (
     EMPLOYER_URL,
@@ -277,6 +284,29 @@ async def test_autopilot_ai_busy_requeues_instead_of_blocking(async_client, monk
     assert application.status == "queued"
 
 
+@pytest.mark.asyncio
+async def test_tailoring_model_failure_falls_back_to_l1(async_client, monkeypatch, bedrock):
+    from server.models.user import User
+    from server.schemas.hunter import TailorIn
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, "tailor-fallback-l1")
+    application_id = await make_application(account.user_id, status="queued")
+
+    async def failing_model(*_args, **_kwargs):
+        raise ValueError("Model inference timed out or returned invalid tokens")
+
+    monkeypatch.setattr(applications_service, "_model_tailoring", failing_model)
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        await applications_service.tailor_application(
+            db, user, application_id, TailorIn(rewrite_level=2)
+        )
+    application = await _app(application_id)
+    assert application.status == "ready_for_review"
+    assert application.document_id is not None
+
+
 # --- R62: Workday promotion and R74's exact suggestions --------------------------------------
 
 
@@ -509,3 +539,147 @@ async def test_older_duplicate_portal_suggestions_are_superseded(async_client):
     assert await _suggestion_status(older) == "superseded"
     for kept in (newer, other_state, mail):
         assert await _suggestion_status(kept) == "pending"
+
+
+# --- R2, R3: autonomous (ADR-032) ---------------------------------------------------------
+
+AUTONOMOUS = {**AUTO, "apply_mode": "autonomous", "auto_min_fit_score": 75}
+CLAIMS = [
+    {"id": "c1", "bullet_id": None, "text": "Cut p99 latency by 40%", "reason": "number not in master"},
+    {"id": "c2", "bullet_id": "b2", "text": "Led Kafka migration", "reason": "tool not in master"},
+]
+# The R2 application: an L3 rewrite with claims and a flagged verification.
+L3 = {"rewrite_level": 3, "unverified_claims": CLAIMS, "verification_status": "flagged"}
+
+
+async def _reason(user_id, application_id):
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == user_id))
+        application = await db.get(HunterApplication, application_id)
+        return await autopilot.auto_approve_reason(db, profile, application, NOW)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode, package, expected", [
+    ("autonomous", {**L3, "fit_score": 80}, None),
+    ("autonomous", {**L3, "fit_score": 75}, None),
+    ("auto_all", {**L3, "fit_score": 80}, "unverified_claims"),
+    ("auto_strong", {**L3, "fit_score": 80}, "unverified_claims"),
+    ("autonomous", {**L3, "fit_score": 74}, "fit_below_minimum"),
+    ("autonomous", {**L3, "fit_score": None}, "fit_below_minimum"),
+    ("autonomous", {**L3, "fit_score": 90, "verification_status": "rejected"}, "verification"),
+    # The brakes it does not lift (R2): the answers and the executor.
+    ("autonomous", {**L3, "fit_score": 90, "answers_plan": _plan(source="ask", answer_mode="ask", value=None)},
+     "answers_unresolved"),
+    ("autonomous", {**L3, "fit_score": 90, "apply_url": EMPLOYER_URL}, "no_executor"),
+    # A clean package under autonomous still needs the fit.
+    ("autonomous", {"fit_score": 50}, "fit_below_minimum"),
+    ("autonomous", {"fit_score": 90}, None),
+])
+async def test_autonomous_lifts_only_the_claim_brakes(async_client, monkeypatch, mode, package, expected):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-autonomous", **{**AUTONOMOUS, "apply_mode": mode})
+    application_id = await make_package(account.user_id, **package)
+    assert await _reason(account.user_id, application_id) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile, reason", [
+    ({"auto_mode_confirmed_at": NOW - timedelta(days=31)}, "not_auto_mode"),
+    ({"auto_mode_confirmed_at": None}, "not_auto_mode"),
+    # A pause makes the effective mode `paused`, so it is refused as no auto mode.
+    ({"paused_at": NOW, "paused_reason": "user"}, "not_auto_mode"),
+    ({"warmup_remaining": 2}, "warmup"),
+])
+async def test_autonomous_keeps_consent_pause_and_warmup(async_client, monkeypatch, profile, reason):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-autonomous-guard", **{**AUTONOMOUS, **profile})
+    application_id = await make_package(account.user_id, **L3, fit_score=90)
+    assert await _reason(account.user_id, application_id) == reason
+
+
+@pytest.mark.asyncio
+async def test_an_autonomous_approval_logs_every_claim_it_sends(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-autonomous-log", **AUTONOMOUS)
+    long_claim = {"id": "c3", "bullet_id": None, "text": "x" * 900, "reason": "r"}
+    application_id = await make_package(account.user_id, **{**L3, "unverified_claims": [*CLAIMS, long_claim]},
+                                        fit_score=80)
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "scheduled" and application.approved_by == "system"
+    assert application.apply_mode_at_decision == "autonomous"
+    async with db_session() as db:
+        event = await db.scalar(select(HunterApplicationEvent).where(
+            HunterApplicationEvent.application_id == application_id,
+            HunterApplicationEvent.event_type == "auto_approved",
+        ))
+    assert event.details["autonomous"] is True
+    assert event.details["unconfirmed_claims"] == [
+        {"id": "c1", "text": "Cut p99 latency by 40%", "reason": "number not in master"},
+        {"id": "c2", "text": "Led Kafka migration", "reason": "tool not in master"},
+        {"id": "c3", "text": "x" * 500, "reason": "r"},
+    ]
+    assert event.details["package_sha256"] == application.package_sha256
+
+    # The application detail carries the log on its event timeline.
+    response = await async_client.get(f"/api/hunter/applications/{application_id}", headers=account.headers)
+    assert response.status_code == 200, response.text
+    timeline = response.json()["events"]
+    (approved,) = [item for item in timeline if item["event_type"] == "auto_approved"]
+    assert approved["details"]["autonomous"] is True
+    assert [claim["id"] for claim in approved["details"]["unconfirmed_claims"]] == ["c1", "c2", "c3"]
+    assert all(item["details"] is None for item in timeline if item["event_type"] != "auto_approved")
+
+
+@pytest.mark.asyncio
+async def test_the_claim_log_is_capped_at_200():
+    claims = [{"id": f"c{n}", "text": "t", "reason": "r", "bullet_id": None} for n in range(250)]
+    log = autopilot.claim_log(claims)
+    assert len(log) == 200 and log[-1]["id"] == "c199"
+    assert set(log[0]) == {"id", "text", "reason"}
+
+
+@pytest.mark.asyncio
+async def test_an_auto_all_approval_logs_no_claims(async_client, monkeypatch):
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-all-nolog")
+    application_id = await make_package(account.user_id)
+    await autopilot.auto_approve(db_session, NOW)
+    async with db_session() as db:
+        event = await db.scalar(select(HunterApplicationEvent).where(
+            HunterApplicationEvent.application_id == application_id,
+            HunterApplicationEvent.event_type == "auto_approved",
+        ))
+    assert "autonomous" not in event.details and "unconfirmed_claims" not in event.details
+
+
+@pytest.mark.asyncio
+async def test_leaving_autonomous_mid_pass_keeps_the_claim_brakes(async_client, monkeypatch):
+    """The pass read the profile in Autonomous; the user switches to
+    auto_strong before the approval lands. The claims must not go out."""
+    from sqlalchemy import update
+
+    from server.models.hunter import HunterProfile
+    from server.services.hunter import leases
+
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, "auto-autonomous-midswitch", **AUTONOMOUS)
+    application_id = await make_package(account.user_id, **L3, fit_score=90)
+    real = leases.slot_for
+
+    async def switch_meanwhile(db, profile, application, now):
+        await db.execute(update(HunterProfile).where(HunterProfile.user_id == account.user_id)
+                         .values(apply_mode="auto_strong"))
+        return await real(db, profile, application, now)
+
+    monkeypatch.setattr(autopilot.leases, "slot_for", switch_meanwhile)
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+
+
+def test_the_claim_log_bounds_the_id():
+    (entry,) = autopilot.claim_log([{"id": "c" * 500, "text": "t", "reason": "r"}])
+    assert entry["id"] == "c" * 64
+    (entry,) = autopilot.claim_log([{"id": None, "text": "t", "reason": "r"}])
+    assert entry["id"] == ""

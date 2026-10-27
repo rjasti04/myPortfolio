@@ -320,9 +320,165 @@ export function button(text, { variant = "quiet", iconName = null, type = "butto
   return node;
 }
 
+// --- Inline validation (R15) -------------------------------------------------------
+// One behaviour for every Hunter text, number and textarea control, driven by
+// the control's own constraint attributes. The messages are written here
+// rather than read from `validationMessage`, so they are the same words in
+// every browser (and in jsdom, which leaves it empty).
+
+const VALIDATED = new WeakSet();
+/** Controls this helper marked: it clears only what it set, so a 422's
+ *  marking (validationMessage) stays until that form is sent again. */
+const MARKED = new WeakSet();
+const SKIPPED_TYPES = new Set(["checkbox", "radio", "hidden", "file", "button", "submit", "reset", "image"]);
+// The WHATWG "valid e-mail address", the rule type=email applies.
+const EMAIL =
+  /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+
+const attrNumber = (control, attr) => {
+  const raw = control.getAttribute(attr);
+  if (raw === null || raw === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+};
+
+/** The first constraint `control` breaks, in words, or "" when it keeps them all. */
+export function constraintMessage(control) {
+  if (control.disabled) return "";
+  const type = (control.getAttribute("type") || "").toLowerCase();
+  const value = String(control.value ?? "");
+  if (control.validity?.badInput) return "Enter a number.";
+  if (!value.trim()) return control.required ? "This field is required." : "";
+  const minLength = attrNumber(control, "minlength");
+  const maxLength = attrNumber(control, "maxlength");
+  if (minLength !== null && value.length < minLength) return `Use at least ${minLength} characters.`;
+  if (maxLength !== null && value.length > maxLength) return `Use at most ${maxLength} characters.`;
+  if (type === "number") {
+    const number = Number(value.trim());
+    if (!Number.isFinite(number)) return "Enter a number.";
+    const min = attrNumber(control, "min");
+    const max = attrNumber(control, "max");
+    if (min !== null && number < min) return `Must be at least ${min}.`;
+    if (max !== null && number > max) return `Must be at most ${max}.`;
+    // An absent step is HTML's default of 1; "any" turns the check off.
+    const stepAttr = control.getAttribute("step");
+    const step = stepAttr === null || stepAttr === "" ? 1 : stepAttr === "any" ? null : Number(stepAttr);
+    if (step && step > 0) {
+      const offset = (number - (min ?? 0)) / step;
+      if (Math.abs(offset - Math.round(offset)) > 1e-9) {
+        return step === 1 && Number.isInteger(min ?? 0) ? "Use a whole number." : `Use steps of ${step}.`;
+      }
+    }
+  }
+  if (type === "email" && !EMAIL.test(value.trim())) return "Enter a full email address.";
+  if (type === "url") {
+    try {
+      new URL(value.trim());
+    } catch {
+      return "Enter a full web address, including its scheme.";
+    }
+  }
+  const pattern = control.getAttribute("pattern");
+  if (pattern) {
+    let matches = true;
+    try {
+      matches = new RegExp(`^(?:${pattern})$`, "v").test(value);
+    } catch {
+      matches = true;
+    }
+    if (!matches) return control.getAttribute("title") || "Check the format of this field.";
+  }
+  return "";
+}
+
+function describedBy(control, id, on) {
+  const ids = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter((token) => token && token !== id);
+  if (on) ids.push(id);
+  if (ids.length) control.setAttribute("aria-describedby", ids.join(" "));
+  else control.removeAttribute("aria-describedby");
+}
+
+/** Checks `control` now: when it breaks a constraint it is marked
+ *  `aria-invalid`, painted with the error border (CSS keys on the attribute)
+ *  and described by a message under it; all three go once it is valid. True
+ *  when valid. */
+export function checkControl(control) {
+  const text = constraintMessage(control);
+  if (!control.id) control.id = nextId("hunter-field");
+  const errorId = `${control.id}-error`;
+  let note = control.ownerDocument.getElementById(errorId);
+  if (text) {
+    if (!note) {
+      note = el("p", "hunter-field-error");
+      note.id = errorId;
+      const host = control.closest(".hunter-field");
+      if (host) host.appendChild(note);
+      else control.after(note);
+    }
+    note.textContent = text;
+    control.setAttribute("aria-invalid", "true");
+    describedBy(control, errorId, true);
+    MARKED.add(control);
+    return false;
+  }
+  if (MARKED.has(control)) {
+    MARKED.delete(control);
+    control.removeAttribute("aria-invalid");
+    note?.remove();
+    describedBy(control, errorId, false);
+  }
+  return true;
+}
+
+/** Wires `control` to check itself on `input` and `blur`. Idempotent;
+ *  checkboxes, radios, files and the custom select are left alone. */
+export function validated(control) {
+  if (!control || VALIDATED.has(control)) return control;
+  const tag = control.tagName;
+  const type = (control.getAttribute?.("type") || "").toLowerCase();
+  if (!(tag === "INPUT" && !SKIPPED_TYPES.has(type)) && tag !== "TEXTAREA") return control;
+  VALIDATED.add(control);
+  const check = () => checkControl(control);
+  control.addEventListener("input", check);
+  control.addEventListener("blur", check);
+  return control;
+}
+
+/** Checks every wired control in `form`. Returns the first invalid one,
+ *  focused, or null when the form may be saved. */
+export function validateForm(form) {
+  let first = null;
+  for (const control of form.querySelectorAll("input, textarea")) {
+    if (!VALIDATED.has(control)) continue;
+    if (!checkControl(control) && !first) first = control;
+  }
+  first?.focus();
+  return first;
+}
+
+/** Blocks the submit of any Hunter form while one of its fields fails its own
+ *  check (R15): one capture listener, so it runs before every form's handler.
+ *  A form that checks itself and says why (`data-validates="self"`) is left
+ *  to do so. */
+export function guardInvalidSubmits(target = document) {
+  target.addEventListener(
+    "submit",
+    (event) => {
+      const form = event.target;
+      if (form?.tagName !== "FORM" || form.dataset.validates === "self") return;
+      if (validateForm(form)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+}
+
 /** A labelled control: the label is a real <label for>, the hint is wired
- *  through aria-describedby. */
+ *  through aria-describedby, and the control validates itself inline (R15). */
 export function field(labelText, control, { hint = null, className = "", action = null } = {}) {
+  validated(control);
   if (!control.id) control.id = nextId("hunter-field");
   const wrap = el("div", `hunter-field${className ? ` ${className}` : ""}`);
   const label = el("label", "hunter-label", labelText);
@@ -353,7 +509,7 @@ export function input(type, { name = "", value = "", required = false, ...attrs 
   for (const [key, attr] of Object.entries(attrs)) {
     if (attr !== null && attr !== undefined) node.setAttribute(key, String(attr));
   }
-  return node;
+  return validated(node);
 }
 
 export function select(options, value, { name = "" } = {}) {
@@ -645,6 +801,288 @@ export function select(options, value, { name = "" } = {}) {
 
   wrap.updateOptions = setOptions;
 
+  return wrap;
+}
+
+/**
+ * A searchable multi-select (R12). Chips for the chosen values, each with
+ * its own remove button, sit beside a combobox trigger; the trigger opens an
+ * opaque popover with a search box (it filters by text or value) over an
+ * `aria-multiselectable` listbox. `groups` is `[{label, options: [[value,
+ * text]]}]`, shown in that order. At `max` the unchosen options are
+ * `aria-disabled` and a hint says why. A hidden `<select multiple>` carries
+ * `name` and the value, as `select()`'s does; `wrap.values` reads it.
+ *
+ * Keys: Enter, Space or an arrow on the trigger opens it on the search box;
+ * an arrow moves into the list, where arrows cycle, Home and End jump, Enter
+ * and Space toggle, and typing goes back to the search. Escape closes and
+ * returns focus to the trigger; Tab or a click outside closes.
+ */
+export function multiSelect(groups, values = [], { name = "", max = Infinity, labelledBy = "", placeholder = "Choose…", searchLabel = "Search", capHint = "" } = {}) {
+  const baseId = nextId("hunter-multi");
+  const wrap = el("div", "hunter-multi");
+  const nativeSelect = el("select", "hunter-input sr-only");
+  nativeSelect.multiple = true;
+  nativeSelect.tabIndex = -1;
+  nativeSelect.setAttribute("aria-hidden", "true");
+  if (name) nativeSelect.name = name;
+
+  const box = el("div", "hunter-multi-box");
+  const chips = el("ul", "hunter-multi-chips");
+  chips.setAttribute("aria-label", "Chosen");
+  const trigger = el("div", "hunter-select-trigger hunter-multi-trigger");
+  trigger.tabIndex = 0;
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-controls", `${baseId}-list`);
+  const summary = el("span", "hunter-select-label");
+  summary.id = `${baseId}-summary`;
+  trigger.setAttribute("aria-labelledby", `${labelledBy} ${summary.id}`.trim());
+  const arrow = el("i", "fas fa-chevron-down hunter-select-arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  trigger.append(summary, arrow);
+  box.append(chips, trigger);
+
+  const menu = el("div", "hunter-select-menu hunter-multi-menu");
+  menu.hidden = true;
+  const search = el("input", "hunter-input hunter-multi-search");
+  search.type = "search";
+  search.autocomplete = "off";
+  search.setAttribute("aria-label", searchLabel);
+  search.setAttribute("aria-controls", `${baseId}-list`);
+  const list = el("div", "hunter-multi-list");
+  list.id = `${baseId}-list`;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-multiselectable", "true");
+  if (labelledBy) list.setAttribute("aria-labelledby", labelledBy);
+  const empty = el("p", "hunter-hint hunter-multi-empty", "No matches.");
+  empty.hidden = true;
+  const cap = el("p", "hunter-hint hunter-multi-cap", capHint || `You can choose up to ${max}. Remove one to add another.`);
+  cap.id = `${baseId}-cap`;
+  cap.hidden = true;
+  menu.append(search, list, empty, cap);
+  wrap.append(nativeSelect, box, menu);
+
+  const order = [];
+  const texts = new Map();
+  const items = new Map();
+  const sections = [];
+  groups.forEach((group, index) => {
+    const section = el("div", "hunter-multi-group");
+    section.setAttribute("role", "group");
+    if (group.label) {
+      const head = el("div", "hunter-multi-group-label", group.label);
+      head.id = `${baseId}-group-${index}`;
+      head.setAttribute("role", "presentation");
+      section.setAttribute("aria-labelledby", head.id);
+      section.appendChild(head);
+    }
+    for (const [rawValue, rawText] of group.options) {
+      const value = String(rawValue);
+      const text = String(rawText ?? rawValue);
+      if (texts.has(value)) continue;
+      order.push(value);
+      texts.set(value, text);
+      const item = el("div", "hunter-select-item");
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      item.dataset.value = value;
+      const check = el("i", "fas fa-check hunter-select-check");
+      check.setAttribute("aria-hidden", "true");
+      item.append(el("span", "hunter-select-item-text", text), check);
+      section.appendChild(item);
+      items.set(value, item);
+      const option = el("option", "", text);
+      option.value = value;
+      nativeSelect.appendChild(option);
+    }
+    sections.push(section);
+    list.appendChild(section);
+  });
+
+  const chosen = new Set();
+  const setChosen = (next) => {
+    chosen.clear();
+    for (const value of next || []) {
+      if (texts.has(String(value)) && chosen.size < max) chosen.add(String(value));
+    }
+  };
+  setChosen(values);
+
+  function sync() {
+    const full = chosen.size >= max;
+    for (const [value, item] of items) {
+      const on = chosen.has(value);
+      item.setAttribute("aria-selected", String(on));
+      if (full && !on) item.setAttribute("aria-disabled", "true");
+      else item.removeAttribute("aria-disabled");
+    }
+    for (const option of nativeSelect.options) option.selected = chosen.has(option.value);
+    chips.replaceChildren();
+    for (const value of order) {
+      if (!chosen.has(value)) continue;
+      const chip = el("li", "hunter-multi-chip");
+      const remove = el("button", "hunter-multi-chip-remove");
+      remove.type = "button";
+      remove.dataset.value = value;
+      remove.setAttribute("aria-label", `Remove ${texts.get(value)}`);
+      const glyph = el("i", "fas fa-times");
+      glyph.setAttribute("aria-hidden", "true");
+      remove.appendChild(glyph);
+      chip.append(el("span", "hunter-multi-chip-text", texts.get(value)), remove);
+      chips.appendChild(chip);
+    }
+    chips.hidden = !chosen.size;
+    const limit = Number.isFinite(max) ? ` of ${max}` : "";
+    summary.textContent = chosen.size ? `${chosen.size}${limit} chosen` : placeholder;
+    cap.hidden = !full;
+    if (full) list.setAttribute("aria-describedby", cap.id);
+    else list.removeAttribute("aria-describedby");
+  }
+
+  function filter(query) {
+    const needle = query.trim().toLowerCase();
+    let any = false;
+    for (const [value, item] of items) {
+      const hit = !needle || texts.get(value).toLowerCase().includes(needle) || value.toLowerCase().includes(needle);
+      item.hidden = !hit;
+      any ||= hit;
+    }
+    for (const section of sections) section.hidden = !section.querySelector('[role="option"]:not([hidden])');
+    empty.hidden = any;
+  }
+
+  const visible = () => [...list.querySelectorAll('[role="option"]')].filter((item) => !item.hidden);
+  const changed = () => nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+
+  function toggle(value) {
+    if (chosen.has(value)) chosen.delete(value);
+    else if (chosen.size >= max) return;
+    else chosen.add(value);
+    sync();
+    changed();
+  }
+
+  function closeMenu({ restoreFocus = false } = {}) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    wrap.classList.remove("is-open");
+    if (restoreFocus) trigger.focus();
+  }
+
+  function openMenu() {
+    if (!menu.hidden || nativeSelect.disabled) return;
+    document.querySelectorAll(".hunter-select-wrap.is-open, .hunter-multi.is-open").forEach((other) => {
+      if (other !== wrap) other.closeMenu?.();
+    });
+    search.value = "";
+    filter("");
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    wrap.classList.add("is-open");
+    search.focus();
+  }
+  wrap.closeMenu = closeMenu;
+
+  trigger.addEventListener("click", () => (menu.hidden ? openMenu() : closeMenu()));
+  box.addEventListener("click", (event) => {
+    if (event.target === box || event.target === chips) openMenu();
+  });
+  trigger.addEventListener("keydown", (event) => {
+    if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      openMenu();
+    }
+  });
+
+  search.addEventListener("input", () => filter(search.value));
+  search.addEventListener("keydown", (event) => {
+    const shown = visible();
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      (event.key === "ArrowDown" ? shown[0] : shown[shown.length - 1])?.focus();
+    } else if (event.key === "Enter") {
+      // Never submits the form: Enter picks the first match.
+      event.preventDefault();
+      const first = shown.find((item) => item.getAttribute("aria-disabled") !== "true" || chosen.has(item.dataset.value));
+      if (first) toggle(first.dataset.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu({ restoreFocus: true });
+    } else if (event.key === "Tab") {
+      closeMenu();
+    }
+  });
+
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest('[role="option"]');
+    if (!item) return;
+    toggle(item.dataset.value);
+    item.focus();
+  });
+  list.addEventListener("keydown", (event) => {
+    const shown = visible();
+    const at = shown.indexOf(document.activeElement);
+    const go = (index) => shown[(index + shown.length) % shown.length]?.focus();
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      go(at + 1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      go(at - 1);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      go(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      go(shown.length - 1);
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (at >= 0) toggle(shown[at].dataset.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu({ restoreFocus: true });
+    } else if (event.key === "Tab") {
+      closeMenu();
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      search.value += event.key;
+      filter(search.value);
+      search.focus();
+    }
+  });
+
+  chips.addEventListener("click", (event) => {
+    const remove = event.target.closest(".hunter-multi-chip-remove");
+    if (!remove) return;
+    const buttons = [...chips.querySelectorAll(".hunter-multi-chip-remove")];
+    const at = buttons.indexOf(remove);
+    toggle(remove.dataset.value);
+    const rest = [...chips.querySelectorAll(".hunter-multi-chip-remove")];
+    (rest[Math.min(at, rest.length - 1)] || trigger).focus();
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
+  });
+
+  Object.defineProperty(wrap, "values", {
+    get: () => order.filter((value) => chosen.has(value)),
+    set(next) {
+      setChosen(next);
+      sync();
+    },
+    configurable: true,
+    enumerable: true,
+  });
+  Object.defineProperty(wrap, "name", { get: () => nativeSelect.name, configurable: true, enumerable: true });
+  wrap.focus = (opts) => trigger.focus(opts);
+
+  sync();
   return wrap;
 }
 

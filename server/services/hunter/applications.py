@@ -17,9 +17,11 @@ next slot the pace allows instead; the user can unschedule it, resolve a
 `submit_uncertain` one, or move a card on the board (R67, R82).
 """
 
+import asyncio
 import hashlib
 import json
 import re
+import unicodedata
 import uuid
 from datetime import timedelta
 from typing import Optional
@@ -239,7 +241,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                     {"id": c["id"], "bullet_id": c.get("bullet_id"), "text": c["text"], "reason": c["reason"]}
                     for c in application.unverified_claims or []
                 ],
-                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags")},
+                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags", "coverage")},
                 target_title=(document.structured or {}).get("target_title") if isinstance(document.structured, dict) else None,
             )
     events = (
@@ -266,6 +268,8 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                 id=event.id, event_type=event.event_type, from_status=event.from_status,
                 to_status=event.to_status, actor=event.actor, reason_code=event.reason_code,
                 created_at=event.created_at,
+                # Only the autopilot's approval: its claim log (R3, ADR-032).
+                details=event.details if event.event_type == "auto_approved" else None,
             )
             for event in events
         ],
@@ -354,15 +358,25 @@ async def _block(db: AsyncSession, application: HunterApplication, reason: str) 
     await db.commit()
 
 
-async def _model_tailoring(db, profile, master, jd_text, level) -> documents_service.ResumeStructure:
+def _tailored_filename(resume, company: str, filename: str) -> str:
+    """`Jane-Doe-resume.pdf`: what a recruiter expects, not a machine's
+    `acme-resume.pdf`. Falls back to the company key without a usable name."""
+    name = getattr(getattr(resume, "contact", None), "name", None) or ""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", ascii_name).strip("-")[:60]
+    return f"{slug or company}-{filename}"
+
+
+async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.TailoringOutcome:
     own_key_active = await ai_keys.has_active_key(db, profile.user_id)
     max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
 
     async def call(target):
-        last_result = None
+        # Every converse_json of the run is metered, not just the last: a run
+        # makes three to five calls (decompose, blueprint, synthesis, retry).
+        results = []
 
         async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.2, top_p: Optional[float] = None):
-            nonlocal last_result
             res = await bedrock_module.bedrock_service.converse_json(
                 [{"role": "user", "content": prompt}],
                 max_tokens=max_tokens,
@@ -371,21 +385,27 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> documents_ser
                 temperature=temperature,
                 top_p=top_p,
             )
-            last_result = res
+            results.append(res)
             return res.data
 
-        output_struct, _ = await tailor.run_agentic_tailoring(
-            call_fn,
-            master,
-            jd_text,
-            level,
-            [s.get("name", "") for s in profile.skills_inventory or []],
-        )
+        try:
+            outcome = await tailor.run_agentic_tailoring(
+                call_fn,
+                master,
+                jd_text,
+                level,
+                [s.get("name", "") for s in profile.skills_inventory or []],
+            )
+        except Exception as exc:
+            # The calls that returned were billed even though the run failed;
+            # `budget.run_metered` meters them from here.
+            exc.metered = (sum(r.input_tokens for r in results), sum(r.output_tokens for r in results))
+            raise
         return bedrock_module.ConverseJSONResult(
-            data=output_struct,
-            input_tokens=last_result.input_tokens if last_result else 1000,
-            output_tokens=last_result.output_tokens if last_result else 500,
-            model_id=last_result.model_id if last_result else "agentic-tailor",
+            data=outcome,
+            input_tokens=sum(r.input_tokens for r in results) if results else 1000,
+            output_tokens=sum(r.output_tokens for r in results) if results else 500,
+            model_id=results[-1].model_id if results else "agentic-tailor",
         )
 
     estimate = budget.estimate_micro(len(jd_text) + 2000, max_tokens)
@@ -421,6 +441,7 @@ async def tailor_application(
     await pipeline.walk(db, application, path, actor="user", details={"rewrite_level": level})
     await db.commit()
 
+    inventory = [s.get("name", "") for s in profile.skills_inventory or []]
     try:
         master_struct = await documents_service.ensure_parsed(db, user, master) if (level >= 1 or master.structured) else None
         if level == 0:
@@ -428,22 +449,53 @@ async def tailor_application(
             output_struct = master_struct
             result = verify.verify_bytes(master.content, content)
         else:
+            # The terms `verification.coverage` measures: the model's
+            # decomposition at L2/L3, the job text's own on any L1 path.
+            l1_requirements = tailor.requirement_terms(None, posting.jd_text)
+            requirements = l1_requirements
             if level == 1:
-                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
             else:
-                output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                try:
+                    outcome = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                    output_struct, requirements = outcome.resume, outcome.requirements
+                except (*budget.REFUSED, HTTPException):
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "hunter_model_tailoring_failed_fallback_l1",
+                        user_id=str(user.id),
+                        error=type(exc).__name__,
+                    )
+                    output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
+                    requirements = l1_requirements
             result = verify.verify(
                 master_struct,
                 output_struct,
                 level,
-                skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
+                skills_inventory=inventory,
                 master_fingerprint=master.immutable_fingerprint,
             )
+            if result.status == verify.REJECTED and level > 1:
+                logger.warning(
+                    "hunter_tailoring_rejected_fallback_l1",
+                    user_id=str(user.id),
+                    violations=result.violations,
+                )
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
+                requirements = l1_requirements
+                result = verify.verify(
+                    master_struct,
+                    output_struct,
+                    level=1,
+                    skills_inventory=inventory,
+                    master_fingerprint=master.immutable_fingerprint,
+                )
             if getattr(profile, "preferred_format", "pdf") == "pdf":
-                content = render.render_pdf(output_struct)
+                content = await asyncio.to_thread(render.render_pdf, output_struct)
                 mime, filename = "application/pdf", "resume.pdf"
             else:
-                content = render.render_docx(output_struct)
+                content = await asyncio.to_thread(render.render_docx, output_struct)
                 mime, filename = documents_service.DOCX_MIME, "resume.docx"
     except budget.REFUSED as exc:
         if isinstance(exc, budget.ai_keys.AIKeyFailed):
@@ -479,6 +531,10 @@ async def tailor_application(
     company = (posting.company_key or "resume")[:40]
     verification_json = result.to_json()
     verification_json["diff"] = tailor.diff(master_struct, output_struct, result) if master_struct else []
+    if level >= 1:
+        verification_json["coverage"] = tailor.coverage(
+            master_struct, output_struct, requirements, inventory
+        ).to_json()
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -486,7 +542,7 @@ async def tailor_application(
         label=f"{posting.title or 'Tailored resume'}"[:120],
         parent_id=master.id,
         mime=mime,
-        filename=f"{company}-{filename}" if level else filename,
+        filename=_tailored_filename(output_struct, company, filename) if level else filename,
         content=content,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
@@ -634,7 +690,7 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
 
 
 # R55: the modes in which an approval hands the submission to the worker.
-SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all"})
+SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all", "autonomous"})
 
 
 async def _mode_override(db: AsyncSession, application: HunterApplication) -> Optional[str]:

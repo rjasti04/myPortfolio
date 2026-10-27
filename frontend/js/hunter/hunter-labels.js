@@ -111,6 +111,12 @@ export const APPLY_MODES = {
   review_documents: { label: "Review documents", description: "Approve the resume and answers once per application." },
   auto_strong: { label: "Auto (strong fits)", description: "Submits strong matches without asking.", phase: 2 },
   auto_all: { label: "Auto (everything)", description: "Submits every match without asking.", phase: 2 },
+  autonomous: {
+    label: "Autonomous (even unconfirmed claims)",
+    description:
+      "Submits fits at or above your auto minimum, even with unconfirmed L3 claims. Every claim sent is logged on the application.",
+    phase: 2,
+  },
   paused: { label: "Paused", description: "Hunter does nothing until you resume." },
 };
 

@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**031** — append the record at the end of the file and add its row above. The
+**034** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -48,6 +48,9 @@ superseded` section, and cut the body back to a summary.
 | 028 | Hunter's browser worker holds no API credential | Accepted |
 | 029 | Hunter's browser extension holds no credential | Accepted |
 | 030 | Hunter users may run Hunter on their own Bedrock API key | Accepted |
+| 031 | Hunter users may set parse and tailoring output-token limits | Accepted |
+| 032 | Autonomous mode may auto-submit unverified L3 claims, logged | Accepted |
+| 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
 
 ---
 
@@ -1105,3 +1108,112 @@ requires an explicit, narrow exception. The plan is
   vs. BYOK ceilings.
 - Stored values above 8,192 remain intact in profile settings so that switching
   between System and BYOK keys clamps dynamically at call time without data loss.
+
+## ADR-032: Autonomous mode may auto-submit unverified L3 claims, logged
+
+**Status**: Accepted (amends ADR-027 for the `autonomous` apply mode only)
+
+### Context
+ADR-027's autopilot approves an application only when every claim brake holds:
+no unverified claims, a rewrite level of 2 or less, and a document verification
+of `pass`. An L3 rewrite almost always carries at least one claim the user has not
+ticked, so under `auto_strong` and `auto_all` the strongest-fitting rewrites always
+wait for a human. The owner asked for a mode that submits them anyway, trusting
+fit instead of a tick, and accepting that he answers for what it sends. The plan is
+`.claude/intents/2026-10-27-hunter-autonomy-and-site-theme.md` and
+`.claude/specs/2026-10-27-hunter-autonomy-and-site-theme.md` (R1-R3).
+
+### Decision
+- A seventh apply mode, `autonomous`, joins `auto_strong` and `auto_all` in
+  `leases.AUTO_MODES`, `profile.AUTO_MODES` and `applications.SCHEDULING_MODES`.
+- In `autopilot.auto_approve_reason`, under `autonomous` only:
+  - the fit score must be present and at least `profile.auto_min_fit_score`,
+    else the reason is `fit_below_minimum`;
+  - the `unverified_claims`, `rewrite_level` and verification-pass checks are
+    bypassed: a document verified `flagged` may go;
+  - a document verified `rejected`, never verified, or missing still blocks with
+    `verification` (`AUTONOMOUS_VERIFICATIONS = {pass, flagged}`; it fails closed).
+- Everything else still applies: consent, pause (a paused profile reads as
+  `not_auto_mode`), warm-up, `answers_unresolved`, the executor, the per-pass
+  caps and the ready backlog.
+- Enabling it takes the same step-up and consent as `auto_strong` and `auto_all`.
+- Every claim an autonomous approval sends is logged: the `auto_approved` event's
+  `details` gain `autonomous: true` and `unconfirmed_claims`, a list of
+  `{id, text, reason}` built by `autopilot.claim_log`, capped at 200 entries
+  (`CLAIM_LOG_LIMIT`) with `text` and `reason` each capped at 500 characters
+  (`CLAIM_TEXT_LIMIT`). The application detail returns them in `events[].details`
+  (set on `auto_approved` events only), and the review card shows "Sent with N
+  unconfirmed claims" with the list.
+- This is an exception to the event-detail allowlist: `states.EVENT_DETAIL_KEYS`
+  admits `autonomous` and `unconfirmed_claims`, and `STRUCTURED_DETAIL_KEYS =
+  {"unconfirmed_claims"}` is the one key `pipeline._clean` keeps as a list rather
+  than flattening to a string. Every other detail key stays an id, level or code.
+
+### Rationale
+- Fit at or above the user's own minimum is the one brake that still says the
+  posting is worth applying to; the claim brakes are what the owner chose to waive.
+- Logging the exact claim text sent keeps the waiver auditable: the user can see,
+  per application, what an employer received without his confirmation.
+- Bounding the log (200 entries, 500 characters) keeps the ledger an index, not a
+  copy of the resume.
+
+### Consequences
+- An unconfirmed claim can reach an employer, under the owner's name. The label
+  ("Autonomous (even unconfirmed claims)"), the automation terms and the per-application
+  log are the mitigations; the mode is opt-in behind step-up.
+- The event ledger now holds user-written text (claim text) for this one event
+  type, which ADR-027's allowlist otherwise excludes. `docs/SECURITY.md` records it.
+- Alembic revision `e5f6a7b8c9d0` widens `ck_hunter_profiles_apply_mode` and
+  `ck_hunter_searches_apply_mode`; its downgrade rewrites `autonomous` to
+  `auto_strong` first.
+
+## ADR-033: The site default theme lives in the database and reaches clients through a cached anonymous GET
+
+**Status**: Accepted
+
+### Context
+The theme customiser (`theme-customizer.js`) lets each visitor pick a palette and
+light/dark mode, stored in their own browser. The owner wanted to choose the
+palette every *new* visitor sees, from the admin panel, without a rebuild or a
+deploy. That default has to reach anonymous visitors, must not cost first paint,
+and must not change the SPA's CSP.
+
+### Decision
+- One row in the `public.site_theme` table (`id` fixed at 1 by
+  `ck_site_theme_single_row`): `mode` (`light`, `dark` or NULL for the system
+  preference), `primary_hex`, `secondary_hex`, `accent_hex`, `updated_at`, and
+  `updated_by` (FK `users.id`, `ON DELETE SET NULL`).
+- `GET /api/theme` is deliberately anonymous and read-only. It returns the three
+  raw colours and the mode, or `{"theme": null}` when no row exists, always with
+  `Cache-Control: public, max-age=300`. The general per-IP rate limit is its guard.
+- `PUT /api/admin/theme` and `DELETE /api/admin/theme` take `require_admin`. Each
+  colour must match `^#[0-9a-fA-F]{6}$` and is stored lower-cased; the writes add
+  `admin_theme_updated` / `admin_theme_reset` audit events.
+- Clients fetch it after `DOMContentLoaded`, never before paint (`site-theme.js`
+  `loadSiteTheme`, called by the SPA, `admin.html` and `hunter.html`), validate
+  every field, derive light and dark palettes with the customiser's
+  `getDerivedPalette`, and cache `{mode, raw, palette, updated_at}` in
+  `localStorage["rj_theme_default"]`. A failure leaves the cache untouched, silently.
+- The external `theme-bootstrap.js` applies that cache before first paint on the
+  next load, pattern-checking each palette value. No inline script changes, so no
+  CSP hash changes.
+- Precedence: the visitor's own `theme` and `rj_theme_palette`, then the admin
+  default, then the OS preference and the built-in palette.
+
+### Rationale
+- A database row plus an admin form is the smallest thing that changes the
+  default without a deploy; a five-minute public cache keeps the anonymous read
+  cheap.
+- Fetching after paint keeps first paint independent of the API; caching in
+  `localStorage` lets the next load paint the default with no flash.
+- Reusing `theme-bootstrap.js` (already external) avoids touching the three pinned
+  inline-script hashes (ADR-016).
+
+### Consequences
+- A visitor's first visit shows the built-in theme; the default appears once the
+  fetch lands (live, without a reload, unless the visitor has a palette of their
+  own) and from first paint on later visits.
+- An admin change takes up to five minutes (the cache lifetime) to reach visitors.
+- One more deliberately anonymous endpoint, listed in `docs/SECURITY.md`.
+- The standalone app pages (`ucl.html`, `worldcup.html`) are excluded: they load
+  neither the bootstrap nor `site-theme.js`.

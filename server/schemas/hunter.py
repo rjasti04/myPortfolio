@@ -18,7 +18,7 @@ from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints, fie
 
 from server.services.hunter import portal_vendors
 
-ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "paused"]
+ApplyMode = Literal["copilot", "review_each", "review_documents", "auto_strong", "auto_all", "autonomous", "paused"]
 RewriteLevel = Annotated[int, Field(ge=0, le=3)]
 AnswerMode = Literal["saved", "ask", "decline"]
 Outcome = Literal["responded", "interviewing", "offer", "rejected", "withdrawn"]
@@ -97,7 +97,8 @@ class ProfileFields(BaseModel):
     use_plus_alias: Optional[bool] = None
     job_checking_enabled: Optional[bool] = None
     jobs_per_day_searches: Optional[Annotated[int, Field(ge=1, le=50)]] = None
-    jobs_per_day_alerts: Optional[Annotated[int, Field(ge=1, le=50)]] = None
+    # 0 turns alert capture off; alert mail is still read for status.
+    jobs_per_day_alerts: Optional[Annotated[int, Field(ge=0, le=50)]] = None
     auto_enrich_enabled: Optional[bool] = None
     enrich_batch_size: Optional[Annotated[int, Field(ge=1, le=50)]] = None
     enrich_retry_minutes: Optional[Annotated[int, Field(ge=15, le=1440)]] = None
@@ -546,6 +547,9 @@ class ApplicationEventOut(BaseModel):
     actor: str
     reason_code: Optional[str]
     created_at: Optional[datetime]
+    # Set for `auto_approved` only: under `autonomous` it carries
+    # `autonomous` and the `unconfirmed_claims` sent (R3).
+    details: Optional[dict[str, Any]] = None
 
 
 class ApplicationDetailOut(BaseModel):

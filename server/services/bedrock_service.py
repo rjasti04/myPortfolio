@@ -626,6 +626,51 @@ class ConverseJSONResult:
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 
+def _repair_truncated_json(text: str) -> Optional[Any]:
+    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
+    if not starts:
+        return None
+    s = text[min(starts):]
+
+    stack: list[str] = []
+    in_str = False
+    escape = False
+    for ch in s:
+        if escape:
+            escape = False
+            continue
+        if ch == "\\":
+            escape = True
+            continue
+        if ch == "\"":
+            in_str = not in_str
+            continue
+        if not in_str:
+            if ch == "{":
+                stack.append("}")
+            elif ch == "[":
+                stack.append("]")
+            elif ch in ("}", "]"):
+                if stack and stack[-1] == ch:
+                    stack.pop()
+
+    if in_str:
+        s += "\""
+
+    # Strip any dangling trailing comma
+    s = re.sub(r",\s*$", "", s.strip())
+    s += "".join(reversed(stack))
+
+    try:
+        return json.loads(s)
+    except Exception:
+        s_fixed = re.sub(r",\s*([\}\]])", r"\1", s)
+        try:
+            return json.loads(s_fixed)
+        except Exception:
+            return None
+
+
 def extract_json(text: str) -> Any:
     """The JSON document in a model answer, fenced or bare."""
     cleaned = _FENCE.sub("", text.strip())
@@ -638,10 +683,18 @@ def extract_json(text: str) -> Any:
         start = min(starts)
         end = max(cleaned.rfind("}"), cleaned.rfind("]"))
         if end > start:
+            candidate = cleaned[start : end + 1]
             try:
-                return json.loads(cleaned[start : end + 1])
+                return json.loads(candidate)
             except ValueError:
-                pass
+                fixed = re.sub(r",\s*([\}\]])", r"\1", candidate)
+                try:
+                    return json.loads(fixed)
+                except ValueError:
+                    pass
+        repaired = _repair_truncated_json(cleaned[start:])
+        if repaired is not None:
+            return repaired
     raise ValueError("the model's answer was not JSON")
 
 

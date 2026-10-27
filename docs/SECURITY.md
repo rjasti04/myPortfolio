@@ -374,6 +374,13 @@ which carries the account id and role ARN, is only logged.
   `<img>`, so a reply could make the page fetch any URL it named - a tracking
   pixel, or conversation text carried out in the URL. `img-src 'self' data:`
   backs it.
+- **Site theme colours** (ADR-033) reach CSS custom properties only after
+  matching `^#[0-9a-fA-F]{6}$`: on the server (`server/schemas/theme.py`, 422
+  otherwise, stored lower-cased) and again on the client (`isHexColor` in
+  `theme-customizer.js`, used by `site-theme.js` and the admin Theme tab).
+  `theme-bootstrap.js` re-checks the cached `rj_theme_default` before first
+  paint and pattern-checks each derived palette value (no `:` or `/`, so no
+  `url()`), because `localStorage` can be edited.
 - **Code copy buttons** carry their payload URI-encoded in a `data-code`
   attribute and decode it in JavaScript, so no code content is ever interpolated
   as markup.
@@ -1004,7 +1011,7 @@ neither roles nor this attack, and the Python layer enforces the same rules.
 - **A mistake pauses everything.** Any move into `submit_uncertain` pauses the
   user's automation at once and writes `hunter.worker.submit_uncertain`.
 
-**Automatic modes.** `auto_strong` and `auto_all` exist only with
+**Automatic modes.** `auto_strong`, `auto_all` and `autonomous` exist only with
 `HUNTER_WORKER_ENABLED` (409 `phase_unavailable` otherwise).
 
 - **Unlock.** A complete profile, an active resume, the terms acknowledged
@@ -1024,6 +1031,18 @@ neither roles nor this attack, and the Python layer enforces the same rules.
   as `system`. Submission is paced by the profile's daily cap, minimum interval
   and active window, under an admin ceiling and suspension the broker also
   honours.
+- **Autonomous (ADR-032).** The one mode that may auto-submit unverified L3
+  claims: it waives the unverified-claims, rewrite-level and verification-pass
+  brakes (a `flagged` document may go; `rejected`, unverified or missing still
+  blocks) and requires a fit score at or above `auto_min_fit_score` instead.
+  Unlock, consent, pause, warm-up, answers, executor and caps are unchanged. An
+  unconfirmed claim can therefore reach an employer under the user's name, so
+  **the claim text is stored in the event ledger**: the `auto_approved` event's
+  `details` carry `unconfirmed_claims` (`{id, text, reason}`, at most 200, `text`
+  and `reason` cut to 500 characters). It is the one exception to the
+  `EVENT_DETAIL_KEYS` rule that details hold only ids, levels and codes
+  (`STRUCTURED_DETAIL_KEYS`); it is the user's own text, returned only to them
+  in the application detail and rendered through `textContent`.
 - **Auto-pause.** Three worker outcomes in a row from the anomaly set
   (`adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`,
   `confirmation_missing`, `captcha_present`, `login_wall`,
@@ -1202,6 +1221,7 @@ says the same.
 | :--- | :--- | :--- |
 | In-memory rate limiting | Budgets are per process; N instances means N× the limit | Redis-backed limiter (ADR-012) |
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
+| `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) take `require_admin` |
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |

@@ -210,7 +210,7 @@ matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
 
 ## `models/`
 
-Seven models plus `Base`. `models/__init__.py` importing every one of them is
+Ten models plus `Base`. `models/__init__.py` importing every one of them is
 **load-bearing, not tidiness**: `alembic/env.py` reads `Base.metadata`, which is
 only populated for models that have been imported. Dropping one as an "unused
 import" makes autogenerate stop seeing that table — and propose dropping it.
@@ -224,6 +224,9 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `PasswordHistory` | `password_history` | Archived hashes for reuse prevention |
 | `AIConversation` | `ai_conversations` | zlib-compressed transcript in `LargeBinary` |
 | `OneTimeToken` | `one_time_tokens` | Single-use tokens with a `purpose` discriminator |
+| `AuditEvent` | `audit_events` | Append-only sign-in and admin-action ledger |
+| `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache |
+| `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
 
 Hunter's 27 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
@@ -281,6 +284,14 @@ not have created. `UserResponse` and `UserSessionResponse` use
 (`end_reason` literal). The heartbeat endpoint takes no body, so it has no
 schema of its own.
 
+### `theme.py`
+
+The site default theme's bodies (ADR-033). `SiteThemeIn` takes `mode`
+(`Literal["light", "dark"]` or `None`) and three colours typed `Hex`, a
+`StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")` string that a validator then
+lower-cases: nothing else may reach a CSS custom property. `SiteThemeOut` adds
+`updated_at`; `NoSiteTheme` is the `{"theme": null}` answer when no row exists.
+
 ### `hunter.py`, `hunter_automation.py`, `hunter_discovery.py`, `hunter_export.py`, Phase 3's five and `hunter_ai.py`
 
 Hunter's bodies, split by route module. `hunter.py` holds the bounded request
@@ -315,6 +326,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `session_routes.py` | `/sessions` | `Sessions` | 4, via `add_api_route` |
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
+| `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 38 paths: `router` (36) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 11 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 2 paths: `GET /discovery/status` and `POST /searches/{search_id}/poll-now` (202) |
@@ -331,8 +343,9 @@ declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
 not captured as a UUID; `/sessions/{id}/events/summary` and `/funnel` are
 registered before the paginated `/events` list for the same reason.
 
-`chat_routes.py` is the one router that also holds handler bodies — the
-streaming generator, its telemetry write and its transcript persistence.
+`chat_routes.py` and `theme_routes.py` are the routers that also hold handler
+bodies — chat's streaming generator, telemetry write and transcript
+persistence; the theme's single-row read, upsert, delete and audit write.
 
 ---
 
@@ -551,8 +564,8 @@ lease, and scope every query to that user.
 | `vault.py` | Portal accounts: import or generate, HIBP screening, rotate, reveal (rate-limited, audited, notified), Bitwarden CSV export, forget. `portal_identity` keys an account per tenant site for every registry vendor (Workday and Taleo per career site or section, SuccessFactors per `company`, Oracle per site, iCIMS per host, MyGreenhouse one per user); an email-code vendor's import may carry no password and is written `active`, `auth_kind='magic_link'`, bot access off |
 | `catalog.py`, `question_catalog.json` | The 375-question catalog, validated at load, with the region filter |
 | `profile.py`, `answers.py`, `searches.py` | Profile bounds and modes; the answer bank, sealing special-category values; saved searches |
-| `documents.py`, `render.py` | Resume upload and sniffing, the one-time Bedrock parse, activation and locking (a delete refuses a variant of the running experiment, `variant_in_experiment`, and nulls `translations.source_document_id` first); DOCX rendering, which takes optional translated section headings for a translated resume |
-| `verify.py`, `tailor.py` | The L0-L3 verifier and immutable fingerprint; server-owned prompts, deterministic L1, package hash and diff |
+| `documents.py`, `render.py` | Resume upload and sniffing, the one-time Bedrock parse, activation and locking (a delete refuses a variant of the running experiment, `variant_in_experiment`, and nulls `translations.source_document_id` first); PDF and DOCX rendering, which takes optional translated section headings for a translated resume. Sections run contact block, Summary, Skills, Experience, Projects, Education, Certifications. The PDF sets its text in DejaVu Sans, vendored under `server/services/hunter/fonts/` (sha256-pinned in `test_hunter_render.py`), so Latin, Greek, Cyrillic and symbols render, and a glyph DejaVu lacks (CJK) is drawn blank; `extract_text` reads it back through each font's ToUnicode CMap. Metadata is honest: author (and DOCX `last_modified_by`) is the contact name, title `"<name> - Resume"`, created/modified the render time, and no creator claim beyond fpdf2's own producer. Rendering is CPU-bound, so every call site runs it via `asyncio.to_thread` |
+| `verify.py`, `tailor.py` | The L0-L3 verifier and immutable fingerprint; server-owned prompts, deterministic L1, package hash and diff. L2/L3 run decompose -> blueprint -> synthesis, with no LLM critic: a deterministic gate (`verify`, coverage of JD requirement terms the master or skills inventory evidences, banned words) allows one retry with feedback, keeps the best accepted draft, and never returns worse than the L1 baseline. `headline_for` keeps the headline from outranking the seniority of the latest real title (it falls back to that title). Skills print `"Long (short)"` when the JD names a skill only by its other acronym form, and the decomposition's acronyms reach the synthesis prompt. Tailoring meters every Bedrock call of the run: the reported input and output tokens are summed over all of them, with the last call's model id (a user-key row counts the whole run). A recency-weighted length budget caps bullets at 20 in total: hero roles 6, other roles 4, roles ended 8+ years ago 2, projects 3 |
 | `budget.py`, `fit.py` | The `ai_usage` reservation ledger and metered calls; the deterministic fit score. `run_metered(db, profile, estimate, call, *, needs_documents=False)` asks `ai_keys.active_target` first: with a user's own key active it skips the ledger, still takes a background slot, passes the `BedrockTarget` to `call(target)`, counts usage on the key's row and turns a `BedrockKeyError` into `ai_keys.AIKeyFailed` (never retried on the System key); `needs_documents` refuses a key whose model cannot read files (`ai_key_no_documents`) before Bedrock. `REFUSED` is the tuple of refusals a caller catches, and `as_http` maps them to 429 (`ai_budget_exhausted`, `ai_busy`, `ai_key_throttled`) or 502 (any other `ai_key_*`) |
 | `ai_keys.py` | A user's own Bedrock API keys (ADR-030): `list_keys`, `create` (registers the key with the log redactor, validates label, region in `REGIONS`, model id and key syntax, enforces `MAX_KEYS` (10), the unique label and `PROBES_PER_HOUR` (10, counted from `hunter.ai_key.probed` audit rows), probes, then seals under the `model` purpose with a context bound to user, row, version and region), `activate` (one transaction; `None` is the System key), `delete`, `test` (a re-probe whose failure is a 200 with `last_error`), and for the metered path `active_target`, `has_active_key`, `record_use` and `record_error`. Must not import `budget`, which imports it |
 | `links.py`, `fetch.py`, `postings.py` | Link normalisation and canonical keys (`classify` also knows iCIMS, SuccessFactors, Taleo and Oracle job URLs; `TARGETS` gains `successfactors` and `oracle`); the allowlisted, SSRF-guarded fetch, whose `host_allowed` admits one non-ATS path - `en.wikipedia.org/api/rest_v1/page/summary/` for company briefs; job-description extraction and intake, including `ingest_discovered` (a polled job becomes a posting and an application, with the filters applied, `sponsors.filter_reason` last) and `label_ghost` |
@@ -609,7 +622,10 @@ a click it cannot confirm reached the employer. `LIFECYCLE_TRANSITIONS`
 to `transition` as `allowed=`. Every transition writes one `application_events`
 row; `EVENT_DETAIL_KEYS` is the allowlist for its `details`, and
 `WORKER_EVENT_DETAIL_KEYS` and `WORKER_EVENT_TYPES` are the subsets the worker
-may write itself.
+may write itself. `pipeline._clean` keeps numbers and booleans as they are and
+flattens every other value to a string, except a key in
+`STRUCTURED_DETAIL_KEYS = {"unconfirmed_claims"}`, which stays a list: the one
+place the ledger holds user-written text (ADR-032).
 
 **Board corrections and undo.** `states.CORRECTIONS` holds the moves
 `TRANSITIONS` refuses that a person may still make from the board: any
@@ -677,9 +693,22 @@ nothing else.
 `autopilot.auto_approve_reason` names the first condition that keeps an
 application for the user: not an auto mode, consent expired, paused, still in
 warm-up, unverified claims, a rewrite level above 2, a failed verification, an
-unresolved answer, no executor, a fit under `auto_min_fit_score` (`auto_strong`
-only), or a full `max_ready_backlog`. An approval it does make is
-`approved_by = 'system'` with an `auto_approved` event.
+unresolved answer, no executor, a fit under `auto_min_fit_score` (or no fit
+score; `auto_strong` and `autonomous` only), or a full `max_ready_backlog`. An
+approval it does make is `approved_by = 'system'` with an `auto_approved` event.
+
+**Autonomous (ADR-032).** Under `apply_mode = 'autonomous'` the same function
+skips the unverified-claims and rewrite-level checks and accepts a document
+verified `pass` or `flagged` (`AUTONOMOUS_VERIFICATIONS`); a `rejected`,
+unverified or missing document still gives `verification`. Every other reason
+is unchanged, and a paused profile reads as `not_auto_mode`. Its
+`auto_approved` event adds `autonomous: true` and `unconfirmed_claims`, built by
+`autopilot.claim_log`: `{id, text, reason}` per claim, at most 200
+(`CLAIM_LOG_LIMIT`), `text` and `reason` each cut to 500 characters
+(`CLAIM_TEXT_LIMIT`). The application detail returns them as
+`events[].details`, which `applications` fills for `auto_approved` events only.
+`autonomous` is in `leases.AUTO_MODES`, `profile.AUTO_MODES` (so turning it on
+takes the step-up and consent) and `applications.SCHEDULING_MODES`.
 
 **The broker.** `broker.serve` binds the socket at `HUNTER_BROKER_SOCKET` in a
 `0750` directory, as `0660`, both in `HUNTER_BROKER_GROUP`, and closes any

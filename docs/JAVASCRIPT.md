@@ -25,13 +25,14 @@ syntax; `frontend/` runs directly in a browser.
      ├── vendor/purify.min.js          (classic, defer → global DOMPurify)
      ├── vendor/marked.min.js          (classic, defer → global marked)
      ├── js/app-logic.js               (classic, defer → window.AppLogic)
-     ├── js/theme-bootstrap.js         (classic → replays custom palette)
+     ├── js/theme-bootstrap.js         (classic → replays custom palette or site default)
      ├── js/auth-ui.js   ── module entry ──► auth.js ──► analytics.js
      │                                        modal.js, navigation.js
      └── js/main.js      ── module entry ──► navigation, theme, form, animations,
                                              hero-title, tilt, terminal/, analytics,
                                              skills-carousel, ripple, scroll-to-top,
-                                             theme-customizer, error-handler, resume-pdf
+                                             theme-customizer, site-theme, error-handler,
+                                             resume-pdf
                                                │
                                                ├─ dynamic ─► chat.js       (first AI interaction)
                                                └─ dynamic ─► activity.js   (first Activity interaction)
@@ -44,7 +45,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (375 lines)
+### `main.js` (378 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -125,7 +126,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (504 lines)
+### `admin.js` (508 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -146,16 +147,19 @@ the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
 `initHeaderControls()` from `navigation.js`. Only the account menu is rendered
 here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
 keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
-this page does not carry.
+this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
+the admin page wears the site default theme like the SPA.
 
-Three ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
+Four ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
 reporting-window control and a refresh button: Overview and Visitors for both
-roles, Users for the admin alone. Each tab loads when
+roles, Users and Theme for the admin alone (`ADMIN_ONLY_TABS`); a superuser
+never sees the Theme tab or its panel. Only `WINDOWED_TABS` are passed the
+reporting window - Users and Theme load without one. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
 painted is shown beside that button. The open tab is kept in the hash with
 `replaceState`. The API enforces the same boundary on every route. On a tab
-that is not windowed (Users) the window control is concealed, not removed:
+that is not windowed (Users, Theme) the window control is concealed, not removed:
 `admin-window--concealed` (`visibility: hidden`) plus `inert`, so the row keeps
 its width and the tab strip does not jump. The Overview gets
 `canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
@@ -240,6 +244,29 @@ server would refuse (the configured admin; unverified, inactive or deleted
 accounts) show why instead of a button, and a refused change toasts the
 server's own reason.
 
+### `admin-theme.js` (477 lines)
+
+`createTheme(root, {onDenied})` - the admin-only Theme tab (ADR-033): the site
+default palette and light/dark mode every visitor wears until they choose their
+own. `load()` reads `GET /api/theme` with `cache: "no-store"`, so it never edits a
+five-minute-old public copy, and feeds the answer to `applySiteTheme()` so this
+browser's cache follows. The card ("Site default theme") holds a mode control - a
+custom combobox (System, Light, Dark) over a hidden native `<select>`, built here
+because the admin page does not load `hunter.css` and cannot borrow Hunter's
+`select()` - and three colours (primary, secondary, accent), each a hex text field
+checked live by `isHexColor` (`aria-invalid` and an error message when it fails)
+beside a colour picker that stays in step. A preview of the page's current mode
+and three swatches repaint from the derived palette (`getDerivedPalette`); colours
+reach CSS only after the hex check, and every string goes in through `textContent`.
+
+**Save** refuses while a colour is invalid (toast, focus on the first bad field),
+otherwise sends `PUT /api/admin/theme` with `{mode, primary, secondary, accent}`
+lower-cased, marking the button `aria-busy` rather than `disabled`. **Reset to
+built-in** goes through `confirmAction()` and sends `DELETE`; a 404 counts as
+success. Both announce the outcome through `showToast` and update the local cache
+through `applySiteTheme`. A 401 or 403 on any request clears the tab and calls
+`onDenied`. Covered by `frontend/tests/admin-theme.test.js`.
+
 ### `app-logic.js` (46 lines)
 
 A **classic script**, not a module. Assigns `window.AppLogic` and also exports
@@ -250,9 +277,10 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (36 lines)
+### `theme-bootstrap.js` (87 lines)
 
-Classic script. Replays a saved custom palette from
+Classic script, external so it needs no CSP hash (loaded by `index.html`,
+`admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
 `localStorage.rj_theme_palette` onto `document.body` inline properties before
 the modules run, and seeds the `theme-color` meta from that palette's
 `--accent-fill` in the same pass — otherwise a saved theme launches on the
@@ -260,6 +288,18 @@ shipped amber browser bar until `applyTheme()` runs at DOMContentLoaded, which
 is most visible in the installed PWA. It takes the value from the palette
 rather than a computed style: this runs before first paint, so there may be
 nothing resolved to read.
+
+It also applies the site default theme (ADR-033) cached by `site-theme.js` in
+`localStorage.rj_theme_default`, **under** the visitor's own choices. When no
+`theme` key exists at all, the cached `mode` sets the `dark-theme` class,
+`documentElement.style.colorScheme`, and - on the admin and Hunter pages, which
+carry `theme-prepaint.js`'s root attribute - `<html data-theme>`. When no
+`rj_theme_palette` exists, the cached palette for the active mode is painted
+instead. The cache came over the network, so the three raw colours must match
+`^#[0-9a-fA-F]{6}$` and each palette entry is pattern-checked (`--[a-z-]+` keys,
+values without `:` or `/`, so no `url()`) before it is set; the visitor's own
+palette is replayed as saved. A first visit has no cache and shows the built-in
+theme.
 
 ---
 
@@ -955,10 +995,17 @@ See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
 
-### `theme.js` (139 lines)
+### `theme.js` (159 lines)
 
 `initTheme()`, `applyTheme(isDark)`, `toggleTheme()`, `cycleTheme()`. `toggleTheme` is exported
 so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
+
+`readThemeMode()` (and `readStoredTheme()` for `isDark`) resolve in this order:
+the saved `theme` key, then the site default's mode from `readSiteDefault()`
+(`theme-customizer.js`), then the OS `prefers-color-scheme`. A visitor's own
+choice always wins; the default applies only while no `theme` key exists.
+`reapplyStoredTheme()` re-runs that resolution and repaints, for
+`site-theme.js` to call when the cached default changes.
 
 Both `localStorage` reads guard against storage access errors, defaulting to
 `"light"` (or `false` for `isDark`) when nothing is stored or storage throws.
@@ -973,7 +1020,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,193 lines)
+### `theme-customizer.js` (1,242 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
@@ -981,6 +1028,18 @@ Derives a full palette from one hex accent (`hexToHsl`, `generateVariants`),
 checks contrast (`getLuminance`, `getContrast`) before applying, writes CSS
 custom properties onto `document.body`, and persists to
 `localStorage.rj_theme_palette`. `clearCustomPalette()` restores the defaults.
+
+The site default theme (ADR-033) hangs off this module's exports:
+`getDerivedPalette(primary, secondary, accent)` and `DEFAULT_COLORS` are now
+exported, with `SITE_THEME_KEY` (`"rj_theme_default"`), `isHexColor(value)` (the
+one `^#[0-9a-fA-F]{6}$` check shared with the server) and `readSiteDefault()`,
+which reads the cache, re-derives the palette from the validated hex and returns
+`{mode, raw, palette}` or null. Every palette read goes through
+`readActivePalette()`: the visitor's `rj_theme_palette`, else the site default,
+else nothing. `reapplyCustomTheme` clears the custom colours when neither
+exists, so removing the default takes effect without a reload. Reset removes the
+visitor's own palette and paints the site default when there is one, with the
+toast "Colors reset to the site default." (else "Colors reset.").
 Every theme chip, built-in or saved, carries a swatch: `paintChip()` writes the
 triple it applies as `--chip-a/b/c`, which the `.preset-btn::before` bar in
 `styles.css` reads. Those are CSSOM writes, which `style-src 'self'` allows
@@ -1059,6 +1118,24 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 `hexToHsl`. Like a preset click, a roll made inside the panel is a **preview**:
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
+
+### `site-theme.js` (106 lines)
+
+The site default theme's client (ADR-033). `loadSiteTheme()` waits for
+`DOMContentLoaded` if the document is still loading, then runs `syncSiteTheme()`:
+one `GET {API_BASE}/theme` (`API_BASE` from `analytics.js`; skipped when
+`isApiConfigured()` is false), never before first paint and never rejecting. Called
+by `main.js` (through `boot`), `admin.js` and `hunter/hunter.js`.
+`parseSiteTheme(body)` validates every field - each colour by `isHexColor`, `mode`
+in `light`, `dark` or null - and returns the record, `null` for `{"theme": null}`,
+or `undefined` for a malformed body, which is never stored.
+`applySiteTheme(body)` derives both palettes with `getDerivedPalette` and writes
+`{mode, raw, palette, updated_at}` to `localStorage.rj_theme_default`, or removes
+the key on `{"theme": null}`; when the cache changed it calls
+`reapplyStoredTheme()` (`theme.js`), which repaints live through the same readers as
+first load, so a visitor's own choices still win. A network, status or parse
+failure leaves the cache as it was, silently. Covered by
+`frontend/tests/site-theme.test.js`.
 
 ---
 
@@ -1626,7 +1703,7 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (667 lines)
+### `hunter.js` (670 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
@@ -1645,6 +1722,10 @@ tab. At `(width <= 768px), (orientation: portrait)` a labelled `<select>`, outsi
 tab strip and the header, replaces the strip, its options in a "Daily" and a
 "Setup" `<optgroup>`; `hunter.css` also swaps it in at
 `(width <= 1180px)`, because ten tabs need about 1,100px.
+
+At boot it also calls `loadSiteTheme()` (`site-theme.js`), so the page wears the
+site default theme, and `guardInvalidSubmits(document)` (`hunter-api.js`), the
+capture-phase submit guard every Hunter form shares (R15).
 
 `selectTab(id, { history, focus })` writes the open tab into the URL (Home is
 the bare page): a click or the select pushes, arrow keys, the gate's first
@@ -1671,7 +1752,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (601 lines)
+### `hunter-labels.js` (607 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1679,7 +1760,9 @@ server sends, read from its own constants, and
 together. Maps: `STATUSES` (label, tone, board group - `progress`, `employer`
 or `closed` - and next step, Phase-2 states included), `BLOCK_REASONS` (the
 scheduler's, the worker's and the discovery filters' as well as Phase 1's),
-`APPLY_MODES`, `REWRITE_LEVELS`, `ANSWER_MODES`, `ANSWER_SOURCES`, `VENDORS`,
+`APPLY_MODES` (seven, `autonomous` among them: "Autonomous (even unconfirmed
+claims)", phase 2, described as submitting fits at or above the auto minimum even
+with unconfirmed L3 claims, each logged on the application; ADR-032), `REWRITE_LEVELS`, `ANSWER_MODES`, `ANSWER_SOURCES`, `VENDORS`,
 `MAIL_PROVIDERS`, `MAIL_STATES`, `MAIL_CLASSES`, `OAUTH_REASONS` (read for the
 Google and the Microsoft return alike, since the return names no provider),
 `WORKPLACE_TYPES`, `DELETE_BLOCKED`, `PORTAL_STATES`, `COPY_STATES`,
@@ -1710,7 +1793,7 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (782 lines)
+### `hunter-api.js` (1,220 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1727,8 +1810,24 @@ the submitted `form`, a 422's field paths mark the matching labelled fields
 sent, through `textContent`. `CONFLICT_CODES` names the version conflicts (and `undo_not_available`),
 and `isDenied()` separates a lost role from a step-up prompt.
 
+**Inline validation (R15).** `validated(control)` wires a control to
+`checkControl()` on `input` and `blur` (idempotent; checkboxes, radios, files and
+the custom select are skipped). `checkControl` reads the control's own
+constraints - `required`, `min`, `max`, `step` (HTML's default 1 when a number has
+none), `minlength`, `maxlength`, `pattern`, `type=email`/`url`/`number` - and,
+when one breaks, sets `aria-invalid="true"`, which `hunter.css` paints with
+`var(--control-error-border, var(--color-error))`, and shows
+`constraintMessage(control)` ("Must be at least 15.") in a message linked by
+`aria-describedby`; all three go once the value is valid, and a 422's server
+marking is left alone. `field()` and `input()` wire every control they build.
+`validateForm(form)` checks every wired control and returns the first invalid
+one, focused, or null. `guardInvalidSubmits(target)` installs one capture-phase
+`submit` listener (from `hunter.js`) that blocks any Hunter form's submit while a
+field is invalid and focuses it, before the form's own handler runs; a form marked
+`data-validates="self"` (Profile) does its own check and alert instead.
+
 DOM helpers: labelled `field()` (its `action` option puts a button, or a list of
-them, beside the control), `input()`, `select()`, `button()`, `nextId()`;
+them, beside the control), `input()`, `select()`, `multiSelect()`, `button()`, `nextId()`;
 an inline `message()`/`showMessage()`, where only an error is `role="alert"`;
 `announce()`/`clearAnnounce()` for the visually hidden polite `#hunter-status`
 (info only). `busy(button, promise)` marks the button `aria-disabled` and
@@ -1739,6 +1838,17 @@ step-up, the terms, a follow-up draft) is up; `dismissConfirm()` cancels an
 open one. Also `downloadBlob()`, `formatValue()`, `splitList()` and
 `safeHref()`, which refuses any non-http(s) link a server value could carry.
 `humanize` is re-exported from `hunter-labels.js`.
+
+`multiSelect(groups, values, {name, max, labelledBy, placeholder, searchLabel,
+capHint})` is the searchable multi-select (R12): chips for the chosen values, each
+with its own remove button, beside a combobox trigger that opens an opaque popover
+with a search box (filtering by text or value) over an `aria-multiselectable`
+listbox, `groups` shown in order. At `max` the unchosen options turn
+`aria-disabled` and `capHint` says why. A hidden `<select multiple>` carries `name`
+and the value; `wrap.values` reads it. Keys: Enter, Space or an arrow on the
+trigger open it on the search box; in the list arrows cycle, Home and End jump,
+Enter and Space toggle, typing returns to the search; Escape closes and refocuses
+the trigger, Tab or an outside click closes.
 
 The AI keys (ADR-030) are the one place the URLs live here rather than at the
 call site: `listAIKeys()`, `createAIKey(body, form)` (needs a fresh step-up; the
@@ -1929,7 +2039,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,084 lines)
+### `hunter-review.js` (1,157 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -1963,7 +2073,14 @@ telling the user to submit by hand. These are tested in
 `frontend/tests/hunter-review.test.js` under "Phase 2 states (R85)".
 
 Below it: changed diff items labelled by `section_label`, unchanged ones in a closed
-`<details>`; a tick per unverified claim, with a live "x of y claims confirmed", gating
+`<details>`. Directly after the diff bar in "Resume changes", a Job match block
+(`section.hunter-coverage`) reads `package.verification.coverage`: "Covers N of M job
+requirements you have (P%)" (N `covered`, M `supported`, P `round(score × 100)`, falling
+back to N/M when `score` is not finite), or "Covers all M job requirements you have"
+when nothing is missing; otherwise a `ul.hunter-coverage-missing` lists each missing term
+via `textContent` with a hint to add any the user truly has to the skills inventory and
+re-tailor. It is not rendered when coverage is absent or `supported` is empty. Then a tick
+per unverified claim, with a live "x of y claims confirmed", gating
 Approve; planned answers badged by source, special ones fetched only on click. Flags,
 claim reasons, vendors and event types (`EVENT_TYPES`, which now includes the lease,
 submit-click, auto-approval and consent events) are worded through `hunter-labels.js`;
@@ -1994,7 +2111,15 @@ re-render or reload of the same card fills the slot without asking again;
 opening another application starts afresh. Covered by "Phase 3 links and sponsor
 chip" in `frontend/tests/hunter-review.test.js`.
 
-### `hunter-profile.js` (692 lines)
+**Sent claims (R13, ADR-032).** When the application's events include an
+`auto_approved` event whose `details.autonomous` is true, `renderSentClaims` adds
+a section headed "Sent with N unconfirmed claims" (singular for one), a hint that
+Autonomous mode submitted them without the user's tick, and the newest such
+event's `details.unconfirmed_claims` as a list - each claim's text, then its
+reasons in words - all through `textContent`, so a claim holding markup shows as
+literal text.
+
+### `hunter-profile.js` (843 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
 `GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes
@@ -2002,15 +2127,21 @@ unavailable, it is not the page. One form of four
 fieldsets. **About you**: the identity, contact and address fields (real `autocomplete`
 tokens; the phone is sent with spaces and punctuation stripped, for E.164), a country
 `<select>` of ISO codes named through `Intl.DisplayNames`, links as a textarea read one
-"name address" per line, and "Where you apply" checkboxes - `REGION_CODES`, the codes
-`question_catalog.json` tags questions with less `GLOBAL`, which the test pins to the
-catalog. **Job intake**: daily caps and auto-fill preferences - "Jobs per day from searches"
-(1 to 50, default 10), "Jobs per day from email alerts" (1 to 50, default 10), "Auto-fill details automatically"
+"name address" per line, and "Where you apply", a `multiSelect()` (`hunter-api.js`)
+of `REGION_CODES` - the codes `question_catalog.json` tags questions with less
+`GLOBAL`, which the test pins to the catalog - with the region groups first, then the
+countries by name, at most `MAX_REGIONS` (20); the stored codes and the `regions`
+payload are unchanged. A "Skills inventory" section holds editable rows - name (text,
+at most 80 characters, required only once the row holds anything), years (0 to 60, step
+0.5, optional) and a level `select()` (—, familiar, proficient, expert) - each with a
+remove button, plus "Add skill", disabled at `MAX_SKILLS` (200) with a hint saying why;
+Save sends `skills_inventory` as `[{name, years?, level?}]`, dropping blank rows. **Job intake**: daily caps and auto-fill preferences - "Jobs per day from searches"
+(1 to 50, default 10), "Jobs per day from email alerts" (0 to 50, default 10; the hint reads "0 to 50; 0 turns alert capture off."), "Auto-fill details automatically"
 toggle (`auto_enrich_enabled`), "Auto-fill batch size" (1 to 50, default 20), and "Auto-fill retry every (minutes)"
 (15 to 1440, default 60). **How Hunter works**: the "Automatic submission" section
 (`automationPanel`, see `hunter-automation.js`), then `modePicker(current, available,
 autoOn)`, which builds the radios from `APPLY_MODES`. With the worker enabled
-(`worker_enabled` in the status) all six modes sit in one group; otherwise the
+(`worker_enabled` in the status) all seven modes sit in one group; otherwise the
 `phase: 2` modes are disabled under a "Coming later (Phase 2)" group. Then the rewrite
 level (`rewriteLevelLabel`), cover letters and the auto fit score ("Minimum fit score
 for Auto (strong fits)", 0 to 100). **Pace & budget**: the AI budget (its ceiling in
@@ -2024,7 +2155,9 @@ backlog - closed by `pacePreview`. A set `paused_at` shows "Paused since {date}:
 {reason}" in the automation section, the reason through `PAUSE_REASONS`, with Resume
 unless the account lifecycle set the pause.
 
-Save goes through `busy()` with the form passed to `send()`, so a 422 marks its
+The form is `data-validates="self"`: every field validates inline (R15,
+`hunter-api.js`), and Save runs `validateForm` first, blocked with its own alert and
+focus on the first invalid field. Save goes through `busy()` with the form passed to `send()`, so a 422 marks its
 fields (no active day ticked is refused before sending, "Choose at least one active
 day.", with the first checkbox marked and focused); success is `announce()`d and
 invalidates `answers` and `pipeline`. Choosing an
@@ -2079,18 +2212,20 @@ The System key keeps working.") and Retry.
   web storage, and `clear()` drops every loaded or typed value. Covered by
   `frontend/tests/hunter-ai-keys.test.js`.
 
-### `hunter-automation.js` (198 lines)
+### `hunter-automation.js` (199 lines)
 
 The automation pieces of the Profile tab (R84), drawn by `hunter-profile.js`. `status`
 is `GET /hunter/automation/status`, or null when it could not be read: then the auto
 modes stay unavailable and only the profile's own pause is shown. Covered by
 `frontend/tests/hunter-automation.test.js`.
 
+- `AUTO_MODES` is `auto_strong`, `auto_all` and `autonomous`.
 - `termsDialog({mode, again})` is a `createModal` dialog (`#hunter-auto-terms`,
   "Turn on automatic submission?", or "Confirm automatic submission again") listing
   the five terms of automatic submission (it submits on employers' sites in the
-  user's name; only what passes every check; the warm-up; consent lasts 30 days;
-  Pause everything), preceded by the chosen mode's label and description, with the
+  user's name; only what passes every check, with a line naming Autonomous as the
+  one exception - at or above the minimum fit it also submits unconfirmed claims and
+  logs each on the application; the warm-up; consent lasts 30 days; Pause everything), preceded by the chosen mode's label and description, with the
   `automation_terms_ack` checkbox. It resolves true only when the box is ticked and
   Continue (or Confirm) is pressed, false on Cancel or Escape; Continue with the box
   empty marks it `aria-invalid`, says so, and focuses it. Focus starts on the box.
@@ -2138,7 +2273,7 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (484 lines)
+### `hunter-resumes.js` (498 lines)
 
 `createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line (a
 `dismissibleNote`, key `resumes`), then each
@@ -2591,6 +2726,7 @@ as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
 | :--- | :--- | :--- | :--- |
 | `theme` | localStorage | `theme.js`, inline bootstrap | `"dark"` / `"light"` |
 | `rj_theme_palette` | localStorage | `theme-customizer.js` | Custom accent palette |
+| `rj_theme_default` | localStorage | `site-theme.js` (read by `theme-bootstrap.js`, `theme.js`, `theme-customizer.js`) | The admin's site default theme: `{mode, raw, palette, updated_at}`, ranked below `theme` and `rj_theme_palette` (ADR-033) |
 | `rj_access_token` | localStorage | `auth.js` | JWT access token |
 | `rj_refresh_token` | localStorage | `auth.js` | JWT refresh token |
 | `rj_chat_sessions` | localStorage | `chat.js` | Up to 50 conversations |

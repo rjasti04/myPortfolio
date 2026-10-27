@@ -2,8 +2,10 @@
  * The Profile tab (`GET`/`PUT /hunter/profile`, R38): one form in three
  * fieldsets.
  *
- * - About you: identity, contact, address (a country select), links and the
- *   regions you apply in (checkboxes holding the question catalog's codes).
+ * - About you: identity, contact, address (a country select), links, the
+ *   regions you apply in (a searchable multi-select of the question
+ *   catalog's codes, at most 20) and the skills inventory (rows of name,
+ *   years and level, at most 200).
  * - How Hunter works: the automation section (hunter-automation.js, fed by
  *   `GET /hunter/automation/status`), the mode picker, the rewrite level, the
  *   auto fit score, cover letters. The auto modes are selectable only when
@@ -12,6 +14,9 @@
  *   with `automation_terms_ack` and, when the server asks, a step-up.
  * - Pace & budget: the AI budget, the no-reply and follow-up windows, the
  *   pace and per-company limits, and a preview of the next slot.
+ *
+ * Every field checks its own constraints as you type (R15, `field()` in
+ * hunter-api.js), and Save waits until they all pass.
  *
  * After the form, as its own card and outside the form's payload and its
  * unsaved-edits guard, sits the "AI model" section (hunter-ai-keys.js).
@@ -31,10 +36,13 @@ import {
   confirmFirst,
   field,
   input,
+  checkControl,
   isDenied,
+  multiSelect,
   select,
   send,
   showMessage,
+  validateForm,
 } from "./hunter-api.js";
 import { APPLY_MODES, REWRITE_LEVELS, applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
 import { automationPanel, isAutoMode, pacePreview, termsDialog } from "./hunter-automation.js";
@@ -44,6 +52,23 @@ import { createAIKeys } from "./hunter-ai-keys.js";
 /** `APPLY_MODES` in display order, Phase 1 first. */
 export const MODES = Object.keys(APPLY_MODES);
 export const PHASE_2_MODES = new Set(MODES.filter((mode) => APPLY_MODES[mode].phase === 2));
+
+/* Every Phase 2 mode submits on its own, so each needs the terms and the
+   step-up - `autonomous` (R13) included. Moving to `autonomous` from another
+   auto mode asks again: it is the one that sends unconfirmed claims. */
+const isAuto = (mode) => isAutoMode(mode) || PHASE_2_MODES.has(mode);
+const needsTerms = (next, saved) =>
+  isAuto(next) && (!isAuto(saved) || (next === "autonomous" && saved !== "autonomous"));
+
+/* `SkillItem` (server/schemas/hunter.py): name 1-80, years 0-60, a level. */
+export const MAX_SKILLS = 200;
+export const MAX_REGIONS = 20;
+const SKILL_LEVELS = [
+  ["", "—"],
+  ["familiar", "Familiar"],
+  ["proficient", "Proficient"],
+  ["expert", "Expert"],
+];
 
 const COVER = [
   ["off", "Never"],
@@ -262,10 +287,114 @@ export function createProfile(root, ctx = {}) {
     const { node, body } = card({ title: "Profile", iconName: "sliders" });
     const form = el("form", "hunter-form hunter-profile-form");
     form.noValidate = true;
+    form.dataset.validates = "self";
     const status = el("div", "hunter-msg-slot");
     const controls = {};
     const number = (name, value, min, max, step = null) =>
       (controls[name] = input("number", { name, value, min, max, step, inputmode: step ? "decimal" : "numeric" }));
+
+    /* Save waits for every field to pass its own constraints (R15): the
+       first bad one takes focus and says why. */
+    function blocked() {
+      if (!validateForm(form)) return false;
+      showMessage(status, "Fix the highlighted fields before saving.", "error");
+      return true;
+    }
+
+    // --- Skills inventory (R11) ------------------------------------------------
+    const skillRows = [];
+    const skillList = el("div", "hunter-skill-list");
+    const addSkill = button("Add skill", { iconName: "plus" });
+    const skillsCap = el("p", "hunter-hint");
+    skillsCap.id = "hunter-skills-cap";
+    addSkill.setAttribute("aria-describedby", skillsCap.id);
+
+    function syncSkills() {
+      const full = skillRows.length >= MAX_SKILLS;
+      addSkill.disabled = full;
+      skillsCap.textContent = full
+        ? `You have listed the most skills Hunter keeps (${MAX_SKILLS}). Remove one to add another.`
+        : `Up to ${MAX_SKILLS} skills. Rows with no name are not saved.`;
+    }
+
+    /* One row: a name (needed once the row holds a year or a level - a
+       wholly blank row is dropped, not refused), years and a level. */
+    function skillRow(item = {}) {
+      const row = el("div", "hunter-skill-row");
+      const name = input("text", { name: "skill_name", value: item.name ?? "", maxlength: 80, autocomplete: "off" });
+      const years = input("number", {
+        name: "skill_years",
+        value: item.years ?? "",
+        min: 0,
+        max: 60,
+        step: 0.5,
+        inputmode: "decimal",
+      });
+      const level = select(SKILL_LEVELS, item.level ?? "", { name: "skill_level" });
+      const remove = button("Remove", { iconName: "trash-can" });
+      remove.classList.add("hunter-skill-remove");
+      const entry = { row, name, years, level };
+      const sync = () => {
+        name.required = Boolean(name.value.trim() || years.value.trim() || level.value);
+        if (name.getAttribute("aria-invalid") === "true") checkControl(name);
+        remove.setAttribute("aria-label", `Remove ${name.value.trim() || "this skill"}`);
+      };
+      name.addEventListener("input", sync);
+      years.addEventListener("input", sync);
+      level.addEventListener("change", sync);
+      remove.addEventListener("click", () => {
+        const at = skillRows.indexOf(entry);
+        skillRows.splice(at, 1);
+        row.remove();
+        syncSkills();
+        setDirty(true);
+        (skillRows[at] || skillRows[at - 1])?.name.focus();
+        if (!skillRows.length) addSkill.focus();
+      });
+      row.append(
+        field("Skill", name, { className: "hunter-skill-name" }),
+        field("Years", years, { className: "hunter-skill-years" }),
+        field("Level", level, { className: "hunter-skill-level" }),
+        remove
+      );
+      sync();
+      skillRows.push(entry);
+      skillList.appendChild(row);
+      return entry;
+    }
+
+    addSkill.addEventListener("click", () => {
+      if (skillRows.length >= MAX_SKILLS) return;
+      const entry = skillRow();
+      syncSkills();
+      setDirty(true);
+      entry.name.focus();
+    });
+
+    function skillsEditor(items) {
+      const section = fieldset("Skills inventory", "hunter-skills");
+      section.appendChild(
+        el("p", "hunter-hint", "The skills you have, with your years and level. Hunter tailors your resume from them.")
+      );
+      for (const item of items.slice(0, MAX_SKILLS)) skillRow(item);
+      syncSkills();
+      section.append(skillList, addSkill, skillsCap);
+      return section;
+    }
+
+    /** `[{name, years?, level?}]`, rows with no name left out. */
+    function skillsPayload() {
+      const out = [];
+      for (const { name, years, level } of skillRows) {
+        const text = name.value.trim();
+        if (!text) continue;
+        const item = { name: text };
+        if (years.value.trim() !== "") item.years = Number(years.value);
+        if (level.value) item.level = level.value;
+        out.push(item);
+      }
+      return out;
+    }
 
     // --- About you -----------------------------------------------------------
     const about = fieldset("About you");
@@ -292,15 +421,30 @@ export function createProfile(root, ctx = {}) {
 
     const current = (profile.regions || []).map((code) => String(code).toUpperCase());
     const regions = fieldset("Where you apply", "hunter-regions");
-    regions.appendChild(el("p", "hunter-hint", "Decides which application questions Answers asks you."));
-    const regionList = el("div", "hunter-check-grid");
+    const regionsLegend = regions.querySelector("legend");
+    regionsLegend.id = "hunter-regions-legend";
+    const regionsHint = el("p", "hunter-hint", `Decides which application questions Answers asks you. Up to ${MAX_REGIONS}.`);
+    regionsHint.id = "hunter-regions-hint";
     const offered = [...REGION_CODES, ...current.filter((code) => !REGION_CODES.includes(code))];
-    const groups = offered.filter((code) => REGION_GROUPS[code]);
-    for (const [code, text] of [...groups.map((code) => [code, placeName(code)]), ...byName(offered.filter((code) => !REGION_GROUPS[code]))]) {
-      regionList.appendChild(checkbox("regions", code, text, current.includes(code)));
-    }
-    regions.appendChild(regionList);
+    controls.regions = multiSelect(
+      [
+        { label: "Regions", options: offered.filter((code) => REGION_GROUPS[code]).map((code) => [code, placeName(code)]) },
+        { label: "Countries", options: byName(offered.filter((code) => !REGION_GROUPS[code])) },
+      ],
+      current,
+      {
+        name: "regions",
+        max: MAX_REGIONS,
+        labelledBy: regionsLegend.id,
+        placeholder: "Choose places",
+        searchLabel: "Search places by name or code",
+        capHint: `You can choose up to ${MAX_REGIONS} places. Remove one to add another.`,
+      }
+    );
+    controls.regions.querySelector('[role="combobox"]').setAttribute("aria-describedby", regionsHint.id);
+    regions.append(regionsHint, controls.regions);
     about.appendChild(regions);
+    about.appendChild(skillsEditor(profile.skills_inventory || []));
 
     // --- How Hunter works ----------------------------------------------------
     const how = fieldset("How Hunter works");
@@ -368,8 +512,8 @@ export function createProfile(root, ctx = {}) {
       field("Jobs per day from searches", number("jobs_per_day_searches", profile.jobs_per_day_searches ?? 10, 1, 50), {
         hint: "Max new postings captured per day from board searches (1 to 50).",
       }),
-      field("Jobs per day from email alerts", number("jobs_per_day_alerts", profile.jobs_per_day_alerts ?? 10, 1, 50), {
-        hint: "Max new postings captured per day from email alerts (1 to 50).",
+      field("Jobs per day from email alerts", number("jobs_per_day_alerts", profile.jobs_per_day_alerts ?? 10, 0, 50), {
+        hint: "0 to 50; 0 turns alert capture off.",
       }),
       field("Auto-fill batch size", number("enrich_batch_size", profile.enrich_batch_size ?? 20, 1, 50), {
         hint: "How many applications the manual Auto-fill button processes per click.",
@@ -471,7 +615,8 @@ export function createProfile(root, ctx = {}) {
       if (!data.contact_email) delete data.contact_email;
       data.country = controls.country.value || null;
       data.links = parseLinks(controls.links.value);
-      data.regions = [...form.querySelectorAll('input[name="regions"]:checked')].map((box) => box.value);
+      data.regions = controls.regions.values;
+      data.skills_inventory = skillsPayload();
       const mode = form.querySelector('input[name="apply_mode"]:checked');
       if (mode) data.apply_mode = mode.value;
       if (controls.job_checking_enabled) data.job_checking_enabled = controls.job_checking_enabled.checked;
@@ -511,6 +656,7 @@ export function createProfile(root, ctx = {}) {
      *  and a step-up refusal asks once and retries once. */
     async function saveProfile({ ack = false } = {}) {
       showMessage(status, "");
+      if (blocked()) return false;
       const data = payload();
       if (!data.pace_active_days) {
         const first = form.querySelector('input[name="pace_active_days"]');
@@ -560,6 +706,11 @@ export function createProfile(root, ctx = {}) {
     /** Turning an auto mode on: the terms, then the save (and step-up). A
      *  cancel or a refusal puts the saved mode back. */
     async function enableAuto(mode) {
+      if (blocked()) {
+        const previous = modeRadio(profile.apply_mode);
+        if (previous) previous.checked = true;
+        return;
+      }
       const accepted = await termsDialog({ mode });
       if (accepted && (await saveProfile({ ack: true }))) return;
       if (!form.isConnected) return;
@@ -571,13 +722,13 @@ export function createProfile(root, ctx = {}) {
     form.addEventListener("change", (event) => {
       const target = event.target;
       if (target?.name !== "apply_mode" || !target.checked) return;
-      if (isAutoMode(target.value) && !isAutoMode(profile.apply_mode)) enableAuto(target.value);
+      if (needsTerms(target.value, profile.apply_mode)) enableAuto(target.value);
     });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const mode = form.querySelector('input[name="apply_mode"]:checked')?.value;
-      if (isAutoMode(mode) && !isAutoMode(profile.apply_mode)) enableAuto(mode);
+      if (needsTerms(mode, profile.apply_mode)) enableAuto(mode);
       else saveProfile();
     });
 
