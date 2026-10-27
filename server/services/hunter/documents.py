@@ -60,93 +60,42 @@ REQUEUE_ON_DELETE = frozenset({"ready_for_review", "needs_input"})
 # --- the structured resume ---------------------------------------------------------
 
 
-class _Section(BaseModel):
-    """A null from the model means absent: the field keeps its default, so a
-    `"projects": null` or an `"employer": null` is not a failed parse."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_nulls(cls, data):
-        return {key: value for key, value in data.items() if value is not None} if isinstance(data, dict) else data
+def _clean_str(val: Any, max_len: int) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    return s[:max_len] if s else None
 
 
-class Bullet(_Section):
-    id: str = ""
-    text: str = Field(max_length=1500)
-    # On a tailored resume: the master bullet ids this one was written from.
-    # Empty on a master.
-    sources: list[str] = Field(default_factory=list, max_length=10)
+def _to_dict(obj: Any) -> Any:
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    return obj
 
 
-class Experience(_Section):
-    id: str = ""
-    employer: str = Field(default="", max_length=200)
-    title: str = Field(default="", max_length=200)
-    location: Optional[str] = Field(default=None, max_length=200)
-    start: Optional[str] = Field(default=None, max_length=40)
-    end: Optional[str] = Field(default=None, max_length=40)
-    bullets: list[Bullet] = Field(default_factory=list, max_length=60)
-
-
-class Education(_Section):
-    id: str = ""
-    institution: str = Field(default="", max_length=200)
-    degree: Optional[str] = Field(default=None, max_length=200)
-    field: Optional[str] = Field(default=None, max_length=200)
-    start: Optional[str] = Field(default=None, max_length=40)
-    end: Optional[str] = Field(default=None, max_length=40)
-
-
-class Certification(_Section):
-    id: str = ""
-    name: str = Field(default="", max_length=200)
-    issuer: Optional[str] = Field(default=None, max_length=200)
-    date: Optional[str] = Field(default=None, max_length=40)
-
-
-class Project(_Section):
-    id: str = ""
-    name: str = Field(default="", max_length=200)
-    bullets: list[Bullet] = Field(default_factory=list, max_length=30)
-
-
-class Contact(_Section):
-    name: Optional[str] = Field(default=None, max_length=200)
-    email: Optional[str] = Field(default=None, max_length=255)
-    phone: Optional[str] = Field(default=None, max_length=40)
-    location: Optional[str] = Field(default=None, max_length=200)
-    links: list[str] = Field(default_factory=list, max_length=10)
-
-
-class ResumeStructure(_Section):
-    contact: Contact = Field(default_factory=Contact)
-    target_title: Optional[str] = Field(default=None, max_length=200)
-    summary: list[Bullet] = Field(default_factory=list, max_length=10)
-    experience: list[Experience] = Field(default_factory=list, max_length=40)
-    education: list[Education] = Field(default_factory=list, max_length=20)
-    certifications: list[Certification] = Field(default_factory=list, max_length=40)
-    skills: list[str] = Field(default_factory=list, max_length=200)
-    projects: list[Project] = Field(default_factory=list, max_length=20)
-
-
-def assign_ids(resume: ResumeStructure) -> ResumeStructure:
-    """Stable, positional ids: s1, e1, e1b1, ed1, c1, p1, p1b1. Assigned here,
-    never taken from the model, so a citation always names a real bullet."""
-    for i, bullet in enumerate(resume.summary, 1):
-        bullet.id = f"s{i}"
-    for i, role in enumerate(resume.experience, 1):
-        role.id = f"e{i}"
-        for j, bullet in enumerate(role.bullets, 1):
-            bullet.id = f"e{i}b{j}"
-    for i, entry in enumerate(resume.education, 1):
-        entry.id = f"ed{i}"
-    for i, cert in enumerate(resume.certifications, 1):
-        cert.id = f"c{i}"
-    for i, project in enumerate(resume.projects, 1):
-        project.id = f"p{i}"
-        for j, bullet in enumerate(project.bullets, 1):
-            bullet.id = f"p{i}b{j}"
-    return resume
+def _norm_bullets(raw_bullets: Any, limit: int = 30) -> list[dict[str, Any]]:
+    bullets: list[dict[str, Any]] = []
+    if isinstance(raw_bullets, str):
+        b = raw_bullets.strip()
+        if b:
+            bullets.append({"text": b[:1500]})
+    elif isinstance(raw_bullets, list):
+        for item in raw_bullets:
+            item = _to_dict(item)
+            if isinstance(item, str):
+                t = item.strip()
+                if t:
+                    bullets.append({"text": t[:1500]})
+            elif isinstance(item, dict):
+                t = str(item.get("text", "")).strip()
+                if t:
+                    b_dict: dict[str, Any] = {"text": t[:1500]}
+                    if item.get("id"):
+                        b_dict["id"] = str(item["id"])[:20]
+                    if "sources" in item and isinstance(item["sources"], list):
+                        b_dict["sources"] = [str(s)[:20] for s in item["sources"][:10]]
+                    bullets.append(b_dict)
+    return bullets[:limit]
 
 
 def normalize_resume_data(data: Any) -> dict[str, Any]:
@@ -155,17 +104,12 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
     Handles variations: string bullets, string summaries, string or dict skills,
     string certifications/education, empty bullets, and bounds on list lengths.
     """
+    data = _to_dict(data)
     if not isinstance(data, dict):
         data = {}
 
-    def _clean_str(val: Any, max_len: int) -> Optional[str]:
-        if val is None:
-            return None
-        s = str(val).strip()
-        return s[:max_len] if s else None
-
     # Normalise contact
-    raw_contact = data.get("contact")
+    raw_contact = _to_dict(data.get("contact"))
     if not isinstance(raw_contact, dict):
         raw_contact = {"name": str(raw_contact).strip()[:200]} if raw_contact else {}
     raw_links = raw_contact.get("links")
@@ -182,24 +126,6 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
         "links": links[:10],
     }
 
-    def _norm_bullets(raw_bullets: Any, limit: int = 30) -> list[dict[str, str]]:
-        bullets: list[dict[str, str]] = []
-        if isinstance(raw_bullets, str):
-            b = raw_bullets.strip()
-            if b:
-                bullets.append({"text": b[:2000]})
-        elif isinstance(raw_bullets, list):
-            for item in raw_bullets:
-                if isinstance(item, str):
-                    t = item.strip()
-                    if t:
-                        bullets.append({"text": t[:2000]})
-                elif isinstance(item, dict):
-                    t = str(item.get("text", "")).strip()
-                    if t:
-                        bullets.append({"text": t[:2000]})
-        return bullets[:limit]
-
     # Normalise summary bullets
     summary = _norm_bullets(data.get("summary"), limit=10)
 
@@ -208,16 +134,20 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
     experience: list[dict[str, Any]] = []
     if isinstance(raw_exp, list):
         for role in raw_exp:
+            role = _to_dict(role)
             if not isinstance(role, dict):
                 continue
-            experience.append({
+            exp_dict: dict[str, Any] = {
                 "employer": _clean_str(role.get("employer"), 200) or "",
                 "title": _clean_str(role.get("title"), 200) or "",
                 "location": _clean_str(role.get("location"), 200),
                 "start": _clean_str(role.get("start"), 40),
                 "end": _clean_str(role.get("end"), 40),
                 "bullets": _norm_bullets(role.get("bullets"), limit=30),
-            })
+            }
+            if role.get("id"):
+                exp_dict["id"] = str(role["id"])[:20]
+            experience.append(exp_dict)
     experience = experience[:40]
 
     # Normalise education
@@ -225,18 +155,22 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
     education: list[dict[str, Any]] = []
     if isinstance(raw_edu, list):
         for entry in raw_edu:
+            entry = _to_dict(entry)
             if isinstance(entry, str):
                 e = entry.strip()
                 if e:
                     education.append({"institution": e[:200], "degree": None, "field": None, "start": None, "end": None})
             elif isinstance(entry, dict):
-                education.append({
+                edu_dict: dict[str, Any] = {
                     "institution": _clean_str(entry.get("institution"), 200) or "",
-                    "degree": _clean_str(entry.get("degree"), 120),
-                    "field": _clean_str(entry.get("field"), 120),
+                    "degree": _clean_str(entry.get("degree"), 200),
+                    "field": _clean_str(entry.get("field"), 200),
                     "start": _clean_str(entry.get("start"), 40),
                     "end": _clean_str(entry.get("end"), 40),
-                })
+                }
+                if entry.get("id"):
+                    edu_dict["id"] = str(entry["id"])[:20]
+                education.append(edu_dict)
     education = education[:20]
 
     # Normalise certifications
@@ -244,16 +178,20 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
     certifications: list[dict[str, Any]] = []
     if isinstance(raw_cert, list):
         for cert in raw_cert:
+            cert = _to_dict(cert)
             if isinstance(cert, str):
                 c = cert.strip()
                 if c:
                     certifications.append({"name": c[:200], "issuer": None, "date": None})
             elif isinstance(cert, dict):
-                certifications.append({
+                cert_dict: dict[str, Any] = {
                     "name": _clean_str(cert.get("name"), 200) or "",
                     "issuer": _clean_str(cert.get("issuer"), 200),
                     "date": _clean_str(cert.get("date"), 40),
-                })
+                }
+                if cert.get("id"):
+                    cert_dict["id"] = str(cert["id"])[:20]
+                certifications.append(cert_dict)
     certifications = certifications[:40]
 
     # Normalise skills
@@ -293,12 +231,16 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
     projects: list[dict[str, Any]] = []
     if isinstance(raw_projects, list):
         for proj in raw_projects:
+            proj = _to_dict(proj)
             if not isinstance(proj, dict):
                 continue
-            projects.append({
+            proj_dict: dict[str, Any] = {
                 "name": _clean_str(proj.get("name"), 200) or "",
                 "bullets": _norm_bullets(proj.get("bullets"), limit=30),
-            })
+            }
+            if proj.get("id"):
+                proj_dict["id"] = str(proj["id"])[:20]
+            projects.append(proj_dict)
     projects = projects[:20]
 
     return {
@@ -311,6 +253,200 @@ def normalize_resume_data(data: Any) -> dict[str, Any]:
         "skills": skills,
         "projects": projects,
     }
+
+
+class _Section(BaseModel):
+    """A null from the model means absent: the field keeps its default, so a
+    `"projects": null` or an `"employer": null` is not a failed parse."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_nulls(cls, data):
+        return {key: value for key, value in data.items() if value is not None} if isinstance(data, dict) else data
+
+
+class Bullet(_Section):
+    id: str = ""
+    text: str = Field(max_length=1500)
+    # On a tailored resume: the master bullet ids this one was written from.
+    # Empty on a master.
+    sources: list[str] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_bullet(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"text": data[:1500]}
+        if isinstance(data, dict):
+            text = str(data.get("text", "") or "")
+            sources = data.get("sources")
+            if not isinstance(sources, list):
+                sources = []
+            return {
+                "id": str(data.get("id", "") or "")[:20],
+                "text": text[:1500],
+                "sources": [str(s)[:20] for s in sources[:10]],
+            }
+        return data
+
+
+class Experience(_Section):
+    id: str = ""
+    employer: str = Field(default="", max_length=200)
+    title: str = Field(default="", max_length=200)
+    location: Optional[str] = Field(default=None, max_length=200)
+    start: Optional[str] = Field(default=None, max_length=40)
+    end: Optional[str] = Field(default=None, max_length=40)
+    bullets: list[Bullet] = Field(default_factory=list, max_length=60)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("employer", "title", "location"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            for k in ("start", "end"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:40]
+            if "bullets" in cleaned and isinstance(cleaned["bullets"], list):
+                cleaned["bullets"] = cleaned["bullets"][:30]
+            return cleaned
+        return data
+
+
+class Education(_Section):
+    id: str = ""
+    institution: str = Field(default="", max_length=200)
+    degree: Optional[str] = Field(default=None, max_length=200)
+    field: Optional[str] = Field(default=None, max_length=200)
+    start: Optional[str] = Field(default=None, max_length=40)
+    end: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"institution": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("institution", "degree", "field"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            for k in ("start", "end"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:40]
+            return cleaned
+        return data
+
+
+class Certification(_Section):
+    id: str = ""
+    name: str = Field(default="", max_length=200)
+    issuer: Optional[str] = Field(default=None, max_length=200)
+    date: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"name": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("name", "issuer"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            if "date" in cleaned and cleaned["date"] is not None:
+                cleaned["date"] = str(cleaned["date"])[:40]
+            return cleaned
+        return data
+
+
+class Project(_Section):
+    id: str = ""
+    name: str = Field(default="", max_length=200)
+    bullets: list[Bullet] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            if "name" in cleaned and cleaned["name"] is not None:
+                cleaned["name"] = str(cleaned["name"])[:200]
+            if "bullets" in cleaned and isinstance(cleaned["bullets"], list):
+                cleaned["bullets"] = cleaned["bullets"][:30]
+            return cleaned
+        return data
+
+
+class Contact(_Section):
+    name: Optional[str] = Field(default=None, max_length=200)
+    email: Optional[str] = Field(default=None, max_length=255)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    location: Optional[str] = Field(default=None, max_length=200)
+    links: list[str] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_fields(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"name": data[:200]}
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            for k in ("name", "location"):
+                if k in cleaned and cleaned[k] is not None:
+                    cleaned[k] = str(cleaned[k])[:200]
+            if "email" in cleaned and cleaned["email"] is not None:
+                cleaned["email"] = str(cleaned["email"])[:255]
+            if "phone" in cleaned and cleaned["phone"] is not None:
+                cleaned["phone"] = str(cleaned["phone"])[:40]
+            if "links" in cleaned:
+                if isinstance(cleaned["links"], str):
+                    cleaned["links"] = [s[:200] for s in cleaned["links"].split()][:10]
+                elif isinstance(cleaned["links"], list):
+                    cleaned["links"] = [str(x)[:200] for x in cleaned["links"] if x is not None][:10]
+            return cleaned
+        return data
+
+
+class ResumeStructure(_Section):
+    contact: Contact = Field(default_factory=Contact)
+    target_title: Optional[str] = Field(default=None, max_length=200)
+    summary: list[Bullet] = Field(default_factory=list, max_length=10)
+    experience: list[Experience] = Field(default_factory=list, max_length=40)
+    education: list[Education] = Field(default_factory=list, max_length=20)
+    certifications: list[Certification] = Field(default_factory=list, max_length=40)
+    skills: list[str] = Field(default_factory=list, max_length=200)
+    projects: list[Project] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_structure(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return normalize_resume_data(data)
+        return data
+
+
+def assign_ids(resume: ResumeStructure) -> ResumeStructure:
+    """Stable, positional ids: s1, e1, e1b1, ed1, c1, p1, p1b1. Assigned here,
+    never taken from the model, so a citation always names a real bullet."""
+    for i, bullet in enumerate(resume.summary, 1):
+        bullet.id = f"s{i}"
+    for i, role in enumerate(resume.experience, 1):
+        role.id = f"e{i}"
+        for j, bullet in enumerate(role.bullets, 1):
+            bullet.id = f"e{i}b{j}"
+    for i, entry in enumerate(resume.education, 1):
+        entry.id = f"ed{i}"
+    for i, cert in enumerate(resume.certifications, 1):
+        cert.id = f"c{i}"
+    for i, project in enumerate(resume.projects, 1):
+        project.id = f"p{i}"
+        for j, bullet in enumerate(project.bullets, 1):
+            bullet.id = f"p{i}b{j}"
+    return resume
 
 
 def _canon(value: Optional[str]) -> str:
@@ -363,11 +499,17 @@ def plain_text(resume: ResumeStructure) -> str:
 # --- upload ------------------------------------------------------------------------
 
 
-def _sniff(content: bytes) -> str:
+def _sniff(content: bytes) -> tuple[str, bytes]:
     """The real type from the bytes, or 415. A DOCX is a zip holding a Word
-    document part; anything else claiming to be one is refused."""
-    if content.startswith(b"%PDF-"):
-        return PDF_MIME
+    document part; anything else claiming to be one is refused.
+    Per ISO 32000-1 §7.5.2, %PDF- may appear within the first 1024 bytes
+    (e.g. following a UTF-8 BOM, comments, or leading whitespace).
+    Slices content to start at %PDF- so downstream parsers and Bedrock Converse
+    accept it cleanly.
+    """
+    pdf_idx = content[:1024].find(b"%PDF-")
+    if pdf_idx != -1:
+        return PDF_MIME, content[pdf_idx:]
     if content.startswith(b"PK\x03\x04"):
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -380,7 +522,7 @@ def _sniff(content: bytes) -> str:
         if sum(info.file_size for info in infos) > DOCX_MAX_UNCOMPRESSED:
             raise unprocessable("docx_too_large_uncompressed")
         if "word/document.xml" in names and "[Content_Types].xml" in names:
-            return DOCX_MIME
+            return DOCX_MIME, content
     raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported_file_type")
 
 
@@ -535,7 +677,7 @@ async def upload(
         raise coded(413, "file_too_large")
     if not content:
         raise unprocessable("empty_file")
-    mime = _sniff(content)
+    mime, content = _sniff(content)
     text_plain = docx_text(content) if mime == DOCX_MIME else (extract_pdf_text(content) or None)
     document = HunterDocument(
         id=uuid.uuid4(),
@@ -878,7 +1020,8 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     try:
         normalized = normalize_resume_data(result.data)
         resume = assign_ids(ResumeStructure(**normalized))
-    except (TypeError, ValidationError):
+    except (TypeError, ValidationError) as exc:
+        logger.warning("hunter_resume_validation_failed", user_id=str(user.id), error=str(exc))
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="parse_failed") from None
     document.structured = resume.model_dump(mode="json")
     document.immutable_fingerprint = immutable_fingerprint(resume)

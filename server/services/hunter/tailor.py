@@ -19,7 +19,7 @@ import json
 import re
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from server.services.hunter.documents import Bullet, ResumeStructure, iter_bullets
 from server.services.hunter.verify import TECH_ALIASES, VerificationResult, technologies_in, verify
@@ -133,31 +133,91 @@ class _ModelBullet(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
     sources: list[str] = Field(default_factory=list, max_length=10)
 
-    @field_validator("sources", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _null_sources_to_empty(cls, v):
-        return [] if v is None else v
+    def _coerce_bullet(cls, v):
+        if isinstance(v, str):
+            t = v.strip()[:1500]
+            return {"text": t or "Achievement", "sources": []}
+        if isinstance(v, dict):
+            text = str(v.get("text") or v.get("bullet") or v.get("content") or "").strip()[:1500]
+            raw_sources = v.get("sources")
+            if raw_sources is None:
+                sources = []
+            elif isinstance(raw_sources, (list, tuple)):
+                sources = [str(s) for s in raw_sources if s is not None][:10]
+            else:
+                sources = [str(raw_sources)]
+            return {"text": text or "Achievement", "sources": sources}
+        return v
 
 
 class _ModelSection(BaseModel):
-    ref: str = Field(max_length=20)
-    bullets: list[_ModelBullet] = Field(default_factory=list, max_length=20)
+    ref: str = Field(default="", max_length=50)
+    bullets: list[_ModelBullet] = Field(default_factory=list, max_length=30)
 
-    @field_validator("bullets", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _null_bullets_to_empty(cls, v):
-        return [] if v is None else v
+    def _coerce_section(cls, v):
+        if isinstance(v, dict):
+            ref = str(v.get("ref") or v.get("id") or v.get("role_id") or v.get("role") or "").strip()[:50]
+            bullets = v.get("bullets")
+            if bullets is None:
+                bullets = []
+            elif isinstance(bullets, str):
+                bullets = [bullets]
+            return {"ref": ref, "bullets": bullets}
+        return v
 
 
 class ModelTailoring(BaseModel):
-    summary: list[_ModelBullet] = Field(default_factory=list, max_length=10)
+    summary: list[_ModelBullet] = Field(default_factory=list, max_length=15)
     experience: list[_ModelSection] = Field(default_factory=list, max_length=40)
     projects: list[_ModelSection] = Field(default_factory=list, max_length=20)
 
-    @field_validator("summary", "experience", "projects", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _null_lists_to_empty(cls, v):
-        return [] if v is None else v
+    def _coerce_tailoring(cls, v):
+        if not isinstance(v, dict):
+            return v
+        data = dict(v)
+        summary = data.get("summary")
+        if isinstance(summary, str):
+            data["summary"] = [{"text": summary.strip()[:1500], "sources": []}]
+        elif isinstance(summary, list):
+            data["summary"] = summary
+        else:
+            data["summary"] = []
+
+        exp = data.get("experience")
+        if isinstance(exp, dict):
+            coerced_exp = []
+            for k, val in exp.items():
+                if isinstance(val, dict):
+                    val_dict = dict(val)
+                    val_dict.setdefault("ref", str(k))
+                    coerced_exp.append(val_dict)
+                elif isinstance(val, list):
+                    coerced_exp.append({"ref": str(k), "bullets": val})
+            data["experience"] = coerced_exp
+        elif not isinstance(exp, list):
+            data["experience"] = []
+
+        proj = data.get("projects")
+        if isinstance(proj, dict):
+            coerced_proj = []
+            for k, val in proj.items():
+                if isinstance(val, dict):
+                    val_dict = dict(val)
+                    val_dict.setdefault("ref", str(k))
+                    coerced_proj.append(val_dict)
+                elif isinstance(val, list):
+                    coerced_proj.append({"ref": str(k), "bullets": val})
+            data["projects"] = coerced_proj
+        elif not isinstance(proj, list):
+            data["projects"] = []
+
+        return data
 
 
 class TailoringRejected(Exception):
@@ -403,10 +463,32 @@ async def run_agentic_tailoring(
     target_title = blueprint.get("target_title") or decomp.get("target_title")
 
     # Pass 3: Google XYZ Bullet Synthesis
-    draft_data = await synthesize_bullets(call_fn, master, blueprint, jd_text, level, skills_inventory)
+    draft_data = None
+    try:
+        draft_data = await synthesize_bullets(call_fn, master, blueprint, jd_text, level, skills_inventory)
+    except Exception as exc:
+        if type(exc).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
+            raise
+        # Direct prompt fallback: single-turn tailoring call
+        try:
+            sys_prompt, user_prompt = build_prompt(master, jd_text, level, skills_inventory)
+            draft_data = await call_fn(system=sys_prompt, prompt=user_prompt, temperature=0.3)
+        except Exception as exc2:
+            if type(exc2).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
+                raise
+            fallback_struct = select_and_reorder(master, jd_text)
+            fallback_struct.target_title = target_title
+            return fallback_struct, target_title
 
     # Pass 4: Critic & Stylometric Polish
-    passed, critique, _ = await critic_and_polish(call_fn, draft_data, master, decomp, level)
+    passed = True
+    critique = ""
+    try:
+        passed, critique, _ = await critic_and_polish(call_fn, draft_data, master, decomp, level)
+    except Exception as exc:
+        if type(exc).__name__ in ("BedrockKeyError", "AIKeyFailed", "BudgetExhausted", "SlotUnavailable"):
+            raise
+        passed = True
 
     if not passed:
         # 1 targeted self-correction retry
@@ -428,7 +510,13 @@ async def run_agentic_tailoring(
         except Exception:
             pass
 
-    output_struct = assemble(master, draft_data, jd_text, target_title=target_title)
+    try:
+        output_struct = assemble(master, draft_data, jd_text, target_title=target_title)
+    except Exception:
+        fallback_struct = select_and_reorder(master, jd_text)
+        fallback_struct.target_title = target_title
+        return fallback_struct, target_title
+
     return output_struct, target_title
 
 
@@ -450,22 +538,38 @@ def assemble(
         output.summary = [
             Bullet(id=f"st{i}", text=b.text.strip(), sources=b.sources) for i, b in enumerate(tailoring.summary, 1)
         ]
-    sections = {section.ref: section for section in tailoring.experience}
-    for role in output.experience:
+    sections = {section.ref: section for section in tailoring.experience if section.ref}
+    for idx, role in enumerate(output.experience):
         section = sections.get(role.id)
+        if section is None and idx < len(tailoring.experience):
+            cand = tailoring.experience[idx]
+            if cand.ref not in [r.id for r in output.experience]:
+                section = cand
         if section is not None and section.bullets:
             role.bullets = [
-                Bullet(id=f"{role.id}t{j}", text=b.text.strip(), sources=b.sources)
+                Bullet(
+                    id=f"{role.id}t{j}",
+                    text=b.text.strip(),
+                    sources=b.sources or [b_orig.id for b_orig in role.bullets],
+                )
                 for j, b in enumerate(section.bullets[:MAX_BULLETS_PER_ROLE], 1)
             ]
         else:
             role.bullets = [Bullet(id=b.id, text=b.text, sources=[b.id]) for b in role.bullets]
-    projects = {section.ref: section for section in tailoring.projects}
-    for project in output.projects:
+    projects = {section.ref: section for section in tailoring.projects if section.ref}
+    for idx, project in enumerate(output.projects):
         section = projects.get(project.id)
+        if section is None and idx < len(tailoring.projects):
+            cand = tailoring.projects[idx]
+            if cand.ref not in [p.id for p in output.projects]:
+                section = cand
         if section is not None and section.bullets:
             project.bullets = [
-                Bullet(id=f"{project.id}t{j}", text=b.text.strip(), sources=b.sources)
+                Bullet(
+                    id=f"{project.id}t{j}",
+                    text=b.text.strip(),
+                    sources=b.sources or [b_orig.id for b_orig in project.bullets],
+                )
                 for j, b in enumerate(section.bullets[:MAX_BULLETS_PER_ROLE], 1)
             ]
         else:

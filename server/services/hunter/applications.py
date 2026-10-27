@@ -431,7 +431,17 @@ async def tailor_application(
             if level == 1:
                 output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
             else:
-                output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                try:
+                    output_struct = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
+                except (*budget.REFUSED, HTTPException):
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "hunter_model_tailoring_failed_fallback_l1",
+                        user_id=str(user.id),
+                        error=type(exc).__name__,
+                    )
+                    output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
             result = verify.verify(
                 master_struct,
                 output_struct,
@@ -439,6 +449,20 @@ async def tailor_application(
                 skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
                 master_fingerprint=master.immutable_fingerprint,
             )
+            if result.status == verify.REJECTED and level > 1:
+                logger.warning(
+                    "hunter_tailoring_rejected_fallback_l1",
+                    user_id=str(user.id),
+                    violations=result.violations,
+                )
+                output_struct = tailor.select_and_reorder(master_struct, posting.jd_text)
+                result = verify.verify(
+                    master_struct,
+                    output_struct,
+                    level=1,
+                    skills_inventory=[s.get("name", "") for s in profile.skills_inventory or []],
+                    master_fingerprint=master.immutable_fingerprint,
+                )
             if getattr(profile, "preferred_format", "pdf") == "pdf":
                 content = render.render_pdf(output_struct)
                 mime, filename = "application/pdf", "resume.pdf"

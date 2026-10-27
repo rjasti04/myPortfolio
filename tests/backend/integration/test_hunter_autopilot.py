@@ -277,6 +277,29 @@ async def test_autopilot_ai_busy_requeues_instead_of_blocking(async_client, monk
     assert application.status == "queued"
 
 
+@pytest.mark.asyncio
+async def test_tailoring_model_failure_falls_back_to_l1(async_client, monkeypatch, bedrock):
+    from server.models.user import User
+    from server.schemas.hunter import TailorIn
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, "tailor-fallback-l1")
+    application_id = await make_application(account.user_id, status="queued")
+
+    async def failing_model(*_args, **_kwargs):
+        raise ValueError("Model inference timed out or returned invalid tokens")
+
+    monkeypatch.setattr(applications_service, "_model_tailoring", failing_model)
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        await applications_service.tailor_application(
+            db, user, application_id, TailorIn(rewrite_level=2)
+        )
+    application = await _app(application_id)
+    assert application.status == "ready_for_review"
+    assert application.document_id is not None
+
+
 # --- R62: Workday promotion and R74's exact suggestions --------------------------------------
 
 

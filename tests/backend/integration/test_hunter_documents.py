@@ -917,3 +917,64 @@ async def test_parse_fallback_to_plain_text(async_client, monkeypatch):
     assert not call_log[1].get("documents")
 
 
+def test_sniff_handles_bom_and_offset_headers():
+    """ISO 32000-1 §7.5.2 allows %PDF- within the first 1024 bytes. _sniff slices content to %PDF-."""
+    bom_pdf = b"\xef\xbb\xbf%PDF-1.7\n1 0 obj\n<<>>\nendobj"
+    mime, sliced = documents_service._sniff(bom_pdf)
+    assert mime == documents_service.PDF_MIME
+    assert sliced.startswith(b"%PDF-")
+    assert sliced == b"%PDF-1.7\n1 0 obj\n<<>>\nendobj"
+
+    comment_pdf = b"%!Header-Comment\r\n\n   %PDF-1.4\ntrailer\n<<>>"
+    mime, sliced = documents_service._sniff(comment_pdf)
+    assert mime == documents_service.PDF_MIME
+    assert sliced.startswith(b"%PDF-")
+
+
+@pytest.mark.asyncio
+async def test_upload_accepts_bom_pdf_and_uppercase_extensions(async_client, bedrock):
+    """Uploading PDFs with UTF-8 BOM or uppercase .PDF/.DOCX succeeds."""
+    account = await make_account(async_client, "docs-bom")
+    bom_content = b"\xef\xbb\xbf" + PDF_BYTES
+    res_pdf = await _upload(async_client, account, bom_content, name="MY_RESUME.PDF")
+    assert res_pdf.status_code == 201, res_pdf.text
+    assert res_pdf.json()["mime"] == documents_service.PDF_MIME
+    assert res_pdf.json()["filename"] == "MY_RESUME.PDF"
+
+    res_docx = await _upload(async_client, account, docx_bytes(), name="MY_RESUME.DOCX")
+    assert res_docx.status_code == 201, res_docx.text
+    assert res_docx.json()["mime"] == documents_service.DOCX_MIME
+    assert res_docx.json()["filename"] == "MY_RESUME.DOCX"
+
+
+def test_resume_coercion_and_bullet_bounds():
+    """Ensure Bullet handles strings >1500 chars and integer dates without ValidationError."""
+    long_text = "Led architecture " + "x" * 1600
+    bullet = documents_service.Bullet(text=long_text)
+    assert len(bullet.text) == 1500
+
+    raw = {
+        "summary": "Seasoned software engineer with 10 years experience",
+        "experience": [
+            {
+                "id": "e1",
+                "employer": "Tech Co",
+                "title": "Staff Engineer",
+                "start": 2015,
+                "end": 2021,
+                "bullets": [long_text, {"id": "e1b2", "text": "Built data pipelines", "sources": ["s1"]}],
+            }
+        ],
+        "education": [{"institution": "MIT", "start": 2011, "end": 2015}],
+        "skills": {"languages": ["Python", "Rust"], "cloud": "AWS, GCP"},
+    }
+    resume = documents_service.ResumeStructure.model_validate(raw)
+    assert len(resume.summary) == 1
+    assert resume.summary[0].text.startswith("Seasoned software engineer")
+    assert resume.experience[0].start == "2015"
+    assert resume.experience[0].end == "2021"
+    assert resume.experience[0].id == "e1"
+    assert len(resume.experience[0].bullets[0].text) == 1500
+    assert resume.experience[0].bullets[1].id == "e1b2"
+    assert resume.experience[0].bullets[1].sources == ["s1"]
+    assert "Python" in resume.skills and "GCP" in resume.skills

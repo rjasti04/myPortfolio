@@ -164,3 +164,72 @@ async def test_run_agentic_tailoring_retry_on_critic_failure(master_resume):
     assert res.target_title == "Staff Platform Engineer"
     # Pass 1 (decomp), Pass 2 (blueprint), Pass 3 (synthesis), Pass 4 (critic fail), Pass 5 (retry synthesis), Pass 6 (critic pass)
     assert call_count == 6
+
+
+def test_model_tailoring_schema_coercion():
+    # Coerce string summary, string bullets, dict experience, id instead of ref, long bullet > 1500 chars
+    loose_data = {
+        "summary": "Experienced distributed systems engineer with deep Python knowledge.",
+        "experience": {
+            "role_1": [
+                "Built an asynchronous data pipeline processing 10k messages per second.",
+                "Z" * 2000,  # overly long bullet
+            ]
+        },
+        "projects": {
+            "proj_1": ["Created open-source developer toolkit."]
+        },
+    }
+    tailoring = tailor.ModelTailoring(**loose_data)
+    assert len(tailoring.summary) == 1
+    assert "Experienced distributed" in tailoring.summary[0].text
+    assert len(tailoring.experience) == 1
+    assert tailoring.experience[0].ref == "role_1"
+    assert len(tailoring.experience[0].bullets) == 2
+    assert len(tailoring.experience[0].bullets[1].text) == 1500
+    assert len(tailoring.projects) == 1
+    assert tailoring.projects[0].ref == "proj_1"
+
+
+def test_assemble_with_positional_fallback_and_missing_sources(master_resume):
+    # LLM returned section with no ref matching master role.id, and bullets with no sources
+    loose_data = {
+        "summary": "Senior engineer.",
+        "experience": [
+            {
+                "id": "unmatched_role_id",
+                "bullets": [
+                    "Engineered real-time Kafka event processor.",
+                ],
+            }
+        ],
+    }
+    assembled = tailor.assemble(master_resume, loose_data, "Python JD")
+    # First role matched positionally
+    assert len(assembled.experience[0].bullets) == 1
+    assert assembled.experience[0].bullets[0].text == "Engineered real-time Kafka event processor."
+    # Sources recovered from role's master bullets so it does not fail with missing_source at L2
+    assert "e1b1" in assembled.experience[0].bullets[0].sources
+
+
+@pytest.mark.asyncio
+async def test_run_agentic_tailoring_synthesis_failure_falls_back(master_resume):
+    # If synthesis raises TailoringRejected or unexpected error, it tries direct prompt then select_and_reorder
+    async def mock_call(system, prompt, temperature=0.2, top_p=None, max_tokens=16000):
+        if "recruiter" in system:
+            return {"target_title": "Backend Lead"}
+        if "architect" in system:
+            return {"target_title": "Backend Lead", "hero_roles": ["e1"]}
+        # Fails synthesis and direct prompt
+        raise ValueError("Model failed to generate valid response")
+
+    res, title = await tailor.run_agentic_tailoring(
+        mock_call, master_resume, "Python JD", 2, ["Python"]
+    )
+    # Should fall back to select_and_reorder cleanly
+    assert res is not None
+    assert res.target_title == "Backend Lead"
+    assert len(res.experience[0].bullets) > 0
+    # Sentences are from master resume
+    assert "Built distributed payments pipeline" in res.experience[0].bullets[0].text
+
