@@ -2138,7 +2138,7 @@ control `aria-invalid` with the error inline; success goes through `announce()`,
 re-renders that one question, and calls `ctx.invalidate("pipeline")`. Category names
 come from a local map, codes through `hunter-labels.js`.
 
-### `hunter-resumes.js` (484 lines)
+### `hunter-resumes.js` (498 lines)
 
 `createResumes(root, ctx)` - the Resumes tab (R31, R32). A purpose line (a
 `dismissibleNote`, key `resumes`), then each

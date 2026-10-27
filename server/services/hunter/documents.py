@@ -18,7 +18,8 @@ import re
 import unicodedata
 import uuid
 import zipfile
-from typing import Optional
+import zlib
+from typing import Any, Optional
 
 import structlog
 from fastapi import HTTPException, UploadFile, status
@@ -148,6 +149,170 @@ def assign_ids(resume: ResumeStructure) -> ResumeStructure:
     return resume
 
 
+def normalize_resume_data(data: Any) -> dict[str, Any]:
+    """Sanitise and normalize arbitrary LLM JSON output to match ResumeStructure schema.
+
+    Handles variations: string bullets, string summaries, string or dict skills,
+    string certifications/education, empty bullets, and bounds on list lengths.
+    """
+    if not isinstance(data, dict):
+        data = {}
+
+    def _clean_str(val: Any, max_len: int) -> Optional[str]:
+        if val is None:
+            return None
+        s = str(val).strip()
+        return s[:max_len] if s else None
+
+    # Normalise contact
+    raw_contact = data.get("contact")
+    if not isinstance(raw_contact, dict):
+        raw_contact = {"name": str(raw_contact).strip()[:200]} if raw_contact else {}
+    raw_links = raw_contact.get("links")
+    links: list[str] = []
+    if isinstance(raw_links, str):
+        links = [s.strip()[:200] for s in raw_links.split() if s.strip()]
+    elif isinstance(raw_links, list):
+        links = [str(item).strip()[:200] for item in raw_links if item and str(item).strip()]
+    contact = {
+        "name": _clean_str(raw_contact.get("name"), 200),
+        "email": _clean_str(raw_contact.get("email"), 255),
+        "phone": _clean_str(raw_contact.get("phone"), 40),
+        "location": _clean_str(raw_contact.get("location"), 200),
+        "links": links[:10],
+    }
+
+    def _norm_bullets(raw_bullets: Any, limit: int = 30) -> list[dict[str, str]]:
+        bullets: list[dict[str, str]] = []
+        if isinstance(raw_bullets, str):
+            b = raw_bullets.strip()
+            if b:
+                bullets.append({"text": b[:2000]})
+        elif isinstance(raw_bullets, list):
+            for item in raw_bullets:
+                if isinstance(item, str):
+                    t = item.strip()
+                    if t:
+                        bullets.append({"text": t[:2000]})
+                elif isinstance(item, dict):
+                    t = str(item.get("text", "")).strip()
+                    if t:
+                        bullets.append({"text": t[:2000]})
+        return bullets[:limit]
+
+    # Normalise summary bullets
+    summary = _norm_bullets(data.get("summary"), limit=10)
+
+    # Normalise experience
+    raw_exp = data.get("experience")
+    experience: list[dict[str, Any]] = []
+    if isinstance(raw_exp, list):
+        for role in raw_exp:
+            if not isinstance(role, dict):
+                continue
+            experience.append({
+                "employer": _clean_str(role.get("employer"), 200) or "",
+                "title": _clean_str(role.get("title"), 200) or "",
+                "location": _clean_str(role.get("location"), 200),
+                "start": _clean_str(role.get("start"), 40),
+                "end": _clean_str(role.get("end"), 40),
+                "bullets": _norm_bullets(role.get("bullets"), limit=30),
+            })
+    experience = experience[:40]
+
+    # Normalise education
+    raw_edu = data.get("education")
+    education: list[dict[str, Any]] = []
+    if isinstance(raw_edu, list):
+        for entry in raw_edu:
+            if isinstance(entry, str):
+                e = entry.strip()
+                if e:
+                    education.append({"institution": e[:200], "degree": None, "field": None, "start": None, "end": None})
+            elif isinstance(entry, dict):
+                education.append({
+                    "institution": _clean_str(entry.get("institution"), 200) or "",
+                    "degree": _clean_str(entry.get("degree"), 120),
+                    "field": _clean_str(entry.get("field"), 120),
+                    "start": _clean_str(entry.get("start"), 40),
+                    "end": _clean_str(entry.get("end"), 40),
+                })
+    education = education[:20]
+
+    # Normalise certifications
+    raw_cert = data.get("certifications")
+    certifications: list[dict[str, Any]] = []
+    if isinstance(raw_cert, list):
+        for cert in raw_cert:
+            if isinstance(cert, str):
+                c = cert.strip()
+                if c:
+                    certifications.append({"name": c[:200], "issuer": None, "date": None})
+            elif isinstance(cert, dict):
+                certifications.append({
+                    "name": _clean_str(cert.get("name"), 200) or "",
+                    "issuer": _clean_str(cert.get("issuer"), 200),
+                    "date": _clean_str(cert.get("date"), 40),
+                })
+    certifications = certifications[:40]
+
+    # Normalise skills
+    raw_skills = data.get("skills")
+    skills: list[str] = []
+    if isinstance(raw_skills, str):
+        skills = [s.strip()[:100] for s in re.split(r"[,;\n•|]+", raw_skills) if s.strip()]
+    elif isinstance(raw_skills, dict):
+        for val in raw_skills.values():
+            if isinstance(val, list):
+                for item in val:
+                    if item and str(item).strip():
+                        skills.append(str(item).strip()[:100])
+            elif isinstance(val, str):
+                skills.extend(s.strip()[:100] for s in re.split(r"[,;\n•|]+", val) if s.strip())
+    elif isinstance(raw_skills, list):
+        for item in raw_skills:
+            if isinstance(item, str):
+                s = item.strip()
+                if s:
+                    skills.append(s[:100])
+            elif isinstance(item, dict):
+                name = item.get("name") or next((v for v in item.values() if isinstance(v, str)), None)
+                if name and str(name).strip():
+                    skills.append(str(name).strip()[:100])
+    seen_skills = set()
+    deduped_skills: list[str] = []
+    for s in skills:
+        key = s.lower()
+        if key not in seen_skills:
+            seen_skills.add(key)
+            deduped_skills.append(s)
+    skills = deduped_skills[:200]
+
+    # Normalise projects
+    raw_projects = data.get("projects")
+    projects: list[dict[str, Any]] = []
+    if isinstance(raw_projects, list):
+        for proj in raw_projects:
+            if not isinstance(proj, dict):
+                continue
+            projects.append({
+                "name": _clean_str(proj.get("name"), 200) or "",
+                "bullets": _norm_bullets(proj.get("bullets"), limit=30),
+            })
+    projects = projects[:20]
+
+    return {
+        "contact": contact,
+        "target_title": _clean_str(data.get("target_title"), 200),
+        "summary": summary,
+        "experience": experience,
+        "education": education,
+        "certifications": certifications,
+        "skills": skills,
+        "projects": projects,
+    }
+
+
 def _canon(value: Optional[str]) -> str:
     text = unicodedata.normalize("NFKC", value or "")
     return re.sub(r"\s+", " ", text).strip()
@@ -233,6 +398,42 @@ def docx_text(content: bytes) -> str:
     from docx import Document
 
     return "\n".join(p.text for p in Document(io.BytesIO(content)).paragraphs if p.text.strip())
+
+
+def extract_pdf_text(data: bytes) -> str:
+    """Extract plain text from PDF stream objects without external dependencies."""
+    text_chunks: list[str] = []
+    for match in re.finditer(rb"stream[\r\n]+(.*?)[\r\n]+endstream", data, re.DOTALL):
+        stream_data = match.group(1)
+        decompressed = None
+        for wbits in (zlib.MAX_WBITS, -zlib.MAX_WBITS, 32 + zlib.MAX_WBITS):
+            try:
+                decompressed = zlib.decompress(stream_data, wbits)
+                break
+            except Exception:
+                pass
+        if decompressed is None:
+            decompressed = stream_data
+
+        for m in re.finditer(rb"\(((?:\\.|[^()\\])*)\)\s*(?:Tj|\x27|\x22|T\*)", decompressed):
+            raw = m.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
+            try:
+                txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
+                if txt:
+                    text_chunks.append(txt)
+            except Exception:
+                pass
+        for tj_arr in re.finditer(rb"\[(.*?)\]\s*TJ", decompressed, re.DOTALL):
+            for part in re.finditer(rb"\(((?:\\.|[^()\\])*)\)", tj_arr.group(1)):
+                raw = part.group(1).replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
+                try:
+                    txt = raw.decode("latin-1").encode("latin-1").decode("utf-8", errors="ignore").strip()
+                    if txt:
+                        text_chunks.append(txt)
+                except Exception:
+                    pass
+
+    return " ".join(text_chunks).strip()
 
 
 def to_out(document: HunterDocument, model: type[DocumentOut] = DocumentOut, **kwargs) -> DocumentOut:
@@ -335,6 +536,7 @@ async def upload(
     if not content:
         raise unprocessable("empty_file")
     mime = _sniff(content)
+    text_plain = docx_text(content) if mime == DOCX_MIME else (extract_pdf_text(content) or None)
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -345,7 +547,7 @@ async def upload(
         content=content,
         size_bytes=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
-        text_plain=docx_text(content) if mime == DOCX_MIME else None,
+        text_plain=text_plain,
     )
     db.add(document)
     await db.commit()
@@ -634,7 +836,7 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     user's other data is sent. Metered against the user's daily AI budget.
     """
     if document.structured is not None:
-        return ResumeStructure(**document.structured)
+        return ResumeStructure(**dict(document.structured))
     profile = await profile_service.get_or_create(db, user)
     own_key_active = await ai_keys.has_active_key(db, user.id)
     max_tokens = budget.effective_max_tokens(profile, "parse", own_key_active)
@@ -642,13 +844,29 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     file_format = "pdf" if document.mime == PDF_MIME else "docx"
 
     async def call(target):
-        return await bedrock_module.bedrock_service.converse_json(
-            [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
-            max_tokens=max_tokens,
-            documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
-            system=PARSE_SYSTEM_PROMPT,
-            target=target,
-        )
+        try:
+            return await bedrock_module.bedrock_service.converse_json(
+                [{"role": "user", "content": "Convert the attached resume to the JSON described."}],
+                max_tokens=max_tokens,
+                documents=[{"format": file_format, "name": "resume", "bytes": document.content}],
+                system=PARSE_SYSTEM_PROMPT,
+                target=target,
+            )
+        except Exception as exc:
+            text = document.text_plain
+            if not text and document.mime == DOCX_MIME:
+                text = docx_text(document.content)
+            elif not text and document.mime == PDF_MIME:
+                text = extract_pdf_text(document.content)
+            if text and len(text.strip()) > 30:
+                logger.info("hunter_resume_parse_fallback_to_text", user_id=str(user.id), reason=type(exc).__name__)
+                return await bedrock_module.bedrock_service.converse_json(
+                    [{"role": "user", "content": f"Convert the following resume text to the JSON described:\n\n{text}"}],
+                    max_tokens=max_tokens,
+                    system=PARSE_SYSTEM_PROMPT,
+                    target=target,
+                )
+            raise
 
     try:
         result = await budget.run_metered(db, profile, estimate, call, needs_documents=True)
@@ -658,7 +876,8 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
         logger.warning("hunter_resume_parse_failed", user_id=str(user.id), error=type(exc).__name__)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="parse_failed") from None
     try:
-        resume = assign_ids(ResumeStructure(**result.data))
+        normalized = normalize_resume_data(result.data)
+        resume = assign_ids(ResumeStructure(**normalized))
     except (TypeError, ValidationError):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="parse_failed") from None
     document.structured = resume.model_dump(mode="json")

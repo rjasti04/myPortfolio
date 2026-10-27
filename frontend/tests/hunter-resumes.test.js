@@ -100,6 +100,8 @@ describe('resumes', () => {
       const form = root.querySelector('#hunter-upload-form');
       assert.equal(form.querySelector('input[name="label"]').getAttribute('maxlength'), '120');
       const fileInput = form.querySelector('input[type="file"]');
+      assert.match(fileInput.getAttribute('accept'), /\.PDF/);
+      assert.match(fileInput.getAttribute('accept'), /application\/octet-stream/);
       Object.defineProperty(fileInput, 'files', { value: [new File(['resume'], 'new.pdf', { type: 'application/pdf' })] });
       form.querySelector('input[name="label"]').value = 'Platform';
       submit(form);

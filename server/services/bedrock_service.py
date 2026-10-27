@@ -638,10 +638,15 @@ def extract_json(text: str) -> Any:
         start = min(starts)
         end = max(cleaned.rfind("}"), cleaned.rfind("]"))
         if end > start:
+            candidate = cleaned[start : end + 1]
             try:
-                return json.loads(cleaned[start : end + 1])
+                return json.loads(candidate)
             except ValueError:
-                pass
+                fixed = re.sub(r",\s*([\}\]])", r"\1", candidate)
+                try:
+                    return json.loads(fixed)
+                except ValueError:
+                    pass
     raise ValueError("the model's answer was not JSON")
 
 

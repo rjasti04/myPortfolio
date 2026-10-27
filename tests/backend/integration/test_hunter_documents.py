@@ -793,3 +793,127 @@ async def test_update_target_title_lifecycle(async_client, bedrock):
     assert res_locked.status_code == 409
     assert res_locked.json()["detail"] == "document_locked"
 
+
+@pytest.mark.asyncio
+async def test_normalize_resume_data_handles_loose_formats():
+    """Verify normalize_resume_data converts non-standard LLM outputs into valid ResumeStructure."""
+    raw = {
+        "contact": "John Doe",
+        "target_title": "Senior Engineer",
+        "summary": "Experienced software architect with 10 years experience.",
+        "experience": [
+            {
+                "employer": "Acme Corp",
+                "title": "Lead Dev",
+                "bullets": ["Engineered core microservices", "Reduced latency by 40%"],
+            }
+        ],
+        "education": ["BS in Computer Science, University of Illinois"],
+        "certifications": ["AWS Certified Solutions Architect"],
+        "skills": "Python, PostgreSQL, Docker, Kubernetes; Go",
+        "projects": [
+            {
+                "name": "Side Project",
+                "bullets": "Created open source CLI tool",
+            }
+        ],
+    }
+    normalized = documents_service.normalize_resume_data(raw)
+    resume = documents_service.ResumeStructure(**normalized)
+    assigned = documents_service.assign_ids(resume)
+
+    assert assigned.contact.name == "John Doe"
+    assert len(assigned.summary) == 1
+    assert assigned.summary[0].text.startswith("Experienced software architect")
+    assert assigned.summary[0].id == "s1"
+    assert len(assigned.experience) == 1
+    assert assigned.experience[0].employer == "Acme Corp"
+    assert len(assigned.experience[0].bullets) == 2
+    assert assigned.experience[0].bullets[0].id == "e1b1"
+    assert len(assigned.education) == 1
+    assert assigned.education[0].institution == "BS in Computer Science, University of Illinois"
+    assert len(assigned.certifications) == 1
+    assert assigned.certifications[0].name == "AWS Certified Solutions Architect"
+    assert "Python" in assigned.skills and "PostgreSQL" in assigned.skills and "Go" in assigned.skills
+    assert len(assigned.projects) == 1
+    assert assigned.projects[0].name == "Side Project"
+    assert assigned.projects[0].bullets[0].id == "p1b1"
+
+
+@pytest.mark.asyncio
+async def test_normalize_resume_data_clamps_excess_items():
+    """List counts and text lengths exceeding schema limits are gracefully clamped."""
+    raw = {
+        "contact": {"name": "A" * 300, "links": [f"https://link{i}.com" for i in range(20)]},
+        "summary": [f"Summary point {i}" for i in range(25)],
+        "experience": [
+            {"employer": f"Company {i}", "title": "Dev", "bullets": [f"B {j}" for j in range(50)]}
+            for i in range(60)
+        ],
+        "education": [f"Degree {i}" for i in range(30)],
+        "certifications": [f"Cert {i}" for i in range(50)],
+        "skills": [f"Skill_{i}" for i in range(300)],
+        "projects": [{"name": f"Proj {i}", "bullets": ["A"]} for i in range(30)],
+    }
+    normalized = documents_service.normalize_resume_data(raw)
+    resume = documents_service.ResumeStructure(**normalized)
+    assert len(resume.summary) <= 10
+    assert len(resume.experience) <= 40
+    assert len(resume.experience[0].bullets) <= 30
+    assert len(resume.education) <= 20
+    assert len(resume.certifications) <= 40
+    assert len(resume.skills) <= 200
+    assert len(resume.projects) <= 20
+    assert len(resume.contact.links) <= 10
+    assert len(resume.contact.name) <= 200
+
+
+@pytest.mark.asyncio
+async def test_reparse_endpoint(async_client, monkeypatch):
+    """POST /documents/{id}/parse re-parses an unparsed master resume."""
+    account = await make_account(async_client, "docs-reparse")
+    # First upload fails parse deferred
+    def fail_first(*_args, **_kwargs):
+        raise ValueError("Model transient failure")
+    stub_converse(monkeypatch, fail_first)
+
+    doc = (await _upload(async_client, account, PDF_BYTES)).json()
+    assert doc["parsed"] is False
+
+    # Now make Bedrock succeed and call the reparse endpoint
+    stub_converse(monkeypatch, lambda *_args, **_kwargs: copy.deepcopy(SAMPLE_RESUME))
+    reparse_res = await async_client.post(f"/api/hunter/documents/{doc['id']}/parse", headers=account.headers)
+    assert reparse_res.status_code == 200
+    assert reparse_res.json()["parsed"] is True
+
+    # Re-reading listing shows parsed is True
+    listing = (await async_client.get("/api/hunter/documents", headers=account.headers)).json()["items"]
+    matched = next(item for item in listing if item["id"] == doc["id"])
+    assert matched["parsed"] is True
+
+
+@pytest.mark.asyncio
+async def test_parse_fallback_to_plain_text(async_client, monkeypatch):
+    """When Bedrock DocumentBlock fails, ensure_parsed falls back to text prompt if text is available."""
+    account = await make_account(async_client, "docs-fallback")
+    call_log = []
+
+    def mock_converse(*_args, **kwargs):
+        call_log.append(kwargs)
+        # If documents passed (first try), simulate Bedrock DocumentBlock decode failure
+        if kwargs.get("documents"):
+            raise RuntimeError("The document could not be decoded.")
+        # If no documents, fallback succeeded with text prompt
+        return copy.deepcopy(SAMPLE_RESUME)
+
+    stub_converse(monkeypatch, mock_converse)
+
+    # Use DOCX which has text_plain extracted on upload
+    docx_data = docx_bytes("Candidate Name\nSummary of experience\nLead Engineer at Acme Corp")
+    doc = (await _upload(async_client, account, docx_data, name="resume.docx")).json()
+    assert doc["parsed"] is True
+    assert len(call_log) == 2
+    assert bool(call_log[0].get("documents")) is True
+    assert not call_log[1].get("documents")
+
+

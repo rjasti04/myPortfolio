@@ -363,6 +363,17 @@ async def activate_document(
     return await documents_service.activate(db, user, document_id)
 
 
+@router.post("/documents/{document_id}/parse", response_model=DocumentOut)
+async def parse_document(
+    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    document = await documents_service.owned(db, user.id, document_id)
+    if document.kind != "master_resume":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="not_a_master")
+    await documents_service.ensure_parsed(db, user, document)
+    return documents_service.to_out(document)
+
+
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
     document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
