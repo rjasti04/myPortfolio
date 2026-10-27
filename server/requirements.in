@@ -32,6 +32,10 @@ python-dotenv>=1.0.0
 pydantic>=2.5.0
 python-multipart>=0.0.6
 email-validator>=2.1.0
+# dnspython 2.9.0+ resolves CVE-2026-114605; Python 3.10 floor is retained via marker
+# since dnspython 2.9.0 dropped Python 3.10 support.
+dnspython>=2.9.0; python_version >= '3.11'
+dnspython>=2.8.0; python_version < '3.11'
 
 # --- AWS Bedrock ---
 boto3>=1.34.0
