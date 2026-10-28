@@ -1,6 +1,6 @@
 # Intent: Hunter finds employers' boards itself and applies to LinkedIn jobs on the employer's ATS
 
-Status: Draft 2026-10-28 - plan approved by the owner, waiting for "Go" on this intent and spec
+Status: Approved 2026-10-28 (owner's "Go"), in implementation
 Spec: `.claude/specs/2026-10-28-hunter-employer-match.md`
 
 ## Goal

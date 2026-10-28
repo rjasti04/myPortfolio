@@ -2,7 +2,7 @@
 
 **Related Intent**: `.claude/intents/2026-10-28-hunter-employer-match.md`
 **Target Audience**: Owner
-Status: Draft 2026-10-28, waiting for "Go"
+Status: Approved 2026-10-28, in implementation
 
 ---
 
