@@ -1752,7 +1752,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (640 lines)
+### `hunter-labels.js` (680 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1784,7 +1784,16 @@ MyGreenhouse and names Taleo and SuccessFactors as Oracle's and SAP's, and
 `ai_key_*` code and `ai_keys_not_configured` once; `BLOCK_REASONS` reuses the
 five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `ai_key_model_unavailable`, `ai_key_unreadable`, `ai_key_no_documents`), and
-`hunter-api.js`'s `MESSAGES` adds a full stop. Readers: `label(map, value)`,
+`hunter-api.js`'s `MESSAGES` adds a full stop. The employer match (ADR-034) adds
+`EMPLOYER_MATCH_STATES` (`unchecked` "Not checked yet", `matched` "On the
+employer's site", `duplicate`, `late` "Also on the employer's site", `no_board`,
+`no_match`, `ambiguous` "Several possible matches"), `BOARD_ORIGINS` (`search`,
+`harvested`, `resolved`, `manual`, `directory_match`, `search_api`), the via
+`employer_match`, the block reason `duplicate_posting` and the events
+`employer_matched` and `enrich_attempted`; `employerLabel(item)` reads
+"LinkedIn → Greenhouse (employer site)" - `found_on → target` for a moved job,
+`target → employer_target` for an aliased or late one, else "" - and the board
+tile, the list's source cell and the review card show it. Readers: `label(map, value)`,
 `statusLabel`/`statusTone`/`statusNextStep`/`statusGroup`, `boardColumn(status)`
 (the map, else the column of the status's group), `blockReasonLabel`,
 `aiKeyErrorLabel`,
@@ -1796,7 +1805,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,220 lines)
+### `hunter-api.js` (1,222 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1920,7 +1929,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (882 lines)
+### `hunter-pipeline.js` (892 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1980,7 +1989,7 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   announces "Move undone."; a 409 shows the server's message in the slot. Any other
   load empties it.
 
-### `hunter-board.js` (278 lines)
+### `hunter-board.js` (281 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -2045,7 +2054,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,161 lines)
+### `hunter-review.js` (1,196 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
@@ -2067,7 +2076,13 @@ so `master_document_id` is sent only when picked. The outcome form offers only
 **Reopen**, on a closed card, is an inline "Reopen as" select over
 `application.allowed_moves` (labelled by `statusLabel`) posting `…/move`;
 **Undo last move** posts `POST /hunter/applications/{id}/undo` with `{version}`.
-Both go through `act()`.
+Both go through `act()`. **Switch to employer site** (`#hunter-employer-switch`,
+ADR-034) appears on a `ready_for_review` card whose posting's (or application's)
+`employer_match_state` is `late`, under a hint naming the employer's vendor; it
+posts `POST /hunter/applications/{id}/employer-switch` with `{version}` and, through
+`act(..., {fromResult: true})`, redraws from the `ApplicationDetailOut` the write
+returned instead of reading it again. The facts line shows `employerLabel()`
+("LinkedIn → Greenhouse (employer site)") when the match moved or found the job.
 
 Phase 2 (R85) adds two actions. **Unschedule** (`#hunter-unschedule`, on a `scheduled`
 card) posts `POST /hunter/applications/{id}/unschedule` and says it is back in Ready
@@ -2127,11 +2142,13 @@ event's `details.unconfirmed_claims` as a list - each claim's text, then its
 reasons in words - all through `textContent`, so a claim holding markup shows as
 literal text.
 
-### `hunter-profile.js` (843 lines)
+### `hunter-profile.js` (842 lines)
 
 `createProfile(root, ctx)` - `GET`/`PUT /hunter/profile` (R38), loaded together with
-`GET /hunter/automation/status` (R84); a failed status read only keeps the auto modes
-unavailable, it is not the page. One form of four
+`GET /hunter/automation/status` (R84) and `GET /hunter/discovery/status` (passed to
+`automationPanel` for Autonomous mode's waiting list); a failed status read only keeps
+the auto modes unavailable, and a failed discovery read only hides that list - neither
+is the page. One form of four
 fieldsets. **About you**: the identity, contact and address fields (real `autocomplete`
 tokens; the phone is sent with spaces and punctuation stripped, for E.164), a country
 `<select>` of ISO codes named through `Intl.DisplayNames`, links as a textarea read one
@@ -2145,8 +2162,9 @@ at most 80 characters, required only once the row holds anything), years (0 to 6
 remove button, plus "Add skill", disabled at `MAX_SKILLS` (200) with a hint saying why;
 Save sends `skills_inventory` as `[{name, years?, level?}]`, dropping blank rows. **Job intake**: daily caps and auto-fill preferences - "Jobs per day from searches"
 (1 to 50, default 10), "Jobs per day from email alerts" (0 to 50, default 10; the hint reads "0 to 50; 0 turns alert capture off."), "Auto-fill details automatically"
-toggle (`auto_enrich_enabled`), "Auto-fill batch size" (1 to 50, default 20), and "Auto-fill retry every (minutes)"
-(15 to 1440, default 60). **How Hunter works**: the "Automatic submission" section
+toggle (`auto_enrich_enabled`) and "Auto-fill batch size" (1 to 50, default 20); the
+retry-interval control is gone (enrichment tries each job once, ADR-034), and
+`enrich_retry_minutes` is no longer sent. **How Hunter works**: the "Automatic submission" section
 (`automationPanel`, see `hunter-automation.js`), then `modePicker(current, available,
 autoOn)`, which builds the radios from `APPLY_MODES`. With the worker enabled
 (`worker_enabled` in the status) all seven modes sit in one group; otherwise the
@@ -2220,7 +2238,7 @@ The System key keeps working.") and Retry.
   web storage, and `clear()` drops every loaded or typed value. Covered by
   `frontend/tests/hunter-ai-keys.test.js`.
 
-### `hunter-automation.js` (199 lines)
+### `hunter-automation.js` (252 lines)
 
 The automation pieces of the Profile tab (R84), drawn by `hunter-profile.js`. `status`
 is `GET /hunter/automation/status`, or null when it could not be read: then the auto
@@ -2228,6 +2246,14 @@ modes stay unavailable and only the profile's own pause is shown. Covered by
 `frontend/tests/hunter-automation.test.js`.
 
 - `AUTO_MODES` is `auto_strong`, `auto_all` and `autonomous`.
+- `waitingList(status, discovery)` (ADR-034) is the "Still waiting for you" list
+  (`#hunter-auto-waits`) `automationPanel(status, profile, handlers, discovery)`
+  appends when the profile's mode is `autonomous`: from `discovery.employer_match`
+  (when enabled) the LinkedIn/Indeed jobs Hunter could not find on an employer site,
+  the ones found but already tailored for LinkedIn and the ones matched this week;
+  from `status.portal_vendors`, each applying vendor whose automation runs but whose
+  Autonomous accounts switch is off, or whose consent to it lapsed (`consentState`
+  from `hunter-portal.js`). Null, and nothing drawn, when nothing waits.
 - `termsDialog({mode, again})` is a `createModal` dialog (`#hunter-auto-terms`,
   "Turn on automatic submission?", or "Confirm automatic submission again") listing
   the five terms of automatic submission (it submits on employers' sites in the
@@ -2444,7 +2470,7 @@ code (`EMAIL_CODE_VENDORS`): for them the import's label reads "Password
 sent as no `password` field rather than refused. Covered by
 `frontend/tests/hunter-vault.test.js` ("vault" and "Workday automation in the Vault").
 
-### `hunter-portal.js` (348 lines)
+### `hunter-portal.js` (432 lines)
 
 The Vault tab's portal-automation pieces (R69, R72, R74, R87; per vendor since
 R94, R125), drawn by `hunter-vault.js`. `createPortal({user, onDenied, current,
@@ -2458,11 +2484,13 @@ the user already opted in and so can always turn it off), which gates Workday's 
 and `portalEntries(status)`: Workday first, built from the Phase-2 fields exactly as
 before, then one entry per other `portal_vendors` item (its own label, `applies`,
 `experimental`, consent text, version and expiry), each listed only while the
-operator offers portal automation or the user has it enabled. Every write goes through
+operator offers portal automation or the user has it enabled; every entry also carries
+the `autonomous_*` fields, Workday's copied from its `portal_vendors` item. Every write goes through
 `withStepUp` from `hunter-stepup.js`: it runs, and only asks the user to confirm it is
 them when the server answers `step_up_required`. A cancelled confirmation leaves
 things as they were and says "Nothing changed: the confirmation was cancelled."; a
-denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js`.
+denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js` and,
+for the Autonomous switch, `frontend/tests/hunter-portal.test.js`.
 
 - **`consentCards`** draws one `consentCard` per entry. Workday's keeps the Phase-2
   ids and wording below; another vendor's card is "{label} automation", its ids
@@ -2473,6 +2501,19 @@ denial hands over to `onDenied`. Covered by `frontend/tests/hunter-vault.test.js
   application it sends, and the two refusals `portal_automation_disabled` and
   `portal_consent_required` are worded with its name instead of Workday's. Its PUT
   sends its own `vendor` and `consent_version`.
+- **`autonomousSwitch`** (ADR-034) sits under each applying vendor's switch on its
+  card (none for `applies: false`, or without `autonomous_consent_text`): an
+  "Autonomous accounts" heading, the consent text as a focusable region, and a toggle
+  "Let Autonomous mode create employer accounts" (`#hunter-portal-autonomous`, with
+  `-{vendor}` for vendors other than Workday) whose hint gives "Consent valid until
+  {date}" or "Consent expired {date}", says the wording changed, or says Autonomous
+  mode leaves these applications for the user. It shows on only while the opt-in is
+  recorded and unexpired, and is disabled while the vendor's own automation is not
+  running ("Turn on {name} automation above first.") unless it is on, so it can
+  always be turned off. On sends `PUT /hunter/portal-automation/autonomous` with
+  `{vendor, enabled: true, consent_version: autonomous_consent_version}` through the
+  step-up; off sends `{vendor, enabled: false}` with none. A refusal puts the box
+  back and says why; a success reloads, announces the 30 days, and keeps focus.
 - **`consentCard`** is a card "Workday automation" (`#hunter-portal-consent`). A chip
   says On (`portal_automation_enabled` and `portal_automation_available`), "On, but
   not running" (chosen, but not available) or Off, with "Consent valid until {date}"

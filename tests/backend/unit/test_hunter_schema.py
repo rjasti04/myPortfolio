@@ -1,4 +1,4 @@
-"""Hunter's 27 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 29 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -25,10 +25,13 @@ HUNTER_TABLES = {
     "translations",
     # A user's own Bedrock API keys (ADR-030).
     "ai_keys",
+    # The employer match (spec 2026-10-28, revision A).
+    "user_boards", "company_lookups",
 }
 
-# Shared by every user, so no `user_id`: polled boards and public sponsor data.
-GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers"}
+# Shared by every user, so no `user_id`: polled boards, public sponsor data
+# and the resolver's company lookups.
+GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers", "company_lookups"}
 
 # (child table, child column, parent table, ON DELETE) - spec §3. Required
 # parents cascade; optional ones are NO ACTION and the owning service nulls
@@ -77,7 +80,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 27
+    assert len(tables) == 29
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -439,15 +442,17 @@ def _revision_module():
     return module
 
 
-def test_the_theme_revision_is_the_single_head():
-    """One new head on top of the previous one, and nothing else revises it."""
+def test_the_theme_revision_is_in_the_single_chain():
+    """The theme revision sits on the previous head, and the employer match's
+    revision A (spec 2026-10-28, R38) on it, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["e5f6a7b8c9d0"]
+    assert script.get_heads() == ["f6a7b8c9d0e1"]
+    assert script.get_revision("f6a7b8c9d0e1").down_revision == "e5f6a7b8c9d0"
     assert script.get_revision("e5f6a7b8c9d0").down_revision == "d4e5f6a7b8c9"
 
 

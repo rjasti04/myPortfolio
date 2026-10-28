@@ -101,6 +101,8 @@ export const MESSAGES = {
   // Phase 2: portals, mail, discovery and export
   portal_automation_disabled: "Portal automation is turned off on this server, so Hunter cannot use this portal.",
   portal_consent_required: "Read and accept this portal's terms in Vault before turning this on.",
+  portal_automation_off: "Turn on automation for this portal in Vault first, then allow Autonomous accounts.",
+  employer_unreadable: "The employer's site could not be read just now. Try the switch again later.",
   bot_access_disabled: "Hunter may not sign in to this portal account. Allow it in Vault first.",
   code_host_mismatch: "The verification link pointed somewhere other than the portal, so Hunter ignored it.",
   microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",

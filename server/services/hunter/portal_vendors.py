@@ -263,6 +263,36 @@ def current_version(vendor: Union[str, PortalVendor]) -> str:
     return f"{entry.consent_date}.{hashlib.sha256(entry.consent_text.encode('utf-8')).hexdigest()[:8]}"
 
 
+# Autonomous mode's second opt-in per vendor (spec 2026-10-28, R19): with it,
+# an approval nobody made creates the account the vendor consent describes.
+AUTONOMOUS_CONSENT_DATE = "2026-10-28"
+AUTONOMOUS_ACCOUNTS_CONSENT_TEXT = (
+    "Autonomous {label} accounts (experimental). If you turn this on, Autonomous mode will approve "
+    "applications on employers' {label} career sites for you, without asking you first, and will "
+    "create an account in your name on each employer's {label} site it applies to. Each account is "
+    "made on the same terms as your {label} automation consent: the same details from your Hunter "
+    "profile, sign-in details kept encrypted in your Vault (never the password of this account), "
+    "one sign-in per task, and no retry after a failed sign-in, a CAPTCHA or a verification prompt. "
+    "Hunter creates only a few such accounts a day, up to the daily cap this server sets, and stops "
+    "when your {label} automation consent lapses. You remain responsible for every account created "
+    "and every application sent on your behalf. This consent lasts 30 days."
+)
+
+
+def autonomous_consent_text(vendor: Union[str, PortalVendor]) -> str:
+    """The wording a user accepts to let Autonomous mode create `vendor`
+    accounts by itself; it names the vendor, so a consent to one is never a
+    consent to another."""
+    return AUTONOMOUS_ACCOUNTS_CONSENT_TEXT.format(label=_vendor(vendor).label)
+
+
+def autonomous_version(vendor: Union[str, PortalVendor]) -> str:
+    """As `current_version`, for the autonomous wording: its date plus the
+    first 8 hex of its sha256, so a changed text needs a fresh opt-in."""
+    text = autonomous_consent_text(vendor)
+    return f"{AUTONOMOUS_CONSENT_DATE}.{hashlib.sha256(text.encode('utf-8')).hexdigest()[:8]}"
+
+
 def signs_in_by_mail(vendor: Optional[str]) -> bool:
     """The vendor's first factor is a mailed one-time code (R98)."""
     entry = VENDORS.get(vendor or "")

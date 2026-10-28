@@ -116,6 +116,10 @@ HUNTER_PATHS = [
     "/hunter/translations",
     "/hunter/translations/{}/docx",
     "/hunter/linkedin-text",
+    # Spec 2026-10-28 (R14, R19, R21): the late job's switch to the employer's
+    # site, and Autonomous mode's own portal account opt-in.
+    "/hunter/applications/{}/employer-switch",
+    "/hunter/portal-automation/autonomous",
 ]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.

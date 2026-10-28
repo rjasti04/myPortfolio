@@ -983,6 +983,14 @@ select.hunter-input option {
   font-size: var(--text-xs);
 }
 
+/* The list's Source cell when the employer match moved the job: the source,
+   then the move on its own line. */
+.hunter-source-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
 .hunter-tile-age {
   color: var(--muted);
   font-size: var(--text-xs);

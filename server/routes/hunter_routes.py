@@ -51,6 +51,7 @@ from server.schemas.hunter import (
     DocumentOut,
     DocumentsOut,
     DocumentUpdateIn,
+    EmployerSwitchIn,
     EnrichIn,
     EnrichOut,
     ForwardOut,
@@ -470,6 +471,16 @@ async def approve_application(
     application_id: UUID, data: ApproveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.approve(db, user, application_id, data)
+
+
+@router.post("/applications/{application_id}/employer-switch", response_model=ApplicationDetailOut)
+async def employer_switch(
+    application_id: UUID, data: EmployerSwitchIn, user: User = Depends(require_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    """Spec 2026-10-28, R14: a late LinkedIn or Indeed application onto the
+    employer's own posting the match found; 409 `invalid_transition` otherwise."""
+    return await applications_service.employer_switch(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/applied", response_model=ApplicationDetailOut)

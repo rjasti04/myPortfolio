@@ -24,8 +24,9 @@ from server.models.hunter import (
 )
 from server.schemas.hunter import SearchCriteria
 from server.services.hunter import discovery, fetch, postings, sponsors
+from server.services.hunter.executors import FORM_BOT, executor_for
 from server.services.hunter.common import utcnow
-from tests.backend.hunter_helpers import db_session, make_account
+from tests.backend.hunter_helpers import Vendor, db_session, make_account, make_linkedin_application
 
 PUBLIC = "93.184.216.34"
 JD = (
@@ -44,26 +45,6 @@ async def quiet_boards():
     async with db_session() as db:
         await db.execute(update(HunterBoard).values(disabled_at=utcnow()))
         await db.commit()
-
-
-class Vendor:
-    """A MockTransport answering the list APIs from a dict of path -> handler."""
-
-    def __init__(self):
-        self.routes = {}
-        self.requests: list[httpx.Request] = []
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        route = self.routes.get(request.url.path)
-        return route(request) if route else httpx.Response(404, json={})
-
-    @property
-    def transport(self):
-        return httpx.MockTransport(self.handler)
-
-    def hits(self, path):
-        return [r for r in self.requests if r.url.path == path]
 
 
 def token() -> str:
@@ -708,6 +689,67 @@ def test_a_location_matches_whole_words_not_substrings(wanted, place, fits):
     [job] = discovery.parse_listing(board, {"jobs": [gh_job(1, location={"name": place})]})
     criteria = SearchCriteria(locations=[wanted], boards=[{"ats": "greenhouse", "token": "acme"}])
     assert discovery.matches(criteria, job) is fits
+
+
+# --- the employer match (spec 2026-10-28, R13, R15) -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_greenhouse_apply_url_is_greenhouse_hosted(async_client):
+    """`absolute_url` is often the employer's careers page embedding the form,
+    which no executor automates: the posting applies on Greenhouse's own form."""
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-gh-apply", boards=[{"ats": "greenhouse", "token": tok}])
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(1101)])
+    await run(vendor, utcnow())
+    [(posting, application)] = await rows(account.user_id)
+    expected = f"https://boards.greenhouse.io/embed/job_app?for={tok}&token=1101"
+    assert posting.apply_url == application.apply_url == expected
+    assert postings.links.classify(expected).canonical_key == posting.canonical_key
+    assert executor_for(application.target, application.apply_url) == FORM_BOT
+
+
+@pytest.mark.asyncio
+async def test_matched_twin_stays_open_then_closes(async_client, monkeypatch):
+    """P2, made by the match from a LinkedIn job, is tracked like a polled posting."""
+    monkeypatch.setattr(settings, "HUNTER_EMPLOYER_MATCH_ENABLED", True)
+    async with db_session() as db:
+        await db.execute(update(HunterPosting).values(employer_match_state="ambiguous"))
+        await db.commit()
+    tok = token()
+    # The search watches the board but wants other roles, so only the match makes P2.
+    account, _ = await staff_with_search(
+        async_client, "disc-twin", boards=[{"ats": "greenhouse", "token": tok}], roles=["Data Scientist"],
+    )
+    p1_id, a1_id = await make_linkedin_application(
+        account.user_id, title="Senior Backend Engineer", apply_url=f"https://boards.greenhouse.io/{tok}/jobs/1201",
+    )
+    path = f"/v1/boards/{tok}/jobs"
+    vendor = Vendor()
+    vendor.routes[path] = gh([gh_job(1201)], etag=None)
+    vendor.routes[f"{path}/1201"] = lambda _r: httpx.Response(200, json=gh_job(1201))
+    now = utcnow()
+    tally = await run(vendor, now)
+    assert tally == {"polled": 1, "employer_matched": 1}
+    async with db_session() as db:
+        p2 = await db.scalar(select(HunterPosting).where(HunterPosting.user_id == account.user_id,
+                                                         HunterPosting.canonical_key == f"greenhouse:{tok}:1201"))
+        assert p2.board_id == (await board_row("greenhouse", tok)).id and p2.source_kind == "employer_match"
+        assert (await db.get(HunterApplication, a1_id)).posting_id == p2.id
+
+    # Still listed: kept open, seen again.
+    await run(vendor, now + timedelta(minutes=61))
+    async with db_session() as db:
+        p2 = await db.get(HunterPosting, p2.id)
+        assert p2.closed_at is None and p2.last_seen_at.replace(tzinfo=None) > now.replace(tzinfo=None)
+    # Gone from the listing: closed.
+    vendor.routes[path] = gh([], etag=None)
+    await run(vendor, now + timedelta(minutes=122))
+    async with db_session() as db:
+        assert (await db.get(HunterPosting, p2.id)).closed_at is not None
+        # The alias is never closed or counted as the board's: it has no board.
+        assert (await db.get(HunterPosting, p1_id)).board_id is None
 
 
 # --- the API (R79) ------------------------------------------------------------------------------

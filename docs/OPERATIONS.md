@@ -1437,6 +1437,65 @@ applies through MyGreenhouse, and what it reads waits in Suggestions. A
 worker side of these vendors (`server/hunter_worker/adapters/`) is documented
 with the worker.
 
+### Turn on the employer match
+
+The employer match (ADR-034) finds a LinkedIn or Indeed job again on the
+employer's own Greenhouse, Lever or Ashby board, and moves its application there
+so the worker can apply. It is off until `HUNTER_EMPLOYER_MATCH_ENABLED=true` is
+set in the API's `.env` and `fastapi.service` is restarted; the worker does not
+read it. It runs inside the `hunter-discovery` pass and adds no outbound host:
+the resolver probes only the Greenhouse, Lever and Ashby APIs already allowlisted,
+within `HUNTER_RESOLVER_PROBES_PER_HOUR`. The pace settings are
+`HUNTER_EMPLOYER_MATCH_PER_PASS`, `HUNTER_RESOLVER_PROBES_PER_HOUR` and
+`HUNTER_COMPANY_LOOKUP_TTL_DAYS` (`docs/CONFIGURATION.md`).
+
+Check it on one known employer before relying on it:
+
+1. Share a LinkedIn job from a company whose Greenhouse board you know lists the
+   same job, and leave the application in `discovered` or `queued`, untailored.
+2. After the next discovery pass (`HUNTER_DISCOVERY_INTERVAL_SECONDS`), the card
+   reads "LinkedIn → Greenhouse (employer site)". `GET /hunter/discovery/status`
+   counts it under `employer_match.matched_7d`, and the application's events show
+   `employer_matched`.
+3. The application's apply URL is
+   `https://boards.greenhouse.io/embed/job_app?for={token}&token={id}`, never the
+   employer's own careers page. With the worker on, open that URL from the worker
+   host (or watch the first scheduled run) and confirm it lands on Greenhouse's
+   own form. An embed URL that redirects off Greenhouse is stopped by the
+   worker's host guard and handed back to the user. That is safe, but it means
+   this employer's jobs will not auto-submit.
+
+`employer_match.unmatched` counts the jobs it could not place (`no_board`,
+`ambiguous`, or `no_match` after 3 checks); those stay for the user to submit. A
+job tailored before it was matched shows "Switch to employer site" instead of
+moving.
+
+### Let Autonomous mode create employer accounts
+
+Under Autonomous mode only, the autopilot may approve a portal-vendor job
+(Workday and the [Phase-3 portal vendors](#phase-3-portal-vendors)) and create
+its employer account itself. It never does without all of these:
+
+1. the worker running and `HUNTER_WORKER_ENABLED=true`;
+2. that vendor's portal automation fully on, with all three switches of
+   [Turn on Workday portal automation](#turn-on-workday-portal-automation): the
+   operator's `HUNTER_PORTAL_AUTOMATION_ENABLED` in both `.env` files, the user's
+   own opt-in and live 30-day consent for that vendor, and bot access on the
+   account;
+3. the vendor's consent and terms texts reviewed and their hashes in
+   `HUNTER_PORTAL_CONSENT_SHA256`
+   ([Add a reviewed consent text](#add-a-reviewed-consent-text)). Otherwise
+   account creation ends `consent_text_unrecognised`;
+4. the owner's own opt-in: in the Vault tab, under that vendor's
+   consent card, "Let Autonomous mode create employer accounts", behind a step-up,
+   accepting its separate consent text. It lasts 30 days and is dropped when that
+   vendor's portal automation is turned off or its consent lapses.
+
+New accounts are capped at `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` (3) in any rolling
+24 hours, revived accounts included. A job over the cap stays `ready_for_review`
+until the window frees or the user approves it. The automation screen lists what
+still waits for the owner.
+
 ### Load the Hunter extension
 
 `extension/hunter/` is a Manifest V3 browser extension that opens Hunter's share

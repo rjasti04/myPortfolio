@@ -24,6 +24,7 @@ from server.schemas.hunter_automation import (
     BotAccessIn,
     MoveIn,
     PortalAutomationIn,
+    PortalAutonomousIn,
     PortalVendorStatusOut,
     ResolveUncertainIn,
     StatusChecksIn,
@@ -52,9 +53,22 @@ def _vendors(profile, now) -> list[PortalVendorStatusOut]:
             consent_text=portal_vendors.VENDORS[name].consent_text,
             consent_version=portal_vendors.current_version(name),
             consent_expires_at=portal_gate.consent_expires_at(profile, name),
+            **_autonomous(profile, name),
         )
         for name in portal_vendors.CONSENTABLE
     ]
+
+
+def _autonomous(profile, name) -> dict:
+    """R19's per-vendor fields; MyGreenhouse never applies, so it has none."""
+    if name not in portal_vendors.APPLYING:
+        return {}
+    return {
+        "autonomous_enabled": portal_gate.autonomous_enabled(profile, name),
+        "autonomous_consent_text": portal_vendors.autonomous_consent_text(name),
+        "autonomous_consent_version": portal_vendors.autonomous_version(name),
+        "autonomous_expires_at": portal_gate.autonomous_expires_at(profile, name),
+    }
 
 
 async def _status(db: AsyncSession, profile) -> AutomationStatusOut:
@@ -153,6 +167,42 @@ async def set_portal_automation(
     portal_gate.record(profile, data.vendor, data.enabled, utcnow())
     write_audit(
         db, user.id, "hunter.portal.automation_changed", request,
+        details={"vendor": data.vendor, "enabled": data.enabled,
+                 "consent_version": version if data.enabled else None},
+    )
+    await db.commit()
+    return await _status(db, profile)
+
+
+@router.put("/portal-automation/autonomous", response_model=AutomationStatusOut)
+async def set_portal_autonomous(
+    data: PortalAutonomousIn,
+    request: Request,
+    user: User = Depends(require_superuser),
+    sid: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    """R19: let Autonomous mode approve `vendor` applications and create their
+    accounts by itself. Enabling needs the operator's switch, the vendor's own
+    automation available, the current autonomous consent version and a
+    step-up, spent last so a refusal costs no grant. Disabling is free."""
+    if data.vendor not in portal_vendors.APPLYING:
+        raise unprocessable("unknown_vendor")
+    version = portal_vendors.autonomous_version(data.vendor)
+    profile = await profile_service.get_or_create(db, user)
+    if data.enabled:
+        if not settings.HUNTER_PORTAL_AUTOMATION_ENABLED:
+            raise conflict("portal_automation_disabled")
+        if not portal_gate.available(profile, data.vendor, utcnow()):
+            raise conflict("portal_automation_off")
+        if data.consent_version != version:
+            raise unprocessable("portal_consent_required")
+        await step_up_service.spend_step_up(db, user, sid)
+        # The spend committed: write onto the profile as it is now.
+        await db.refresh(profile)
+    portal_gate.record_autonomous(profile, data.vendor, data.enabled, utcnow())
+    write_audit(
+        db, user.id, "hunter.portal.autonomous_changed", request,
         details={"vendor": data.vendor, "enabled": data.enabled,
                  "consent_version": version if data.enabled else None},
     )

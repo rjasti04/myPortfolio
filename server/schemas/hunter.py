@@ -460,6 +460,12 @@ class PostingOut(BaseModel):
     fit_score: Optional[int]
     fit_detail: Optional[dict[str, Any]]
     first_seen_at: Optional[datetime]
+    # The employer match (spec 2026-10-28): what it found for a LinkedIn or
+    # Indeed posting; the employer ATS it found (an aliased or `late` one);
+    # and, on a posting the match made, where the job was first seen.
+    employer_match_state: Optional[str] = None
+    employer_target: Optional[str] = None
+    found_on: Optional[str] = None
 
 
 class PostingsOut(BaseModel):
@@ -480,6 +486,10 @@ class ApplicationSummary(BaseModel):
     # How the job entered the pipeline (`postings.source` / `.source_kind`).
     source: Optional[str] = None
     source_kind: Optional[str] = None
+    # The employer match (spec 2026-10-28), as on `PostingOut`.
+    employer_match_state: Optional[str] = None
+    employer_target: Optional[str] = None
+    found_on: Optional[str] = None
     apply_url: Optional[str]
     fit_score: Optional[int]
     rewrite_level: Optional[int]
@@ -587,6 +597,11 @@ class ApproveIn(BaseModel):
         default_factory=list
     )
     version: Optional[int] = None
+
+
+class EmployerSwitchIn(BaseModel):
+    # The version the user saw (spec 2026-10-28, R14); a stale one is 409.
+    version: int
 
 
 class AppliedIn(BaseModel):

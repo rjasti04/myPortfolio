@@ -20,7 +20,8 @@ from server.models.hunter import (
     HunterProfile,
     HunterStatusSuggestion,
 )
-from server.services.hunter import autopilot, budget
+from server.config import settings
+from server.services.hunter import autopilot, budget, portal_accounts, portal_gate, portal_vendors
 from tests.backend.hunter_automation_helpers import (
     EMPLOYER_URL,
     MONDAY_10,
@@ -39,6 +40,8 @@ from tests.backend.hunter_helpers import (
     make_master,
     stub_converse,
 )
+from tests.backend.hunter_portal_helpers import WORKDAY_URL as PORTAL_URL
+from tests.backend.hunter_portal_helpers import make_portal_account, open_gate
 
 NOW = MONDAY_10
 AUTO = {"apply_mode": "auto_all", "auto_mode_confirmed_at": NOW - timedelta(days=1), "warmup_remaining": 0}
@@ -683,3 +686,223 @@ def test_the_claim_log_bounds_the_id():
     assert entry["id"] == "c" * 64
     (entry,) = autopilot.claim_log([{"id": None, "text": "t", "reason": "r"}])
     assert entry["id"] == ""
+
+
+# --- spec 2026-10-28, R18-R20: Autonomous portal approval ----------------------------------
+
+PORTAL_PACKAGE = {"target": "workday", "apply_url": PORTAL_URL, "fit_score": 90}
+
+
+def _autonomous_entry(at=NOW, version=None) -> dict:
+    return {"enabled": True, "autonomous_version": version or portal_vendors.autonomous_version("workday"),
+            "autonomous_at": at.isoformat()}
+
+
+async def _portal_user(async_client, monkeypatch, label, *, mode="autonomous", opted_in=True, **entry):
+    """An autonomous user past warm-up, with Workday automation open and
+    (unless `opted_in` is False) the Autonomous opt-in for Workday."""
+    enable_worker(monkeypatch)
+    account = await _auto_user(async_client, label, **{**AUTONOMOUS, "apply_mode": mode},
+                               contact_email="ada.auto@example.com")
+    await open_gate(monkeypatch, account.user_id)
+    if opted_in:
+        await set_profile(account.user_id, portal_automation={"workday": _autonomous_entry(**entry)})
+    return account
+
+
+async def _accounts_of(user_id) -> list[HunterPortalAccount]:
+    async with db_session() as db:
+        return list((await db.execute(
+            select(HunterPortalAccount).where(HunterPortalAccount.user_id == user_id)
+        )).scalars())
+
+
+async def _auto_approved(application_id) -> HunterApplicationEvent:
+    async with db_session() as db:
+        return await db.scalar(select(HunterApplicationEvent).where(
+            HunterApplicationEvent.application_id == application_id,
+            HunterApplicationEvent.event_type == "auto_approved",
+        ))
+
+
+@pytest.mark.asyncio
+async def test_autonomous_portal_account_active_schedules_the_portal_bot(async_client, monkeypatch):
+    account = await _portal_user(async_client, monkeypatch, "auto-portal-active")
+    account_id = await make_portal_account(account.user_id, state="active")
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    assert await _reason(account.user_id, application_id) is None
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "scheduled" and application.executor == "portal_bot"
+    assert application.approved_by == "system" and application.portal_account_id == account_id
+    assert application.approved_snapshot_sha256 == application.package_sha256 and application.scheduled_at
+    assert application.apply_mode_at_decision == "autonomous"
+    event = await _auto_approved(application_id)
+    assert event.actor == "system" and event.details["executor"] == "portal_bot"
+    assert event.details["autonomous"] is True
+    assert len(await _accounts_of(account.user_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_autonomous_portal_account_created_then_verified_is_scheduled(async_client, monkeypatch):
+    account = await _portal_user(async_client, monkeypatch, "auto-portal-create")
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "awaiting_verification"
+    assert application.block_reason == "portal_account_pending" and application.executor == "portal_bot"
+    assert application.approved_by == "system" and application.approved_at is not None
+    assert application.approved_snapshot_sha256 == application.package_sha256
+    (created,) = await _accounts_of(account.user_id)
+    assert created.origin == "bot_created" and created.state == "pending_creation"
+    assert created.login_email == "ada.auto@example.com" and application.portal_account_id == created.id
+    assert (await _auto_approved(application_id)).details["executor"] == "portal_bot"
+    trail = await events(application_id)
+    assert ("transition", "awaiting_verification", "system", "portal_account_pending") in trail
+
+    # Nothing is scheduled while the account is not active.
+    await autopilot.promote_verified(db_session, NOW)
+    assert (await _app(application_id)).status == "awaiting_verification"
+
+    # The worker creates it, the verification mail confirms it, the autopilot schedules.
+    async with db_session() as db:
+        row = await db.get(HunterPortalAccount, created.id)
+        assert await portal_accounts.mark_created(db, row, {"consent_text_sha256": "a" * 64, "fields_used": ["email"]},
+                                                  NOW)
+        assert row.state == "awaiting_verification"
+        row.state = "active"
+        await db.commit()
+    await autopilot.promote_verified(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "scheduled" and application.executor == "portal_bot"
+    assert application.scheduled_at is not None and application.portal_account_id == created.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["no_opt_in", "stale_version", "lapsed", "vendor_gate_closed", "operator_switch"])
+async def test_autonomous_portal_needs_its_own_opt_in(async_client, monkeypatch, case):
+    entry = {}
+    if case == "stale_version":
+        entry = {"version": "2026-10-01.00000000"}
+    elif case == "lapsed":
+        entry = {"at": NOW - timedelta(days=30, seconds=1)}
+    account = await _portal_user(async_client, monkeypatch, f"auto-portal-{case}", opted_in=case != "no_opt_in",
+                                 **entry)
+    if case == "vendor_gate_closed":
+        await set_profile(account.user_id, portal_consent_at=NOW - timedelta(days=60))
+    elif case == "operator_switch":
+        monkeypatch.setattr(settings, "HUNTER_PORTAL_AUTOMATION_ENABLED", False)
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    assert await _reason(account.user_id, application_id) == "no_executor"
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(application_id)).status == "ready_for_review"
+    assert await _accounts_of(account.user_id) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["auto_all", "auto_strong"])
+async def test_auto_all_portal_still_waits(async_client, monkeypatch, mode):
+    """R18: only `autonomous` routes a portal job by itself, even with every opt-in given."""
+    account = await _portal_user(async_client, monkeypatch, f"auto-portal-{mode}", mode=mode)
+    await make_portal_account(account.user_id, state="active")
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    assert await _reason(account.user_id, application_id) == "no_executor"
+    await autopilot.auto_approve(db_session, NOW)
+    application = await _app(application_id)
+    assert application.status == "ready_for_review" and application.approved_by is None
+
+
+@pytest.mark.asyncio
+async def test_autonomous_account_cap(async_client, monkeypatch):
+    monkeypatch.setattr(settings, "HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY", 2)
+    account = await _portal_user(async_client, monkeypatch, "auto-portal-cap")
+    # Two accounts created today (local day: UTC here), one yesterday that no longer counts.
+    for host, created_at in (("one", NOW - timedelta(hours=1)), ("two", NOW - timedelta(hours=2)),
+                             ("old", NOW - timedelta(days=1, hours=1))):
+        await make_portal_account(account.user_id, state="active", tenant_host=f"{host}.wd1.myworkdayjobs.com",
+                                  created_at=created_at)
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    # An account already there needs no new one, so the cap does not hold it.
+    existing_id = await make_package(
+        account.user_id, target="workday", fit_score=90,
+        apply_url="https://one.wd1.myworkdayjobs.com/en-US/External/job/Austin/Engineer_R2",
+    )
+    await autopilot.auto_approve(db_session, NOW)
+    held = await _app(application_id)
+    assert held.status == "ready_for_review" and held.approved_by is None
+    assert (await _app(existing_id)).status == "scheduled"
+    assert len(await _accounts_of(account.user_id)) == 3
+    # Warm-up is not touched by a system approval.
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        assert profile.warmup_remaining == 0
+        # The cap is a named brake of its own (R20).
+        held = await db.get(HunterApplication, application_id)
+        assert await autopilot.auto_approve_reason(db, profile, held, NOW) == "account_cap"
+        assert await autopilot.auto_approve_reason(db, profile, held, NOW + timedelta(days=1)) is None
+
+    # The next local day has room again.
+    await autopilot.auto_approve(db_session, NOW + timedelta(days=1))
+    assert (await _app(application_id)).status == "awaiting_verification"
+    assert len(await _accounts_of(account.user_id)) == 4
+
+
+@pytest.mark.asyncio
+async def test_autonomous_account_cap_counts_a_revived_tombstone(async_client, monkeypatch):
+    """R20: bringing a forgotten account's tombstone back is a creation. The row
+    keeps its first `created_at`, so the cap counts the creation ledger (the
+    `hunter.vault.account_created` audit row every creation writes)."""
+    from server.services.hunter import common
+
+    monkeypatch.setattr(settings, "HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY", 1)
+    account = await _portal_user(async_client, monkeypatch, "auto-portal-revive")
+    tombstone_id = await make_portal_account(
+        account.user_id, state="purged", password=None, created_at=NOW - timedelta(days=30),
+    )
+    revived_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    monkeypatch.setattr(common, "utcnow", lambda: NOW)  # the audit row's clock, as the pass's
+    await autopilot.auto_approve(db_session, NOW)
+    assert (await _app(revived_id)).status == "awaiting_verification"
+    [revived] = await _accounts_of(account.user_id)
+    assert revived.id == tombstone_id and revived.state == "pending_creation"
+
+    # An hour on, a job on another tenant: the revival was the window's one account.
+    other_id = await make_package(
+        account.user_id, target="workday", fit_score=90,
+        apply_url="https://two.wd1.myworkdayjobs.com/en-US/External/job/Austin/Engineer_R2",
+    )
+    await autopilot.auto_approve(db_session, NOW + timedelta(hours=1))
+    held = await _app(other_id)
+    assert held.status == "ready_for_review" and held.approved_by is None
+    assert len(await _accounts_of(account.user_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_autonomous_account_cap_is_a_rolling_window(async_client, monkeypatch):
+    """R20: the window is the last 24 hours, not the pace's local day, so
+    moving the pace's timezone to one whose midnight just passed opens no
+    fresh allowance."""
+    monkeypatch.setattr(settings, "HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY", 1)
+    account = await _portal_user(async_client, monkeypatch, "auto-portal-tz")
+    await make_portal_account(account.user_id, tenant_host="one.wd1.myworkdayjobs.com",
+                              created_at=NOW - timedelta(hours=2))
+    # 10:00 UTC is midnight in Kiritimati (UTC+14): its local day began after that account.
+    await set_profile(account.user_id, pace_timezone="Pacific/Kiritimati")
+    application_id = await make_package(account.user_id, **PORTAL_PACKAGE)
+    await autopilot.auto_approve(db_session, NOW)
+    held = await _app(application_id)
+    assert held.status == "ready_for_review" and held.approved_by is None
+
+    # 23 hours on, the account is 25 hours old: the window has room.
+    await autopilot.auto_approve(db_session, NOW + timedelta(hours=23))
+    assert (await _app(application_id)).status == "awaiting_verification"
+
+
+def test_autonomous_gate_is_per_vendor(monkeypatch):
+    monkeypatch.setattr(settings, "HUNTER_PORTAL_AUTOMATION_ENABLED", True)
+    profile = HunterProfile(
+        portal_automation={"workday": _autonomous_entry()}, portal_consent_at=NOW,
+        portal_consent_version=portal_gate.CURRENT_PORTAL_CONSENT_VERSION,
+    )
+    assert portal_gate.autonomous_accounts_available(profile, "workday", NOW) is True
+    assert portal_gate.autonomous_accounts_available(profile, "icims", NOW) is False

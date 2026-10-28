@@ -330,8 +330,22 @@ HUNTER_LEASE_SECONDS = _env_int("HUNTER_LEASE_SECONDS", 90)
 HUNTER_MAX_ATTEMPTS = _env_int("HUNTER_MAX_ATTEMPTS", 3)
 HUNTER_AUTOPILOT_INTERVAL_SECONDS = _env_int("HUNTER_AUTOPILOT_INTERVAL_SECONDS", 30)
 HUNTER_DISCOVERY_INTERVAL_SECONDS = _env_int("HUNTER_DISCOVERY_INTERVAL_SECONDS", 300)
-HUNTER_AUTO_ENRICH_INTERVAL_SECONDS = _env_int("HUNTER_AUTO_ENRICH_INTERVAL_SECONDS", 300)
 HUNTER_DISCOVERY_MAX_NEW_PER_DAY = _env_int("HUNTER_DISCOVERY_MAX_NEW_PER_DAY", 50)
+# The employer match (spec 2026-10-28, R4, R8): off by default. On, each
+# discovery pass looks up to PER_PASS LinkedIn/Indeed postings up on the
+# employer's own ATS; the company-name resolver spends at most
+# PROBES_PER_HOUR vendor requests an hour and keeps an answer for TTL_DAYS.
+HUNTER_EMPLOYER_MATCH_ENABLED = _env_flag("HUNTER_EMPLOYER_MATCH_ENABLED")
+HUNTER_EMPLOYER_MATCH_PER_PASS = _env_int("HUNTER_EMPLOYER_MATCH_PER_PASS", 10)
+HUNTER_RESOLVER_PROBES_PER_HOUR = _env_int("HUNTER_RESOLVER_PROBES_PER_HOUR", 60)
+HUNTER_COMPANY_LOOKUP_TTL_DAYS = _env_int("HUNTER_COMPANY_LOOKUP_TTL_DAYS", 30)
+# LinkedIn guest-page enrichment (spec 2026-10-28, R16): one attempt per
+# posting ever, and at most this many attempts an hour.
+HUNTER_ENRICH_PER_HOUR = _env_int("HUNTER_ENRICH_PER_HOUR", 30)
+# Autonomous mode may create employer portal accounts itself behind a
+# per-vendor opt-in (spec 2026-10-28, R18-R20): at most this many in any rolling
+# 24 hours (not a calendar or local day, which the user's pace timezone could shift).
+HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY = _env_int("HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY", 3)
 HUNTER_PORTAL_STATUS_INTERVAL_HOURS = _env_int("HUNTER_PORTAL_STATUS_INTERVAL_HOURS", 12)
 # How long an auto mode's consent lasts before the user must confirm it again (R61).
 HUNTER_CONSENT_MAX_AGE_DAYS = _env_int("HUNTER_CONSENT_MAX_AGE_DAYS", 30)

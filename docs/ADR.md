@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**034** — append the record at the end of the file and add its row above. The
+**035** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -44,13 +44,14 @@ superseded` section, and cut the body back to a summary.
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
 | 026 | Roles for the admin panel | Amended |
-| 027 | Hunter, a job-application copilot for staff users | Amended |
+| 027 | Hunter, a job-application copilot for staff users | Amended (see ADR-034) |
 | 028 | Hunter's browser worker holds no API credential | Accepted |
 | 029 | Hunter's browser extension holds no credential | Accepted |
 | 030 | Hunter users may run Hunter on their own Bedrock API key | Accepted |
 | 031 | Hunter users may set parse and tailoring output-token limits | Accepted |
 | 032 | Autonomous mode may auto-submit unverified L3 claims, logged | Accepted |
 | 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
+| 034 | Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS | Accepted |
 
 ---
 
@@ -759,7 +760,7 @@ drifts from `index.html`.
 
 ## ADR-027: Hunter, a job-application copilot for staff users
 
-**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029.
+**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029. ADR-034 amends its LinkedIn guest-GET, egress and auto-approval statements for the employer match.
 
 ### Context
 The owner asked for a tool that does the repeatable work of a job search for
@@ -788,7 +789,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   user chose, at a pace the user set (ADR-028). It is delivered dark: until
   `HUNTER_WORKER_ENABLED` is set the automatic modes still answer 409
   `phase_unavailable`. No code path signs in to, scrapes or submits on LinkedIn
-  or Indeed, and nothing evades detection.
+  or Indeed, and nothing evades detection. (A LinkedIn or Indeed job may now be
+  applied to on the employer's own ATS instead; see ADR-034.)
 - **Rewrite levels 0-3, held by a deterministic verifier.** L0 sends the master
   byte for byte. L1 only selects and reorders its sentences, with no model
   call. L2 rewrites, with every bullet citing its source. L3 may add claims,
@@ -823,7 +825,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   rather than one secret per credential.
 - **Human-gated by default**, because LinkedIn's and Indeed's terms forbid
   bots, Workday's restrict automation, and a submitted application cannot be
-  taken back. The user stays the one making every claim.
+  taken back. The user stays the one making every claim. (Autonomous mode may
+  now approve portal-vendor jobs behind a per-vendor opt-in; see ADR-034.)
 - **The superuser gate rather than a new grant** keeps one role model
   (ADR-026). Whether the vault and the mailbox deserve a grant of their own is
   an open question for the owner.
@@ -858,7 +861,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   text-only interview practice, cited company briefs, H-1B / LCA sponsor data
   loaded by an operator CLI, translation and LinkedIn text, each AI output
   checked deterministically. The one new egress is Wikipedia's REST summary,
-  behind `HUNTER_WIKIPEDIA_ENABLED`; `hunter.html`'s CSP and the SPA are
+  behind `HUNTER_WIKIPEDIA_ENABLED` (ADR-034's employer match adds no host:
+  it probes only the Greenhouse, Lever and Ashby APIs already allowlisted); `hunter.html`'s CSP and the SPA are
   unchanged. Nine tables join the `hunter` schema (26), all forbidden to
   `hunter_worker`, and no dependency is added.
 
@@ -1217,3 +1221,126 @@ and must not change the SPA's CSP.
 - One more deliberately anonymous endpoint, listed in `docs/SECURITY.md`.
 - The standalone app pages (`ucl.html`, `worldcup.html`) are excluded: they load
   neither the bootstrap nor `site-theme.js`.
+
+## ADR-034: Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS
+
+**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phase A of the plan)
+
+### Context
+Almost every job on the owner's Hunter board came from a LinkedIn alert email
+(`target: linkedin`), so the owner had to submit each one himself: ADR-027 never
+lets Hunter sign in to, scrape or submit on LinkedIn or Indeed. Most of those jobs
+are also posted on the employer's own Greenhouse, Lever, Ashby or Workday board,
+where the browser worker (ADR-028) can apply. Yet `hunter.boards` stayed empty
+unless a user typed board tokens into a search, `links.classify` threw away the
+board name in every link, and an application's `target` never changed after
+intake. Even in Autonomous mode the autopilot never approved a portal-vendor job.
+Separately, `enrichment.py` broke Hunter's own rules: it spoofed a Chrome user
+agent, made raw httpx requests outside the SSRF guard, retried on a timer and
+logged its transitions as `actor="user"`. The plan is
+`.claude/intents/2026-10-28-hunter-employer-match.md` and
+`.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phase A.
+
+### Decision
+- **The LinkedIn and Indeed refusal stands.** No bot, no sign-in, no Easy Apply,
+  no reading of pages by the extension (ADR-029 is unchanged), and no detection
+  evasion. A LinkedIn or Indeed job reaches automation only by being found again
+  on the employer's own ATS.
+- **Boards are harvested.** Every Greenhouse, Lever or Ashby link Hunter takes in
+  (pasted, from an alert, from a board poll) creates or keeps one shared
+  `hunter.boards` row and one `hunter.user_boards` row for that user
+  (`board_registry.harvest`). EU Greenhouse boards are skipped, since their list
+  host is not allowlisted. A company-to-board resolver (`board_resolver.py`) tries
+  up to three slugs from the company name on the already-allowlisted Greenhouse,
+  Lever and Ashby board APIs, through the guarded fetch, under
+  `HUNTER_RESOLVER_PROBES_PER_HOUR`. It caches every answer, globally, in
+  `hunter.company_lookups` for `HUNTER_COMPANY_LOOKUP_TTL_DAYS`.
+- **The employer match** (`employer_match.py`, behind
+  `HUNTER_EMPLOYER_MATCH_ENABLED`, off by default) runs in each discovery pass
+  after the board polls. It checks up to `HUNTER_EMPLOYER_MATCH_PER_PASS`
+  LinkedIn/Indeed postings and creates the employer's posting (P2,
+  `source_kind='employer_match'`). The LinkedIn posting (P1) stays behind as an
+  alias through the existing, previously unused `postings.duplicate_of_id`, and
+  intake follows that alias one hop.
+  - Only an application in `discovered`, `needs_input`, or `queued` with no
+    document is moved: one compare-and-set UPDATE on `(id, user_id, version,
+    status, document_id IS NULL)` moves it onto P2 and queues it. A miss rolls
+    back with nothing kept.
+  - A `ready_for_review` application never approved or clicked is `late`. The
+    twin is recorded on P1 (`employer_twin`), and the review card offers "Switch
+    to employer site" (`POST /hunter/applications/{id}/employer-switch`), which
+    re-queues it with the package cleared. In Autonomous mode the match pass
+    makes that switch itself.
+  - Scheduled or later applications are never moved. A user who already has P2
+    gets A1 `skipped` as `duplicate_posting`, never a second application.
+- **The wrong-employer guard.** A wrong match means an automatic application to
+  the wrong employer, so a twin must prove itself:
+  - a Greenhouse board counts only when its board name keys to P1's company;
+  - a guessed Lever or Ashby board, and a followed one too (its key comes only from
+    the slug), counts only with a unique title match, compatible locations and
+    the company named in the twin's description;
+  - a direct twin from LinkedIn's offsite apply link is trusted only when its
+    board is already followed from another job, or its company keys to the
+    LinkedIn company, or its description names that company;
+  - a Workday tenant is never guessed. Only one Hunter has already seen is used.
+- **Greenhouse's apply URL is Greenhouse's own embed form**
+  (`boards.greenhouse.io/embed/job_app?for={token}&token={id}`), not the listing's
+  `absolute_url`. That URL is often the employer's careers page, which no executor
+  automates. Discovery's Greenhouse parser stores the embed URL too.
+- **LinkedIn's offsite apply link** is read from the one guest GET the original Hunter
+  spec's R15 already allows. It is parsed, never fetched or followed. Hunter rebuilds it from
+  the classified link, so the raw URL is never stored.
+- **R78 is amended.** A matched alert job is queued and follows the user's apply
+  mode. An alert's title, company and location are read from the email itself
+  (`mail_rules` / `alerts.extract_jobs`) before any LinkedIn request. An alert job
+  gets at most one honest guarded guest GET, and only after the match.
+- **Enrichment is brought back in line.** It fetches only through the guarded
+  fetch with Hunter's own user agent, makes one attempt per job ever, stops the
+  sweep on the first 999, 429 or 403, is held to `HUNTER_ENRICH_PER_HOUR`, logs as
+  actor `system` and writes no placeholder title or company. It runs only inside
+  the discovery pass, after the match; the `hunter-auto-enrich` loop is gone.
+- **R63/R95 are amended for `autonomous` only.** With a per-vendor "Let Autonomous
+  mode create employer accounts" opt-in, Autonomous mode may approve portal-vendor
+  jobs and create their employer accounts itself. The opt-in has its own consent
+  text and version, needs a step-up and lasts 30 days. It is dropped when that
+  vendor's portal automation is disabled or its consent has lapsed. New accounts
+  are capped at `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` in any rolling 24 hours, and a
+  revived (previously forgotten) account counts. `auto_strong` and `auto_all`
+  still leave portal jobs to the user.
+
+### Rationale
+- **Moving the application, not retargeting the posting in place.** Retargeting
+  would leave LinkedIn's `external_id` in front of discovery closure, mail
+  matching, the broker's Greenhouse sync and the ghost repost check. The alias
+  reuses `UNIQUE(user_id, canonical_key)` for dedupe.
+- **Moving only before tailoring.** `tailor.package_sha256` does not hash the
+  destination, and a package tailored for LinkedIn has no answers for the ATS
+  form's questions. Moving an approved package would carry it to a form it was
+  never built for.
+- **A LinkedIn bot was rejected again.** It was the owner's first choice in the
+  original plan and is still declined: LinkedIn's terms (§8.2) and the account
+  bans.
+- **Open-web crawling was rejected.** Scraping search engines or fetching career
+  sites brings back the SSRF exposure and cost the 2026-10-03 intent ruled out.
+  The resolver probes only hosts already on the allowlist.
+- **Guessing Workday tenants was rejected.** A tenant name cannot be confirmed
+  from a company name, and a wrong one is the wrong employer.
+- **A separate Autonomous opt-in.** The existing Workday consent covers only
+  accounts "you approve an application for". New wording needs its own consent,
+  and keeping it separate leaves every existing consent valid.
+
+### Consequences
+- Vendor APIs rate-limit the match: a 429 ends the pass's resolving, and the
+  probe budget can defer a lookup to a later pass.
+- Alert hints depend on LinkedIn's and Indeed's email layouts, which drift. A
+  layout Hunter does not recognise falls back to the URL alone.
+- The Workday adapter has still run only against fixtures. The first live tenant
+  that Autonomous mode creates an account on is the real test.
+- Alembic revision `f6a7b8c9d0e1` adds `hunter.user_boards` and
+  `hunter.company_lookups` (29 tables in the schema), both forbidden to
+  `hunter_worker`. It also adds `boards.origin` and the `postings.employer_*`
+  columns. `applications.enrich_next_at` and `profiles.enrich_retry_minutes` are
+  no longer read or written.
+- Phase A adds no egress host. The resolver and the match call only the
+  Greenhouse, Lever and Ashby APIs and the LinkedIn guest page already in
+  `docs/SECURITY.md`'s egress table.

@@ -25,8 +25,22 @@ class SearchDiscoveryOut(BaseModel):
     last_matched_at: Optional[datetime]
 
 
+class EmployerMatchStatusOut(BaseModel):
+    """The employer match for the caller's LinkedIn and Indeed jobs (spec
+    2026-10-28): moved to the employer's own ATS in the last 7 days; still to
+    be checked; found but already tailored for LinkedIn (`late`); and the ones
+    it could not place, which stay for the user to submit."""
+
+    enabled: bool
+    matched_7d: int = 0
+    pending: int = 0
+    late: int = 0
+    unmatched: int = 0
+
+
 class DiscoveryStatusOut(BaseModel):
     items: list[SearchDiscoveryOut]
+    employer_match: Optional[EmployerMatchStatusOut] = None
 
 
 class PollNowOut(BaseModel):

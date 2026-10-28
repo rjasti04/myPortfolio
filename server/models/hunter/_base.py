@@ -115,6 +115,11 @@ APPLICATION_STATUSES = (
 )
 OUTCOME_STATUSES = ("submitted", "responded", "interviewing", "offer", "rejected", "withdrawn")
 EXECUTORS = ("user", "form_bot", "portal_bot")
+# Employer match (spec 2026-10-28, R8-R12): what the match pass found for a
+# LinkedIn or Indeed posting, and how a user came to know a board.
+EMPLOYER_MATCH_STATES = ("unchecked", "matched", "duplicate", "late", "no_board", "no_match", "ambiguous")
+BOARD_ORIGINS = ("search", "harvested", "resolved", "manual", "directory_match", "search_api")
+COMPANY_LOOKUP_STATUSES = ("found", "none", "error")
 
 
 def in_list(column: str, values) -> str:

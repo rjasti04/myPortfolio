@@ -45,8 +45,14 @@ from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterBoard, HunterPosting, HunterProfile, HunterSearch
 from server.models.user import User
 from server.schemas.hunter import BOARD_TOKEN_PATTERN, SearchCriteria
-from server.schemas.hunter_discovery import DiscoveryStatusOut, PollNowOut, SearchDiscoveryOut
-from server.services.hunter import budget, fit, links, pace, postings
+from server.schemas.hunter_discovery import (
+    DiscoveryStatusOut,
+    EmployerMatchStatusOut,
+    PollNowOut,
+    SearchDiscoveryOut,
+)
+from server.services.hunter import board_registry, budget, fit, links, pace, postings
+from server.services.hunter.board_registry import board_key  # noqa: F401 - re-exported
 from server.services.hunter.common import as_utc, conflict, dialect_insert, too_many, utcnow, write_audit
 from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get, loggable
 
@@ -77,10 +83,6 @@ class Interest:
     user: User
     profile: Optional[HunterProfile]
     criteria: SearchCriteria
-
-
-def board_key(ats: str, region: str, token: str) -> tuple[str, str, str]:
-    return ats, region or "global", (token or "").lower()
 
 
 async def interests(db, user_id=None) -> list[Interest]:
@@ -141,7 +143,7 @@ async def register_boards(db, found: list[Interest], now: datetime) -> int:
             .values(
                 id=uuid.uuid4(), ats=ats, region=region, board_token=token, company_name=token,
                 company_key=links.company_key(token), next_poll_at=now, consecutive_failures=0,
-                created_at=now, updated_at=now,
+                origin="search", created_at=now, updated_at=now,
             )
             .on_conflict_do_nothing()
         )
@@ -262,8 +264,10 @@ def _greenhouse(board: HunterBoard, data: Any) -> list[Listed]:
         try:
             link = links.classify(f"https://{host}/{board.board_token}/jobs/{job['id']}")
             description = postings._from_greenhouse(job)
+            # The vendor's own form, not `absolute_url` - often the employer's
+            # careers page embedding it, which no executor automates (R15).
             found.append(Listed(
-                link, description, _https(job.get("absolute_url"), link.canonical_url),
+                link, description, board_registry.vendor_apply_url(link),
                 _when(job.get("first_published") or job.get("updated_at")),
                 job.get("company_name") if isinstance(job.get("company_name"), str) else None,
             ))
@@ -649,9 +653,20 @@ async def run_pass(session_factory: Callable, now: Optional[datetime] = None, tr
             logger.error("hunter_discovery_board_error", board_id=str(board_id), error=type(exc).__name__)
         tally[outcome] = tally.get(outcome, 0) + 1
     try:
+        # After the polls, so a twin listed this pass is found (spec 2026-10-28, R8);
+        # before enrichment, so a matched job is never sent to LinkedIn for its text.
+        from server.services.hunter import employer_match
+
+        matched = await employer_match.run(session_factory, now, transport=transport, resolver=resolver)
+        for outcome, count in matched.items():
+            key = f"employer_{outcome}"
+            tally[key] = tally.get(key, 0) + count
+    except Exception as exc:  # noqa: BLE001 - one bad match pass must not fail the pass
+        logger.error("hunter_discovery_employer_match_error", error=type(exc).__name__)
+    try:
         from server.services.hunter import enrichment as enrichment_service
 
-        await enrichment_service.auto_enrich_sweep(session_factory)
+        await enrichment_service.auto_enrich_sweep(session_factory, transport=transport, resolver=resolver)
     except Exception as exc:  # noqa: BLE001 - one bad sweep must not fail the pass
         logger.error("hunter_discovery_auto_enrich_error", error=type(exc).__name__)
     return tally
@@ -762,7 +777,43 @@ async def status(db, user: User) -> DiscoveryStatusOut:
             daily_cap=search.max_new_per_day,
             last_matched_at=search.last_matched_at,
         ))
-    return DiscoveryStatusOut(items=items)
+    return DiscoveryStatusOut(items=items, employer_match=await employer_match_status(db, user, now))
+
+
+# The employer match gives up on a `no_match` after this many checks
+# (`employer_match`, R8); before that it is still pending.
+EMPLOYER_MATCH_CHECKS = 3
+
+
+async def employer_match_status(db, user: User, now: datetime) -> EmployerMatchStatusOut:
+    """Counts over the caller's LinkedIn and Indeed postings by match state."""
+    rows = (
+        await db.execute(
+            select(
+                HunterPosting.employer_match_state,
+                HunterPosting.employer_checks >= EMPLOYER_MATCH_CHECKS,
+                HunterPosting.employer_checked_at >= now - timedelta(days=7),
+                func.count(),
+            )
+            .where(HunterPosting.user_id == user.id, HunterPosting.target.in_(("linkedin", "indeed")))
+            .group_by(
+                HunterPosting.employer_match_state,
+                HunterPosting.employer_checks >= EMPLOYER_MATCH_CHECKS,
+                HunterPosting.employer_checked_at >= now - timedelta(days=7),
+            )
+        )
+    ).all()
+    out = EmployerMatchStatusOut(enabled=settings.HUNTER_EMPLOYER_MATCH_ENABLED)
+    for state, spent, recent, count in rows:
+        if state == "matched" and recent:
+            out.matched_7d += count
+        elif state == "unchecked" or (state == "no_match" and not spent):
+            out.pending += count
+        elif state == "late":
+            out.late += count
+        elif state in ("no_board", "ambiguous") or (state == "no_match" and spent):
+            out.unmatched += count
+    return out
 
 
 async def poll_now(db, user: User, search_id, request=None) -> PollNowOut:

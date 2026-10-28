@@ -90,20 +90,20 @@ describe('profile form (R38)', () => {
     const alerts = root.querySelector('[name="jobs_per_day_alerts"]');
     const autoEnrich = root.querySelector('[name="auto_enrich_enabled"]');
     const batchSize = root.querySelector('[name="enrich_batch_size"]');
-    const retryMin = root.querySelector('[name="enrich_retry_minutes"]');
 
-    assert.ok(searches && alerts && autoEnrich && batchSize && retryMin);
+    assert.ok(searches && alerts && autoEnrich && batchSize);
+    // Spec 2026-10-28, R17: the retry cadence is gone; the server ignores it.
+    assert.equal(root.querySelector('[name="enrich_retry_minutes"]'), null);
+    assert.doesNotMatch(root.textContent, /Auto-fill retry every/);
     assert.equal(searches.value, '10');
     assert.equal(alerts.value, '10');
     assert.equal(autoEnrich.checked, false);
     assert.equal(batchSize.value, '20');
-    assert.equal(retryMin.value, '60');
 
     searches.value = '15';
     alerts.value = '5';
     autoEnrich.checked = true;
     batchSize.value = '25';
-    retryMin.value = '120';
 
     submit(root.querySelector('form'));
     await settle();
@@ -113,7 +113,7 @@ describe('profile form (R38)', () => {
     assert.equal(sent.jobs_per_day_alerts, 5);
     assert.equal(sent.auto_enrich_enabled, true);
     assert.equal(sent.enrich_batch_size, 25);
-    assert.equal(sent.enrich_retry_minutes, 120);
+    assert.equal(Object.hasOwn(sent, 'enrich_retry_minutes'), false, 'R17: no retry cadence is sent');
   });
 
   it('keeps the no-reply and follow-up windows, and the pace limits, with no Phase 2 marker (R84)', async () => {

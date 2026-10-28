@@ -30,6 +30,11 @@ V3 extension (`extension/hunter/`). Phase 3 (ADR-029) adds:
 - H-1B / LCA sponsor data from public USCIS and DOL files;
 - translation and LinkedIn-ready profile text.
 
+Hunter also matches LinkedIn and Indeed jobs to the same job on the employer's
+Greenhouse, Lever, Ashby or Workday board and, in Autonomous mode, applies
+there (portal accounts sit behind a per-vendor opt-in). It never automates
+LinkedIn or Indeed.
+
 In Profile → "AI model" a staff user can also save their own Amazon Bedrock API
 keys (label, region, model id), each probed before it is saved, and pick the
 active one; the default is the System key — the instance role plus
@@ -117,18 +122,19 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 27 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 29 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
-│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys)
+│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
+│   │                            #   employer match: board_registry, board_resolver, employer_match)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (28 revisions, single head; head b2c3d4e5f6a7 adds hunter intake caps and auto-enrich)
+│   ├── alembic/                 # Migrations (32 revisions, single head; head f6a7b8c9d0e1 adds hunter employer match)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)

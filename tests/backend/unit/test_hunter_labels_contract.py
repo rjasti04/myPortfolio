@@ -14,7 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from server.models.hunter._base import APPLICATION_STATUSES, APPLY_MODES, TARGETS
+from server.models.hunter._base import (
+    APPLICATION_STATUSES,
+    APPLY_MODES,
+    BOARD_ORIGINS,
+    EMPLOYER_MATCH_STATES,
+    TARGETS,
+)
 from server.models.hunter.mail import MAIL_CLASSES, MAIL_PROVIDERS
 from server.models.hunter.vault import PORTAL_STATES
 from server.services.hunter.lifecycle import INACTIVE
@@ -77,6 +83,8 @@ def test_every_error_code_the_server_raises_has_a_message():
     ("PORTAL_STATES", PORTAL_STATES),
     ("POSTING_SOURCES", POSTING_SOURCES),
     ("POSTING_VIAS", POSTING_VIAS),
+    ("EMPLOYER_MATCH_STATES", EMPLOYER_MATCH_STATES),
+    ("BOARD_ORIGINS", BOARD_ORIGINS),
 ])
 def test_every_server_enum_value_has_a_label(name, server_values):
     missing = set(server_values) - js_keys(LABELS, name)
@@ -103,6 +111,16 @@ def test_every_block_reason_has_a_label():
     server |= set(re.findall(r'block_reason="([a-z_]+)"', text))
     server |= {"ai_budget_exhausted", "ai_busy"}  # chosen by exception type
     assert "jd_text_required" in server
+    assert not server - js_keys(LABELS, "BLOCK_REASONS")
+
+
+def test_every_employer_match_block_reason_has_a_label():
+    """The employer match skips a LinkedIn application whose job is already on
+    the board from the employer's site (spec 2026-10-28, R12, R22)."""
+    text = source("employer_match.py")
+    server = set(re.findall(r'^DUPLICATE_POSTING = "([a-z_]+)"$', text, re.M))
+    server |= set(re.findall(r'block_reason="([a-z_]+)"', text))
+    assert server == {"duplicate_posting"}
     assert not server - js_keys(LABELS, "BLOCK_REASONS")
 
 
