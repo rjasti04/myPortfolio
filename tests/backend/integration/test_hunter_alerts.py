@@ -151,6 +151,30 @@ async def test_an_indeed_alert(async_client, fetched):
 
 
 @pytest.mark.asyncio
+async def test_the_board_list_says_how_each_job_arrived(async_client, fetched):
+    """Source attribution R1: an alert's job and a pasted link list with their
+    posting's `source` / `source_kind`."""
+    account = await _setup(async_client, "alert-source")
+    text = f"{SECRET_LINE}\nhttps://www.indeed.com/rc/clk?jk=0123456789abcdef&from=ja\n"
+    assert (await _process(account, alert("alert@indeed.com", "Backend Engineer jobs", text=text))).action == "alert_ingested"
+    pasted = await async_client.post(
+        "/api/hunter/links", json={"url": "https://www.indeed.com/viewjob?jk=fedcba9876543210", "via": "paste"},
+        headers=account.headers,
+    )
+    assert pasted.status_code == 201, pasted.text
+
+    listed = await async_client.get("/api/hunter/applications", headers=account.headers)
+    assert listed.status_code == 200, listed.text
+    by_posting = {item["posting_id"]: (item["source"], item["source_kind"]) for item in listed.json()["items"]}
+    found = {posting.canonical_key: str(posting.id) for posting, _ in await _applications(account.user_id)}
+    assert by_posting == {
+        found["indeed:0123456789abcdef"]: ("mail_alert", "job_alert"),
+        found["indeed:fedcba9876543210"]: ("link", "paste"),
+    }
+    assert fetched == []
+
+
+@pytest.mark.asyncio
 async def test_a_greenhouse_link_in_an_alert_is_fetched_but_not_queued(async_client, fetched):
     account = await _setup(async_client, "alert-greenhouse")
     text = (

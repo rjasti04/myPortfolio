@@ -16,7 +16,7 @@ import { API_BASE } from "../analytics.js";
 import { el, barList, card, emptyState, failureCard, formatPercent, skeleton, statTile } from "../admin-ui.js";
 import { announce, busy, button, humanize, isDenied, send } from "./hunter-api.js";
 import { createInsights } from "./hunter-insights.js";
-import { applyModeLabel, rewriteLevelLabel } from "./hunter-labels.js";
+import { applyModeLabel, POSTING_SOURCES, rewriteLevelLabel } from "./hunter-labels.js";
 import { createDateRangePicker, formatRangeLabel } from "../date-range-picker.js";
 
 export const WINDOWS = [30, 90, 365];
@@ -34,15 +34,6 @@ const FUNNEL = [
   ["ghosted", "Ghosted"],
 ];
 
-/* `postings.source`, as recorded on the "submitted" event. Local because
-   `hunter-labels.js` has no map for it yet. */
-const SOURCES = {
-  link: "A link you added",
-  board: "Job board",
-  search: "Saved search",
-  mail_alert: "Job alert email",
-};
-
 /* The bucket for a submission that recorded no value. */
 const UNKNOWN = "unknown";
 const NOT_RECORDED = "Not recorded";
@@ -50,7 +41,8 @@ const NOT_RECORDED = "Not recorded";
 const SPLITS = [
   ["by_apply_mode", "By apply mode", (row) => (row.key === UNKNOWN ? NOT_RECORDED : applyModeLabel(row.key))],
   ["by_rewrite_level", "By rewrite level", (row) => (row.key === UNKNOWN ? NOT_RECORDED : rewriteLevelLabel(row.key))],
-  ["by_source", "By source", (row) => (row.key === UNKNOWN ? NOT_RECORDED : SOURCES[row.key] || humanize(row.key))],
+  // `postings.source`, as recorded on the "submitted" event.
+  ["by_source", "By source", (row) => (row.key === UNKNOWN ? NOT_RECORDED : POSTING_SOURCES[row.key] || humanize(row.key))],
   // `key` is the resume's id: never shown. The server sends the label.
   ["by_master_variant", "By base resume", (row) => row.label || (row.key === UNKNOWN ? NOT_RECORDED : "Deleted resume")],
 ];

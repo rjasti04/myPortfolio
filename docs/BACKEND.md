@@ -297,7 +297,8 @@ lower-cases: nothing else may reach a CSS custom property. `SiteThemeOut` adds
 Hunter's bodies, split by route module. `hunter.py` holds the bounded request
 and response shapes of `hunter_routes`, and `SearchCriteria` with its `boards`,
 `hide_ghost`, `require_salary` and `require_sponsor` keys; `LinkIn.via` accepts
-`extension`, `ApplicationSummary` carries `company_key`, and `PortalAccountIn`
+`extension`, `ApplicationSummary` carries `company_key`,
+`source` and `source_kind`, and `PortalAccountIn`
 lets an email-code vendor's import omit the password. The other three
 belong to `hunter_automation_routes` (with `PortalVendorStatusOut`, one row per
 vendor in `portal_vendors`), `hunter_discovery_routes` and

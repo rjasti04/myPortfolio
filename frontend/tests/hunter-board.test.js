@@ -250,6 +250,51 @@ describe('fit on the board cards (R17)', () => {
   });
 });
 
+/* R4-R6 (.claude/specs/2026-10-27-hunter-job-source-attribution.md): where
+   each job came from, on the board card and in the list table. */
+describe('job source attribution (R4-R6)', () => {
+  const sourced = () => [
+    app({ id: 's1', status: 'queued', title: 'Alerted', source: 'mail_alert', source_kind: 'job_alert', target: 'linkedin' }),
+    app({ id: 's2', status: 'queued', title: 'Bare', source: null, source_kind: null, target: null }),
+  ];
+
+  it('sourceLabel() prefers the via, then the source, else ""', () => {
+    assert.equal(labels.sourceLabel({ source: 'link', source_kind: 'paste' }), 'Pasted link');
+    assert.equal(labels.sourceLabel({ source: 'board', source_kind: null }), 'Job board');
+    assert.equal(labels.sourceLabel({ source: null, source_kind: null }), '');
+    assert.equal(labels.sourceLabel(null), '');
+    assert.equal(labels.sourceLabel({ source_kind: 'brand_new_via' }), 'Brand new via', 'an unknown code humanizes');
+  });
+
+  it('provenanceLabel() joins the via and the vendor, dropping an empty part', () => {
+    assert.equal(labels.provenanceLabel({ source: 'mail_alert', source_kind: 'job_alert', target: 'linkedin' }), 'Job alert email · LinkedIn');
+    assert.equal(labels.provenanceLabel({ source: 'search', target: null }), 'Saved search');
+    assert.equal(labels.provenanceLabel({ target: 'greenhouse' }), 'Greenhouse');
+    assert.equal(labels.provenanceLabel({}), '');
+  });
+
+  it('shows "{via} · {vendor}" on a card, and no source line when all three are missing', async () => {
+    const { root } = await mountHome(sourced(), { queued: 2 });
+    await toBoard(root);
+    const line = root.querySelector('.hunter-tile-btn[data-application-id="s1"] .hunter-tile-source');
+    assert.ok(line.classList.contains('hunter-tile-meta'));
+    assert.equal(line.textContent, 'Job alert email · LinkedIn');
+    assert.equal(root.querySelector('.hunter-tile-btn[data-application-id="s2"] .hunter-tile-source'), null);
+  });
+
+  it('puts a Source column right after Company in the list, with the same text or "—"', async () => {
+    const { root } = await mountHome(sourced(), { queued: 2 });
+    const table = root.querySelector('#hunter-board table');
+    const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+    assert.equal(heads.indexOf('Source'), heads.indexOf('Company') + 1);
+    const at = heads.indexOf('Source');
+    const cellOf = (id) => table.querySelector(`tbody tr[data-key="${id}"]`).children[at];
+    assert.equal(cellOf('s1').textContent, 'Job alert email · LinkedIn');
+    assert.equal(cellOf('s1').dataset.label, 'Source');
+    assert.equal(cellOf('s2').textContent, '—');
+  });
+});
+
 /* R13, R14 (.claude/specs/2026-10-22-hunter-board-corrections.md): the
    un-apply confirm, and the Undo slot above the columns after a board move. */
 describe('corrections and undo on the board (R13, R14)', () => {

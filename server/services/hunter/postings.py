@@ -524,6 +524,12 @@ async def ingest(
 # The values of `postings.source_kind` the intake writes. `job_alert` is the
 # mail path (R78) and is not on the public `LinkIn.via`.
 INTAKE_VIAS = ("paste", "share_target", "bookmarklet", "extension", "job_alert")
+# The `source_kind` a board poll writes (R77); discovery has no public `via`.
+BOARD_POLL = "board_poll"
+# Every value of `postings.source_kind`, and of `postings.source`. The SPA's
+# labels for both are pinned by `test_hunter_labels_contract.py`.
+POSTING_VIAS = (*INTAKE_VIAS, BOARD_POLL)
+POSTING_SOURCES = ("link", "board", "search", "mail_alert")
 # Never fetched from an alert: Indeed never is (R15), and LinkedIn's one guest
 # GET is for a link the user chose, not for every job in a digest.
 ALERT_UNFETCHED_TARGETS = ("linkedin", "indeed")
@@ -662,7 +668,7 @@ async def _intake(
 
 # --- discovery (R77) ----------------------------------------------------------------------
 
-DISCOVERED_KINDS = ("board_poll", "job_alert")
+DISCOVERED_KINDS = (BOARD_POLL, "job_alert")
 _EMPLOYMENT = {
     "fulltime": "full_time", "parttime": "part_time", "contract": "contract", "contractor": "contract",
     "intern": "internship", "internship": "internship", "temporary": "temporary", "temp": "temporary",
@@ -729,7 +735,7 @@ async def ingest_discovered(
         user_id=user.id,
         canonical_key=link.canonical_key,
         source="board",
-        source_kind="board_poll",
+        source_kind=BOARD_POLL,
         search_id=search.id,
         board_id=board.id,
         target=link.target,
@@ -775,7 +781,7 @@ async def ingest_discovered(
     except IntegrityError:
         # Another pass (or a paste) created it a moment ago.
         return None
-    pipeline.record_event(db, application, "created", actor="system", details={"via": "board_poll", "target": link.target})
+    pipeline.record_event(db, application, "created", actor="system", details={"via": BOARD_POLL, "target": link.target})
     if posting.jd_text:
         await score_fit(db, user, posting, application)
     facts = await label_ghost(db, posting, now=now)

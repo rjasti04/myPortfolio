@@ -71,6 +71,7 @@ import {
   flagLabel,
   label,
   rewriteLevelLabel,
+  sourceLabel,
   SPONSOR_MATCHES,
   SPONSOR_SOURCES,
   statusLabel,
@@ -1099,6 +1100,9 @@ export function createReview(root, ctx) {
     const company = posting?.company || application.company;
     if (company) facts.appendChild(el("span", "hunter-company", company));
     facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
+    // How the job came in ("Via job alert email"); the vendor stays its own span.
+    const via = sourceLabel(posting || application);
+    if (via) facts.appendChild(el("span", "hunter-source admin-muted", `Via ${via.charAt(0).toLowerCase()}${via.slice(1)}`));
     if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
     const fit = fitBadge(application.fit_score);
     if (fit) facts.appendChild(fit);

@@ -122,6 +122,8 @@ def _summary(application: HunterApplication, posting: HunterPosting, ghost_after
         title=posting.title,
         company=posting.company,
         company_key=application.company_key or posting.company_key,
+        source=posting.source,
+        source_kind=posting.source_kind,
         apply_url=application.apply_url,
         fit_score=application.fit_score,
         rewrite_level=application.rewrite_level,

@@ -13,6 +13,8 @@
  * - answer modes: `AnswerMode` (`server/schemas/hunter.py`); answer sources:
  *   `answers.plan()` and the stored row's `source`;
  * - vendors: `TARGETS` plus the vault's `PortalVendor`;
+ * - posting sources and vias: `POSTING_SOURCES` / `POSTING_VIAS` in
+ *   `server/services/hunter/postings.py` (a posting's `source` / `source_kind`);
  * - mail: `MAIL_PROVIDERS`, the connection states and `MAIL_CLASSES`
  *   (`server/models/hunter/mail.py`), and the 8 OAuth return reasons in
  *   `server/services/hunter/mail_connect.py`.
@@ -161,6 +163,22 @@ export const VENDORS = {
   oracle: "Oracle Recruiting Cloud",
   mygreenhouse: "MyGreenhouse",
   other: "Other site",
+};
+
+export const POSTING_SOURCES = {
+  link: "A link you added",
+  board: "Job board",
+  search: "Saved search",
+  mail_alert: "Job alert email",
+};
+
+export const POSTING_VIAS = {
+  paste: "Pasted link",
+  share_target: "Shared to Hunter",
+  bookmarklet: "Bookmarklet",
+  extension: "Browser extension",
+  job_alert: "Job alert email",
+  board_poll: "Watched job board",
 };
 
 export const MAIL_PROVIDERS = {
@@ -572,6 +590,21 @@ export function aiKeyErrorLabel(code) {
 
 export function vendorLabel(vendor) {
   return label(VENDORS, vendor);
+}
+
+/** How a job entered the pipeline: the `POSTING_VIAS` word for
+ *  `item.source_kind` when set, else the `POSTING_SOURCES` word for
+ *  `item.source`, else "". */
+export function sourceLabel(item) {
+  if (item?.source_kind) return label(POSTING_VIAS, item.source_kind);
+  if (item?.source) return label(POSTING_SOURCES, item.source);
+  return "";
+}
+
+/** "{via} · {vendor}" for a card or a table cell; an empty part is dropped,
+ *  so it is "" when the item has neither. */
+export function provenanceLabel(item) {
+  return [sourceLabel(item), item?.target ? vendorLabel(item.target) : ""].filter(Boolean).join(" · ");
 }
 
 export function rewriteLevelLabel(level) {

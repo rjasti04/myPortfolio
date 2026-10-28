@@ -18,6 +18,7 @@ from server.models.hunter._base import APPLICATION_STATUSES, APPLY_MODES, TARGET
 from server.models.hunter.mail import MAIL_CLASSES, MAIL_PROVIDERS
 from server.models.hunter.vault import PORTAL_STATES
 from server.services.hunter.lifecycle import INACTIVE
+from server.services.hunter.postings import POSTING_SOURCES, POSTING_VIAS
 from server.services.hunter.states import EVENT_TYPES
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -74,6 +75,8 @@ def test_every_error_code_the_server_raises_has_a_message():
     ("ANSWER_MODES", ("saved", "ask", "decline")),
     ("PAUSE_REASONS", (INACTIVE,)),
     ("PORTAL_STATES", PORTAL_STATES),
+    ("POSTING_SOURCES", POSTING_SOURCES),
+    ("POSTING_VIAS", POSTING_VIAS),
 ])
 def test_every_server_enum_value_has_a_label(name, server_values):
     missing = set(server_values) - js_keys(LABELS, name)

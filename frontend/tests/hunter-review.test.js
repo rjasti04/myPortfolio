@@ -266,6 +266,25 @@ describe('review card layout (R35)', () => {
     assert.doesNotMatch(facts.textContent, /Ghosted/);
   });
 
+  /* R7 (.claude/specs/2026-10-27-hunter-job-source-attribution.md). */
+  it('says how the job came in before the vendor, and nothing when the posting has no source', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.posting.source = 'link';
+      value.posting.source_kind = 'paste';
+    }));
+    const via = root.querySelector('.hunter-facts .hunter-source');
+    assert.equal(via.textContent, 'Via pasted link');
+    const vendor = [...root.querySelectorAll('.hunter-facts .admin-muted')].find((span) => span.textContent === 'Greenhouse');
+    assert.ok(via.compareDocumentPosition(vendor) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'before the vendor span');
+
+    const bare = await openCard(detail((value) => {
+      value.posting.source = null;
+      value.posting.source_kind = null;
+    }));
+    assert.equal(bare.root.querySelector('.hunter-facts .hunter-source'), null);
+    assert.match(bare.root.querySelector('.hunter-facts').textContent, /Greenhouse/, 'the vendor still shows');
+  });
+
   it('says a package with no unverified claims traces to the resume, in plain words', async () => {
     const { root } = await openCard(detail((value) => {
       value.package.unverified_claims = [];

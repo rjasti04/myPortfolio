@@ -1752,7 +1752,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (607 lines)
+### `hunter-labels.js` (640 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1763,6 +1763,7 @@ scheduler's, the worker's and the discovery filters' as well as Phase 1's),
 `APPLY_MODES` (seven, `autonomous` among them: "Autonomous (even unconfirmed
 claims)", phase 2, described as submitting fits at or above the auto minimum even
 with unconfirmed L3 claims, each logged on the application; ADR-032), `REWRITE_LEVELS`, `ANSWER_MODES`, `ANSWER_SOURCES`, `VENDORS`,
+`POSTING_SOURCES` and `POSTING_VIAS` (a posting's `source` / `source_kind`),
 `MAIL_PROVIDERS`, `MAIL_STATES`, `MAIL_CLASSES`, `OAUTH_REASONS` (read for the
 Google and the Microsoft return alike, since the return names no provider),
 `WORKPLACE_TYPES`, `DELETE_BLOCKED`, `PORTAL_STATES`, `COPY_STATES`,
@@ -1787,7 +1788,9 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `statusLabel`/`statusTone`/`statusNextStep`/`statusGroup`, `boardColumn(status)`
 (the map, else the column of the status's group), `blockReasonLabel`,
 `aiKeyErrorLabel`,
-`vendorLabel`, `rewriteLevelLabel`, `applyModeLabel`, the `mail*Label`/
+`vendorLabel`, `sourceLabel(item)` (the `POSTING_VIAS` word for `source_kind`,
+else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
+("{via} · {vendor}", an empty part dropped), `rewriteLevelLabel`, `applyModeLabel`, the `mail*Label`/
 `mailStateTone` and `oauthReasonLabel` readers, `workplaceLabel`, `flagLabel`
 (a diff flag such as `number:40%`) and `claimReasons`. A tone is an
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
@@ -1917,7 +1920,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (879 lines)
+### `hunter-pipeline.js` (882 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1960,7 +1963,8 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   the default, the choice lives in this module only (`clear()` resets it), a switch
   redraws the card from the last response without a request, and focus stays on the
   pressed button. **List** is one full-width `dataTable` (caption "Applications") of
-  the open applications in board order, columns Role, Company, Status, Age and Fit.
+  the open applications in board order, columns Role, Company, Source
+  (`provenanceLabel()`, else "—"), Status, Age and Fit.
   The Role cell is the button that opens the approval card (`data-application-id`),
   reading the title (else "Job at {host}" from `apply_url`, else "Untitled job" -
   never "Job at {company}"); Status carries the chip and, for a ghosted
@@ -1976,7 +1980,7 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   announces "Move undone."; a 409 shows the server's message in the slot. Any other
   load empties it.
 
-### `hunter-board.js` (274 lines)
+### `hunter-board.js` (278 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
@@ -1987,7 +1991,9 @@ Home's Board view and the applications export (R86), both drawn by
   statuses, else what is on the page). Each column is a `<section>` labelled by its
   `<h3>` (title and count) holding a list, "Nothing here." when empty. A card is a
   list item: a button that opens the approval card (`data-application-id`), the
-  title (else "Job at {host}"), the company, a status chip, the age as a
+  title (else "Job at {host}"), the company, where it came from
+  (`provenanceLabel()`, a `.hunter-tile-source` meta line, omitted when empty), a
+  status chip, the age as a
   `<time>` (short text hidden from assistive technology and the long form in
   `sr-only`) and `fitBadge()` when there is a score.
 - **Moving a card** has no drag and drop. When the item carries `allowed_moves`, the
@@ -2039,11 +2045,13 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,157 lines)
+### `hunter-review.js` (1,161 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,
-status chip and vendor under it. The next-step panel comes first: the status's
+status chip, how the job came in (`.hunter-source`, "Via pasted link", from
+`sourceLabel()`; omitted when the posting has no source) and vendor under it. The
+next-step panel comes first: the status's
 `statusNextStep` (for `scheduled`, "Scheduled for {local time}."), then, until the
 application is submitted, one line saying who submits - "Hunter will submit this at
 {time}.", "... once you approve it." or "... this." when `executor` is `form_bot` or
@@ -2562,13 +2570,13 @@ else "Job at {host}", never the raw `target`) and offers "Open it", which calls
 `ctx.openReview`. An error stays inline. An outcome that lands before the card is
 drawn waits for it, and `clear()` drops it.
 
-### `hunter-dashboard.js` (298 lines)
+### `hunter-dashboard.js` (290 lines)
 
 `createDashboard(root, ctx)` - Insights (R42), `GET /hunter/metrics?days=30|90|365`.
 With no submission in the window an empty state replaces the figures: on the longest
 window it points to Home (`ctx.openTab("pipeline")`), otherwise it suggests a longer
 window. Otherwise: one response-rate tile, the funnel once as a bar list, and the
-splits by apply mode, rewrite level, source (a local `SOURCES` map) and base resume
+splits by apply mode, rewrite level, source (`POSTING_SOURCES` from `hunter-labels.js`) and base resume
 (`row.label`, never the id), each hidden below two buckets. `rateText()` gives "—"
 for a rate with no submissions. A window change runs under `busy()` and marks the
 old figures `aria-busy` until the new ones arrive; the picker stays visible.

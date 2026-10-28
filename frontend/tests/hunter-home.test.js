@@ -299,7 +299,7 @@ describe('status board (R34)', () => {
     assert.equal(tables.length, 2);
     const [main, closedTable] = tables;
     assert.equal(main.querySelector('caption').textContent, 'Applications');
-    assert.deepEqual([...main.querySelectorAll('thead th')].map((th) => th.textContent), ['Role', 'Company', 'Status', 'Age', 'Fit']);
+    assert.deepEqual([...main.querySelectorAll('thead th')].map((th) => th.textContent), ['Role', 'Company', 'Source', 'Status', 'Age', 'Fit']);
     const rows = [...main.querySelectorAll('tbody tr')];
     assert.deepEqual(rows.map((row) => row.dataset.key), ['a1', 'a2'], 'one row per open application, in board order');
     const role = rows[1].querySelector('td button.hunter-app-open');
@@ -307,11 +307,11 @@ describe('status board (R34)', () => {
     assert.equal(role.dataset.applicationId, 'a2');
     assert.equal(rows[1].children[1].textContent, 'B <b>Co</b>', 'company as text');
     assert.equal(main.querySelector('b'), null);
-    assert.match(rows[1].children[2].textContent, /Interviewing/);
-    assert.match(rows[1].children[3].textContent, /3d/);
-    assert.match(rows[1].children[3].textContent, /3 days in this status/);
-    assert.match(rows[0].children[4].textContent, /Fit 70\/100/);
-    assert.equal(rows[1].children[4].textContent, '—', 'no score, no badge');
+    assert.match(rows[1].children[3].textContent, /Interviewing/);
+    assert.match(rows[1].children[4].textContent, /3d/);
+    assert.match(rows[1].children[4].textContent, /3 days in this status/);
+    assert.match(rows[0].children[5].textContent, /Fit 70\/100/);
+    assert.equal(rows[1].children[5].textContent, '—', 'no score, no badge');
 
     const closed = root.querySelector('details.hunter-closed');
     assert.equal(closed.open, false, 'Closed is folded by default');
@@ -405,7 +405,7 @@ describe('Phase 2 states on Home (R85)', () => {
     assert.match(steps[0].textContent, /Submission unconfirmed/);
     assert.match(steps[0].textContent, /say whether it went through/);
 
-    const titles = [...root.querySelectorAll('#hunter-board tbody td:nth-child(3) .admin-badge')].map((node) => node.textContent);
+    const titles = [...root.querySelectorAll('#hunter-board tbody td:nth-child(4) .admin-badge')].map((node) => node.textContent);
     for (const text of ['Scheduled', 'Submitting', 'Awaiting verification', 'Submission unconfirmed']) {
       assert.ok(titles.includes(text), text);
     }

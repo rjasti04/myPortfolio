@@ -477,6 +477,9 @@ class ApplicationSummary(BaseModel):
     company: Optional[str]
     # The per-company key (caps, answers, contacts and sponsor lookups).
     company_key: Optional[str] = None
+    # How the job entered the pipeline (`postings.source` / `.source_kind`).
+    source: Optional[str] = None
+    source_kind: Optional[str] = None
     apply_url: Optional[str]
     fit_score: Optional[int]
     rewrite_level: Optional[int]

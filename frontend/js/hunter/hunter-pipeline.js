@@ -31,6 +31,7 @@ import { fitBadge } from "./hunter-ui.js";
 import {
   blockReasonLabel,
   mailProviderLabel,
+  provenanceLabel,
   statusGroup,
   statusLabel,
   statusNextStep,
@@ -581,6 +582,7 @@ export function createPipeline(root, ctx = {}) {
       return open;
     }
     if (column.key === "company") return (item.company || "").trim() || "—";
+    if (column.key === "source") return provenanceLabel(item) || "—";
     if (column.key === "status") {
       const wrap = el("span", "hunter-tile-tags");
       wrap.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
@@ -603,6 +605,7 @@ export function createPipeline(root, ctx = {}) {
   const TABLE_COLUMNS = [
     { key: "role", label: "Role", className: "hunter-app-role" },
     { key: "company", label: "Company" },
+    { key: "source", label: "Source" },
     { key: "status", label: "Status" },
     { key: "age", label: "Age" },
     { key: "fit", label: "Fit" },

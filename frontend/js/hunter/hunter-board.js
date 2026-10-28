@@ -3,7 +3,9 @@
  *
  * - `renderKanban()` draws the eight columns of `BOARD_COLUMNS`
  *   (hunter-labels.js decides which status sits where). A card shows the
- *   title (else "Job at {host}"), a status chip and the age, opens the
+ *   title (else "Job at {host}"), the company, where the job came from
+ *   (`provenanceLabel()`: "Job alert email · LinkedIn"), a status chip and
+ *   the age, opens the
  *   approval card, and offers a labelled "Move to" <select> filled from the
  *   server's `allowed_moves` with a Move button: no drag and drop, and
  *   nothing happens on a mere change of the select. A move that closes the
@@ -20,7 +22,7 @@ import { API_BASE } from "../analytics.js";
 import { authenticatedFetch } from "../auth.js";
 import { el, badge, pager } from "../admin-ui.js";
 import { announce, busy, button, confirmFirst, describeError, downloadBlob, field, nextId, select, send, showMessage } from "./hunter-api.js";
-import { BOARD_COLUMNS, boardColumn, statusLabel, statusTone } from "./hunter-labels.js";
+import { BOARD_COLUMNS, boardColumn, provenanceLabel, statusLabel, statusTone } from "./hunter-labels.js";
 import { fitBadge } from "./hunter-ui.js";
 
 /* Moves that close the application: confirmed, styled as destructive. */
@@ -203,6 +205,8 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
   titleNode.id = nextId("hunter-kanban-title");
   open.appendChild(titleNode);
   if (item.company) open.appendChild(el("span", "hunter-tile-meta", item.company));
+  const provenance = provenanceLabel(item);
+  if (provenance) open.appendChild(el("span", "hunter-tile-meta hunter-tile-source", provenance));
   const tags = el("span", "hunter-tile-tags");
   tags.appendChild(badge(statusLabel(item.status), statusTone(item.status)));
   const when = age(item);
