@@ -310,6 +310,15 @@ def _env_uid(name: str) -> int:
     return value
 
 
+def _env_count(name: str, default: int) -> int:
+    """An integer that may be 0 (`_env_int` refuses it); the caller clamps it."""
+    raw = _env_text(name, str(default)) or str(default)
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+
+
 # The autopilot schedules approved applications for the browser worker only
 # while this is on (R55); Workday additionally needs the second switch (R69).
 HUNTER_WORKER_ENABLED = _env_flag("HUNTER_WORKER_ENABLED")
@@ -346,6 +355,11 @@ HUNTER_COMPANY_LOOKUP_TTL_DAYS = _env_int("HUNTER_COMPANY_LOOKUP_TTL_DAYS", 30)
 HUNTER_WORKDAY_DISCOVERY_ENABLED = _env_flag("HUNTER_WORKDAY_DISCOVERY_ENABLED")
 HUNTER_WORKDAY_MAX_PAGES = min(_env_int("HUNTER_WORKDAY_MAX_PAGES", 5), 10)
 HUNTER_WORKDAY_JD_PER_POLL = min(_env_int("HUNTER_WORKDAY_JD_PER_POLL", 10), 50)
+# The board directory sweep (spec 2026-10-28, R32): 0, the default, polls no
+# directory board. Above 0, with a `scope='all'` search, each pass polls up to
+# ceil(PER_HOUR x interval / 3600) of them; clamped to 0..600. `_env_int`
+# refuses 0, so this reads through `_env_count`.
+HUNTER_DIRECTORY_SWEEP_PER_HOUR = min(max(_env_count("HUNTER_DIRECTORY_SWEEP_PER_HOUR", 0), 0), 600)
 # LinkedIn guest-page enrichment (spec 2026-10-28, R16): one attempt per
 # posting ever, and at most this many attempts an hour.
 HUNTER_ENRICH_PER_HOUR = _env_int("HUNTER_ENRICH_PER_HOUR", 30)

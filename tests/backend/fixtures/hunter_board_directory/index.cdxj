@@ -1,0 +1,4 @@
+io,greenhouse,boards)/dircdxj-one 20261001000000 {"url": "https://boards.greenhouse.io/dircdxj-one", "mime": "text/html", "status": "200"}
+co,lever,jobs)/dircdxj-two 20261001000000 {"url": "https://jobs.lever.co/dircdxj-two", "status": "200"}
+io,greenhouse,boards)/dircdxj-one/jobs/77 20261002000000 {"url": "https://boards.greenhouse.io/dircdxj-one/jobs/77"}
+io,greenhouse,boards)/broken 20261001000000 {not json}

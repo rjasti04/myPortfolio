@@ -1,0 +1,15 @@
+ats,token,site,host
+greenhouse,dirats-gh,,
+lever,DirAts-Lever,,
+ashby,dirats-ashby,,
+workday,dirats-wd,External,dirats-wd.wd5.myworkdayjobs.com
+workday,diratsrec,careers,wd3.myworkdaysite.com
+greenhouse,bad token,,
+greenhouse,../etc,,
+greenhouse,dirats-gh2,External,
+taleo,dirats-taleo,,
+workday,dirats-wd2,External,dirats-wd2.wd5.myworkdayjobs.com.evil.example
+workday,dirats-wd3,External,evil.example
+workday,dirats-other,External,someoneelse.wd5.myworkdayjobs.com
+workday,dirats-wd4,External,https://dirats-wd4.wd5.myworkdayjobs.com
+workday,dirats-wd5,../x,dirats-wd5.wd5.myworkdayjobs.com

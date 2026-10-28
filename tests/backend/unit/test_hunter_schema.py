@@ -1,4 +1,4 @@
-"""Hunter's 29 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 30 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -27,11 +27,13 @@ HUNTER_TABLES = {
     "ai_keys",
     # The employer match (spec 2026-10-28, revision A).
     "user_boards", "company_lookups",
+    # The board directory (spec 2026-10-28, revision C).
+    "board_imports",
 }
 
 # Shared by every user, so no `user_id`: polled boards, public sponsor data
-# and the resolver's company lookups.
-GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers", "company_lookups"}
+# the resolver's company lookups and the board directory's import runs.
+GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers", "company_lookups", "board_imports"}
 
 # (child table, child column, parent table, ON DELETE) - spec §3. Required
 # parents cascade; optional ones are NO ACTION and the owning service nulls
@@ -80,7 +82,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 29
+    assert len(tables) == 30
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -447,15 +449,16 @@ def _revision_module():
 
 def test_the_theme_revision_is_in_the_single_chain():
     """The theme revision sits on the previous head, the employer match's
-    revision A (spec 2026-10-28, R38) on it, and revision B on that, the
-    single head."""
+    revision A (spec 2026-10-28, R38) on it, revision B on that, and
+    revision C on B, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["a7b8c9d0e1f2"]
+    assert script.get_heads() == ["b8c9d0e1f2a3"]
+    assert script.get_revision("b8c9d0e1f2a3").down_revision == "a7b8c9d0e1f2"
     assert script.get_revision("a7b8c9d0e1f2").down_revision == "f6a7b8c9d0e1"
     assert script.get_revision("f6a7b8c9d0e1").down_revision == "e5f6a7b8c9d0"
     assert script.get_revision("e5f6a7b8c9d0").down_revision == "d4e5f6a7b8c9"
@@ -581,3 +584,63 @@ def test_the_workday_revision_round_trips():
     down = [name for name, _, _ in calls]
     assert down[0] == "execute" and "DELETE FROM hunter.boards" in str(calls[0][1][0])
     assert down.count("drop_column") == 2 and "create_unique_constraint" in down
+
+
+# --- Spec 2026-10-28, Phase C: the board directory (R31, R32) ---------------------------------
+
+
+def test_board_imports_and_the_directory_index_are_the_specs():
+    import sqlalchemy as sa
+
+    from server.models.hunter._base import BOARD_ORIGINS, BOARD_ROW_ORIGINS
+
+    tables = _hunter_tables()
+    imports = tables["board_imports"]
+    assert imports.c.source.type.length == 12 and not imports.c.source.nullable
+    for column in ("rows_read", "boards_added", "boards_seen"):
+        assert not imports.c[column].nullable and imports.c[column].server_default is not None
+    assert imports.c.sha256.type.length == 64
+    assert not [c for c in imports.constraints if isinstance(c, sa.UniqueConstraint)]  # every run adds a row
+    check = next(c for c in imports.constraints if getattr(c, "name", None) == "ck_hunter_board_imports_source")
+    assert str(check.sqltext) == "source IN ('common_crawl', 'csv')"
+    index = next(i for i in tables["boards"].indexes if i.name == "ix_hunter_boards_directory")
+    assert [c.name for c in index.columns] == ["last_polled_at"]
+    for dialect in ("postgresql", "sqlite"):
+        assert str(index.dialect_options[dialect]["where"]) == "origin = 'directory' AND disabled_at IS NULL"
+    # `boards.origin` may say `directory`; nobody follows a board with it.
+    assert BOARD_ROW_ORIGINS == BOARD_ORIGINS + ("directory",) and "directory" not in BOARD_ORIGINS
+
+
+def test_the_directory_revision_round_trips():
+    """Revision C, recorded: the table and the index, both dropped again (CI
+    runs it and `alembic check` on Postgres)."""
+    import importlib.util
+
+    import sqlalchemy as sa
+
+    path = REPO / "server/alembic/versions/b8c9d0e1f2a3_hunter_board_directory.py"
+    spec = importlib.util.spec_from_file_location("revision_c", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: calls.append((name, args, kwargs))
+
+    module.op = Recorder()
+    module.upgrade()
+    assert [(name, args[0]) for name, args, _ in calls] == [
+        ("create_table", "board_imports"), ("create_index", "ix_hunter_boards_directory"),
+    ]
+    checks = [arg for arg in calls[0][1] if isinstance(arg, sa.CheckConstraint)]
+    assert [str(c.sqltext) for c in checks] == ["source IN ('common_crawl', 'csv')"]
+    assert str(calls[1][2]["postgresql_where"]) == str(calls[1][2]["sqlite_where"]) == (
+        "origin = 'directory' AND disabled_at IS NULL"
+    )
+    calls.clear()
+    module.downgrade()
+    assert [(name, args[0]) for name, args, _ in calls] == [
+        ("drop_index", "ix_hunter_boards_directory"), ("drop_table", "board_imports"),
+    ]
+    assert "GRANT" not in path.read_text(encoding="utf-8")

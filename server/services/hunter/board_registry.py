@@ -27,7 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.hunter import HunterBoard, HunterUserBoard
-from server.models.hunter._base import BOARD_ORIGINS
+from server.models.hunter._base import BOARD_ORIGINS, BOARD_ROW_ORIGINS
 from server.schemas.hunter import BOARD_TOKEN_PATTERN
 from server.schemas.hunter_discovery import BoardIn, BoardOut
 from server.services.hunter import fetch, links, portal_vendors
@@ -109,7 +109,7 @@ async def ensure_board(
 ) -> HunterBoard:
     """The shared `boards` row for this board, created with `origin` when it
     is new. A Workday board passes its `site` and `host`. The caller commits."""
-    if origin not in BOARD_ORIGINS:
+    if origin not in BOARD_ROW_ORIGINS:
         raise ValueError("unknown board origin")
     found = await find_board(db, ats, region, token, site)
     if found is not None:
@@ -161,6 +161,12 @@ async def harvest(db: AsyncSession, user, link: links.ParsedLink, origin: str = 
     board = await ensure_link_board(db, link, origin, now=now)
     if board is None:
         return None
+    if origin == "directory_match":
+        # The directory sweep never takes a user past `BOARDS_PER_USER` (R29,
+        # R32): past it, the job still counts but its board is not followed.
+        follows = select(func.count()).select_from(HunterUserBoard).where(HunterUserBoard.user_id == user.id)
+        if (await db.execute(follows)).scalar_one() >= BOARDS_PER_USER:
+            return board
     await follow(db, user.id, board.id, origin, now=now)
     return board
 

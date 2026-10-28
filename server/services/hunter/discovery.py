@@ -27,6 +27,13 @@ TESTING); every `HUNTER_DISCOVERY_INTERVAL_SECONDS` it runs one `run_pass`:
    signal. At most `MAX_POSTINGS_PER_POLL` listed jobs are considered per
    poll and `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` new ones are created per user
    per local day.
+5. **Sweep.** With `HUNTER_DIRECTORY_SWEEP_PER_HOUR` above 0 and a
+   `scope='all'` search, up to `directory_budget()` directory boards that
+   nobody follows unmuted and nobody polled in 24 hours are leased as well
+   (`lease_directory`) and polled in the same task group (spec 2026-10-28,
+   R32). In such a poll every `scope='all'` search is interested unless its
+   owner muted the board, and an owner it creates an application for follows
+   the board from then on (`origin='directory_match'`).
 
 A board, and each user on it, is its own failure domain: one that raises is
 logged by kind and the pass moves on. Logs carry the vendor and the board
@@ -35,6 +42,7 @@ token, never job text.
 
 import asyncio
 import json
+import math
 import re
 import uuid
 from dataclasses import dataclass
@@ -49,6 +57,7 @@ from server.auth.dependencies import resolve_role
 from server.config import settings
 from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterUserBoard
+from server.models.hunter._base import DIRECTORY_ORIGIN
 from server.models.user import User
 from server.schemas.hunter import BOARD_TOKEN_PATTERN, SearchCriteria
 from server.schemas.hunter_discovery import (
@@ -82,6 +91,11 @@ STAFF_ROLES = ("admin", "superuser")
 POLL_CONCURRENCY = 4
 # The scopes that also poll every board the owner follows unmuted (R23, R24).
 FOLLOWING_SCOPES = ("known", "all")
+# The directory sweep (spec 2026-10-28, R32): the scope it polls for, and how
+# long a swept board waits before the next sweep looks at it - polled, failed
+# or idle. It leases boards whose origin is `DIRECTORY_ORIGIN`.
+SWEEP_SCOPE = "all"
+DIRECTORY_RECHECK = timedelta(hours=24)
 
 
 # --- who is interested ------------------------------------------------------------------------
@@ -148,6 +162,16 @@ async def followers_of(db, board_id, user_id=None) -> set:
     """The users who follow the board unmuted."""
     query = select(HunterUserBoard.user_id).where(
         HunterUserBoard.board_id == board_id, HunterUserBoard.muted_at.is_(None)
+    )
+    if user_id is not None:
+        query = query.where(HunterUserBoard.user_id == user_id)
+    return set((await db.execute(query)).scalars().all())
+
+
+async def muted_by(db, board_id, user_id=None) -> set:
+    """The users who muted the board (R32: a sweep never polls for them)."""
+    query = select(HunterUserBoard.user_id).where(
+        HunterUserBoard.board_id == board_id, HunterUserBoard.muted_at.is_not(None)
     )
     if user_id is not None:
         query = query.where(HunterUserBoard.user_id == user_id)
@@ -229,6 +253,59 @@ async def lease_due(db, now: datetime, limit: int = BOARDS_PER_PASS) -> list:
         select(HunterBoard.id)
         .where(*conditions)
         .order_by(HunterBoard.next_poll_at, HunterBoard.id)
+        .limit(limit)
+    )
+    if db.get_bind().dialect.name == "postgresql":
+        query = query.with_for_update(skip_locked=True)
+    claimed = []
+    for board_id in (await db.execute(query)).scalars().all():
+        result = await db.execute(
+            update(HunterBoard)
+            .where(HunterBoard.id == board_id, free)
+            .values(lease_until=now + LEASE)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount == 1:
+            claimed.append(board_id)
+    await db.commit()
+    return claimed
+
+
+def directory_budget() -> int:
+    """Directory boards one pass may sweep: `ceil(per_hour x interval / 3600)`,
+    0 while the sweep is off (R32)."""
+    per_hour = max(0, settings.HUNTER_DIRECTORY_SWEEP_PER_HOUR)
+    if per_hour == 0:
+        return 0
+    return math.ceil(per_hour * settings.HUNTER_DISCOVERY_INTERVAL_SECONDS / 3600)
+
+
+async def lease_directory(db, now: datetime, limit: int) -> list:
+    """Claim up to `limit` directory boards for the sweep (R32), as `lease_due`
+    claims followed ones; returns their ids. A board somebody follows unmuted
+    is `lease_due`'s, so it is left out, as are disabled, leased and backing-off
+    boards, boards polled in the last `DIRECTORY_RECHECK`, and Workday sites
+    while their search is switched off. Never-polled boards come first, then
+    the longest unpolled."""
+    if limit <= 0:
+        return []
+    free = or_(HunterBoard.lease_until.is_(None), HunterBoard.lease_until < now)
+    watched = exists().where(HunterUserBoard.board_id == HunterBoard.id, HunterUserBoard.muted_at.is_(None))
+    conditions = [
+        HunterBoard.origin == DIRECTORY_ORIGIN,
+        HunterBoard.disabled_at.is_(None),
+        or_(HunterBoard.last_polled_at.is_(None), HunterBoard.last_polled_at < now - DIRECTORY_RECHECK),
+        or_(HunterBoard.next_poll_at.is_(None), HunterBoard.next_poll_at <= now),
+        free,
+        ~watched,
+    ]
+    if not settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
+        conditions.append(HunterBoard.ats != board_registry.WORKDAY)
+    query = (
+        select(HunterBoard.id)
+        .where(*conditions)
+        # NULLS FIRST is spelled out: PostgreSQL sorts NULL last by default, SQLite first.
+        .order_by(HunterBoard.last_polled_at.asc().nulls_first(), HunterBoard.id)
         .limit(limit)
     )
     if db.get_bind().dialect.name == "postgresql":
@@ -492,41 +569,58 @@ def _fresh_interest(board: HunterBoard, interested: list[Interest]) -> bool:
     return any((as_utc(i.search.updated_at) or as_utc(i.search.created_at) or polled) > polled for i in interested)
 
 
-async def _interested(db, board: HunterBoard, user_id=None) -> list[Interest]:
-    """The interests that poll `board` (R24), of every user or of `user_id`."""
+async def _interested(db, board: HunterBoard, user_id=None, *, sweep: bool = False) -> list[Interest]:
+    """The interests that poll `board` (R24), of every user or of `user_id`.
+    In a directory sweep (R32), every `scope='all'` search is interested as
+    well, and an owner who muted the board is not, even for a search that
+    lists it: the mute is why nobody's follow put the board in `lease_due`."""
     followers = await followers_of(db, board.id, user_id)
-    return [i for i in await interests(db, user_id) if wants_board(i, board, followers)]
+    found = await interests(db, user_id)
+    if not sweep:
+        return [i for i in found if wants_board(i, board, followers)]
+    muted = await muted_by(db, board.id, user_id)
+    return [
+        i for i in found
+        if i.user.id not in muted and (wants_board(i, board, followers) or i.criteria.scope == SWEEP_SCOPE)
+    ]
 
 
-async def _idle(db, board: HunterBoard, now: datetime) -> str:
-    board.next_poll_at = now + IDLE_RECHECK
+async def _idle(db, board: HunterBoard, now: datetime, *, sweep: bool = False) -> str:
+    # A swept board nobody wants (every `all` owner muted it) waits for the next
+    # day's sweep, so it cannot take a share of every pass's budget.
+    board.next_poll_at = now + (DIRECTORY_RECHECK if sweep else IDLE_RECHECK)
     board.lease_until = None
     await db.commit()
     return "idle"
 
 
-async def poll_board(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
+async def poll_board(
+    session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None, sweep: bool = False
+) -> str:
     """Poll one leased board. Returns an outcome word for the pass's tally.
     No transaction is open while the vendor is asked (R25): the reads are
-    committed first, and `expire_on_commit=False` keeps `board` readable."""
+    committed first, and `expire_on_commit=False` keeps `board` readable.
+    `sweep` marks a directory board the sweep leased (R32)."""
     async with session_factory() as db:
         ats = await db.scalar(select(HunterBoard.ats).where(HunterBoard.id == board_id))
     if ats is None:
         return "gone"
     if ats == board_registry.WORKDAY:
-        return await poll_workday(session_factory, board_id, now, transport=transport, resolver=resolver)
-    return await _poll_list(session_factory, board_id, now, transport=transport, resolver=resolver)
+        return await poll_workday(session_factory, board_id, now, transport=transport, resolver=resolver, sweep=sweep)
+    return await _poll_list(session_factory, board_id, now, transport=transport, resolver=resolver, sweep=sweep)
 
 
-async def _poll_list(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
+async def _poll_list(
+    session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None, sweep: bool = False
+) -> str:
     """A form vendor's board: one conditional GET of its list API."""
     async with session_factory() as db:
         board = await db.get(HunterBoard, board_id)
         if board is None:
             return "gone"
-        interested = await _interested(db, board)
+        interested = await _interested(db, board, sweep=sweep)
         if not interested:
-            return await _idle(db, board, now)
+            return await _idle(db, board, now, sweep=sweep)
         interval = timedelta(minutes=min(i.search.poll_interval_minutes for i in interested))
         conditional = None
         if not _fresh_interest(board, interested):
@@ -593,10 +687,10 @@ async def _poll_list(session_factory: Callable, board_id, now: datetime, *, tran
         try:
             async with session_factory() as db:
                 board = await db.get(HunterBoard, board_id)
-                mine = await _interested(db, board, user_id)
+                mine = await _interested(db, board, user_id, sweep=sweep)
                 if mine:
                     progress: dict = {}
-                    await apply_listing(db, board, mine, considered, listed_ids, now, progress)
+                    await apply_listing(db, board, mine, considered, listed_ids, now, progress, sweep=sweep)
                     unfinished = unfinished or bool(progress.get("capped"))
         except Exception as exc:  # noqa: BLE001 - one user must not stop the board
             unfinished = True
@@ -668,13 +762,22 @@ async def _mark_matched(db, user_id, matched: set, now: datetime) -> None:
         )
 
 
+def _board_origin(sweep: bool) -> str:
+    """How a user who gets an application from the board comes to follow it:
+    `postings.ingest_discovered` harvests the board in the same transaction.
+    From a sweep that is `directory_match` (R32). An existing row, muted or
+    not, is left as it is (`board_registry.follow` is a no-op on a repeat)."""
+    return "directory_match" if sweep else "search"
+
+
 async def apply_listing(
     db, board: HunterBoard, mine: list[Interest], considered: list[Listed], listed_ids: set, now: datetime,
-    progress: Optional[dict] = None,
+    progress: Optional[dict] = None, *, sweep: bool = False,
 ) -> int:
     """One user's side of a 200: closures, relistings, new postings. Returns
     how many applications were created. `progress["capped"]` is set when the
-    daily cap stopped it before the end of the listing."""
+    daily cap stopped it before the end of the listing. In a sweep, a user it
+    creates an application for follows the board (`_board_origin`)."""
     user = mine[0].user
     known = {
         posting.external_id: posting
@@ -726,7 +829,7 @@ async def apply_listing(
         application = await postings.ingest_discovered(
             db, user, job.link, job.description, search=interest.search, board=board,
             criteria=filter_criteria(interest.criteria, job), apply_url=job.apply_url, posted_at=job.posted_at,
-            now=now,
+            now=now, board_origin=_board_origin(sweep),
         )
         if application is not None:
             created += 1
@@ -962,7 +1065,9 @@ class _WorkdayPoll:
         return self.answers[key]
 
 
-async def poll_workday(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
+async def poll_workday(
+    session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None, sweep: bool = False
+) -> str:
     """Search one leased Workday career site for each interested search (R28).
 
     One POST per page, at most `HUNTER_WORKDAY_MAX_PAGES` POSTs a poll,
@@ -979,9 +1084,9 @@ async def poll_workday(session_factory: Callable, board_id, now: datetime, *, tr
         if not settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
             await _idle(db, board, now)
             return "off"
-        interested = await _interested(db, board)
+        interested = await _interested(db, board, sweep=sweep)
         if not interested:
-            return await _idle(db, board, now)
+            return await _idle(db, board, now, sweep=sweep)
         interval = timedelta(minutes=min(i.search.poll_interval_minutes for i in interested))
         texts = list(dict.fromkeys(workday_search_text(i.criteria) for i in interested))
         user_ids = list(dict.fromkeys(i.user.id for i in interested))
@@ -1003,7 +1108,7 @@ async def poll_workday(session_factory: Callable, board_id, now: datetime, *, tr
     considered = list(listed.values())[:MAX_POSTINGS_PER_POLL]
     for user_id in user_ids:
         try:
-            await _workday_user(session_factory, board_id, user_id, considered, now, shared)
+            await _workday_user(session_factory, board_id, user_id, considered, now, shared, sweep=sweep)
         except Exception as exc:  # noqa: BLE001 - one user must not stop the board
             logger.error("hunter_discovery_user_failed", ats=ats, board=token, user_id=str(user_id),
                          error=type(exc).__name__)
@@ -1011,14 +1116,15 @@ async def poll_workday(session_factory: Callable, board_id, now: datetime, *, tr
 
 
 async def _workday_user(
-    session_factory: Callable, board_id, user_id, considered: list[Listed], now: datetime, shared: _WorkdayPoll
+    session_factory: Callable, board_id, user_id, considered: list[Listed], now: datetime, shared: _WorkdayPoll,
+    *, sweep: bool = False,
 ) -> int:
     """One user's side of a Workday poll, in three steps so that no
     transaction is open across a job GET (R25): read what is new, fetch, write."""
     listed_keys = {job.link.canonical_key for job in considered}
     async with session_factory() as db:
         board = await db.get(HunterBoard, board_id)
-        mine = await _interested(db, board, user_id)
+        mine = await _interested(db, board, user_id, sweep=sweep)
         if not mine:
             return 0
         user = mine[0].user
@@ -1074,7 +1180,7 @@ async def _workday_user(
     created = 0
     async with session_factory() as db:
         board = await db.get(HunterBoard, board_id)
-        mine = await _interested(db, board, user_id)
+        mine = await _interested(db, board, user_id, sweep=sweep)
         if not mine:
             return 0
         user = mine[0].user
@@ -1116,6 +1222,7 @@ async def _workday_user(
             application = await postings.ingest_discovered(
                 db, user, job.link, full.description, search=interest.search, board=board,
                 criteria=filter_criteria(interest.criteria, full), apply_url=job.apply_url, now=now,
+                board_origin=_board_origin(sweep),
             )
             if application is not None:
                 created += 1
@@ -1131,30 +1238,59 @@ async def _workday_user(
 # --- the pass and the loop ---------------------------------------------------------------------
 
 
+async def _sweep_later(session_factory: Callable, board_id, now: datetime) -> None:
+    """A swept board whose poll raised waits for the next day's sweep, as an
+    idle one does: never polled, it would otherwise head the queue each pass."""
+    try:
+        async with session_factory() as db:
+            await db.execute(
+                update(HunterBoard).where(HunterBoard.id == board_id)
+                .values(next_poll_at=now + DIRECTORY_RECHECK, lease_until=None)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
+    except Exception as exc:  # noqa: BLE001 - the lease runs out by itself
+        logger.error("hunter_discovery_sweep_defer_failed", board_id=str(board_id), error=type(exc).__name__)
+
+
 async def run_pass(session_factory: Callable, now: Optional[datetime] = None, transport=None, resolver=None) -> dict:
-    """One discovery pass over the boards that are due. Returns a tally of
-    outcomes (`polled`, `not_modified`, `failed`, ...) for tests and logs."""
+    """One discovery pass over the boards that are due, then the directory
+    sweep's share (R32). Returns a tally of outcomes (`polled`,
+    `not_modified`, `failed`, ...; a swept board's as `directory_<outcome>`)
+    for tests and logs."""
     now = now or utcnow()
     async with session_factory() as db:
-        await register_boards(db, await interests(db), now)
+        found = await interests(db)
+        await register_boards(db, found, now)
         due = await lease_due(db, now)
+        swept = []
+        budget = directory_budget()
+        if budget > 0 and any(i.criteria.scope == SWEEP_SCOPE for i in found):
+            swept = await lease_directory(db, now, budget)
     tally: dict[str, int] = {}
     slots = asyncio.Semaphore(POLL_CONCURRENCY)
 
-    async def poll(board_id) -> None:
+    async def poll(board_id, sweep: bool = False) -> None:
         # Each board in sessions of its own (`poll_board`): an AsyncSession is
         # never shared between these tasks (R25).
         async with slots:
             try:
-                outcome = await poll_board(session_factory, board_id, now, transport=transport, resolver=resolver)
+                outcome = await poll_board(
+                    session_factory, board_id, now, transport=transport, resolver=resolver, sweep=sweep
+                )
             except Exception as exc:  # noqa: BLE001 - one board must not stop the pass
                 outcome = "error"
                 logger.error("hunter_discovery_board_error", board_id=str(board_id), error=type(exc).__name__)
-        tally[outcome] = tally.get(outcome, 0) + 1
+                if sweep:
+                    await _sweep_later(session_factory, board_id, now)
+        key = f"directory_{outcome}" if sweep else outcome
+        tally[key] = tally.get(key, 0) + 1
 
     async with asyncio.TaskGroup() as group:
         for board_id in due:
             group.create_task(poll(board_id))
+        for board_id in swept:
+            group.create_task(poll(board_id, sweep=True))
     try:
         # After the polls, so a twin listed this pass is found (spec 2026-10-28, R8);
         # before enrichment, so a matched job is never sent to LinkedIn for its text.

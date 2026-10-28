@@ -820,6 +820,7 @@ async def ingest_discovered(
     apply_url: str,
     posted_at=None,
     now=None,
+    board_origin: str = "search",
 ) -> Optional[HunterApplication]:
     """A posting found on a polled board, and its application (R77, R80).
 
@@ -886,8 +887,9 @@ async def ingest_discovered(
         # Another pass (or a paste) created it a moment ago.
         return None
     pipeline.record_event(db, application, "created", actor="system", details={"via": BOARD_POLL, "target": link.target})
-    # A search's board, now known to this user too (R1).
-    await board_registry.harvest(db, user, link, origin="search", now=now)
+    # A search's board, now known to this user too (R1); a directory board the
+    # sweep found this job on is followed as `directory_match` (R32).
+    await board_registry.harvest(db, user, link, origin=board_origin, now=now)
     if posting.jd_text:
         await score_fit(db, user, posting, application)
     facts = await label_ghost(db, posting, now=now)

@@ -1,4 +1,5 @@
-"""`hunter.searches`, `hunter.boards` and `hunter.postings`: where jobs come from."""
+"""`hunter.searches`, `hunter.boards`, `hunter.board_imports` and
+`hunter.postings`: where jobs come from."""
 
 import sqlalchemy as sa
 from sqlalchemy import (
@@ -20,6 +21,7 @@ from server.db.schemas import HUNTER_SCHEMA
 from server.models.hunter._base import (
     APPLY_MODES,
     BOARD_ATS,
+    BOARD_IMPORT_SOURCES,
     BOARD_ORIGINS,
     COMPANY_LOOKUP_STATUSES,
     EMPLOYER_MATCH_STATES,
@@ -137,7 +139,35 @@ class HunterBoard(TimestampMixin, Base):
             postgresql_where=sa.text("disabled_at IS NULL"),
             sqlite_where=sa.text("disabled_at IS NULL"),
         ),
+        # The directory sweep's lease query, oldest poll first (R32, revision C).
+        Index(
+            "ix_hunter_boards_directory",
+            "last_polled_at",
+            postgresql_where=sa.text("origin = 'directory' AND disabled_at IS NULL"),
+            sqlite_where=sa.text("origin = 'directory' AND disabled_at IS NULL"),
+        ),
         CheckConstraint(in_list("ats", BOARD_ATS), name="ck_hunter_boards_ats"),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterBoardImport(TimestampMixin, Base):
+    """One directory import run (spec 2026-10-28, R31). Global, like `boards`;
+    every run adds a row, so a re-run of the same file is on record too."""
+
+    __tablename__ = "board_imports"
+
+    id = uuid_pk()
+    source = Column(String(12), nullable=False)
+    filename = Column(String(255), nullable=False)
+    sha256 = Column(sa.CHAR(64), nullable=False)
+    rows_read = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    boards_added = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    boards_seen = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    imported_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.func.now())
+
+    __table_args__ = (
+        CheckConstraint(in_list("source", BOARD_IMPORT_SOURCES), name="ck_hunter_board_imports_source"),
         {"schema": HUNTER_SCHEMA},
     )
 

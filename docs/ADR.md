@@ -1225,7 +1225,7 @@ and must not change the SPA's CSP.
 
 ## ADR-034: Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS
 
-**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A and B of the plan)
+**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A, B and C of the plan)
 
 ### Context
 Almost every job on the owner's Hunter board came from a LinkedIn alert email
@@ -1240,10 +1240,11 @@ Separately, `enrichment.py` broke Hunter's own rules: it spoofed a Chrome user
 agent, made raw httpx requests outside the SSRF guard, retried on a timer and
 logged its transitions as `actor="user"`. The plan is
 `.claude/intents/2026-10-28-hunter-employer-match.md` and
-`.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phase A
-and Phase B. Phase B answers what Phase A left: discovery still polled only the
+`.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phases
+A, B and C. Phase B answers what Phase A left: discovery still polled only the
 boards a search typed in, so every harvested board sat unread, and the many
-employers on Workday had no board Hunter could read at all.
+employers on Workday had no board Hunter could read at all. Phase C answers what
+B left: Hunter knew only the boards its users had already met.
 
 ### Decision
 - **The LinkedIn and Indeed refusal stands.** No bot, no sign-in, no Easy Apply,
@@ -1340,6 +1341,23 @@ employers on Workday had no board Hunter could read at all.
   boards per user, 60 manual adds an hour, and a repeat returns the existing
   follow unmuted. `PATCH /hunter/boards/{id} {muted}` acts on the caller's own
   follow only. `GET /hunter/discovery/status` lists them as `known_boards`.
+- **A board directory, imported by the operator (Phase C).**
+  `python -m server.services.hunter.board_directory import --file F` reads a
+  downloaded Common Crawl index shard (CDX or CDXJ, gzipped or not) or a CSV,
+  sends every URL through `links.classify` and the harvest rules, inserts the
+  missing boards with `origin='directory'` and records one
+  `hunter.board_imports` row per run. It makes no request, and never changes an
+  existing board.
+- **The directory sweep (Phase C).** With `HUNTER_DIRECTORY_SWEEP_PER_HOUR`
+  above 0 (off by default) and at least one `scope='all'` search, each pass also
+  leases `ceil(per_hour * interval / 3600)` directory boards that nobody follows
+  unmuted and that were not polled in the last 24 hours, through the same
+  parsers, `matches()` and `Semaphore(4)`. Every `scope='all'` search is
+  interested, and an owner who muted the board is not, even through a search
+  that lists it. A sweep that creates an application makes its owner follow
+  the board (`origin='directory_match'`), up to the 500-follow cap, so from then
+  on the normal lease polls it; a board nobody wanted, or whose poll raised,
+  waits 24 hours.
 
 ### Rationale
 - **Moving the application, not retargeting the posting in place.** Retargeting
@@ -1373,6 +1391,11 @@ employers on Workday had no board Hunter could read at all.
 - **Follow-gated polling over polling everything harvested.** Every harvested
   board would be polled forever; tying the lease to an unmuted follow makes cost
   follow interest and gives the user one switch.
+- **Importing the directory from a file over crawling it.** The API process gets
+  no new egress, the CLI has the sponsor import's shape (operator-run, one
+  provenance row per import), and a file can be checked before it is loaded.
+  The sweep is the one exception to follow-gated polling, so it is off by
+  default and held to an hourly budget.
 
 ### Consequences
 - Vendor APIs rate-limit the match: a 429 ends the pass's resolving, and the
@@ -1395,3 +1418,9 @@ employers on Workday had no board Hunter could read at all.
   partial unique indexes; its downgrade deletes Workday boards.
 - A Workday search ranks rather than lists, so a match can be missed, and the
   description budget can leave a new match for a later poll.
+- Phase C adds no host and no method. Revision `b8c9d0e1f2a3` adds
+  `hunter.board_imports` (30 tables in the schema, forbidden to `hunter_worker`)
+  and the partial `ix_hunter_boards_directory`; `boards.origin` may now say
+  `directory`. The sweep reuses the Greenhouse, Lever, Ashby and Workday list
+  calls under its per-hour budget, and the directory is only as fresh as the
+  operator's last import.

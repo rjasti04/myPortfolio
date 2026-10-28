@@ -443,6 +443,16 @@ Status: Approved 2026-10-28, in implementation
   boards_added, boards_seen}`.
 - It makes no network call. Re-running the same file adds 0 boards. Exit codes: 0 on
   success, 2 for an unreadable file.
+- Decisions made at implementation (2026-10-28):
+  - `--source` defaults to `csv` for a `.csv` file name and to `common_crawl` otherwise.
+    A `.gz` file is read through gzip, and a CDXJ line (`urlkey timestamp {json}`) is
+    read by its JSON part, so a downloaded index shard loads as it is.
+  - A CSV `ats,token[,site,host]` row is checked by building the vendor's board URL and
+    sending it through the same `links.classify` and `board_registry` rules as a `url`
+    row, so the two formats share one validation rule.
+  - `boards.origin` gains the value `directory`. The column has no CHECK, and
+    `BOARD_ORIGINS` stays the `user_boards` list. An import never changes an existing
+    row's origin. A **directory board** is a row with `origin = 'directory'`.
 - *Check:* `test_hunter_board_directory.py`, with a socket guard that fails on any
   connect.
 
@@ -453,6 +463,24 @@ Status: Approved 2026-10-28, in implementation
 - A match creates the posting as R77 does, and adds
   `user_boards(origin='directory_match')` for that owner.
 - With the setting at 0, no directory board is leased.
+- Decisions made at implementation (2026-10-28):
+  - The sweep leases a directory board only when nobody follows it unmuted. A
+    followed board is already polled by `lease_due`. Disabled boards, leased boards,
+    and boards still backing off (`next_poll_at > now`) are skipped. A Workday board
+    is skipped while `HUNTER_WORKDAY_DISCOVERY_ENABLED` is off. The oldest
+    `last_polled_at` is leased first, and a never-polled board comes before any other.
+  - In a sweep poll, every `scope='all'` search is interested. An owner who has
+    muted that board is not, even through a search that lists it. Normal polls
+    keep R24 unchanged.
+  - A user is promoted (`user_boards(origin='directory_match')`) only when the sweep
+    created at least one application for them from that board, and only while they
+    follow fewer than `BOARDS_PER_USER` (500) boards. An existing row, muted or not,
+    is left as it is.
+  - A swept board whose poll raises waits `DIRECTORY_RECHECK` (24 h), as an idle one
+    does.
+  - `HUNTER_DIRECTORY_SWEEP_PER_HOUR` is clamped to `0..600`. The formula's ceiling
+    means any value above 0 sweeps at least one board per pass. This is documented
+    rather than counted against a rolling hour (security review, Low).
 - *Check:* `test_hunter_discovery.py::test_directory_sweep_rate_and_promotion` and
   `::test_directory_sweep_off`.
 
@@ -638,7 +666,12 @@ every query is scoped to the caller's own rows.
   - `boards.host` and `boards.site`;
   - drop `uq_hunter_boards_ats_region_token`, then create the two partial unique indexes
     (R26).
-- **Revision C:** `hunter.board_imports` (shaped like `sponsor_imports`).
+- **Revision C:**
+  - `hunter.board_imports` (shaped like `sponsor_imports`): `source` String(12) (CHECK
+    `common_crawl`, `csv`), `filename`, `sha256`, `rows_read`, `boards_added`,
+    `boards_seen`, `imported_at`, and timestamps. Every run adds a row.
+  - Partial index `ix_hunter_boards_directory (last_polled_at) WHERE origin = 'directory'
+    AND disabled_at IS NULL`, which serves the sweep's lease query.
 - **Revision D:** `hunter.search_api_usage(provider String(16), day Date, calls Integer,
   PK(provider, day))`.
 - **Worker grants:** all four tables go into `FORBIDDEN`, so the worker gets no grant.

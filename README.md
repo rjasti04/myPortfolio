@@ -122,19 +122,19 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 29 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 30 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
 │   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
-│   │                            #   employer match: board_registry, board_resolver, employer_match)
+│   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (32 revisions, single head; head f6a7b8c9d0e1 adds hunter employer match)
+│   ├── alembic/                 # Migrations (34 revisions, single head; head b8c9d0e1f2a3 adds the hunter board directory)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)
@@ -615,7 +615,7 @@ packages pinned in `package.json`. See `frontend/vendor/README.md` to update.
 
 ### Hunter operator steps
 
-Two Hunter steps live outside `scripts/`. Sponsor data (the sponsor chip and a
+Three Hunter steps live outside `scripts/`. Sponsor data (the sponsor chip and a
 search's `require_sponsor`) is loaded from a downloaded USCIS Employer Data Hub
 or DOL LCA disclosure CSV by an operator CLI, which replaces that source and
 fiscal year in one transaction. Try `--dry-run` first: it parses the file and
@@ -623,6 +623,17 @@ prints the counts without writing anything.
 
 ```bash
 python -m server.services.hunter.sponsors import --source uscis_hub|dol_lca --fiscal-year YYYY --file PATH [--dry-run]
+```
+
+The board directory (public Greenhouse, Lever, Ashby and Workday boards the
+employer match can sweep) is seeded from a downloaded Common Crawl extract or a
+CSV by a second operator CLI. It makes no network call; imported boards carry
+`origin='directory'`. It exits 0 with a JSON summary, or 2 for an unreadable
+file or an unknown CSV layout. The sweep that walks them is off until
+`HUNTER_DIRECTORY_SWEEP_PER_HOUR` is set above 0.
+
+```bash
+python -m server.services.hunter.board_directory import --file PATH [--source common_crawl|csv]
 ```
 
 The "Send to Hunter" extension is loaded unpacked. It is not published to a

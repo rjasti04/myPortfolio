@@ -1284,3 +1284,258 @@ def test_workday_results_are_read_defensively():
         discovery.workday_search_url(HunterBoard(ats="workday", board_token="acme", site="x/y", host=board.host))
     with pytest.raises(fetch.FetchRefused):
         discovery.workday_search_url(HunterBoard(ats="workday", board_token="acme", site="x", host="evil.example"))
+
+
+# --- Phase C: the directory sweep (spec 2026-10-28, R32) ----------------------------------------
+
+
+async def directory_board(tok, now, *, polled=None) -> HunterBoard:
+    """A board the directory import added (`origin='directory'`), due at `now`."""
+    from server.services.hunter import board_registry
+
+    async with db_session() as db:
+        board = await board_registry.ensure_board(db, "greenhouse", "global", tok, "directory", now=now)
+        board.last_polled_at = polled
+        await db.commit()
+        return board
+
+
+async def sweeping(monkeypatch, per_hour=24):
+    """24 an hour at a 300 s interval: two directory boards a pass. Every
+    `scope='all'` search an earlier test left is paused: the database lives for
+    the session, and a sweep polls for all of them."""
+    monkeypatch.setattr(settings, "HUNTER_DIRECTORY_SWEEP_PER_HOUR", per_hour)
+    monkeypatch.setattr(settings, "HUNTER_DISCOVERY_INTERVAL_SECONDS", 300)
+    async with db_session() as db:
+        for search in (await db.execute(select(HunterSearch).where(HunterSearch.paused_at.is_(None)))).scalars():
+            if (search.criteria or {}).get("scope") == "all":
+                search.paused_at = utcnow()
+        await db.commit()
+
+
+def swept(tally) -> dict:
+    return {key: count for key, count in tally.items() if key.startswith("directory_")}
+
+
+async def follow_row(user_id, board_id):
+    async with db_session() as db:
+        return await db.scalar(
+            select(HunterUserBoard).where(HunterUserBoard.user_id == user_id, HunterUserBoard.board_id == board_id)
+        )
+
+
+@pytest.mark.asyncio
+async def test_directory_sweep_rate_and_promotion(async_client, monkeypatch):
+    """R32: at most ceil(per_hour x interval / 3600) directory boards a pass,
+    never-polled first, then the longest unpolled; a match makes the posting
+    and a `directory_match` follow for its owner, a board with no match no
+    follow. A board polled within 24 h, or one somebody follows unmuted, is
+    not swept."""
+    await sweeping(monkeypatch)
+    assert discovery.directory_budget() == 2
+    account, search_id = await staff_with_search(async_client, "disc-sweep", boards=[], scope="all",
+                                                 roles=["Backend Engineer"])
+    other = await make_account(async_client, "disc-sweep-other")
+    now = utcnow()
+    toks = {name: token() for name in ("never", "oldest", "older", "old", "recent", "followed")}
+    boards = {
+        "never": await directory_board(toks["never"], now),
+        "oldest": await directory_board(toks["oldest"], now, polled=now - timedelta(days=4)),
+        "older": await directory_board(toks["older"], now, polled=now - timedelta(days=3)),
+        "old": await directory_board(toks["old"], now, polled=now - timedelta(days=2)),
+        "recent": await directory_board(toks["recent"], now, polled=now - timedelta(hours=1)),
+        "followed": await directory_board(toks["followed"], now, polled=now - timedelta(days=5)),
+    }
+    await follow_board(other.user_id, f"https://boards.greenhouse.io/{toks['followed']}")
+    vendor = Vendor()
+    for name, tok in toks.items():
+        title = "Senior Backend Engineer" if name == "oldest" else "Office Manager"
+        vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9400 + len(name), title=title)])
+
+    def fetched():
+        return {name for name, tok in toks.items() if vendor.hits(f"/v1/boards/{tok}/jobs")}
+
+    tally = await run(vendor, now)
+    assert swept(tally) == {"directory_polled": 2}
+    assert fetched() == {"never", "oldest"}
+    [(posting, _)] = await rows(account.user_id)
+    assert posting.board_id == boards["oldest"].id and posting.search_id == uuid.UUID(search_id)
+    promoted = await follow_row(account.user_id, boards["oldest"].id)
+    assert promoted.origin == "directory_match" and promoted.muted_at is None
+    assert await follow_row(account.user_id, boards["never"].id) is None
+    # The board is still a directory board: an import never changes an origin, nor does a follow.
+    assert (await board_row("greenhouse", toks["oldest"])).origin == "directory"
+
+    # The next pass sweeps the next two; the swept and the recent wait a day.
+    tally = await run(vendor, now + timedelta(minutes=10))
+    assert swept(tally) == {"directory_polled": 2}
+    assert fetched() == {"never", "oldest", "older", "old"}
+    tally = await run(vendor, now + timedelta(minutes=20))
+    assert swept(tally) == {}
+    assert "recent" not in fetched() and "followed" not in fetched()
+    assert len(vendor.hits(f"/v1/boards/{toks['never']}/jobs")) == 1
+
+
+@pytest.mark.asyncio
+async def test_directory_sweep_off(async_client, monkeypatch):
+    """R32: at 0 an hour (the default), no directory board is leased."""
+    await sweeping(monkeypatch, per_hour=0)
+    assert discovery.directory_budget() == 0
+    await staff_with_search(async_client, "disc-sweep-off", boards=[], scope="all")
+    now = utcnow()
+    tok = token()
+    await directory_board(tok, now)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9501)])
+    assert swept(await run(vendor, now)) == {} and vendor.requests == []
+    assert (await board_row("greenhouse", tok)).lease_until is None
+
+
+@pytest.mark.asyncio
+async def test_directory_sweep_needs_a_search_of_scope_all(async_client, monkeypatch):
+    """R32: `known` and `listed` searches never sweep the directory."""
+    await sweeping(monkeypatch)
+    await staff_with_search(async_client, "disc-sweep-known", boards=[])
+    await staff_with_search(async_client, "disc-sweep-listed", boards=[{"ats": "lever", "token": token()}],
+                            fresh=False)
+    now = utcnow()
+    tok = token()
+    await directory_board(tok, now)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9511)])
+    assert swept(await run(vendor, now)) == {} and vendor.hits(f"/v1/boards/{tok}/jobs") == []
+
+
+@pytest.mark.asyncio
+async def test_a_swept_board_its_owner_muted_waits_a_day(async_client, monkeypatch):
+    """R32: a muted follow keeps the owner out of the sweep's poll; with nobody
+    else interested the board is idle until the next day's sweep, so it cannot
+    take a share of every pass."""
+    await sweeping(monkeypatch)
+    account, _ = await staff_with_search(async_client, "disc-sweep-muted", boards=[], scope="all")
+    now = utcnow()
+    tok = token()
+    board = await directory_board(tok, now)
+    await follow_board(account.user_id, f"https://boards.greenhouse.io/{tok}", muted=True)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9521)])
+    assert swept(await run(vendor, now)) == {"directory_idle": 1}
+    assert vendor.requests == [] and await rows(account.user_id) == []
+    row = await board_row("greenhouse", tok)
+    assert row.lease_until is None and row.last_polled_at is None
+    assert abs((discovery.as_utc(row.next_poll_at) - now) - discovery.DIRECTORY_RECHECK) < timedelta(seconds=1)
+    assert swept(await run(vendor, now + timedelta(hours=2))) == {}
+    # The muted follow is left as it was.
+    assert (await follow_row(account.user_id, board.id)).muted_at is not None
+
+
+@pytest.mark.asyncio
+async def test_a_mute_wins_over_a_search_that_lists_a_swept_board(async_client, monkeypatch):
+    """R32 with R24: a board whose only follow is muted leaves `lease_due` and
+    may be swept, but not for its muted owner - not even for their search that
+    lists it. Another owner's `scope='all'` search is still polled for."""
+    await sweeping(monkeypatch)
+    await quiet_boards()
+    now = utcnow()
+    tok = token()
+    board = await directory_board(tok, now)
+    owner, _ = await staff_with_search(
+        async_client, "disc-sweep-listed", boards=[{"ats": "greenhouse", "token": tok}], fresh=False
+    )
+    await follow_board(owner.user_id, f"https://boards.greenhouse.io/{tok}", muted=True)
+    other, _ = await staff_with_search(async_client, "disc-sweep-listed-all", boards=[], scope="all", fresh=False)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9541)])
+    assert swept(await run(vendor, now)) == {"directory_polled": 1}
+    assert await rows(owner.user_id) == []
+    [(posting, _)] = await rows(other.user_id)
+    assert posting.board_id == board.id
+    assert (await follow_row(owner.user_id, board.id)).muted_at is not None
+
+
+@pytest.mark.asyncio
+async def test_promotion_stops_at_the_follow_cap(async_client, monkeypatch):
+    """R29, R32: a sweep never takes a user past `BOARDS_PER_USER` follows;
+    the application it found still stands."""
+    from server.services.hunter import board_registry
+
+    await sweeping(monkeypatch)
+    account, _ = await staff_with_search(async_client, "disc-sweep-cap", boards=[], scope="all")
+    await follow_board(account.user_id, f"https://boards.greenhouse.io/{token()}")
+    await quiet_boards()
+    monkeypatch.setattr(board_registry, "BOARDS_PER_USER", 1)
+    now = utcnow()
+    tok = token()
+    board = await directory_board(tok, now)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9551)])
+    assert swept(await run(vendor, now)) == {"directory_polled": 1}
+    [(posting, _)] = await rows(account.user_id)
+    assert posting.board_id == board.id
+    assert await follow_row(account.user_id, board.id) is None
+
+
+@pytest.mark.asyncio
+async def test_a_swept_board_whose_poll_raises_waits_a_day(async_client, monkeypatch):
+    """R32: a swept board whose poll raises is put back a day, as an idle one
+    is, so a never-polled board that keeps raising cannot head every pass."""
+    await sweeping(monkeypatch)
+    await staff_with_search(async_client, "disc-sweep-raises", boards=[], scope="all")
+    now = utcnow()
+    tok = token()
+    await directory_board(tok, now)
+
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(discovery, "_poll_list", broken)
+    vendor = Vendor()
+    assert swept(await run(vendor, now)) == {"directory_error": 1}
+    row = await board_row("greenhouse", tok)
+    assert row.lease_until is None
+    assert abs((discovery.as_utc(row.next_poll_at) - now) - discovery.DIRECTORY_RECHECK) < timedelta(seconds=1)
+    assert swept(await run(vendor, now + discovery.LEASE + timedelta(minutes=1))) == {}
+
+
+@pytest.mark.asyncio
+async def test_lease_directory_skips_workday_while_it_is_off(async_client, monkeypatch):
+    """R32: a directory Workday site waits while Workday discovery is off, as a
+    followed one does (R28); a disabled or leased directory board is never swept."""
+    from server.services.hunter import board_registry
+
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_DISCOVERY_ENABLED", False)
+    await quiet_boards()
+    now = utcnow()
+    tenant, disabled, leased = token(), token(), token()
+    async with db_session() as db:
+        site = await board_registry.ensure_board(
+            db, "workday", "global", tenant, "directory", now=now, site="external", host=wd_host(tenant)
+        )
+        off = await board_registry.ensure_board(db, "greenhouse", "global", disabled, "directory", now=now)
+        off.disabled_at = now
+        busy = await board_registry.ensure_board(db, "greenhouse", "global", leased, "directory", now=now)
+        busy.lease_until = now + discovery.LEASE
+        await db.commit()
+        assert await discovery.lease_directory(db, now, 100) == []
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_DISCOVERY_ENABLED", True)
+    async with db_session() as db:
+        assert await discovery.lease_directory(db, now, 100) == [site.id]
+        assert await discovery.lease_directory(db, now, 0) == []
+
+
+def test_directory_sweep_rate_is_clamped():
+    """`HUNTER_DIRECTORY_SWEEP_PER_HOUR` is held to 0..600 whatever the environment says."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = "from server.config import settings\nprint(settings.HUNTER_DIRECTORY_SWEEP_PER_HOUR)\n"
+    seen = []
+    for value in ("9999", "-5", "0", "24"):
+        env = {**os.environ, "HUNTER_DIRECTORY_SWEEP_PER_HOUR": value}
+        result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[3], env=env,
+                                capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0, result.stderr[-2000:]
+        seen.append(result.stdout.split()[-1])
+    assert seen == ["600", "0", "0", "24"]

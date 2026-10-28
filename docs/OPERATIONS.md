@@ -1499,6 +1499,50 @@ board failure and backs off like any other. A site stuck failing on the wrong
 host (a link to it named another Workday host first) is repaired by adding its
 real careers URL with `POST /hunter/boards`.
 
+### Load the board directory and turn on its sweep
+
+A search with scope `all` can also reach boards no user has met yet: the
+**board directory**, Greenhouse, Lever, Ashby and Workday boards the operator
+imports from a downloaded file (ADR-034, Phase C). The import makes no request,
+and the sweep that polls the directory is off until it is given a rate.
+
+1. Get a file of URLs and copy it to the API host. Either a **Common Crawl
+   index shard** filtered to the board hosts (CDX JSON lines or CDXJ
+   `urlkey timestamp {json}` lines, gzipped or not), or a **CSV** with a `url`
+   column or the columns `ats,token[,site,host]`.
+2. On the API host, with the API's environment (its `.env` and virtualenv, from
+   the repo root):
+
+   ```bash
+   python -m server.services.hunter.board_directory import --file /path/to/index.cdxj.gz
+   ```
+
+   `--source common_crawl|csv` is optional: a `.csv` or `.csv.gz` name reads as
+   `csv`, anything else as `common_crawl`. Exit **0** prints one JSON line
+   (`source`, `filename`, `sha256`, `rows_read`, `boards_seen`, `boards_added`,
+   and `skipped` by reason - `bad_line`, `no_url`, `not_a_board`); exit **2** is
+   an unreadable file (missing, not UTF-8, broken gzip) or a CSV of unknown
+   layout, with nothing written.
+3. Re-running the same file prints `boards_added: 0`; an existing board, and its
+   origin, is never changed. Every run adds a row to `hunter.board_imports`
+   (`SELECT source, filename, boards_seen, boards_added, imported_at FROM
+   hunter.board_imports ORDER BY imported_at DESC;`), and the directory boards
+   are `hunter.boards` rows with `origin = 'directory'`.
+4. To sweep them, set `HUNTER_DIRECTORY_SWEEP_PER_HOUR` (0 to 600) in the API's
+   `.env` and restart `fastapi.service`. Each `hunter-discovery` pass then polls
+   up to `ceil(per_hour x HUNTER_DISCOVERY_INTERVAL_SECONDS / 3600)` directory
+   boards nobody follows unmuted and not polled in the last 24 hours, through
+   the same list APIs as any board - no allowlist or firewall change. It sweeps
+   nothing until a user has a search with scope `all`; a Workday directory
+   board waits for `HUNTER_WORKDAY_DISCOVERY_ENABLED`. A board the sweep finds a
+   job on for a user becomes one they follow (`user_boards.origin =
+   'directory_match'`, until they follow 500) and is polled as usual from then
+   on; the daily caps apply as for any poll. Any value above 0 sweeps at least
+   one board a pass - 12 an hour at the default 300-second interval - so a
+   smaller setting is rounded up to that.
+5. To turn it off, set it back to `0` and restart. The imported boards stay,
+   unpolled.
+
 ### Let Autonomous mode create employer accounts
 
 Under Autonomous mode only, the autopilot may approve a portal-vendor job

@@ -119,6 +119,13 @@ EXECUTORS = ("user", "form_bot", "portal_bot")
 # LinkedIn or Indeed posting, and how a user came to know a board.
 EMPLOYER_MATCH_STATES = ("unchecked", "matched", "duplicate", "late", "no_board", "no_match", "ambiguous")
 BOARD_ORIGINS = ("search", "harvested", "resolved", "manual", "directory_match", "search_api")
+# What `boards.origin` may hold (no CHECK): a user's origins, plus `directory`
+# for a board only the operator's directory import named (R31). Nobody follows
+# a board with origin `directory`, so `user_boards` keeps `BOARD_ORIGINS`.
+DIRECTORY_ORIGIN = "directory"
+BOARD_ROW_ORIGINS = BOARD_ORIGINS + (DIRECTORY_ORIGIN,)
+# Where a directory import's file came from (`board_imports.source`, R31).
+BOARD_IMPORT_SOURCES = ("common_crawl", "csv")
 # The vendors a shared `boards` row may name; Workday from revision B (R26).
 BOARD_ATS = ("greenhouse", "lever", "ashby", "workday")
 COMPANY_LOOKUP_STATUSES = ("found", "none", "error")
