@@ -339,6 +339,13 @@ HUNTER_EMPLOYER_MATCH_ENABLED = _env_flag("HUNTER_EMPLOYER_MATCH_ENABLED")
 HUNTER_EMPLOYER_MATCH_PER_PASS = _env_int("HUNTER_EMPLOYER_MATCH_PER_PASS", 10)
 HUNTER_RESOLVER_PROBES_PER_HOUR = _env_int("HUNTER_RESOLVER_PROBES_PER_HOUR", 60)
 HUNTER_COMPANY_LOOKUP_TTL_DAYS = _env_int("HUNTER_COMPANY_LOOKUP_TTL_DAYS", 30)
+# Workday career-site search (spec 2026-10-28, R28): off, no Workday board is
+# searched and the employer match lists none. On, a poll reads at most
+# MAX_PAGES pages of 20 (its search POSTs, shared by all its searches; at
+# most 10) and fetches at most JD_PER_POLL job descriptions (at most 50).
+HUNTER_WORKDAY_DISCOVERY_ENABLED = _env_flag("HUNTER_WORKDAY_DISCOVERY_ENABLED")
+HUNTER_WORKDAY_MAX_PAGES = min(_env_int("HUNTER_WORKDAY_MAX_PAGES", 5), 10)
+HUNTER_WORKDAY_JD_PER_POLL = min(_env_int("HUNTER_WORKDAY_JD_PER_POLL", 10), 50)
 # LinkedIn guest-page enrichment (spec 2026-10-28, R16): one attempt per
 # posting ever, and at most this many attempts an hour.
 HUNTER_ENRICH_PER_HOUR = _env_int("HUNTER_ENRICH_PER_HOUR", 30)

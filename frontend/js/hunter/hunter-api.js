@@ -108,6 +108,9 @@ export const MESSAGES = {
   microsoft_not_configured: "Outlook is not set up on this server. Connect Gmail, IMAP or forwarding instead.",
   poll_too_soon: "This search was checked a few minutes ago. Try again in 10 minutes.",
   job_checking_disabled: "Automatic job checking is turned off in your Profile. Turn it on to check for new jobs.",
+  unknown_board: "Hunter cannot follow that link. Paste a Greenhouse, Lever, Ashby or Workday careers or job link.",
+  boards_limit: "You already follow 500 companies, the most Hunter allows.",
+  too_many_boards: "Too many companies added this hour. Try again later.",
   export_limit: "Too many downloads this hour. Try again later.",
   // Phase 3: portal vendors, experiments, contacts, prep, sponsors and translation
   unknown_vendor: "Hunter does not automate that portal.",

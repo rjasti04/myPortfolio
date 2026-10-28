@@ -119,6 +119,8 @@ EXECUTORS = ("user", "form_bot", "portal_bot")
 # LinkedIn or Indeed posting, and how a user came to know a board.
 EMPLOYER_MATCH_STATES = ("unchecked", "matched", "duplicate", "late", "no_board", "no_match", "ambiguous")
 BOARD_ORIGINS = ("search", "harvested", "resolved", "manual", "directory_match", "search_api")
+# The vendors a shared `boards` row may name; Workday from revision B (R26).
+BOARD_ATS = ("greenhouse", "lever", "ashby", "workday")
 COMPANY_LOOKUP_STATUSES = ("found", "none", "error")
 
 

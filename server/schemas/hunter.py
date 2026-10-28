@@ -333,6 +333,9 @@ class SearchBoard(BaseModel):
         return self
 
 
+SearchScope = Literal["listed", "known", "all"]
+
+
 class SearchCriteria(BaseModel):
     roles: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=20)] = []
     keywords: Annotated[list[Annotated[str, Field(min_length=1, max_length=60)]], Field(max_length=30)] = []
@@ -351,6 +354,19 @@ class SearchCriteria(BaseModel):
     # Phase 3 (R118), still criteria version 2: a defaulted key, so every
     # stored row parses unchanged. Filters only while sponsor data is loaded.
     require_sponsor: bool = False
+    # Version 3 (spec 2026-10-28, R23): where the search looks. `listed` polls
+    # only `boards`; `known` also every board the owner follows unmuted
+    # (`user_boards`); `all` adds the board directory sweep (Phase C).
+    scope: SearchScope = "known"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_scope(cls, data):
+        # A v1/v2 row has no `scope`: one that names boards keeps polling only
+        # them, one that names none looks at the boards the owner follows.
+        if isinstance(data, dict) and "scope" not in data:
+            data = {**data, "scope": "listed" if data.get("boards") else "known"}
+        return data
 
     @field_validator("boards")
     @classmethod
@@ -364,7 +380,7 @@ class SearchCriteria(BaseModel):
         return kept
 
 
-CRITERIA_VERSION = 2
+CRITERIA_VERSION = 3
 
 
 class SearchIn(BaseModel):

@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~295,500
+**These docs are also too big to read whole.** Together they are ~300,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -23,23 +23,23 @@ grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 135 headings, ~1,500 tokens
 sed -n '284,298p' docs/JAVASCRIPT.md      # just the module you are touching
 ```
 
-That turns a 48,000-token read into roughly 1,500. Use it by default; read a
+That turns a 48,500-token read into roughly 1,500. Use it by default; read a
 whole doc only when you genuinely need all of it.
 
 | Doc | ~Tokens | Read it before... | Jump to a section with |
 | :--- | ---: | :--- | :--- |
 | `docs/ARCHITECTURE.md` | ~10,000 | you need the repo map, the request lifecycle, or how the tiers interact | `grep -n '^#\{2,3\} '` (20 headings) |
-| `docs/API.md` | ~31,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
-| `docs/BACKEND.md` | ~21,500 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (37 headings) |
-| `docs/DATABASE.md` | ~15,500 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (23 headings) |
-| `docs/JAVASCRIPT.md` | ~48,000 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (119 module sections) |
+| `docs/API.md` | ~31,500 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
+| `docs/BACKEND.md` | ~22,500 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (37 headings) |
+| `docs/DATABASE.md` | ~16,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (23 headings) |
+| `docs/JAVASCRIPT.md` | ~48,500 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (119 module sections) |
 | `docs/FRONTEND.md` | ~18,000 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/CONFIGURATION.md` | ~11,000 | adding or interpreting an environment variable | `grep -n '^## '` (17 headings), or just grep the variable name |
-| `docs/SECURITY.md` | ~25,500 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (19 headings) |
-| `docs/OPERATIONS.md` | ~24,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (58 headings) |
-| `docs/TESTING.md` | ~44,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (17 headings) |
-| `docs/ADR.md` | ~17,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-52) first, then `sed -n` the one ADR you need |
+| `docs/SECURITY.md` | ~26,000 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (19 headings) |
+| `docs/OPERATIONS.md` | ~25,000 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (59 headings) |
+| `docs/TESTING.md` | ~45,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (17 headings) |
+| `docs/ADR.md` | ~18,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-52) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |
 | `docs/README.md` | ~1,500 | you want the doc index and a task-to-document map | Small enough to read whole |

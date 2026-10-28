@@ -4,16 +4,22 @@
 TESTING); every `HUNTER_DISCOVERY_INTERVAL_SECONDS` it runs one `run_pass`:
 
 1. **Register.** Every distinct `(ats, region, token)` an unpaused search of
-   an active staff user names gets a shared `boards` row.
-2. **Lease.** Due boards (`next_poll_at <= now`, not disabled, no live lease)
-   are claimed with `FOR UPDATE SKIP LOCKED` on PostgreSQL and a
-   compare-and-set on `lease_until` everywhere, so two passes never poll one
-   board at once.
-3. **Poll.** One conditional GET of the vendor's public list API through
-   `fetch.py`'s SSRF guard and host allowlist, with the stored `ETag` /
+   an active staff user names gets a shared `boards` row, and its owner a
+   `user_boards` row (`origin='search'`).
+2. **Lease.** Due boards (`next_poll_at <= now`, not disabled, no live lease,
+   followed unmuted by at least one user) are claimed with
+   `FOR UPDATE SKIP LOCKED` on PostgreSQL and a compare-and-set on
+   `lease_until` everywhere, so two passes never poll one board at once.
+3. **Poll.** At most `POLL_CONCURRENCY` boards at once, each in sessions of its
+   own, with no transaction open across a request (spec 2026-10-28, R25). A
+   form vendor's board gets one conditional GET of its public list API
+   through `fetch.py`'s SSRF guard and host allowlist, with the stored `ETag` /
    `Last-Modified`. A 304 only moves `next_poll_at`; a failure backs off
-   `min(6 h x 2^n, 24 h)` and the tenth in a row disables the board.
-4. **Match.** For each interested search, per user: the criteria are matched
+   `min(6 h x 2^n, 24 h)` and the tenth in a row disables the board. A
+   Workday career site is searched instead (`poll_workday`, R28).
+4. **Match.** For each interested search, per user - a search is interested
+   in a board it lists, and, when its scope is `known` or `all`, in every
+   board its owner follows unmuted (R23, R24): the criteria are matched
    here, a new canonical key becomes a posting and its application
    (`postings.ingest_discovered`, which applies the ghost and salary filters),
    a posting no longer listed gets `closed_at`, and one listed again keeps
@@ -34,15 +40,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import structlog
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 
 from server.auth.dependencies import resolve_role
 from server.config import settings
 from server.models.audit_event import AuditEvent
-from server.models.hunter import HunterBoard, HunterPosting, HunterProfile, HunterSearch
+from server.models.hunter import HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterUserBoard
 from server.models.user import User
 from server.schemas.hunter import BOARD_TOKEN_PATTERN, SearchCriteria
 from server.schemas.hunter_discovery import (
@@ -51,10 +57,10 @@ from server.schemas.hunter_discovery import (
     PollNowOut,
     SearchDiscoveryOut,
 )
-from server.services.hunter import board_registry, budget, fit, links, pace, postings
+from server.services.hunter import board_registry, budget, fetch, fit, links, pace, postings
 from server.services.hunter.board_registry import board_key  # noqa: F401 - re-exported
 from server.services.hunter.common import as_utc, conflict, dialect_insert, too_many, utcnow, write_audit
-from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get, loggable
+from server.services.hunter.fetch import FetchFailed, FetchRefused, guarded_get, guarded_post_json, loggable
 
 logger = structlog.get_logger(__name__)
 
@@ -72,6 +78,10 @@ IDLE_RECHECK = timedelta(minutes=60)
 BOARD_ETAG_CHARS = 255
 BOARD_LAST_MODIFIED_CHARS = 64
 STAFF_ROLES = ("admin", "superuser")
+# Boards polled at once in a pass (R25).
+POLL_CONCURRENCY = 4
+# The scopes that also poll every board the owner follows unmuted (R23, R24).
+FOLLOWING_SCOPES = ("known", "all")
 
 
 # --- who is interested ------------------------------------------------------------------------
@@ -114,30 +124,60 @@ async def interests(db, user_id=None) -> list[Interest]:
             criteria = SearchCriteria(**(search.criteria or {}))
         except ValueError:
             continue
-        if criteria.boards:
+        if criteria.boards or criteria.scope in FOLLOWING_SCOPES:
             found.append(Interest(search, user, profile, criteria))
     return found
 
 
 def names_board(criteria: SearchCriteria, board: HunterBoard) -> bool:
+    if board.site is not None:
+        return False  # a search lists form-vendor boards only
     key = board_key(board.ats, board.region, board.board_token)
     return any(board_key(item.ats, item.region, item.token) == key for item in criteria.boards)
 
 
+def wants_board(interest: Interest, board: HunterBoard, followers: set) -> bool:
+    """R24: the search lists the board, or its scope is `known`/`all` and its
+    owner follows the board unmuted (`followers`, from `followers_of`)."""
+    if names_board(interest.criteria, board):
+        return True
+    return interest.criteria.scope in FOLLOWING_SCOPES and interest.user.id in followers
+
+
+async def followers_of(db, board_id, user_id=None) -> set:
+    """The users who follow the board unmuted."""
+    query = select(HunterUserBoard.user_id).where(
+        HunterUserBoard.board_id == board_id, HunterUserBoard.muted_at.is_(None)
+    )
+    if user_id is not None:
+        query = query.where(HunterUserBoard.user_id == user_id)
+    return set((await db.execute(query)).scalars().all())
+
+
 async def register_boards(db, found: list[Interest], now: datetime) -> int:
-    """A `boards` row for every board a search names; returns how many were new."""
+    """A `boards` row for every board a search names, and a `user_boards` row
+    (`origin='search'`) for its owner (R24); returns how many boards were new."""
     wanted: dict[tuple[str, str, str], str] = {}
     for interest in found:
         for item in interest.criteria.boards:
             wanted.setdefault(board_key(item.ats, item.region, item.token), item.token)
     if not wanted:
         return 0
-    existing = {
-        board_key(*row)
-        for row in (await db.execute(select(HunterBoard.ats, HunterBoard.region, HunterBoard.board_token))).all()
-    }
+
+    async def ids() -> dict:
+        rows = (
+            await db.execute(
+                select(HunterBoard.id, HunterBoard.ats, HunterBoard.region, HunterBoard.board_token).where(
+                    HunterBoard.ats.in_({ats for ats, _, _ in wanted}), HunterBoard.site.is_(None)
+                )
+            )
+        ).all()
+        return {board_key(ats, region, token): board_id for board_id, ats, region, token in rows}
+
+    existing = await ids()
     missing = [(key, token) for key, token in wanted.items() if key not in existing]
     for (ats, region, _), token in missing:
+        # Targetless: either partial unique index on `boards` (R26) makes a racing insert a no-op.
         await db.execute(
             dialect_insert(db)(HunterBoard)
             .values(
@@ -147,20 +187,47 @@ async def register_boards(db, found: list[Interest], now: datetime) -> int:
             )
             .on_conflict_do_nothing()
         )
+    if missing:
+        existing = await ids()
+    pairs = {
+        (interest.user.id, existing[key])
+        for interest in found
+        for item in interest.criteria.boards
+        if (key := board_key(item.ats, item.region, item.token)) in existing
+    }
+    if pairs:
+        followed = {
+            (user_id, board_id)
+            for user_id, board_id in (
+                await db.execute(
+                    select(HunterUserBoard.user_id, HunterUserBoard.board_id).where(
+                        HunterUserBoard.user_id.in_({user_id for user_id, _ in pairs})
+                    )
+                )
+            ).all()
+        }
+        for user_id, board_id in sorted(pairs - followed, key=str):
+            await board_registry.follow(db, user_id, board_id, "search", now=now)
     await db.commit()
     return len(missing)
 
 
 async def lease_due(db, now: datetime, limit: int = BOARDS_PER_PASS) -> list:
-    """Claim up to `limit` due boards; returns their ids."""
+    """Claim up to `limit` due boards somebody follows unmuted (R24); returns
+    their ids. A Workday board waits while its search is switched off (R28)."""
     free = or_(HunterBoard.lease_until.is_(None), HunterBoard.lease_until < now)
+    watched = exists().where(HunterUserBoard.board_id == HunterBoard.id, HunterUserBoard.muted_at.is_(None))
+    conditions = [
+        HunterBoard.disabled_at.is_(None),
+        or_(HunterBoard.next_poll_at.is_(None), HunterBoard.next_poll_at <= now),
+        free,
+        watched,
+    ]
+    if not settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
+        conditions.append(HunterBoard.ats != board_registry.WORKDAY)
     query = (
         select(HunterBoard.id)
-        .where(
-            HunterBoard.disabled_at.is_(None),
-            or_(HunterBoard.next_poll_at.is_(None), HunterBoard.next_poll_at <= now),
-            free,
-        )
+        .where(*conditions)
         .order_by(HunterBoard.next_poll_at, HunterBoard.id)
         .limit(limit)
     )
@@ -425,22 +492,46 @@ def _fresh_interest(board: HunterBoard, interested: list[Interest]) -> bool:
     return any((as_utc(i.search.updated_at) or as_utc(i.search.created_at) or polled) > polled for i in interested)
 
 
+async def _interested(db, board: HunterBoard, user_id=None) -> list[Interest]:
+    """The interests that poll `board` (R24), of every user or of `user_id`."""
+    followers = await followers_of(db, board.id, user_id)
+    return [i for i in await interests(db, user_id) if wants_board(i, board, followers)]
+
+
+async def _idle(db, board: HunterBoard, now: datetime) -> str:
+    board.next_poll_at = now + IDLE_RECHECK
+    board.lease_until = None
+    await db.commit()
+    return "idle"
+
+
 async def poll_board(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
-    """Poll one leased board. Returns an outcome word for the pass's tally."""
+    """Poll one leased board. Returns an outcome word for the pass's tally.
+    No transaction is open while the vendor is asked (R25): the reads are
+    committed first, and `expire_on_commit=False` keeps `board` readable."""
+    async with session_factory() as db:
+        ats = await db.scalar(select(HunterBoard.ats).where(HunterBoard.id == board_id))
+    if ats is None:
+        return "gone"
+    if ats == board_registry.WORKDAY:
+        return await poll_workday(session_factory, board_id, now, transport=transport, resolver=resolver)
+    return await _poll_list(session_factory, board_id, now, transport=transport, resolver=resolver)
+
+
+async def _poll_list(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
+    """A form vendor's board: one conditional GET of its list API."""
     async with session_factory() as db:
         board = await db.get(HunterBoard, board_id)
         if board is None:
             return "gone"
-        interested = [interest for interest in await interests(db) if names_board(interest.criteria, board)]
+        interested = await _interested(db, board)
         if not interested:
-            board.next_poll_at = now + IDLE_RECHECK
-            board.lease_until = None
-            await db.commit()
-            return "idle"
+            return await _idle(db, board, now)
         interval = timedelta(minutes=min(i.search.poll_interval_minutes for i in interested))
         conditional = None
         if not _fresh_interest(board, interested):
             conditional = {"If-None-Match": board.etag, "If-Modified-Since": board.last_modified}
+        await db.commit()
         try:
             url = list_url(board)
             result = await guarded_get(
@@ -502,7 +593,7 @@ async def poll_board(session_factory: Callable, board_id, now: datetime, *, tran
         try:
             async with session_factory() as db:
                 board = await db.get(HunterBoard, board_id)
-                mine = [i for i in await interests(db, user_id) if names_board(i.criteria, board)]
+                mine = await _interested(db, board, user_id)
                 if mine:
                     progress: dict = {}
                     await apply_listing(db, board, mine, considered, listed_ids, now, progress)
@@ -524,6 +615,59 @@ async def poll_board(session_factory: Callable, board_id, now: datetime, *, tran
     return "polled"
 
 
+async def _caps(db, mine: list[Interest], now: datetime) -> tuple[int, dict[Any, Optional[int]]]:
+    """How many new postings the user may still get today, and how many each
+    of their searches may (None: no per-search cap)."""
+    user, profile = mine[0].user, mine[0].profile
+    since = day_start(profile, now)
+    operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
+        db, user.id, since
+    )
+    searches_cap = (
+        10
+        if profile is None or profile.jobs_per_day_searches is None
+        else profile.jobs_per_day_searches
+    )
+    searches_remaining = searches_cap - await postings.discovered_since(
+        db, user.id, since, kinds=("board_poll",)
+    )
+    search_left: dict[Any, Optional[int]] = {}
+    for i in mine:
+        sid = i.search.id
+        if sid not in search_left:
+            if i.search.max_new_per_day is not None:
+                used = await postings.discovered_since(
+                    db, user.id, since, kinds=("board_poll",), search_id=sid
+                )
+                search_left[sid] = max(0, i.search.max_new_per_day - used)
+            else:
+                search_left[sid] = None
+    return min(operator_remaining, searches_remaining), search_left
+
+
+def _open_search(mine: list[Interest], search_left: dict, criteria_of: Callable, job: "Listed") -> Optional[Interest]:
+    """The oldest of the user's searches with room left today that `job` fits."""
+    return next(
+        (
+            i for i in mine
+            if (search_left[i.search.id] is None or search_left[i.search.id] > 0) and matches(criteria_of(i), job)
+        ),
+        None,
+    )
+
+
+async def _mark_matched(db, user_id, matched: set, now: datetime) -> None:
+    if matched:
+        # `updated_at` is kept as it was: it marks the user's own edits, which
+        # `_fresh_interest` reads, not the poller's bookkeeping.
+        await db.execute(
+            update(HunterSearch)
+            .where(HunterSearch.id.in_(matched), HunterSearch.user_id == user_id)
+            .values(last_matched_at=now, updated_at=HunterSearch.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+
+
 async def apply_listing(
     db, board: HunterBoard, mine: list[Interest], considered: list[Listed], listed_ids: set, now: datetime,
     progress: Optional[dict] = None,
@@ -531,7 +675,7 @@ async def apply_listing(
     """One user's side of a 200: closures, relistings, new postings. Returns
     how many applications were created. `progress["capped"]` is set when the
     daily cap stopped it before the end of the listing."""
-    user, profile = mine[0].user, mine[0].profile
+    user = mine[0].user
     known = {
         posting.external_id: posting
         for posting in (
@@ -551,45 +695,14 @@ async def apply_listing(
         if relisted:
             await postings.label_ghost(db, posting, now=now)
 
-    since = day_start(profile, now)
-    operator_remaining = settings.HUNTER_DISCOVERY_MAX_NEW_PER_DAY - await postings.discovered_since(
-        db, user.id, since
-    )
-    searches_cap = (
-        10
-        if profile is None or profile.jobs_per_day_searches is None
-        else profile.jobs_per_day_searches
-    )
-    searches_remaining = searches_cap - await postings.discovered_since(
-        db, user.id, since, kinds=("board_poll",)
-    )
-    remaining = min(operator_remaining, searches_remaining)
-
-    search_left: dict[Any, Optional[int]] = {}
-    for i in mine:
-        sid = i.search.id
-        if sid not in search_left:
-            if i.search.max_new_per_day is not None:
-                used = await postings.discovered_since(
-                    db, user.id, since, kinds=("board_poll",), search_id=sid
-                )
-                search_left[sid] = max(0, i.search.max_new_per_day - used)
-            else:
-                search_left[sid] = None
+    remaining, search_left = await _caps(db, mine, now)
 
     created = 0
     matched = set()
     for job in considered:
         if job.link.external_id in known:
             continue
-        interest = next(
-            (
-                i for i in mine
-                if (search_left[i.search.id] is None or search_left[i.search.id] > 0)
-                and matches(i.criteria, job)
-            ),
-            None,
-        )
+        interest = _open_search(mine, search_left, lambda i: i.criteria, job)
         if interest is None:
             continue
         other = (
@@ -621,16 +734,397 @@ async def apply_listing(
             if search_left[interest.search.id] is not None:
                 search_left[interest.search.id] -= 1
             matched.add(interest.search.id)
-    if matched:
-        # `updated_at` is kept as it was: it marks the user's own edits, which
-        # `_fresh_interest` reads, not the poller's bookkeeping.
-        await db.execute(
-            update(HunterSearch)
-            .where(HunterSearch.id.in_(matched), HunterSearch.user_id == user.id)
-            .values(last_matched_at=now, updated_at=HunterSearch.updated_at)
-            .execution_options(synchronize_session=False)
-        )
+    await _mark_matched(db, user.id, matched, now)
     await db.commit()
+    return created
+
+
+# --- Workday career sites (spec 2026-10-28, R26-R28) ------------------------------------------
+
+WORKDAY_PAGE_SIZE = 20
+WORKDAY_SEARCH_TEXT_CHARS = 100
+WORKDAY_EXTERNAL_PATH_CHARS = 500
+
+
+def workday_search_url(board: HunterBoard) -> str:
+    """A Workday site's public job search. Tenant, site and host are checked
+    again here, so a row written by hand still names only path segments on a
+    Workday host (`fetch.guarded_post_json` checks the result once more)."""
+    tenant, site, host = board.board_token or "", board.site or "", (board.host or "").lower()
+    if not (re.fullmatch(board_registry.WORKDAY_SEGMENT, tenant) and re.fullmatch(board_registry.WORKDAY_SEGMENT, site)):
+        raise FetchRefused("bad_board_token")
+    if not any(host.endswith(suffix) and len(host) > len(suffix) for suffix in fetch.WORKDAY_HOSTS):
+        raise FetchRefused("host_not_allowed")
+    return f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+
+
+def workday_search_text(criteria: SearchCriteria) -> str:
+    """The search's roles, space-joined, at most 100 characters (R28)."""
+    return " ".join(criteria.roles)[:WORKDAY_SEARCH_TEXT_CHARS].strip()
+
+
+def workday_body(search_text: str, offset: int) -> dict:
+    return {"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": search_text}
+
+
+def workday_job_url(board: HunterBoard, external_path: Any) -> Optional[str]:
+    """The job's page, from the site and the result's `externalPath`."""
+    if not isinstance(external_path, str) or len(external_path) > WORKDAY_EXTERNAL_PATH_CHARS:
+        return None
+    if not external_path.startswith("/job/") or any(mark in external_path for mark in ("?", "#", "\\", "..")):
+        return None
+    host = (board.host or "").lower()
+    if host.endswith(".myworkdaysite.com"):
+        return f"https://{host}/recruiting/{board.board_token}/{board.site}{external_path}"
+    return f"https://{host}/{board.site}{external_path}"
+
+
+# "3 Locations": Workday's summary of a multi-site job names no place.
+_WORKDAY_MANY_PLACES = re.compile(r"^\d+\s+locations?$", re.I)
+
+
+def parse_workday(board: HunterBoard, data: Any) -> tuple[list[Listed], Optional[int], int]:
+    """`(jobs, total, entries)` of one search page: `{total, jobPostings:
+    [{title, externalPath, locationsText, postedOn}]}`. A job whose URL does
+    not classify back to this tenant and site is skipped."""
+    jobs = data.get("jobPostings") if isinstance(data, dict) else None
+    if not isinstance(jobs, list):
+        raise ValueError("payload is not a job list")
+    total = data.get("total")
+    found = []
+    for job in jobs:
+        if not isinstance(job, dict) or not isinstance(job.get("title"), str):
+            continue
+        try:
+            url = workday_job_url(board, job.get("externalPath"))
+            if url is None:
+                continue
+            link = links.classify(url)
+            if link.target != board_registry.WORKDAY or not link.external_id or (link.board, link.site) != (
+                board.board_token, board.site
+            ):
+                continue
+            place = job.get("locationsText")
+            known_place = isinstance(place, str) and place.strip() and not _WORKDAY_MANY_PLACES.match(place.strip())
+            description = postings.JobDescription(
+                title=job["title"][:300], locations=[place.strip()[:200]] if known_place else []
+            )
+            found.append(Listed(link, description, board_registry.vendor_apply_url(link)))
+        except _BAD_JOB:
+            continue
+    return found, (total if isinstance(total, int) and not isinstance(total, bool) else None), len(jobs)
+
+
+async def workday_page(
+    board: HunterBoard, search_text: str, page: int, *, transport=None, resolver=None
+) -> tuple[list[Listed], Optional[int], int]:
+    """`parse_workday` of one POST: page `page` of the site's search for
+    `search_text`. FetchRefused, FetchFailed or ValueError when it cannot be read."""
+    result = await guarded_post_json(
+        workday_search_url(board), workday_body(search_text, page * WORKDAY_PAGE_SIZE),
+        transport=transport, resolver=resolver,
+    )
+    if result.status != 200:
+        raise FetchFailed("http_status", result.status)
+    try:
+        return parse_workday(board, json.loads(result.body.decode("utf-8", "replace")))
+    except RecursionError:
+        raise ValueError("payload too deep") from None
+
+
+def _workday_more(page: int, first_total: Optional[int], entries: int) -> bool:
+    """Whether a page after `page` can hold more. Workday states the total on
+    the first page only."""
+    end = (page + 1) * WORKDAY_PAGE_SIZE
+    return entries >= WORKDAY_PAGE_SIZE and (first_total is None or end < first_total)
+
+
+async def workday_search(
+    board: HunterBoard, search_text: str, *, pages: int, transport=None, resolver=None
+) -> list[Listed]:
+    """Up to `pages` pages of a Workday site's search for `search_text`.
+    FetchRefused, FetchFailed or ValueError when a page cannot be read."""
+    found: list[Listed] = []
+    first_total: Optional[int] = None
+    for page in range(max(0, pages)):
+        listed, total, entries = await workday_page(board, search_text, page, transport=transport, resolver=resolver)
+        found.extend(listed)
+        first_total = total if page == 0 else first_total
+        if not _workday_more(page, first_total, entries):
+            break
+    return found
+
+
+async def _workday_searches(
+    board: HunterBoard, texts: list[str], now: datetime, *, transport=None, resolver=None
+) -> tuple[dict[str, Listed], Optional[tuple[str, Optional[int]]]]:
+    """One poll's searches of a Workday site: `(listed, failure)`.
+
+    `HUNTER_WORKDAY_MAX_PAGES` is the poll's whole POST budget, shared by its
+    distinct texts: page 0 of each text, then page 1 of those with more, and
+    so on until it is spent. The sorted texts start at an offset that moves
+    every hour (`hour % len(texts)`), so a board with more texts than budget
+    reaches each of them over successive polls. A text that fails costs only
+    itself; `failure` is the last failure's `(reason, status)` when every
+    POST sent failed, else None."""
+    ordered = sorted(texts)
+    start = int(now.timestamp() // 3600) % len(ordered) if ordered else 0
+    queue = [(text, 0, None) for text in ordered[start:] + ordered[:start]]
+    budget = max(0, settings.HUNTER_WORKDAY_MAX_PAGES)
+    listed: dict[str, Listed] = {}
+    succeeded, failure = False, None
+    while queue and budget > 0:
+        text, page, first_total = queue.pop(0)
+        budget -= 1
+        try:
+            jobs, total, entries = await workday_page(board, text, page, transport=transport, resolver=resolver)
+        except (FetchRefused, FetchFailed) as exc:
+            failure = (exc.reason, getattr(exc, "status", None))
+            continue
+        except ValueError:
+            failure = ("bad_payload", 200)
+            continue
+        succeeded = True
+        for job in jobs:
+            listed.setdefault(job.link.canonical_key, job)
+        first_total = total if page == 0 else first_total
+        if _workday_more(page, first_total, entries):
+            queue.append((text, page + 1, first_total))
+    return listed, (None if succeeded else failure)
+
+
+async def workday_job(link: links.ParsedLink, *, transport=None, resolver=None):
+    """`(outcome, description)` from the job's own GET (`_workday_api_url`):
+    `ok`, `gone` (404: the only thing that closes a Workday posting, R28) or
+    `error`. Only a Workday link on a Workday host is read."""
+    host = (urlsplit(link.canonical_url).hostname or "").lower()
+    if link.target != board_registry.WORKDAY or not any(
+        host.endswith(suffix) and len(host) > len(suffix) for suffix in fetch.WORKDAY_HOSTS
+    ):
+        return "error", None
+    url = postings._workday_api_url(link)
+    if not url:
+        return "error", None
+    try:
+        result = await guarded_get(url, transport=transport, resolver=resolver, accept="application/json")
+    except (FetchRefused, FetchFailed) as exc:
+        logger.info("hunter_discovery_workday_job_failed", url=loggable(url), reason=exc.reason)
+        return "error", None
+    if result.status == 404:
+        return "gone", None
+    if result.status != 200:
+        return "error", None
+    try:
+        data = json.loads(result.body.decode("utf-8", "replace"))
+        description = postings._from_workday(data) if isinstance(data, dict) else None
+        more = (data.get("jobPostingInfo") or {}).get("additionalLocations") if description is not None else None
+        if isinstance(more, list):
+            description.locations = [*description.locations, *(place for place in more[:19] if isinstance(place, str))]
+    except (ValueError, RecursionError, *_BAD_JOB):
+        description = None
+    return ("ok", description) if description is not None else ("error", None)
+
+
+def _no_keywords(criteria: SearchCriteria) -> SearchCriteria:
+    """A search result carries a title and a place, not the text a keyword is
+    looked for in: until the description is read only the rest is matched."""
+    return criteria.model_copy(update={"keywords": []})
+
+
+def _with_listing(description: postings.JobDescription, job: Listed) -> postings.JobDescription:
+    """The job's own description, its title and place filled in from the result."""
+    description.title = description.title or job.description.title
+    description.locations = description.locations or list(job.description.locations)
+    if description.jd_text and len(description.jd_text.strip()) >= 100:
+        description = postings._finish(description, "ats_api")
+    else:
+        description.jd_text = None
+    return description
+
+
+@dataclass
+class _WorkdayPoll:
+    """What one Workday poll shares across its users: the GET budget and the
+    answers already fetched, by canonical key."""
+
+    transport: Any
+    resolver: Any
+    budget: int
+    answers: dict
+
+    async def job(self, link: links.ParsedLink):
+        key = link.canonical_key
+        if key not in self.answers:
+            if self.budget <= 0:
+                return "skipped", None
+            self.budget -= 1
+            self.answers[key] = await workday_job(link, transport=self.transport, resolver=self.resolver)
+        return self.answers[key]
+
+
+async def poll_workday(session_factory: Callable, board_id, now: datetime, *, transport=None, resolver=None) -> str:
+    """Search one leased Workday career site for each interested search (R28).
+
+    One POST per page, at most `HUNTER_WORKDAY_MAX_PAGES` POSTs a poll,
+    shared by its distinct search texts (`_workday_searches`); the poll fails
+    only when every POST it sent failed. A new match's description is its own GET, at most
+    `HUNTER_WORKDAY_JD_PER_POLL` per poll, shared with re-reading postings the
+    results no longer show. A search result is a ranking, not the listing, so
+    absence closes nothing: only a posting's own 404 does. Nothing is sent
+    while `HUNTER_WORKDAY_DISCOVERY_ENABLED` is off."""
+    async with session_factory() as db:
+        board = await db.get(HunterBoard, board_id)
+        if board is None:
+            return "gone"
+        if not settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
+            await _idle(db, board, now)
+            return "off"
+        interested = await _interested(db, board)
+        if not interested:
+            return await _idle(db, board, now)
+        interval = timedelta(minutes=min(i.search.poll_interval_minutes for i in interested))
+        texts = list(dict.fromkeys(workday_search_text(i.criteria) for i in interested))
+        user_ids = list(dict.fromkeys(i.user.id for i in interested))
+        await db.commit()
+        listed, failure = await _workday_searches(board, texts, now, transport=transport, resolver=resolver)
+        if failure is not None:
+            return await _failed(db, board, now, *failure)
+        board.last_polled_at = now
+        board.last_http_status = 200
+        board.consecutive_failures = 0
+        board.next_poll_at = now + interval
+        board.lease_until = None
+        await db.commit()
+        logger.info("hunter_discovery_board_polled", ats=board.ats, board=board.board_token, jobs=len(listed),
+                    url=loggable(workday_search_url(board)))
+        ats, token = board.ats, board.board_token
+
+    shared = _WorkdayPoll(transport, resolver, max(0, settings.HUNTER_WORKDAY_JD_PER_POLL), {})
+    considered = list(listed.values())[:MAX_POSTINGS_PER_POLL]
+    for user_id in user_ids:
+        try:
+            await _workday_user(session_factory, board_id, user_id, considered, now, shared)
+        except Exception as exc:  # noqa: BLE001 - one user must not stop the board
+            logger.error("hunter_discovery_user_failed", ats=ats, board=token, user_id=str(user_id),
+                         error=type(exc).__name__)
+    return "polled"
+
+
+async def _workday_user(
+    session_factory: Callable, board_id, user_id, considered: list[Listed], now: datetime, shared: _WorkdayPoll
+) -> int:
+    """One user's side of a Workday poll, in three steps so that no
+    transaction is open across a job GET (R25): read what is new, fetch, write."""
+    listed_keys = {job.link.canonical_key for job in considered}
+    async with session_factory() as db:
+        board = await db.get(HunterBoard, board_id)
+        mine = await _interested(db, board, user_id)
+        if not mine:
+            return 0
+        user = mine[0].user
+        known = {
+            posting.canonical_key: posting
+            for posting in (
+                await db.execute(
+                    select(HunterPosting).where(HunterPosting.user_id == user.id, HunterPosting.board_id == board.id)
+                )
+            ).scalars().all()
+        }
+        recheck = []
+        for key, posting in known.items():
+            if key in listed_keys:
+                closed, seen = as_utc(posting.closed_at), as_utc(posting.last_seen_at)
+                posting.last_seen_at = now
+                if closed is not None and (seen is None or seen <= closed):
+                    await postings.label_ghost(db, posting, now=now)
+            elif posting.closed_at is None:
+                recheck.append(posting)
+        unseen = [job for job in considered if job.link.canonical_key not in known]
+        elsewhere = {
+            posting.canonical_key: posting
+            for posting in (
+                await db.execute(
+                    select(HunterPosting).where(
+                        HunterPosting.user_id == user.id,
+                        HunterPosting.canonical_key.in_([job.link.canonical_key for job in unseen]),
+                    )
+                )
+            ).scalars().all()
+        } if unseen else {}
+        remaining, search_left = await _caps(db, mine, now)
+        fresh = []
+        for job in unseen:
+            if _open_search(mine, search_left, lambda i: _no_keywords(i.criteria), job) is None:
+                continue
+            other = elsewhere.get(job.link.canonical_key)
+            if other is not None:
+                # Pasted or alerted earlier: now tracked on this board as well.
+                other.last_seen_at = now
+                if other.board_id is None:
+                    other.board_id = board.id
+            elif len(fresh) < max(0, remaining):
+                fresh.append(job)
+        recheck.sort(key=lambda posting: as_utc(posting.last_seen_at) or now)
+        stale = [(posting.id, links.classify(posting.canonical_url)) for posting in recheck]
+        await db.commit()
+
+    found = [(job, *await shared.job(job.link)) for job in fresh]
+    checked = [(posting_id, (await shared.job(link))[0]) for posting_id, link in stale if shared.budget > 0]
+
+    created = 0
+    async with session_factory() as db:
+        board = await db.get(HunterBoard, board_id)
+        mine = await _interested(db, board, user_id)
+        if not mine:
+            return 0
+        user = mine[0].user
+        for posting_id, outcome in checked:
+            if outcome == "gone":
+                await db.execute(
+                    update(HunterPosting)
+                    .where(HunterPosting.id == posting_id, HunterPosting.user_id == user.id,
+                           HunterPosting.closed_at.is_(None))
+                    .values(closed_at=now).execution_options(synchronize_session=False)
+                )
+            elif outcome == "ok":
+                await db.execute(
+                    update(HunterPosting).where(HunterPosting.id == posting_id, HunterPosting.user_id == user.id)
+                    .values(last_seen_at=now).execution_options(synchronize_session=False)
+                )
+        remaining, search_left = await _caps(db, mine, now)
+        matched = set()
+        for job, outcome, description in found:
+            if outcome != "ok" or remaining <= 0:
+                continue
+            full = Listed(job.link, _with_listing(description, job), job.apply_url, job.posted_at)
+            interest = _open_search(mine, search_left, lambda i: i.criteria, full)
+            if interest is None:
+                continue
+            other = (
+                await db.execute(
+                    select(HunterPosting).where(
+                        HunterPosting.user_id == user.id, HunterPosting.canonical_key == job.link.canonical_key
+                    )
+                )
+            ).scalar_one_or_none()
+            if other is not None:
+                # Pasted or alerted earlier: now tracked on this board as well.
+                other.last_seen_at = now
+                if other.board_id is None:
+                    other.board_id = board.id
+                continue
+            application = await postings.ingest_discovered(
+                db, user, job.link, full.description, search=interest.search, board=board,
+                criteria=filter_criteria(interest.criteria, full), apply_url=job.apply_url, now=now,
+            )
+            if application is not None:
+                created += 1
+                remaining -= 1
+                if search_left[interest.search.id] is not None:
+                    search_left[interest.search.id] -= 1
+                matched.add(interest.search.id)
+        await _mark_matched(db, user.id, matched, now)
+        await db.commit()
     return created
 
 
@@ -645,13 +1139,22 @@ async def run_pass(session_factory: Callable, now: Optional[datetime] = None, tr
         await register_boards(db, await interests(db), now)
         due = await lease_due(db, now)
     tally: dict[str, int] = {}
-    for board_id in due:
-        try:
-            outcome = await poll_board(session_factory, board_id, now, transport=transport, resolver=resolver)
-        except Exception as exc:  # noqa: BLE001 - one board must not stop the pass
-            outcome = "error"
-            logger.error("hunter_discovery_board_error", board_id=str(board_id), error=type(exc).__name__)
+    slots = asyncio.Semaphore(POLL_CONCURRENCY)
+
+    async def poll(board_id) -> None:
+        # Each board in sessions of its own (`poll_board`): an AsyncSession is
+        # never shared between these tasks (R25).
+        async with slots:
+            try:
+                outcome = await poll_board(session_factory, board_id, now, transport=transport, resolver=resolver)
+            except Exception as exc:  # noqa: BLE001 - one board must not stop the pass
+                outcome = "error"
+                logger.error("hunter_discovery_board_error", board_id=str(board_id), error=type(exc).__name__)
         tally[outcome] = tally.get(outcome, 0) + 1
+
+    async with asyncio.TaskGroup() as group:
+        for board_id in due:
+            group.create_task(poll(board_id))
     try:
         # After the polls, so a twin listed this pass is found (spec 2026-10-28, R8);
         # before enrichment, so a matched job is never sent to LinkedIn for its text.
@@ -777,7 +1280,10 @@ async def status(db, user: User) -> DiscoveryStatusOut:
             daily_cap=search.max_new_per_day,
             last_matched_at=search.last_matched_at,
         ))
-    return DiscoveryStatusOut(items=items, employer_match=await employer_match_status(db, user, now))
+    return DiscoveryStatusOut(
+        items=items, employer_match=await employer_match_status(db, user, now),
+        known_boards=await board_registry.known_boards(db, user),
+    )
 
 
 # The employer match gives up on a `no_match` after this many checks

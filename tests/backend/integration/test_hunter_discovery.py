@@ -16,11 +16,12 @@ import httpx
 import pytest
 import pytest_asyncio
 from pydantic import ValidationError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from server.config import settings
 from server.models.hunter import (
     HunterApplication, HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterSponsorEmployer, HunterSponsorImport,
+    HunterUserBoard,
 )
 from server.schemas.hunter import SearchCriteria
 from server.services.hunter import discovery, fetch, postings, sponsors
@@ -129,7 +130,7 @@ def test_boards_are_bounded_distinct_and_regional_only_where_the_vendor_is():
 
 
 @pytest.mark.asyncio
-async def test_new_and_edited_searches_are_criteria_version_2(async_client):
+async def test_new_and_edited_searches_are_criteria_version_3(async_client):
     account, search_id = await staff_with_search(async_client, "disc-version", boards=[])
     async with db_session() as db:
         await db.execute(update(HunterSearch).where(HunterSearch.id == uuid.UUID(search_id)).values(criteria_version=1))
@@ -138,7 +139,7 @@ async def test_new_and_edited_searches_are_criteria_version_2(async_client):
                                         headers=account.headers)
     assert response.status_code == 200, response.text
     async with db_session() as db:
-        assert (await db.get(HunterSearch, uuid.UUID(search_id))).criteria_version == 2
+        assert (await db.get(HunterSearch, uuid.UUID(search_id))).criteria_version == 3
 
 
 # --- the matcher --------------------------------------------------------------------------------
@@ -852,3 +853,434 @@ async def test_discovery_respects_profile_and_per_search_caps(async_client):
     assert item["search_id"] == s1_id
     assert item["found_today"] == 1
     assert item["daily_cap"] == 1
+
+
+# --- Phase B: scope, followed boards, concurrency, Workday (spec 2026-10-28, R23-R28) ------------
+
+
+async def follow_board(user_id, url, *, muted=False):
+    """The user follows the board `url` names, as a harvest leaves it."""
+    from server.models.user import User
+    from server.services.hunter import board_registry, links
+
+    async with db_session() as db:
+        user = await db.get(User, user_id)
+        board = await board_registry.harvest(db, user, links.classify(url))
+        if muted:
+            await db.execute(
+                update(HunterUserBoard).where(HunterUserBoard.user_id == user_id, HunterUserBoard.board_id == board.id)
+                .values(muted_at=utcnow())
+            )
+        await db.commit()
+        return board
+
+
+async def set_muted(user_id, board_id, muted):
+    async with db_session() as db:
+        await db.execute(
+            update(HunterUserBoard).where(HunterUserBoard.user_id == user_id, HunterUserBoard.board_id == board_id)
+            .values(muted_at=utcnow() if muted else None)
+        )
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_known_scope_polls_my_boards(async_client):
+    """R23, R24: a search naming no boards is `known` and polls the boards its
+    owner follows; a `listed` search polls only what it lists."""
+    tok, listed_tok = token(), token()
+    known_owner, known_id = await staff_with_search(async_client, "disc-known", boards=[])
+    listed_owner, _ = await staff_with_search(
+        async_client, "disc-listed", boards=[{"ats": "greenhouse", "token": listed_tok}], fresh=False
+    )
+    async with db_session() as db:
+        assert (await db.get(HunterSearch, uuid.UUID(known_id))).criteria["scope"] == "known"
+    await follow_board(known_owner.user_id, f"https://boards.greenhouse.io/{tok}")
+    await follow_board(listed_owner.user_id, f"https://boards.greenhouse.io/{tok}")
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9301)])
+    vendor.routes[f"/v1/boards/{listed_tok}/jobs"] = gh([])
+    await run(vendor, utcnow())
+    assert len(vendor.hits(f"/v1/boards/{tok}/jobs")) == 1
+    [(posting, _)] = await rows(known_owner.user_id)
+    assert posting.external_id == "9301" and posting.search_id == uuid.UUID(known_id)
+    assert await rows(listed_owner.user_id) == []
+
+
+@pytest.mark.asyncio
+async def test_muted_board_not_polled(async_client):
+    """R24: a muted follow neither polls the board nor makes postings from it."""
+    tok = token()
+    account, _ = await staff_with_search(async_client, "disc-muted", boards=[])
+    board = await follow_board(account.user_id, f"https://boards.greenhouse.io/{tok}", muted=True)
+    vendor = Vendor()
+    vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(9311)])
+    now = utcnow()
+    await run(vendor, now)
+    assert vendor.hits(f"/v1/boards/{tok}/jobs") == [] and await rows(account.user_id) == []
+    await set_muted(account.user_id, board.id, False)
+    await run(vendor, now + timedelta(minutes=1))
+    assert len(vendor.hits(f"/v1/boards/{tok}/jobs")) == 1
+    assert len(await rows(account.user_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_lease_pool_excludes_unwatched_boards(async_client):
+    """R24: only a board somebody follows unmuted is leased; a search's own
+    boards are followed (`origin='search'`) when they are registered."""
+    from server.services.hunter import board_registry
+
+    listed_tok, lone_tok = token(), token()
+    account, _ = await staff_with_search(
+        async_client, "disc-lease-pool", boards=[{"ats": "greenhouse", "token": listed_tok}]
+    )
+    now = utcnow()
+    async with db_session() as db:
+        lone = await board_registry.ensure_board(db, "greenhouse", "global", lone_tok, "harvested", now=now)
+        await db.commit()
+        await discovery.register_boards(db, await discovery.interests(db), now)
+        listed_board = await board_row("greenhouse", listed_tok)
+        [origin] = (await db.execute(
+            select(HunterUserBoard.origin).where(HunterUserBoard.board_id == listed_board.id)
+        )).scalars().all()
+        assert origin == "search"
+        leased = await discovery.lease_due(db, now, limit=1000)
+    assert listed_board.id in leased and lone.id not in leased
+    await set_muted(account.user_id, listed_board.id, True)
+    async with db_session() as db:
+        assert listed_board.id not in await discovery.lease_due(db, now + discovery.LEASE * 2, limit=1000)
+
+
+@pytest.mark.asyncio
+async def test_pass_polls_concurrently_with_bound(async_client):
+    """R25: the pass polls boards at once, never more than POLL_CONCURRENCY."""
+    import asyncio
+
+    account, _ = await staff_with_search(async_client, "disc-concurrent", boards=[])
+    tokens = [token() for _ in range(9)]
+    for tok in tokens:
+        await follow_board(account.user_id, f"https://boards.greenhouse.io/{tok}")
+    state = {"now": 0, "peak": 0, "paths": []}
+
+    async def handler(request):
+        state["now"] += 1
+        state["peak"] = max(state["peak"], state["now"])
+        state["paths"].append(request.url.path)
+        await asyncio.sleep(0.05)
+        state["now"] -= 1
+        return httpx.Response(200, json={"jobs": []})
+
+    tally = await discovery.run_pass(
+        db_session, now=utcnow(), transport=httpx.MockTransport(handler), resolver=resolver
+    )
+    assert tally.get("polled") == len(tokens)
+    assert sorted(state["paths"]) == sorted(f"/v1/boards/{tok}/jobs" for tok in tokens)
+    assert 2 <= state["peak"] <= discovery.POLL_CONCURRENCY
+
+
+# Workday: `{tenant}.wd5.myworkdayjobs.com/External/...`; the site is kept lower-cased.
+
+
+def wd_host(tenant):
+    return f"{tenant}.wd5.myworkdayjobs.com"
+
+
+def wd_job(n, title="Senior Backend Engineer", place="Austin, TX"):
+    return {"title": title, "externalPath": f"/job/Austin-TX/Role_R-{n:04d}", "locationsText": place,
+            "postedOn": "Posted Today"}
+
+
+def wd_detail(n, title="Senior Backend Engineer"):
+    return {"jobPostingInfo": {"title": title, "jobDescription": f"<p>{JD}</p>", "location": "Austin, TX",
+                               "timeType": "Full time", "externalUrl": f"https://example.test/{n}"},
+            "hiringOrganization": {"name": "Acme"}}
+
+
+def wd_search(vendor, tenant, jobs, total=None):
+    def answer(request):
+        body = json.loads(request.content)
+        page = jobs[body["offset"]:body["offset"] + body["limit"]]
+        return httpx.Response(200, json={"total": len(jobs) if total is None else total, "jobPostings": page})
+
+    vendor.routes[("POST", f"/wday/cxs/{tenant}/external/jobs")] = answer
+
+
+def wd_details(vendor, tenant, numbers, status=200):
+    for n in numbers:
+        vendor.routes[("GET", f"/wday/cxs/{tenant}/external/job/Austin-TX/Role_R-{n:04d}")] = (
+            lambda _r, n=n: httpx.Response(status, json=wd_detail(n) if status == 200 else {})
+        )
+
+
+async def workday_staff(async_client, label, monkeypatch, *, pages=5, per_poll=10):
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_DISCOVERY_ENABLED", True)
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_MAX_PAGES", pages)
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_JD_PER_POLL", per_poll)
+    account, search_id = await staff_with_search(async_client, label, boards=[], roles=["Backend Engineer"])
+    tenant = token()
+    board = await follow_board(account.user_id, f"https://{wd_host(tenant)}/External/job/Austin-TX/Role_R-9999")
+    return account, search_id, tenant, board
+
+
+@pytest.mark.asyncio
+async def test_workday_board_identity(async_client):
+    """R26: a Workday site is one board, keyed (workday, tenant, site), with its
+    host; another site of the tenant, or a form-vendor board of the same token,
+    is another row. Only Workday's own hosts are kept."""
+    from server.services.hunter import board_registry, links
+
+    account = await make_account(async_client, "disc-wd-identity")
+    tenant = token()
+    first = await follow_board(account.user_id, f"https://{wd_host(tenant)}/en-US/External/job/X/Role_R-0001")
+    again = await follow_board(account.user_id, f"https://{wd_host(tenant)}/External")
+    other_site = await follow_board(account.user_id, f"https://{wd_host(tenant)}/Interns/job/X/Role_R-0002")
+    sited = await follow_board(account.user_id, f"https://wd1.myworkdaysite.com/recruiting/{tenant}/Grads/job/X/Role_R-3")
+    greenhouse = await follow_board(account.user_id, f"https://boards.greenhouse.io/{tenant}")
+    assert (first.ats, first.board_token, first.site, first.host, first.region) == (
+        "workday", tenant, "external", wd_host(tenant), "global"
+    )
+    assert again.id == first.id
+    assert (other_site.site, sited.site, sited.host) == ("interns", "grads", "wd1.myworkdaysite.com")
+    assert len({first.id, other_site.id, sited.id, greenhouse.id}) == 4 and greenhouse.site is None
+    assert discovery.workday_search_url(first) == f"https://{wd_host(tenant)}/wday/cxs/{tenant}/external/jobs"
+    assert fetch.workday_search_allowed(discovery.workday_search_url(sited))
+    async with db_session() as db:
+        count = await db.scalar(
+            select(func.count()).select_from(HunterBoard).where(HunterBoard.board_token == tenant)
+        )
+        assert count == 4
+        # A racing insert of the same site is a no-op under the partial unique index.
+        same = await board_registry.ensure_board(db, "workday", "global", tenant, "manual", site="external",
+                                                 host=wd_host(tenant))
+        assert same.id == first.id
+    for url in (f"https://{tenant}.wd5.myworkdayjobs.com.evil.example/External/job/X/Role_R-1",
+                f"https://{tenant}.example.com/External/job/X/Role_R-1"):
+        assert board_registry.workday_site(links.classify(url)) is None
+
+
+@pytest.mark.asyncio
+async def test_workday_paging_and_jd_cap(async_client, monkeypatch):
+    """R27, R28: one POST per page with the search's roles as `searchText`, at
+    most MAX_PAGES POSTs a poll, and at most JD_PER_POLL job GETs for new matches."""
+    account, search_id, tenant, _ = await workday_staff(async_client, "disc-wd-paging", monkeypatch, pages=2, per_poll=3)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(n) for n in range(100)])
+    wd_details(vendor, tenant, range(100))
+    tally = await run(vendor, utcnow())
+    assert tally.get("polled") == 1
+    posts = [r for r in vendor.requests if r.method == "POST"]
+    assert [json.loads(r.content) for r in posts] == [
+        {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Backend Engineer"},
+        {"appliedFacets": {}, "limit": 20, "offset": 20, "searchText": "Backend Engineer"},
+    ]
+    assert all(r.headers["content-type"] == "application/json" for r in posts)
+    gets = [r for r in vendor.requests if r.method == "GET"]
+    assert len(gets) == 3 and all(fetch.host_allowed(str(r.url)) for r in vendor.requests)
+    found = await rows(account.user_id)
+    assert len(found) == 3
+    posting, application = found[0]
+    assert (posting.target, posting.source_kind, posting.search_id) == ("workday", "board_poll", uuid.UUID(search_id))
+    assert posting.canonical_key.startswith(f"workday:{tenant}:external:R-") and posting.jd_text
+    assert posting.apply_url == posting.canonical_url and posting.company == "Acme"
+
+
+async def add_search(async_client, account, roles):
+    response = await async_client.post(
+        "/api/hunter/searches",
+        json={"name": f"s-{uuid.uuid4().hex[:6]}", "auto_queue": False, "poll_interval_minutes": 60,
+              "criteria": {"boards": [], "roles": roles}},
+        headers=account.headers,
+    )
+    assert response.status_code == 201, response.text
+
+
+def search_texts(vendor):
+    return [json.loads(r.content)["searchText"] for r in vendor.requests if r.method == "POST"]
+
+
+@pytest.mark.asyncio
+async def test_workday_post_budget_is_shared_by_the_searches_and_rotates(async_client, monkeypatch):
+    """R28: MAX_PAGES is the poll's whole POST budget, first pages first; with
+    more texts than budget the starting text moves hourly, so a later poll
+    reaches the text the first one left out."""
+    account, _, tenant, _ = await workday_staff(async_client, "disc-wd-budget", monkeypatch, pages=2)
+    for roles in (["Data Engineer"], ["Platform Engineer"]):
+        await add_search(async_client, account, roles)
+    everything = {"Backend Engineer", "Data Engineer", "Platform Engineer"}
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(n) for n in range(100)])
+    wd_details(vendor, tenant, range(100))
+    now = utcnow()
+    await run(vendor, now)
+    first = search_texts(vendor)
+    assert len(first) == 2 and len(set(first)) == 2 and set(first) < everything
+    assert all(json.loads(r.content)["offset"] == 0 for r in vendor.requests if r.method == "POST")
+
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(n) for n in range(100)])
+    await run(vendor, now + timedelta(minutes=61))
+    second = search_texts(vendor)
+    assert len(second) == 2 and set(first) | set(second) == everything
+
+
+@pytest.mark.asyncio
+async def test_workday_a_failing_search_text_costs_only_itself(async_client, monkeypatch):
+    """One text's POST failing does not fail the board for the other: the poll
+    succeeds and ingests what the other found. Only a poll in which every
+    POST fails counts a failure, and it counts one."""
+    account, _, tenant, _ = await workday_staff(async_client, "disc-wd-isolate", monkeypatch)
+    await add_search(async_client, account, ["Data Engineer"])
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(1)])
+    route = ("POST", f"/wday/cxs/{tenant}/external/jobs")
+    found = vendor.routes[route]
+    vendor.routes[route] = lambda r: (
+        httpx.Response(400, json={}) if json.loads(r.content)["searchText"] == "Data Engineer" else found(r)
+    )
+    wd_details(vendor, tenant, (1,))
+    now = utcnow()
+    tally = await run(vendor, now)
+    assert tally.get("polled") == 1
+    assert sorted(search_texts(vendor)) == ["Backend Engineer", "Data Engineer"]
+    board = await board_row("workday", tenant)
+    assert (board.consecutive_failures, board.last_http_status) == (0, 200)
+    assert len(await rows(account.user_id)) == 1
+
+    vendor = Vendor()
+    vendor.routes[route] = lambda _r: httpx.Response(400, json={})
+    await run(vendor, now + timedelta(minutes=61))
+    assert sorted(search_texts(vendor)) == ["Backend Engineer", "Data Engineer"]
+    board = await board_row("workday", tenant)
+    assert (board.consecutive_failures, board.last_http_status) == (1, 400)
+
+
+def test_workday_ceilings_are_clamped():
+    """The Workday budgets are capped whatever the environment says."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = ("from server.config import settings\n"
+              "print(settings.HUNTER_WORKDAY_MAX_PAGES, settings.HUNTER_WORKDAY_JD_PER_POLL)\n")
+    env = {**os.environ, "HUNTER_WORKDAY_MAX_PAGES": "999", "HUNTER_WORKDAY_JD_PER_POLL": "999"}
+    result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[3], env=env,
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.split()[-2:] == ["10", "50"]
+
+
+@pytest.mark.asyncio
+async def test_workday_job_reads_only_a_workday_link_on_a_workday_host():
+    """A job GET is built only from a Workday link whose host is Workday's own."""
+    from dataclasses import replace
+
+    from server.services.hunter import links
+
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json=wd_detail(1))
+
+    transport = httpx.MockTransport(handler)
+    good = links.classify("https://acme.wd5.myworkdayjobs.com/External/job/Austin-TX/Role_R-0001")
+    assert good.target == "workday"
+    for bad in (
+        replace(good, target="greenhouse"),
+        replace(good, canonical_url="https://acme.icims.com/External/job/Austin-TX/Role_R-0001"),
+        replace(good, canonical_url="https://myworkdayjobs.com/External/job/Austin-TX/Role_R-0001"),
+        links.classify("https://boards.greenhouse.io/acme/jobs/4012345"),
+    ):
+        assert await discovery.workday_job(bad, transport=transport, resolver=resolver) == ("error", None)
+    assert calls == []
+    outcome, description = await discovery.workday_job(good, transport=transport, resolver=resolver)
+    assert outcome == "ok" and description.title and len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_workday_search_stops_at_the_last_page(async_client, monkeypatch):
+    account, _, tenant, _ = await workday_staff(async_client, "disc-wd-short", monkeypatch)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(n) for n in range(25)])
+    wd_details(vendor, tenant, range(25))
+    await run(vendor, utcnow())
+    assert len([r for r in vendor.requests if r.method == "POST"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_workday_absence_does_not_close(async_client, monkeypatch):
+    """R28: a job missing from the results stays open; only its own 404 closes it."""
+    account, _, tenant, _ = await workday_staff(async_client, "disc-wd-absent", monkeypatch)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(1), wd_job(2)])
+    wd_details(vendor, tenant, (1, 2))
+    now = utcnow()
+    await run(vendor, now)
+    assert [p.closed_at for p, _ in await rows(account.user_id)] == [None, None]
+
+    # Gone from the results, and no GET to spare: nothing closes.
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_JD_PER_POLL", 0)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [])
+    await run(vendor, now + timedelta(minutes=61))
+    assert [r.method for r in vendor.requests] == ["POST"]
+    assert [p.closed_at for p, _ in await rows(account.user_id)] == [None, None]
+
+    # Re-read: job 1 still answers, job 2 is a 404 and only that closes it.
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_JD_PER_POLL", 10)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [])
+    wd_details(vendor, tenant, (1,))
+    wd_details(vendor, tenant, (2,), status=404)
+    await run(vendor, now + timedelta(minutes=122))
+    (first, _), (second, _) = await rows(account.user_id)
+    assert first.closed_at is None and second.closed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_workday_off(async_client, monkeypatch):
+    """R28: switched off, a followed Workday site is neither leased nor sent anything."""
+    account, _, tenant, board = await workday_staff(async_client, "disc-wd-off", monkeypatch)
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_DISCOVERY_ENABLED", False)
+    vendor = Vendor()
+    wd_search(vendor, tenant, [wd_job(1)])
+    wd_details(vendor, tenant, (1,))
+    await run(vendor, utcnow())
+    assert vendor.requests == [] and await rows(account.user_id) == []
+    assert (await board_row("workday", tenant)).lease_until is None
+    # Even polled directly, nothing is sent.
+    assert await discovery.poll_board(db_session, board.id, utcnow(), transport=vendor.transport,
+                                      resolver=resolver) == "off"
+    assert vendor.requests == []
+
+
+@pytest.mark.asyncio
+async def test_workday_post_redirect_is_a_failure(async_client, monkeypatch):
+    _, _, tenant, _ = await workday_staff(async_client, "disc-wd-redirect", monkeypatch)
+    vendor = Vendor()
+    vendor.routes[("POST", f"/wday/cxs/{tenant}/external/jobs")] = lambda _r: httpx.Response(
+        307, headers={"Location": "https://169.254.169.254/"}
+    )
+    await run(vendor, utcnow())
+    assert len(vendor.requests) == 1
+    board = await board_row("workday", tenant)
+    assert board.consecutive_failures == 1
+
+
+def test_workday_results_are_read_defensively():
+    board = HunterBoard(ats="workday", region="global", board_token="acme", site="external",
+                        host="acme.wd5.myworkdayjobs.com")
+    jobs, total, entries = discovery.parse_workday(board, {"total": 9, "jobPostings": [
+        None, {"title": 3}, {"title": "A", "externalPath": "/job/../../admin"},
+        {"title": "B", "externalPath": "https://evil.example/job/X_R-1"},
+        {"title": "C", "externalPath": "/job/X/C_R-0001", "locationsText": "3 Locations"},
+    ]})
+    assert (total, entries) == (9, 5) and [job.description.title for job in jobs] == ["C"]
+    assert jobs[0].description.locations == []
+    with pytest.raises(ValueError):
+        discovery.parse_workday(board, {"jobs": []})
+    with pytest.raises(fetch.FetchRefused):
+        discovery.workday_search_url(HunterBoard(ats="workday", board_token="acme", site="x/y", host=board.host))
+    with pytest.raises(fetch.FetchRefused):
+        discovery.workday_search_url(HunterBoard(ats="workday", board_token="acme", site="x", host="evil.example"))

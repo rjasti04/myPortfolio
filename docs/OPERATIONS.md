@@ -1470,6 +1470,35 @@ Check it on one known employer before relying on it:
 job tailored before it was matched shows "Switch to employer site" instead of
 moving.
 
+### Turn on Workday career-site search
+
+A Workday career site becomes a board when a user shares, receives in an alert
+or adds (`POST /hunter/boards`) a link to it; Hunter never guesses a tenant.
+Those boards are kept and followed with the switch off, but nothing reads them
+until `HUNTER_WORKDAY_DISCOVERY_ENABLED=true` is set in the API's `.env` and
+`fastapi.service` is restarted (the worker does not read it). On, each
+`hunter-discovery` pass also leases a due Workday board somebody follows unmuted
+and searches it with Hunter's one POST, `/wday/cxs/{tenant}/{site}/jobs` on the
+board's own Workday host - a host the job-description GET already reached, so
+no allowlist or firewall change is needed. With the employer match on too, a
+LinkedIn job's title is searched (one page) on the Workday sites its owner
+follows. The caps are `HUNTER_WORKDAY_MAX_PAGES` (5 search POSTs of 20 results
+per poll, shared by its search texts; at most 10) and `HUNTER_WORKDAY_JD_PER_POLL`
+(10 job-description GETs per poll, shared with re-checking postings the results
+stopped showing; at most 50); a posting closes only when
+its own GET answers 404. Setting it back to `false` and restarting stops both
+the Workday polls and the employer match's Workday searches.
+
+To check it, add one Workday career site you know (`POST /hunter/boards` with
+its `https://{tenant}.wdN.myworkdayjobs.com/{site}` URL), give a search with
+scope `known` a role that site lists, and after the next pass look for the
+`hunter_discovery_board_polled` log line with `ats=workday` and a new posting
+on the board. A search text refused by the guard or answered with an error or a
+redirect costs only that text; when every POST of a poll fails, it shows as a
+board failure and backs off like any other. A site stuck failing on the wrong
+host (a link to it named another Workday host first) is repaired by adding its
+real careers URL with `POST /hunter/boards`.
+
 ### Let Autonomous mode create employer accounts
 
 Under Autonomous mode only, the autopilot may approve a portal-vendor job

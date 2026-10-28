@@ -5,7 +5,8 @@ import { useHunterDom, settle, ok, fail, find, bodyOf, route, container, click, 
 /* R41 (.claude/specs/2026-10-03-hunter.md, Revision 2): Searches tell the
    truth about Phase 1 (they score the jobs you add; nothing checks job
    boards), list first with "New search" folded below, workplaces in words,
-   an inline edit that PATCHes only what changed, and no base-resume field. */
+   an inline edit that PATCHes only what changed, and no base-resume field.
+   The last block covers R30 of .claude/specs/2026-10-28-hunter-employer-match.md. */
 
 useHunterDom();
 
@@ -46,7 +47,7 @@ describe('Hunter Searches (R41)', () => {
     const root = await mount();
     const note = root.querySelector('.hunter-searches-note');
     assert.equal(note.textContent.trim(),
-      'Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.');
+      'Searches describe the jobs you want. Hunter checks the boards of the companies it watches, or only the boards a search lists, and scores every job you add.');
     assert.doesNotMatch(root.textContent, /doesn't check job boards yet/);
     assert.notEqual(note.getAttribute('role'), 'alert');
     assert.doesNotMatch(root.textContent, /Saved for later/);
@@ -231,15 +232,28 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     assert.doesNotMatch(status.textContent, /5 of/);
   });
 
-  it('says a search with no boards only scores added jobs, and opens its editor at the boards', async () => {
-    const root = await mountWith([SEARCH()], ok({ items: [STATUS({ boards: 0, last_polled_at: null, next_poll_at: null, found_last_24h: 0 })] }));
+  it('says a "listed" search with no boards only scores added jobs, and opens its editor at the boards, Advanced unfolded (R30)', async () => {
+    const listed = { ...SEARCH(), criteria: { ...SEARCH().criteria, scope: 'listed' } };
+    const root = await mountWith([listed], ok({ items: [STATUS({ boards: 0, last_polled_at: null, next_poll_at: null, found_last_24h: 0 })] }));
     assert.match(row(root).textContent, /No job boards: Hunter only scores the jobs you add/);
     assert.equal(byText(row(root), 'button', 'Poll now'), undefined, 'nothing to poll');
     click(byText(row(root), 'button', 'Add a job board'));
     await settle();
     const form = row(root).querySelector('form');
     assert.ok(form, 'the editor opened');
+    const advanced = form.querySelector('details.hunter-search-advanced');
+    assert.equal(advanced.open, true, 'Advanced is unfolded so the focus is visible');
+    assert.ok(advanced.contains(document.activeElement));
     assert.equal(document.activeElement, form.querySelector('.hunter-board-add'));
+  });
+
+  it('never calls a "known" search with no listed boards board-less (R30)', async () => {
+    const root = await mountWith([SEARCH()], ok({ items: [STATUS({ boards: 0, last_polled_at: null, next_poll_at: null, found_last_24h: 0 })] }));
+    const text = row(root).querySelector('.hunter-search-status').textContent;
+    assert.doesNotMatch(text, /No job boards/);
+    assert.match(text, /Companies Hunter watches/);
+    assert.doesNotMatch(text, /Not checked yet/, 'the check times are the listed boards\' only');
+    assert.doesNotMatch(text, /\d boards?\b/);
   });
 
   it('keeps the searches when the status request fails', async () => {
@@ -247,6 +261,7 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     assert.match(row(root).textContent, /2 boards/);
     assert.match(row(root).textContent, /Polling status unavailable/);
     assert.equal(root.querySelector('[role="alert"]'), null);
+    assert.match(root.querySelector('.hunter-watched-card').textContent, /Could not load the companies Hunter watches/);
   });
 
   it('polls now under busy(), says when the next check is, and words a 429', async () => {
@@ -428,12 +443,196 @@ describe('Searches add pattern and note (R21, R22)', () => {
       const note = root.querySelector('.hunter-searches-note');
       assert.equal(note.hidden, false);
       assert.equal(note.querySelector('.hunter-note-text').textContent,
-        'Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.');
+        'Searches describe the jobs you want. Hunter checks the boards of the companies it watches, or only the boards a search lists, and scores every job you add.');
       click(note.querySelector('[aria-label="Hide this note"]'));
       assert.equal(note.hidden, true);
     } finally {
       proto.getItem = getItem;
       proto.setItem = setItem;
     }
+  });
+});
+
+/* Spec 2026-10-28, R30: "Where to look" (criteria.scope), the boards editor
+   folded into "Advanced: specific boards", and "Companies Hunter watches"
+   with a mute switch per board and "Add a company by link". */
+describe('Searches: where to look and the companies Hunter watches (R30)', () => {
+  const KNOWN = () => [
+    { id: 'b1', ats: 'greenhouse', token: 'acme', site: null, company_name: 'Acme <img src=x onerror=alert(1)>', origin: 'manual', muted: false },
+    { id: 'b2', ats: 'workday', token: 'globex', site: 'External', company_name: null, origin: 'harvested', muted: true },
+  ];
+  async function mountKnown(items, known = KNOWN()) {
+    route('GET /api/hunter/discovery/status', ok({ items: [], known_boards: known }));
+    return mount(items);
+  }
+  const watched = (root) => [...root.querySelectorAll('.hunter-watched-list .hunter-watched')];
+  const scopeOf = (form) => form.querySelector('select[name="scope"]');
+  const setScope = (form, value) => {
+    scopeOf(form).value = value;
+    scopeOf(form).dispatchEvent(new window.Event('change'));
+  };
+
+  it('defaults a new search to "Companies Hunter watches", folds the boards into a closed Advanced, and sends scope', async () => {
+    const root = await mountKnown([SEARCH()]);
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    const scope = scopeOf(create);
+    assert.ok(scope.classList.contains('sr-only'), 'the combobox, not a bare select');
+    assert.equal(scope.value, 'known');
+    assert.deepEqual([...scope.options].map((option) => option.textContent), [
+      'Only the boards listed below',
+      'Companies Hunter watches (recommended)',
+      'Companies Hunter watches and the board directory',
+    ]);
+    assert.equal(document.querySelector(`label[for="${scope.id}"]`).textContent, 'Where to look');
+    const advanced = create.querySelector('details.hunter-search-advanced');
+    assert.equal(advanced.querySelector('summary').textContent, 'Advanced: specific boards');
+    assert.equal(advanced.open, false, 'collapsed for a new search');
+    assert.ok(advanced.querySelector('.hunter-boards'), 'the boards editor lives inside it');
+
+    create.querySelector('[name="name"]').value = 'Watched only';
+    submit(create);
+    await settle();
+    assert.equal(bodyOf(find('POST', '/api/hunter/searches')[0]).criteria.scope, 'known');
+  });
+
+  it('unfolds Advanced when "Only the boards listed" is chosen, and sends that scope', async () => {
+    const root = await mountKnown([SEARCH()]);
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    setScope(create, 'listed');
+    assert.equal(create.querySelector('details.hunter-search-advanced').open, true);
+    create.querySelector('[name="name"]').value = 'Listed';
+    submit(create);
+    await settle();
+    assert.equal(bodyOf(find('POST', '/api/hunter/searches')[0]).criteria.scope, 'listed');
+  });
+
+  it('reads a stored scope (absent: listed with boards, else known), and PATCHes an edit that only changes scope', async () => {
+    const boarded = { ...SEARCH(), criteria: { ...SEARCH().criteria, boards: [{ ats: 'ashby', token: 'beta', region: 'global' }] } };
+    let root = await mountKnown([boarded]);
+    let form = await openEdit(root);
+    assert.equal(scopeOf(form).value, 'listed');
+    assert.equal(form.querySelector('details.hunter-search-advanced').open, true, 'open when the search lists boards');
+
+    root = await mountKnown([{ ...SEARCH(), criteria: { ...SEARCH().criteria, scope: 'all' } }]);
+    form = await openEdit(root);
+    assert.equal(scopeOf(form).value, 'all');
+
+    root = await mountKnown([SEARCH()]);
+    route('PATCH /api/hunter/searches/s1', ok(SEARCH()));
+    form = await openEdit(root);
+    assert.equal(scopeOf(form).value, 'known');
+    assert.equal(form.querySelector('details.hunter-search-advanced').open, false);
+    submit(form);
+    await settle();
+    assert.equal(find('PATCH', '/api/hunter/searches/s1').length, 0, 'the default scope is not a change');
+
+    form = await openEdit(root);
+    setScope(form, 'all');
+    submit(form);
+    await settle();
+    const body = bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]);
+    assert.deepEqual(Object.keys(body), ['criteria']);
+    assert.equal(body.criteria.scope, 'all');
+  });
+
+  it('lists the companies Hunter watches: name (else token), vendor and origin in words, server text as text', async () => {
+    const root = await mountKnown([SEARCH()]);
+    const card = root.querySelector('.hunter-watched-card');
+    assert.equal(card.querySelector('.admin-card-title').textContent.trim(), 'Companies Hunter watches');
+    assert.equal(card.querySelector('.admin-card-meta').textContent, '2');
+    const rows = watched(root);
+    assert.deepEqual(rows.map((node) => node.dataset.boardId), ['b1', 'b2']);
+    assert.equal(rows[0].querySelector('.hunter-list-title').textContent, 'Acme <img src=x onerror=alert(1)>');
+    assert.equal(card.querySelector('img'), null, 'never parsed as markup');
+    assert.match(rows[0].textContent, /Greenhouse/);
+    assert.match(rows[0].textContent, /Added by you/);
+    assert.equal(rows[1].querySelector('.hunter-list-title').textContent, 'globex');
+    assert.match(rows[1].textContent, /Workday/);
+    assert.match(rows[1].textContent, /From a job you saw/);
+    assert.doesNotMatch(card.textContent, /harvested|manual/);
+    const switches = rows.map((node) => node.querySelector('input[role="switch"]'));
+    assert.deepEqual(switches.map((box) => box.checked), [false, true]);
+    assert.equal(switches[1].getAttribute('aria-label'), 'Mute globex');
+    assert.equal(document.querySelector(`label[for="${switches[1].id}"]`).textContent, 'Mute');
+    assert.ok(switches[0].closest('.hunter-check'), 'the 44px check row');
+  });
+
+  it('says when no company is watched yet', async () => {
+    const root = await mountKnown([SEARCH()], []);
+    const card = root.querySelector('.hunter-watched-card');
+    assert.equal(watched(root).length, 0);
+    assert.match(card.textContent, /No companies yet/);
+    assert.equal(card.querySelector('.admin-card-meta').textContent, '0');
+  });
+
+  it('mutes through PATCH /hunter/boards/{id}, and flips the switch back with the error when that fails', async () => {
+    route('PATCH /api/hunter/boards/b1', [ok({ ...KNOWN()[0], muted: true }), fail(404)]);
+    const root = await mountKnown([SEARCH()]);
+    const box = watched(root)[0].querySelector('input[role="switch"]');
+    click(box);
+    assert.equal(box.checked, true);
+    await settle();
+    const patches = find('PATCH', '/api/hunter/boards/b1');
+    assert.equal(patches.length, 1);
+    assert.deepEqual(bodyOf(patches[0]), { muted: true });
+    assert.equal(box.checked, true);
+    assert.match(document.getElementById('hunter-status').textContent, /Muted “Acme/);
+
+    click(box);
+    assert.equal(box.checked, false);
+    await settle();
+    assert.deepEqual(bodyOf(find('PATCH', '/api/hunter/boards/b1')[1]), { muted: false });
+    assert.equal(box.checked, true, 'reverted');
+    assert.match(watched(root)[0].querySelector('[role="alert"]').textContent, /Not found/);
+  });
+
+  it('adds a company by link under busy(): puts it on top, replaces a row with the same id, and clears the field', async () => {
+    const added = { id: 'b3', ats: 'lever', token: 'initech', site: null, company_name: 'Initech', origin: 'manual', muted: false };
+    route('POST /api/hunter/boards', [ok(added), ok({ ...KNOWN()[1], muted: false, origin: 'manual' })]);
+    const root = await mountKnown([SEARCH()]);
+    const form = root.querySelector('.hunter-watched-add');
+    const url = form.querySelector('[name="board_url"]');
+    const add = byText(form, 'button', 'Add company');
+    assert.equal(document.querySelector(`label[for="${url.id}"]`).textContent, 'Add a company by link');
+    url.value = 'https://jobs.lever.co/initech';
+    submit(form);
+    assert.equal(add.getAttribute('aria-busy'), 'true');
+    assert.equal(add.getAttribute('aria-disabled'), 'true');
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/hunter/boards')[0]), { url: 'https://jobs.lever.co/initech' });
+    assert.equal(add.getAttribute('aria-busy'), null);
+    assert.deepEqual(watched(root).map((node) => node.dataset.boardId), ['b3', 'b1', 'b2']);
+    assert.equal(url.value, '');
+    assert.equal(root.querySelector('.hunter-watched-card .admin-card-meta').textContent, '3');
+
+    url.value = 'https://globex.wd5.myworkdayjobs.com/External';
+    submit(form);
+    await settle();
+    assert.deepEqual(watched(root).map((node) => node.dataset.boardId), ['b2', 'b3', 'b1'], 'replaced, not doubled');
+    assert.equal(watched(root)[0].querySelector('input[role="switch"]').checked, false, 'a board followed again comes back unmuted');
+  });
+
+  it('sends nothing for an empty link, and words unknown_board, boards_limit and too_many_boards', async () => {
+    const { MESSAGES } = await import('../js/hunter/hunter-api.js');
+    route('POST /api/hunter/boards', [fail(422, 'unknown_board'), fail(422, 'boards_limit'), fail(429, 'too_many_boards')]);
+    const root = await mountKnown([SEARCH()]);
+    const form = root.querySelector('.hunter-watched-add');
+    const url = form.querySelector('[name="board_url"]');
+    submit(form);
+    await settle();
+    assert.equal(find('POST', '/api/hunter/boards').length, 0);
+    assert.equal(url.getAttribute('aria-invalid'), 'true');
+
+    url.value = 'https://example.com/careers';
+    for (const code of ['unknown_board', 'boards_limit', 'too_many_boards']) {
+      submit(form);
+      await settle();
+      assert.equal(form.querySelector('[role="alert"]').textContent, MESSAGES[code], code);
+    }
+    assert.equal(find('POST', '/api/hunter/boards').length, 3);
+    assert.deepEqual(watched(root).map((node) => node.dataset.boardId), ['b1', 'b2'], 'the list is unchanged');
+    assert.doesNotMatch(root.textContent, /unknown_board|boards_limit|too_many_boards/);
   });
 });

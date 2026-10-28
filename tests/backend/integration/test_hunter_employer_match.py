@@ -8,6 +8,7 @@ touches the network. The test database lives for the whole session, so the
 """
 
 import html
+import json
 import uuid
 from datetime import timedelta
 
@@ -185,11 +186,12 @@ async def test_harvest_from_a_board_poll(async_client):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("url", [
     "https://job-boards.eu.greenhouse.io/acme/jobs/4012345",
-    "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-CA/Engineer_JR1987654",
+    # A Workday-looking host that is not Workday's (R26).
+    "https://nvidia.wd5.myworkdayjobs.com.evil.example/External/job/US-CA/Engineer_JR1987654",
     "https://boards.greenhouse.io.evil.com/acme/jobs/4012345",
     "https://www.linkedin.com/jobs/view/3912345678",
 ])
-async def test_harvest_skips_eu_greenhouse_workday_and_others(async_client, url):
+async def test_harvest_skips_eu_greenhouse_lookalikes_and_others(async_client, url):
     account = await make_account(async_client, "em-harvest-skip")
     async with db_session() as db:
         user = await db.get(User, account.user_id)
@@ -973,3 +975,58 @@ async def test_discovery_status_counts_the_employer_match(async_client, matching
     assert response.json()["employer_match"] == {
         "enabled": True, "matched_7d": 1, "pending": 2, "late": 1, "unmatched": 3,
     }
+
+
+# --- Phase B: a followed Workday site (spec 2026-10-28, R9, R28) --------------------------------
+
+
+def workday_routes(vendor, tenant, name, title="Senior Software Engineer"):
+    job = {"title": title, "externalPath": "/job/Austin-TX/Senior-Software-Engineer_R-0777",
+           "locationsText": "Austin, TX", "postedOn": "Posted Today"}
+    vendor.routes[("POST", f"/wday/cxs/{tenant}/external/jobs")] = lambda _r: httpx.Response(
+        200, json={"total": 1, "jobPostings": [job]}
+    )
+    vendor.routes[("GET", f"/wday/cxs/{tenant}/external/job/Austin-TX/Senior-Software-Engineer_R-0777")] = (
+        lambda _r: httpx.Response(200, json={
+            "jobPostingInfo": {"title": title, "jobDescription": f"<p>At {name}, we {JD}</p>",
+                               "location": "Austin, TX", "timeType": "Full time"},
+            "hiringOrganization": {"name": name},
+        })
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_workday_resolved_twin(async_client, matching, monkeypatch, enabled):
+    """A LinkedIn job whose employer's Workday site the owner already follows:
+    one search POST for P1's title, the first page only, then the same title,
+    place and company rules. Switched off, no Workday site is listed."""
+    monkeypatch.setattr(settings, "HUNTER_WORKDAY_DISCOVERY_ENABLED", enabled)
+    account = await make_account(async_client, "em-workday")
+    name = company()
+    tenant = name.lower()
+    vendor = Vendor()
+    workday_routes(vendor, tenant, name)
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        board = await board_registry.harvest(
+            db, user, links.classify(f"https://{tenant}.wd5.myworkdayjobs.com/External/job/X/Other_R-0001")
+        )
+        await db.commit()
+    assert (board.ats, board.site) == ("workday", "external")
+    p1_id, a1_id = await make_linkedin_application(account.user_id, company=name)
+    tally = await run(vendor)
+    posts = [r for r in vendor.requests if r.method == "POST"]
+    if not enabled:
+        assert posts == [] and not any(r.url.path.startswith("/wday/") for r in vendor.requests)
+        assert (await get(HunterApplication, a1_id)).target == "linkedin"
+        return
+    assert tally == {"matched": 1}
+    [post] = posts
+    assert json.loads(post.content) == {"appliedFacets": {}, "limit": 20, "offset": 0,
+                                        "searchText": "Senior Software Engineer"}
+    a1 = await get(HunterApplication, a1_id)
+    p2 = await get(HunterPosting, a1.posting_id)
+    assert a1.target == "workday" and p2.board_id == board.id
+    assert p2.canonical_key == f"workday:{tenant}:external:R-0777"
+    assert (await get(HunterPosting, p1_id)).duplicate_of_id == p2.id

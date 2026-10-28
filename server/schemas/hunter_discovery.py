@@ -1,12 +1,13 @@
-"""Schemas for Hunter's discovery API (R79): polling status per search and
-"poll now". The criteria themselves, boards included, are `SearchCriteria`
-in `schemas/hunter.py`."""
+"""Schemas for Hunter's discovery API (R79): polling status per search,
+"poll now", and the boards a user follows (spec 2026-10-28, R29). The
+criteria themselves, boards included, are `SearchCriteria` in
+`schemas/hunter.py`."""
 
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl, field_validator
 
 
 class SearchDiscoveryOut(BaseModel):
@@ -38,9 +39,43 @@ class EmployerMatchStatusOut(BaseModel):
     unmatched: int = 0
 
 
+class BoardIn(BaseModel):
+    """`POST /hunter/boards`: a careers or board URL - a board's own page, a
+    job on it, or a Workday career site."""
+
+    url: HttpUrl
+
+    @field_validator("url")
+    @classmethod
+    def _web_only(cls, value):
+        if value.scheme not in ("http", "https"):
+            raise ValueError("only http(s) links")
+        return value
+
+
+class BoardPatch(BaseModel):
+    muted: bool
+
+
+class BoardOut(BaseModel):
+    """A board the caller follows: the shared `boards` row and their own
+    `user_boards` row. `id` is the board's id; `site` is a Workday career
+    site's, None for the form vendors."""
+
+    id: UUID
+    ats: str
+    token: str
+    site: Optional[str] = None
+    company_name: Optional[str] = None
+    origin: str
+    muted: bool
+
+
 class DiscoveryStatusOut(BaseModel):
     items: list[SearchDiscoveryOut]
     employer_match: Optional[EmployerMatchStatusOut] = None
+    # The boards the caller follows, newest first, at most `KNOWN_BOARDS_LIMIT` (R29).
+    known_boards: list[BoardOut] = []
 
 
 class PollNowOut(BaseModel):

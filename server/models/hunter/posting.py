@@ -19,6 +19,7 @@ from server.db.database import Base
 from server.db.schemas import HUNTER_SCHEMA
 from server.models.hunter._base import (
     APPLY_MODES,
+    BOARD_ATS,
     BOARD_ORIGINS,
     COMPANY_LOOKUP_STATUSES,
     EMPLOYER_MATCH_STATES,
@@ -102,16 +103,41 @@ class HunterBoard(TimestampMixin, Base):
     # How the board first became known (`BOARD_ORIGINS`); NULL for rows older
     # than the employer match (spec 2026-10-28, revision A).
     origin = Column(String(16), nullable=True)
+    # A Workday board (spec 2026-10-28, R26): `board_token` is the tenant,
+    # `site` the career site and `host` the `{tenant}.wdN.myworkdayjobs.com`
+    # (or `wdN.myworkdaysite.com`) host its search is POSTed to. NULL for the
+    # form vendors, whose host follows from `ats` and `region`.
+    host = Column(String(253), nullable=True)
+    site = Column(String(100), nullable=True)
 
     __table_args__ = (
-        sa.UniqueConstraint("ats", "region", "board_token", name="uq_hunter_boards_ats_region_token"),
+        # One row per board: a form vendor's by (ats, region, token), a
+        # Workday career site's by (ats, tenant, site) (revision B).
+        Index(
+            "uq_hunter_boards_ats_region_token_unsited",
+            "ats",
+            "region",
+            "board_token",
+            unique=True,
+            postgresql_where=sa.text("site IS NULL"),
+            sqlite_where=sa.text("site IS NULL"),
+        ),
+        Index(
+            "uq_hunter_boards_ats_token_site",
+            "ats",
+            "board_token",
+            "site",
+            unique=True,
+            postgresql_where=sa.text("site IS NOT NULL"),
+            sqlite_where=sa.text("site IS NOT NULL"),
+        ),
         Index(
             "ix_hunter_boards_next_poll",
             "next_poll_at",
             postgresql_where=sa.text("disabled_at IS NULL"),
             sqlite_where=sa.text("disabled_at IS NULL"),
         ),
-        CheckConstraint(in_list("ats", ("greenhouse", "lever", "ashby")), name="ck_hunter_boards_ats"),
+        CheckConstraint(in_list("ats", BOARD_ATS), name="ck_hunter_boards_ats"),
         {"schema": HUNTER_SCHEMA},
     )
 

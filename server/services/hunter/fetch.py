@@ -22,10 +22,17 @@ indeed.com URL is never fetched at all. Hunter never signs in to either.
 A company brief may read one page summary from Wikipedia's REST API
 (`en.wikipedia.org/api/rest_v1/page/summary/...`, R115); the rest of that host
 stays refused.
+
+The one POST (`guarded_post_json`, spec 2026-10-28, R27) is a Workday career
+site's public job search, `/wday/cxs/{tenant}/{site}/jobs` on a Workday host
+only, with a JSON body of at most 1 KB. It is never redirected: any 3xx is
+refused. Otherwise it runs under the same pinning, size and time caps as a GET.
 """
 
 import asyncio
 import ipaddress
+import json
+import re
 import socket
 import zlib
 from dataclasses import dataclass
@@ -52,6 +59,10 @@ LINKEDIN_GUEST_PATH = "/jobs-guest/jobs/api/jobPosting/"
 WIKIPEDIA_HOST = "en.wikipedia.org"
 WIKIPEDIA_SUMMARY_PATH = "/api/rest_v1/page/summary/"
 NEVER_FETCHED = ("indeed.com",)
+# The only POST (R27): a Workday career site's job search.
+WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
+WORKDAY_SEARCH_PATH = re.compile(r"^/wday/cxs/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/jobs$")
+MAX_POST_BODY_BYTES = 1024
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
 TIMEOUT_SECONDS = 10.0
@@ -261,34 +272,36 @@ def pinned_transport(resolver: Resolver) -> httpx.AsyncHTTPTransport:
     return transport
 
 
-async def guarded_get(
+async def _guarded(
+    method: str,
     url: str,
     *,
-    transport: Optional[httpx.AsyncBaseTransport] = None,
-    resolver: Optional[Resolver] = None,
-    accept: str = "application/json, text/html;q=0.9",
-    conditional: Optional[dict[str, Optional[str]]] = None,
+    transport: Optional[httpx.AsyncBaseTransport],
+    resolver: Resolver,
+    headers: dict[str, str],
+    content: Optional[bytes] = None,
+    follow_redirects: bool = True,
 ) -> FetchResult:
-    """GET `url` under every rule in the module docstring. `conditional` may
-    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
-    resolver = resolver or system_resolver
-    extra = {
-        name: checked
-        for name, value in (conditional or {}).items()
-        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
-    }
+    """One guarded request: every hop checked against the allowlist and the
+    resolver, the connection pinned, the body capped, the whole under the
+    timeout. With `follow_redirects` off, any 3xx is refused. A body is
+    never sent with redirects on, so no 307/308 can carry it to another hop."""
+    if content is not None and follow_redirects:
+        raise ValueError("a request with a body must not follow redirects")
 
     async def run() -> FetchResult:
         async with httpx.AsyncClient(
             transport=transport or pinned_transport(resolver),
             follow_redirects=False,
             timeout=httpx.Timeout(TIMEOUT_SECONDS),
-            headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity", **extra},
+            headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity", **headers},
         ) as client:
             current = url
             for hop in range(MAX_REDIRECTS + 1):
                 await check_destination(current, resolver)
-                async with client.stream("GET", current) as response:
+                async with client.stream(method, current, content=content) as response:
+                    if not follow_redirects and 300 <= response.status_code < 400:
+                        raise FetchRefused("redirect_refused")
                     # httpx counts a 304 as a redirect; for a conditional GET it
                     # is the answer.
                     if response.is_redirect and response.status_code != 304:
@@ -323,6 +336,64 @@ async def guarded_get(
         raise FetchFailed("timeout") from None
     except httpx.HTTPError as exc:
         raise FetchFailed(type(exc).__name__) from None
+
+
+async def guarded_get(
+    url: str,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    resolver: Optional[Resolver] = None,
+    accept: str = "application/json, text/html;q=0.9",
+    conditional: Optional[dict[str, Optional[str]]] = None,
+) -> FetchResult:
+    """GET `url` under every rule in the module docstring. `conditional` may
+    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
+    extra = {
+        name: checked
+        for name, value in (conditional or {}).items()
+        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
+    }
+    return await _guarded(
+        "GET", url, transport=transport, resolver=resolver or system_resolver, headers={"Accept": accept, **extra}
+    )
+
+
+def workday_search_allowed(url: str) -> bool:
+    """Whether `url` is a Workday career site's job search (R27). Any `?` or
+    `#` refuses it, even a bare one that leaves the query empty."""
+    if "?" in url or "#" in url or not host_allowed(url):
+        return False
+    host = _host(url)
+    if not any(host.endswith(suffix) and len(host) > len(suffix) for suffix in WORKDAY_HOSTS):
+        return False
+    parts = urlsplit(url)
+    return not parts.query and not parts.fragment and WORKDAY_SEARCH_PATH.fullmatch(parts.path) is not None
+
+
+async def guarded_post_json(
+    url: str,
+    body: dict,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    resolver: Optional[Resolver] = None,
+) -> FetchResult:
+    """POST `body` as JSON to a Workday job search (R27): FetchRefused for any
+    other host or path, a body over 1 KB, or a 3xx answer, which is never followed.
+    The body is UTF-8 (an escaped astral character would cost 12 bytes), and
+    the cap is measured on the bytes sent."""
+    if not workday_search_allowed(url):
+        raise FetchRefused("post_not_allowed")
+    try:
+        content = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate has no UTF-8 form
+        raise FetchRefused("post_body_unencodable") from None
+    if len(content) > MAX_POST_BODY_BYTES:
+        raise FetchRefused("post_body_too_large")
+    return await _guarded(
+        "POST", url, transport=transport, resolver=resolver or system_resolver,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        content=content, follow_redirects=False,
+    )
 
 
 def loggable(url: str) -> str:

@@ -862,7 +862,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   loaded by an operator CLI, translation and LinkedIn text, each AI output
   checked deterministically. The one new egress is Wikipedia's REST summary,
   behind `HUNTER_WIKIPEDIA_ENABLED` (ADR-034's employer match adds no host:
-  it probes only the Greenhouse, Lever and Ashby APIs already allowlisted); `hunter.html`'s CSP and the SPA are
+  it probes only the Greenhouse, Lever and Ashby APIs already allowlisted, and
+  its one POST, Workday's job search, goes to Workday hosts already allowlisted); `hunter.html`'s CSP and the SPA are
   unchanged. Nine tables join the `hunter` schema (26), all forbidden to
   `hunter_worker`, and no dependency is added.
 
@@ -1224,7 +1225,7 @@ and must not change the SPA's CSP.
 
 ## ADR-034: Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS
 
-**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phase A of the plan)
+**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A and B of the plan)
 
 ### Context
 Almost every job on the owner's Hunter board came from a LinkedIn alert email
@@ -1239,7 +1240,10 @@ Separately, `enrichment.py` broke Hunter's own rules: it spoofed a Chrome user
 agent, made raw httpx requests outside the SSRF guard, retried on a timer and
 logged its transitions as `actor="user"`. The plan is
 `.claude/intents/2026-10-28-hunter-employer-match.md` and
-`.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phase A.
+`.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phase A
+and Phase B. Phase B answers what Phase A left: discovery still polled only the
+boards a search typed in, so every harvested board sat unread, and the many
+employers on Workday had no board Hunter could read at all.
 
 ### Decision
 - **The LinkedIn and Indeed refusal stands.** No bot, no sign-in, no Easy Apply,
@@ -1307,6 +1311,35 @@ logged its transitions as `actor="user"`. The plan is
   are capped at `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` in any rolling 24 hours, and a
   revived (previously forgotten) account counts. `auto_strong` and `auto_all`
   still leave portal jobs to the user.
+- **A search has a scope (Phase B).** `criteria.scope` is `listed` (only the
+  boards it names), `known` (those and every board its owner follows unmuted)
+  or `all` (as `known`, plus Phase C's directory sweep); criteria version 3. A
+  v1/v2 row has no scope: one that names boards reads `listed`, so it keeps
+  polling exactly what it did, and one that names none reads `known`.
+- **Only followed boards are polled.** A search's listed boards are followed
+  for its owner (`origin='search'`), and `lease_due` takes only a board at least
+  one user follows unmuted. Muting is how a user stops a board; a board nobody
+  watches costs no request.
+- **Bounded concurrency.** A pass polls its leased boards in an
+  `asyncio.TaskGroup` under `Semaphore(4)`, each board in sessions of its own,
+  with no transaction open across a request.
+- **Workday career sites are boards.** `hunter.boards` admits `workday`, keyed
+  by tenant and site with the host (revision `a7b8c9d0e1f2`). Harvest keeps one
+  only from a link whose host is Workday's own and on the fetch allowlist; the
+  employer match lists a followed one but never guesses one.
+- **Workday's job search is Hunter's one POST.** `fetch.guarded_post_json`
+  sends `{appliedFacets, limit: 20, offset, searchText}` to
+  `/wday/cxs/{tenant}/{site}/jobs` on a Workday host only: a 1 KB body cap, no
+  redirect followed, and otherwise the GET's pinning, size and time caps. A poll
+  sends at most `HUNTER_WORKDAY_MAX_PAGES` POSTs in all, shared by its search
+  texts, and reads at most `HUNTER_WORKDAY_JD_PER_POLL` job descriptions. A result list is a ranking, not
+  the board, so absence closes nothing; only a posting's own 404 does. All of it
+  is behind `HUNTER_WORKDAY_DISCOVERY_ENABLED`, off by default.
+- **Board routes.** `POST /hunter/boards {url}` follows the board a careers or
+  job URL names (`origin='manual'`) without fetching anything: 500 followed
+  boards per user, 60 manual adds an hour, and a repeat returns the existing
+  follow unmuted. `PATCH /hunter/boards/{id} {muted}` acts on the caller's own
+  follow only. `GET /hunter/discovery/status` lists them as `known_boards`.
 
 ### Rationale
 - **Moving the application, not retargeting the posting in place.** Retargeting
@@ -1328,6 +1361,18 @@ logged its transitions as `actor="user"`. The plan is
 - **A separate Autonomous opt-in.** The existing Workday consent covers only
   accounts "you approve an application for". New wording needs its own consent,
   and keeping it separate leaves every existing consent valid.
+- **The v1/v2 scope default.** Reading an old listed search as `known` would
+  silently widen what it polls. A search with no boards polled nothing before
+  Phase B, so reading it as `known` widens only searches that had no reach.
+- **A POST was accepted for Workday only.** Workday's public career-site search
+  has no GET: the listing a candidate sees in the browser is that POST. Holding
+  it to one path shape on two host suffixes, with a tiny fixed body and no
+  redirect, keeps it a read. Tenants are still never guessed, for the reason
+  above; a Workday board exists only because a user shared, saw or added a link
+  to it.
+- **Follow-gated polling over polling everything harvested.** Every harvested
+  board would be polled forever; tying the lease to an unmuted follow makes cost
+  follow interest and gives the user one switch.
 
 ### Consequences
 - Vendor APIs rate-limit the match: a 429 ends the pass's resolving, and the
@@ -1344,3 +1389,9 @@ logged its transitions as `actor="user"`. The plan is
 - Phase A adds no egress host. The resolver and the match call only the
   Greenhouse, Lever and Ashby APIs and the LinkedIn guest page already in
   `docs/SECURITY.md`'s egress table.
+- Phase B adds no host either, but one method: the Workday job-search POST, on
+  hosts the job-description GET already reached. Revision `a7b8c9d0e1f2` adds
+  `boards.host` and `boards.site` and replaces the boards' unique key with two
+  partial unique indexes; its downgrade deletes Workday boards.
+- A Workday search ranks rather than lists, so a match can be missed, and the
+  description budget can leave a new match for a later poll.

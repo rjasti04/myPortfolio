@@ -359,6 +359,15 @@ async def direct_trusted(
     return links.company_key(description.company) == key or names_company(description.jd_text, key)
 
 
+def _listable_ats() -> tuple[str, ...]:
+    """The vendors whose followed boards are listed for P1. A Workday site only
+    while its search is switched on (spec 2026-10-28, R28): never guessed, only
+    one the owner already follows."""
+    if settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
+        return (*board_registry.HARVESTED_ATS, board_registry.WORKDAY)
+    return board_registry.HARVESTED_ATS
+
+
 async def _known_boards(session_factory: Callable, candidate: Candidate) -> list[dict]:
     if not candidate.company_key:
         return []
@@ -372,14 +381,14 @@ async def _known_boards(session_factory: Callable, candidate: Candidate) -> list
                     HunterUserBoard.muted_at.is_(None),
                     HunterBoard.company_key == candidate.company_key,
                     HunterBoard.disabled_at.is_(None),
-                    HunterBoard.ats.in_(board_registry.HARVESTED_ATS),
+                    HunterBoard.ats.in_(_listable_ats()),
                 )
                 .order_by(HunterBoard.created_at, HunterBoard.id)
             )
         ).scalars().all()
     return [
         {"ats": row.ats, "region": row.region, "token": row.board_token, "confidence": _known_confidence(row),
-         "board_id": row.id}
+         "board_id": row.id, "site": row.site, "host": row.host}
         for row in rows
         if not (row.ats == "greenhouse" and row.region != "global")
     ]
@@ -423,6 +432,24 @@ def listing_url(board: dict) -> str:
     return url.replace("?content=true", "") if board["ats"] == "greenhouse" else url
 
 
+async def _workday_listing(board: dict, candidate: Candidate, ctx: _Pass) -> list[discovery.Listed]:
+    """A followed Workday site searched for P1's title: one POST, the first
+    page only, through `fetch.guarded_post_json` (R28)."""
+    text = (candidate.title or "").strip()[: discovery.WORKDAY_SEARCH_TEXT_CHARS]
+    key = ("workday", board["token"], board.get("site"), text.lower())
+    if key in ctx.listings:
+        return ctx.listings[key]
+    listed: list[discovery.Listed] = []
+    row = HunterBoard(ats="workday", region="global", board_token=board["token"], site=board.get("site"),
+                      host=board.get("host"))
+    try:
+        listed = await discovery.workday_search(row, text, pages=1, transport=ctx.transport, resolver=ctx.resolver)
+    except (FetchRefused, FetchFailed, ValueError) as exc:
+        logger.info("hunter_employer_listing_failed", ats="workday", reason=getattr(exc, "reason", type(exc).__name__))
+    ctx.listings[key] = listed
+    return listed
+
+
 async def _listing(board: dict, ctx: _Pass) -> list[discovery.Listed]:
     key = board_key(board["ats"], board["region"], board["token"])
     if key in ctx.listings:
@@ -460,7 +487,13 @@ async def find_twin(
         return "no_match", None
     found: dict[str, Twin] = {}
     for board in boards[:MAX_BOARDS_LISTED]:
-        for job in await _listing(board, ctx):
+        if board["ats"] == board_registry.WORKDAY:
+            if not settings.HUNTER_WORKDAY_DISCOVERY_ENABLED:
+                continue
+            jobs = await _workday_listing(board, candidate, ctx)
+        else:
+            jobs = await _listing(board, ctx)
+        for job in jobs:
             if title_key(job.description.title) == wanted and locations_compatible(
                 candidate.locations, job.description.locations
             ):

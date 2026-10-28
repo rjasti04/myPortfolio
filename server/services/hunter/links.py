@@ -131,7 +131,10 @@ def classify(url: str) -> ParsedLink:
             return ParsedLink(
                 "workday", f"workday:{tenant}:{site}:{req}", canonical, external_id=req, board=tenant, site=site,
             )
-        return ParsedLink("workday", url_key(url), canonical)
+        # A career site's own page keeps its URL key, and names its tenant and site (R26).
+        root = _workday_root(host, segments)
+        return ParsedLink("workday", url_key(url), canonical, board=root[0] if root else None,
+                          site=root[1] if root else None)
 
     # LinkedIn: /jobs/view/{id} or /jobs/view/{slug}-{id}, or currentJobId=.
     if _on(host, "linkedin.com"):
@@ -227,6 +230,30 @@ def _workday(host: str, segments: list[str]) -> Optional[tuple[str, str, str]]:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{1,40}", req):
         return None
     return tenant, site, req
+
+
+_WORKDAY_SITE = re.compile(r"[A-Za-z0-9_-]{1,100}")
+_WORKDAY_NOT_A_SITE = frozenset({"wday", "job", "details", "recruiting", "login"})
+
+
+def _workday_root(host: str, segments: list[str]) -> Optional[tuple[str, str]]:
+    """`(tenant, site)` of a Workday career site's own page -
+    `{tenant}.wdN.myworkdayjobs.com/[locale/]{site}` or
+    `wdN.myworkdaysite.com/[locale/]recruiting/{tenant}/{site}` - or None."""
+    path = list(segments)
+    if path and _LOCALE.match(path[0]):
+        path = path[1:]
+    if _on(host, "myworkdaysite.com"):
+        if len(path) != 3 or path[0] != "recruiting":
+            return None
+        tenant, site = path[1].lower(), path[2]
+    else:
+        if len(path) != 1:
+            return None
+        tenant, site = host.split(".")[0], path[0]
+    if not (_WORKDAY_SITE.fullmatch(tenant) and _WORKDAY_SITE.fullmatch(site)) or site.lower() in _WORKDAY_NOT_A_SITE:
+        return None
+    return tenant, site.lower()
 
 
 def _oracle(segments: list[str]) -> Optional[tuple[str, str]]:

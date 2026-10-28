@@ -1805,7 +1805,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,222 lines)
+### `hunter-api.js` (1,225 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -1813,7 +1813,8 @@ is `status: 0`) and returns `{ok, status, data, code, message}`.
 `describeError(error, form)` turns a refusal into a next-step sentence from
 `MESSAGES` (every coded refusal the server raises, Phase 2's among them -
 `paused`, `lease_invalid`, `worker_unavailable`, `portal_consent_required`,
-`poll_too_soon`, `export_limit` - and Phase 3's, such as `experiment_active`,
+`poll_too_soon`, `export_limit` - the employer match's board codes `unknown_board`,
+`boards_limit` and `too_many_boards`, and Phase 3's, such as `experiment_active`,
 `no_winner`, `contacts_limit`, `invalid_csv`, `prep_limit`, `brief_limit`,
 `translation_limit` and `unknown_vendor`, and every `ai_key_*` code, worded from
 `AI_KEY_ERRORS`) or the status class; given
@@ -2390,12 +2391,12 @@ Model output is only ever a textarea's value or `textContent`, and a server code
 such as `translation_limit` shows by its form. Covered by
 `frontend/tests/hunter-translate.test.js`.
 
-### `hunter-searches.js` (669 lines)
+### `hunter-searches.js` (854 lines)
 
 `createSearches(root, ctx)` - saved searches (R41, R87). A note (a
 `dismissibleNote`, key `searches`) says what a
-search does: Hunter checks the job boards the search names and scores every job you
-add. The list comes first, each row in words (`describeCriteria()`: roles, keywords,
+search does: Hunter checks the boards of the companies it watches, or only the boards
+a search lists, and scores every job you add (`NOTE`). The list comes first, each row in words (`describeCriteria()`: roles, keywords,
 locations, `workplaceLabel` workplaces, the formatted minimum salary, "Pay range
 shown", excluded keywords), its Active/Paused state and the last match as a date;
 "New search" is a `<details>` after the list, closed by default; with no searches
@@ -2406,8 +2407,17 @@ unsent. `search_name_taken` shows on the name field. Neither form has a base res
 (`master_document_id` never applies), and Delete confirms through `confirmFirst`.
 Covered by `frontend/tests/hunter-searches.test.js`.
 
-Both forms carry the Phase 2 criteria. A **Job boards** fieldset
-(`boardsEditor()`) holds one fieldset per board - "Board type" (`BOARD_ATS`:
+Both forms carry the Phase 2 criteria and, from the employer match's Phase B (R30), a
+**Where to look** field: a `select()` of `SCOPES` - "Only the boards listed below"
+(`listed`), "Companies Hunter watches (recommended)" (`known`, a new search's
+default) and "Companies Hunter watches and the board directory" (`all`) - sent as
+`criteria.scope` and part of the edit form's change check. `scopeOf()` reads a stored
+search with no scope as the server does: `listed` when it lists boards, else
+`known`. The boards editor sits in a collapsed `<details>`, "Advanced: specific
+boards", which opens from the start when the search already lists boards, when
+"Only the boards listed below" is picked, when a bad token fails (the editor's
+`reveal` callback, before the focus moves), and from a row's "Add a job board". In
+it, a **Job boards** fieldset (`boardsEditor()`) holds one fieldset per board - "Board type" (`BOARD_ATS`:
 Greenhouse, Lever or Ashby), "Token" (up to 100 characters, hint "Letters, digits, -
 and _."), a "Region" select (`BOARD_REGIONS`: Global or EU) shown only for Lever, and
 Remove (named for its row) - and an "Add a job board" button, disabled with "At most
@@ -2420,15 +2430,18 @@ tied by `aria-describedby`: "Hide jobs that look like they are not really open"
 it are left off the board. An optional "Jobs per day" number field (1 to 50, blank for uncapped, clearing to null on patch) caps daily intake for the search.
 
 Each row also shows its polling status from `GET /hunter/discovery/status`, loaded
-beside the searches: with no boards, "No job boards: Hunter only scores the jobs you
-add." and an "Add a job board" button that opens that row's editor at the boards
-control; otherwise chips for the board count, "Last checked {date}" (else "Not
-checked yet"), "Next check {date}" (not while paused), "n of m today" (or "n today" when uncapped), "n found in the last 24 hours"
+beside the searches: a `listed` search with no boards gets "No job boards: Hunter
+only scores the jobs you add." and an "Add a job board" button that opens that row's
+editor at the boards control (Advanced unfolded); otherwise chips - for a `listed`
+search the board count, for a `known` or `all` one "Companies Hunter watches" (or
+"Watched companies and the board directory") plus "Plus n listed boards" when it
+lists some - then, only when the search lists boards, "Last checked {date}" (else
+"Not checked yet") and "Next check {date}" (not while paused), "n of m today" (or "n today" when uncapped), "n found in the last 24 hours"
 and, after a failure, the last error in words (`DISCOVERY_ERRORS`) with its help
 sentence below. A failed status request (other than a denial, which clears the tab)
 drops only the chips: a row with boards shows its count and "Polling status
-unavailable", and the searches remain. "Poll now" (a search with boards
-that is not paused) calls `POST /hunter/searches/{id}/poll-now` and shows and
+unavailable", and the searches remain. "Poll now" (a search that lists boards
+and is not paused) calls `POST /hunter/searches/{id}/poll-now` and shows and
 announces when the next check is; `poll_too_soon` reads "This search was checked a
 few minutes ago. Try again in 10 minutes."
 
@@ -2439,6 +2452,21 @@ and DOL data can be incomplete and that a link the user adds is always kept), an
 loads beside the searches and the discovery status; when it says `data_loaded:
 false`, the checkbox is also described by "No sponsor data is loaded on this server
 yet, so this filter does nothing for now." A failed status drops only that note.
+
+After the searches, a **Companies Hunter watches** card (`watchedCard()`) lists the
+discovery status's `known_boards`, newest first, with the count as its meta. Each
+row (`boardRow()`) shows the company name (else the token), `vendorLabel(ats)` and the
+origin in words (`BOARD_ORIGINS`), all as text, and a "Mute" checkbox with
+`role="switch"` and `aria-label` "Mute {name}": a change sends `PATCH
+/hunter/boards/{id}` with `{muted}`, ignores a second press while in flight, flips the
+switch back and shows the error in the row on failure, and announces the result.
+With none, an empty state says to add one by link or list a board in a search; a
+failed status request says the list could not load, and a company added still
+shows. **Add a company by link** is a URL field (`validateForm` first, so an empty
+link sends nothing) whose "Add company" button sends `POST /hunter/boards {url}`
+under `busy()`, puts the returned board at the top (replacing a row with the same
+id), clears the field and announces it; `unknown_board`, `boards_limit` and
+`too_many_boards` read from `MESSAGES`.
 
 ### `hunter-vault.js` (546 lines)
 

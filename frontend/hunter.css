@@ -1892,11 +1892,13 @@ select.hunter-input option {
 
 /* A row's own error, and the row's edit form, take the full row. */
 .hunter-search > .hunter-msg-slot,
+.hunter-watched > .hunter-msg-slot,
 .hunter-search > .hunter-search-form {
   flex: 1 1 100%;
 }
 
 .hunter-search-form > .hunter-fieldset,
+.hunter-search-form > .hunter-details,
 .hunter-search-form > .hunter-msg-slot,
 .hunter-search-form > .hunter-action-row {
   grid-column: 1 / -1;

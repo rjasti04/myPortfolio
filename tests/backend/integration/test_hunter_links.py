@@ -285,7 +285,7 @@ def _guest_page(apply_target: str) -> str:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("apply_target, kept, harvested", [
     ("https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Engineer_R-1234",
-     "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Engineer_R-1234", False),
+     "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Austin-TX/Engineer_R-1234", True),
     ("https://boards.greenhouse.io/acme/jobs/4012345?gh_src=linkedin",
      "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345", True),
     ("https://careers.acme.example/jobs/42/apply", None, False),

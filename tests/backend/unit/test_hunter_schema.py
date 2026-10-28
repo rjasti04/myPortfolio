@@ -196,6 +196,9 @@ def test_partial_unique_indexes_hold_on_both_dialects():
         ("portal_secrets", "uq_hunter_portal_secrets_one_current"),
         ("resume_experiments", "uq_hunter_resume_experiments_one_active"),
         ("ai_keys", "uq_hunter_ai_keys_one_active"),
+        # Spec 2026-10-28, revision B (R26): a form vendor's board and a Workday site.
+        ("boards", "uq_hunter_boards_ats_region_token_unsited"),
+        ("boards", "uq_hunter_boards_ats_token_site"),
     ):
         index = next(i for i in tables[table].indexes if i.name == index_name)
         assert index.unique
@@ -443,15 +446,17 @@ def _revision_module():
 
 
 def test_the_theme_revision_is_in_the_single_chain():
-    """The theme revision sits on the previous head, and the employer match's
-    revision A (spec 2026-10-28, R38) on it, the single head."""
+    """The theme revision sits on the previous head, the employer match's
+    revision A (spec 2026-10-28, R38) on it, and revision B on that, the
+    single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["f6a7b8c9d0e1"]
+    assert script.get_heads() == ["a7b8c9d0e1f2"]
+    assert script.get_revision("a7b8c9d0e1f2").down_revision == "f6a7b8c9d0e1"
     assert script.get_revision("f6a7b8c9d0e1").down_revision == "e5f6a7b8c9d0"
     assert script.get_revision("e5f6a7b8c9d0").down_revision == "d4e5f6a7b8c9"
 
@@ -506,3 +511,73 @@ def test_the_theme_revision_round_trips(monkeypatch):
     assert "autonomous" not in narrowed["ck_hunter_searches_apply_mode"]
     assert narrowed["ck_hunter_profiles_jobs_per_day_alerts"] == "jobs_per_day_alerts BETWEEN 1 AND 50"
     assert "GRANT" not in THEME_REVISION.read_text(encoding="utf-8")
+
+
+# --- Spec 2026-10-28, Phase B: search scope and Workday boards (R23, R26) -----------------------
+
+
+def test_scope_default_is_listed_when_a_search_names_boards():
+    from server.schemas.hunter import SearchCriteria
+
+    criteria = SearchCriteria(**{"roles": ["SRE"], "boards": [{"ats": "lever", "token": "acme"}]})
+    assert criteria.scope == "listed"
+
+
+def test_scope_default_is_known_without_boards_and_v1_v2_rows_still_parse():
+    from server.schemas.hunter import SearchCriteria
+
+    assert SearchCriteria().scope == "known"
+    assert SearchCriteria(**{"roles": ["Backend Engineer"], "min_salary": 100000}).scope == "known"  # v1
+    assert SearchCriteria(**{"boards": [], "hide_ghost": False}).scope == "known"  # v2
+
+
+def test_scope_default_never_overrides_a_stated_scope():
+    from pydantic import ValidationError
+
+    from server.schemas.hunter import CRITERIA_VERSION, SearchCriteria
+
+    assert CRITERIA_VERSION == 3
+    criteria = SearchCriteria(scope="all", boards=[{"ats": "lever", "token": "acme"}])
+    assert criteria.scope == "all"
+    assert SearchCriteria(**criteria.model_dump(mode="json")).scope == "all"
+    assert SearchCriteria(scope="listed").scope == "listed"
+    with pytest.raises(ValidationError):
+        SearchCriteria(scope="everywhere")
+
+
+def test_workday_board_columns_are_additive():
+    tables = _hunter_tables()
+    boards = tables["boards"]
+    assert boards.c.host.nullable and boards.c.host.type.length == 253
+    assert boards.c.site.nullable and boards.c.site.type.length == 100
+    check = next(c for c in boards.constraints if getattr(c, "name", None) == "ck_hunter_boards_ats")
+    assert "'workday'" in str(check.sqltext)
+    assert not any(getattr(c, "name", None) == "uq_hunter_boards_ats_region_token" for c in boards.constraints)
+
+
+def test_the_workday_revision_round_trips():
+    """Revision B, recorded: the downgrade deletes Workday boards before it
+    restores the narrower CHECK and the old unique key (CI runs it on Postgres)."""
+    import importlib.util
+
+    path = REPO / "server/alembic/versions/a7b8c9d0e1f2_hunter_workday_boards.py"
+    spec = importlib.util.spec_from_file_location("revision_b", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: calls.append((name, args, kwargs))
+
+    module.op = Recorder()
+    module.upgrade()
+    up = [(name, args[0]) for name, args, _ in calls]
+    assert ("add_column", "boards") in up and ("drop_constraint", "uq_hunter_boards_ats_region_token") in up
+    assert ("create_index", "uq_hunter_boards_ats_region_token_unsited") in up
+    assert ("create_index", "uq_hunter_boards_ats_token_site") in up
+    calls.clear()
+    module.downgrade()
+    down = [name for name, _, _ in calls]
+    assert down[0] == "execute" and "DELETE FROM hunter.boards" in str(calls[0][1][0])
+    assert down.count("drop_column") == 2 and "create_unique_constraint" in down

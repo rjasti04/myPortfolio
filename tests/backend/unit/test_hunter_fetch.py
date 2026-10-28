@@ -6,6 +6,7 @@ checked without touching the network.
 
 import asyncio
 import gzip
+import json
 
 import httpx
 import pytest
@@ -292,3 +293,138 @@ async def test_a_wikipedia_summary_is_fetched_through_the_guard():
         resolver=resolver_for({}), accept="application/json",
     )
     assert result.status == 200 and calls == [url]
+
+
+# --- the Workday search POST (spec 2026-10-28, R27) ---------------------------------------------
+
+WORKDAY_SEARCH = "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External_Careers/jobs"
+SEARCH_BODY = {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "Backend Engineer"}
+
+
+@pytest.mark.asyncio
+async def test_post_sends_json_to_a_workday_search():
+    calls, seen = [], []
+
+    def handler(request):
+        seen.append((request.method, request.headers["content-type"], request.content))
+        return httpx.Response(200, json={"total": 0, "jobPostings": []})
+
+    result = await fetch.guarded_post_json(
+        WORKDAY_SEARCH, SEARCH_BODY, transport=transport(handler, calls), resolver=resolver_for({})
+    )
+    assert result.status == 200 and calls == [WORKDAY_SEARCH]
+    [(method, content_type, content)] = seen
+    assert (method, content_type) == ("POST", "application/json")
+    assert content == b'{"appliedFacets":{},"limit":20,"offset":0,"searchText":"Backend Engineer"}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", [
+    "https://boards-api.greenhouse.io/wday/cxs/acme/site/jobs",  # allowlisted, but not Workday
+    "https://acme.icims.com/wday/cxs/acme/site/jobs",
+    "https://myworkdayjobs.com/wday/cxs/acme/site/jobs",
+    "https://acme.wd5.myworkdayjobs.com.evil.example/wday/cxs/acme/site/jobs",
+    "http://acme.wd5.myworkdayjobs.com/wday/cxs/acme/site/jobs",
+    "https://acme.wd5.myworkdayjobs.com:8443/wday/cxs/acme/site/jobs",
+])
+async def test_post_refuses_a_wrong_host(url):
+    calls = []
+    with pytest.raises(FetchRefused):
+        await fetch.guarded_post_json(url, SEARCH_BODY, transport=transport(lambda r: httpx.Response(200), calls),
+                                      resolver=resolver_for({}))
+    assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [
+    "/wday/cxs/acme/site/job/X_R-1", "/wday/cxs/acme/jobs", "/wday/cxs/acme/site/jobs/", "/wday/cxs/a/b/c/jobs",
+    "/wday/cxs/acme/si.te/jobs", "/wday/cxs/acme/site/jobs?x=1", "/api/jobs", "/wday/cxs/%2e%2e/site/jobs",
+    "/wday/cxs/acme/site/jobs?", "/wday/cxs/acme/site/jobs#",  # bare: the query and fragment are empty
+])
+async def test_post_refuses_a_wrong_path(path):
+    calls = []
+    with pytest.raises(FetchRefused):
+        await fetch.guarded_post_json(f"https://acme.wd5.myworkdayjobs.com{path}", SEARCH_BODY,
+                                      transport=transport(lambda r: httpx.Response(200), calls),
+                                      resolver=resolver_for({}))
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_post_refuses_a_large_body():
+    calls = []
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(WORKDAY_SEARCH, {**SEARCH_BODY, "searchText": "x" * 1024},
+                                      transport=transport(lambda r: httpx.Response(200), calls),
+                                      resolver=resolver_for({}))
+    assert refused.value.reason == "post_body_too_large" and calls == []
+
+
+@pytest.mark.asyncio
+async def test_post_sends_utf8_and_caps_the_bytes_sent():
+    """An astral character is 4 bytes of UTF-8, not a 12-byte escape pair, so
+    100 of them fit under the 1 KB cap; the cap counts the bytes on the wire."""
+    calls, seen = [], []
+
+    def handler(request):
+        seen.append(request.content)
+        return httpx.Response(200, json={"total": 0, "jobPostings": []})
+
+    text = "\U0001F680" * 100
+    result = await fetch.guarded_post_json(
+        WORKDAY_SEARCH, {**SEARCH_BODY, "searchText": text}, transport=transport(handler, calls),
+        resolver=resolver_for({}),
+    )
+    [content] = seen
+    assert result.status == 200 and text.encode("utf-8") in content and b"\\u" not in content
+    assert json.loads(content.decode("utf-8"))["searchText"] == text
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(WORKDAY_SEARCH, {**SEARCH_BODY, "searchText": "\U0001F680" * 250},
+                                      transport=transport(handler, calls), resolver=resolver_for({}))
+    assert refused.value.reason == "post_body_too_large" and len(calls) == 1
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(WORKDAY_SEARCH, {**SEARCH_BODY, "searchText": "\ud800"},
+                                      transport=transport(handler, calls), resolver=resolver_for({}))
+    assert refused.value.reason == "post_body_unencodable" and len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_body_is_never_sent_with_redirects_followed():
+    calls = []
+    with pytest.raises(ValueError):
+        await fetch._guarded("POST", WORKDAY_SEARCH, transport=transport(lambda r: httpx.Response(200), calls),
+                             resolver=resolver_for({}), headers={}, content=b"{}")
+    assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [301, 302, 303, 304, 307, 308])
+async def test_post_refuses_a_redirect(status):
+    calls = []
+    answer = httpx.Response(status, headers={"Location": "https://acme.wd5.myworkdayjobs.com/other"})
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(WORKDAY_SEARCH, SEARCH_BODY, transport=transport(lambda r: answer, calls),
+                                      resolver=resolver_for({}))
+    assert refused.value.reason == "redirect_refused" and calls == [WORKDAY_SEARCH]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("address", ["10.0.0.5", "127.0.0.1", "169.254.169.254", "::ffff:10.0.0.1"])
+async def test_post_refuses_a_private_ip(address):
+    calls = []
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(
+            WORKDAY_SEARCH, SEARCH_BODY, transport=transport(lambda r: httpx.Response(200), calls),
+            resolver=resolver_for({"acme.wd5.myworkdayjobs.com": [address]}),
+        )
+    assert refused.value.reason == "private_address" and calls == []
+
+
+@pytest.mark.asyncio
+async def test_post_keeps_the_body_cap():
+    calls = []
+    big = httpx.Response(200, content=b"x" * (fetch.MAX_BODY_BYTES + 1))
+    with pytest.raises(FetchRefused) as refused:
+        await fetch.guarded_post_json(WORKDAY_SEARCH, SEARCH_BODY, transport=transport(lambda r: big, calls),
+                                      resolver=resolver_for({}))
+    assert refused.value.reason == "body_too_large"
