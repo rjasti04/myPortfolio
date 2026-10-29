@@ -296,7 +296,8 @@ function readActivePalette() {
  *
  * The manifest `theme_color` is not a fallback for this. It is one static
  * value read at install time, and it only reaches the surfaces JS cannot touch
- * anyway (the launch splash, the task switcher).
+ * anyway (the launch splash, the task switcher, the Android navigation bar) -
+ * which is why it is the dark page background, not an accent.
  */
 export function syncThemeColorMeta(isDark = document.body.classList.contains('dark-theme')) {
   const meta = document.querySelector('meta[name="theme-color"]');

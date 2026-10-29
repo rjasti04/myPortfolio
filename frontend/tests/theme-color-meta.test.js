@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 
 // `<meta name="theme-color">` is what the mobile browser paints its toolbar
 // with, and what tints the top bar of the installed PWA. It is a plain DOM
@@ -235,5 +236,18 @@ describe('theme-color meta tag at first paint', () => {
   it('leaves the shipped value alone when there is no saved palette', async () => {
     await runBootstrap();
     assert.strictEqual(themeColor(), '#D88D31');
+  });
+});
+
+// The manifest's `theme_color` is the one bar colour no script can move: the
+// installed Android app paints its system navigation bar with it, baked in at
+// install time. It used to be the light accent, so a visitor on any custom
+// palette got an orange strip under the page. It is the dark `--bg` now, the
+// same as `background_color`, so the bar reads as the bottom of the page.
+describe('manifest theme_color', () => {
+  it('is the dark page background, not an accent', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+    assert.strictEqual(manifest.theme_color, '#0a0e14');
+    assert.strictEqual(manifest.theme_color, manifest.background_color);
   });
 });

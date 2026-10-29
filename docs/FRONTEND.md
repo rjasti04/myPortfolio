@@ -378,7 +378,7 @@ save that did nothing.
 ### `manifest.json`
 
 `name`, `short_name: "RJ"`, `start_url: "/"`, `display: standalone`,
-`background_color: #0a0e14`, `theme_color: #D88D31`, `orientation: any`, and the
+`background_color: #0a0e14`, `theme_color: #0a0e14`, `orientation: any`, and the
 three `android-chrome-*` icons — the 192 and 512 as `purpose: "any"`, plus
 `android-chrome-maskable-512x512.png` as `purpose: "maskable"`.
 
@@ -388,17 +388,20 @@ takes the first https URL among the three (apps disagree on which one carries
 the link), posts it once the role gate admits the account, and strips the
 params.
 
-`theme_color` matches the light-theme `--accent-fill` and the `<meta
-name="theme-color">` in `index.html`; `syncThemeColorMeta()` retargets that meta
-tag on every palette paint — a theme flip, a randomised roll, a panel preview,
-Apply and Reset — but a manifest holds one static value, so it stays on the
-light accent.
+`theme_color` is the dark `--bg`, the same as `background_color`, not the
+light-theme `--accent-fill` that the `<meta name="theme-color">` in `index.html`
+ships with. `syncThemeColorMeta()` retargets that meta tag on every palette
+paint — a theme flip, a randomised roll, a panel preview, Apply and Reset — but a
+manifest holds one static value, and the installed Android app paints its
+system navigation bar with it. As the light accent it left an orange strip under
+every custom palette; as the page background it reads as the bottom of the page
+(`frontend/tests/theme-color-meta.test.js` pins it).
 
 The split matters for the installed app. The meta tag is live: Chrome paints the
 standalone top bar from it, so a randomised palette moves that bar the moment it
 is rolled. `theme_color` and `background_color` are read at install time and
 reach the surfaces no runtime code can touch — the launch splash, the task
-switcher, and the bar before any JS has run. `sw.js` precaches `/manifest.json`,
+switcher, the Android navigation bar, and the top bar before any JS has run. `sw.js` precaches `/manifest.json`,
 so editing either reaches an already-installed visitor late in any case. On iOS
 neither applies: a home-screen launch is governed by
 `apple-mobile-web-app-status-bar-style`, which is not scriptable.

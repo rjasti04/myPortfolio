@@ -1022,7 +1022,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,242 lines)
+### `theme-customizer.js` (1,243 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
@@ -1065,7 +1065,7 @@ left the bar on the previous colour until the visitor pressed Apply. It reads
 off `<body>`, not the root element, because the dark `--accent-fill` is
 declared on `body.dark-theme`. The manifest `theme_color` is not a fallback for
 any of this: it is static, read at install time, and only reaches the launch
-splash and the task switcher.
+splash, the task switcher and the Android navigation bar.
 
 The unsaved roll lives in one module-level `unsavedRawPalette`, and three
 things have to agree about it. The home button sets it. `loadDefaults()` reads
