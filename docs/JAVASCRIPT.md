@@ -1932,7 +1932,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (892 lines)
+### `hunter-pipeline.js` (942 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1947,8 +1947,8 @@ through `onDue`, so the total moves again after a Mark as sent or Dismiss. The
 KPI bar has three tiles.
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
-`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
-`hunter-board.test.js`.
+`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home"),
+`hunter-board.test.js` and `hunter-filters.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
   basics (the missing fields in words), key answers ("n of total", the server's
@@ -1991,6 +1991,20 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `POST /hunter/applications/{id}/undo` with the response's `version`, reloads and
   announces "Move undone."; a 409 shows the server's message in the slot. Any other
   load empties it.
+- **Filters**: `renderBoard` draws the toolbar, then the `hunter-filters.js` bar
+  (only when items are loaded or a filter is set), the undo slot and a
+  `div.hunter-board-results` that `paintResults(host, data, bar)` fills with List or
+  Board. A filter change, and a list pager, repaints only that host, so focus stays
+  put; a filter change also returns the lists to their first page and calls
+  `resetColumnOffsets()`. While a filter is on, every count (the tables, the Closed
+  summary, the Board columns) is the filtered items' rather than the server's
+  `counts`, a filter that keeps nothing reads "No jobs match these filters.", and
+  one that leaves only closed jobs opens the Closed `<details>`. The filters and
+  the "More filters" open state live in this module only (they survive a reload
+  and a view switch; `clear()` resets them). "Clear filters" redraws the board,
+  focuses the search box and announces "Filters cleared.". The `j`/`k` shortcut
+  ignores `[role="combobox"]` and `[role="listbox"]`, and `load()`'s attention count
+  uses `ATTENTION_STATUSES`.
 
 ### `hunter-board.js` (281 lines)
 
@@ -2030,6 +2044,53 @@ Home's Board view and the applications export (R86), both drawn by
   `X-Hunter-Truncated: true` is saved and a warning says "Export cut at 5,000
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
+
+### `hunter-filters.js` (397 lines)
+
+The Home status board's client-side filters (spec 2026-10-29), drawn by
+`hunter-pipeline.js`. Every filter reads a field `GET /hunter/applications` already
+returns, so filtering is in memory: no request, no query string. Covered by
+`frontend/tests/hunter-filters.test.js`.
+
+- **Exports**: `ATTENTION_STATUSES` (the five statuses "Your next steps" lists and
+  "Needs attention" counts), `hostOf(url)` (moved here from the pipeline),
+  `emptyFilters()`, `isFiltering(filters)`, `moreCount(filters)` (how many "More
+  filters" fields are set), `fitBand(score)`, `matchesFilters(item, filters, now)`,
+  `filterItems(items, filters, now)` and `filterBar(...)`.
+- **The predicate**: every set filter must match (AND). The search is a trimmed,
+  case-insensitive substring of the title, the company or the `apply_url` host -
+  never its path. Status is a code or `group:progress|employer|closed`
+  (`statusGroup()`). The two toggles keep the `ATTENTION_STATUSES` and
+  `ghosted === true`. The fit bands are `fitTone()`'s 70/40 cut-offs, rounded as
+  `fitBadge()` shows them, so the filter agrees with the badge ("40 and up" includes
+  70+; "Not scored" is a missing or non-finite score). Job site matches `target` or
+  `employer_target`; "Where it came from" matches the `sourceLabel()` words, so a
+  `source_kind` and an older `source` that read the same are one choice; Employer
+  match, Blocked by, Rewrite level and Apply mode compare their codes. The date
+  windows ("Changed in the last 7/30/90 days", "Unchanged for over 30 days") read
+  `status_changed_at`, else `submitted_at`, as the tile's age does; "Applied in the
+  last ..." reads `submitted_at` alone; a missing or unparseable stamp never matches.
+- `filterBar({items, filters, statusOrder, moreOpen, onChange, onClear, onMore})`
+  returns `{node, update(filters, {shown, loaded, total}), focus()}`. The node is a
+  `form[role="search"]` ("Filter jobs"): a "Search jobs" input, a "Status" `select()`
+  ("Any status", the groups present, then the statuses present in board order) and
+  the "Needs attention" / "No reply" chip toggles (`aria-pressed`, each with the
+  count of loaded items it would keep), then a "More filters" `<details>` whose
+  summary counts the set fields. Each select in it is drawn only when the loaded
+  items hold two or more distinct values for its field (an empty one counts), or it
+  is set, and offers "Any ..." then only the values present, in label-map order;
+  the disclosure is omitted when none qualifies. The bar never redraws itself:
+  `onChange(patch)` hands one field's change to the pipeline and `onMore(open)` the
+  disclosure's state.
+- **The result line** (`role="status"`) reads "Showing N of M jobs. Downloads include
+  every job." while a filter is on, adding "Filters cover the M most recently updated
+  jobs." when the server's `counts` total more than the loaded items; "Clear
+  filters" beside it is hidden while nothing is set.
+- The CSV and XLSX exports stay unfiltered on purpose: the export's `since`
+  compares `created_at`, which `ApplicationSummary` does not carry, so no board
+  filter could be passed through faithfully. Every string is written with
+  `textContent`; the search value is only compared, never rendered, and nothing is
+  stored.
 
 ### `hunter-followups.js` (184 lines)
 

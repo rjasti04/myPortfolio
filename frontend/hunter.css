@@ -1023,6 +1023,44 @@ select.hunter-input option {
   gap: var(--space-xs);
 }
 
+/* Board filters (spec 2026-10-29): the search, Status and the two toggles in
+   one wrapping row (stacked at 640px and below), "More filters" under it, then
+   the result line, which takes no room while nothing is set. */
+.hunter-board-filters {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-md);
+}
+
+/* Widths by min-width, not flex-basis: at 640px and below the row is a
+   column, where a basis would set the height. */
+.hunter-board-filter-row > .hunter-field {
+  flex: 1 1 auto;
+  min-width: min(200px, 100%);
+}
+
+.hunter-board-filter-row > .hunter-board-search {
+  flex-grow: 2;
+  min-width: min(240px, 100%);
+}
+
+.hunter-board-more summary .hunter-count {
+  margin-inline-start: var(--space-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.hunter-board-filtered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.hunter-board-filtered:not(.is-empty) {
+  margin-top: var(--space-xs);
+}
+
 .hunter-kanban-card {
   display: flex;
   flex-direction: column;
