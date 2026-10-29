@@ -1960,7 +1960,7 @@ select.hunter-input option {
 .hunter-search-form .hunter-board-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  align-items: end;
+  align-items: start;
   gap: var(--space-sm);
   padding: var(--space-sm);
   background: var(--wash-sink);
@@ -1971,6 +1971,12 @@ select.hunter-input option {
 .hunter-board-row > legend {
   grid-column: 1 / -1;
   width: 100%;
+}
+
+/* Fields align by their labels; Remove gets its own row so a field's hint can't push it out of line. */
+.hunter-board-row > button {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 /* Old figures stay on screen, dimmed, while a new window loads. */
