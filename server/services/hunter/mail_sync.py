@@ -56,7 +56,7 @@ from server.models.hunter import (
 )
 from server.models.user import User
 from server.schemas.hunter import MailMessageOut, MailMessagesOut
-from server.services.hunter import alerts, discovery, mail_classify, mail_connect, mail_rules, pipeline, postings
+from server.services.hunter import discovery, mail_classify, mail_connect, mail_rules, pipeline, postings
 from server.services.hunter import portal_vendors, suggestions
 from server.services.hunter import profile as profile_service
 from server.services.hunter.common import as_utc, utcnow
@@ -281,7 +281,9 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
         # otherwise fill the user's apply list, and the daily discovery cap with it.
         logger.info("hunter_mail_alert_sender_unknown", user_id=str(user.id))
         return ProcessResult("ignored_job_alert", "job_alert")
-    found = alerts.extract_links(None, "\n".join([*facts.links, facts.body]), facts.from_domain)
+    # Every job link with what the alert said about it (spec 2026-10-28, R5): parsed
+    # only now the sender is known, and off the event loop.
+    found = await asyncio.to_thread(lambda: facts.job_hints)
     if not found:
         return ProcessResult("ignored_job_alert", "job_alert")
     profile = await profile_service.get_or_create(db, user)
@@ -311,12 +313,12 @@ async def _ingest_alert(db, user, connection, facts, class_source) -> ProcessRes
         await db.rollback()
         return ProcessResult("duplicate", "job_alert")
     created, row_id, user_id = 0, row.id, user.id
-    for url in found:
+    for hint in found:
         if created >= remaining:
             logger.info("hunter_alert_daily_cap", user_id=str(user_id))
             break
         try:
-            _, new = await postings.ingest_alert_link(db, user, url, source_message_id=row_id)
+            _, new = await postings.ingest_alert_link(db, user, hint.url, hint=hint, source_message_id=row_id)
         except Exception as exc:  # noqa: BLE001 - one link must not lose the rest
             await db.rollback()
             await db.refresh(user)

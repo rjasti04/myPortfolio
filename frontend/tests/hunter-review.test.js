@@ -266,6 +266,25 @@ describe('review card layout (R35)', () => {
     assert.doesNotMatch(facts.textContent, /Ghosted/);
   });
 
+  /* R7 (.claude/specs/2026-10-27-hunter-job-source-attribution.md). */
+  it('says how the job came in before the vendor, and nothing when the posting has no source', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.posting.source = 'link';
+      value.posting.source_kind = 'paste';
+    }));
+    const via = root.querySelector('.hunter-facts .hunter-source');
+    assert.equal(via.textContent, 'Via pasted link');
+    const vendor = [...root.querySelectorAll('.hunter-facts .admin-muted')].find((span) => span.textContent === 'Greenhouse');
+    assert.ok(via.compareDocumentPosition(vendor) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'before the vendor span');
+
+    const bare = await openCard(detail((value) => {
+      value.posting.source = null;
+      value.posting.source_kind = null;
+    }));
+    assert.equal(bare.root.querySelector('.hunter-facts .hunter-source'), null);
+    assert.match(bare.root.querySelector('.hunter-facts').textContent, /Greenhouse/, 'the vendor still shows');
+  });
+
   it('says a package with no unverified claims traces to the resume, in plain words', async () => {
     const { root } = await openCard(detail((value) => {
       value.package.unverified_claims = [];
@@ -945,5 +964,81 @@ describe('claims an Autonomous approval sent (R13)', () => {
       v.events = [approved(null), approved({ autonomous: false, unconfirmed_claims: [{ id: 'c1', text: 'Flink' }] })];
     }));
     assert.equal(plain.root.querySelector('.hunter-sent-claims'), null);
+  });
+});
+
+/* R14, R21 (.claude/specs/2026-10-28-hunter-employer-match.md): the employer
+   match's label in the facts, and "Switch to employer site" on a late job. */
+describe('employer match on the card (R14, R21)', () => {
+  const late = (edit = () => {}) => detail((value) => {
+    value.application.target = 'linkedin';
+    value.application.employer_match_state = 'late';
+    value.application.employer_target = 'greenhouse';
+    value.posting.target = 'linkedin';
+    value.posting.employer_match_state = 'late';
+    value.posting.employer_target = 'greenhouse';
+    edit(value);
+  });
+  const switchButton = (root) => root.querySelector('#hunter-employer-switch');
+
+  it('shows the employer label in the facts, and none without a match', async () => {
+    const { root } = await openCard(late());
+    assert.equal(root.querySelector('.hunter-facts .hunter-employer').textContent, 'LinkedIn → Greenhouse (employer site)');
+    const moved = await openCard(detail((value) => {
+      value.posting.found_on = 'indeed';
+    }));
+    assert.equal(moved.root.querySelector('.hunter-facts .hunter-employer').textContent, 'Indeed → Greenhouse (employer site)');
+    const plain = await openCard(detail());
+    assert.equal(plain.root.querySelector('.hunter-facts .hunter-employer'), null);
+  });
+
+  it('offers the switch only for a late job in Ready for review', async () => {
+    const { root } = await openCard(late());
+    assert.match(switchButton(root).textContent, /Switch to employer site/);
+    const notLate = await openCard(detail());
+    assert.equal(switchButton(notLate.root), null);
+    const approved = await openCard(late((value) => {
+      value.application.status = 'scheduled';
+    }));
+    assert.equal(switchButton(approved.root), null);
+  });
+
+  it('posts the version and redraws from the returned detail, without reading it again', async () => {
+    const after = detail((value) => {
+      value.application.status = 'queued';
+      value.application.target = 'greenhouse';
+      value.application.found_on = 'linkedin';
+      value.application.version = 4;
+      value.posting.found_on = 'linkedin';
+      value.package = null;
+      value.allowed_actions = ['tailor', 'skip'];
+    });
+    route('POST /api/hunter/applications/app1/employer-switch', ok(after));
+    const { root } = await openCard(late());
+    const loads = find('GET', '/api/hunter/applications/app1').length;
+    click(switchButton(root));
+    await settle();
+    const posts = find('POST', '/api/hunter/applications/app1/employer-switch');
+    assert.equal(posts.length, 1);
+    assert.deepEqual(bodyOf(posts[0]), { version: 3 });
+    assert.equal(find('GET', '/api/hunter/applications/app1').length, loads, 'drawn from the answer');
+    assert.equal(switchButton(root), null, 'no longer late');
+    assert.equal(root.querySelector('.hunter-facts .hunter-employer').textContent, 'LinkedIn → Greenhouse (employer site)');
+    assert.match(root.querySelector('.hunter-msg--ok').textContent, /Switched to the employer's site/);
+  });
+
+  it('says why in words when the switch is refused', async () => {
+    const { MESSAGES } = await import('../js/hunter/hunter-api.js');
+    route('POST /api/hunter/applications/app1/employer-switch', fail(409, 'invalid_transition'));
+    const { root } = await openCard(late());
+    click(switchButton(root));
+    await settle();
+    assert.ok(root.querySelector('[role="alert"]').textContent.includes(MESSAGES.invalid_transition));
+
+    route('POST /api/hunter/applications/app1/employer-switch', fail(503, 'employer_unreadable'));
+    const again = await openCard(late());
+    click(switchButton(again.root));
+    await settle();
+    assert.ok(again.root.querySelector('[role="alert"]').textContent.includes(MESSAGES.employer_unreadable));
   });
 });

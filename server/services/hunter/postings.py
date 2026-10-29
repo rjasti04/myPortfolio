@@ -20,10 +20,10 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from typing import Any, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +32,8 @@ from server.models.hunter import HunterApplication, HunterPosting, HunterProfile
 from server.models.user import User
 from server.schemas.hunter import LinkIn, LinkOut, PostingOut, PostingsOut
 from server.services import bedrock_service as bedrock_module
-from server.services.hunter import budget, catalog, filters, fit, links, pipeline, sponsors
+from server.services.hunter import board_registry, budget, catalog, filters, fit, links, pipeline, sponsors
+from server.services.hunter.alerts import JobHint
 from server.services.hunter import documents as documents_service
 from server.services.hunter import profile as profile_service
 from server.services.hunter import searches as searches_service
@@ -61,6 +62,11 @@ class JobDescription:
     form_schema: Optional[list[dict]] = None
     resolved_url: Optional[str] = None
     block_reason: Optional[str] = None
+    # The employer's own apply link a LinkedIn guest page names (spec
+    # 2026-10-28, R9), never fetched; and the HTTP status of a LinkedIn guest
+    # GET, so the enrichment sweep can stop on a 999, 429 or 403 (R16).
+    apply_url: Optional[str] = None
+    fetch_status: Optional[int] = None
 
 
 class _TextExtractor(HTMLParser):
@@ -228,14 +234,65 @@ def _from_page(body: str) -> JobDescription:
     return JobDescription(jd_text=html_to_text(body), title=html.unescape(title.group(1)).strip() if title else None)
 
 
+# LinkedIn's guest page carries the offsite apply link in an HTML comment:
+# `<code id="applyUrl"><!--"https://www.linkedin.com/jobs/view/externalApply/{id}?url=...&urlHash=..."--></code>`.
+_LINKEDIN_APPLY_CODE = re.compile(r'<code[^>]*\bid="applyUrl"[^>]*>\s*<!--(.*?)-->', re.S)
+LINKEDIN_OFFSITE_APPLY_PATH = "/jobs/view/externalApply/"
+# Targets an apply link from LinkedIn's page must not be: an unknown site
+# could be a look-alike sign-in page, and a job board is not the employer.
+NOT_AN_EMPLOYER_APPLY = ("other", "linkedin", "indeed")
+# A backslash, whitespace or a C0/C1 control character: a URL a browser may
+# read with a different host than `urlsplit` does.
+_UNSAFE_URL_CHARS = re.compile(r"[\\\s\x00-\x1f\x7f-\x9f]")
+
+
+def linkedin_apply_url(body: str) -> Optional[str]:
+    """The employer's apply link on a LinkedIn guest page (spec 2026-10-28,
+    R9): the `url` parameter of its `externalApply` link, kept only when it is
+    https and on a known ATS or portal. Read from the page; never followed.
+
+    The poster controls that link, so it is never kept as written: one with a
+    backslash, userinfo, whitespace or a control character is refused (a
+    browser and `urlsplit` can disagree on its host), and what is returned is
+    rebuilt from the parsed job (`board_registry.vendor_apply_url`)."""
+    found = _LINKEDIN_APPLY_CODE.search(body)
+    if not found:
+        return None
+    outer = html.unescape(found.group(1).strip().strip('"').strip())
+    try:
+        parts = urlsplit(outer)
+        if (
+            parts.scheme != "https"
+            or (parts.hostname or "").lower() not in ("www.linkedin.com", "linkedin.com")
+            or not parts.path.startswith(LINKEDIN_OFFSITE_APPLY_PATH)
+        ):
+            return None
+        inner = dict(parse_qsl(parts.query)).get("url", "").strip()
+        if not inner or len(inner) > 2048 or _UNSAFE_URL_CHARS.search(inner):
+            return None
+        inner_parts = urlsplit(inner)
+        if inner_parts.scheme != "https" or "@" in inner_parts.netloc:
+            return None
+    except ValueError:
+        return None
+    parsed = links.classify(inner)
+    if parsed.target in NOT_AN_EMPLOYER_APPLY or not parsed.external_id:
+        return None
+    return board_registry.vendor_apply_url(parsed)
+
+
 def _from_linkedin(body: str) -> JobDescription:
     markup = re.search(r'class="show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', body, re.S)
     title = re.search(r"top-card-layout__title[^>]*>(.*?)</h", body, re.S)
     company = re.search(r"topcard__org-name-link[^>]*>(.*?)</a>", body, re.S)
+    location = re.search(r"topcard__flavor--bullet[^>]*>(.*?)</span>", body, re.S)
+    place = html_to_text(location.group(1)) if location else ""
     return JobDescription(
         jd_text=html_to_text(markup.group(1) if markup else body),
-        title=html_to_text(title.group(1)) if title else None,
-        company=html_to_text(company.group(1)) if company else None,
+        title=html_to_text(title.group(1)) or None if title else None,
+        company=html_to_text(company.group(1)) or None if company else None,
+        locations=[place] if place else [],
+        apply_url=linkedin_apply_url(body),
     )
 
 
@@ -288,8 +345,10 @@ async def fetch_description(link: links.ParsedLink, *, transport=None, resolver=
         body = result.body.decode("utf-8", "replace")
         if result.status != 200 or "authwall" in result.url or "authwall" in body[:5000]:
             logger.info("hunter_jd_linkedin_unavailable", status=result.status)
-            return needs_text
-        return _finish(_from_linkedin(body), "page")
+            return JobDescription(block_reason="jd_text_required", fetch_status=result.status)
+        description = _from_linkedin(body)
+        description.fetch_status = result.status
+        return _finish(description, "page")
     if result.status != 200:
         logger.info("hunter_jd_fetch_status", target=target, url=loggable(url), status=result.status)
         return needs_text
@@ -316,7 +375,10 @@ async def fetch_description(link: links.ParsedLink, *, transport=None, resolver=
 def _finish(description: JobDescription, source: str) -> JobDescription:
     text = (description.jd_text or "").strip()[:JD_MAX_CHARS]
     if len(text) < 100:
-        return JobDescription(block_reason="jd_text_required")
+        # Too short to use; what the page said about applying still holds.
+        return JobDescription(
+            block_reason="jd_text_required", apply_url=description.apply_url, fetch_status=description.fetch_status
+        )
     description.jd_text = text
     description.jd_source = source
     return description
@@ -373,11 +435,21 @@ async def _links_in_last_hour(db: AsyncSession, user_id) -> int:
 
 
 async def _existing(db: AsyncSession, user_id, key: str) -> Optional[tuple[HunterPosting, HunterApplication]]:
+    """The user's posting for `key` and its application. A LinkedIn or Indeed
+    posting the employer match aliased (`duplicate_of_id`) has no application
+    of its own: its twin's posting and application stand for it (R13)."""
     posting = (
         await db.execute(select(HunterPosting).where(HunterPosting.user_id == user_id, HunterPosting.canonical_key == key))
     ).scalar_one_or_none()
     if posting is None:
         return None
+    if posting.duplicate_of_id is not None:
+        twin = (
+            await db.execute(
+                select(HunterPosting).where(HunterPosting.user_id == user_id, HunterPosting.id == posting.duplicate_of_id)
+            )
+        ).scalar_one_or_none()
+        posting = twin or posting
     application = (
         await db.execute(select(HunterApplication).where(HunterApplication.posting_id == posting.id))
     ).scalar_one()
@@ -452,6 +524,8 @@ async def ghost_facts(db: AsyncSession, posting: HunterPosting, *, now=None) -> 
                     HunterPosting.user_id == posting.user_id,
                     HunterPosting.company_key == posting.company_key,
                     HunterPosting.id != posting.id,
+                    # An alias is the same job seen on LinkedIn, never a repost (R13).
+                    HunterPosting.duplicate_of_id.is_(None),
                     HunterPosting.first_seen_at >= now - filters.REPOST_WINDOW,
                 )
                 .limit(REPOST_CANDIDATES)
@@ -524,26 +598,44 @@ async def ingest(
 # The values of `postings.source_kind` the intake writes. `job_alert` is the
 # mail path (R78) and is not on the public `LinkIn.via`.
 INTAKE_VIAS = ("paste", "share_target", "bookmarklet", "extension", "job_alert")
+# The `source_kind` a board poll writes (R77); discovery has no public `via`.
+BOARD_POLL = "board_poll"
+# The `source_kind` of a posting the employer match created on the employer's
+# own ATS for a LinkedIn or Indeed job (spec 2026-10-28, R10). Never counted
+# against a daily cap: it stands in for a job the user already has.
+EMPLOYER_MATCH = "employer_match"
+# The `source_kind` of a job the paid keyword search found (spec 2026-10-28,
+# R35), with `source='search'`. Counted against a search's caps like a poll's.
+SEARCH_API = "search_api"
+# Every value of `postings.source_kind`, and of `postings.source`. The SPA's
+# labels for both are pinned by `test_hunter_labels_contract.py`.
+POSTING_VIAS = (*INTAKE_VIAS, BOARD_POLL, EMPLOYER_MATCH, SEARCH_API)
+POSTING_SOURCES = ("link", "board", "search", "mail_alert")
 # Never fetched from an alert: Indeed never is (R15), and LinkedIn's one guest
 # GET is for a link the user chose, not for every job in a digest.
 ALERT_UNFETCHED_TARGETS = ("linkedin", "indeed")
 
 
 async def ingest_alert_link(
-    db: AsyncSession, user: User, url: str, *, source_message_id, transport=None, resolver=None
+    db: AsyncSession, user: User, url: str, *, source_message_id, hint: Optional[JobHint] = None,
+    transport=None, resolver=None,
 ) -> tuple[LinkOut, bool]:
     """One job link from a job-alert mail (R78): the R14 intake with
     `via='job_alert'`, deduplicated by canonical key. Nothing is queued: an
     alert's job waits in `discovered` (or `needs_input` without a description)
-    for the user to look at it, and the AI budget is never spent on it."""
+    for the user to look at it, and the AI budget is never spent on it.
+
+    `hint` is what the alert printed beside the link (spec 2026-10-28, R6):
+    its title, company and location are stored as they are, so a LinkedIn or
+    Indeed job has a name with no request to either."""
     link = links.classify(url)
     found = await _existing(db, user.id, link.canonical_key)
     if found:
         return _link_out(*found, created=False), False
     return await _intake(
-        db, user, link, shared=url, title=None, text=None, apply_href=None, via="job_alert",
-        source="mail_alert", source_message_id=source_message_id, queue=False, use_model=False,
-        fetch=link.target not in ALERT_UNFETCHED_TARGETS, transport=transport, resolver=resolver,
+        db, user, link, shared=url, title=hint.title if hint else None, text=None, apply_href=None,
+        via="job_alert", source="mail_alert", source_message_id=source_message_id, queue=False, use_model=False,
+        fetch=link.target not in ALERT_UNFETCHED_TARGETS, transport=transport, resolver=resolver, hint=hint,
     )
 
 
@@ -564,6 +656,7 @@ async def _intake(
     fetch: bool = True,
     transport=None,
     resolver=None,
+    hint: Optional[JobHint] = None,
 ) -> tuple[LinkOut, bool]:
     if via not in INTAKE_VIAS:
         raise ValueError("unknown intake path")
@@ -586,6 +679,10 @@ async def _intake(
         source_message_id=source_message_id,
         created_at=now,
     )
+    if hint is not None:
+        posting.company = (hint.company or "")[:200] or None
+        posting.company_key = links.company_key(posting.company)
+        posting.locations = [hint.location[:200]] if hint.location else []
     if text and len(text.strip()) >= USER_TEXT_MIN_CHARS:
         set_jd(posting, text.strip(), "user_text")
     application = HunterApplication(
@@ -596,6 +693,7 @@ async def _intake(
         status_changed_at=now,
         target=link.target,
         apply_url=posting.apply_url,
+        company_key=posting.company_key,
         version=1,
     )
     db.add(posting)
@@ -604,6 +702,13 @@ async def _intake(
     await db.flush()
     pipeline.record_event(db, application, "created", actor="user" if source == "link" else "system",
                           details={"via": via, "target": link.target})
+    # The boards this job names - its own, and the ATS its apply link leads
+    # to - are kept for the employer match (spec 2026-10-28, R1).
+    await board_registry.harvest(db, user, link, now=now)
+    if apply_href:
+        apply_link = links.classify(apply_href)
+        if apply_link.canonical_key != link.canonical_key:
+            await board_registry.harvest(db, user, apply_link, now=now)
     try:
         await db.commit()
     except IntegrityError:
@@ -619,6 +724,13 @@ async def _intake(
             await fetch_description(link, transport=transport, resolver=resolver)
             if fetch else JobDescription(block_reason="jd_text_required")
         )
+        if link.target == "linkedin" and not apply_href and description.apply_url:
+            # The guest page's offsite apply link (R9's direct twin): the
+            # apply link, by the same rule as one a share carries, and its
+            # board kept like one. The target stays `linkedin`.
+            posting.apply_url = _apply_url(shared, link, description.apply_url)[:2048]
+            application.apply_url = posting.apply_url
+            await board_registry.harvest(db, user, links.classify(description.apply_url), now=now)
         if description.block_reason is None:
             set_jd(posting, description.jd_text, description.jd_source)
             for name in ("title", "company", "workplace_type", "employment_type", "salary_min", "salary_max",
@@ -626,7 +738,8 @@ async def _intake(
                 value = getattr(description, name)
                 if value is not None and getattr(posting, name) is None:
                     setattr(posting, name, str(value)[:300] if isinstance(value, str) else value)
-            posting.locations = [str(place)[:200] for place in description.locations if place][:20]
+            if description.locations:
+                posting.locations = [str(place)[:200] for place in description.locations if place][:20]
             if description.form_schema:
                 posting.form_schema = description.form_schema
                 posting.form_schema_sha256 = hashlib.sha256(
@@ -662,7 +775,9 @@ async def _intake(
 
 # --- discovery (R77) ----------------------------------------------------------------------
 
-DISCOVERED_KINDS = ("board_poll", "job_alert")
+DISCOVERED_KINDS = (BOARD_POLL, "job_alert", SEARCH_API)
+# What a search found by itself: a search's own daily caps count these.
+SEARCH_KINDS = (BOARD_POLL, SEARCH_API)
 _EMPLOYMENT = {
     "fulltime": "full_time", "parttime": "part_time", "contract": "contract", "contractor": "contract",
     "intern": "internship", "internship": "internship", "temporary": "temporary", "temp": "temporary",
@@ -710,6 +825,10 @@ async def ingest_discovered(
     apply_url: str,
     posted_at=None,
     now=None,
+    board_origin: str = "search",
+    source_kind: str = BOARD_POLL,
+    queue: bool = True,
+    shared_url: Optional[str] = None,
 ) -> Optional[HunterApplication]:
     """A posting found on a polled board, and its application (R77, R80).
 
@@ -717,23 +836,33 @@ async def ingest_discovered(
     salary or sponsor filters refuse it, `queued` when the search auto-queues and it
     has a description, `discovered` otherwise. None when the user already has
     the posting (the canonical key is unique per user). The caller commits.
+
+    The paid keyword search (spec 2026-10-28, R35) passes
+    `source_kind=SEARCH_API`: the posting's `source` is then `search`, the
+    description keeps its own `jd_source` (`search_api` for JSearch's own
+    text, `ats_api` for a job read from its ATS), `board` may be None (a job on no board
+    Hunter keeps), and `queue=False` keeps a LinkedIn job `discovered` for
+    the employer match to move and queue.
     """
+    if source_kind not in (BOARD_POLL, SEARCH_API):
+        raise ValueError("unknown discovery path")
     now = now or utcnow()
     if await _existing(db, user.id, link.canonical_key):
         return None
     jd = (description.jd_text or "").strip()
-    company = (description.company or board.company_name or "")[:200] or None
+    company = (description.company or (board.company_name if board is not None else "") or "")[:200] or None
     employment = description.employment_type
     posting = HunterPosting(
         id=uuid.uuid4(),
         user_id=user.id,
         canonical_key=link.canonical_key,
-        source="board",
-        source_kind="board_poll",
+        source="board" if source_kind == BOARD_POLL else "search",
+        source_kind=source_kind,
         search_id=search.id,
-        board_id=board.id,
+        board_id=board.id if board is not None else None,
         target=link.target,
         external_id=link.external_id,
+        shared_url=shared_url[:2048] if shared_url else None,
         canonical_url=link.canonical_url[:2048],
         apply_url=apply_url[:2048],
         resolved_ats_url=(description.resolved_url or "")[:2048] or None,
@@ -753,7 +882,7 @@ async def ingest_discovered(
         created_at=now,
     )
     if len(jd) >= 100:
-        set_jd(posting, jd, "ats_api")
+        set_jd(posting, jd, description.jd_source or "ats_api")
     application = HunterApplication(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -775,7 +904,11 @@ async def ingest_discovered(
     except IntegrityError:
         # Another pass (or a paste) created it a moment ago.
         return None
-    pipeline.record_event(db, application, "created", actor="system", details={"via": "board_poll", "target": link.target})
+    pipeline.record_event(db, application, "created", actor="system", details={"via": source_kind, "target": link.target})
+    # A search's board, now known to this user too (R1); a directory board the
+    # sweep found this job on is followed as `directory_match` (R32), and one
+    # the keyword search found it on as `search_api` (R35).
+    await board_registry.harvest(db, user, link, origin=board_origin, now=now)
     if posting.jd_text:
         await score_fit(db, user, posting, application)
     facts = await label_ghost(db, posting, now=now)
@@ -789,12 +922,73 @@ async def ingest_discovered(
         await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=verdict.reason_code)
     elif sponsor_reason is not None:
         await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=sponsor_reason)
-    elif search.auto_queue and posting.jd_text:
+    elif queue and search.auto_queue and posting.jd_text:
         await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
     return application
 
 
-def posting_out(posting: HunterPosting) -> PostingOut:
+# The job boards the employer match moves jobs off (spec 2026-10-28, R8).
+MATCHED_ON = ALERT_UNFETCHED_TARGETS
+
+
+async def employer_context(db: AsyncSession, user_id, rows) -> dict:
+    """`{posting id: {employer_match_state, employer_target, found_on}}` for
+    `rows`, in one query for every alias and twin among them (spec
+    2026-10-28) - the shape `applications._employer_facts` gives
+    `ApplicationSummary`:
+
+    - a LinkedIn or Indeed posting: its state, and the employer ATS it was
+      matched to (its twin's vendor) or, when `late`, the one recorded;
+    - the employer's posting an alias points at: the alias's state, its own
+      vendor, and where the job was first seen (`found_on`).
+    """
+    listed = {row.id: row for row in rows if row is not None}
+    if not listed:
+        return {}
+    twin_ids = {row.duplicate_of_id for row in listed.values() if row.duplicate_of_id is not None}
+    related = (
+        await db.execute(
+            select(
+                HunterPosting.id, HunterPosting.target, HunterPosting.duplicate_of_id,
+                HunterPosting.employer_match_state,
+            ).where(
+                HunterPosting.user_id == user_id,
+                or_(HunterPosting.duplicate_of_id.in_(list(listed)), HunterPosting.id.in_(list(twin_ids))),
+            )
+        )
+    ).all()
+    targets = {row.id: row.target for row in related}
+    aliases = {}
+    for row in related:
+        if row.duplicate_of_id in listed:
+            aliases.setdefault(row.duplicate_of_id, row)
+    facts = {}
+    for posting_id, posting in listed.items():
+        alias = aliases.get(posting_id)
+        if alias is not None:
+            facts[posting_id] = {
+                "employer_match_state": alias.employer_match_state, "employer_target": posting.target,
+                "found_on": alias.target,
+            }
+        elif posting.target in MATCHED_ON:
+            facts[posting_id] = _own_facts(posting, targets.get(posting.duplicate_of_id))
+    return facts
+
+
+def _own_facts(posting: HunterPosting, twin_target: Optional[str] = None) -> dict:
+    """What a LinkedIn or Indeed posting row says about its match by itself."""
+    twin = posting.employer_twin if isinstance(posting.employer_twin, dict) else {}
+    return {"employer_match_state": posting.employer_match_state, "employer_target": twin_target or twin.get("ats")}
+
+
+def posting_out(posting: HunterPosting, context: Optional[dict] = None) -> PostingOut:
+    """`context` is `employer_context(...)` for a list that holds `posting`;
+    without it, only what a LinkedIn or Indeed posting row says itself is
+    filled in (its state and a `late` twin's ATS)."""
+    if context is not None:
+        employer = context.get(posting.id) or {}
+    else:
+        employer = _own_facts(posting) if posting.target in MATCHED_ON else {}
     return PostingOut(
         id=posting.id,
         canonical_key=posting.canonical_key,
@@ -818,6 +1012,7 @@ def posting_out(posting: HunterPosting) -> PostingOut:
         fit_score=posting.fit_score,
         fit_detail=posting.fit_detail,
         first_seen_at=posting.first_seen_at,
+        **employer,
     )
 
 
@@ -830,4 +1025,5 @@ async def list_postings(db: AsyncSession, user: User) -> PostingsOut:
             .limit(500)
         )
     ).scalars().all()
-    return PostingsOut(items=[posting_out(row) for row in rows])
+    context = await employer_context(db, user.id, rows)
+    return PostingsOut(items=[posting_out(row, context) for row in rows])

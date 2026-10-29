@@ -364,7 +364,12 @@ const BUDGETS_KIB = { js: 458, css: 350 };
    theme R11-R16): inline validation, the countries multi-select, the skills
    inventory editor and the Autonomous claim log took Hunter JS to 311.2 KiB.
    Same rule (round up to next 2 KiB + 4 KiB): 316 KiB JS; CSS stays inside 58. */
-const HUNTER_BUDGETS_KIB = { js: 316, css: 58 };
+/* Hunter employer match (2026-10-28, spec 2026-10-28-hunter-employer-match
+   R17, R21, R22): the employer label, the "Switch to employer site" action,
+   the Autonomous-accounts consent switch and the "still waits for you" list
+   took Hunter JS to 316.4 KiB. Same rule (round up to next 2 KiB + 4 KiB):
+   322 KiB JS; CSS stays inside 58. */
+const HUNTER_BUDGETS_KIB = { js: 322, css: 58 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

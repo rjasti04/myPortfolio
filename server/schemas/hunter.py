@@ -333,6 +333,9 @@ class SearchBoard(BaseModel):
         return self
 
 
+SearchScope = Literal["listed", "known", "all"]
+
+
 class SearchCriteria(BaseModel):
     roles: Annotated[list[Annotated[str, Field(min_length=1, max_length=100)]], Field(max_length=20)] = []
     keywords: Annotated[list[Annotated[str, Field(min_length=1, max_length=60)]], Field(max_length=30)] = []
@@ -351,6 +354,23 @@ class SearchCriteria(BaseModel):
     # Phase 3 (R118), still criteria version 2: a defaulted key, so every
     # stored row parses unchanged. Filters only while sponsor data is loaded.
     require_sponsor: bool = False
+    # Version 3 (spec 2026-10-28, R23): where the search looks. `listed` polls
+    # only `boards`; `known` also every board the owner follows unmuted
+    # (`user_boards`); `all` adds the board directory sweep (Phase C).
+    scope: SearchScope = "known"
+    # Phase D (spec 2026-10-28, R33), still criteria version 3: a defaulted
+    # key. Also search the paid keyword-search API once a local day, while the
+    # operator has it on.
+    use_search_api: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_scope(cls, data):
+        # A v1/v2 row has no `scope`: one that names boards keeps polling only
+        # them, one that names none looks at the boards the owner follows.
+        if isinstance(data, dict) and "scope" not in data:
+            data = {**data, "scope": "listed" if data.get("boards") else "known"}
+        return data
 
     @field_validator("boards")
     @classmethod
@@ -364,7 +384,7 @@ class SearchCriteria(BaseModel):
         return kept
 
 
-CRITERIA_VERSION = 2
+CRITERIA_VERSION = 3
 
 
 class SearchIn(BaseModel):
@@ -460,6 +480,12 @@ class PostingOut(BaseModel):
     fit_score: Optional[int]
     fit_detail: Optional[dict[str, Any]]
     first_seen_at: Optional[datetime]
+    # The employer match (spec 2026-10-28): what it found for a LinkedIn or
+    # Indeed posting; the employer ATS it found (an aliased or `late` one);
+    # and, on a posting the match made, where the job was first seen.
+    employer_match_state: Optional[str] = None
+    employer_target: Optional[str] = None
+    found_on: Optional[str] = None
 
 
 class PostingsOut(BaseModel):
@@ -477,6 +503,13 @@ class ApplicationSummary(BaseModel):
     company: Optional[str]
     # The per-company key (caps, answers, contacts and sponsor lookups).
     company_key: Optional[str] = None
+    # How the job entered the pipeline (`postings.source` / `.source_kind`).
+    source: Optional[str] = None
+    source_kind: Optional[str] = None
+    # The employer match (spec 2026-10-28), as on `PostingOut`.
+    employer_match_state: Optional[str] = None
+    employer_target: Optional[str] = None
+    found_on: Optional[str] = None
     apply_url: Optional[str]
     fit_score: Optional[int]
     rewrite_level: Optional[int]
@@ -584,6 +617,11 @@ class ApproveIn(BaseModel):
         default_factory=list
     )
     version: Optional[int] = None
+
+
+class EmployerSwitchIn(BaseModel):
+    # The version the user saw (spec 2026-10-28, R14); a stale one is 409.
+    version: int
 
 
 class AppliedIn(BaseModel):

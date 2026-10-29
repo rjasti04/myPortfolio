@@ -17,7 +17,7 @@ Security protocols, broker constraints, and runtime expectations for Hunter's ba
    - The broker socket is host-local and single-instance.
 
 2. **Environment Sanitization (Exit 78 Guard)**:
-   - The browser worker checks its own environment on startup and immediately exits with status code `78` (configuration error) if an AWS credential, `JWT_SECRET`, or KMS key ID is detected in its process environment.
+   - The browser worker checks its own environment on startup and immediately exits with status code `78` (configuration error) if an AWS credential, `JWT_SECRET`, a KMS key ID, or the JSearch key (`HUNTER_JOB_SEARCH_API_KEY`) is detected in its process environment.
 
 3. **Database Privilege Boundary**:
    - The worker connects to PostgreSQL strictly as the dedicated least-privilege `hunter_worker` role (`server/db/worker_grants.py`), isolated from user authentication credentials and tokens in the `public` schema.

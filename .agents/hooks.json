@@ -1,19 +1,19 @@
 {
   "portfolio-safety": {
-    "PreInvocation": [
+    "SessionStart": [
       {
         "type": "command",
-        "command": "python3 .agents/hooks/pre_invocation.py",
+        "command": "python3 hooks/pre_invocation.py",
         "timeout": 10
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .agents/hooks/pre_tool_guard.py",
+            "command": "python3 hooks/pre_tool_guard.py",
             "timeout": 15
           }
         ]
@@ -21,11 +21,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content",
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .agents/hooks/post_tool_lint.py",
+            "command": "python3 hooks/post_tool_lint.py",
             "timeout": 15
           }
         ]
@@ -34,7 +34,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "python3 .agents/hooks/stop_gate.py",
+        "command": "python3 hooks/stop_gate.py",
         "timeout": 10
       }
     ]

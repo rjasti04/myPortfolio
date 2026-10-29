@@ -2,6 +2,7 @@ import os
 from typing import Optional
 
 import structlog
+from pydantic import SecretStr
 from server.config.env import env_int as _env_int, required_env as _required_env
 from server.utils.ip_utils import parse_proxy_networks
 
@@ -310,6 +311,15 @@ def _env_uid(name: str) -> int:
     return value
 
 
+def _env_count(name: str, default: int) -> int:
+    """An integer that may be 0 (`_env_int` refuses it); the caller clamps it."""
+    raw = _env_text(name, str(default)) or str(default)
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+
+
 # The autopilot schedules approved applications for the browser worker only
 # while this is on (R55); Workday additionally needs the second switch (R69).
 HUNTER_WORKER_ENABLED = _env_flag("HUNTER_WORKER_ENABLED")
@@ -330,8 +340,42 @@ HUNTER_LEASE_SECONDS = _env_int("HUNTER_LEASE_SECONDS", 90)
 HUNTER_MAX_ATTEMPTS = _env_int("HUNTER_MAX_ATTEMPTS", 3)
 HUNTER_AUTOPILOT_INTERVAL_SECONDS = _env_int("HUNTER_AUTOPILOT_INTERVAL_SECONDS", 30)
 HUNTER_DISCOVERY_INTERVAL_SECONDS = _env_int("HUNTER_DISCOVERY_INTERVAL_SECONDS", 300)
-HUNTER_AUTO_ENRICH_INTERVAL_SECONDS = _env_int("HUNTER_AUTO_ENRICH_INTERVAL_SECONDS", 300)
 HUNTER_DISCOVERY_MAX_NEW_PER_DAY = _env_int("HUNTER_DISCOVERY_MAX_NEW_PER_DAY", 50)
+# The employer match (spec 2026-10-28, R4, R8): off by default. On, each
+# discovery pass looks up to PER_PASS LinkedIn/Indeed postings up on the
+# employer's own ATS; the company-name resolver spends at most
+# PROBES_PER_HOUR vendor requests an hour and keeps an answer for TTL_DAYS.
+HUNTER_EMPLOYER_MATCH_ENABLED = _env_flag("HUNTER_EMPLOYER_MATCH_ENABLED")
+HUNTER_EMPLOYER_MATCH_PER_PASS = _env_int("HUNTER_EMPLOYER_MATCH_PER_PASS", 10)
+HUNTER_RESOLVER_PROBES_PER_HOUR = _env_int("HUNTER_RESOLVER_PROBES_PER_HOUR", 60)
+HUNTER_COMPANY_LOOKUP_TTL_DAYS = _env_int("HUNTER_COMPANY_LOOKUP_TTL_DAYS", 30)
+# Workday career-site search (spec 2026-10-28, R28): off, no Workday board is
+# searched and the employer match lists none. On, a poll reads at most
+# MAX_PAGES pages of 20 (its search POSTs, shared by all its searches; at
+# most 10) and fetches at most JD_PER_POLL job descriptions (at most 50).
+HUNTER_WORKDAY_DISCOVERY_ENABLED = _env_flag("HUNTER_WORKDAY_DISCOVERY_ENABLED")
+HUNTER_WORKDAY_MAX_PAGES = min(_env_int("HUNTER_WORKDAY_MAX_PAGES", 5), 10)
+HUNTER_WORKDAY_JD_PER_POLL = min(_env_int("HUNTER_WORKDAY_JD_PER_POLL", 10), 50)
+# The board directory sweep (spec 2026-10-28, R32): 0, the default, polls no
+# directory board. Above 0, with a `scope='all'` search, each pass polls up to
+# ceil(PER_HOUR x interval / 3600) of them; clamped to 0..600. `_env_int`
+# refuses 0, so this reads through `_env_count`.
+HUNTER_DIRECTORY_SWEEP_PER_HOUR = min(max(_env_count("HUNTER_DIRECTORY_SWEEP_PER_HOUR", 0), 0), 600)
+# The paid keyword search, JSearch on RapidAPI (spec 2026-10-28, R33-R36): off
+# unless the key is set and CALLS_PER_DAY is above 0. Then each search that
+# opts in is searched at most once a local day, and at most CALLS_PER_DAY calls
+# are made a UTC day across all users (clamped to 0..1000). The key is a
+# SecretStr, sent only as a header to jsearch.p.rapidapi.com, never logged, and
+# on the browser worker's forbidden environment (exit 78).
+HUNTER_JOB_SEARCH_API_KEY = SecretStr(_env_text("HUNTER_JOB_SEARCH_API_KEY"))
+HUNTER_JOB_SEARCH_CALLS_PER_DAY = min(max(_env_count("HUNTER_JOB_SEARCH_CALLS_PER_DAY", 0), 0), 1000)
+# LinkedIn guest-page enrichment (spec 2026-10-28, R16): one attempt per
+# posting ever, and at most this many attempts an hour.
+HUNTER_ENRICH_PER_HOUR = _env_int("HUNTER_ENRICH_PER_HOUR", 30)
+# Autonomous mode may create employer portal accounts itself behind a
+# per-vendor opt-in (spec 2026-10-28, R18-R20): at most this many in any rolling
+# 24 hours (not a calendar or local day, which the user's pace timezone could shift).
+HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY = _env_int("HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY", 3)
 HUNTER_PORTAL_STATUS_INTERVAL_HOURS = _env_int("HUNTER_PORTAL_STATUS_INTERVAL_HOURS", 12)
 # How long an auto mode's consent lasts before the user must confirm it again (R61).
 HUNTER_CONSENT_MAX_AGE_DAYS = _env_int("HUNTER_CONSENT_MAX_AGE_DAYS", 30)

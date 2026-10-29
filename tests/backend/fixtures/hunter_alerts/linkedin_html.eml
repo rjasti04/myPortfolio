@@ -1,0 +1,82 @@
+Authentication-Results:
+ mx.google.com; dkim=pass header.i=@linkedin.com header.s=s1
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: ada@example.com
+Subject: Backend Engineer: Acme Payments and more
+Message-ID: <alert-html-0001@notifications.linkedin.example>
+Date: Wed, 28 Oct 2026 14:05:00 +0000
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html><head><meta charset=3D"utf-8"><title>LinkedIn Job Alerts</title>
+<style>a { text-decoration: none; }</style></head>
+<body>
+<table role=3D"presentation" width=3D"600" align=3D"center">
+<tr><td><h1 style=3D"font-size:20px">Your job alert for backend engineer in A=
+ustin, TX</h1>
+<p>30+ new jobs match your preferences.</p></td></tr>
+
+<tr><td style=3D"padding:16px 0">
+  <table role=3D"presentation" width=3D"100%"><tr>
+    <td width=3D"56"><a href=3D"https://www.linkedin.com/comm/jobs/view/39123=
+45678/?trackingId=3DAbC123%3D%3D&amp;refId=3Dr3912345678&amp;trk=3Dlogo"><img=
+ src=3D"https://media.licdn.com/dms/image/logo3912345678.png" alt=3D"" width=
+=3D"48" height=3D"48"></a></td>
+    <td>
+      <a href=3D"https://www.linkedin.com/comm/jobs/view/3912345678/?tracking=
+Id=3DAbC123%3D%3D&amp;refId=3Dr3912345678" style=3D"font-size:16px;font-weigh=
+t:600;color:#0a66c2">Backend Engineer</a>
+      <p style=3D"margin:4px 0;font-size:14px">Acme Payments =C2=B7 Austin, T=
+X (Hybrid)</p>
+      <p style=3D"margin:0;font-size:12px;color:#666">Actively recruiting</p>
+    </td>
+  </tr></table>
+</td></tr>
+
+<tr><td style=3D"padding:16px 0">
+  <table role=3D"presentation" width=3D"100%"><tr>
+    <td width=3D"56"><a href=3D"https://www.linkedin.com/comm/jobs/view/39123=
+45679/?trackingId=3DDeF456%3D%3D&amp;refId=3Dr3912345679&amp;trk=3Dlogo"><img=
+ src=3D"https://media.licdn.com/dms/image/logo3912345679.png" alt=3D"" width=
+=3D"48" height=3D"48"></a></td>
+    <td>
+      <a href=3D"https://www.linkedin.com/comm/jobs/view/3912345679/?tracking=
+Id=3DDeF456%3D%3D&amp;refId=3Dr3912345679" style=3D"font-size:16px;font-weigh=
+t:600;color:#0a66c2">Senior Site Reliability Engineer</a>
+      <p style=3D"margin:4px 0;font-size:14px">Globex Corporation =C2=B7 Unit=
+ed States (Remote)</p>
+      <p style=3D"margin:0;font-size:12px;color:#666">Actively recruiting</p>
+    </td>
+  </tr></table>
+</td></tr>
+
+<tr><td style=3D"padding:16px 0">
+  <table role=3D"presentation" width=3D"100%"><tr>
+    <td width=3D"56"><a href=3D"https://www.linkedin.com/comm/jobs/view/39123=
+45680/?trackingId=3DGhI789%3D%3D&amp;refId=3Dr3912345680&amp;trk=3Dlogo"><img=
+ src=3D"https://media.licdn.com/dms/image/logo3912345680.png" alt=3D"" width=
+=3D"48" height=3D"48"></a></td>
+    <td>
+      <a href=3D"https://www.linkedin.com/comm/jobs/view/3912345680/?tracking=
+Id=3DGhI789%3D%3D&amp;refId=3Dr3912345680" style=3D"font-size:16px;font-weigh=
+t:600;color:#0a66c2">Staff Software Engineer, Payments &amp; Risk</a>
+      <p style=3D"margin:4px 0;font-size:14px">Initech =C2=B7 Austin, TX</p>
+      <p style=3D"margin:0;font-size:12px;color:#666">Actively recruiting</p>
+    </td>
+  </tr></table>
+</td></tr>
+<tr><td><a href=3D"https://www.linkedin.com/comm/jobs/search?keywords=3Dbacke=
+nd%20engineer">See all jobs</a></td></tr>
+<tr><td style=3D"font-size:11px;color:#999">
+<p>This email was intended for Ada Example (Backend Engineer)</p>
+<p><a href=3D"https://www.linkedin.com/help/linkedin/answer/4788">Learn why w=
+e included this.</a>
+<a href=3D"https://www.linkedin.com/comm/psettings/email-unsubscribe?lipi=3Du=
+rn%3Ali%3Apage%3Aemail">Unsubscribe</a></p>
+<p>&copy; 2026 LinkedIn Corporation, 1000 West Maude Avenue, Sunnyvale, CA 94=
+085.</p>
+</td></tr>
+</table>
+</body></html>

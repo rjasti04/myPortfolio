@@ -43,8 +43,10 @@ verdict weakens the check.
   1. Take the exact failure the report names.
   2. Fix it, yourself or through the implementer that owns the area.
   3. Re-run that gate.
-  4. Verify again with the same brief, plus a list of what changed since the last
-     round.
+  4. Verify again (Round 2+) with a delta brief naming what changed since the last
+     round, the previously failed or newly touched requirements (`R`-IDs), and the
+     targeted test commands covering those files, so the verifier checks the delta
+     rather than re-auditing unaffected requirements from scratch.
 
   Never re-word, narrow or drop a requirement to turn it green. A requirement that is
   genuinely wrong is changed in the spec, and the user is told why.

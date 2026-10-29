@@ -161,7 +161,8 @@ def check_skills(errors):
 # a second planner would arrive.
 EXPECTED_AGENTS = [
     "verifier", "security-reviewer", "frontend-reviewer", "backend-reviewer",
-    "backend-implementer", "frontend-implementer", "performance-reviewer",
+    "docs-reviewer", "performance-reviewer", "backend-implementer",
+    "frontend-implementer", "docs-implementer", "readme-implementer",
 ]
 
 
@@ -602,6 +603,21 @@ def check_mirror_drift(errors):
         if c_file.read_bytes() != a_file.read_bytes():
             errors.append(f"Mirror drift detected: {c_file} and {a_file} are not byte-identical.")
 
+    claude_rules = ROOT / ".claude" / "rules"
+    agents_rules = ROOT / ".agents" / "rules"
+    if claude_rules.is_dir() and agents_rules.is_dir():
+        c_rules = sorted(f.name for f in claude_rules.glob("*.md") if f.is_file())
+        a_rules = sorted(f.name for f in agents_rules.glob("*.md") if f.is_file())
+        for missing in sorted(set(c_rules) - set(a_rules)):
+            errors.append(f".agents/rules missing mirrored rule file: {agents_rules / missing}")
+        for extra in sorted(set(a_rules) - set(c_rules)):
+            errors.append(f"Unrecognised rule file in .agents/rules not in .claude/rules: {agents_rules / extra}")
+        for name in sorted(set(c_rules) & set(a_rules)):
+            c_rule = claude_rules / name
+            a_rule = agents_rules / name
+            if c_rule.read_bytes() != a_rule.read_bytes():
+                errors.append(f"Rule mirror drift detected: {c_rule} and {a_rule} are not byte-identical.")
+
 
 def check_templates(errors):
     templates_dir = ROOT / ".claude" / "templates"
@@ -755,6 +771,83 @@ PERMITTED_PROJECT_PLUGINS = {
     "rj-mods@rj-mods",
 }
 
+VALID_ANTIGRAVITY_HOOK_EVENTS = {
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "PreInvocation",
+    "PostInvocation",
+    "Stop",
+}
+
+
+def check_antigravity_config(errors):
+    """Validate .agents/hooks.json and .antigravity/ stubs.
+
+    Antigravity executes hooks defined in .agents/hooks.json with cwd set to
+    .agents/. A command written as `python3 .agents/hooks/x.py` doubles the
+    prefix to `.agents/.agents/hooks/x.py` and fails at runtime. Additionally,
+    PreToolUse and PostToolUse matchers must cover Antigravity 2.0's `write_file`
+    and `edit_file` tools.
+    """
+    hooks_file = ROOT / ".agents" / "hooks.json"
+    if not hooks_file.exists():
+        errors.append(".agents/hooks.json missing.")
+    else:
+        try:
+            data = json.loads(hooks_file.read_text(encoding="utf-8"))
+        except Exception as e:
+            errors.append(f".agents/hooks.json is invalid JSON: {e}")
+            data = {}
+        agents_dir = hooks_file.parent
+        for group_name, group_spec in data.items() if isinstance(data, dict) else []:
+            if not isinstance(group_spec, dict):
+                continue
+            for event_name, entries in group_spec.items():
+                if event_name == "enabled":
+                    continue
+                if event_name not in VALID_ANTIGRAVITY_HOOK_EVENTS:
+                    errors.append(
+                        f"Invalid Antigravity hook event in .agents/hooks.json ({group_name}): {event_name}"
+                    )
+                    continue
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    if event_name in ("PreToolUse", "PostToolUse"):
+                        matcher = entry.get("matcher", "")
+                        tools = {t for t in re.split(r"[|,\s]+", matcher) if t}
+                        if not {"write_file", "edit_file"} <= tools:
+                            errors.append(
+                                f".agents/hooks.json {event_name} matcher '{matcher}' must cover "
+                                "both 'write_file' and 'edit_file' for Antigravity 2.0."
+                            )
+                        handlers = entry.get("hooks", [])
+                    else:
+                        handlers = [entry]
+                    for h in handlers:
+                        cmd = h.get("command", "") if isinstance(h, dict) else ""
+                        for token in cmd.split():
+                            if token.endswith(".py") or token.endswith(".sh"):
+                                resolved = agents_dir / token
+                                if not resolved.exists():
+                                    errors.append(
+                                        f".agents/hooks.json ({event_name}) command '{cmd}' "
+                                        f"does not resolve relative to .agents/: missing {resolved}"
+                                    )
+
+    for stub, target_ref in (
+        ("instructions.md", "AGENTS.md"),
+        ("architecture.md", "docs/ARCHITECTURE.md"),
+    ):
+        stub_path = ROOT / ".antigravity" / stub
+        if not stub_path.exists():
+            errors.append(f".antigravity/{stub} missing.")
+        elif target_ref not in stub_path.read_text(encoding="utf-8"):
+            errors.append(f".antigravity/{stub} does not reference {target_ref}.")
+
 
 def check_plugins(errors):
     """Plugins enabled in .claude/settings.json must stay within the budgeted set.
@@ -792,6 +885,7 @@ def main():
     check_model_pin(errors)
     check_tier_skills(errors)
     check_mirror_drift(errors)
+    check_antigravity_config(errors)
     check_templates(errors)
     check_rules(errors)
     check_plugins(errors)

@@ -13,6 +13,8 @@
  * - answer modes: `AnswerMode` (`server/schemas/hunter.py`); answer sources:
  *   `answers.plan()` and the stored row's `source`;
  * - vendors: `TARGETS` plus the vault's `PortalVendor`;
+ * - posting sources and vias: `POSTING_SOURCES` / `POSTING_VIAS` in
+ *   `server/services/hunter/postings.py` (a posting's `source` / `source_kind`);
  * - mail: `MAIL_PROVIDERS`, the connection states and `MAIL_CLASSES`
  *   (`server/models/hunter/mail.py`), and the 8 OAuth return reasons in
  *   `server/services/hunter/mail_connect.py`.
@@ -97,6 +99,7 @@ export const BLOCK_REASONS = {
   salary_below_min: "The pay is below your minimum",
   salary_missing: "The posting shows no pay range",
   sponsor_unknown: "No H-1B sponsorship record for this employer",
+  duplicate_posting: "Already on your board from the employer's site",
   // Your own Bedrock API key failed the tailoring call (ADR-030).
   ai_key_refused: AI_KEY_ERRORS.ai_key_refused,
   ai_key_throttled: AI_KEY_ERRORS.ai_key_throttled,
@@ -161,6 +164,46 @@ export const VENDORS = {
   oracle: "Oracle Recruiting Cloud",
   mygreenhouse: "MyGreenhouse",
   other: "Other site",
+};
+
+export const POSTING_SOURCES = {
+  link: "A link you added",
+  board: "Job board",
+  search: "Saved search",
+  mail_alert: "Job alert email",
+};
+
+export const POSTING_VIAS = {
+  paste: "Pasted link",
+  share_target: "Shared to Hunter",
+  bookmarklet: "Bookmarklet",
+  extension: "Browser extension",
+  job_alert: "Job alert email",
+  board_poll: "Watched job board",
+  employer_match: "Found on the employer's site",
+  search_api: "Job search",
+};
+
+/* `postings.employer_match_state` (spec 2026-10-28, R11/R12): what the
+   employer match found for a LinkedIn or Indeed job. */
+export const EMPLOYER_MATCH_STATES = {
+  unchecked: "Not checked yet",
+  matched: "On the employer's site",
+  duplicate: "Already on your board from the employer's site",
+  late: "Also on the employer's site",
+  no_board: "No employer board found",
+  no_match: "Not found on the employer's board",
+  ambiguous: "Several possible matches",
+};
+
+/* `user_boards.origin` (spec 2026-10-28): how a watched board came in. */
+export const BOARD_ORIGINS = {
+  search: "From a search",
+  harvested: "From a job you saw",
+  resolved: "Found from the company name",
+  manual: "Added by you",
+  directory_match: "From the board directory",
+  search_api: "From job search",
 };
 
 export const MAIL_PROVIDERS = {
@@ -256,6 +299,8 @@ export const EVENT_TYPES = {
   unscheduled: "Taken off the schedule",
   auto_paused: "Automation paused",
   consent_expired: "Consent to automatic submission expired",
+  employer_matched: "Found on the employer's site",
+  enrich_attempted: "Checked LinkedIn's job page once",
 };
 
 /* The Home board's eight columns (R86) and the column each status sits in.
@@ -572,6 +617,35 @@ export function aiKeyErrorLabel(code) {
 
 export function vendorLabel(vendor) {
   return label(VENDORS, vendor);
+}
+
+/** How a job entered the pipeline: the `POSTING_VIAS` word for
+ *  `item.source_kind` when set, else the `POSTING_SOURCES` word for
+ *  `item.source`, else "". */
+export function sourceLabel(item) {
+  if (item?.source_kind) return label(POSTING_VIAS, item.source_kind);
+  if (item?.source) return label(POSTING_SOURCES, item.source);
+  return "";
+}
+
+/** "{via} · {vendor}" for a card or a table cell; an empty part is dropped,
+ *  so it is "" when the item has neither. */
+export function provenanceLabel(item) {
+  return [sourceLabel(item), item?.target ? vendorLabel(item.target) : ""].filter(Boolean).join(" · ");
+}
+
+/** Where the employer match took a job (spec 2026-10-28, R21):
+ *  "LinkedIn → Greenhouse (employer site)". A moved job reads `found_on → target`;
+ *  a LinkedIn or Indeed job the match found elsewhere (aliased, or late) reads
+ *  `target → employer_target`; anything else is "". */
+export function employerLabel(item) {
+  if (!item) return "";
+  let from = null;
+  let to = null;
+  if (item.found_on && item.target) [from, to] = [item.found_on, item.target];
+  else if (item.employer_target && item.target) [from, to] = [item.target, item.employer_target];
+  if (!from || !to) return "";
+  return `${vendorLabel(from)} → ${vendorLabel(to)} (employer site)`;
 }
 
 export function rewriteLevelLabel(level) {

@@ -40,6 +40,9 @@ FORBIDDEN_VARIABLES = (
     "AWS_SHARED_CREDENTIALS_FILE",
     "AWS_CONFIG_FILE",
     "JWT_SECRET",
+    # The paid keyword search's RapidAPI key (spec 2026-10-28, R36): the API's
+    # alone; nothing the browser does needs it.
+    "HUNTER_JOB_SEARCH_API_KEY",
 )
 FORBIDDEN_PATTERN = re.compile(r"^HUNTER_[A-Z0-9_]*KMS_KEY_ID$")
 

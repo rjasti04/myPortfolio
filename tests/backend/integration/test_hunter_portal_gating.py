@@ -398,3 +398,171 @@ async def test_an_email_code_account_is_imported_without_a_password(async_client
     refused = await async_client.post("/api/hunter/vault/accounts", json={
         **body, "vendor": "icims", "login_url": "https://careers-acme.icims.com/jobs"}, headers=account.headers)
     assert refused.status_code == 422
+
+
+# --- Autonomous mode's own accounts (spec 2026-10-28, R19) ----------------------------------
+
+AUTONOMOUS_PUT = "/api/hunter/portal-automation/autonomous"
+
+
+def _autonomous_profile(vendor="workday", at=None, version=None, **values) -> HunterProfile:
+    at = at or utcnow()
+    profile = _profile(**values) if vendor == "workday" else _vendor_profile(vendor)
+    entry = dict(profile.portal_automation[vendor])
+    entry.update(autonomous_version=version or portal_vendors.autonomous_version(vendor), autonomous_at=at.isoformat())
+    profile.portal_automation = {**profile.portal_automation, vendor: entry}
+    return profile
+
+
+def test_autonomous_consent_names_its_vendor_and_follows_the_text():
+    versions = set()
+    for vendor in portal_vendors.APPLYING:
+        text = portal_vendors.autonomous_consent_text(vendor)
+        label = portal_vendors.VENDORS[vendor].label
+        assert f"employer's {label} site" in text
+        for phrase in ("without asking you first", "in your name", "Vault", "a day", "responsible", "30 days"):
+            assert phrase in text, (vendor, phrase)
+        version = portal_vendors.autonomous_version(vendor)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+        assert version == f"{portal_vendors.AUTONOMOUS_CONSENT_DATE}.{digest}" and len(version) <= 32
+        assert version != portal_vendors.current_version(vendor)
+        versions.add(version)
+    assert len(versions) == len(portal_vendors.APPLYING)
+
+
+def test_autonomous_expires_after_30_days(monkeypatch):
+    open_switch(monkeypatch)
+    now = utcnow()
+    fresh = _autonomous_profile(at=now - timedelta(days=29, hours=23))
+    assert portal_gate.autonomous_accounts_available(fresh, "workday", now) is True
+    assert portal_gate.autonomous_expires_at(fresh, "workday") == portal_gate._parsed(
+        fresh.portal_automation["workday"]["autonomous_at"]) + timedelta(days=30)
+    stale = _autonomous_profile(at=now - timedelta(days=30, seconds=1))
+    assert portal_gate.autonomous_accounts_available(stale, "workday", now) is False
+    assert portal_gate.autonomous_enabled(stale, "workday") is True
+    reworded = _autonomous_profile(version=portal_vendors.current_version("workday"))
+    assert portal_gate.autonomous_accounts_available(reworded, "workday", now) is False
+    assert portal_gate.autonomous_expires_at(reworded, "workday") is None
+    # The vendor's own consent lapsing closes it too, and so does the operator's switch.
+    lapsed_vendor = _autonomous_profile(portal_consent_at=now - timedelta(days=31))
+    assert portal_gate.autonomous_accounts_available(lapsed_vendor, "workday", now) is False
+    assert portal_gate.autonomous_accounts_available(_autonomous_profile("icims"), "icims", now) is True
+    assert portal_gate.autonomous_accounts_available(_autonomous_profile("icims"), "taleo", now) is False
+    open_switch(monkeypatch, False)
+    assert portal_gate.autonomous_accounts_available(fresh, "workday", now) is False
+
+
+@pytest.mark.parametrize("vendor", ["workday", "icims"])
+def test_autonomous_is_cleared_by_disabling_portal_automation(vendor):
+    now = utcnow()
+    profile = _autonomous_profile(vendor)
+    # Enabling again keeps it.
+    portal_gate.record(profile, vendor, True, now)
+    assert portal_gate.autonomous_enabled(profile, vendor) is True
+    assert portal_gate.autonomous_expires_at(profile, vendor) is not None
+    portal_gate.record(profile, vendor, False, now)
+    assert portal_gate.autonomous_enabled(profile, vendor) is False
+    assert not set(portal_gate.AUTONOMOUS_KEYS) & set(profile.portal_automation[vendor])
+    # And it does not come back with the vendor's opt-in.
+    portal_gate.record(profile, vendor, True, now)
+    assert portal_gate.autonomous_enabled(profile, vendor) is False
+
+
+@pytest.mark.parametrize("vendor", ["workday", "icims"])
+def test_a_lapsed_vendor_consent_does_not_revive_autonomous(vendor):
+    """R19: re-enabling a vendor after its consent lapsed is a fresh consent;
+    the Autonomous opt-in recorded under the old one stays off."""
+    now = utcnow()
+    lapsed = now - timedelta(days=31)
+    if vendor == "workday":
+        profile = _autonomous_profile(vendor, at=now - timedelta(days=1), portal_consent_at=lapsed)
+    else:
+        profile = _autonomous_profile(vendor, at=now - timedelta(days=1))
+        profile.portal_automation = {vendor: {**profile.portal_automation[vendor], "consent_at": lapsed.isoformat()}}
+    assert portal_gate.consent_expires_at(profile, vendor) < now
+    portal_gate.record(profile, vendor, True, now)
+    assert portal_gate.autonomous_enabled(profile, vendor) is False
+    assert not set(portal_gate.AUTONOMOUS_KEYS) & set(profile.portal_automation[vendor])
+    assert portal_gate.consent_expires_at(profile, vendor) > now
+
+
+@pytest.mark.asyncio
+async def test_autonomous_opt_in_needs_the_switch_the_vendor_the_wording_and_a_step_up(async_client, monkeypatch):
+    from server.models.audit_event import AuditEvent
+
+    account = await make_account(async_client, "portal-autonomous")
+    version = portal_vendors.autonomous_version("workday")
+    body = {"vendor": "workday", "enabled": True, "consent_version": version}
+
+    open_switch(monkeypatch, False)
+    refused = await async_client.put(AUTONOMOUS_PUT, json=body, headers=account.headers)
+    assert refused.status_code == 409 and refused.json()["detail"] == "portal_automation_disabled"
+
+    open_switch(monkeypatch)
+    refused = await async_client.put(AUTONOMOUS_PUT, json=body, headers=account.headers)
+    assert refused.status_code == 409 and refused.json()["detail"] == "portal_automation_off"
+
+    await open_gate(monkeypatch, account.user_id)
+    for stale in (None, portal_vendors.current_version("workday"), "2026-10-01.00000000"):
+        refused = await async_client.put(AUTONOMOUS_PUT, json={**body, "consent_version": stale},
+                                         headers=account.headers)
+        assert refused.status_code == 422 and refused.json()["detail"] == "portal_consent_required", stale
+
+    refused = await async_client.put(AUTONOMOUS_PUT, json=body, headers=account.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == "step_up_required"
+
+    for vendor in ("mygreenhouse", "greenhouse", "WORKDAY"):
+        refused = await async_client.put(AUTONOMOUS_PUT, json={**body, "vendor": vendor}, headers=account.headers)
+        assert refused.status_code == 422 and refused.json()["detail"] == "unknown_vendor", vendor
+
+    assert (await step_up(async_client, account)).status_code == 200
+    enabled = await async_client.put(AUTONOMOUS_PUT, json=body, headers=account.headers)
+    assert enabled.status_code == 200, enabled.text
+    listed = {entry["vendor"]: entry for entry in enabled.json()["portal_vendors"]}
+    workday = listed["workday"]
+    assert workday["autonomous_enabled"] is True and workday["autonomous_expires_at"] is not None
+    assert workday["autonomous_consent_version"] == version
+    assert workday["autonomous_consent_text"] == portal_vendors.autonomous_consent_text("workday")
+    assert listed["icims"]["autonomous_enabled"] is False and listed["icims"]["autonomous_expires_at"] is None
+    assert listed["mygreenhouse"]["autonomous_consent_text"] == ""
+    assert listed["mygreenhouse"]["autonomous_consent_version"] is None
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        assert portal_gate.autonomous_accounts_available(profile, "workday", utcnow()) is True
+        # The vendor's own opt-in is untouched.
+        assert profile.portal_automation["workday"]["enabled"] is True
+
+    # The grant was single-use.
+    assert (await async_client.put(AUTONOMOUS_PUT, json=body, headers=account.headers)).status_code == 403
+
+    # Disabling is free, and so is it after the operator turns automation off.
+    open_switch(monkeypatch, False)
+    disabled = await async_client.put(AUTONOMOUS_PUT, json={"vendor": "workday", "enabled": False},
+                                      headers=account.headers)
+    assert disabled.status_code == 200, disabled.text
+    assert {e["vendor"]: e for e in disabled.json()["portal_vendors"]}["workday"]["autonomous_enabled"] is False
+
+    async with db_session() as db:
+        audits = list((await db.execute(select(AuditEvent).where(
+            AuditEvent.subject_user_id == account.user_id,
+            AuditEvent.event_type == "hunter.portal.autonomous_changed",
+        ).order_by(AuditEvent.created_at))).scalars())
+    assert [(a.details["vendor"], a.details["enabled"], a.details["consent_version"]) for a in audits] == [
+        ("workday", True, version), ("workday", False, None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_autonomous_is_cleared_when_portal_automation_is_turned_off(async_client, monkeypatch):
+    account = await make_account(async_client, "portal-autonomous-off")
+    await open_gate(monkeypatch, account.user_id)
+    await set_profile(account.user_id, portal_automation={"workday": {
+        "enabled": True, "autonomous_version": portal_vendors.autonomous_version("workday"),
+        "autonomous_at": utcnow().isoformat(),
+    }})
+    disabled = await async_client.put(PUT, json={"vendor": "workday", "enabled": False}, headers=account.headers)
+    assert disabled.status_code == 200
+    assert {e["vendor"]: e for e in disabled.json()["portal_vendors"]}["workday"]["autonomous_enabled"] is False
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        assert profile.portal_automation["workday"] == {"enabled": False}

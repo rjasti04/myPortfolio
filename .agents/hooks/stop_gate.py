@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -75,7 +74,7 @@ def count_changed_code_lines(root: Path) -> int:
     return 0
 
 
-def main():
+def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
@@ -83,7 +82,8 @@ def main():
         return
 
     workspace_paths = payload.get("workspacePaths") or []
-    root = Path(workspace_paths[0]).resolve() if workspace_paths else Path.cwd().resolve()
+    default_root = Path(__file__).resolve().parents[2]
+    root = Path(workspace_paths[0]).resolve() if workspace_paths else default_root
     conv_id = payload.get("conversationId") or "default"
 
     status_lines = get_git_status(root)

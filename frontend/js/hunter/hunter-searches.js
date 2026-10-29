@@ -16,10 +16,22 @@
  * Phase 3 (R118, R125): "Only employers with an H-1B sponsorship record"
  * (`criteria.require_sponsor`), with a note when `GET /hunter/sponsors/status`
  * says no sponsor data is loaded, so the filter does nothing yet.
+ *
+ * Spec 2026-10-28 (R30): a "Where to look" picker (`criteria.scope`: listed,
+ * known or all), with the boards editor folded into "Advanced: specific
+ * boards". Below the searches, "Companies Hunter watches" lists
+ * `known_boards` from the discovery status, each with a mute switch
+ * (`PATCH /hunter/boards/{id}`), and "Add a company by link"
+ * (`POST /hunter/boards`) puts a new one at the top.
+ *
+ * Phase D (R33): while the discovery status's `search_api.enabled` says the
+ * server has the paid job search on, the form offers "Also look for this
+ * search on job sites once a day" (`criteria.use_search_api`). A search that
+ * already uses it keeps the switch, with a note while the server has it off.
  */
 
 import { API_BASE } from "../analytics.js";
-import { el, badge, card, failureCard, formatDate, icon, skeleton } from "../admin-ui.js";
+import { el, badge, card, emptyState, failureCard, formatDate, icon, skeleton } from "../admin-ui.js";
 import {
   MESSAGES,
   announce,
@@ -34,12 +46,36 @@ import {
   send,
   showMessage,
   splitList,
+  validateForm,
 } from "./hunter-api.js";
 import { dismissibleNote, emptyWithAdd } from "./hunter-ui.js";
-import { BOARD_ATS, BOARD_REGIONS, DISCOVERY_ERRORS, WORKPLACE_TYPES, label, workplaceLabel } from "./hunter-labels.js";
+import {
+  BOARD_ATS,
+  BOARD_ORIGINS,
+  BOARD_REGIONS,
+  DISCOVERY_ERRORS,
+  WORKPLACE_TYPES,
+  label,
+  vendorLabel,
+  workplaceLabel,
+} from "./hunter-labels.js";
 
 export const NOTE =
-  "Searches describe the jobs you want. Hunter checks the job boards each search names and scores every job you add.";
+  "Searches describe the jobs you want. Hunter checks the boards of the companies it watches, or only the boards a search lists, and scores every job you add.";
+
+/** `SearchCriteria.scope` (R23), in words. */
+const SCOPES = {
+  listed: "Only the boards listed below",
+  known: "Companies Hunter watches (recommended)",
+  all: "Companies Hunter watches and the board directory",
+};
+
+/** The scope a stored search runs with: the server reads a missing one as
+ *  `listed` when the search lists boards, else `known`. */
+function scopeOf(criteria = {}) {
+  if (Object.hasOwn(SCOPES, criteria?.scope ?? "")) return criteria.scope;
+  return criteria?.boards?.length ? "listed" : "known";
+}
 
 /** "120,000 USD" as the visitor's locale writes it ("$120,000"). */
 function formatSalary(amount, currency) {
@@ -65,6 +101,7 @@ export function describeCriteria(criteria = {}) {
   if (criteria.min_salary) parts.push(`From ${formatSalary(criteria.min_salary, criteria.salary_currency)}`);
   if (criteria.require_salary) parts.push("Pay range shown");
   if (criteria.require_sponsor) parts.push("H-1B sponsors only");
+  if (criteria.use_search_api) parts.push("Also on job sites");
   if (criteria.exclude_keywords?.length) parts.push(`Excluding ${criteria.exclude_keywords.join(", ")}`);
   return parts.join(" · ") || "Any job";
 }
@@ -82,9 +119,11 @@ function normalCriteria(criteria = {}) {
     min_salary: criteria.min_salary ?? null,
     salary_currency: criteria.salary_currency || null,
     boards: (criteria.boards || []).map((board) => ({ ats: board.ats, token: board.token, region: board.region || "global" })),
+    scope: scopeOf(criteria),
     hide_ghost: criteria.hide_ghost ?? true,
     require_salary: criteria.require_salary ?? false,
     require_sponsor: criteria.require_sponsor ?? false,
+    use_search_api: criteria.use_search_api ?? false,
   };
 }
 
@@ -105,9 +144,10 @@ const REGIONAL = new Set(["lever"]);
  * The boards editor: one fieldset per board (type, token, and a region for
  * Greenhouse and Lever), "Add a job board" up to 50, Remove per row. Returns
  * { node, addButton, read() } where `read()` is the boards list, or null
- * after marking and focusing the first bad token.
+ * after marking and focusing the first bad token (`reveal()` first unfolds
+ * whatever holds the editor, so the focus lands on a visible field).
  */
-function boardsEditor(initial, idBase) {
+function boardsEditor(initial, idBase, { reveal = null } = {}) {
   const group = el("fieldset", "hunter-fieldset hunter-boards");
   group.id = `${idBase}-boards`;
   group.appendChild(el("legend", "hunter-label", "Job boards"));
@@ -191,6 +231,7 @@ function boardsEditor(initial, idBase) {
       if (problem) {
         row.token.setAttribute("aria-invalid", "true");
         showMessage(error, `${row.legend.textContent}: ${problem}`, "error");
+        reveal?.();
         row.token.focus();
         return null;
       }
@@ -208,7 +249,7 @@ function boardsEditor(initial, idBase) {
  * showError })` runs under `busy()` on the submit button; `showError(result)`
  * puts `search_name_taken` on the name field and anything else above Save.
  */
-function searchForm({ search = null, submitText, onSubmit, onCancel = null, sponsorData = null }) {
+function searchForm({ search = null, submitText, onSubmit, onCancel = null, sponsorData = null, searchApi = null }) {
   const form = el("form", "hunter-form hunter-grid hunter-search-form");
   form.noValidate = true;
   const crit = normalCriteria(search?.criteria);
@@ -253,10 +294,25 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     return box;
   });
 
-  const boards = boardsEditor(crit.boards, idBase);
+  // R30: where the search looks. The boards it lists fold into Advanced,
+  // open from the start only when the search already lists some.
+  const scope = select(Object.entries(SCOPES), crit.scope, { name: "scope" });
+  const advanced = el("details", "hunter-details hunter-search-advanced");
+  advanced.open = crit.boards.length > 0;
+  advanced.appendChild(el("summary", "", "Advanced: specific boards"));
+  const boards = boardsEditor(crit.boards, idBase, {
+    reveal: () => {
+      advanced.open = true;
+    },
+  });
+  advanced.appendChild(boards.node);
+  // Choosing "only the boards listed" shows where to list them.
+  scope.addEventListener("change", () => {
+    if (scope.value === "listed") advanced.open = true;
+  });
   const filters = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-search-filters");
   filters.appendChild(el("legend", "hunter-label", "Filters"));
-  const filter = (key, text, help, checked) => {
+  const hinted = (parent, key, text, help, checked) => {
     const box = el("input");
     box.type = "checkbox";
     box.name = key;
@@ -269,9 +325,10 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     box.setAttribute("aria-describedby", note.id);
     const row = el("span", "hunter-check hunter-check--hinted");
     row.append(box, labelNode, note);
-    filters.appendChild(row);
+    parent.appendChild(row);
     return box;
   };
+  const filter = (key, text, help, checked) => hinted(filters, key, text, help, checked);
   const hideGhost = filter(
     "hide_ghost",
     "Hide jobs that look like they are not really open",
@@ -299,6 +356,27 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     requireSponsor.parentNode.appendChild(empty);
   }
 
+  // Phase D (R33): the paid job search, offered while the server has it on.
+  let searchApiSet = null;
+  let useSearchApi = null;
+  if (searchApi?.enabled || crit.use_search_api) {
+    searchApiSet = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-search-api");
+    searchApiSet.appendChild(el("legend", "hunter-label", "Job search"));
+    useSearchApi = hinted(
+      searchApiSet,
+      "use_search_api",
+      "Also look for this search on job sites once a day",
+      "Hunter asks a paid job search for your roles in your first location. A LinkedIn job it finds is looked for on the employer's own site.",
+      crit.use_search_api
+    );
+    if (!searchApi?.enabled) {
+      const off = el("span", "hunter-hint hunter-search-api-off", "The job search is switched off on this server, so this does nothing for now.");
+      off.id = `${useSearchApi.id}-off`;
+      useSearchApi.setAttribute("aria-describedby", `${useSearchApi.id}-hint ${off.id}`);
+      useSearchApi.parentNode.appendChild(off);
+    }
+  }
+
   form.append(
     nameField,
     field("Roles", roles, { hint: "Separate with commas." }),
@@ -310,7 +388,11 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     field("Jobs per day", maxNew, { hint: "At most 50 new jobs saved per day from this search. Leave blank for no limit." }),
     workplaces,
     filters,
-    boards.node
+    field("Where to look", scope, {
+      hint: "Companies Hunter watches are listed on this tab, below your searches. Mute one there to stop checking it.",
+    }),
+    ...(searchApiSet ? [searchApiSet] : []),
+    advanced
   );
 
   let paused = null;
@@ -370,9 +452,11 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
       min_salary: salary.value === "" ? null : Number(salary.value),
       salary_currency: currency.value.trim() ? currency.value.trim().toUpperCase() : null,
       boards: boardList,
+      scope: scope.value,
       hide_ghost: hideGhost.checked,
       require_salary: requireSalary.checked,
       require_sponsor: requireSponsor.checked,
+      use_search_api: useSearchApi ? useSearchApi.checked : crit.use_search_api,
     };
     const maxNewVal = maxNew.value.trim();
     const maxNewPerDay = maxNewVal === "" ? null : Number(maxNewVal);
@@ -396,7 +480,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
       })
     );
   });
-  return { form, name, boardsAdd: boards.addButton };
+  return { form, name, advanced, boardsAdd: boards.addButton };
 }
 
 /** `ctx`: { onDenied } */
@@ -405,6 +489,8 @@ export function createSearches(root, ctx = {}) {
   let newOpen = false;
   // `GET /hunter/sponsors/status`; null when it failed (no note is shown).
   let sponsorData = null;
+  // The discovery status's `search_api`; null when it failed (no switch is offered).
+  let searchApi = null;
 
   /** Runs one request; a refusal hands over to the gate, any other failure
    *  is shown in `slot` (or by `onError`). Resolves to the result when ok. */
@@ -433,6 +519,7 @@ export function createSearches(root, ctx = {}) {
     details.appendChild(summary);
     const { form } = searchForm({
       sponsorData,
+      searchApi,
       submitText: "Save search",
       onSubmit: async ({ form: node, name, criteria, max_new_per_day: maxNewPerDay, showError }) => {
         const body = { name, criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)) };
@@ -455,8 +542,9 @@ export function createSearches(root, ctx = {}) {
       row.replaceChildren(...view);
       editButton.focus();
     };
-    const { form, name, boardsAdd } = searchForm({
+    const { form, name, advanced, boardsAdd } = searchForm({
       sponsorData,
+      searchApi,
       search,
       submitText: "Save changes",
       onCancel: restore,
@@ -484,6 +572,8 @@ export function createSearches(root, ctx = {}) {
     form.setAttribute("aria-label", `Edit ${search.name}`);
     row.replaceChildren(form);
     if (atBoards) {
+      // Unfold Advanced first: a control inside a closed <details> takes no focus.
+      advanced.open = true;
       boardsAdd.scrollIntoView?.({ block: "center" });
       boardsAdd.focus();
     } else {
@@ -491,11 +581,16 @@ export function createSearches(root, ctx = {}) {
     }
   }
 
-  /** The row's polling status, in words: chips plus the last error's help. */
+  /** The row's polling status, in words: chips plus the last error's help.
+   *  `status.boards` counts only the boards the search lists; a `known` or
+   *  `all` search also looks at the companies Hunter watches, so it is never
+   *  board-less. The check times are the listed boards', so they show only
+   *  when there are some. */
   function statusLine(search, status, openBoards) {
     const wrap = el("div", "hunter-search-status");
+    const scope = scopeOf(search.criteria);
     const count = status ? Number(status.boards || 0) : (search.criteria?.boards || []).length;
-    if (!count) {
+    if (!count && scope === "listed") {
       const none = el("p", "hunter-hint", "No job boards: Hunter only scores the jobs you add.");
       const go = button("Add a job board", { iconName: "plus", label: `Add a job board to ${search.name}` });
       go.addEventListener("click", openBoards);
@@ -503,17 +598,23 @@ export function createSearches(root, ctx = {}) {
       return wrap;
     }
     const chips = el("div", "hunter-search-chips");
-    chips.appendChild(badge(`${count} ${count === 1 ? "board" : "boards"}`, "info"));
+    if (scope === "listed") chips.appendChild(badge(`${count} ${count === 1 ? "board" : "boards"}`, "info"));
+    else {
+      chips.appendChild(badge(scope === "all" ? "Watched companies and the board directory" : "Companies Hunter watches", "info"));
+      if (count) chips.appendChild(badge(`Plus ${count} listed ${count === 1 ? "board" : "boards"}`, "info"));
+    }
     if (!status) {
       chips.appendChild(badge("Polling status unavailable", "muted"));
       wrap.appendChild(chips);
       return wrap;
     }
-    chips.appendChild(
-      badge(status.last_polled_at ? `Last checked ${formatDate(status.last_polled_at, { short: true })}` : "Not checked yet", "muted")
-    );
-    if (status.next_poll_at && !search.paused_at) {
-      chips.appendChild(badge(`Next check ${formatDate(status.next_poll_at, { short: true })}`, "muted"));
+    if (count) {
+      chips.appendChild(
+        badge(status.last_polled_at ? `Last checked ${formatDate(status.last_polled_at, { short: true })}` : "Not checked yet", "muted")
+      );
+      if (status.next_poll_at && !search.paused_at) {
+        chips.appendChild(badge(`Next check ${formatDate(status.next_poll_at, { short: true })}`, "muted"));
+      }
     }
     const today = Number(status.found_today || 0);
     const cap = status.daily_cap ?? search.max_new_per_day;
@@ -612,7 +713,126 @@ export function createSearches(root, ctx = {}) {
     return row;
   }
 
-  function render(items, statuses) {
+  /** One watched board: name (else its token), vendor, how it came in, and
+   *  a mute switch that PATCHes and, when that fails, flips back. Server
+   *  strings go in as text only. */
+  function boardRow(board, onChange) {
+    const row = el("li", "hunter-list-item hunter-watched");
+    row.dataset.boardId = board.id;
+    const name = board.company_name || board.token;
+    const text = el("div", "hunter-list-text");
+    const chips = el("div", "hunter-search-chips");
+    chips.append(badge(vendorLabel(board.ats), "info"), badge(label(BOARD_ORIGINS, board.origin), "muted"));
+    text.append(el("span", "hunter-list-title", name), chips);
+
+    const box = el("input");
+    box.type = "checkbox";
+    box.name = "board_muted";
+    box.checked = Boolean(board.muted);
+    box.id = nextId("hunter-board-mute");
+    box.setAttribute("role", "switch");
+    // The visible word stays in the name (WCAG 2.5.3); the company tells rows apart.
+    box.setAttribute("aria-label", `Mute ${name}`);
+    const switchLabel = el("label", "hunter-check-label", "Mute");
+    switchLabel.htmlFor = box.id;
+    const toggle = el("span", "hunter-check");
+    toggle.append(box, switchLabel);
+
+    const slot = el("div", "hunter-msg-slot");
+    let pending = false;
+    // A second press while the first is in flight changes nothing.
+    box.addEventListener("click", (event) => {
+      if (pending) event.preventDefault();
+    });
+    box.addEventListener("change", async () => {
+      const muted = box.checked;
+      pending = true;
+      box.setAttribute("aria-busy", "true");
+      showMessage(slot, "");
+      const url = `${API_BASE}/hunter/boards/${encodeURIComponent(board.id)}`;
+      const result = await request(url, { method: "PATCH", json: { muted } }, slot);
+      pending = false;
+      box.removeAttribute("aria-busy");
+      if (!result) {
+        box.checked = !muted;
+        return;
+      }
+      onChange(result.data || { ...board, muted });
+      announce(muted ? `Muted “${name}”.` : `Hunter watches “${name}” again.`, "ok");
+    });
+    row.append(text, toggle, slot);
+    return row;
+  }
+
+  /** "Companies Hunter watches" (R30): `known_boards`, newest first, and
+   *  "Add a company by link". `initial` is null when the status failed: the
+   *  card says so, and a company added still shows. */
+  function watchedCard(initial) {
+    const loaded = Array.isArray(initial);
+    const boards = loaded ? [...initial] : [];
+    const meta = el("span", "admin-card-meta");
+    const { node, body } = card({ title: "Companies Hunter watches", iconName: "briefcase", meta, className: "hunter-watched-card" });
+    body.appendChild(
+      el("p", "hunter-hint", "Searches that look at the companies Hunter watches check these boards. Mute one to stop checking it.")
+    );
+    if (!loaded) body.appendChild(el("p", "hunter-hint", "Could not load the companies Hunter watches. Reload the page to try again."));
+    const list = el("ul", "hunter-list hunter-watched-list");
+    const empty = emptyState("No companies yet. Add one by link, or list a board in a search.", "briefcase");
+    const replace = (board) => {
+      const at = boards.findIndex((item) => String(item.id) === String(board.id));
+      if (at >= 0) boards[at] = board;
+    };
+    const paint = () => {
+      meta.textContent = loaded ? String(boards.length) : "";
+      list.replaceChildren(...boards.map((board) => boardRow(board, replace)));
+      list.hidden = !boards.length;
+      empty.hidden = !loaded || boards.length > 0;
+    };
+
+    const form = el("form", "hunter-form hunter-watched-add");
+    form.noValidate = true;
+    const url = input("url", {
+      name: "board_url",
+      required: true,
+      maxlength: 2048,
+      autocomplete: "off",
+      spellcheck: "false",
+      autocapitalize: "off",
+      inputmode: "url",
+    });
+    const add = button("Add company", { variant: "primary", iconName: "plus", type: "submit" });
+    const addError = el("div", "hunter-msg-slot");
+    form.append(
+      field("Add a company by link", url, {
+        hint: "Paste a Greenhouse, Lever, Ashby or Workday careers page or job link. Hunter saves the board; it opens nothing now.",
+        action: add,
+      }),
+      addError
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      showMessage(addError, "");
+      if (validateForm(form)) return;
+      busy(add, async () => {
+        const json = { url: url.value.trim() };
+        const result = await request(`${API_BASE}/hunter/boards`, { method: "POST", json, form }, addError);
+        if (!result?.data) return;
+        const board = result.data;
+        const at = boards.findIndex((item) => String(item.id) === String(board.id));
+        if (at >= 0) boards.splice(at, 1);
+        boards.unshift(board);
+        paint();
+        url.value = "";
+        announce(`Hunter watches “${board.company_name || board.token}” now.`, "ok");
+      });
+    });
+
+    body.append(list, empty, form);
+    paint();
+    return node;
+  }
+
+  function render(items, statuses, knownBoards) {
     const note = el("p", "hunter-searches-note");
     note.setAttribute("role", "note");
     note.append(icon("circle-info"), el("span", "hunter-note-text", NOTE));
@@ -628,7 +848,7 @@ export function createSearches(root, ctx = {}) {
       for (const search of items) list.appendChild(searchRow(search, statuses ? statuses.get(String(search.id)) || null : null));
       body.appendChild(list);
     }
-    root.replaceChildren(note, node, details);
+    root.replaceChildren(note, node, details, watchedCard(knownBoards));
   }
 
   async function load() {
@@ -651,11 +871,12 @@ export function createSearches(root, ctx = {}) {
     }
     // A failed sponsor status only drops the "no data loaded" note.
     sponsorData = sponsors.ok ? sponsors.data || null : null;
+    searchApi = discovery.ok ? discovery.data?.search_api || null : null;
     // A failed status only drops the chips: the searches are the page.
     const statuses = discovery.ok
       ? new Map((discovery.data?.items || []).map((item) => [String(item.search_id), item]))
       : null;
-    render(result.data?.items || [], statuses);
+    render(result.data?.items || [], statuses, discovery.ok ? discovery.data?.known_boards || [] : null);
     return true;
   }
 

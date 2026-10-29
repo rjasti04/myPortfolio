@@ -1,0 +1,14 @@
+{"urlkey": "io,greenhouse,boards)/dirgh-alpha/jobs/4012345", "timestamp": "20261001000000", "url": "https://boards.greenhouse.io/dirgh-alpha/jobs/4012345", "status": "200"}
+{"url": "https://boards.greenhouse.io/DirGH-Alpha"}
+{"url": "https://jobs.lever.co/dirlv-beta/0d4b8e7c-1111-2222-3333-444455556666"}
+{"url": "https://jobs.ashbyhq.com/DirAshby-Gamma"}
+{"url": "https://dirwd-delta.wd5.myworkdayjobs.com/External/job/Austin-TX/Role_R-0001"}
+
+{"url": "https://boards.eu.greenhouse.io/dirgh-eu"}
+{"url": "https://boards.greenhouse.io.evil.example/dirgh-fake"}
+{"url": "https://dirwd-fake.myworkdayjobs.com.evil.example/External"}
+{"url": "https://boards.greenhouse.io/bad%20token!"}
+{"url": 42}
+{"status": "200"}
+not json at all
+[1, 2]

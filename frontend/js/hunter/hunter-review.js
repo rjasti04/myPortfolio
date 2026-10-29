@@ -68,9 +68,11 @@ import {
   EVENT_TYPES,
   blockReasonLabel,
   claimReasons,
+  employerLabel,
   flagLabel,
   label,
   rewriteLevelLabel,
+  sourceLabel,
   SPONSOR_MATCHES,
   SPONSOR_SOURCES,
   statusLabel,
@@ -318,8 +320,10 @@ export function createReview(root, ctx) {
    * `reload` (tailoring) any other refusal reloads too, because the server
    * has parked the application; a 422 or a network failure stays put so the
    * form keeps what was typed. Anything else is said beside the buttons.
+   * With `fromResult`, a success redraws from the `ApplicationDetailOut` the
+   * write returned instead of reading the application again.
    */
-  function act(url, body, done, { form = null, btn = null, reload = false } = {}) {
+  function act(url, body, done, { form = null, btn = null, reload = false, fromResult = false } = {}) {
     return busy(btn, async () => {
       const result = await send(url, { method: "POST", json: body, form });
       if (isDenied(result)) {
@@ -330,7 +334,15 @@ export function createReview(root, ctx) {
       if (result.ok) {
         (ctx.announce || announce)(done, "ok");
         changed();
-        await open(currentId, { note: done, tone: "ok" });
+        if (fromResult && result.data?.application) {
+          seq += 1;
+          detail = result.data;
+          render();
+          showMessage(messages, done, "ok");
+          root.querySelector(".hunter-review-title")?.focus();
+        } else {
+          await open(currentId, { note: done, tone: "ok" });
+        }
         return result;
       }
       if (result.status === 409 && (CONFLICT_CODES.has(result.code) || !result.code)) {
@@ -940,6 +952,27 @@ export function createReview(root, ctx) {
       if ((name === primary && name !== "tailor") || node.tagName === "FORM" || node.tagName === "DIV") section.appendChild(node);
       else row.appendChild(node);
     }
+    // R14/R21: a late LinkedIn or Indeed job the employer match found on the
+    // employer's own site moves there, to be tailored again.
+    const late = posting?.employer_match_state === "late" || application.employer_match_state === "late";
+    if (late && status === "ready_for_review") {
+      const target = posting?.employer_target || application.employer_target;
+      const where = target ? ` (${vendorLabel(target)})` : "";
+      section.appendChild(
+        el("p", "hunter-hint", `This job is also on the employer's own site${where}. Switching moves it there and tailors it again.`)
+      );
+      const move = button("Switch to employer site", { iconName: "briefcase" });
+      move.id = "hunter-employer-switch";
+      move.addEventListener("click", () =>
+        act(
+          `${API_BASE}/hunter/applications/${id}/employer-switch`,
+          { version },
+          "Switched to the employer's site. Hunter will tailor it again there.",
+          { btn: move, fromResult: true }
+        )
+      );
+      row.appendChild(move);
+    }
     if (row.childNodes.length) section.appendChild(row);
     section.appendChild(messages);
     return section;
@@ -1099,7 +1132,13 @@ export function createReview(root, ctx) {
     const company = posting?.company || application.company;
     if (company) facts.appendChild(el("span", "hunter-company", company));
     facts.appendChild(badge(statusLabel(application.status), statusTone(application.status)));
+    // How the job came in ("Via job alert email"); the vendor stays its own span.
+    const via = sourceLabel(posting || application);
+    if (via) facts.appendChild(el("span", "hunter-source admin-muted", `Via ${via.charAt(0).toLowerCase()}${via.slice(1)}`));
     if (application.target) facts.appendChild(el("span", "admin-muted", vendorLabel(application.target)));
+    // Where the employer match took it: "LinkedIn → Greenhouse (employer site)".
+    const employer = employerLabel(posting) || employerLabel(application);
+    if (employer) facts.appendChild(el("span", "hunter-employer admin-muted", employer));
     const fit = fitBadge(application.fit_score);
     if (fit) facts.appendChild(fit);
     // "No reply", as the status board says it.

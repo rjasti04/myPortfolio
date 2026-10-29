@@ -283,7 +283,7 @@ export function createProfile(root, ctx = {}) {
     return discard;
   }
 
-  function render(profile, automation) {
+  function render(profile, automation, discovery = null) {
     const { node, body } = card({ title: "Profile", iconName: "sliders" });
     const form = el("form", "hunter-form hunter-profile-form");
     form.noValidate = true;
@@ -471,7 +471,7 @@ export function createProfile(root, ctx = {}) {
     how.appendChild(masterSwitch);
 
     how.appendChild(
-      automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain })
+      automationPanel(automation, profile, { onPause: pauseAll, onResume: resumeAll, onConfirm: confirmAgain }, discovery)
     );
     how.appendChild(modePicker(profile.apply_mode, profile.available_modes, autoOn));
     const howGrid = el("div", "hunter-grid");
@@ -517,9 +517,6 @@ export function createProfile(root, ctx = {}) {
       }),
       field("Auto-fill batch size", number("enrich_batch_size", profile.enrich_batch_size ?? 20, 1, 50), {
         hint: "How many applications the manual Auto-fill button processes per click.",
-      }),
-      field("Auto-fill retry every (minutes)", number("enrich_retry_minutes", profile.enrich_retry_minutes ?? 60, 15, 1440), {
-        hint: "Cadence for automatic retries of failed lookups (15 to 1440 minutes).",
       })
     );
 
@@ -627,7 +624,7 @@ export function createProfile(root, ctx = {}) {
       for (const name of [
         "auto_min_fit_score", "pace_max_per_day", "pace_min_interval_minutes", "per_company_cap_30d",
         "max_open_per_company", "max_ready_backlog", "ghost_after_days", "follow_up_after_days",
-        "jobs_per_day_searches", "jobs_per_day_alerts", "enrich_batch_size", "enrich_retry_minutes",
+        "jobs_per_day_searches", "jobs_per_day_alerts", "enrich_batch_size",
       ]) {
         if (controls[name] && controls[name].value !== "") data[name] = Number(controls[name].value);
       }
@@ -808,9 +805,11 @@ export function createProfile(root, ctx = {}) {
     const mine = ++seq;
     ctx.setBeforeRefresh?.(beforeRefresh);
     if (!root.childNodes.length) root.replaceChildren(skeleton(6));
-    const [result, automation] = await Promise.all([
+    const [result, automation, discovery] = await Promise.all([
       send(`${API_BASE}/hunter/profile`),
       send(`${API_BASE}/hunter/automation/status`),
+      // Only Autonomous mode's "still waiting" list reads it; a failure hides that list.
+      send(`${API_BASE}/hunter/discovery/status`),
     ]);
     if (mine !== seq) return false;
     if (isDenied(result) || isDenied(automation)) {
@@ -824,7 +823,7 @@ export function createProfile(root, ctx = {}) {
     }
     ctx.onProfile?.(result.data);
     // A failed status only keeps the auto modes unavailable: it is not the page.
-    render(result.data, automation.ok ? automation.data : null);
+    render(result.data, automation.ok ? automation.data : null, discovery.ok ? discovery.data : null);
     await aiKeys.load();
     return mine === seq;
   }

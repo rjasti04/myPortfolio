@@ -46,6 +46,7 @@ from server.models.hunter import (
     HunterSearch,
     HunterStatusSuggestion,
 )
+from server.models.audit_event import AuditEvent
 from server.models.user import User
 from server.services.hunter import ai_keys, budget, leases, pace, pipeline, verify
 from server.services.hunter.common import utcnow
@@ -314,6 +315,80 @@ async def _executor(db, application: HunterApplication) -> Optional[str]:
     return applications_service._executor(application, await db.get(HunterPosting, application.posting_id))
 
 
+async def _autonomous_vendor(db, profile: HunterProfile, application: HunterApplication, now: datetime) -> Optional[str]:
+    """The portal vendor an `autonomous` approval may route through itself
+    (spec 2026-10-28, R18, R19): the apply URL is a tenant of a vendor Hunter
+    applies through, the target agrees, and the user's Autonomous opt-in for
+    that vendor holds. None otherwise."""
+    from server.services.hunter import executors, portal_gate
+
+    posting = await db.get(HunterPosting, application.posting_id)
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    vendor = executors.portal_vendor(apply_url)
+    if vendor is None or not portal_gate.autonomous_accounts_available(profile, vendor, now):
+        return None
+    if executors.executor_for(application.target, apply_url, portal_vendors={vendor}) != executors.PORTAL_BOT:
+        return None
+    return vendor
+
+
+async def _would_create_account(db, user: User, application: HunterApplication, posting) -> bool:
+    """Whether routing `application` through its portal would write a new
+    `bot_created` account (`portal_accounts.ensure_for_application`)."""
+    from server.services.hunter import executors, portal_accounts, portal_vendors, vault
+
+    apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
+    vendor = executors.portal_vendor(apply_url)
+    if vendor is None:
+        return False
+    entry = portal_vendors.VENDORS[vendor]
+    if not entry.creates_accounts and entry.auth != portal_vendors.EMAIL_CODE:
+        return False
+    portal_key = vault.portal_identity(vendor, apply_url)[0]
+    account = await portal_accounts.account_for(db, user.id, portal_key)
+    return account is None or account.state == "purged"
+
+
+# R20's window: a rolling 24 hours, so neither a midnight nor a change of the
+# pace's timezone (the user's to set) opens a fresh allowance.
+ACCOUNT_CAP_WINDOW = timedelta(hours=24)
+ACCOUNT_CREATED_EVENT = "hunter.vault.account_created"
+
+
+async def _accounts_created_recently(db, profile: HunterProfile, now: datetime) -> int:
+    """R20: `bot_created` accounts made for the user in the 24 hours before
+    `now`. The ledger is the `hunter.vault.account_created` audit row written on
+    every creation - a forgotten tombstone brought back included, whose own
+    `created_at` is its first creation's - joined with the account rows made in
+    the window, each account counted once."""
+    since = now - ACCOUNT_CAP_WINDOW
+    audited = (
+        await db.execute(
+            select(AuditEvent.details).where(
+                AuditEvent.subject_user_id == profile.user_id,
+                AuditEvent.event_type == ACCOUNT_CREATED_EVENT,
+                AuditEvent.created_at >= since,
+            )
+        )
+    ).scalars().all()
+    created = {
+        str(details.get("account_id"))
+        for details in audited
+        if isinstance(details, dict) and details.get("origin") == "bot_created" and details.get("account_id")
+    }
+    rows = (
+        await db.execute(
+            select(HunterPortalAccount.id).where(
+                HunterPortalAccount.user_id == profile.user_id,
+                HunterPortalAccount.origin == "bot_created",
+                HunterPortalAccount.created_at >= since,
+            )
+        )
+    ).scalars().all()
+    created.update(str(account_id) for account_id in rows)
+    return len(created)
+
+
 def _answers_resolved(plan) -> bool:
     """Every planned answer is settled and none was drafted by the model: no
     `ask`, no special answer without a saved or declined value, no required
@@ -352,7 +427,10 @@ async def auto_approve_reason(
         return "verification"
     if not _answers_resolved(application.answers_plan):
         return "answers_unresolved"
-    if await _executor(db, application) is None:
+    # R18: only `autonomous`, with the vendor's Autonomous opt-in, routes a
+    # portal job through its account itself; `auto_strong` and `auto_all` never do.
+    portal = await _executor(db, application) is None
+    if portal and not (autonomous and await _autonomous_vendor(db, profile, application, now) is not None):
         return "no_executor"
     if mode in ("auto_strong", AUTONOMOUS) and (
         application.fit_score is None or application.fit_score < profile.auto_min_fit_score
@@ -365,7 +443,22 @@ async def auto_approve_reason(
     )
     if (scheduled or 0) >= profile.max_ready_backlog:
         return "backlog_full"
+    if portal and await _account_cap_reached(db, profile, application, now):
+        # R20: the last 24 hours' accounts are made; it waits for the window or the user.
+        return "account_cap"
     return None
+
+
+async def _account_cap_reached(db, profile: HunterProfile, application: HunterApplication, now: datetime) -> bool:
+    """R20: routing this autonomous portal job would create an account past
+    `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` in the rolling 24 hours."""
+    user = await db.get(User, profile.user_id)
+    if user is None:
+        return False
+    posting = await db.get(HunterPosting, application.posting_id) if application.posting_id else None
+    return await _would_create_account(db, user, application, posting) and (
+        await _accounts_created_recently(db, profile, now) >= settings.HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY
+    )
 
 
 def claim_log(claims) -> list[dict]:
@@ -388,6 +481,7 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
     condition stays for the user."""
     if not settings.HUNTER_WORKER_ENABLED:
         return
+    from server.services.hunter import applications as applications_service
 
     async def work(db, user_id):
         profile = await _profile(db, user_id)
@@ -434,6 +528,20 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
             if await auto_approve_reason(db, profile, application, now) is not None:
                 continue
             executor = await _executor(db, application)
+            portal_values: dict = {}
+            waiting = False
+            if executor is None:
+                # R18: an `autonomous` portal job (the reason above let only that
+                # through), through its account as the user's approval would route it.
+                user = await db.get(User, user_id)
+                posting = await db.get(HunterPosting, application.posting_id)
+                if user is None:
+                    continue
+                executor, portal_values, waiting = await applications_service._portal_route(
+                    db, user, application, posting, profile, now
+                )
+                if executor is None:
+                    continue
             document = await db.get(HunterDocument, application.document_id)
             if document.locked_at is None:
                 document.locked_at = utcnow()
@@ -446,19 +554,28 @@ async def auto_approve(session_factory: Callable, now: datetime) -> None:
                 # whatever the mode, so nothing can be sent unlogged (R3).
                 details["unconfirmed_claims"] = claim_log(application.unverified_claims)
             pipeline.record_event(db, application, "auto_approved", actor="system", details=details)
-            await pipeline.transition(
-                db, application, "scheduled", actor="system",
-                details={"executor": executor, "scheduled_at": slot.at.isoformat()},
-                values={
-                    "approved_snapshot_sha256": application.package_sha256,
-                    "approved_at": utcnow(),
-                    "approved_by": "system",
-                    "executor": executor,
-                    "scheduled_at": slot.at,
-                    "apply_mode_at_decision": mode,
-                    "attempt_count": 0,
-                },
-            )
+            approval = {
+                "approved_snapshot_sha256": application.package_sha256,
+                "approved_at": utcnow(),
+                "approved_by": "system",
+                "executor": executor,
+                "apply_mode_at_decision": mode,
+                "attempt_count": 0,
+                **portal_values,
+            }
+            if waiting:
+                # The account is still to be created or verified; `promote_verified`
+                # schedules this once it is `active` (R18, as `applications.approve`).
+                await pipeline.transition(
+                    db, application, "awaiting_verification", actor="system", block_reason="portal_account_pending",
+                    details={"executor": executor}, values=approval,
+                )
+            else:
+                await pipeline.transition(
+                    db, application, "scheduled", actor="system",
+                    details={"executor": executor, "scheduled_at": slot.at.isoformat()},
+                    values={**approval, "scheduled_at": slot.at},
+                )
             await db.commit()
             approved += 1
 

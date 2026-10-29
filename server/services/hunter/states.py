@@ -32,6 +32,13 @@ LIFECYCLE_TRANSITIONS: dict[str, frozenset[str]] = {
     "scheduled": frozenset({"ready_for_review"}),
 }
 
+# Only the employer match uses this (spec 2026-10-28, R12): a queued LinkedIn
+# application whose job the user already has on the employer's ATS is skipped
+# before it is tailored, so one job never has two live applications.
+EMPLOYER_DUPLICATE_TRANSITIONS: dict[str, frozenset[str]] = {
+    "queued": frozenset({"skipped"}),
+}
+
 # §2.4a. `submit_uncertain` is left only by the user: nothing automatic may
 # guess whether a click it cannot confirm reached the employer.
 PHASE2_TRANSITIONS: dict[str, dict[str, frozenset[str]]] = {
@@ -115,6 +122,9 @@ EVENT_DETAIL_KEYS = frozenset({
     # ADR-032: an `autonomous` approval logs every unconfirmed claim it sends -
     # the one key that keeps its structure, bounded by `autopilot.claim_log`.
     "autonomous", "unconfirmed_claims",
+    # The employer match (spec 2026-10-28, R11): the vendors and board an
+    # application moved between, and whether the twin was direct or by title.
+    "from_target", "to_target", "board", "match",
 })
 # Kept as the list of `{id, text, reason}` it is, not flattened to a string.
 STRUCTURED_DETAIL_KEYS = frozenset({"unconfirmed_claims"})
@@ -131,6 +141,10 @@ EVENT_TYPES = (
     "created", "prepared", "transition",
     "lease_claimed", "lease_expired", "submit_clicked", "auto_approved", "unscheduled",
     "auto_paused", "consent_expired",
+    # A LinkedIn/Indeed application moved onto the employer's own posting (R11).
+    "employer_matched",
+    # One LinkedIn guest-page enrichment attempt; the hourly budget counts these (R16).
+    "enrich_attempted",
 )
 # The ones the worker writes with its own grants (R50: INSERT on the ledger).
 WORKER_EVENT_TYPES = frozenset({"lease_claimed", "submit_clicked", "transition"})

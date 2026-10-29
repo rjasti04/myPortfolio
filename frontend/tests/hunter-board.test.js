@@ -250,6 +250,107 @@ describe('fit on the board cards (R17)', () => {
   });
 });
 
+/* R4-R6 (.claude/specs/2026-10-27-hunter-job-source-attribution.md): where
+   each job came from, on the board card and in the list table. */
+describe('job source attribution (R4-R6)', () => {
+  const sourced = () => [
+    app({ id: 's1', status: 'queued', title: 'Alerted', source: 'mail_alert', source_kind: 'job_alert', target: 'linkedin' }),
+    app({ id: 's2', status: 'queued', title: 'Bare', source: null, source_kind: null, target: null }),
+  ];
+
+  it('sourceLabel() prefers the via, then the source, else ""', () => {
+    assert.equal(labels.sourceLabel({ source: 'link', source_kind: 'paste' }), 'Pasted link');
+    assert.equal(labels.sourceLabel({ source: 'board', source_kind: null }), 'Job board');
+    assert.equal(labels.sourceLabel({ source: null, source_kind: null }), '');
+    assert.equal(labels.sourceLabel(null), '');
+    assert.equal(labels.sourceLabel({ source_kind: 'brand_new_via' }), 'Brand new via', 'an unknown code humanizes');
+  });
+
+  it('provenanceLabel() joins the via and the vendor, dropping an empty part', () => {
+    assert.equal(labels.provenanceLabel({ source: 'mail_alert', source_kind: 'job_alert', target: 'linkedin' }), 'Job alert email · LinkedIn');
+    assert.equal(labels.provenanceLabel({ source: 'search', target: null }), 'Saved search');
+    assert.equal(labels.provenanceLabel({ target: 'greenhouse' }), 'Greenhouse');
+    assert.equal(labels.provenanceLabel({}), '');
+  });
+
+  it('shows "{via} · {vendor}" on a card, and no source line when all three are missing', async () => {
+    const { root } = await mountHome(sourced(), { queued: 2 });
+    await toBoard(root);
+    const line = root.querySelector('.hunter-tile-btn[data-application-id="s1"] .hunter-tile-source');
+    assert.ok(line.classList.contains('hunter-tile-meta'));
+    assert.equal(line.textContent, 'Job alert email · LinkedIn');
+    assert.equal(root.querySelector('.hunter-tile-btn[data-application-id="s2"] .hunter-tile-source'), null);
+  });
+
+  it('puts a Source column right after Company in the list, with the same text or "—"', async () => {
+    const { root } = await mountHome(sourced(), { queued: 2 });
+    const table = root.querySelector('#hunter-board table');
+    const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent);
+    assert.equal(heads.indexOf('Source'), heads.indexOf('Company') + 1);
+    const at = heads.indexOf('Source');
+    const cellOf = (id) => table.querySelector(`tbody tr[data-key="${id}"]`).children[at];
+    assert.equal(cellOf('s1').textContent, 'Job alert email · LinkedIn');
+    assert.equal(cellOf('s1').dataset.label, 'Source');
+    assert.equal(cellOf('s2').textContent, '—');
+  });
+});
+
+/* R21, R22 (.claude/specs/2026-10-28-hunter-employer-match.md): where the
+   employer match took a job, on the card and in the list's Source cell. */
+describe('employer match attribution (R21, R22)', () => {
+  const matched = () => [
+    // Moved from LinkedIn onto the employer's Greenhouse posting.
+    app({ id: 'm1', title: 'Moved', source: 'board', source_kind: 'employer_match', target: 'greenhouse', found_on: 'linkedin', employer_match_state: null }),
+    // A late LinkedIn job the match found on the employer's Lever board.
+    app({ id: 'm2', title: 'Late', source: 'mail_alert', source_kind: 'job_alert', target: 'linkedin', employer_target: 'lever', employer_match_state: 'late' }),
+    app({ id: 'm3', title: 'Plain', source: 'link', source_kind: 'paste', target: 'linkedin', employer_match_state: 'no_match' }),
+  ];
+
+  it('employerLabel() reads found_on → target, else target → employer_target, else ""', () => {
+    assert.equal(labels.employerLabel({ target: 'greenhouse', found_on: 'linkedin' }), 'LinkedIn → Greenhouse (employer site)');
+    assert.equal(labels.employerLabel({ target: 'linkedin', employer_target: 'ashby' }), 'LinkedIn → Ashby (employer site)');
+    assert.equal(
+      labels.employerLabel({ target: 'greenhouse', found_on: 'indeed', employer_target: 'lever' }),
+      'Indeed → Greenhouse (employer site)',
+      'found_on wins'
+    );
+    assert.equal(labels.employerLabel({ target: 'linkedin', employer_match_state: 'no_match' }), '');
+    assert.equal(labels.employerLabel({ found_on: 'linkedin', target: null }), '');
+    assert.equal(labels.employerLabel(null), '');
+  });
+
+  it('pins the words of the two new maps', () => {
+    assert.equal(labels.EMPLOYER_MATCH_STATES.late, 'Also on the employer\'s site');
+    assert.equal(labels.EMPLOYER_MATCH_STATES.unchecked, 'Not checked yet');
+    assert.equal(Object.keys(labels.EMPLOYER_MATCH_STATES).length, 7);
+    assert.equal(labels.BOARD_ORIGINS.harvested, 'From a job you saw');
+    assert.equal(Object.keys(labels.BOARD_ORIGINS).length, 6);
+  });
+
+  it('adds the employer line to a card after the source line, and none when there is no move', async () => {
+    const { root } = await mountHome(matched(), { queued: 3 });
+    await toBoard(root);
+    const card = (id) => root.querySelector(`.hunter-tile-btn[data-application-id="${id}"]`);
+    const moved = card('m1').querySelector('.hunter-tile-employer');
+    assert.ok(moved.classList.contains('hunter-tile-meta'));
+    assert.equal(moved.textContent, 'LinkedIn → Greenhouse (employer site)');
+    assert.equal(moved.previousElementSibling, card('m1').querySelector('.hunter-tile-source'));
+    assert.equal(card('m2').querySelector('.hunter-tile-employer').textContent, 'LinkedIn → Lever (employer site)');
+    assert.equal(card('m3').querySelector('.hunter-tile-employer'), null);
+  });
+
+  it('puts the employer line in the Source cell after the source, keeping the plain text otherwise', async () => {
+    const { root } = await mountHome(matched(), { queued: 3 });
+    const table = root.querySelector('#hunter-board table');
+    const at = [...table.querySelectorAll('thead th')].map((th) => th.textContent).indexOf('Source');
+    const cellOf = (id) => table.querySelector(`tbody tr[data-key="${id}"]`).children[at];
+    const parts = [...cellOf('m1').querySelector('.hunter-source-cell').children].map((node) => node.textContent);
+    assert.deepEqual(parts, ['Found on the employer\'s site · Greenhouse', 'LinkedIn → Greenhouse (employer site)']);
+    assert.equal(cellOf('m3').textContent, 'Pasted link · LinkedIn');
+    assert.equal(cellOf('m3').querySelector('.hunter-tile-employer'), null);
+  });
+});
+
 /* R13, R14 (.claude/specs/2026-10-22-hunter-board-corrections.md): the
    un-apply confirm, and the Undo slot above the columns after a board move. */
 describe('corrections and undo on the board (R13, R14)', () => {

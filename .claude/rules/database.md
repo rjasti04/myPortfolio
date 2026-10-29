@@ -22,7 +22,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - `audit_events`: Security and operational audit trail.
 
 2. **Dedicated `hunter` Schema** (ADR-027):
-   - 27 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.
+   - 31 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.
    - Authoritative reference is `docs/DATABASE.md` (wins if models and docs disagree).
 
 ## Migration Invariants (ADR-014)

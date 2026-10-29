@@ -9,6 +9,9 @@
  *   "I have read this and accept it" box ticked and, when the server asks, a
  *   step-up (`PUT /hunter/portal-automation`). Disable needs neither. "Confirm
  *   again" appears once the consent is 5 days or less from lapsing, or has.
+ *   Under each applying vendor's switch, "Let Autonomous mode create employer
+ *   accounts" (spec 2026-10-28, R21) with its own consent text and expiry
+ *   (`PUT /hunter/portal-automation/autonomous`; on needs the step-up).
  * - `accountControls()`: on a Workday account, "Let Hunter sign in"
  *   (`bot_access_enabled`; turning it on goes through the step-up) and
  *   "Check application status daily" (`status_checks_enabled`) with the last
@@ -63,6 +66,15 @@ export function portalEntries(status) {
       consent_text: status.portal_consent_text || "",
       consent_version: status.portal_consent_version,
       consent_expires_at: status.portal_consent_expires_at || null,
+    });
+  }
+  if (entries.length && workday) {
+    // Autonomous account creation (spec 2026-10-28, R19) is only on the vendor list.
+    Object.assign(entries[0], {
+      autonomous_enabled: Boolean(workday.autonomous_enabled),
+      autonomous_consent_text: workday.autonomous_consent_text || "",
+      autonomous_consent_version: workday.autonomous_consent_version ?? null,
+      autonomous_expires_at: workday.autonomous_expires_at || null,
     });
   }
   for (const entry of listed) {
@@ -266,7 +278,79 @@ export function createPortal(ctx) {
       actions.appendChild(off);
     }
     body.append(actions, slot);
+    const autonomous = autonomousSwitch(entry, cardId);
+    if (autonomous) body.appendChild(autonomous);
     return node;
+  }
+
+  /**
+   * Spec 2026-10-28, R21: "Let Autonomous mode create employer accounts", under
+   * the vendor's own switch, with its own consent text and expiry. On goes
+   * through the step-up (`PUT /portal-automation/autonomous` with the version
+   * the server served); off needs nothing. It stays disabled while the vendor's
+   * own automation is not running, unless it is on, so it can always be turned off.
+   */
+  function autonomousSwitch(entry, cardId) {
+    if (!entry.autonomous_consent_text || entry.applies === false) return null;
+    const name = entry.label;
+    const suffix = entry.vendor === "workday" ? "" : `-${entry.vendor}`;
+    const id = `hunter-portal-autonomous${suffix}`;
+    const state = consentState(entry.autonomous_expires_at);
+    const on = Boolean(entry.autonomous_enabled) && state !== "expired";
+    const running = Boolean(entry.enabled && entry.available);
+    const wrap = el("div", "hunter-portal-autonomous");
+    wrap.dataset.vendor = entry.vendor;
+    wrap.appendChild(el("h4", "hunter-subtitle", "Autonomous accounts"));
+    const text = el("div", "hunter-consent-text", entry.autonomous_consent_text);
+    text.id = `${id}-text`;
+    text.tabIndex = 0;
+    text.setAttribute("role", "region");
+    text.setAttribute("aria-label", `${name} Autonomous account terms`);
+    wrap.appendChild(text);
+
+    let hint;
+    if (!running && !on) hint = `Turn on ${name} automation above first.`;
+    else if (entry.autonomous_enabled && entry.autonomous_expires_at) {
+      hint = `${state === "expired" ? "Consent expired" : "Consent valid until"} ${formatDate(entry.autonomous_expires_at)}.`;
+    } else if (entry.autonomous_enabled) hint = "Its wording changed: turn it on again to accept it.";
+    else hint = "Off: Autonomous mode leaves these applications for you to approve.";
+    const { row, box } = toggleRow("portal_autonomous", id, "Let Autonomous mode create employer accounts", hint, on);
+    box.setAttribute("aria-describedby", `${text.id} ${id}-hint`);
+    box.disabled = !running && !on;
+    wrap.appendChild(row);
+    const slot = el("div", "hunter-msg-slot");
+    wrap.appendChild(slot);
+
+    box.addEventListener("change", () =>
+      busy(box, async () => {
+        const wanted = box.checked;
+        showMessage(slot, "");
+        const result = await write(
+          () =>
+            send(`${API_BASE}/hunter/portal-automation/autonomous`, {
+              method: "PUT",
+              json: wanted
+                ? { vendor: entry.vendor, enabled: true, consent_version: entry.autonomous_consent_version }
+                : { vendor: entry.vendor, enabled: false },
+            }),
+          slot,
+          name
+        );
+        if (!result) {
+          box.checked = !wanted;
+          return;
+        }
+        await ctx.reload();
+        announce(
+          wanted
+            ? `Autonomous mode may now create ${name} accounts for 30 days.`
+            : `Autonomous mode will not create ${name} accounts.`,
+          "ok"
+        );
+        keepFocus(id, cardId);
+      })
+    );
+    return wrap;
   }
 
   /** Every offered vendor's card, Workday first. */

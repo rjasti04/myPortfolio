@@ -17,7 +17,7 @@ import { API_BASE } from "./analytics.js";
 import { authenticatedFetch } from "./auth.js";
 import { confirmAction } from "./confirm-dialog.js";
 import { showToast } from "./utils.js";
-import { DEFAULT_COLORS, getDerivedPalette, isHexColor } from "./theme-customizer.js";
+import { DEFAULT_COLORS, getDerivedPalette, isHexColor, randomPalette } from "./theme-customizer.js";
 import { applySiteTheme, parseSiteTheme } from "./site-theme.js";
 import { card, el, failureCard, formatDate, icon, skeleton } from "./admin-ui.js";
 
@@ -309,6 +309,10 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
     formNode.appendChild(previewNode);
 
     const actions = el("div", "admin-theme-actions");
+    const randomize = el("button", "admin-btn");
+    randomize.type = "button";
+    randomize.id = "admin-theme-randomize";
+    randomize.append(icon("wand-magic-sparkles"), el("span", "", "Randomize"));
     const reset = el("button", "admin-btn admin-btn--danger");
     reset.type = "button";
     reset.append(icon("rotate-left"), el("span", "", "Reset to built-in"));
@@ -316,8 +320,13 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
     const save = el("button", "admin-btn admin-btn--primary");
     save.type = "submit";
     save.append(icon("check"), el("span", "", "Save"));
-    actions.append(reset, save);
+    actions.append(randomize, reset, save);
     formNode.appendChild(actions);
+
+    const status = el("p", "sr-only");
+    status.id = "admin-theme-status";
+    status.setAttribute("role", "status");
+    formNode.appendChild(status);
 
     function validate(key) {
       const { hex, error } = fields[key];
@@ -347,15 +356,29 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       }
     }
 
+    function randomizeColours() {
+      const current = fields.primary.hex.value.trim();
+      const next = randomPalette(isHexColor(current) ? current : DEFAULT_COLORS.primary);
+      for (const [key] of COLORS) {
+        fields[key].hex.value = next[key].toUpperCase();
+        fields[key].picker.value = next[key].toLowerCase();
+        validate(key);
+      }
+      preview();
+      status.textContent =
+        `Randomised colours: primary ${next.primary}, secondary ${next.secondary}, accent ${next.accent}.`;
+    }
+
     formNode.addEventListener("submit", (event) => {
       event.preventDefault();
       submit();
     });
+    randomize.addEventListener("click", () => randomizeColours());
     reset.addEventListener("click", () => removeTheme());
 
     body.appendChild(formNode);
     root.replaceChildren(node);
-    form = { mode, fields, validate, preview, meta, reset, save };
+    form = { mode, fields, validate, preview, meta, randomize, reset, save };
     preview();
   }
 

@@ -4,15 +4,18 @@ DKIM-aligned sender only, with nothing of the body stored and nothing queued."""
 import json
 import uuid
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 
-from server.models.hunter import HunterApplication, HunterMailConnection, HunterMailMessage, HunterPosting
+from server.models.hunter import (
+    HunterApplication, HunterMailConnection, HunterMailMessage, HunterPosting, HunterProfile,
+)
 from server.models.user import User
-from server.services.hunter import mail_rules, mail_sync, postings
+from server.services.hunter import fetch, mail_rules, mail_sync, postings
 from server.services.hunter.fetch import FetchResult
-from tests.backend.hunter_helpers import db_session, make_account
+from tests.backend.hunter_helpers import Vendor, db_session, make_account, public_resolver
 
 TRUSTED = "mx.google.com"
 UUID = "5ac21346-8e0c-4494-8e7a-3eb92ff77902"
@@ -138,16 +141,43 @@ async def test_a_linkedin_alert_waits_for_text_and_is_never_fetched(async_client
 async def test_an_indeed_alert(async_client, fetched):
     account = await _setup(async_client, "alert-indeed")
     text = (
-        f"{SECRET_LINE}\nBackend Engineer - Acme\nhttps://www.indeed.com/rc/clk?jk=0123456789abcdef&from=ja\n"
+        # The greeting is its own paragraph; one "Title - Company" line above the
+        # URL is not a layout the hints read (spec 2026-10-28, R5), so no title.
+        f"{SECRET_LINE}\n\nBackend Engineer - Acme\nhttps://www.indeed.com/rc/clk?jk=0123456789abcdef&from=ja\n"
         "https://www.indeed.com/pagead/clk?mo=r&ad=sponsored\n"
     )
     result = await _process(account, alert("alert@indeed.com", "Backend Engineer jobs", text=text))
     assert result.action == "alert_ingested"
     [(posting, application)] = await _applications(account.user_id)
     assert posting.canonical_key == "indeed:0123456789abcdef"
+    assert posting.title is None and posting.company is None
     assert (application.status, application.block_reason) == ("needs_input", "jd_text_required")
     assert fetched == []
     _assert_no_body_stored([(posting, application)], await _messages(account.user_id))
+
+
+@pytest.mark.asyncio
+async def test_the_board_list_says_how_each_job_arrived(async_client, fetched):
+    """Source attribution R1: an alert's job and a pasted link list with their
+    posting's `source` / `source_kind`."""
+    account = await _setup(async_client, "alert-source")
+    text = f"{SECRET_LINE}\nhttps://www.indeed.com/rc/clk?jk=0123456789abcdef&from=ja\n"
+    assert (await _process(account, alert("alert@indeed.com", "Backend Engineer jobs", text=text))).action == "alert_ingested"
+    pasted = await async_client.post(
+        "/api/hunter/links", json={"url": "https://www.indeed.com/viewjob?jk=fedcba9876543210", "via": "paste"},
+        headers=account.headers,
+    )
+    assert pasted.status_code == 201, pasted.text
+
+    listed = await async_client.get("/api/hunter/applications", headers=account.headers)
+    assert listed.status_code == 200, listed.text
+    by_posting = {item["posting_id"]: (item["source"], item["source_kind"]) for item in listed.json()["items"]}
+    found = {posting.canonical_key: str(posting.id) for posting, _ in await _applications(account.user_id)}
+    assert by_posting == {
+        found["indeed:0123456789abcdef"]: ("mail_alert", "job_alert"),
+        found["indeed:fedcba9876543210"]: ("link", "paste"),
+    }
+    assert fetched == []
 
 
 @pytest.mark.asyncio
@@ -189,6 +219,38 @@ async def test_an_alert_signed_by_its_own_domain_but_not_a_job_board_ingests_not
     assert await _applications(account.user_id) == []
     assert await _messages(account.user_id) == []
     assert fetched == []
+
+
+@pytest.mark.asyncio
+async def test_job_hints_are_parsed_only_for_an_authenticated_alert(async_client, fetched, monkeypatch):
+    """The job-link parse runs on the alert path alone, after the DKIM and
+    sender checks: any other message, a spoofed alert or a stranger's never
+    pays for it."""
+    from server.services.hunter import alerts
+
+    calls = []
+    real = alerts.extract_jobs
+
+    def counting(*args, **kwargs):
+        calls.append(args[2])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(alerts, "extract_jobs", counting)
+    account = await _setup(async_client, "alert-parse-gate")
+    link = "https://www.linkedin.com/jobs/view/3912345678"
+    skipped = [
+        alert("no-reply@greenhouse.io", "Thank you for applying to Acme", text=f"We received it. {link}"),
+        alert("jobalerts-noreply@linkedin.com", "New jobs", text=link, dkim="attacker.example"),
+        alert("jobs@linkedin-careers.example", "Job alert: new jobs for you", text=link),
+        alert("jobalerts-noreply@linkedin.com", "New jobs", html_body=f'<a href="{link}">Engineer</a>',
+              dkim=False),
+    ]
+    for raw in skipped:
+        mail_rules.parse(raw, trusted_authserv_id=TRUSTED)
+        await _process(account, raw)
+    assert calls == []
+    await _process(account, alert("jobalerts-noreply@linkedin.com", "New jobs", text=f"{SECRET_LINE}\n{link}"))
+    assert calls == ["linkedin.com"]
 
 
 @pytest.mark.asyncio
@@ -247,3 +309,51 @@ async def test_the_alert_cap_stays_bounded(async_client, value):
     account = await _setup(async_client, "alert-bounds")
     res = await async_client.put("/api/hunter/profile", json={"jobs_per_day_alerts": value}, headers=account.headers)
     assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_enrich_retry_minutes_field_is_accepted_and_not_stored(async_client):
+    """R17, ADR-034: an older client's `enrich_retry_minutes` is accepted and
+    ignored - nothing reads it, so nothing writes it."""
+    account = await _setup(async_client, "alert-enrich-retry")
+    res = await async_client.put("/api/hunter/profile", json={"enrich_retry_minutes": 120}, headers=account.headers)
+    assert res.status_code == 200, res.text
+    async with db_session() as db:
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+    assert profile.enrich_retry_minutes == 60
+
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hunter_alerts"
+
+
+@pytest.mark.asyncio
+async def test_alert_hints_are_stored_without_fetching(async_client, monkeypatch):
+    """Spec 2026-10-28, R6: an alert's LinkedIn and Indeed jobs get the title,
+    company, company key and location the alert printed, and no request goes
+    to any host for them."""
+    vendor = Vendor()
+
+    async def through_the_mock(url, **kwargs):
+        return await fetch.guarded_get(url, transport=vendor.transport, resolver=public_resolver)
+
+    monkeypatch.setattr(postings, "guarded_get", through_the_mock)
+    account = await _setup(async_client, "alert-hints")
+    for name in ("linkedin_plain.eml", "indeed.eml"):
+        result = await _process(account, (FIXTURES / name).read_bytes())
+        assert (result.action, result.message_class) == ("alert_ingested", "job_alert"), name
+
+    assert vendor.requests == []
+    found = {posting.canonical_key: (posting, application) for posting, application in await _applications(account.user_id)}
+    assert len(found) == 6
+    posting, application = found["linkedin:3912345678"]
+    assert (posting.title, posting.company, posting.company_key, posting.locations) == (
+        "Backend Engineer", "Acme Payments", "acme-payments", ["Austin, TX (Hybrid)"]
+    )
+    assert application.company_key == "acme-payments"
+    assert (application.status, application.block_reason) == ("needs_input", "jd_text_required")
+    assert posting.jd_text is None and posting.resolution_state == "not_fetched"
+    posting, _ = found["indeed:fedcba9876543210"]
+    assert (posting.title, posting.company, posting.company_key, posting.locations) == (
+        "Platform Engineer (Python)", "Globex Corporation", "globex", ["Remote"]
+    )
+    assert all(p.title and p.company and p.company_key for p, _ in found.values())

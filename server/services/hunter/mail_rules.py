@@ -11,6 +11,15 @@ suggestion the user approves or declines.
 The one Phase-2 addition is the post-submit security code an ATS emails after
 a form is sent (R67): it is a `verification` mail too, but it belongs to the
 application being submitted, not to a portal account (`form_code_*` below).
+
+`job_hints` (spec 2026-10-28, R5) are the job links a job alert carries, each
+with the title, company and location printed beside it (`alerts.extract_jobs`).
+They are read from every href and text URL in the body, so the 50-link cap on
+`links` (kept for verification links) never hides a job link. They are read
+only when asked for - `mail_sync._ingest_alert` does, once the message is a
+DKIM-aligned alert from a known sender - so other mail pays nothing for them.
+Until then the raw body stays on `MailFacts`, bounded and in memory; the body
+itself is never stored.
 """
 
 import re
@@ -23,6 +32,8 @@ from email.utils import getaddresses, parsedate_to_datetime
 from typing import Iterable, Optional
 from urllib.parse import urlsplit
 
+from server.services.hunter import alerts
+from server.services.hunter.alerts import JobHint
 from server.services.hunter.links import company_key
 from server.services.hunter.mail_auth import dkim_aligned, organizational_domain
 
@@ -135,6 +146,15 @@ class MailFacts:
     provider_message_id: Optional[str] = None
     links: list[str] = field(default_factory=list)
     from_name: str = ""
+    # The raw body, bounded, for `job_hints` alone: in memory only, never stored or logged.
+    alert_html: Optional[str] = field(default=None, repr=False)
+    alert_text: Optional[str] = field(default=None, repr=False)
+
+    @property
+    def job_hints(self) -> list[JobHint]:
+        """The alert's job links with what it said about each (`alerts.extract_jobs`).
+        Parsed on each read: call it once, off the event loop, on the alert path."""
+        return alerts.extract_jobs(self.alert_html, self.alert_text, self.from_domain)
 
 
 def parse(
@@ -155,6 +175,7 @@ def parse(
     ) if address]
     body_part = message.get_body(preferencelist=("plain", "html"))
     body = ""
+    alert_html = alert_text = None
     if body_part is not None:
         try:
             body = body_part.get_content()
@@ -164,9 +185,11 @@ def parse(
             from server.services.hunter.postings import html_to_text
 
             links = re.findall(r'href="(https?://[^"]+)"', body)
+            alert_html = body[: alerts.MAX_BODY_CHARS]
             body = html_to_text(body)
         else:
             links = _URL.findall(body)
+            alert_text = body[: alerts.MAX_BODY_CHARS]
     else:
         links = []
     try:
@@ -188,6 +211,8 @@ def parse(
         provider_message_id=provider_message_id,
         links=links[:50],
         from_name=from_name[:200],
+        alert_html=alert_html,
+        alert_text=alert_text,
     )
 
 

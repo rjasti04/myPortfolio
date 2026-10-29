@@ -88,6 +88,13 @@ FORBIDDEN = frozenset({
     # A user's own Bedrock API keys (revision `x7a8b9c0d1e2`, ADR-030): sealed
     # credentials the worker never needs (ADR-028).
     "ai_keys",
+    # The employer match (spec 2026-10-28, revision A): which boards a user
+    # knows and the resolver's cache. Nothing the worker does reads them.
+    "user_boards", "company_lookups",
+    # The board directory (revision C): the operator's import runs. Nothing the worker does reads them.
+    "board_imports",
+    # The paid keyword search (revision D): its daily call counts. Nothing the worker does reads them.
+    "search_api_usage",
 })
 
 # Column-level grants say which columns the worker may write, not which values.

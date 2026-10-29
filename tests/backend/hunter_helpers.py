@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+import httpx
 import pyotp
 from typing import Optional
 from sqlalchemy import select
@@ -19,6 +20,35 @@ from server.models.user import User
 from tests.backend.helpers import register_verified_account
 
 PASSWORD = "Str0ngPassw0rd!"
+
+
+class Vendor:
+    """A MockTransport answering vendor APIs from a dict of routes.
+
+    A route is keyed by path (any method) or by `(METHOD, path)`, which wins;
+    an unknown one answers 404. Every request is recorded, so a test can say
+    what was fetched - or that nothing was."""
+
+    def __init__(self):
+        self.routes = {}
+        self.requests: list[httpx.Request] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        route = self.routes.get((request.method, request.url.path)) or self.routes.get(request.url.path)
+        return route(request) if route else httpx.Response(404, json={})
+
+    @property
+    def transport(self):
+        return httpx.MockTransport(self.handler)
+
+    def hits(self, path):
+        return [r for r in self.requests if r.url.path == path]
+
+
+async def public_resolver(_host):
+    """A stub DNS answer: every host is one public address."""
+    return ["93.184.216.34"]
 
 
 def unique_email(label: str) -> str:
@@ -262,3 +292,46 @@ async def insert_ai_key(
         db.add(row)
         await db.commit()
     return row.id
+
+
+async def make_linkedin_application(
+    user_id,
+    *,
+    status: str = "discovered",
+    title: str = "Senior Software Engineer",
+    company: Optional[str] = "Acme",
+    locations=("Austin, TX",),
+    apply_url: Optional[str] = None,
+    target: str = "linkedin",
+    job_id: Optional[str] = None,
+    created_at=None,
+    jd_text: Optional[str] = None,
+    posting_values: Optional[dict] = None,
+    **application_values,
+):
+    """A LinkedIn (or Indeed) posting and its application, as intake leaves
+    them, written straight to the database. Returns (posting_id, application_id)."""
+    from server.models.hunter import HunterApplication, HunterPosting
+    from server.services.hunter.common import utcnow
+    from server.services.hunter.links import company_key
+
+    job_id = job_id or str(uuid.uuid4().int)[:10]
+    key = f"linkedin:{job_id}" if target == "linkedin" else f"{target}:{uuid.uuid4().hex[:16]}"
+    posting_id, application_id = uuid.uuid4(), uuid.uuid4()
+    now = created_at or utcnow()
+    url = f"https://www.linkedin.com/jobs/view/{job_id}"
+    async with db_session() as db:
+        db.add(HunterPosting(
+            id=posting_id, user_id=user_id, canonical_key=key, source="link", source_kind="paste", target=target,
+            external_id=job_id, shared_url=url, canonical_url=url, apply_url=apply_url or url, title=title,
+            company=company, company_key=company_key(company), locations=list(locations), jd_text=jd_text,
+            first_seen_at=now, last_seen_at=now, created_at=now, **(posting_values or {}),
+        ))
+        await db.flush()
+        db.add(HunterApplication(
+            id=application_id, user_id=user_id, posting_id=posting_id, status=status, status_changed_at=now,
+            target=target, apply_url=apply_url or url, company_key=company_key(company), version=1,
+            **application_values,
+        ))
+        await db.commit()
+    return posting_id, application_id

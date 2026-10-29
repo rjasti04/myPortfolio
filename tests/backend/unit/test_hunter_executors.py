@@ -31,6 +31,15 @@ def test_a_vendor_form_is_a_form_bot_job(host, vendor):
     assert executor_for(vendor, f"https://{host.upper()}/acme/jobs/123") == FORM_BOT
 
 
+@pytest.mark.parametrize("url", [
+    "https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345",
+    "https://boards.eu.greenhouse.io/embed/job_app?for=acme&token=4012345",
+])
+def test_the_greenhouse_embed_form_is_a_form_bot_job(url):
+    """`board_registry.vendor_apply_url`'s Greenhouse form (spec 2026-10-28, R15)."""
+    assert executor_for("greenhouse", url) == FORM_BOT
+
+
 @pytest.mark.parametrize("target, url", [
     # An employer page embedding a vendor form is not the vendor's page.
     ("greenhouse", "https://careers.acme.com/jobs/123?gh_jid=123"),

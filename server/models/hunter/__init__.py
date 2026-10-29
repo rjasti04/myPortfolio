@@ -1,4 +1,4 @@
-"""The `hunter` schema's 27 tables (ADR-027, `docs/DATABASE.md`).
+"""The `hunter` schema's 31 tables (ADR-027, `docs/DATABASE.md`).
 
 Imported by `server/models/__init__.py` for the same load-bearing reason every
 model is: alembic only sees tables whose modules have been imported.
@@ -22,7 +22,15 @@ from server.models.hunter.mail import (
     HunterMailSenderRule,
 )
 from server.models.hunter.network import HunterContact, HunterContactInteraction
-from server.models.hunter.posting import HunterBoard, HunterPosting, HunterSearch
+from server.models.hunter.posting import (
+    HunterBoard,
+    HunterBoardImport,
+    HunterCompanyLookup,
+    HunterPosting,
+    HunterSearch,
+    HunterSearchAPIUsage,
+    HunterUserBoard,
+)
 from server.models.hunter.prep import HunterCompanyBrief, HunterInterviewSession
 from server.models.hunter.profile import HunterAnswer, HunterProfile
 from server.models.hunter.sponsor import HunterSponsorEmployer, HunterSponsorImport
@@ -58,6 +66,13 @@ HUNTER_MODELS = (
     HunterTranslation,
     # Own Bedrock API keys (ADR-030).
     HunterAIKey,
+    # Employer match (spec 2026-10-28, revision A).
+    HunterUserBoard,
+    HunterCompanyLookup,
+    # Board directory (spec 2026-10-28, revision C).
+    HunterBoardImport,
+    # Paid keyword search (spec 2026-10-28, revision D).
+    HunterSearchAPIUsage,
 )
 
 __all__ = [model.__name__ for model in HUNTER_MODELS] + ["HUNTER_MODELS"]

@@ -5,6 +5,7 @@ import json
 import uuid
 from datetime import timedelta
 from email.message import EmailMessage
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
@@ -21,7 +22,8 @@ from server.models.hunter import (
     HunterStatusSuggestion,
 )
 from server.models.user import User
-from server.services.hunter import mail_auth, mail_rules, mail_sync
+from server.services.hunter import alerts, mail_auth, mail_rules, mail_sync
+from server.services.hunter.mail_rules import JobHint
 from tests.backend.hunter_helpers import db_session, make_account, make_application, stub_converse
 
 TRUSTED = "mx.google.com"
@@ -663,3 +665,153 @@ async def test_a_mygreenhouse_code_must_name_mygreenhouse(async_client, model):
     assert (await _process(account, sign_in)).action == "code_stored"
     (code,) = await _codes_of(account_id)
     assert code.kind == "otp"
+
+
+# --- job-alert hints (spec 2026-10-28, R5) ---------------------------------------------------
+# `mail_rules.parse` reads each job link a job alert carries together with the
+# title, company and location printed beside it.
+
+ALERT_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hunter_alerts"
+
+
+def _parse_fixture(name: str) -> mail_rules.MailFacts:
+    return mail_rules.parse((ALERT_FIXTURES / name).read_bytes(), trusted_authserv_id=TRUSTED)
+
+
+def _alert_message(sender: str, *, text=None, html_body=None) -> bytes:
+    message = EmailMessage()
+    message["Authentication-Results"] = f"{TRUSTED}; dkim=pass header.i=@{sender.rsplit('@', 1)[1]} header.s=s1"
+    message["From"] = f"Alerts <{sender}>"
+    message["To"] = "ada@example.com"
+    message["Subject"] = "Your job alert"
+    message["Message-ID"] = "<hints@mail.example>"
+    if html_body is not None:
+        message.set_content(html_body, subtype="html")
+    else:
+        message.set_content(text)
+    return message.as_bytes()
+
+
+LINKEDIN = [
+    JobHint("https://www.linkedin.com/jobs/view/3912345678", "Backend Engineer", "Acme Payments",
+            "Austin, TX (Hybrid)"),
+    JobHint("https://www.linkedin.com/jobs/view/3912345679", "Senior Site Reliability Engineer",
+            "Globex Corporation", "United States (Remote)"),
+]
+
+
+def test_job_hints_linkedin_plain_digest():
+    facts = _parse_fixture("linkedin_plain.eml")
+    assert facts.dkim_aligned and mail_rules.classify(facts)[0] == "job_alert"
+    assert facts.job_hints == [
+        *LINKEDIN,
+        # One "Company · Location" line instead of two.
+        JobHint("https://www.linkedin.com/jobs/view/3912345680", "Staff Software Engineer, Payments", "Initech",
+                "Austin, TX"),
+    ]
+
+
+def test_job_hints_linkedin_html_digest():
+    """The logo anchor comes first and has no text; the title anchor names the
+    job, and the paragraph after it the company and location."""
+    facts = _parse_fixture("linkedin_html.eml")
+    assert facts.dkim_aligned and mail_rules.classify(facts)[0] == "job_alert"
+    assert facts.job_hints == [
+        *LINKEDIN,
+        JobHint("https://www.linkedin.com/jobs/view/3912345680", "Staff Software Engineer, Payments & Risk",
+                "Initech", "Austin, TX"),
+    ]
+    # The body is HTML-to-text for classification; no hint carries markup.
+    assert all("<" not in (hint.title or "") for hint in facts.job_hints)
+
+
+def test_job_hints_indeed_digest():
+    facts = _parse_fixture("indeed.eml")
+    assert facts.dkim_aligned and mail_rules.classify(facts)[0] == "job_alert"
+    assert facts.job_hints == [
+        JobHint("https://www.indeed.com/viewjob?jk=0123456789abcdef", "Backend Engineer", "Acme Payments",
+                "Austin, TX"),
+        # A salary line under "Company - Location" is not read as anything.
+        JobHint("https://www.indeed.com/viewjob?jk=fedcba9876543210", "Platform Engineer (Python)",
+                "Globex Corporation", "Remote"),
+        JobHint("https://www.indeed.com/viewjob?jk=00112233aabbccdd", "Data Engineer", "Initech", "Austin, TX 78701"),
+    ]
+
+
+def test_job_hints_survive_more_than_fifty_hrefs():
+    """The 50-link cap on `links` applies to verification links only: a
+    120-href digest whose job links come after 100 tracking links still gives
+    every job link, up to `alerts.MAX_LINKS`."""
+    tracking = "".join(f'<a href="https://www.linkedin.com/comm/feed/?midToken={n}">feed {n}</a>' for n in range(100))
+    jobs = "".join(
+        f'<a href="https://www.linkedin.com/comm/jobs/view/{3800000000 + n}/?trackingId={n}">Engineer {n}</a>'
+        f"<p>Acme {n} · Remote</p>"
+        for n in range(20)
+    )
+    facts = mail_rules.parse(
+        _alert_message("jobalerts-noreply@linkedin.com", html_body=f"<html><body>{tracking}{jobs}</body></html>"),
+        trusted_authserv_id=TRUSTED,
+    )
+    assert len(facts.links) == 50
+    assert [hint.url for hint in facts.job_hints] == [
+        f"https://www.linkedin.com/jobs/view/{3800000000 + n}" for n in range(20)
+    ]
+    assert facts.job_hints[19] == JobHint(
+        "https://www.linkedin.com/jobs/view/3800000019", "Engineer 19", "Acme 19", "Remote"
+    )
+
+    more = "".join(
+        f'<a href="https://www.linkedin.com/comm/jobs/view/{3700000000 + n}/">Job {n}</a>' for n in range(120)
+    )
+    facts = mail_rules.parse(_alert_message("jobalerts-noreply@linkedin.com", html_body=more), trusted_authserv_id=TRUSTED)
+    assert len(facts.job_hints) == alerts.MAX_LINKS
+
+
+def test_job_hints_are_bounded_and_stripped_of_control_characters():
+    title = "Backend\u0000 Engineer​‮ " + "x" * 400
+    company = "Acme\u0007 Payments" + "y" * 300
+    text = f"{title}\n{company}\nAustin,\u001b TX\nView job: https://www.linkedin.com/comm/jobs/view/3912345678/\n"
+    facts = mail_rules.parse(_alert_message("jobalerts-noreply@linkedin.com", text=text), trusted_authserv_id=TRUSTED)
+    [hint] = facts.job_hints
+    assert hint.title.startswith("Backend Engineer xxx") and len(hint.title) == alerts.TITLE_MAX
+    assert hint.company.startswith("Acme Payments") and len(hint.company) == alerts.FIELD_MAX
+    assert hint.location == "Austin, TX"
+    for value in (hint.title, hint.company, hint.location):
+        assert not any(ord(ch) < 32 or ch in "​‮\u007f" for ch in value)
+
+
+@pytest.mark.parametrize("text", [
+    # A greeting and one line: not title + "Company · Location".
+    "Hi Ada, these jobs match your profile\n\nBackend Engineer\nhttps://www.linkedin.com/jobs/view/3912345678\n",
+    # Two lines with no separator.
+    "Hi Ada\nNew jobs for you\nhttps://www.linkedin.com/jobs/view/3912345678\n",
+    # Text before the URL that is not a label.
+    "Backend Engineer\nAcme\nAustin, TX\nWe think you'd like https://www.linkedin.com/jobs/view/3912345678\n",
+    # The URL alone.
+    "https://www.linkedin.com/jobs/view/3912345678\n",
+], ids=["one-line", "two-lines", "prose-prefix", "bare"])
+def test_job_hints_unknown_plain_layout_is_url_only(text):
+    facts = mail_rules.parse(_alert_message("jobalerts-noreply@linkedin.com", text=text), trusted_authserv_id=TRUSTED)
+    assert facts.job_hints == [JobHint("https://www.linkedin.com/jobs/view/3912345678")]
+
+
+def test_job_hints_unknown_html_layout_is_url_only():
+    """An anchor whose text is an action ("View job") or a URL names nothing,
+    and nothing after it is read as its company."""
+    body = (
+        '<a href="https://www.linkedin.com/comm/jobs/view/3912345678/">View job</a><p>Acme</p>'
+        '<a href="https://www.linkedin.com/comm/jobs/view/3912345679/">https://www.linkedin.com/jobs/view/3912345679</a>'
+        "<p>Globex</p>"
+    )
+    facts = mail_rules.parse(_alert_message("jobalerts-noreply@linkedin.com", html_body=body), trusted_authserv_id=TRUSTED)
+    assert facts.job_hints == [
+        JobHint("https://www.linkedin.com/jobs/view/3912345678"),
+        JobHint("https://www.linkedin.com/jobs/view/3912345679"),
+    ]
+
+
+def test_job_hints_keep_extract_links_in_step():
+    body = (ALERT_FIXTURES / "linkedin_plain.eml").read_bytes().decode()
+    assert alerts.extract_links(None, body, "linkedin.com") == [
+        hint.url for hint in alerts.extract_jobs(None, body, "linkedin.com")
+    ]

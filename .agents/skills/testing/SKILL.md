@@ -22,16 +22,15 @@ Identify modified files and run the corresponding targeted tests first:
 
 Run the full suite before submitting PRs or completing significant features:
 
-1. **Frontend Full Gate**:
+1. **Frontend Full Gate** (`npm test` already builds `dist/` and checks bundle budgets via `scripts/tests/build.test.js`):
    ```bash
    npm run lint
    npm test
-   npm run build
    ```
 2. **Backend Full Gate**:
    ```bash
    ruff check server tests
-   PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
+   PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55
    ```
 3. **Database Migration Full Verification (CI Equivalent)**:
    Main session or CI only: `upgrade` and `downgrade` migrate whatever database

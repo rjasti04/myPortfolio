@@ -32,7 +32,6 @@
   --accent-fill: #d88d31;
   --accent-text: hsl(33, 68%, 30%);
   --accent-hover: hsl(33, 68%, 37.6%);
-  --accent: var(--accent-fill);
   --accent-soft: hsla(33, 68%, 52%, 0.15);
 
   --accent-mild: hsla(33, 68%, 52%, 0.58);
@@ -80,11 +79,6 @@
     color-mix(in srgb, var(--bg) 78%, transparent) 100%
   );
 
-  /* Mostly neutral slate with a measured third of the theme's accent hue. See
-     the `luminosity` note on `.site-backdrop::before` for why it is a mix and
-     not the accent itself. Read through `invert()` on this theme, so it is
-     tuned against the inverted result rather than against the raw file. */
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a);
   --text: #0f172a;
   --muted: #3f4b5a;
   --border: hsl(220, 39%, 11%, 0.13);
@@ -256,12 +250,7 @@
   --elev-3: var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07), 0 14px 32px -4px hsl(var(--shadow-ambient), 0.10);
   --elev-4: var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08), 0 24px 64px -6px hsl(var(--shadow-ambient), 0.13);
 
-  /* --glow-* lives on `body`, not here - see the note on that rule. */
-
-  /* Legacy aliases - 11 declarations still name these. */
-  --shadow-sm: var(--elev-2);
-  --shadow-md: var(--elev-2);
-  --shadow-xl: var(--elev-4);
+  /* --glow-* and legacy --shadow-* aliases live on `body`, not here - see the note on that rule. */
 
   /* ---- Backdrop blur -----------------------------------------------------
      Was 9 distinct radii across the glass surfaces. Four steps now. */
@@ -328,13 +317,13 @@
   --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05);
   --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg));
 
-  /* ---- Glass surfaces (built on the blur + elevation scales) ------------- */
-  --glass-light-shadow: var(--elev-2);
+  /* ---- Glass surfaces (built on the blur + elevation scales) -------------
+     --glass-light-shadow and --glass-dark-shadow live on `body` so they track
+     body.dark-theme's --elev-* overrides (TOK-1). */
   /* 0.7 let the light page bleed through enough to drop terminal text to
      4.36:1. A terminal should read as a solid surface anyway. */
   --glass-dark-bg: rgba(15, 23, 42, 0.86);
   --glass-dark-border: rgba(255, 255, 255, 0.12);
-  --glass-dark-shadow: var(--elev-3);
 
   /* ---- Sheen: the specular layer on glass ------------------------------
      What makes a floating surface read as glass is its lit edge. That edge
@@ -506,10 +495,10 @@
    640/641 and 768/769 pairs that overlapped at the boundary pixel.
    -------------------------------------------------------------------- */
 
-/* Mobile-specific design tokens */
+/* Mobile-specific design tokens (--header-height: 52px lives in the <=640px
+   responsive block after the <=1150px override so it is not shadowed, TOK-3) */
 @media (width <=640px) {
   :root {
-    --header-height: 52px;
     --min-touch-target: 48px;
   }
 }
@@ -682,7 +671,21 @@ body {
      body.dark-theme or the customiser, so the experience role titles and the
      auth modal stayed dark amber on the dark ground and ignored a recoloured
      palette entirely. */
+  --accent: var(--accent-fill);
   --primary-strong: var(--accent-text);
+
+  /* Mostly neutral slate with a measured third of the theme's accent hue.
+     Declared on body so it tracks the customiser's --accent-text writes
+     in light mode as well as body.dark-theme (TOK-2). */
+  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a);
+
+  /* Legacy elevation aliases, resolved on body so they pick up body.dark-theme's
+     --elev-* redeclarations (TOK-1). */
+  --shadow-sm: var(--elev-2);
+  --shadow-md: var(--elev-2);
+  --shadow-xl: var(--elev-4);
+  --glass-light-shadow: var(--elev-2);
+  --glass-dark-shadow: var(--elev-3);
 
   /* Referenced by auth-modal.css; previously undefined, so its Catppuccin
      fallback rendered instead of this palette. Here rather than on :root for
@@ -1678,7 +1681,6 @@ body:not(.dark-theme) .token-number {
   color: #7c3aed;
 }
 
-/* NOTE: .code-copy-btn is also declared in OVERLAYS, RIPPLE & SCROLL-TO-TOP - change both. */
 .code-copy-btn {
   position: absolute;
   top: 8px;
@@ -1705,13 +1707,13 @@ body:not(.dark-theme) .token-number {
 
 .code-copy-btn:hover {
   background: var(--accent-fill);
-  color: #ffffff;
+  color: var(--on-accent);
   transform: translateY(-1px);
 }
 
 .code-copy-btn.copied {
   background: var(--color-success-fill);
-  color: #ffffff;
+  color: var(--on-error);
 }
 
 .customizer-content {
@@ -6013,6 +6015,14 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background-size: 10px 10px;
 }
 
+body.dark-theme .input-wrapper input:not(:placeholder-shown):valid {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%2334d399' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
+}
+
+body.dark-theme .input-wrapper input:not(:placeholder-shown):invalid {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' fill='%23fb7185' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23fb7185' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
+}
+
 .input-icon {
   position: absolute;
   right: 12px;
@@ -6272,7 +6282,7 @@ body.dark-theme .skill-group:hover {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
-.btn:hover:not(:disabled)::before {
+.btn:hover:not(:disabled):not([aria-disabled="true"])::before {
   animation: sheen-sweep var(--motion-slow) var(--ease-standard) forwards;
 }
 
@@ -6286,11 +6296,11 @@ body.dark-theme .skill-group:hover {
   }
 }
 
-.btn:hover:not(:disabled)::after {
+.btn:hover:not(:disabled):not([aria-disabled="true"])::after {
   opacity: 1;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--accent-hover);
   color: var(--on-accent-hover);
   box-shadow: var(--glow-lg);
@@ -7751,6 +7761,10 @@ header.scrolled .logo-text:hover {
 }
 
 @media (width <=640px) {
+  :root {
+    --header-height: 52px;
+  }
+
   .header-left {
     gap: 8px;
   }
@@ -9348,6 +9362,10 @@ section:focus {
   transform-origin: bottom right;
 }
 
+.chat-dialog:not(.hidden) {
+  animation: slide-fade-in var(--motion-medium) var(--ease-enter);
+}
+
 .chat-dialog.hidden {
   opacity: 0;
   transform: scale(0.98);
@@ -9813,8 +9831,8 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
 }
 
 .update-refresh-btn {
-  background: var(--on-accent-inverse);
-  color: var(--accent-text);
+  background: var(--on-accent);
+  color: var(--accent-fill);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;
@@ -10876,7 +10894,7 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
 }
 
 .act-search input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent-fill);
   box-shadow: var(--glow-ring);
 }
@@ -13000,6 +13018,7 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 }
 
 .ai-input-form:focus-within {
+  outline: 2px solid transparent;
   border-color: var(--accent-fill);
   box-shadow: var(--elev-2), var(--glow-ring);
 }
@@ -13907,49 +13926,32 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   font-size: var(--text-body-sm);
 }
 
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
 .shortcut-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
   background: var(--accent-soft);
   color: var(--accent-text);
   border: 1px solid var(--accent-mild);
+  box-shadow: var(--glass-rim);
   padding: 4px 10px;
-  border-radius: 6px;
-  font-family: monospace;
-  font-weight: bold;
+  border-radius: var(--radius-xs);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: var(--weight-bold);
+  text-align: center;
 }
 
 .close-overlay-btn {
   position: absolute;
   top: 16px;
   right: 16px;
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: var(--text-xl);
-  transition: color var(--motion-fast) var(--ease-standard);
-}
-
-.close-overlay-btn:hover {
-  color: var(--accent-text);
-}
-
-/* NOTE: .code-copy-btn is also declared in CODE BLOCKS & SYNTAX HIGHLIGHTING - change both. */
-.code-copy-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  background: transparent;
-  border: none;
-  color: var(--code-action);
-  cursor: pointer;
-  z-index: 5;
-  transition: color var(--motion-fast) var(--ease-standard);
-  padding: 0;
-  font-size: var(--text-2xs);
-}
-
-.code-copy-btn:hover {
-  color: var(--code-action-hover);
 }
 
 /* Ripple Effect */

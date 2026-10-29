@@ -13,11 +13,18 @@ Antigravity PreToolUse hook enforcing repository safety guards:
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import sys
 from pathlib import Path
+
+FILE_EDIT_TOOLS = (
+    "write_file",
+    "edit_file",
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+)
 
 
 def get_allowed_egress(root: Path) -> set[str]:
@@ -53,7 +60,13 @@ def check_spa_egress(content: str, rel_path: str, allowed: set[str]) -> str | No
 
 
 def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str]) -> dict:
-    target_raw = args.get("TargetFile") or args.get("file_path") or args.get("path") or ""
+    target_raw = (
+        args.get("Path")
+        or args.get("TargetFile")
+        or args.get("file_path")
+        or args.get("path")
+        or ""
+    )
     if not target_raw:
         return {"decision": "allow"}
 
@@ -69,7 +82,7 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
     # 1. Alembic Migration Immutability
     if rel.startswith("server/alembic/versions/") and rel.endswith(".py"):
         # Any replace/edit or overwrite of an existing file is forbidden
-        if name in ("replace_file_content", "multi_replace_file_content") or target.exists():
+        if name in ("edit_file", "replace_file_content", "multi_replace_file_content") or target.exists():
             return {
                 "decision": "deny",
                 "reason": f"Alembic migrations are immutable once written. '{rel}' cannot be modified. Create a new Alembic revision instead.",
@@ -106,6 +119,8 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
     )
     if is_spa_guarded:
         content_pieces = [
+            args.get("Content") or "",
+            args.get("Replacement") or "",
             args.get("CodeContent") or "",
             args.get("ReplacementContent") or "",
         ]
@@ -185,7 +200,7 @@ def check_shell_command(cmd: str) -> dict:
     return {"decision": "allow"}
 
 
-def main():
+def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
@@ -198,10 +213,11 @@ def main():
     args = tool_call.get("args") or {}
 
     workspace_paths = payload.get("workspacePaths") or []
-    root = Path(workspace_paths[0]).resolve() if workspace_paths else Path.cwd().resolve()
+    default_root = Path(__file__).resolve().parents[2]
+    root = Path(workspace_paths[0]).resolve() if workspace_paths else default_root
     allowed_egress = get_allowed_egress(root)
 
-    if name in ("write_to_file", "replace_file_content", "multi_replace_file_content"):
+    if name in FILE_EDIT_TOOLS:
         res = check_file_edit(name, args, root, allowed_egress)
         print(json.dumps(res))
         return

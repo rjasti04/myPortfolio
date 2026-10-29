@@ -662,12 +662,13 @@ gates every step that widens what software may do on the user's behalf, each
 spending it last, after every other check, so a refusal costs none: turning an
 automatic mode on (`PUT /profile`, a search's mode override, or the consent
 refresh `POST /automation/confirm`), resuming a paused automation, enabling
-Workday automation (`PUT /portal-automation`) and enabling bot access on a
+Workday automation (`PUT /portal-automation`), enabling a vendor's Autonomous
+account creation (`PUT /portal-automation/autonomous`) and enabling bot access on a
 portal account. Saving your own Bedrock API key (`POST /hunter/ai-keys`) needs
 one too, since it decides where the user's resumes and job descriptions are
 sent: there the grant is a route dependency, checked and spent before the
-request's other refusals. Narrowing is free: pausing, unscheduling, disabling Workday and
-turning bot access off need none.
+request's other refusals. Narrowing is free: pausing, unscheduling, disabling Workday or an
+Autonomous opt-in and turning bot access off need none.
 
 **Vault.**
 
@@ -749,7 +750,10 @@ turning bot access off need none.
   board, and without the second test anyone could fill the apply list. Hunter
   takes the job links out of the body in memory (at most 25 a message), unwraps a
   click-tracking link only where the destination sits in the link itself, and
-  never follows one. The body is not stored, and the daily
+  never follows one. The title, company and location printed beside each link
+  are read from the layout as hints (`alerts.extract_jobs`; title ≤ 300 and the
+  others ≤ 200 characters, control characters stripped), so an alert job needs
+  no LinkedIn or Indeed request to be stored and matched. The body is not stored, and the daily
   `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` caps what alerts and board polls together
   may create.
 - **Minimisation.** Mail that matches nothing stores nothing. A kept row has a
@@ -768,8 +772,10 @@ script.
 
 | Destination | Why | Guard |
 | :--- | :--- | :--- |
-| `boards-api.greenhouse.io`, `api.lever.co`, `api.eu.lever.co`, `api.ashbyhq.com`, `api.smartrecruiters.com`, `*.myworkdayjobs.com`, `*.myworkdaysite.com`, `*.icims.com`, `*.taleo.net` | The job description behind a shared link; and, for the first four, the public list API a board poll reads (`services/hunter/discovery.py`, one conditional GET per due board) | `services/hunter/fetch.py`, for both: https on 443 only and no credentials in the URL; every resolved address must be public (private, loopback, link-local - `169.254.169.254` among them - multicast, reserved and CGNAT refused; a mapped or NAT64 address is judged by the IPv4 address it reaches, and 6to4 and Teredo are refused); the connection is pinned to the checked address, so DNS rebinding cannot redirect it; at most 3 redirects, each re-checked; 2 MB on the wire and again once decoded, so a compressed body cannot inflate past the cap; 10 s |
-| `www.linkedin.com/jobs-guest/jobs/api/jobPosting/*` | One public guest GET per link | The same guard. A 999, 429, 403 or sign-in wall ends it with no retry. `indeed.com` is never fetched |
+| `boards-api.greenhouse.io`, `api.lever.co`, `api.eu.lever.co`, `api.ashbyhq.com`, `api.smartrecruiters.com`, `*.myworkdayjobs.com`, `*.myworkdaysite.com`, `*.icims.com`, `*.taleo.net` | The job description behind a shared link; for the first four, the public list API a board poll reads (`services/hunter/discovery.py`, one conditional GET per due board, including the directory sweep's polls of imported boards, ADR-034 Phase C, held to `HUNTER_DIRECTORY_SWEEP_PER_HOUR` and off by default); and, with `HUNTER_EMPLOYER_MATCH_ENABLED` (ADR-034), the employer match's reads of the same Greenhouse, Lever and Ashby APIs: one listing GET per candidate board per pass (Greenhouse without `content=true`), and the resolver's probes of `boards-api.greenhouse.io/v1/boards/{t}`, `api.lever.co/v0/postings/{t}?mode=json&limit=1` and `api.ashbyhq.com/posting-api/job-board/{t}` for at most 3 slugs per company, each checked against `BOARD_TOKEN_PATTERN` (`services/hunter/board_resolver.py`) | `services/hunter/fetch.py`, for both: https on 443 only and no credentials in the URL; every resolved address must be public (private, loopback, link-local - `169.254.169.254` among them - multicast, reserved and CGNAT refused; a mapped or NAT64 address is judged by the IPv4 address it reaches, and 6to4 and Teredo are refused); the connection is pinned to the checked address, so DNS rebinding cannot redirect it; at most 3 redirects, each re-checked; 2 MB on the wire and again once decoded, so a compressed body cannot inflate past the cap; 10 s. The resolver adds no host: its probes are held to `HUNTER_RESOLVER_PROBES_PER_HOUR` (60) across all users, counted in `hunter.company_lookups`, every answer is cached there for `HUNTER_COMPANY_LOOKUP_TTL_DAYS` (30), and a 429 from any vendor ends the pass's resolving |
+| `POST https://{host}/wday/cxs/{tenant}/{site}/jobs` on `*.myworkdayjobs.com` or `*.myworkdaysite.com` | Hunter's only POST (ADR-034, Phase B), and only while `HUNTER_WORKDAY_DISCOVERY_ENABLED` is on: a followed Workday career site's public job search, which has no GET. A board poll sends `{appliedFacets: {}, limit: 20, offset, searchText}` (the search's roles, at most 100 characters) in at most `HUNTER_WORKDAY_MAX_PAGES` (5, never above 10) POSTs per poll, shared by its search texts, then reads each new match's description with the existing job GET, at most `HUNTER_WORKDAY_JD_PER_POLL` (10, never above 50) per poll, and only for a Workday link on a Workday host; the employer match sends one page for a LinkedIn job's title, to a site the user already follows | `fetch.guarded_post_json`: refused (`post_not_allowed`) unless the URL passes `host_allowed`, its host ends in one of the two Workday suffixes with a label before it, its path matches `^/wday/cxs/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/jobs$`, and it contains no `?` or `#`; the body is UTF-8 JSON, and over 1 KB of the bytes sent is refused (`post_body_too_large`), as is one with no UTF-8 form (`post_body_unencodable`); any 3xx is refused (`redirect_refused`), never followed, and `_guarded` refuses a body on any request that would follow redirects; otherwise the same pinning, public-address check, 2 MB cap and 10 s as a GET. Tenant, site and host come from a `boards` row and are re-checked before the URL is built; a tenant is never guessed - a Workday board exists only because a user shared, saw or added a link to it |
+| `GET https://jsearch.p.rapidapi.com/search` | The paid keyword search (JSearch on RapidAPI, ADR-034 Phase D, `services/hunter/job_search_api.py`), only while `HUNTER_JOB_SEARCH_API_KEY` is set and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` is above 0: at most once a local day for each staff search that opts in (`use_search_api`) and names a role. It sends `query` (the search's roles joined by ` OR `, ` in ` and its first location, at most 200 characters), `page=1`, `num_pages=1`, `date_posted=3days`, and the key in `X-RapidAPI-Key` with `X-RapidAPI-Host` | Not on `fetch.host_allowed`'s list: `guarded_get` reaches it only with extra headers, which it accepts for this host and the exact path `/search` alone (https, port 443, no credentials or fragment), only `X-RapidAPI-*` names with printable-ASCII values of 1 to 512 characters, and with any 3xx refused (`redirect_refused`), so the key never follows a `Location`. Otherwise the GET's pinning, size and time caps. Each call is reserved first against the global per-UTC-day cap in `hunter.search_api_usage`, a failed one included; the key is never logged or returned |
+| `www.linkedin.com/jobs-guest/jobs/api/jobPosting/*` | One public guest GET per link; from the same GET, the page's offsite apply link, which the employer match may take as a direct twin (ADR-034); and enrichment's one attempt per job (`services/hunter/enrichment.py`) | The same guard and Hunter's own `fetch.USER_AGENT`. A 999, 429, 403 or sign-in wall ends it with no retry, and ends an enrichment sweep. The offsite apply link is parsed, never fetched or followed, and only a link that classifies to a known vendor is kept, rebuilt from that classification rather than stored raw. An alert job gets this GET only after the match, at most once; enrichment makes at most `HUNTER_ENRICH_PER_HOUR` (30) attempts an hour. `indeed.com` is never fetched |
 | AWS KMS | Seal and open | The instance role, scoped by key and encryption context (`docs/OPERATIONS.md`) |
 | `oauth2.googleapis.com`, `gmail.googleapis.com` | Token exchange, refresh and revoke; read-only Gmail | Fixed URLs |
 | `login.microsoftonline.com`, `graph.microsoft.com` | Token exchange and refresh; read-only Outlook mail (`Mail.Read`) | Fixed URLs; a delta `nextLink` or `deltaLink` is followed only if it points back at Graph |
@@ -1043,6 +1049,39 @@ neither roles nor this attack, and the Python layer enforces the same rules.
   `EVENT_DETAIL_KEYS` rule that details hold only ids, levels and codes
   (`STRUCTURED_DETAIL_KEYS`); it is the user's own text, returned only to them
   in the application detail and rendered through `textContent`.
+- **Autonomous portal approvals (ADR-034).** A portal-vendor job has no form
+  executor, so `auto_strong` and `auto_all` always leave it to the user.
+  Autonomous mode alone may approve one and route it through its portal account
+  as a user's approval would: `scheduled (portal_bot)` when the account is
+  usable, else `awaiting_verification (portal_account_pending)` until the account
+  is `active`. That includes creating the account. It needs the vendor's own
+  portal automation available (the operator switch, its opt-in and live consent)
+  **and** a second per-vendor opt-in, "Let Autonomous mode create employer
+  accounts", set with `PUT /hunter/portal-automation/autonomous`. That opt-in has
+  its own consent text and version, needs a step-up spent last, lasts 30 days,
+  and is dropped when the vendor's portal automation is disabled or re-enabled
+  after its consent lapsed. Each change is audited as
+  `hunter.portal.autonomous_changed`. An approval that would create an account is
+  skipped once `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` (3) `bot_created` accounts
+  were created in the previous rolling 24 hours, counted from the
+  `hunter.vault.account_created` audit rows. A forgotten account brought back
+  counts, so forgetting one buys no extra allowance.
+- **Employer match (ADR-034).** A LinkedIn or Indeed job reaches automation
+  only once it has been found again on the employer's own ATS, and a wrong match
+  would apply to the wrong employer. So a Greenhouse board's name must key to
+  the company. A guessed or followed Lever or Ashby board needs a unique title
+  match, compatible locations and the company named in the job's description. A
+  direct twin from LinkedIn's offsite apply link counts only when its board is
+  already followed from another job, its company keys to the LinkedIn company,
+  or its description names it. A Workday tenant is never guessed: with
+  `HUNTER_WORKDAY_DISCOVERY_ENABLED` on, only a Workday site the user already
+  follows unmuted is searched, by the job's title, and a twin there still needs
+  a unique title match with compatible locations. Only an
+  application before tailoring is moved, by a compare-and-set on its version
+  and status; an already-tailored one waits for "Switch to employer site".
+  `POST /hunter/applications/{id}/employer-switch` and
+  `PUT /hunter/portal-automation/autonomous` sit on the `require_superuser`
+  routers and touch only the caller's own rows (another user's id is 404).
 - **Auto-pause.** Three worker outcomes in a row from the anomaly set
   (`adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`,
   `confirmation_missing`, `captcha_present`, `login_wall`,
@@ -1110,7 +1149,25 @@ guard. The URL is built from a board token re-checked against the schema's
 pattern, so it can name only a path segment; the only request headers added are
 the two conditional validators, printable ASCII and bounded. A failing board
 backs off `min(6 h x 2^n, 24 h)` and is disabled on the tenth failure in a row.
-At most 500 listed jobs are considered per poll.
+At most 500 listed jobs are considered per poll. The board directory adds no
+host: its operator import reads a local file and makes no request, and the
+sweep that polls its boards is off until `HUNTER_DIRECTORY_SWEEP_PER_HOUR` is
+above 0, then capped at that many polls an hour (at most 600).
+
+**Keyword search (ADR-034, Phase D).** JSearch is a third-party paid provider,
+and the one Hunter egress that carries an operator credential to a host outside
+the vendors' own. What leaves the server is the search terms only - an
+opted-in search's roles and first location - with no user id, email, name,
+resume or application data, and the key as a header. Its results are untrusted
+like any job description: each is matched against the search's criteria; a
+vendor job is taken only once its own ATS has described it, so its text,
+company and form are the ATS's and never JSearch's (an auto mode would
+otherwise apply with a third party's description); an apply link is kept only
+if it is https, at most 2048 characters and free of
+credentials, whitespace and control characters, and a LinkedIn or Indeed link
+is never fetched - its result waits for the employer match. Logs carry the
+provider, search id, status, counts and the URL without its query string, never
+the key, the query or the job text.
 
 **Logging.** Each secret Hunter handles is passed to
 `logging_config.register_secret` as soon as it is read or generated, and the
@@ -1297,7 +1354,20 @@ Before merging anything that touches these areas:
       it outside a step-up route served `no-store`.
 - [ ] **New outbound host for Hunter?** Add it to the allowlist in
       `services/hunter/fetch.py` (or `HUNTER_IMAP_ALLOWED_HOSTS`) and to the
-      egress table above; the browser stays on `connect-src 'self'`.
+      egress table above; the browser stays on `connect-src 'self'`. A new
+      caller or path on an allowed host (as the resolver's probes are) goes
+      through `fetch.guarded_get` with a budget, and into the table too.
+      Hunter's one POST is `fetch.guarded_post_json`, held to Workday's job
+      search path; any other method or path is a new egress decision, not a
+      widening of that one. Extra request headers are `guarded_get`'s
+      `jsearch_allowed` path only (one host, `/search`, `X-RapidAPI-*`, no
+      redirect); a credential for another provider is a new decision too, and
+      goes on the worker's `FORBIDDEN_VARIABLES`.
+- [ ] **Widening what the autopilot may approve?** Name the apply mode it is
+      limited to, give it its own consent text and version and a step-up, and
+      cap anything it creates (Autonomous account creation is capped by
+      `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY`). A rule that could send an
+      application to the wrong employer needs the employer match's proofs.
 - [ ] **New Hunter mail rule?** Anything that changes state or reads a code
       must require a DMARC-aligned DKIM pass, and credential or sensitive mail
       must never reach Bedrock. A new job-alert sender goes in

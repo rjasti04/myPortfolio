@@ -22,10 +22,22 @@ indeed.com URL is never fetched at all. Hunter never signs in to either.
 A company brief may read one page summary from Wikipedia's REST API
 (`en.wikipedia.org/api/rest_v1/page/summary/...`, R115); the rest of that host
 stays refused.
+
+The one POST (`guarded_post_json`, spec 2026-10-28, R27) is a Workday career
+site's public job search, `/wday/cxs/{tenant}/{site}/jobs` on a Workday host
+only, with a JSON body of at most 1 KB. It is never redirected: any 3xx is
+refused. Otherwise it runs under the same pinning, size and time caps as a GET.
+
+The paid keyword search (R34) is a GET of `jsearch.p.rapidapi.com/search`,
+the only request that carries extra headers - RapidAPI's key and host. That
+host is not on the allowlist: `guarded_get` reaches it only with those
+headers, and never follows a redirect there, so the key goes to no other host.
 """
 
 import asyncio
 import ipaddress
+import json
+import re
 import socket
 import zlib
 from dataclasses import dataclass
@@ -52,6 +64,18 @@ LINKEDIN_GUEST_PATH = "/jobs-guest/jobs/api/jobPosting/"
 WIKIPEDIA_HOST = "en.wikipedia.org"
 WIKIPEDIA_SUMMARY_PATH = "/api/rest_v1/page/summary/"
 NEVER_FETCHED = ("indeed.com",)
+# The only POST (R27): a Workday career site's job search.
+WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
+WORKDAY_SEARCH_PATH = re.compile(r"^/wday/cxs/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/jobs$")
+MAX_POST_BODY_BYTES = 1024
+# The paid keyword search (R34): its one path, and the only request headers a
+# guarded GET may add beyond the conditional ones - names starting
+# `X-RapidAPI-`, printable ASCII values of at most HEADER_VALUE_MAX_CHARS.
+JSEARCH_HOST = "jsearch.p.rapidapi.com"
+JSEARCH_PATH = "/search"
+KEY_HEADER_PREFIX = "x-rapidapi-"
+HEADER_VALUE_MAX_CHARS = 512
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
 TIMEOUT_SECONDS = 10.0
@@ -99,6 +123,8 @@ class FetchResult:
 # it conditional. A value is printable ASCII, bounded, or it is dropped.
 CONDITIONAL_HEADERS = ("If-None-Match", "If-Modified-Since")
 VALIDATOR_MAX_CHARS = 255
+# What a request that follows redirects may send beyond the client's defaults.
+_REDIRECTABLE_HEADERS = frozenset({"accept", *(name.lower() for name in CONDITIONAL_HEADERS)})
 
 
 def _validator(value: Optional[str]) -> Optional[str]:
@@ -201,11 +227,27 @@ async def system_resolver(host: str) -> list[str]:
     return sorted({info[4][0] for info in infos})
 
 
-async def check_destination(url: str, resolver: Resolver) -> list[str]:
-    """The checked public addresses for `url`, or FetchRefused."""
+def jsearch_allowed(url: str) -> bool:
+    """Whether `url` is the JSearch search endpoint (R34): https on 443, no
+    credentials or fragment, `/search` on `JSEARCH_HOST` and nothing else."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password or parts.fragment or "#" in url:
+        return False
+    try:
+        if parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    return _host(url) == JSEARCH_HOST and parts.path == JSEARCH_PATH
+
+
+async def check_destination(url: str, resolver: Resolver, allowed: Callable[[str], bool] = host_allowed) -> list[str]:
+    """The checked public addresses for `url`, or FetchRefused. `allowed` is
+    the allowlist the URL is held to: `host_allowed`, or `jsearch_allowed`
+    for the keyword search."""
     if never_fetched(url):
         raise FetchRefused("never_fetched")
-    if not host_allowed(url):
+    if not allowed(url):
         raise FetchRefused("host_not_allowed")
     try:
         addresses = await resolver(_host(url))
@@ -261,34 +303,40 @@ def pinned_transport(resolver: Resolver) -> httpx.AsyncHTTPTransport:
     return transport
 
 
-async def guarded_get(
+async def _guarded(
+    method: str,
     url: str,
     *,
-    transport: Optional[httpx.AsyncBaseTransport] = None,
-    resolver: Optional[Resolver] = None,
-    accept: str = "application/json, text/html;q=0.9",
-    conditional: Optional[dict[str, Optional[str]]] = None,
+    transport: Optional[httpx.AsyncBaseTransport],
+    resolver: Resolver,
+    headers: dict[str, str],
+    content: Optional[bytes] = None,
+    follow_redirects: bool = True,
+    allowed: Callable[[str], bool] = host_allowed,
 ) -> FetchResult:
-    """GET `url` under every rule in the module docstring. `conditional` may
-    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
-    resolver = resolver or system_resolver
-    extra = {
-        name: checked
-        for name, value in (conditional or {}).items()
-        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
-    }
+    """One guarded request: every hop checked against the allowlist (`allowed`)
+    and the resolver, the connection pinned, the body capped, the whole under
+    the timeout. With `follow_redirects` off, any 3xx is refused. A body is
+    never sent with redirects on, so no 307/308 can carry it to another hop;
+    nor is any header but the defaults and the conditional ones."""
+    if content is not None and follow_redirects:
+        raise ValueError("a request with a body must not follow redirects")
+    if follow_redirects and {name.lower() for name in headers} - _REDIRECTABLE_HEADERS:
+        raise ValueError("a request with extra headers must not follow redirects")
 
     async def run() -> FetchResult:
         async with httpx.AsyncClient(
             transport=transport or pinned_transport(resolver),
             follow_redirects=False,
             timeout=httpx.Timeout(TIMEOUT_SECONDS),
-            headers={"User-Agent": USER_AGENT, "Accept": accept, "Accept-Encoding": "identity", **extra},
+            headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity", **headers},
         ) as client:
             current = url
             for hop in range(MAX_REDIRECTS + 1):
-                await check_destination(current, resolver)
-                async with client.stream("GET", current) as response:
+                await check_destination(current, resolver, allowed)
+                async with client.stream(method, current, content=content) as response:
+                    if not follow_redirects and 300 <= response.status_code < 400:
+                        raise FetchRefused("redirect_refused")
                     # httpx counts a 304 as a redirect; for a conditional GET it
                     # is the answer.
                     if response.is_redirect and response.status_code != 304:
@@ -323,6 +371,85 @@ async def guarded_get(
         raise FetchFailed("timeout") from None
     except httpx.HTTPError as exc:
         raise FetchFailed(type(exc).__name__) from None
+
+
+async def guarded_get(
+    url: str,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    resolver: Optional[Resolver] = None,
+    accept: str = "application/json, text/html;q=0.9",
+    conditional: Optional[dict[str, Optional[str]]] = None,
+    headers: Optional[dict[str, str]] = None,
+) -> FetchResult:
+    """GET `url` under every rule in the module docstring. `conditional` may
+    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such).
+
+    `headers` is for the keyword search only (R34): FetchRefused unless `url`
+    is `jsearch_allowed` and every name starts `X-RapidAPI-` with a printable
+    ASCII value. Such a request is held to that one endpoint and refuses any
+    3xx, so the headers reach no other host. Values are never logged."""
+    extra = {
+        name: checked
+        for name, value in (conditional or {}).items()
+        if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
+    }
+    if headers:
+        if not jsearch_allowed(url):
+            raise FetchRefused("headers_not_allowed")
+        for name, value in headers.items():
+            if (
+                not isinstance(name, str) or not _HEADER_NAME.fullmatch(name)
+                or not name.lower().startswith(KEY_HEADER_PREFIX)
+                or not isinstance(value, str) or not 0 < len(value) <= HEADER_VALUE_MAX_CHARS
+                or not all(32 <= ord(char) < 127 for char in value)
+            ):
+                raise FetchRefused("header_not_allowed")
+        return await _guarded(
+            "GET", url, transport=transport, resolver=resolver or system_resolver,
+            headers={"Accept": accept, **extra, **headers}, follow_redirects=False, allowed=jsearch_allowed,
+        )
+    return await _guarded(
+        "GET", url, transport=transport, resolver=resolver or system_resolver, headers={"Accept": accept, **extra}
+    )
+
+
+def workday_search_allowed(url: str) -> bool:
+    """Whether `url` is a Workday career site's job search (R27). Any `?` or
+    `#` refuses it, even a bare one that leaves the query empty."""
+    if "?" in url or "#" in url or not host_allowed(url):
+        return False
+    host = _host(url)
+    if not any(host.endswith(suffix) and len(host) > len(suffix) for suffix in WORKDAY_HOSTS):
+        return False
+    parts = urlsplit(url)
+    return not parts.query and not parts.fragment and WORKDAY_SEARCH_PATH.fullmatch(parts.path) is not None
+
+
+async def guarded_post_json(
+    url: str,
+    body: dict,
+    *,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    resolver: Optional[Resolver] = None,
+) -> FetchResult:
+    """POST `body` as JSON to a Workday job search (R27): FetchRefused for any
+    other host or path, a body over 1 KB, or a 3xx answer, which is never followed.
+    The body is UTF-8 (an escaped astral character would cost 12 bytes), and
+    the cap is measured on the bytes sent."""
+    if not workday_search_allowed(url):
+        raise FetchRefused("post_not_allowed")
+    try:
+        content = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate has no UTF-8 form
+        raise FetchRefused("post_body_unencodable") from None
+    if len(content) > MAX_POST_BODY_BYTES:
+        raise FetchRefused("post_body_too_large")
+    return await _guarded(
+        "POST", url, transport=transport, resolver=resolver or system_resolver,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        content=content, follow_redirects=False,
+    )
 
 
 def loggable(url: str) -> str:

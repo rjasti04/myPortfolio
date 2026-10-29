@@ -25,6 +25,13 @@ class PortalVendorStatusOut(BaseModel):
     consent_text: str
     consent_version: str
     consent_expires_at: Optional[datetime] = None
+    # Autonomous mode's own account creation (spec 2026-10-28, R19): the
+    # recorded opt-in, its copy, the version `PUT /portal-automation/autonomous`
+    # expects back, and when it lapses. Empty and None for MyGreenhouse.
+    autonomous_enabled: bool = False
+    autonomous_consent_text: str = ""
+    autonomous_consent_version: Optional[str] = None
+    autonomous_expires_at: Optional[datetime] = None
 
 
 class AutomationStatusOut(BaseModel):
@@ -77,6 +84,15 @@ class PortalAutomationIn(BaseModel):
     enabled: bool
     # Echoes `portal_consent_version` from `GET /automation/status`; required
     # when enabling, and only the current version is accepted.
+    consent_version: Optional[Annotated[str, Field(max_length=32)]] = None
+
+
+class PortalAutonomousIn(BaseModel):
+    # A portal vendor Hunter applies through (R19); anything else is the
+    # route's 422 `unknown_vendor`.
+    vendor: Annotated[str, Field(min_length=1, max_length=24)]
+    enabled: bool
+    # Echoes the vendor's `autonomous_consent_version`; required when enabling.
     consent_version: Optional[Annotated[str, Field(max_length=32)]] = None
 
 

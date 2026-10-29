@@ -1,4 +1,5 @@
-"""`hunter.searches`, `hunter.boards` and `hunter.postings`: where jobs come from."""
+"""`hunter.searches`, `hunter.boards`, `hunter.board_imports`,
+`hunter.search_api_usage` and `hunter.postings`: where jobs come from."""
 
 import sqlalchemy as sa
 from sqlalchemy import (
@@ -19,6 +20,11 @@ from server.db.database import Base
 from server.db.schemas import HUNTER_SCHEMA
 from server.models.hunter._base import (
     APPLY_MODES,
+    BOARD_ATS,
+    BOARD_IMPORT_SOURCES,
+    BOARD_ORIGINS,
+    COMPANY_LOOKUP_STATUSES,
+    EMPLOYER_MATCH_STATES,
     JSONType,
     TARGETS,
     TimestampMixin,
@@ -96,16 +102,72 @@ class HunterBoard(TimestampMixin, Base):
     consecutive_failures = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
     disabled_at = Column(DateTime(timezone=True), nullable=True)
     lease_until = Column(DateTime(timezone=True), nullable=True)
+    # How the board first became known (`BOARD_ORIGINS`); NULL for rows older
+    # than the employer match (spec 2026-10-28, revision A).
+    origin = Column(String(16), nullable=True)
+    # A Workday board (spec 2026-10-28, R26): `board_token` is the tenant,
+    # `site` the career site and `host` the `{tenant}.wdN.myworkdayjobs.com`
+    # (or `wdN.myworkdaysite.com`) host its search is POSTed to. NULL for the
+    # form vendors, whose host follows from `ats` and `region`.
+    host = Column(String(253), nullable=True)
+    site = Column(String(100), nullable=True)
 
     __table_args__ = (
-        sa.UniqueConstraint("ats", "region", "board_token", name="uq_hunter_boards_ats_region_token"),
+        # One row per board: a form vendor's by (ats, region, token), a
+        # Workday career site's by (ats, tenant, site) (revision B).
+        Index(
+            "uq_hunter_boards_ats_region_token_unsited",
+            "ats",
+            "region",
+            "board_token",
+            unique=True,
+            postgresql_where=sa.text("site IS NULL"),
+            sqlite_where=sa.text("site IS NULL"),
+        ),
+        Index(
+            "uq_hunter_boards_ats_token_site",
+            "ats",
+            "board_token",
+            "site",
+            unique=True,
+            postgresql_where=sa.text("site IS NOT NULL"),
+            sqlite_where=sa.text("site IS NOT NULL"),
+        ),
         Index(
             "ix_hunter_boards_next_poll",
             "next_poll_at",
             postgresql_where=sa.text("disabled_at IS NULL"),
             sqlite_where=sa.text("disabled_at IS NULL"),
         ),
-        CheckConstraint(in_list("ats", ("greenhouse", "lever", "ashby")), name="ck_hunter_boards_ats"),
+        # The directory sweep's lease query, oldest poll first (R32, revision C).
+        Index(
+            "ix_hunter_boards_directory",
+            "last_polled_at",
+            postgresql_where=sa.text("origin = 'directory' AND disabled_at IS NULL"),
+            sqlite_where=sa.text("origin = 'directory' AND disabled_at IS NULL"),
+        ),
+        CheckConstraint(in_list("ats", BOARD_ATS), name="ck_hunter_boards_ats"),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterBoardImport(TimestampMixin, Base):
+    """One directory import run (spec 2026-10-28, R31). Global, like `boards`;
+    every run adds a row, so a re-run of the same file is on record too."""
+
+    __tablename__ = "board_imports"
+
+    id = uuid_pk()
+    source = Column(String(12), nullable=False)
+    filename = Column(String(255), nullable=False)
+    sha256 = Column(sa.CHAR(64), nullable=False)
+    rows_read = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    boards_added = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    boards_seen = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    imported_at = Column(DateTime(timezone=True), nullable=False, server_default=sa.func.now())
+
+    __table_args__ = (
+        CheckConstraint(in_list("source", BOARD_IMPORT_SOURCES), name="ck_hunter_board_imports_source"),
         {"schema": HUNTER_SCHEMA},
     )
 
@@ -167,6 +229,15 @@ class HunterPosting(TimestampMixin, Base):
     ghost_score = Column(SmallInteger, nullable=True)
     ghost_reasons = Column(JSONType, nullable=True)
     source_message_id = Column(sa.UUID(as_uuid=True), nullable=True)
+    # Employer match (spec 2026-10-28, R8-R12): whether this LinkedIn or Indeed
+    # posting was found on the employer's own ATS, how often it was looked
+    # for, and - for an application already past tailoring - the twin it has.
+    employer_match_state = Column(
+        String(16), nullable=False, default="unchecked", server_default="unchecked"
+    )
+    employer_checked_at = Column(DateTime(timezone=True), nullable=True)
+    employer_checks = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
+    employer_twin = Column(JSONType, nullable=True)
 
     __table_args__ = (
         sa.UniqueConstraint("user_id", "canonical_key", name="uq_hunter_postings_user_key"),
@@ -192,5 +263,80 @@ class HunterPosting(TimestampMixin, Base):
         CheckConstraint(
             "jd_text IS NULL OR length(jd_text) <= 200000", name="ck_hunter_postings_jd_length"
         ),
+        CheckConstraint(
+            in_list("employer_match_state", EMPLOYER_MATCH_STATES), name="ck_hunter_postings_employer_match_state"
+        ),
+        # The match pass's selection (R8): the few LinkedIn/Indeed postings not
+        # yet aliased, oldest first per state.
+        Index(
+            "ix_hunter_postings_employer_match",
+            "employer_match_state",
+            "created_at",
+            postgresql_where=sa.text("target IN ('linkedin', 'indeed') AND duplicate_of_id IS NULL"),
+            sqlite_where=sa.text("target IN ('linkedin', 'indeed') AND duplicate_of_id IS NULL"),
+        ),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterUserBoard(TimestampMixin, Base):
+    """A board a user is known to care about: harvested from a job they saw,
+    found from a company name, or named by a search (spec 2026-10-28, R1).
+    The employer match reads these first, before asking the resolver."""
+
+    __tablename__ = "user_boards"
+
+    id = uuid_pk()
+    user_id = user_fk()
+    board_id = Column(
+        sa.UUID(as_uuid=True),
+        ForeignKey(f"{hunter_table('boards')}.id", ondelete="CASCADE", name="fk_hunter_user_boards_board_id"),
+        nullable=False,
+    )
+    origin = Column(String(16), nullable=False)
+    muted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "board_id", name="uq_hunter_user_boards_user_board"),
+        owner_key("user_boards"),
+        Index(
+            "ix_hunter_user_boards_board",
+            "board_id",
+            postgresql_where=sa.text("muted_at IS NULL"),
+            sqlite_where=sa.text("muted_at IS NULL"),
+        ),
+        CheckConstraint(in_list("origin", BOARD_ORIGINS), name="ck_hunter_user_boards_origin"),
+        {"schema": HUNTER_SCHEMA},
+    )
+
+
+class HunterSearchAPIUsage(Base):
+    """Calls made to a paid keyword-search provider on one UTC day (spec
+    2026-10-28, R33). Global: the daily cap is the operator's, across all
+    users. A call is counted here before it is sent."""
+
+    __tablename__ = "search_api_usage"
+
+    provider = Column(String(16), primary_key=True)
+    day = Column(sa.Date, primary_key=True)
+    calls = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+
+    __table_args__ = ({"schema": HUNTER_SCHEMA},)
+
+
+class HunterCompanyLookup(TimestampMixin, Base):
+    """The resolver's cached answer for one company key (R4). Global, like
+    `boards`: which boards a company name probes to is the same for everyone."""
+
+    __tablename__ = "company_lookups"
+
+    company_key = Column(String(200), primary_key=True)
+    status = Column(String(8), nullable=False)
+    boards = Column(JSONType, nullable=True)
+    probes = Column(SmallInteger, nullable=False, default=0, server_default=sa.text("0"))
+    checked_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(in_list("status", COMPANY_LOOKUP_STATUSES), name="ck_hunter_company_lookups_status"),
         {"schema": HUNTER_SCHEMA},
     )

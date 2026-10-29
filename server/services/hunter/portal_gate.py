@@ -97,20 +97,73 @@ def available(
 def record(profile: HunterProfile, vendor: str, on: bool, now: datetime) -> None:
     """`PUT /portal-automation`'s write: the opt-in, and on enabling the
     consent to the vendor's current version at `now`. Disabling keeps the
-    recorded consent, as Workday's columns always have. The caller has
-    checked the vendor, the version and the step-up."""
+    recorded consent, as Workday's columns always have, but drops the
+    Autonomous opt-in (R19), which never outlives the vendor's own: it is
+    carried over a re-enable only while the vendor's opt-in and consent were
+    still live at `now`, so a consent that lapsed takes it with it. The
+    caller has checked the vendor, the version and the step-up."""
     portal_automation = dict(profile.portal_automation or {})
+    previous = _entry(profile, vendor)
+    # `available` without the operator's switch, which the caller has checked.
+    expires = consent_expires_at(profile, vendor)
+    still_live = enabled(profile, vendor) and expires is not None and now <= expires
+    entry = {"enabled": on}
     if vendor == VENDOR:
-        portal_automation[vendor] = {"enabled": on}
         if on:
             profile.portal_consent_version = CURRENT_PORTAL_CONSENT_VERSION
             profile.portal_consent_at = now
+    elif on:
+        entry.update(consent_version=portal_vendors.current_version(vendor), consent_at=now.isoformat())
     else:
-        entry = {"enabled": on}
-        previous = _entry(profile, vendor)
-        if on:
-            entry.update(consent_version=portal_vendors.current_version(vendor), consent_at=now.isoformat())
-        else:
-            entry.update({key: previous[key] for key in ("consent_version", "consent_at") if key in previous})
-        portal_automation[vendor] = entry
+        entry.update({key: previous[key] for key in ("consent_version", "consent_at") if key in previous})
+    if on and still_live:
+        entry.update({key: previous[key] for key in AUTONOMOUS_KEYS if key in previous})
+    portal_automation[vendor] = entry
+    profile.portal_automation = portal_automation
+
+
+# --- Autonomous mode's own account creation (spec 2026-10-28, R18-R20) ----------------------
+
+# Kept beside the vendor's opt-in in `portal_automation[vendor]`: the version
+# of `portal_vendors.autonomous_consent_text(vendor)` accepted, and when.
+AUTONOMOUS_KEYS = ("autonomous_version", "autonomous_at")
+AUTONOMOUS_MAX_AGE = PORTAL_CONSENT_MAX_AGE
+
+
+def autonomous_enabled(profile: Optional[HunterProfile], vendor: str) -> bool:
+    """The recorded Autonomous opt-in for `vendor`, whatever its age or wording."""
+    entry = _entry(profile, vendor)
+    return vendor in portal_vendors.APPLYING and all(isinstance(entry.get(key), str) for key in AUTONOMOUS_KEYS)
+
+
+def autonomous_expires_at(profile: Optional[HunterProfile], vendor: str) -> Optional[datetime]:
+    """When the Autonomous opt-in lapses, or None without one to the current wording."""
+    if vendor not in portal_vendors.APPLYING:
+        return None
+    entry = _entry(profile, vendor)
+    at = _parsed(entry.get("autonomous_at"))
+    if entry.get("autonomous_version") != portal_vendors.autonomous_version(vendor) or at is None:
+        return None
+    return at + AUTONOMOUS_MAX_AGE
+
+
+def autonomous_accounts_available(profile: Optional[HunterProfile], vendor: str, now: Optional[datetime] = None) -> bool:
+    """R19: the vendor's own automation is available, and the Autonomous
+    opt-in names the current wording and is under 30 days old."""
+    now = now or utcnow()
+    if not available(profile, vendor, now):
+        return False
+    expires = autonomous_expires_at(profile, vendor)
+    return expires is not None and now <= expires
+
+
+def record_autonomous(profile: HunterProfile, vendor: str, on: bool, now: datetime) -> None:
+    """`PUT /portal-automation/autonomous`'s write. The caller has checked the
+    vendor, the operator's switch, the vendor's own opt-in, the version and the
+    step-up; disabling needs none of them."""
+    portal_automation = dict(profile.portal_automation or {})
+    entry = {key: value for key, value in _entry(profile, vendor).items() if key not in AUTONOMOUS_KEYS}
+    if on:
+        entry.update(autonomous_version=portal_vendors.autonomous_version(vendor), autonomous_at=now.isoformat())
+    portal_automation[vendor] = entry
     profile.portal_automation = portal_automation

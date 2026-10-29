@@ -1,0 +1,46 @@
+Authentication-Results:
+ mx.google.com; dkim=pass header.i=@linkedin.com header.s=s1
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: ada@example.com
+Subject: Backend Engineer: Acme Payments and more
+Message-ID: <alert-plain-0001@notifications.linkedin.example>
+Date: Wed, 28 Oct 2026 14:05:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Your job alert for backend engineer in Austin, TX
+30+ new jobs match your preferences.
+
+Backend Engineer
+Acme Payments
+Austin, TX (Hybrid)
+View job: https://www.linkedin.com/comm/jobs/view/3912345678/?trackingId=3DAb=
+C123%3D%3D&refId=3Dxyz&lipi=3Durn%3Ali%3Apage%3Aemail_email_job_alert_digest_=
+01
+
+---------------------------------------------------------
+
+Senior Site Reliability Engineer
+Globex Corporation
+United States (Remote)
+View job: https://www.linkedin.com/comm/jobs/view/3912345679/?trackingId=3DDe=
+F456%3D%3D&refId=3Dabc
+
+---------------------------------------------------------
+
+Staff Software Engineer, Payments
+Initech =C2=B7 Austin, TX
+View job: https://www.linkedin.com/comm/jobs/view/3912345680/?trackingId=3DGh=
+I789%3D%3D
+
+---------------------------------------------------------
+
+See all jobs on LinkedIn: https://www.linkedin.com/comm/jobs/search?keywords=
+=3Dbackend%20engineer
+
+This email was intended for Ada Example (Backend Engineer)
+Learn why we included this: https://www.linkedin.com/help/linkedin/answer/4788
+Unsubscribe: https://www.linkedin.com/comm/psettings/email-unsubscribe?lipi=
+=3Durn%3Ali%3Apage%3Aemail
+=C2=A9 2026 LinkedIn Corporation, 1000 West Maude Avenue, Sunnyvale, CA 94085.

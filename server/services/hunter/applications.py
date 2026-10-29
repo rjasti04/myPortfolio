@@ -46,6 +46,7 @@ from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UndoIn,
 from server.schemas.hunter import (
     AppliedIn,
     ApplicationDetailOut,
+    EmployerSwitchIn,
     ApplicationEventOut,
     ApplicationSummary,
     ApplicationsOut,
@@ -72,7 +73,7 @@ from server.services.hunter.common import (
     unavailable,
     utcnow,
 )
-from server.services.hunter.postings import posting_out, score_fit, set_jd
+from server.services.hunter.postings import employer_context, posting_out, score_fit, set_jd
 from server.services.hunter.vault_crypto import SealerUnavailable, build_context, sealer_for
 
 logger = structlog.get_logger(__name__)
@@ -111,8 +112,18 @@ def _ghosted(application: HunterApplication, ghost_after_days: int, now) -> bool
     return now - submitted > timedelta(days=ghost_after_days)
 
 
-def _summary(application: HunterApplication, posting: HunterPosting, ghost_after_days: int) -> ApplicationSummary:
+async def _employer_facts(db: AsyncSession, user_id, posting_rows) -> dict:
+    """`{posting_id: {employer_match_state, employer_target, found_on}}` for
+    the listed postings: `postings.employer_context`, which `PostingOut` uses
+    too, so a summary and its posting never disagree."""
+    return await employer_context(db, user_id, posting_rows)
+
+
+def _summary(
+    application: HunterApplication, posting: HunterPosting, ghost_after_days: int, employer: Optional[dict] = None
+) -> ApplicationSummary:
     return ApplicationSummary(
+        **(employer or {}),
         id=application.id,
         posting_id=application.posting_id,
         status=application.status,
@@ -122,6 +133,8 @@ def _summary(application: HunterApplication, posting: HunterPosting, ghost_after
         title=posting.title,
         company=posting.company,
         company_key=application.company_key or posting.company_key,
+        source=posting.source,
+        source_kind=posting.source_kind,
         apply_url=application.apply_url,
         fit_score=application.fit_score,
         rewrite_level=application.rewrite_level,
@@ -255,9 +268,10 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
         )
     ).scalars().all()
     latest = max(events, key=lambda event: (as_utc(event.created_at), event.id), default=None)
+    employer = await _employer_facts(db, user.id, [posting])
     return ApplicationDetailOut(
-        application=_summary(application, posting, profile.ghost_after_days),
-        posting=posting_out(posting),
+        application=_summary(application, posting, profile.ghost_after_days, employer.get(posting.id)),
+        posting=posting_out(posting, employer),
         notes=application.notes,
         approved_at=application.approved_at,
         submitted_document_id=application.submitted_document_id,
@@ -303,8 +317,9 @@ async def list_applications(db: AsyncSession, user: User, status_filter: Optiona
             )
         ).all()
     )
+    employer = await _employer_facts(db, user.id, [posting for _app, posting in rows])
     return ApplicationsOut(
-        items=[_summary(app, posting, profile.ghost_after_days) for app, posting in rows],
+        items=[_summary(app, posting, profile.ghost_after_days, employer.get(posting.id)) for app, posting in rows],
         counts={key: int(value) for key, value in counts.items()},
     )
 
@@ -689,6 +704,57 @@ async def approve(db: AsyncSession, user: User, application_id, data: ApproveIn)
     return await detail(db, user, application.id)
 
 
+async def employer_switch(db: AsyncSession, user: User, application_id, data: EmployerSwitchIn) -> ApplicationDetailOut:
+    """R14: move a late LinkedIn or Indeed application onto the employer's
+    own posting the match recorded, to be tailored again there.
+
+    Only a late application (`ready_for_review`, never approved or clicked)
+    whose posting's match state is `late`; anything else is 409
+    `invalid_transition`. The employer's job is read before the transaction
+    that writes, and the application is read again after it, so the version
+    the user saw is compared with the row as it is then."""
+    from server.services.hunter import employer_match
+    from server.services.hunter import postings as postings_service
+
+    def switchable(application, posting):
+        if (
+            not employer_match.is_late(application) or posting.employer_match_state != "late"
+            or posting.duplicate_of_id is not None
+        ):
+            return None
+        return employer_match.recorded_twin(posting)
+
+    application, posting = await _owned(db, user.id, application_id)
+    twin = switchable(application, posting)
+    if twin is None:
+        raise conflict("invalid_transition")
+    if data.version != application.version:
+        raise conflict(VERSION_CONFLICT)
+    # No transaction is held across the employer's request.
+    await db.commit()
+    description = await postings_service.fetch_description(twin.link)
+    if description.block_reason is not None:
+        raise unavailable("employer_unreadable")
+    row = (
+        await db.execute(
+            select(HunterApplication, HunterPosting)
+            .join(HunterPosting, HunterPosting.id == HunterApplication.posting_id)
+            .where(HunterApplication.id == application_id, HunterApplication.user_id == user.id)
+            .execution_options(populate_existing=True)
+        )
+    ).first()
+    if row is None:
+        raise not_found()
+    application, posting = row
+    twin = switchable(application, posting)
+    if twin is None:
+        raise conflict("invalid_transition")
+    await employer_match.switch(
+        db, posting, application, twin, description, utcnow(), actor="user", expected_version=data.version
+    )
+    return await detail(db, user, application.id)
+
+
 # R55: the modes in which an approval hands the submission to the worker.
 SCHEDULING_MODES = frozenset({"review_each", "review_documents", "auto_strong", "auto_all", "autonomous"})
 
@@ -707,9 +773,10 @@ def _executor(application: HunterApplication, posting: Optional[HunterPosting]) 
     """`form_bot` for a vendor form the worker can fill, else None.
 
     A portal vendor is never answered here: it needs its portal account,
-    which only the user's own approval creates (`_portal_route`, R70, R95).
-    The autopilot's auto-approval reads this too, so it never approves a
-    portal application.
+    which `_portal_route` finds or creates (R70, R95) - on the user's own
+    approval, or on an `autonomous` one with that vendor's Autonomous opt-in
+    (spec 2026-10-28, R18). The autopilot's auto-approval reads this too, so
+    no other auto mode approves a portal application.
     """
     apply_url = application.apply_url or (posting.apply_url if posting is not None else None)
     return executors.executor_for(application.target, apply_url, portal_automation=False)

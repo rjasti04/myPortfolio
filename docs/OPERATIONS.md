@@ -1437,6 +1437,176 @@ applies through MyGreenhouse, and what it reads waits in Suggestions. A
 worker side of these vendors (`server/hunter_worker/adapters/`) is documented
 with the worker.
 
+### Turn on the employer match
+
+The employer match (ADR-034) finds a LinkedIn or Indeed job again on the
+employer's own Greenhouse, Lever or Ashby board, and moves its application there
+so the worker can apply. It is off until `HUNTER_EMPLOYER_MATCH_ENABLED=true` is
+set in the API's `.env` and `fastapi.service` is restarted; the worker does not
+read it. It runs inside the `hunter-discovery` pass and adds no outbound host:
+the resolver probes only the Greenhouse, Lever and Ashby APIs already allowlisted,
+within `HUNTER_RESOLVER_PROBES_PER_HOUR`. The pace settings are
+`HUNTER_EMPLOYER_MATCH_PER_PASS`, `HUNTER_RESOLVER_PROBES_PER_HOUR` and
+`HUNTER_COMPANY_LOOKUP_TTL_DAYS` (`docs/CONFIGURATION.md`).
+
+Check it on one known employer before relying on it:
+
+1. Share a LinkedIn job from a company whose Greenhouse board you know lists the
+   same job, and leave the application in `discovered` or `queued`, untailored.
+2. After the next discovery pass (`HUNTER_DISCOVERY_INTERVAL_SECONDS`), the card
+   reads "LinkedIn → Greenhouse (employer site)". `GET /hunter/discovery/status`
+   counts it under `employer_match.matched_7d`, and the application's events show
+   `employer_matched`.
+3. The application's apply URL is
+   `https://boards.greenhouse.io/embed/job_app?for={token}&token={id}`, never the
+   employer's own careers page. With the worker on, open that URL from the worker
+   host (or watch the first scheduled run) and confirm it lands on Greenhouse's
+   own form. An embed URL that redirects off Greenhouse is stopped by the
+   worker's host guard and handed back to the user. That is safe, but it means
+   this employer's jobs will not auto-submit.
+
+`employer_match.unmatched` counts the jobs it could not place (`no_board`,
+`ambiguous`, or `no_match` after 3 checks); those stay for the user to submit. A
+job tailored before it was matched shows "Switch to employer site" instead of
+moving.
+
+### Turn on Workday career-site search
+
+A Workday career site becomes a board when a user shares, receives in an alert
+or adds (`POST /hunter/boards`) a link to it; Hunter never guesses a tenant.
+Those boards are kept and followed with the switch off, but nothing reads them
+until `HUNTER_WORKDAY_DISCOVERY_ENABLED=true` is set in the API's `.env` and
+`fastapi.service` is restarted (the worker does not read it). On, each
+`hunter-discovery` pass also leases a due Workday board somebody follows unmuted
+and searches it with Hunter's one POST, `/wday/cxs/{tenant}/{site}/jobs` on the
+board's own Workday host - a host the job-description GET already reached, so
+no allowlist or firewall change is needed. With the employer match on too, a
+LinkedIn job's title is searched (one page) on the Workday sites its owner
+follows. The caps are `HUNTER_WORKDAY_MAX_PAGES` (5 search POSTs of 20 results
+per poll, shared by its search texts; at most 10) and `HUNTER_WORKDAY_JD_PER_POLL`
+(10 job-description GETs per poll, shared with re-checking postings the results
+stopped showing; at most 50); a posting closes only when
+its own GET answers 404. Setting it back to `false` and restarting stops both
+the Workday polls and the employer match's Workday searches.
+
+To check it, add one Workday career site you know (`POST /hunter/boards` with
+its `https://{tenant}.wdN.myworkdayjobs.com/{site}` URL), give a search with
+scope `known` a role that site lists, and after the next pass look for the
+`hunter_discovery_board_polled` log line with `ats=workday` and a new posting
+on the board. A search text refused by the guard or answered with an error or a
+redirect costs only that text; when every POST of a poll fails, it shows as a
+board failure and backs off like any other. A site stuck failing on the wrong
+host (a link to it named another Workday host first) is repaired by adding its
+real careers URL with `POST /hunter/boards`.
+
+### Load the board directory and turn on its sweep
+
+A search with scope `all` can also reach boards no user has met yet: the
+**board directory**, Greenhouse, Lever, Ashby and Workday boards the operator
+imports from a downloaded file (ADR-034, Phase C). The import makes no request,
+and the sweep that polls the directory is off until it is given a rate.
+
+1. Get a file of URLs and copy it to the API host. Either a **Common Crawl
+   index shard** filtered to the board hosts (CDX JSON lines or CDXJ
+   `urlkey timestamp {json}` lines, gzipped or not), or a **CSV** with a `url`
+   column or the columns `ats,token[,site,host]`.
+2. On the API host, with the API's environment (its `.env` and virtualenv, from
+   the repo root):
+
+   ```bash
+   python -m server.services.hunter.board_directory import --file /path/to/index.cdxj.gz
+   ```
+
+   `--source common_crawl|csv` is optional: a `.csv` or `.csv.gz` name reads as
+   `csv`, anything else as `common_crawl`. Exit **0** prints one JSON line
+   (`source`, `filename`, `sha256`, `rows_read`, `boards_seen`, `boards_added`,
+   and `skipped` by reason - `bad_line`, `no_url`, `not_a_board`); exit **2** is
+   an unreadable file (missing, not UTF-8, broken gzip) or a CSV of unknown
+   layout, with nothing written.
+3. Re-running the same file prints `boards_added: 0`; an existing board, and its
+   origin, is never changed. Every run adds a row to `hunter.board_imports`
+   (`SELECT source, filename, boards_seen, boards_added, imported_at FROM
+   hunter.board_imports ORDER BY imported_at DESC;`), and the directory boards
+   are `hunter.boards` rows with `origin = 'directory'`.
+4. To sweep them, set `HUNTER_DIRECTORY_SWEEP_PER_HOUR` (0 to 600) in the API's
+   `.env` and restart `fastapi.service`. Each `hunter-discovery` pass then polls
+   up to `ceil(per_hour x HUNTER_DISCOVERY_INTERVAL_SECONDS / 3600)` directory
+   boards nobody follows unmuted and not polled in the last 24 hours, through
+   the same list APIs as any board - no allowlist or firewall change. It sweeps
+   nothing until a user has a search with scope `all`; a Workday directory
+   board waits for `HUNTER_WORKDAY_DISCOVERY_ENABLED`. A board the sweep finds a
+   job on for a user becomes one they follow (`user_boards.origin =
+   'directory_match'`, until they follow 500) and is polled as usual from then
+   on; the daily caps apply as for any poll. Any value above 0 sweeps at least
+   one board a pass - 12 an hour at the default 300-second interval - so a
+   smaller setting is rounded up to that.
+5. To turn it off, set it back to `0` and restart. The imported boards stay,
+   unpolled.
+
+### Turn on the paid job search
+
+A search can also be looked up once a day on a paid keyword search, JSearch on
+RapidAPI (ADR-034, Phase D), which reaches jobs on boards nobody has met yet.
+It is off until it has both a key and a daily budget, and every call is billed
+to the operator's RapidAPI account. What leaves the server is an opted-in
+search's roles and first location, with no user identity, resume or
+application data.
+
+1. Subscribe to JSearch on RapidAPI and copy the application key.
+2. Set `HUNTER_JOB_SEARCH_API_KEY` in the **API's** `.env` only. Never put it in
+   the worker's EnvironmentFile: the worker refuses to start with it (exit 78,
+   naming the variable). The key is sent only as the `X-RapidAPI-Key` header to
+   `jsearch.p.rapidapi.com`, and never logged or returned.
+3. Set `HUNTER_JOB_SEARCH_CALLS_PER_DAY` (0 to 1000) to the calls a UTC day you
+   are willing to pay for, across all users, and restart `fastapi.service`. The
+   API host must be able to reach `jsearch.p.rapidapi.com:443`; nothing else
+   changes, and the worker never needs it.
+4. A user then ticks "Also look for this search on job sites once a day" on a
+   search with at least one role. Each `hunter-discovery` pass searches every
+   such search not yet searched in its owner's local day, oldest first, until
+   the cap is reached. A failed call counts against the cap and still waits for
+   the next local day. A LinkedIn or Indeed result waits for the employer match,
+   which needs `HUNTER_EMPLOYER_MATCH_ENABLED`; an ATS result is ingested on
+   the employer's board. The daily caps apply as for any discovery.
+5. Watch the spend: `search_api.calls_today` and `cap` in
+   `GET /api/hunter/discovery/status`, or
+   `SELECT day, calls FROM hunter.search_api_usage WHERE provider = 'jsearch'
+   ORDER BY day DESC;`. The logs carry `hunter_search_api_searched` and
+   `hunter_search_api_failed` (with a `reason`) and `hunter_search_api_daily_cap`,
+   with the search id and counts, never the key or the query.
+6. To rotate the key, regenerate it in RapidAPI, replace
+   `HUNTER_JOB_SEARCH_API_KEY` in the API's `.env` and restart; the old key stops
+   working at RapidAPI's end.
+7. To turn it off, set `HUNTER_JOB_SEARCH_CALLS_PER_DAY=0` or unset the key, and
+   restart. Searches keep their opt-in, and the Searches tab says the job search
+   is switched off on this server.
+
+### Let Autonomous mode create employer accounts
+
+Under Autonomous mode only, the autopilot may approve a portal-vendor job
+(Workday and the [Phase-3 portal vendors](#phase-3-portal-vendors)) and create
+its employer account itself. It never does without all of these:
+
+1. the worker running and `HUNTER_WORKER_ENABLED=true`;
+2. that vendor's portal automation fully on, with all three switches of
+   [Turn on Workday portal automation](#turn-on-workday-portal-automation): the
+   operator's `HUNTER_PORTAL_AUTOMATION_ENABLED` in both `.env` files, the user's
+   own opt-in and live 30-day consent for that vendor, and bot access on the
+   account;
+3. the vendor's consent and terms texts reviewed and their hashes in
+   `HUNTER_PORTAL_CONSENT_SHA256`
+   ([Add a reviewed consent text](#add-a-reviewed-consent-text)). Otherwise
+   account creation ends `consent_text_unrecognised`;
+4. the owner's own opt-in: in the Vault tab, under that vendor's
+   consent card, "Let Autonomous mode create employer accounts", behind a step-up,
+   accepting its separate consent text. It lasts 30 days and is dropped when that
+   vendor's portal automation is turned off or its consent lapses.
+
+New accounts are capped at `HUNTER_AUTONOMOUS_ACCOUNTS_PER_DAY` (3) in any rolling
+24 hours, revived accounts included. A job over the cap stays `ready_for_review`
+until the window frees or the user approves it. The automation screen lists what
+still waits for the owner.
+
 ### Load the Hunter extension
 
 `extension/hunter/` is a Manifest V3 browser extension that opens Hunter's share

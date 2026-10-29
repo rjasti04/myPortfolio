@@ -48,32 +48,31 @@ properties with 184 distinct names, plus `color-scheme` twice. Part 1 of
 
 | # | Context | Selector | Lines | Tokens | Role |
 | ---: | :--- | :--- | :--- | ---: | :--- |
-| 1 | - | `:root` | `styles.css:2-452` | 164 + `color-scheme` | Light theme and every scale |
-| 2 | `@media (width <=640px)` | `:root` | `styles.css:465-468` | 2 | Phone header height, 48px touch target |
-| 3 | - | `body.dark-theme` | `styles.css:471-590` | 55 + `color-scheme` | Dark colour, wash, sheen, elevation |
-| 4 | - | `body` | `styles.css:599-790` | 19 | Accent-derived aliases, glow, hero frame |
-| 5 | `@media (width <=1150px)` | `:root` | `styles.css:6968-6995` | 8 | Compact header, page padding, rail |
-| 6 | `@media (prefers-reduced-motion: reduce)` | `:root` | `styles.css:7586-7593` | 6 | Motion rungs to `0ms` |
-| 7 | `@media (pointer: coarse)` | `:root` | `styles.css:7667-7669` | 1 | `--scroll-to-top-size` |
-| 8 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | `styles.css:7717-7721` | 3 | Darker ink and borders |
-| 9 | same | `body.dark-theme` | `styles.css:7723-7728` | 4 | Lighter ink and borders |
-| 10 | `@media (width <=900px)` | `:root` | `styles.css:8169-8175` | 1 | Heavier `--backdrop-scrim` |
-| 11 | same | `body.dark-theme` | `styles.css:8177-8183` | 1 | Heavier `--backdrop-scrim` |
+| 1 | - | `:root` | `styles.css:2-439` | 157 + `color-scheme` | Light theme and every scale |
+| 2 | `@media (width <=640px)` | `:root` | `styles.css:500-504` | 1 | 48px touch target |
+| 3 | - | `body.dark-theme` | `styles.css:506-625` | 55 + `color-scheme` | Dark colour, wash, sheen, elevation |
+| 4 | - | `body` | `styles.css:640-828` | 26 | Accent-derived aliases, legacy shadow aliases, glow, hero frame |
+| 5 | `@media (width <=1150px)` | `:root` | `styles.css:7331-7358` | 8 | Compact header, page padding, rail |
+| 6 | `@media (width <=640px)` | `:root` | `styles.css:7763-7766` | 1 | Phone `--header-height: 52px` (after block 5, TOK-3 resolved) |
+| 7 | `@media (prefers-reduced-motion: reduce)` | `:root` | `styles.css:7947-7954` | 6 | Motion rungs to `0ms` |
+| 8 | `@media (pointer: coarse)` | `:root` | `styles.css:8063-8065` | 1 | `--scroll-to-top-size` |
+| 9 | `@media (prefers-contrast: more), (prefers-contrast: high)` | `:root` | `styles.css:8113-8117` | 3 | Darker ink and borders |
+| 10 | same | `body.dark-theme` | `styles.css:8119-8124` | 4 | Lighter ink and borders |
+| 11 | `@media (width <=900px)` | `:root` | `styles.css:8565-8571` | 1 | Heavier `--backdrop-scrim` |
+| 12 | same | `body.dark-theme` | `styles.css:8573-8579` | 1 | Heavier `--backdrop-scrim` |
 
-**Order decides two outcomes.** Block 5 comes after block 2 and sets
-`--header-height` too, so `--header-height: 52px` (`styles.css:466`) never
-applies: phones get the 56px of `styles.css:6969` (finding TOK-3). Block 7
-comes after block 5, so on a touch phone `--scroll-to-top-size` is the touch
-target, not 46px.
+**Order decides two outcomes.** Block 6 comes after block 5, so phones get
+`--header-height: 52px` (`styles.css:7764`) rather than the tablet `56px`
+(finding TOK-3 resolved 2026-10-28). Block 8 comes after block 5, so on a touch
+phone `--scroll-to-top-size` is the touch target, not 46px.
 
 **Where a token is declared decides what it can see.** A `var()` inside a
-custom property is resolved on the element that declares it. Six tokens are
-declared on `:root`, built from tokens that `body.dark-theme` redefines, and
-never redeclared on `body`, so in the dark theme they keep the light value:
-`--accent` (`styles.css:35`), `--shadow-sm`, `--shadow-md`, `--shadow-xl`
-(`styles.css:269-271`), `--glass-light-shadow` (`styles.css:285`) and
-`--glass-dark-shadow` (`styles.css:291`). DESIGN.md states the rule; these six
-predate it or slipped past it (finding TOK-1).
+custom property is resolved on the element that declares it. Tokens built from
+accent or elevation tokens that `body.dark-theme` or the theme customiser
+redefines (`--accent`, `--backdrop-tint`, `--shadow-sm`, `--shadow-md`,
+`--shadow-xl`, `--glass-light-shadow`, `--glass-dark-shadow`) are declared on
+`body` (`styles.css:674-690`) so they track both (findings TOK-1 and TOK-2
+resolved 2026-10-28).
 
 ### Who writes and reads tokens at runtime
 
@@ -222,7 +221,7 @@ x10, `12px` x6, `6px` x6, `10px` x4, then 14, 16, 18 and 20px twice each.
 | Family | Tokens | Uses | Notes |
 | :--- | :--- | :--- | :--- |
 | Elevation | `--elev-1` to `--elev-4` | 8, 9, 12, 2 | Ring plus ambient; redeclared on `body.dark-theme` so they follow the theme |
-| Legacy shadows | `--shadow-sm`, `--shadow-md`, `--shadow-xl` | 1, 2, 2 | Declared on `:root` only - stay light in dark (TOK-1) |
+| Legacy shadows | `--shadow-sm`, `--shadow-md`, `--shadow-xl` | 1, 2, 2 | Declared on `body` so they follow `body.dark-theme` (`TOK-1` resolved 2026-10-28) |
 | Glow | `--glow-sm`, `--glow-md`, `--glow-lg`, `--glow-ring` | 1, 8, 4, 3 | On `body`, so they follow the accent and the customiser |
 | Blur | `--blur-sm` 8px, `--blur-md` 12px, `--blur-lg` 16px, `--blur-xl` 24px | 10, 8, 11, 10 | Plus `--hero-frame-blur` 2px |
 | Glass | `--glass-light-shadow`, `--glass-dark-*` (bg, border, shadow), `--glass-saturate` 180%; since 2026-10-02 the Liquid Glass material `--glass-filter`, `--glass-fill`, `--glass-dense`, `--glass-solid`, `--glass-rim`, `--glass-sheen`, plus `--glass-rim-dark` and `--glass-sheen-dark` for the surfaces that are dark in both themes. `--glass-light-bg`, `-border` and `-blur` and `--glass-dark-blur` were retired the same day, having no consumer left | 1-6 each; `--glass-filter` 18, `--glass-rim` 23, `--glass-sheen` 11 | One saturation: every glass surface names `--glass-filter` rather than a literal ([DESIGN.md](DESIGN.md#liquid-glass)) |
@@ -550,9 +549,9 @@ nothing here is implemented.
 | Z-1 | High | V | Layering | The confirm dialog opened from the account modal paints under it | `confirmAction` `js/auth-ui.js:889` and `js/auth-ui.js:924`; `.confirm-modal` z 2100 `styles.css:6659`, appended to `document.body` `js/confirm-dialog.js:58`; `.auth-modal-overlay` z 10000 `auth-modal.css:11` | Revoking a session shows an account modal that no longer responds (`js/modal.js` made it `inert`) while the question sits behind it; Escape cancels | Put the confirm layer above the auth modal (`--z-confirm` above `--z-auth-modal`) |
 | Z-2 | Med | V | Layering | "Session revoked." toast renders under the auth overlay | `showToast` `js/auth-ui.js:902`; `.toast-container` z 3000 `styles.css:6525` | The success message is blurred behind the scrim | Raise the toast layer above modals |
 | BTN-1 | High | V | Buttons | Two auth buttons carry a second `class` attribute, which the HTML parser drops | `id="revoke-others-btn"` `index.html:2568`; `id="delete-account-submit-btn"` `index.html:2603` | "Delete account" and "Log out all other devices" render as primary accent buttons instead of danger/warning | Merge the class lists |
-| COL-1 | High | V | Colour | White ink on the theme-flipping status text tokens fails in dark | `.theme-chip-remove:hover` `styles.css:1820` (2.69:1); `.toast.toast-success .toast-icon` `styles.css:6631` (1.92:1) and `.toast.toast-error .toast-icon` `styles.css:6636` (2.69:1); `.btn-revoke-session:hover:not(:disabled)` `auth-modal.css:837` (2.69:1); `.update-refresh-btn` `styles.css:9381` (`--accent-text` on white, 2.03:1) | Text and icons below AA in the dark theme | Backgrounds use the `-fill` tokens with `--on-*` ink |
+| COL-1 | High | V | Colour | White ink on the theme-flipping status text tokens fails in dark | `.theme-chip-remove:hover` `styles.css:1820` (2.69:1); `.toast.toast-success .toast-icon` `styles.css:6631` (1.92:1) and `.toast.toast-error .toast-icon` `styles.css:6636` (2.69:1); `.btn-revoke-session:hover:not(:disabled)` `auth-modal.css:837` (2.69:1); `.update-refresh-btn` `styles.css:9381` (`--accent-text` on white, 2.03:1) | Text and icons below AA in the dark theme | Backgrounds use the `-fill` tokens with `--on-*` ink - **done 2026-10-28**: all four plus `.update-refresh-btn` (`--on-accent` ground with `--accent-fill` ink) and `.code-copy-btn` use `-fill` + `--on-*` tokens |
 | APP-1 | High | V | Apps | White text on the apps' `--color-success` (#10b981) is 2.54:1 (1.92:1 dark) | `.action-btn.copied` `app-chrome.css:230`, `.btn-sm.copied` `crypto.css:705`, `.btn-sm.copied` `json.css:459`, `.path-chip.copied` `json.css:648`, `.action-btn.copied` `cron.css:356` | Every "Copied" confirmation fails AA | Dark ink, or a darker success fill as the SPA uses - **done 2026-10-21**: `var(--on-success, #0f172a)` ink |
-| TOK-1 | Med | V | Tokens | Six `:root` aliases keep their light value in the dark theme | `--accent` `styles.css:35`; `--shadow-sm`, `--shadow-md`, `--shadow-xl` `styles.css:269-271`; `--glass-light-shadow` `styles.css:285`; `--glass-dark-shadow` `styles.css:291` | `.contact-section` `styles.css:5039`, `.keyboard-overlay-content` `styles.css:13413`, `.terminal-panel` `styles.css:2614`, `.cmd-palette-box` `styles.css:13899` and `.custom-color-popover` `styles.css:2137` lose their dark elevation; `--accent` ignores the dark accent and the customiser | Redeclare on `body.dark-theme`, or move to `body` |
+| TOK-1 | Med | V | Tokens | Six `:root` aliases keep their light value in the dark theme | `--accent` `styles.css:35`; `--shadow-sm`, `--shadow-md`, `--shadow-xl` `styles.css:269-271`; `--glass-light-shadow` `styles.css:285`; `--glass-dark-shadow` `styles.css:291` | `.contact-section` `styles.css:5039`, `.keyboard-overlay-content` `styles.css:13413`, `.terminal-panel` `styles.css:2614`, `.cmd-palette-box` `styles.css:13899` and `.custom-color-popover` `styles.css:2137` lose their dark elevation; `--accent` ignores the dark accent and the customiser | Redeclare on `body.dark-theme`, or move to `body` - **done 2026-10-28**: moved onto `body` in `styles.css` and `tokens.css` |
 | BTN-2 | Med | V | Buttons | `.btn` overrides the variants declared before it | `.btn` `styles.css:5849` comes after `.contact-submit-btn` `styles.css:5494` at equal specificity; `.btn:hover` `styles.css:5928` (0,2,0) beats `.contact-submit-btn:disabled` `styles.css:5523` and `.auth-btn-danger` `auth-modal.css:711` | The contact button never shows its gradient; while "Sending..." it still lifts on hover; the 2FA-disable danger button (`index.html:2553`) turns amber on hover | Order variants after the base, or scope `.btn:hover` to `:not(:disabled)` - **done 2026-10-21** for the contact button: its rules carry `.btn.contact-submit-btn`, and it drops `data-spring-hover`, whose inline transform outlived `:disabled` |
 | BTN-3 | Med | V | Buttons | The outline button's edge is `--accent-fill`, 2.45:1 on the light ground | `.btn.btn-outline` `styles.css:5957-5960`; the measurement is the comment at `styles.css:611-620` | Customiser Reset, confirm Cancel and chat retry fall below the 3:1 boundary contrast SC 1.4.11 asks for | Use `--control-accent-border`, as `.hero-buttons .btn.btn-outline` `styles.css:6011` does - **done 2026-10-21** |
 | LDG-1 | Med | V | Loading | `fa-spin` has no CSS rule anywhere | `fa-spin` in `js/form.js:10`, `js/auth-ui.js:531` (and 10 more), `js/chat.js:1525`, `js/activity.js:388`, `js/resume-pdf.js:94`; `scripts/vendor_fonts.py:160` treats `spin` as a style class, so the subset in `fonts.css` has no rule for it | Every "loading" spinner is a static icon | Add the rotation (with a reduced-motion guard) or drop the class - **done 2026-10-21**: `.fa-spin` reuses `ptr-spin` |
@@ -560,12 +559,12 @@ nothing here is implemented.
 | FRM-1 | Med | P | Forms | The 16px touch font floor is beaten twice | `@media (pointer: coarse)` `styles.css:7633-7645`; `.form-group textarea` `styles.css:8779` (higher specificity); `.act-search input` `styles.css:10421` (equal specificity, later) | The contact message box and the activity search stay at 14.2px on touch devices, so iOS Safari zooms on focus | Raise the floor's specificity, or set the size in those rules - **done 2026-10-21**: `html`-prefixed floor for both fields |
 | A11Y-1 | Med | V | A11y | `aria-busy` is written as an empty string | `form.toggleAttribute("aria-busy", isSubmitting)` `js/form.js:102` | `aria-busy=""` is not `true`, so the form is never announced busy | `setAttribute("aria-busy", String(isSubmitting))` |
 | A11Y-2 | Med | V | A11y | Two inputs remove the outline and draw nothing instead | `.terminal-input` `styles.css:2876` (`outline: none`, `box-shadow: none !important`); `.cmd-palette-input` `styles.css:13928` | No visible focus indicator beyond the caret (SC 2.4.7) | Use the shared ring |
-| A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible` `styles.css:10439`; `.ai-input-form:focus-within` `styles.css:12540` with `outline: none` at `styles.css:12556`; `.auth-form .floating-label-group input:focus` `auth-modal.css:368` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint |
+| A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible` `styles.css:10439`; `.ai-input-form:focus-within` `styles.css:12540` with `outline: none` at `styles.css:12556`; `.auth-form .floating-label-group input:focus` `auth-modal.css:368` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint - **done 2026-10-28**: `outline: 2px solid transparent` on all three |
 | MOD-1 | Med | V | Modals | The keyboard-shortcuts overlay is not a dialog | `.keyboard-overlay` `index.html:2613` has no `role="dialog"`; `js/navigation.js:563-596` toggles a class; `isModalOpen()` `js/navigation.js:15` checks only the PDF and auth modals | Focus stays behind an overlay that covers the page | Route it through `js/modal.js` |
 | APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` `app-chrome.css:193`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css:7585` does |
 | APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` `cron.css:67` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
-| TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` `styles.css:87` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` |
-| TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `styles.css:466` is overridden by `--header-height: 56px` `styles.css:6969` | Dead declaration; phones get 56px | Delete one, decide which height phones get |
+| TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` `styles.css:87` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` - **done 2026-10-28** |
+| TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `styles.css:466` is overridden by `--header-height: 56px` `styles.css:6969` | Dead declaration; phones get 56px | Delete one, decide which height phones get - **done 2026-10-28**: moved into `@media (width <=640px)` after the `<=1150px` block |
 | TOK-4 | Low | V | Tokens | 11 tokens have no consumer | `--accent-hue` `styles.css:25`, `--accent-sat` `styles.css:26`, four `--fam-*-soft` `styles.css:149-152`, `--text-5xl`, `--text-h2`, `--color-accent`, `--text-primary`, `--border-color` | Noise; `--accent-sat` is described in DESIGN.md as load-bearing | Delete, or use |
 | TOK-5 | Low | V | Tokens | `var()` fallbacks contradict their tokens | `var(--radius-md, 14px)` `styles.css:828` (token 12px); `var(--glass-dark-bg, rgba(15, 23, 42, 0.7))` `styles.css:823` (token 0.86 - its comment says 0.7 failed contrast); `blur(var(--blur-sm, 4px))` `styles.css:13885` (token 8px) | None while the tokens exist; misleading to read | Drop the fallbacks - **partly done 2026-10-02**: `.glass-light` and `.glass-dark` have none, and `auth-modal.css` dropped all 23 of its own. The one left there, `--header-action-size`, is declared only under a media query, so its fallback is live |
 | Z-3 | Low | V | Layering | No layer scale | 13 body-level values from 900 to 100000; `canvas.style.zIndex = '10001'` `js/confetti.js:28` | New overlays guess a number | Adopt the Part 2 `--z-*` tokens |
@@ -577,7 +576,7 @@ nothing here is implemented.
 | ELV-1 | Low | V | Elevation | Literal shadows that repeat or drift; seven literal 180% saturations against `--glass-saturate: 160%` | `.header-dropdown-container` `styles.css:1478` = `#nav-menu` `styles.css:7182`; `.stat-card:hover` `styles.css:5803` vs `.skill-group:hover` `styles.css:6147`; `header` `styles.css:1129` | Two glass saturations | `--elev-popover`; one saturation - **done 2026-10-02**: one `--glass-saturate`, both menus on `--elev-4`, both tile hovers on `--elev-3` |
 | MOT-1 | Low | V | Motion | 15 literal easings in six transitions; `0.2s` in the auth modal | `.code-copy-btn` `styles.css:1630`, `.msg-action-btn` `styles.css:9198`, `auth-modal.css:316` | ADR-025 says every easing is a token | `--ease-standard`, `--motion-base` |
 | MOT-2 | Low | V | Motion | Duplicate keyframes and mixed naming | `ai-turn-in` `styles.css:12080` = `messageFade` `styles.css:12093` = `slide-fade-in` `auth-modal.css:107`; `ptr-spin` `styles.css:13325` = `admin-spin` `admin.css:131`; four loading sweeps | Three names for one animation | Keep one per job |
-| MOT-3 | Low | V | Motion | Two entrance animations never move | `slide-up` `styles.css:2296` has only a `to` frame and `.chat-message` `styles.css:9047` has no start state; `.chat-dialog.hidden` `styles.css:8917` sets opacity and scale, but `.hidden` is `display: none !important` (`styles.css:802`) | Dead motion. The chat case is known: [`docs/review/uiux.md`](review/uiux.md) finding 11 fixed its focus bug and left the animation off | Delete, or animate from a real start state |
+| MOT-3 | Low | V | Motion | Two entrance animations never move | `slide-up` `styles.css:2296` has only a `to` frame and `.chat-message` `styles.css:9047` has no start state; `.chat-dialog.hidden` `styles.css:8917` sets opacity and scale, but `.hidden` is `display: none !important` (`styles.css:802`) | Dead motion. The chat case is known: [`docs/review/uiux.md`](review/uiux.md) finding 11 fixed its focus bug and left the animation off | Delete, or animate from a real start state - **partly done 2026-10-28**: `.chat-dialog:not(.hidden)` animates with `slide-fade-in` |
 | MOT-4 | Low | V | Motion | `motionMs` caches forever and has one caller; six modules read reduced motion directly | `const motionCache` `js/config.js:25`; `prefersReducedMotion` `js/config.js:6`; `matchMedia` `js/activity.js:1337` | A reduced-motion change mid-session is missed by cached durations | Clear the cache on change; import from `config.js` |
 | BP-1 | Low | V | Breakpoints | Ten widths off the tiers, and an overlap at 900px | `@media (width >=900px)` `styles.css:10048` and `(width <=900px)` `styles.css:3195` both match at 900px | Edge cases at exact widths | Snap to tiers |
 | BP-2 | Low | V | Breakpoints | JS restates tiers, once off by one | `SPLIT_MIN_WIDTH = 640` `js/diff/diff-ui.js:27` tested with `<` (`js/diff/diff-ui.js:165`) against `@media (max-width: 640px)` `diff.css:776` | At exactly 640px diff keeps the split view while CSS styles the narrow one | Read tiers from one place |

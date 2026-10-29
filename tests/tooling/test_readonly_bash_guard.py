@@ -118,10 +118,9 @@ REFUSED = [
 
 VERIFIER_GATES = [
     "ruff check server tests",
-    "PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55",
+    "PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55",
     "npm run lint",
     "npm test",
-    "npm run build",
     "python3 scripts/check_csp_hashes.py",
     "python3 scripts/check_docs.py --show-tokens",
 ]

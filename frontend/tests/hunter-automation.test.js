@@ -231,3 +231,65 @@ describe('pace preview (R84)', () => {
     assert.match(root.querySelector('#hunter-pace-preview').textContent, /No submission slot is open/);
   });
 });
+
+/* R21 (.claude/specs/2026-10-28-hunter-employer-match.md): in Autonomous
+   mode the card lists what still waits for the owner. */
+describe('what Autonomous mode still leaves for you (R21)', () => {
+  const MODES = [...ALL_MODES, 'autonomous'];
+  const later = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const VENDOR = (vendor, label, over = {}) => ({
+    vendor, label, applies: true, experimental: false, enabled: true, available: true, consent_text: 't',
+    consent_version: 'v', consent_expires_at: later(20), autonomous_enabled: false,
+    autonomous_consent_text: 'Hunter creates accounts.', autonomous_consent_version: 'a1', autonomous_expires_at: null, ...over,
+  });
+  const MATCH = (over = {}) => ({ items: [], employer_match: { enabled: true, matched_7d: 4, pending: 2, late: 1, unmatched: 3, ...over } });
+  const autonomous = { apply_mode: 'autonomous', available_modes: MODES, auto_mode_confirmed_at: '2026-10-20T12:00:00Z' };
+  const waits = (root) => root.querySelector('#hunter-auto-waits');
+
+  it('lists the employer match counts and each portal without Autonomous accounts', async () => {
+    route('GET /api/hunter/discovery/status', ok(MATCH()));
+    const root = await mount(autonomous, STATUS({
+      effective_mode: 'autonomous',
+      portal_vendors: [
+        VENDOR('workday', 'Workday'),
+        VENDOR('icims', 'iCIMS', { autonomous_enabled: true, autonomous_expires_at: later(-2) }),
+        VENDOR('taleo', 'Oracle Taleo', { autonomous_enabled: true, autonomous_expires_at: later(10) }),
+        VENDOR('oracle', 'Oracle Recruiting Cloud', { enabled: false, available: false }),
+        VENDOR('mygreenhouse', 'MyGreenhouse', { applies: false, autonomous_consent_text: '' }),
+      ],
+    }));
+    const list = waits(root);
+    assert.ok(list, 'the list is drawn');
+    assert.equal(list.querySelector('ul').getAttribute('aria-labelledby'), list.querySelector('h4').id);
+    const items = [...list.querySelectorAll('li')].map((li) => li.textContent);
+    assert.deepEqual(items, [
+      '3 LinkedIn/Indeed jobs Hunter could not find on an employer site.',
+      '1 found on the employer site but already tailored for LinkedIn.',
+      '4 matched this week.',
+      'Workday: Autonomous accounts are off, so its jobs wait for your approval.',
+      'iCIMS: your consent to Autonomous accounts has lapsed. Confirm it again in Vault.',
+    ]);
+    assert.equal(find('GET', '/api/hunter/discovery/status').length >= 1, true);
+  });
+
+  it('drops zero counts and hides the list when nothing waits', async () => {
+    route('GET /api/hunter/discovery/status', ok(MATCH({ matched_7d: 0, late: 0, unmatched: 1 })));
+    const one = await mount(autonomous, STATUS({ portal_vendors: [] }));
+    assert.deepEqual([...waits(one).querySelectorAll('li')].map((li) => li.textContent), [
+      '1 LinkedIn/Indeed job Hunter could not find on an employer site.',
+    ]);
+    route('GET /api/hunter/discovery/status', ok(MATCH({ matched_7d: 0, late: 0, unmatched: 0 })));
+    const none = await mount(autonomous, STATUS({ portal_vendors: [] }));
+    assert.equal(waits(none), null);
+  });
+
+  it('hides the list when the discovery status fails, and outside Autonomous mode', async () => {
+    route('GET /api/hunter/discovery/status', fail(500));
+    const failed = await mount(autonomous, STATUS({ portal_vendors: [] }));
+    assert.equal(waits(failed), null);
+    assert.ok(failed.querySelector('#hunter-automation'), 'the card itself still renders');
+    route('GET /api/hunter/discovery/status', ok(MATCH()));
+    const copilot = await mount({ available_modes: MODES }, STATUS({ portal_vendors: [VENDOR('workday', 'Workday')] }));
+    assert.equal(waits(copilot), null);
+  });
+});

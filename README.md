@@ -30,6 +30,11 @@ V3 extension (`extension/hunter/`). Phase 3 (ADR-029) adds:
 - H-1B / LCA sponsor data from public USCIS and DOL files;
 - translation and LinkedIn-ready profile text.
 
+Hunter also matches LinkedIn and Indeed jobs to the same job on the employer's
+Greenhouse, Lever, Ashby or Workday board and, in Autonomous mode, applies
+there (portal accounts sit behind a per-vendor opt-in). It never automates
+LinkedIn or Indeed.
+
 In Profile → "AI model" a staff user can also save their own Amazon Bedrock API
 keys (label, region, model id), each probed before it is saved, and pick the
 active one; the default is the System key — the instance role plus
@@ -117,18 +122,19 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 27 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 31 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
-│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys)
+│   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
+│   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (28 revisions, single head; head b2c3d4e5f6a7 adds hunter intake caps and auto-enrich)
+│   ├── alembic/                 # Migrations (35 revisions, single head; head c9d0e1f2a3b4 adds hunter search API usage)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)
@@ -189,6 +195,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── design-system.md     # Design token rules and styling constraints
 │   │   ├── hunter-worker.md     # Hunter browser worker broker security and secret isolation
 │   │   ├── navigation.md        # Context-efficient navigation and large-file grep map
+│   │   ├── orchestration.md     # COMPLEX task routing, subagent roster, and verification loop
 │   │   ├── python-async.md      # Structured async concurrency, session lifecycle, and cancellation safety
 │   │   └── reference-docs.md    # Documentation token costs and heading map
 │   ├── templates/               # Standardized templates for feature development
@@ -214,7 +221,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
 │       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
-├── .agents/                     # Standard agent directory (skills symlink → .claude/skills)
+├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, mirrored rules/ & skills/)
 ├── .antigravity/                # Google Antigravity IDE setup (instructions & architecture stubs → AGENTS.md)
 ├── .amazonq/                    # Amazon Q developer configuration (rules/AMAZONQ.md → AGENTS.md)
 ├── .codex/                      # OpenAI Codex CLI configuration (AGENTS.md → ../AGENTS.md)
@@ -320,7 +327,7 @@ flowchart TD
 - `{{ }}` hexagons are hook events. Exit code 2 blocks a `PreToolUse` call, or returns a `PostToolUse` gate's output to the model.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
 - `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
-- Antigravity, Codex and Amazon Q read `AGENTS.md` but do not run these hooks, skills or subagents.
+- Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; Codex and Amazon Q read `AGENTS.md` directly.
 
 ---
 
@@ -609,7 +616,7 @@ packages pinned in `package.json`. See `frontend/vendor/README.md` to update.
 
 ### Hunter operator steps
 
-Two Hunter steps live outside `scripts/`. Sponsor data (the sponsor chip and a
+Three Hunter steps live outside `scripts/`. Sponsor data (the sponsor chip and a
 search's `require_sponsor`) is loaded from a downloaded USCIS Employer Data Hub
 or DOL LCA disclosure CSV by an operator CLI, which replaces that source and
 fiscal year in one transaction. Try `--dry-run` first: it parses the file and
@@ -617,6 +624,17 @@ prints the counts without writing anything.
 
 ```bash
 python -m server.services.hunter.sponsors import --source uscis_hub|dol_lca --fiscal-year YYYY --file PATH [--dry-run]
+```
+
+The board directory (public Greenhouse, Lever, Ashby and Workday boards the
+employer match can sweep) is seeded from a downloaded Common Crawl extract or a
+CSV by a second operator CLI. It makes no network call; imported boards carry
+`origin='directory'`. It exits 0 with a JSON summary, or 2 for an unreadable
+file or an unknown CSV layout. The sweep that walks them is off until
+`HUNTER_DIRECTORY_SWEEP_PER_HOUR` is set above 0.
+
+```bash
+python -m server.services.hunter.board_directory import --file PATH [--source common_crawl|csv]
 ```
 
 The "Send to Hunter" extension is loaded unpacked. It is not published to a

@@ -28,6 +28,16 @@ TRACKING_PARAMS = frozenset({
 })
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _LOCALE = re.compile(r"^[a-z]{2}-[A-Z]{2}$|^[a-z]{2}$")
+# `schemas.hunter.BOARD_TOKEN_PATTERN`, restated: a board-root URL names its
+# board only when the segment could be a search's board token.
+_BOARD_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
+
+
+def _board_root(segments: list[str]) -> Optional[str]:
+    """The token of a board's own page (`/{token}`), or None (spec 2026-10-28, R2)."""
+    if len(segments) == 1 and segments[0].lower() != "embed" and _BOARD_TOKEN.fullmatch(segments[0]):
+        return segments[0]
+    return None
 
 
 @dataclass(frozen=True)
@@ -81,7 +91,10 @@ def classify(url: str) -> ParsedLink:
         elif segments[:2] == ["embed", "job_app"] and query.get("for") and query.get("token", "").isdigit():
             token, job_id = query["for"].lower(), query["token"]
         else:
-            return ParsedLink("greenhouse", url_key(url), canonical)
+            # A board's own page keeps its URL key, and names the board (R2).
+            root = _board_root(segments)
+            return ParsedLink("greenhouse", url_key(url), canonical, board=root.lower() if root else None,
+                              region=region if root else None)
         return ParsedLink(
             "greenhouse", f"greenhouse:{token}:{job_id}", f"https://{host}/{token}/jobs/{job_id}",
             external_id=job_id, board=token, region=region,
@@ -95,7 +108,9 @@ def classify(url: str) -> ParsedLink:
                 "lever", f"lever:{site}:{posting}", f"https://{host}/{site}/{posting}",
                 external_id=posting, board=site, region="eu" if ".eu." in host else None,
             )
-        return ParsedLink("lever", url_key(url), canonical)
+        root = _board_root(segments)
+        return ParsedLink("lever", url_key(url), canonical, board=root.lower() if root else None,
+                          region=("eu" if ".eu." in host else None) if root else None)
 
     # Ashby: jobs.ashbyhq.com/{org}/{uuid}[/application]
     if host == "jobs.ashbyhq.com":
@@ -105,7 +120,7 @@ def classify(url: str) -> ParsedLink:
                 "ashby", f"ashby:{org.lower()}:{posting}", f"https://{host}/{org}/{posting}",
                 external_id=posting, board=org,
             )
-        return ParsedLink("ashby", url_key(url), canonical)
+        return ParsedLink("ashby", url_key(url), canonical, board=_board_root(segments))
 
     # Workday: {tenant}.wdN.myworkdayjobs.com/[locale/]{site}/(job|details)/.../{slug}_{req}
     # and wdN.myworkdaysite.com/[locale/]recruiting/{tenant}/{site}/(job|details)/...
@@ -116,7 +131,10 @@ def classify(url: str) -> ParsedLink:
             return ParsedLink(
                 "workday", f"workday:{tenant}:{site}:{req}", canonical, external_id=req, board=tenant, site=site,
             )
-        return ParsedLink("workday", url_key(url), canonical)
+        # A career site's own page keeps its URL key, and names its tenant and site (R26).
+        root = _workday_root(host, segments)
+        return ParsedLink("workday", url_key(url), canonical, board=root[0] if root else None,
+                          site=root[1] if root else None)
 
     # LinkedIn: /jobs/view/{id} or /jobs/view/{slug}-{id}, or currentJobId=.
     if _on(host, "linkedin.com"):
@@ -212,6 +230,30 @@ def _workday(host: str, segments: list[str]) -> Optional[tuple[str, str, str]]:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{1,40}", req):
         return None
     return tenant, site, req
+
+
+_WORKDAY_SITE = re.compile(r"[A-Za-z0-9_-]{1,100}")
+_WORKDAY_NOT_A_SITE = frozenset({"wday", "job", "details", "recruiting", "login"})
+
+
+def _workday_root(host: str, segments: list[str]) -> Optional[tuple[str, str]]:
+    """`(tenant, site)` of a Workday career site's own page -
+    `{tenant}.wdN.myworkdayjobs.com/[locale/]{site}` or
+    `wdN.myworkdaysite.com/[locale/]recruiting/{tenant}/{site}` - or None."""
+    path = list(segments)
+    if path and _LOCALE.match(path[0]):
+        path = path[1:]
+    if _on(host, "myworkdaysite.com"):
+        if len(path) != 3 or path[0] != "recruiting":
+            return None
+        tenant, site = path[1].lower(), path[2]
+    else:
+        if len(path) != 1:
+            return None
+        tenant, site = host.split(".")[0], path[0]
+    if not (_WORKDAY_SITE.fullmatch(tenant) and _WORKDAY_SITE.fullmatch(site)) or site.lower() in _WORKDAY_NOT_A_SITE:
+        return None
+    return tenant, site.lower()
 
 
 def _oracle(segments: list[str]) -> Optional[tuple[str, str]]:

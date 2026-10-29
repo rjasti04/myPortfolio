@@ -156,6 +156,8 @@ async def update(
     profile = await get_or_create(db, user)
     fields = data.model_dump(exclude_unset=True, mode="json")
     terms_ack = bool(fields.pop("automation_terms_ack", False))
+    # R17, ADR-034: accepted from an older client and ignored - nothing reads it.
+    fields.pop("enrich_retry_minutes", None)
     new_mode = fields.get("apply_mode")
     # Entering Autonomous is an unlock of its own, even from another auto mode:
     # it is the one mode that sends unconfirmed claims (ADR-032), so the
