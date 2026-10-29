@@ -423,7 +423,7 @@ jobs:
       # Hunter's tables live in a schema of their own (ADR-027). `alembic check`
       # proves the models and the migrations agree; it does not prove where the
       # tables landed, and a model that lost its `schema="hunter"` would agree
-      # with a migration that lost it too. All 29 must be in `hunter`, and no
+      # with a migration that lost it too. All 31 must be in `hunter`, and no
       # `public` table may share a name with one - SQLite tests map both
       # schemas onto one database, where a shared name would collide.
       - name: Assert the Hunter Schema
@@ -434,7 +434,7 @@ jobs:
 
           import asyncpg
 
-          EXPECTED = 29
+          EXPECTED = 31
 
 
           async def main() -> None:
