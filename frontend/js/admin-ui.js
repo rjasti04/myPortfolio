@@ -286,21 +286,145 @@ export function pager({ offset, limit, total, noun, onChange, compact = false })
   return nav;
 }
 
-/** A labelled <select>; `onChange(value)` fires on change. */
+/** A labelled Liquid Glass combobox over a hidden <select>; `onChange(value)` fires on change. */
 export function selectField({ id, label, options, value, onChange }) {
   const wrap = el("label", "admin-field");
   wrap.htmlFor = id;
-  wrap.appendChild(el("span", "admin-field-label", label));
-  const select = el("select", "admin-select");
+  const labelNode = el("span", "admin-field-label", label);
+  labelNode.id = `${id}-label`;
+  wrap.appendChild(labelNode);
+
+  const combo = el("div", "admin-combo");
+  const select = el("select", "admin-select sr-only");
   select.id = id;
+  select.name = id;
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
+
+  const trigger = el("div", "admin-combo-trigger");
+  trigger.id = `${id}-trigger`;
+  trigger.tabIndex = 0;
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-controls", `${id}-listbox`);
+  trigger.setAttribute("aria-labelledby", labelNode.id);
+  const current = el("span", "admin-combo-value");
+  trigger.append(current, icon("chevron-down", "admin-combo-arrow"));
+
+  const menu = el("div", "admin-combo-menu");
+  menu.id = `${id}-listbox`;
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-labelledby", labelNode.id);
+  menu.hidden = true;
+
   options.forEach(([optionValue, text]) => {
+    const strValue = String(optionValue);
     const option = el("option", "", text);
-    option.value = optionValue;
-    option.selected = optionValue === value;
+    option.value = strValue;
+    option.selected = strValue === String(value);
     select.appendChild(option);
+
+    const item = el("div", "admin-combo-item");
+    item.tabIndex = -1;
+    item.setAttribute("role", "option");
+    item.dataset.value = strValue;
+    item.append(el("span", "", text), icon("check", "admin-combo-check"));
+    menu.appendChild(item);
   });
-  select.addEventListener("change", () => onChange(select.value));
-  wrap.appendChild(select);
+
+  const items = () => [...menu.querySelectorAll("[role=option]")];
+
+  function sync() {
+    for (const item of items()) {
+      const selected = item.dataset.value === String(select.value);
+      item.setAttribute("aria-selected", String(selected));
+      if (selected) current.textContent = item.firstElementChild?.textContent || "";
+    }
+  }
+
+  function onOutsidePointerDown(event) {
+    if (!wrap.contains(event.target)) close();
+  }
+
+  function close({ restoreFocus = false } = {}) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onOutsidePointerDown);
+    if (restoreFocus) trigger.focus();
+  }
+
+  function open() {
+    if (!menu.hidden) return;
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", onOutsidePointerDown);
+    (menu.querySelector('[aria-selected="true"]') || items()[0])?.focus();
+  }
+
+  function choose(next) {
+    const changed = String(next) !== String(select.value);
+    select.value = String(next);
+    sync();
+    close({ restoreFocus: true });
+    if (changed) select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  wrap.addEventListener("click", (event) => {
+    if (menu.contains(event.target)) return;
+    event.preventDefault();
+    if (menu.hidden) open();
+    else close({ restoreFocus: true });
+  });
+
+  trigger.addEventListener("keydown", (event) => {
+    if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      open();
+    }
+  });
+
+  menu.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const item = event.target.closest("[role=option]");
+    if (item) choose(item.dataset.value);
+  });
+
+  menu.addEventListener("keydown", (event) => {
+    const list = items();
+    const index = list.indexOf(document.activeElement);
+    let next = null;
+    if (event.key === "ArrowDown") next = list[(index + 1) % list.length];
+    else if (event.key === "ArrowUp") next = list[(index - 1 + list.length) % list.length];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (index >= 0) choose(list[index].dataset.value);
+      return;
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      close({ restoreFocus: true });
+      return;
+    } else if (event.key === "Tab") {
+      close();
+      return;
+    }
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+
+  select.addEventListener("change", () => {
+    sync();
+    onChange(select.value);
+  });
+
+  sync();
+  combo.append(select, trigger, menu);
+  wrap.appendChild(combo);
   return wrap;
 }
 

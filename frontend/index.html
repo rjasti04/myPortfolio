@@ -2685,18 +2685,26 @@
   <div class="keyboard-overlay" id="keyboard-overlay" role="dialog" aria-modal="true"
     aria-labelledby="keyboard-shortcuts-title" aria-hidden="true">
     <div class="keyboard-overlay-content">
-      <button class="close-overlay-btn" id="close-overlay-btn" aria-label="Close shortcuts">
+      <button type="button" class="close-overlay-btn dropdown-panel-close" id="close-overlay-btn" aria-label="Close shortcuts">
         <i class="fas fa-times" aria-hidden="true"></i>
       </button>
       <h3 id="keyboard-shortcuts-title">Keyboard shortcuts</h3>
       <ul class="shortcut-list">
         <li class="shortcut-item">
           <span>Go to a section</span>
-          <span class="shortcut-key">1</span> - <span class="shortcut-key">8</span>
+          <span class="shortcut-keys"><span class="shortcut-key">1</span> - <span class="shortcut-key">8</span></span>
+        </li>
+        <li class="shortcut-item">
+          <span>Open command palette</span>
+          <span class="shortcut-keys"><span class="shortcut-key">Ctrl</span> <span class="shortcut-key">K</span></span>
         </li>
         <li class="shortcut-item">
           <span>Show these shortcuts</span>
           <span class="shortcut-key">?</span>
+        </li>
+        <li class="shortcut-item">
+          <span>Close dialog or menu</span>
+          <span class="shortcut-key">Esc</span>
         </li>
       </ul>
     </div>

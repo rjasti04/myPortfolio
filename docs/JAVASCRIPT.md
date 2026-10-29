@@ -165,7 +165,7 @@ its width and the tab strip does not jump. The Overview gets
 `canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
 Visitors for a role that tab is shown to.
 
-### `admin-ui.js` (345 lines)
+### `admin-ui.js` (469 lines)
 
 DOM helpers shared by the three tabs: `el`, `icon`, `card`, `failureCard`,
 `statTile`, `barList`, `dataTable`, `pager`, `searchField`, `selectField`,

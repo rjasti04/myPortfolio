@@ -83,6 +83,12 @@
   color: var(--text);
 }
 
+.auth-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
+}
+
 .auth-tab.active {
   color: var(--accent-text);
   font-weight: 700;
@@ -357,6 +363,12 @@
   outline-offset: -2px;
 }
 
+@media (pointer: coarse) {
+  .nav-dropdown-item {
+    min-height: var(--min-touch-target);
+  }
+}
+
 /* One icon column, so the labels start on one line whatever the glyph. */
 .nav-dropdown-item i {
   width: 1.25em;
@@ -436,7 +448,7 @@
    on every focus, mouse included, so the 3px outline that used to sit on top
    of this was not keyboard-only - every open drew three rings. */
 .auth-form .floating-label-group input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent-text);
   box-shadow: 0 0 0 1px var(--accent-text);
 }
@@ -953,6 +965,7 @@
    go. Dimmed, but deliberately still operable. */
 .auth-form button[type="submit"][aria-disabled="true"] {
   opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* Live username availability feedback */

@@ -52,7 +52,6 @@
   --accent-fill: #d88d31; /* n=79 @styles.css:868 js=7 W */
   --accent-text: hsl(33, 68%, 30%); /* n=108 @styles.css:1214 js=3 W */
   --accent-hover: hsl(33, 68%, 37.6%); /* n=15 @styles.css:3741 js=2 W */
-  --accent: var(--accent-fill); /* n=3 @styles.css:924 ON-ROOT */
   --accent-soft: hsla(33, 68%, 52%, 0.15); /* n=79 @styles.css:834 js=2 W */
   --accent-mild: hsla(33, 68%, 52%, 0.58); /* n=35 @styles.css:1309 js=2 W */
   --secondary-fill: #36c987; /* n=11 @styles.css:4394 js=4 W */
@@ -71,7 +70,6 @@
     color-mix(in srgb, var(--bg) 92%, transparent) 0%,
     color-mix(in srgb, var(--bg) 78%, transparent) 100%
   ); /* n=1 @styles.css:8135 */
-  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a); /* n=1 @styles.css:8127 ON-ROOT(light) */
 
   /* Colour: ink, surfaces, borders - styles.css:88-95 */
   --text: #0f172a; /* n=101 @styles.css:958 js=3 */
@@ -175,9 +173,6 @@
   --elev-2: var(--shadow-ring), 0 2px 4px -1px hsl(var(--shadow-ambient), 0.06), 0 6px 16px -2px hsl(var(--shadow-ambient), 0.07); /* n=9 @styles.css:1132 */
   --elev-3: var(--shadow-ring), 0 4px 8px -2px hsl(var(--shadow-ambient), 0.07), 0 14px 32px -4px hsl(var(--shadow-ambient), 0.10); /* n=12 @styles.css:1157 */
   --elev-4: var(--shadow-ring), 0 8px 16px -4px hsl(var(--shadow-ambient), 0.08), 0 24px 64px -6px hsl(var(--shadow-ambient), 0.13); /* n=2 @styles.css:1174 */
-  --shadow-sm: var(--elev-2); /* n=1 @styles.css:9107 ON-ROOT */
-  --shadow-md: var(--elev-2); /* n=2 @styles.css:5039 ON-ROOT */
-  --shadow-xl: var(--elev-4); /* n=2 @styles.css:2137 ON-ROOT */
 
   /* Blur and glass - styles.css:275-291 */
   --blur-sm: 8px; /* n=10 @styles.css:1012 */
@@ -198,10 +193,8 @@
      consumer was left. */
   --glass-rim-dark: inset 0 1px 0 hsl(0, 0%, 100%, 0.16), inset 0 -1px 0 hsl(0, 0%, 100%, 0.05); /* n=4 @styles.css:877 */
   --glass-sheen-dark: linear-gradient(hsl(0, 0%, 100%, 0.1), transparent var(--space-lg)); /* n=2 @styles.css:872 */
-  --glass-light-shadow: var(--elev-2); /* n=1 @styles.css:820 ON-ROOT */
   --glass-dark-bg: rgba(15, 23, 42, 0.86); /* n=3 @styles.css:824 */
   --glass-dark-border: rgba(255, 255, 255, 0.12); /* n=6 @styles.css:827 */
-  --glass-dark-shadow: var(--elev-3); /* n=3 @styles.css:829 ON-ROOT */
 
   /* Sheen and wash - styles.css:316-330 */
   --sheen-edge: hsl(220, 39%, 11%, 0.10); /* n=2 @styles.css:1131 */
@@ -261,13 +254,10 @@
   --scroll-to-top-size: 50px; /* n=3 @styles.css:13523 */
 }
 
-/* ---- Block 2 of 13: @media (width <=640px) :root - styles.css:465-468, inside the @media at 464 - 2 tokens ---- */
+/* ---- Block 2 of 14: @media (width <=640px) :root - styles.css:500-504 - 1 token ---- */
 @media (width <=640px) {
   :root {
-    /* Layout: header and page padding - styles.css:466 */
-    --header-height: 52px; /* SHADOWED: the (width <=1150px) block at styles.css:6969 comes later and always wins */
-
-    /* Touch target - styles.css:467 */
+    /* Touch target - styles.css:502 */
     --min-touch-target: 48px;
   }
 }
@@ -370,14 +360,21 @@ body.dark-theme {
     0 0 110px -18px var(--accent-mild); /* n=1 @styles.css:4050 */
 }
 
-/* ---- Block 4 of 13: body - styles.css:599-790 - 19 tokens ---- */
+/* ---- Block 4 of 14: body - styles.css:640-828 - 26 tokens ---- */
 body {
   /* Focus ring and control edge - styles.css:609-620 */
   --focus-ring: var(--accent-text); /* n=33 @styles.css:1515 */
   --control-accent-border: var(--accent-text);
 
-  /* Aliases for older names - styles.css:627-637 */
+  /* Aliases for older names and theme-resolved tokens - styles.css:674-690 */
+  --accent: var(--accent-fill); /* n=3 @styles.css:924 */
   --primary-strong: var(--accent-text); /* n=1 @styles.css:4728 */
+  --backdrop-tint: color-mix(in srgb, var(--accent-text) 32%, #79899a); /* n=1 @styles.css:8127 */
+  --shadow-sm: var(--elev-2); /* n=1 @styles.css:9107 */
+  --shadow-md: var(--elev-2); /* n=2 @styles.css:5039 */
+  --shadow-xl: var(--elev-4); /* n=2 @styles.css:2137 */
+  --glass-light-shadow: var(--elev-2); /* n=1 @styles.css:820 */
+  --glass-dark-shadow: var(--elev-3); /* n=3 @styles.css:829 */
   --text-muted: var(--muted); /* n=4 @styles.css:5951 js=2 */
 
   /* Sheen and wash - styles.css:643-644 */
@@ -418,6 +415,13 @@ body {
     );
     --rail-inset-inline: calc(20px + env(safe-area-inset-left, 0px));
     --scroll-to-top-size: 46px;
+  }
+}
+
+/* ---- Block 6 of 14: @media (width <=640px) :root - styles.css:7763-7766 - 1 token ---- */
+@media (width <=640px) {
+  :root {
+    --header-height: 52px;
   }
 }
 

@@ -62,6 +62,8 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   breaks all three.
 - Design Standards: All UI elements must follow `.claude/rules/design-system.md`. Never
   render an unstyled native `<select>` dropdown in user-facing UI (use the Liquid Glass
-  combobox helper, e.g. `select()` in `hunter-api.js`, with an accessible `.sr-only` native
-  select). Always use design tokens for surfaces (`--surface-soft`, `--surface-overlay`),
-  rims (`--glass-rim`), elevations (`--elev-*`), and minimum 44px touch targets.
+  combobox helpers `select()` in `hunter-api.js` or `selectField()` in `admin-ui.js`, with
+  an accessible `.sr-only` native select). Always use canonical design tokens for surfaces
+  (`--card-bg`, `--surface-soft`, `--glass-dense`, `--glass-solid`), hover washes
+  (`--wash-raise`), rims (`box-shadow: var(--glass-rim), var(--elev-*)`), and minimum 44px
+  (`--min-touch-target`) touch targets.

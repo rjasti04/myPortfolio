@@ -482,3 +482,51 @@ test("R17: the privacy back link goes denser on hover, and the résumé action i
   assert.equal(hover, "linear-gradient(var(--wash-raise) 0 0), var(--surface-soft)");
   assert.equal(value(".section-actions .btn", "border-radius"), "var(--radius-full)");
 });
+
+test("R18: token placement, code-copy pill, update-refresh contrast, and forced-colors focus rings", () => {
+  for (const token of [
+    "--accent",
+    "--backdrop-tint",
+    "--shadow-sm",
+    "--shadow-md",
+    "--shadow-xl",
+    "--glass-light-shadow",
+    "--glass-dark-shadow",
+  ]) {
+    assert.equal(value(":root", token), undefined, `${token} should not be declared on :root`);
+    assert.ok(value("body", token), `${token} must be declared on body`);
+  }
+
+  // TOK-3: the <=640px --header-height: 52px must win over the <=1150px 56px rule.
+  let cascadedHeaderHeight;
+  for (const r of RULES) {
+    if (
+      r.selectors.includes(":root") &&
+      r.decls.has("--header-height") &&
+      (r.at === "" || r.at === "@media (width <=1150px)" || r.at === "@media (width <=640px)")
+    ) {
+      cascadedHeaderHeight = r.decls.get("--header-height");
+    }
+  }
+  assert.equal(cascadedHeaderHeight, "52px", "phone --header-height: 52px is still shadowed");
+
+  // .code-copy-btn must not be clobbered by a duplicate rule, and must use --on-accent on hover.
+  assert.equal(rulesFor(".code-copy-btn").length, 1, ".code-copy-btn has duplicate declarations");
+  assert.equal(value(".code-copy-btn", "backdrop-filter"), "blur(var(--blur-sm))");
+  assert.equal(value(".code-copy-btn:hover", "color"), "var(--on-accent)");
+
+  // COL-1: .update-refresh-btn uses --on-accent ground with --accent-fill ink.
+  assert.equal(value(".update-refresh-btn", "background"), "var(--on-accent)");
+  assert.equal(value(".update-refresh-btn", "color"), "var(--accent-fill)");
+
+  // A11Y-3: custom focus-glow controls keep a 2px transparent outline for forced-colors.
+  assert.equal(value(".act-search input:focus-visible", "outline"), "2px solid transparent");
+  assert.equal(value(".ai-input-form:focus-within", "outline"), "2px solid transparent");
+  assert.equal(value(".auth-form .floating-label-group input:focus", "outline"), "2px solid transparent");
+
+  // Admin popovers use canonical Liquid Glass tokens.
+  assert.equal(value(".admin-calendar-popover", "background"), "var(--glass-sheen), var(--glass-dense)");
+  assert.equal(value(".admin-calendar-popover", "backdrop-filter"), "var(--glass-filter)");
+  assert.equal(value(".admin-combo-menu", "background"), "var(--glass-sheen), var(--glass-dense)");
+  assert.equal(value(".admin-combo-menu", "backdrop-filter"), "var(--glass-filter)");
+});
