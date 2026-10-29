@@ -195,6 +195,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── design-system.md     # Design token rules and styling constraints
 │   │   ├── hunter-worker.md     # Hunter browser worker broker security and secret isolation
 │   │   ├── navigation.md        # Context-efficient navigation and large-file grep map
+│   │   ├── orchestration.md     # COMPLEX task routing, subagent roster, and verification loop
 │   │   ├── python-async.md      # Structured async concurrency, session lifecycle, and cancellation safety
 │   │   └── reference-docs.md    # Documentation token costs and heading map
 │   ├── templates/               # Standardized templates for feature development
@@ -220,7 +221,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
 │       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
-├── .agents/                     # Standard agent directory (skills symlink → .claude/skills)
+├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, mirrored rules/ & skills/)
 ├── .antigravity/                # Google Antigravity IDE setup (instructions & architecture stubs → AGENTS.md)
 ├── .amazonq/                    # Amazon Q developer configuration (rules/AMAZONQ.md → AGENTS.md)
 ├── .codex/                      # OpenAI Codex CLI configuration (AGENTS.md → ../AGENTS.md)
@@ -326,7 +327,7 @@ flowchart TD
 - `{{ }}` hexagons are hook events. Exit code 2 blocks a `PreToolUse` call, or returns a `PostToolUse` gate's output to the model.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
 - `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
-- Antigravity, Codex and Amazon Q read `AGENTS.md` but do not run these hooks, skills or subagents.
+- Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; Codex and Amazon Q read `AGENTS.md` directly.
 
 ---
 

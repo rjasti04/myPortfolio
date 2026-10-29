@@ -74,7 +74,7 @@ def test_repository_passes_its_own_validator():
     module = load_checker()
     for name in ["check_entrypoint", "check_skills", "check_agents", "check_settings",
                  "check_readonly_guard", "check_workflow_gate", "check_model_pin",
-                 "check_tier_skills", "check_mirror_drift",
+                 "check_tier_skills", "check_mirror_drift", "check_antigravity_config",
                  "check_templates",
                  "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc"]:
         getattr(module, name)(errors)
@@ -661,4 +661,80 @@ def test_pre_compact_hook_executes_cleanly():
     hook_output = data.get("hookSpecificOutput", {})
     assert hook_output.get("hookEventName") == "PreCompact"
     assert "additionalContext" in hook_output
+
+
+def test_antigravity_hooks_rejects_doubled_agents_prefix(checker, tmp_path):
+    """Antigravity runs .agents/hooks.json with cwd=.agents/, so .agents/hooks/x.py fails."""
+    agents_dir = tmp_path / ".agents"
+    hooks_dir = agents_dir / "hooks"
+    hooks_dir.mkdir(parents=True)
+    (hooks_dir / "pre_tool_guard.py").write_text("# guard\n", encoding="utf-8")
+    (agents_dir / "hooks.json").write_text(
+        json.dumps({
+            "portfolio-safety": {
+                "PreToolUse": [{
+                    "matcher": "run_command|write_file|edit_file",
+                    "hooks": [{"type": "command", "command": "python3 .agents/hooks/pre_tool_guard.py"}],
+                }],
+            }
+        }),
+        encoding="utf-8",
+    )
+    ag_dir = tmp_path / ".antigravity"
+    ag_dir.mkdir()
+    (ag_dir / "instructions.md").write_text("AGENTS.md\n", encoding="utf-8")
+    (ag_dir / "architecture.md").write_text("docs/ARCHITECTURE.md\n", encoding="utf-8")
+
+    errors = []
+    checker.check_antigravity_config(errors)
+    assert len(errors) == 1 and "does not resolve relative to .agents/" in errors[0]
+
+
+def test_antigravity_hooks_requires_v2_file_tool_matchers(checker, tmp_path):
+    """PreToolUse and PostToolUse must cover write_file and edit_file."""
+    agents_dir = tmp_path / ".agents"
+    hooks_dir = agents_dir / "hooks"
+    hooks_dir.mkdir(parents=True)
+    (hooks_dir / "pre_tool_guard.py").write_text("# guard\n", encoding="utf-8")
+    (agents_dir / "hooks.json").write_text(
+        json.dumps({
+            "portfolio-safety": {
+                "PreToolUse": [{
+                    "matcher": "run_command|write_to_file",
+                    "hooks": [{"type": "command", "command": "python3 hooks/pre_tool_guard.py"}],
+                }],
+            }
+        }),
+        encoding="utf-8",
+    )
+    ag_dir = tmp_path / ".antigravity"
+    ag_dir.mkdir()
+    (ag_dir / "instructions.md").write_text("AGENTS.md\n", encoding="utf-8")
+    (ag_dir / "architecture.md").write_text("docs/ARCHITECTURE.md\n", encoding="utf-8")
+
+    errors = []
+    checker.check_antigravity_config(errors)
+    assert len(errors) == 1 and "write_file" in errors[0]
+
+
+def test_mirror_drift_detects_missing_or_drifted_agents_rules(checker, tmp_path):
+    """Every rule in .claude/rules/ must exist and match in .agents/rules/."""
+    write_skill(tmp_path, "testing", None)
+    a_skill = tmp_path / ".agents" / "skills" / "testing"
+    a_skill.mkdir(parents=True)
+    (a_skill / "SKILL.md").write_bytes((tmp_path / ".claude/skills/testing/SKILL.md").read_bytes())
+
+    c_rules = tmp_path / ".claude" / "rules"
+    a_rules = tmp_path / ".agents" / "rules"
+    c_rules.mkdir(parents=True)
+    a_rules.mkdir(parents=True)
+    (c_rules / "navigation.md").write_text("# nav v1\n", encoding="utf-8")
+    (c_rules / "orchestration.md").write_text("# orch\n", encoding="utf-8")
+    (a_rules / "navigation.md").write_text("# nav drifted\n", encoding="utf-8")
+
+    errors = []
+    checker.check_mirror_drift(errors)
+    assert any("orchestration.md" in e for e in errors)
+    assert any("Rule mirror drift detected" in e for e in errors)
+
 

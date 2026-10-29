@@ -10,30 +10,36 @@ Antigravity PostToolUse hook running targeted linter checks on modified files:
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     try:
         payload = json.load(sys.stdin)
     except Exception:
-        print(json.dumps({"decision": "allow"}))
+        print(json.dumps({}))
         return
 
     tool_call = payload.get("toolCall") or {}
     args = tool_call.get("args") or {}
-    raw_path = args.get("TargetFile") or args.get("file_path") or args.get("path") or ""
+    raw_path = (
+        args.get("Path")
+        or args.get("TargetFile")
+        or args.get("file_path")
+        or args.get("path")
+        or ""
+    )
 
     if not raw_path:
-        print(json.dumps({"decision": "allow"}))
+        print(json.dumps({}))
         return
 
     workspace_paths = payload.get("workspacePaths") or []
-    root = Path(workspace_paths[0]).resolve() if workspace_paths else Path.cwd().resolve()
+    default_root = Path(__file__).resolve().parents[2]
+    root = Path(workspace_paths[0]).resolve() if workspace_paths else default_root
 
     target = Path(raw_path)
     if not target.is_absolute():
@@ -42,11 +48,11 @@ def main():
     try:
         rel = target.relative_to(root).as_posix()
     except ValueError:
-        print(json.dumps({"decision": "allow"}))
+        print(json.dumps({}))
         return
 
     if not target.exists():
-        print(json.dumps({"decision": "allow"}))
+        print(json.dumps({}))
         return
 
     # 1. Python Linting (ruff)
@@ -71,7 +77,7 @@ def main():
             except Exception:
                 pass
 
-    print(json.dumps({"decision": "allow"}))
+    print(json.dumps({}))
 
 
 if __name__ == "__main__":

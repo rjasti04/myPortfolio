@@ -28,6 +28,8 @@ When `/review` is invoked:
    - `frontend-reviewer` (if `frontend/` files changed)
    - `backend-reviewer` (if `server/` or `tests/backend/` changed)
    - `security-reviewer` (if auth, API routes, permissions, secrets, or dependencies changed)
+   - `docs-reviewer` (if `docs/` or `README.md` changed)
+   - `performance-reviewer` (if bundle sizes, CSS animations, caching, or database queries changed)
 
 ## 2. Review Delegation & Specialist Execution
 Invoke selected specialist agents. Specialists perform read-only review with concrete code location citations.

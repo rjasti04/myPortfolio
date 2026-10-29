@@ -244,7 +244,7 @@ server would refuse (the configured admin; unverified, inactive or deleted
 accounts) show why instead of a button, and a refused change toasts the
 server's own reason.
 
-### `admin-theme.js` (477 lines)
+### `admin-theme.js` (500 lines)
 
 `createTheme(root, {onDenied})` - the admin-only Theme tab (ADR-033): the site
 default palette and light/dark mode every visitor wears until they choose their
@@ -259,7 +259,9 @@ beside a colour picker that stays in step. A preview of the page's current mode
 and three swatches repaint from the derived palette (`getDerivedPalette`); colours
 reach CSS only after the hex check, and every string goes in through `textContent`.
 
-**Save** refuses while a colour is invalid (toast, focus on the first bad field),
+**Randomize** rolls a new harmonious palette (`randomPalette`), fills and validates
+all three colour fields and pickers, updates the preview, and announces the new
+codes to `#admin-theme-status` without saving. **Save** refuses while a colour is invalid (toast, focus on the first bad field),
 otherwise sends `PUT /api/admin/theme` with `{mode, primary, secondary, accent}`
 lower-cased, marking the button `aria-busy` rather than `disabled`. **Reset to
 built-in** goes through `confirmAction()` and sends `DELETE`; a 404 counts as

@@ -207,6 +207,24 @@ describe('Admin theme tab', () => {
     assert.equal(picker.value, '#445566');
   });
 
+  it('Randomize fills all three colours, clears validation errors, and waits for Save', async () => {
+    await tab.load();
+    type(hex('secondary'), 'bad');
+    assert.equal(hex('secondary').getAttribute('aria-invalid'), 'true');
+
+    button('Randomize').click();
+
+    for (const key of ['primary', 'secondary', 'accent']) {
+      const value = hex(key).value;
+      assert.match(value, /^#[0-9A-F]{6}$/, key);
+      assert.equal(document.getElementById(`admin-theme-${key}-picker`).value, value.toLowerCase());
+      assert.equal(hex(key).hasAttribute('aria-invalid'), false);
+    }
+    assert.notEqual(hex('primary').value, '#0EA5E9');
+    assert.match(document.getElementById('admin-theme-status').textContent, /Randomised colours:/);
+    assert.deepEqual(writes(), [], 'Randomize previews without saving');
+  });
+
   it('Reset sends DELETE after a confirm, and clears this browser\'s cache', async () => {
     await tab.load();
 

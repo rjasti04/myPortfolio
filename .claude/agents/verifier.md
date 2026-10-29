@@ -6,7 +6,7 @@ description: Independent, read-only verifier. Re-runs the quality gates and retu
 # `effort` is set for the same reason: a TRIVIAL turn's `low` must not reach it
 # (AGENTS.md §2). scripts/check_agent_config.py holds both.
 model: claude-opus-5-5
-effort: high
+effort: medium
 # Verification has to run in a clean context, and loading .claude/CLAUDE.md
 # (which imports AGENTS.md) broke that promise: the counts in
 # .claude/rules/navigation.md are exactly what this agent exists to re-derive
@@ -16,7 +16,7 @@ effort: high
 # is the orchestrator's side of the loop (briefing this agent, acting on its
 # verdict), and an agent reading it would be told to invoke itself.
 omitClaudeMd: true
-maxTurns: 80
+maxTurns: 45
 tools:
   - Read
   - Grep
@@ -74,7 +74,10 @@ until you have produced the evidence yourself.
 
    A requirement without evidence is FAILED, not "probably fine".
 4. **Run the gates yourself** for the impacted layers (below). The orchestrator's earlier
-   run is not evidence.
+   run is not evidence. On Round 2+ re-verifications (when the brief lists what changed
+   since an earlier verification round), verify the previously failed or newly touched
+   requirements and run targeted tests for the modified files plus fast lint/drift checks,
+   rather than re-auditing unaffected requirements from scratch.
 5. **Check regression risk.** Look at:
    - callers of changed functions;
    - removed or renamed exports;
@@ -94,12 +97,11 @@ Execute only the gates for the impacted layers:
 ```bash
 # 1. Backend Lint & Tests (if backend/server files or backend tests modified)
 ruff check server tests
-PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
+PYTHONPATH=. pytest -q --cov=server --cov-report=term-missing --cov-fail-under=55
 
-# 2. Frontend Lint & Tests (if frontend files or JS/CSS/HTML modified)
+# 2. Frontend Lint & Tests (if frontend files or JS/CSS/HTML modified; npm test already runs the esbuild bundle check)
 npm run lint
 npm test
-npm run build
 python3 scripts/check_ui_standards.py
 
 # 3. Hash & Documentation Drift Checks (if docs, CSS, HTML, or JS modules modified)

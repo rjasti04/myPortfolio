@@ -92,34 +92,6 @@ All cards, panels, popovers, and modal containers must use the Liquid Glass desi
   - Focus trapping while open.
   - Click-outside (`pointerdown`) and `Escape` key dismissal with focus restoration.
 
-## Subagent Guidelines
-
-When subagents execute tasks, they must follow these directives:
-- **`frontend-implementer`**:
-  - Must use the Liquid Glass component standards for any new container, card, or modal.
-  - Must use the custom combobox helper (`select()` in `hunter-api.js` or equivalent) for any dropdown; never output a raw, unstyled native `<select>`.
-  - Must use design tokens for all colors, spacing, borders, and shadows.
-- **`frontend-reviewer`**:
-  - Must audit changed UI against these component specifications.
-  - Flags any unstyled `<select>` lacking the custom combobox wrapper as a **Defect (High)**.
-  - Flags any container with hardcoded hex/rgba backgrounds or raw pixel box-shadows as a **Defect (Medium)**.
-  - Flags any interactive button or input with touch target < 44px as a **Defect (Medium)**.
-
-## Independent Quality Gate
-
-Before declaring work complete, the change must pass:
-1. **Automated UI Standards Check**:
-   ```bash
-   python3 scripts/check_ui_standards.py
-   ```
-   Validates that no bare native `<select>` elements exist in user-facing views and that component styling adheres to design tokens.
-2. **Standard Quality Gates**:
-   - `npm run lint` (ESLint + Stylelint)
-   - `npm test` (Unit and integration tests)
-   - `npm run build` (Bundle and size budget verification)
-   - `python3 scripts/check_docs.py --fix --show-tokens`
-   - `python3 scripts/check_csp_hashes.py`
-
 ## Placement
 
 - A token built from an accent, secondary, data or `--on-accent` token goes on
