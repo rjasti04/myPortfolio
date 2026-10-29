@@ -1932,7 +1932,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (942 lines)
+### `hunter-pipeline.js` (1,023 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1948,7 +1948,7 @@ KPI bar has three tiles.
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
 `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home"),
-`hunter-board.test.js` and `hunter-filters.test.js`.
+`hunter-board.test.js`, `hunter-filters.test.js` and `hunter-quick-skip.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
   basics (the missing fields in words), key answers ("n of total", the server's
@@ -1976,7 +1976,8 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   redraws the card from the last response without a request, and focus stays on the
   pressed button. **List** is one full-width `dataTable` (caption "Applications") of
   the open applications in board order, columns Role, Company, Source
-  (`provenanceLabel()`, else "—"), Status, Age and Fit.
+  (`provenanceLabel()`, else "—"), Status, Age, Fit and Action
+  (`admin-cell-action`: the row's quick Skip or Reopen button, else empty).
   The Role cell is the button that opens the approval card (`data-application-id`),
   reading the title (else "Job at {host}" from `apply_url`, else "Untitled job" -
   never "Job at {company}"); Status carries the chip and, for a ghosted
@@ -2005,13 +2006,30 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   focuses the search box and announces "Filters cleared.". The `j`/`k` shortcut
   ignores `[role="combobox"]` and `[role="listbox"]`, and `load()`'s attention count
   uses `ATTENTION_STATUSES`.
+- **Skipped jobs and Quick Skip / Reopen** (spec 2026-10-29-hunter-quick-skip):
+  `paintResults` first applies `visibleItems()`/`visibleCounts()`, so skipped jobs
+  and the server's `skipped` count are off both views until "Show skipped" is on or
+  Status is "Skipped"; when every loaded job is skipped and hidden the results read
+  "Only skipped jobs here. Choose Show skipped to see them.". `quickButton(item)`
+  (class `hunter-quick`, `data-quick-id`) is "Skip" ("Skip {title}") when
+  `allowed_moves` includes `skipped`, or "Reopen" ("Reopen {title}") on a skipped
+  job when it includes `queued`, else null; it fills the List's Action cell and is
+  passed to `renderKanban` as `quick`. `quickMove` posts
+  `POST /hunter/applications/{id}/move` with `{to, version}` under `busy()` and
+  **no confirm** - Undo replaces it - then `moved()` reloads and says "Skipped
+  {title}." or "Reopened {title} as Queued.", with Undo in the slot when offered.
+  `moved()`'s fourth argument, `focusTo`, is a selector from `nextQuickTarget()`:
+  the next quick button in the same List group or Board column, else the previous,
+  else (no match) the card's own focus target. A 401 or non-step-up 403 goes to
+  `onDenied`; a 409 reloads, then shows the server's message in the slot; any
+  other refusal shows it in the slot with no reload and focus back on the button.
 
-### `hunter-board.js` (281 lines)
+### `hunter-board.js` (289 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
 
-- `renderKanban(data, {name, age, onOpen, onMoved, onDenied})` draws the eight
+- `renderKanban(data, {name, age, onOpen, onMoved, onDenied, quick})` draws the eight
   columns of `BOARD_COLUMNS` (`columnsOf(items, counts)` places each item by
   `boardColumn`; a column's count is the sum of the server's `counts` for its
   statuses, else what is on the page). Each column is a `<section>` labelled by its
@@ -2021,7 +2039,10 @@ Home's Board view and the applications export (R86), both drawn by
   (`provenanceLabel()`, a `.hunter-tile-source` meta line, omitted when empty), a
   status chip, the age as a
   `<time>` (short text hidden from assistive technology and the long form in
-  `sr-only`) and `fitBadge()` when there is a score.
+  `sr-only`) and `fitBadge()` when there is a score. The optional `quick(item)`
+  returns the card's one-click Skip or Reopen button (`hunter-pipeline.js`'s
+  `quickButton`), or null; when it returns one, the card draws it in a
+  `div.hunter-action-row` between the open button and the "Move to" form.
 - **Moving a card** has no drag and drop. When the item carries `allowed_moves`, the
   card has a labelled "Move to" `<select>` ("Choose a status" first, described by
   the card's title) and a Move button named for the job; changing the select does
@@ -2045,7 +2066,7 @@ Home's Board view and the applications export (R86), both drawn by
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
 
-### `hunter-filters.js` (397 lines)
+### `hunter-filters.js` (424 lines)
 
 The Home status board's client-side filters (spec 2026-10-29), drawn by
 `hunter-pipeline.js`. Every filter reads a field `GET /hunter/applications` already
@@ -2056,7 +2077,13 @@ returns, so filtering is in memory: no request, no query string. Covered by
   "Needs attention" counts), `hostOf(url)` (moved here from the pipeline),
   `emptyFilters()`, `isFiltering(filters)`, `moreCount(filters)` (how many "More
   filters" fields are set), `fitBand(score)`, `matchesFilters(item, filters, now)`,
-  `filterItems(items, filters, now)` and `filterBar(...)`.
+  `filterItems(items, filters, now)`, `filterBar(...)`, and
+  `hidesSkipped(filters)` / `visibleItems(items, filters)` /
+  `visibleCounts(counts, filters)` (spec 2026-10-29-hunter-quick-skip): skipped
+  jobs, and the `skipped` key of the server's `counts` (a new object), are dropped
+  unless `filters.skipped` is true or Status is "skipped". `emptyFilters().skipped`
+  is `false`, and `isFiltering()` and `moreCount()` ignore it: showing more is not
+  narrowing, so "Show skipped" is a view toggle, not a filter.
 - **The predicate**: every set filter must match (AND). The search is a trimmed,
   case-insensitive substring of the title, the company or the `apply_url` host -
   never its path. Status is a code or `group:progress|employer|closed`
@@ -2075,7 +2102,9 @@ returns, so filtering is in memory: no request, no query string. Covered by
   `form[role="search"]` ("Filter jobs"): a "Search jobs" input, a "Status" `select()`
   ("Any status", the groups present, then the statuses present in board order) and
   the "Needs attention" / "No reply" chip toggles (`aria-pressed`, each with the
-  count of loaded items it would keep), then a "More filters" `<details>` whose
+  count of loaded items it would keep), a third chip, "Show skipped"
+  (`data-filter="skipped"`, the count of loaded skipped jobs), drawn only when one
+  is loaded or it is on, then a "More filters" `<details>` whose
   summary counts the set fields. Each select in it is drawn only when the loaded
   items hold two or more distinct values for its field (an empty one counts), or it
   is set, and offers "Any ..." then only the values present, in label-map order;
@@ -2085,7 +2114,8 @@ returns, so filtering is in memory: no request, no query string. Covered by
 - **The result line** (`role="status"`) reads "Showing N of M jobs. Downloads include
   every job." while a filter is on, adding "Filters cover the M most recently updated
   jobs." when the server's `counts` total more than the loaded items; "Clear
-  filters" beside it is hidden while nothing is set.
+  filters" beside it is hidden while nothing is set, and turns "Show skipped" off
+  with the rest (`emptyFilters()`).
 - The CSV and XLSX exports stay unfiltered on purpose: the export's `since`
   compares `created_at`, which `ApplicationSummary` does not carry, so no board
   filter could be passed through faithfully. Every string is written with

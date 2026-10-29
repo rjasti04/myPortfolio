@@ -31,7 +31,16 @@ import { el, badge, card, dataTable, failureCard, icon, pager, skeleton } from "
 import { busy, button, confirmFirst, enrichJobs, humanize, isDenied, message, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
 import { exportRow, renderKanban, resetColumnOffsets } from "./hunter-board.js";
-import { ATTENTION_STATUSES, emptyFilters, filterBar, filterItems, hostOf, isFiltering } from "./hunter-filters.js";
+import {
+  ATTENTION_STATUSES,
+  emptyFilters,
+  filterBar,
+  filterItems,
+  hostOf,
+  isFiltering,
+  visibleCounts,
+  visibleItems,
+} from "./hunter-filters.js";
 import { createFollowups } from "./hunter-followups.js";
 import { fitBadge } from "./hunter-ui.js";
 import {
@@ -609,6 +618,7 @@ export function createPipeline(root, ctx = {}) {
       when.append(short, el("span", "sr-only", age.long));
       return when;
     }
+    if (column.key === "action") return quickButton(item) || "";
     return fitBadge(item.fit_score) || "—";
   }
 
@@ -619,7 +629,66 @@ export function createPipeline(root, ctx = {}) {
     { key: "status", label: "Status" },
     { key: "age", label: "Age" },
     { key: "fit", label: "Fit" },
+    { key: "action", label: "Action", className: "admin-cell-action" },
   ];
+
+  // --- Quick Skip / Reopen (spec 2026-10-29-hunter-quick-skip) ---------------
+
+  /** A row's or card's one-click Skip, or Reopen on a skipped job, when the
+   *  server's `allowed_moves` permits it; else null. */
+  function quickButton(item) {
+    const to = item.status === "skipped" ? "queued" : "skipped";
+    if (!(Array.isArray(item.allowed_moves) && item.allowed_moves.includes(to))) return null;
+    const title = (item.title || "").trim() || jobName({ ...item, title: null, company: null });
+    const btn =
+      to === "skipped"
+        ? button("Skip", { iconName: "times", label: `Skip ${title}` })
+        : button("Reopen", { iconName: "rotate-right", label: `Reopen ${title}` });
+    btn.classList.add("hunter-quick");
+    btn.dataset.quickId = item.id;
+    btn.addEventListener("click", () => quickMove(item, to, title, btn));
+    return btn;
+  }
+
+  /** Where focus goes once `trigger`'s job has moved: the next quick button
+   *  in its List group or Board column, else the previous, as a selector the
+   *  reloaded board answers; null when it was the only one. */
+  function nextQuickTarget(trigger) {
+    const scope = trigger.closest("[data-column], [data-group]");
+    if (!scope) return null;
+    const peers = [...scope.querySelectorAll("[data-quick-id]")];
+    const at = peers.indexOf(trigger);
+    const next = peers[at + 1] || peers[at - 1];
+    if (!next) return null;
+    const key = scope.dataset.column ? `[data-column="${scope.dataset.column}"]` : `[data-group="${scope.dataset.group}"]`;
+    return `${key} [data-quick-id="${next.dataset.quickId}"]`;
+  }
+
+  /** No confirm: the answer offers Undo for ten minutes, in the slot. */
+  async function quickMove(item, to, title, trigger) {
+    const after = nextQuickTarget(trigger);
+    const result = await busy(trigger, () =>
+      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } })
+    );
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (!result.ok) {
+      if (result.status === 409) {
+        // The job changed elsewhere: show it as it is now, then say why.
+        await load();
+        undoSlot.replaceChildren(slotNote(result.message, "error"));
+        focusCard(item.id);
+        return;
+      }
+      undoSlot.replaceChildren(slotNote(result.message, "error"));
+      trigger.focus();
+      return;
+    }
+    const text = to === "skipped" ? `Skipped ${title}.` : `Reopened ${title} as ${statusLabel(to)}.`;
+    await moved(text, item.id, result.data, after);
+  }
 
   function applicationTable(caption, items) {
     const wrap = dataTable({ caption, columns: TABLE_COLUMNS, rows: items, cell: applicationCell, rowKey: (item) => String(item.id) });
@@ -659,8 +728,10 @@ export function createPipeline(root, ctx = {}) {
   }
 
   /** "Moved {title} to {status}." in the slot, with Undo when `detail` (the
-   *  move's answer) offers it; otherwise said through the live region. */
-  async function moved(text, id, detail = null) {
+   *  move's answer) offers it; otherwise said through the live region. Focus
+   *  goes to `focusTo` (a selector) when the reloaded board has it, else to
+   *  the job's own card. */
+  async function moved(text, id, detail = null, focusTo = null) {
     const application = detail?.application;
     const undoable = Array.isArray(detail?.allowed_actions) && detail.allowed_actions.includes("undo") && application;
     if (!undoable) ctx.announce?.(text, "ok");
@@ -675,7 +746,9 @@ export function createPipeline(root, ctx = {}) {
     } else if (undoable) {
       ctx.announce?.(text, "ok");
     }
-    focusCard(id);
+    const next = focusTo ? boardHost.querySelector(focusTo) : null;
+    if (next) next.focus();
+    else focusCard(id);
   }
 
   async function undoMove(id, version, trigger) {
@@ -767,19 +840,27 @@ export function createPipeline(root, ctx = {}) {
   function paintResults(host, data, bar) {
     const all = data.items || [];
     const filtering = isFiltering(filters);
-    const items = filtering ? filterItems(all, filters) : all;
-    const counts = filtering ? {} : data.counts || {};
+    // Skipped jobs stay off the board until asked for, counts included.
+    const shown = visibleItems(all, filters);
+    const items = filtering ? filterItems(shown, filters) : shown;
+    const counts = filtering ? {} : visibleCounts(data.counts, filters);
     bar?.update(filters, { shown: items.length, loaded: all.length, total: trackedOf(data) });
     const wasClosedOpen = Boolean(host.querySelector("details.hunter-closed")?.open);
     host.replaceChildren();
     const columns = groupByStatus(items, counts);
     if (!columns.length) {
-      host.appendChild(el("p", "hunter-hint", filtering ? "No jobs match these filters." : "No jobs yet. Add a job link above."));
+      let text = "No jobs yet. Add a job link above.";
+      if (filtering) text = "No jobs match these filters.";
+      else if (all.length && !shown.length) text = "Only skipped jobs here. Choose Show skipped to see them.";
+      host.appendChild(el("p", "hunter-hint", text));
       return;
     }
     if (view === "board") {
       host.appendChild(
-        renderKanban({ ...data, items, counts }, { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied })
+        renderKanban(
+          { ...data, items, counts },
+          { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied, quick: quickButton }
+        )
       );
       return;
     }

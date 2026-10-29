@@ -3509,6 +3509,11 @@ a.hunter-mailto {
   cursor: pointer;
 }
 
+/* The one-click Skip / Reopen column: as wide as its button. */
+.hunter-app-table .admin-cell-action {
+  min-width: 0;
+}
+
 .hunter-app-open:hover {
   color: var(--accent-text);
   text-decoration: underline;

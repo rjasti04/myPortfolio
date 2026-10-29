@@ -18,6 +18,10 @@
  *   never redraws itself: `onChange(patch)` hands each change to the
  *   pipeline, which repaints the results under it, so focus stays put.
  *
+ * Skipped jobs stay off the board (spec 2026-10-29-hunter-quick-skip) until
+ * the "Show skipped" toggle is on or Status asks for "Skipped":
+ * `visibleItems()` and `visibleCounts()` apply that before any filter.
+ *
  * The state lives in the pipeline, never in web storage. Every string is
  * written with textContent.
  */
@@ -62,6 +66,9 @@ const EMPTY = {
   block: "",
   rewrite: "",
   mode: "",
+  // "Show skipped" (spec 2026-10-29-hunter-quick-skip): skipped jobs are off
+  // the board until asked for. It widens the view, so it is not a filter.
+  skipped: false,
 };
 
 /* The fields under "More filters", in the order they are drawn. */
@@ -165,6 +172,24 @@ export function moreCount(filters) {
 export function isFiltering(filters) {
   if (!filters) return false;
   return Boolean(String(filters.q || "").trim() || filters.status || filters.attention || filters.ghosted || moreCount(filters));
+}
+
+/** True while skipped jobs stay off the board: until "Show skipped" is on,
+ *  or Status asks for them by name. */
+export function hidesSkipped(filters) {
+  return !filters?.skipped && filters?.status !== "skipped";
+}
+
+/** `items` without the skipped jobs while they are hidden. */
+export function visibleItems(items, filters) {
+  return hidesSkipped(filters) ? items.filter((item) => item.status !== "skipped") : [...items];
+}
+
+/** The server's `counts` without `skipped` while skipped jobs are hidden. */
+export function visibleCounts(counts, filters) {
+  const shown = { ...(counts || {}) };
+  if (hidesSkipped(filters)) delete shown.skipped;
+  return shown;
 }
 
 /** "strong" at 70 and up, "fair" from 40, "weak" below, null with no score:
@@ -347,6 +372,8 @@ export function filterBar({ items = [], filters = emptyFilters(), statusOrder = 
     toggle("attention", "Needs attention", icon("hand-pointer"), items.filter((item) => ATTENTION_STATUSES.has(item.status)).length),
     toggle("ghosted", "No reply", icon("envelope"), items.filter((item) => item.ghosted === true).length)
   );
+  const skipped = items.filter((item) => item.status === "skipped").length;
+  if (skipped || filters.skipped) row.appendChild(toggle("skipped", "Show skipped", icon("eye"), skipped));
   form.appendChild(row);
 
   const more = el("details", "hunter-details hunter-board-more");
