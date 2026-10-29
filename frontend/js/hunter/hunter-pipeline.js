@@ -19,13 +19,28 @@
  * says what moved and, while the server offers `undo`, carries an Undo button
  * (`POST /hunter/applications/{id}/undo`). The slot is one node kept across
  * reloads; any other load empties it.
+ *
+ * Filters (spec 2026-10-29): hunter-filters.js's bar sits under the toolbar
+ * and narrows both views in memory. Like the view, the filters live in this
+ * module only. A change repaints the results under the bar, never the bar,
+ * and while a filter is on every count is the filtered items'.
  */
 
 import { API_BASE } from "../analytics.js";
 import { el, badge, card, dataTable, failureCard, icon, pager, skeleton } from "../admin-ui.js";
 import { busy, button, confirmFirst, enrichJobs, humanize, isDenied, message, send, showMessage } from "./hunter-api.js";
 import { createReview } from "./hunter-review.js";
-import { exportRow, renderKanban } from "./hunter-board.js";
+import { exportRow, renderKanban, resetColumnOffsets } from "./hunter-board.js";
+import {
+  ATTENTION_STATUSES,
+  emptyFilters,
+  filterBar,
+  filterItems,
+  hostOf,
+  isFiltering,
+  visibleCounts,
+  visibleItems,
+} from "./hunter-filters.js";
 import { createFollowups } from "./hunter-followups.js";
 import { fitBadge } from "./hunter-ui.js";
 import {
@@ -109,16 +124,6 @@ const CONFIRM_ON = {
   }),
 };
 
-/** The host of a posting link, as text, or null. */
-export function hostOf(url) {
-  if (typeof url !== "string" || !url) return null;
-  try {
-    return new URL(url).host || null;
-  } catch {
-    return null;
-  }
-}
-
 /** "Title · Company", else "Job at {host}" (from `apply_url`), else the
  *  company. Never the raw `target`. */
 export function jobName(item) {
@@ -178,6 +183,8 @@ export function createPipeline(root, ctx = {}) {
   const followupsHost = el("div", "hunter-followups-host");
   let built = false;
   let view = "list";
+  let filters = emptyFilters();
+  let moreOpen = false;
   let lastData = null;
   let suggestionNotice = null;
   const NEXT_STEPS_LIMIT = 10;
@@ -235,6 +242,8 @@ export function createPipeline(root, ctx = {}) {
     if (reviewHost && !reviewHost.hidden) return;
     const tag = (event.target?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable) return;
+    // A filter's combobox or its open menu takes letters as its own.
+    if (event.target?.closest?.('[role="combobox"], [role="listbox"]')) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
     const cards = [...root.querySelectorAll(".hunter-tile-btn, .hunter-app-open, .hunter-next-step button")];
@@ -609,6 +618,7 @@ export function createPipeline(root, ctx = {}) {
       when.append(short, el("span", "sr-only", age.long));
       return when;
     }
+    if (column.key === "action") return quickButton(item) || "";
     return fitBadge(item.fit_score) || "—";
   }
 
@@ -619,7 +629,66 @@ export function createPipeline(root, ctx = {}) {
     { key: "status", label: "Status" },
     { key: "age", label: "Age" },
     { key: "fit", label: "Fit" },
+    { key: "action", label: "Action", className: "admin-cell-action" },
   ];
+
+  // --- Quick Skip / Reopen (spec 2026-10-29-hunter-quick-skip) ---------------
+
+  /** A row's or card's one-click Skip, or Reopen on a skipped job, when the
+   *  server's `allowed_moves` permits it; else null. */
+  function quickButton(item) {
+    const to = item.status === "skipped" ? "queued" : "skipped";
+    if (!(Array.isArray(item.allowed_moves) && item.allowed_moves.includes(to))) return null;
+    const title = (item.title || "").trim() || jobName({ ...item, title: null, company: null });
+    const btn =
+      to === "skipped"
+        ? button("Skip", { iconName: "times", label: `Skip ${title}` })
+        : button("Reopen", { iconName: "rotate-right", label: `Reopen ${title}` });
+    btn.classList.add("hunter-quick");
+    btn.dataset.quickId = item.id;
+    btn.addEventListener("click", () => quickMove(item, to, title, btn));
+    return btn;
+  }
+
+  /** Where focus goes once `trigger`'s job has moved: the next quick button
+   *  in its List group or Board column, else the previous, as a selector the
+   *  reloaded board answers; null when it was the only one. */
+  function nextQuickTarget(trigger) {
+    const scope = trigger.closest("[data-column], [data-group]");
+    if (!scope) return null;
+    const peers = [...scope.querySelectorAll("[data-quick-id]")];
+    const at = peers.indexOf(trigger);
+    const next = peers[at + 1] || peers[at - 1];
+    if (!next) return null;
+    const key = scope.dataset.column ? `[data-column="${scope.dataset.column}"]` : `[data-group="${scope.dataset.group}"]`;
+    return `${key} [data-quick-id="${next.dataset.quickId}"]`;
+  }
+
+  /** No confirm: the answer offers Undo for ten minutes, in the slot. */
+  async function quickMove(item, to, title, trigger) {
+    const after = nextQuickTarget(trigger);
+    const result = await busy(trigger, () =>
+      send(`${API_BASE}/hunter/applications/${item.id}/move`, { method: "POST", json: { to, version: item.version } })
+    );
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (!result.ok) {
+      if (result.status === 409) {
+        // The job changed elsewhere: show it as it is now, then say why.
+        await load();
+        undoSlot.replaceChildren(slotNote(result.message, "error"));
+        focusCard(item.id);
+        return;
+      }
+      undoSlot.replaceChildren(slotNote(result.message, "error"));
+      trigger.focus();
+      return;
+    }
+    const text = to === "skipped" ? `Skipped ${title}.` : `Reopened ${title} as ${statusLabel(to)}.`;
+    await moved(text, item.id, result.data, after);
+  }
 
   function applicationTable(caption, items) {
     const wrap = dataTable({ caption, columns: TABLE_COLUMNS, rows: items, cell: applicationCell, rowKey: (item) => String(item.id) });
@@ -659,8 +728,10 @@ export function createPipeline(root, ctx = {}) {
   }
 
   /** "Moved {title} to {status}." in the slot, with Undo when `detail` (the
-   *  move's answer) offers it; otherwise said through the live region. */
-  async function moved(text, id, detail = null) {
+   *  move's answer) offers it; otherwise said through the live region. Focus
+   *  goes to `focusTo` (a selector) when the reloaded board has it, else to
+   *  the job's own card. */
+  async function moved(text, id, detail = null, focusTo = null) {
     const application = detail?.application;
     const undoable = Array.isArray(detail?.allowed_actions) && detail.allowed_actions.includes("undo") && application;
     if (!undoable) ctx.announce?.(text, "ok");
@@ -675,7 +746,9 @@ export function createPipeline(root, ctx = {}) {
     } else if (undoable) {
       ctx.announce?.(text, "ok");
     }
-    focusCard(id);
+    const next = focusTo ? boardHost.querySelector(focusTo) : null;
+    if (next) next.focus();
+    else focusCard(id);
   }
 
   async function undoMove(id, version, trigger) {
@@ -706,26 +779,90 @@ export function createPipeline(root, ctx = {}) {
     trigger.focus();
   }
 
+  /** The sum of the server's `counts`, else the items on the page. */
+  function trackedOf(data) {
+    return Object.values(data.counts || {}).reduce((sum, value) => sum + Number(value || 0), 0) || (data.items || []).length;
+  }
+
+  function resetPages() {
+    openOffset = 0;
+    closedOffset = 0;
+    resetColumnOffsets();
+  }
+
   function renderBoard(data) {
     const items = data.items || [];
-    const counts = data.counts || {};
-    const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0) || items.length;
-    const { node, body } = card({ title: "Status board", iconName: "table-list", meta: `${total} tracked` });
+    const { node, body } = card({ title: "Status board", iconName: "table-list", meta: `${trackedOf(data)} tracked` });
     node.id = "hunter-board";
     node.dataset.layout = view;
     const tools = el("div", "hunter-board-tools");
     tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }));
-    body.append(tools, undoSlot);
+    body.appendChild(tools);
+    const results = el("div", "hunter-board-results");
+    // No jobs and no filter: nothing to filter, so no bar.
+    let bar = null;
+    if (items.length || isFiltering(filters)) {
+      bar = filterBar({
+        items,
+        filters,
+        statusOrder: STATUS_ORDER,
+        moreOpen,
+        onChange: (patch) => {
+          // select() reports one choice more than once.
+          if (Object.entries(patch).every(([key, value]) => filters[key] === value)) return;
+          filters = { ...filters, ...patch };
+          resetPages();
+          paintResults(results, data, bar);
+        },
+        onClear: () => {
+          filters = emptyFilters();
+          resetPages();
+          boardHost.replaceChildren(renderBoard(data));
+          const search = boardHost.querySelector('.hunter-board-filters input[name="q"]');
+          if (search) search.focus();
+          else focusCard(null);
+          ctx.announce?.("Filters cleared.");
+        },
+        onMore: (open) => {
+          moreOpen = open;
+        },
+      });
+      body.appendChild(bar.node);
+    }
+    body.append(undoSlot, results);
+    paintResults(results, data, bar);
+    return node;
+  }
+
+  /** The tables or columns under the bar: `data` narrowed by the filters.
+   *  While a filter is on, every count is the filtered items', not the
+   *  server's `counts`, which cover every application. */
+  function paintResults(host, data, bar) {
+    const all = data.items || [];
+    const filtering = isFiltering(filters);
+    // Skipped jobs stay off the board until asked for, counts included.
+    const shown = visibleItems(all, filters);
+    const items = filtering ? filterItems(shown, filters) : shown;
+    const counts = filtering ? {} : visibleCounts(data.counts, filters);
+    bar?.update(filters, { shown: items.length, loaded: all.length, total: trackedOf(data) });
+    const wasClosedOpen = Boolean(host.querySelector("details.hunter-closed")?.open);
+    host.replaceChildren();
     const columns = groupByStatus(items, counts);
     if (!columns.length) {
-      body.appendChild(el("p", "hunter-hint", "No jobs yet. Add a job link above."));
-      return node;
+      let text = "No jobs yet. Add a job link above.";
+      if (filtering) text = "No jobs match these filters.";
+      else if (all.length && !shown.length) text = "Only skipped jobs here. Choose Show skipped to see them.";
+      host.appendChild(el("p", "hunter-hint", text));
+      return;
     }
     if (view === "board") {
-      body.appendChild(
-        renderKanban(data, { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied })
+      host.appendChild(
+        renderKanban(
+          { ...data, items, counts },
+          { name: jobName, age: ageOf, onOpen: openReview, onMoved: moved, onDenied: ctx.onDenied, quick: quickButton }
+        )
       );
-      return node;
+      return;
     }
     // List: one full-width table of the open applications, in board order,
     // then Closed folded in a <details> (R16).
@@ -751,11 +888,7 @@ export function createPipeline(root, ctx = {}) {
             noun: "applications",
             onChange: (next) => {
               openOffset = next;
-              const wasClosedOpen = node.querySelector("details.hunter-closed")?.open;
-              const nextBoard = renderBoard(data);
-              const nextClosed = nextBoard.querySelector("details.hunter-closed");
-              if (wasClosedOpen && nextClosed) nextClosed.open = true;
-              node.replaceWith(nextBoard);
+              paintResults(host, data, bar);
             },
           })
         );
@@ -787,11 +920,7 @@ export function createPipeline(root, ctx = {}) {
               noun: "closed applications",
               onChange: (next) => {
                 closedOffset = next;
-                const wasClosedOpen = node.querySelector("details.hunter-closed")?.open;
-                const nextBoard = renderBoard(data);
-                const nextClosed = nextBoard.querySelector("details.hunter-closed");
-                if (wasClosedOpen && nextClosed) nextClosed.open = true;
-                node.replaceWith(nextBoard);
+                paintResults(host, data, bar);
               },
             })
           );
@@ -799,10 +928,11 @@ export function createPipeline(root, ctx = {}) {
       } else {
         closed.appendChild(el("p", "hunter-hint", "None on this page."));
       }
+      // A filter that leaves only closed jobs shows them, rather than a fold.
+      closed.open = wasClosedOpen || (filtering && !open.length);
       board.appendChild(closed);
     }
-    body.appendChild(board);
-    return node;
+    host.appendChild(board);
   }
 
   // --- Load ---------------------------------------------------------------------------------
@@ -839,8 +969,7 @@ export function createPipeline(root, ctx = {}) {
     const items = applications.data.items || [];
     const counts = applications.data.counts || {};
     const pendingSuggestions = suggestions.ok ? pendingOf(suggestions.data).length : 0;
-    const attentionStatuses = new Set(["needs_input", "ready_for_review", "awaiting_submission", "submit_uncertain", "queued"]);
-    const attentionApps = Object.entries(counts).reduce((sum, [st, cnt]) => attentionStatuses.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => attentionStatuses.has(i.status)).length;
+    const attentionApps = Object.entries(counts).reduce((sum, [st, cnt]) => ATTENTION_STATUSES.has(st) ? sum + Number(cnt || 0) : sum, 0) || items.filter((i) => ATTENTION_STATUSES.has(i.status)).length;
     // `due` is the follow-ups count, or false when that request failed.
     followupsDue = typeof due === "number" ? due : 0;
     attentionBase = attentionApps + pendingSuggestions;
@@ -869,6 +998,8 @@ export function createPipeline(root, ctx = {}) {
     review.close();
     followups.clear();
     view = "list";
+    filters = emptyFilters();
+    moreOpen = false;
     lastData = null;
     undoSlot.replaceChildren();
     attentionBase = null;

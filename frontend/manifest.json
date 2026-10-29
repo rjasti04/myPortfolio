@@ -5,7 +5,7 @@
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0e14",
-  "theme_color": "#D88D31",
+  "theme_color": "#0a0e14",
   "orientation": "any",
   "share_target": {
     "action": "/hunter.html",

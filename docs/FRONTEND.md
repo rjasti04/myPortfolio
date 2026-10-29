@@ -601,7 +601,7 @@ None has an inline script, so each carries its own CSP with
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
   `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
   `index.html`. Built as its own esbuild entry with its own budget line
-  (`HUNTER_BUDGETS_KIB`: 322 KiB of JS and 58 KiB of CSS, each the measured
+  (`HUNTER_BUDGETS_KIB`: 334 KiB of JS and 58 KiB of CSS, each the measured
   size rounded up to the next 2 KiB plus 4 KiB of headroom), so it never spends
   the SPA's headroom.
   `noindex`, absent from the sitemap, and linked from the account menu for the

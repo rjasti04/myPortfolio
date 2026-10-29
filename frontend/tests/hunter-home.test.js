@@ -299,7 +299,7 @@ describe('status board (R34)', () => {
     assert.equal(tables.length, 2);
     const [main, closedTable] = tables;
     assert.equal(main.querySelector('caption').textContent, 'Applications');
-    assert.deepEqual([...main.querySelectorAll('thead th')].map((th) => th.textContent), ['Role', 'Company', 'Source', 'Status', 'Age', 'Fit']);
+    assert.deepEqual([...main.querySelectorAll('thead th')].map((th) => th.textContent), ['Role', 'Company', 'Source', 'Status', 'Age', 'Fit', 'Action']);
     const rows = [...main.querySelectorAll('tbody tr')];
     assert.deepEqual(rows.map((row) => row.dataset.key), ['a1', 'a2'], 'one row per open application, in board order');
     const role = rows[1].querySelector('td button.hunter-app-open');

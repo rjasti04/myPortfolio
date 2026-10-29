@@ -182,8 +182,10 @@ function renderColumn(column, options) {
 
 /**
  * The board. `options`: { name(item), age(item), onOpen(id),
- * onMoved(text, id, detail), onDenied() }; `detail` is the move's
+ * onMoved(text, id, detail), onDenied(), quick(item) }; `detail` is the move's
  * `ApplicationDetailOut`, whose `allowed_actions` says whether Undo is offered.
+ * `quick(item)` returns the card's one-click Skip or Reopen, or null, and is
+ * drawn between the open button and "Move to".
  */
 export function renderKanban(data, options) {
   const board = el("div", "hunter-board hunter-kanban");
@@ -195,7 +197,7 @@ export function renderKanban(data, options) {
   return board;
 }
 
-function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
+function renderCard(item, { name, age, onOpen, onMoved, onDenied, quick = null }) {
   const entry = el("li", "hunter-tile hunter-kanban-card");
   entry.dataset.status = item.status;
   const open = el("button", "hunter-tile-btn");
@@ -226,6 +228,12 @@ function renderCard(item, { name, age, onOpen, onMoved, onDenied }) {
   open.appendChild(tags);
   open.addEventListener("click", () => onOpen(item.id));
   entry.appendChild(open);
+  const shortcut = quick?.(item);
+  if (shortcut) {
+    const row = el("div", "hunter-action-row");
+    row.appendChild(shortcut);
+    entry.appendChild(row);
+  }
 
   const moves = Array.isArray(item.allowed_moves) ? item.allowed_moves : [];
   if (!moves.length) return entry;

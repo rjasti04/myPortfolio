@@ -1932,7 +1932,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (892 lines)
+### `hunter-pipeline.js` (1,023 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1947,8 +1947,8 @@ through `onDue`, so the total moves again after a Mark as sent or Dismiss. The
 KPI bar has three tiles.
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
-`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home") and
-`hunter-board.test.js`.
+`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home"),
+`hunter-board.test.js`, `hunter-filters.test.js` and `hunter-quick-skip.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
   basics (the missing fields in words), key answers ("n of total", the server's
@@ -1976,7 +1976,8 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   redraws the card from the last response without a request, and focus stays on the
   pressed button. **List** is one full-width `dataTable` (caption "Applications") of
   the open applications in board order, columns Role, Company, Source
-  (`provenanceLabel()`, else "—"), Status, Age and Fit.
+  (`provenanceLabel()`, else "—"), Status, Age, Fit and Action
+  (`admin-cell-action`: the row's quick Skip or Reopen button, else empty).
   The Role cell is the button that opens the approval card (`data-application-id`),
   reading the title (else "Job at {host}" from `apply_url`, else "Untitled job" -
   never "Job at {company}"); Status carries the chip and, for a ghosted
@@ -1991,13 +1992,44 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `POST /hunter/applications/{id}/undo` with the response's `version`, reloads and
   announces "Move undone."; a 409 shows the server's message in the slot. Any other
   load empties it.
+- **Filters**: `renderBoard` draws the toolbar, then the `hunter-filters.js` bar
+  (only when items are loaded or a filter is set), the undo slot and a
+  `div.hunter-board-results` that `paintResults(host, data, bar)` fills with List or
+  Board. A filter change, and a list pager, repaints only that host, so focus stays
+  put; a filter change also returns the lists to their first page and calls
+  `resetColumnOffsets()`. While a filter is on, every count (the tables, the Closed
+  summary, the Board columns) is the filtered items' rather than the server's
+  `counts`, a filter that keeps nothing reads "No jobs match these filters.", and
+  one that leaves only closed jobs opens the Closed `<details>`. The filters and
+  the "More filters" open state live in this module only (they survive a reload
+  and a view switch; `clear()` resets them). "Clear filters" redraws the board,
+  focuses the search box and announces "Filters cleared.". The `j`/`k` shortcut
+  ignores `[role="combobox"]` and `[role="listbox"]`, and `load()`'s attention count
+  uses `ATTENTION_STATUSES`.
+- **Skipped jobs and Quick Skip / Reopen** (spec 2026-10-29-hunter-quick-skip):
+  `paintResults` first applies `visibleItems()`/`visibleCounts()`, so skipped jobs
+  and the server's `skipped` count are off both views until "Show skipped" is on or
+  Status is "Skipped"; when every loaded job is skipped and hidden the results read
+  "Only skipped jobs here. Choose Show skipped to see them.". `quickButton(item)`
+  (class `hunter-quick`, `data-quick-id`) is "Skip" ("Skip {title}") when
+  `allowed_moves` includes `skipped`, or "Reopen" ("Reopen {title}") on a skipped
+  job when it includes `queued`, else null; it fills the List's Action cell and is
+  passed to `renderKanban` as `quick`. `quickMove` posts
+  `POST /hunter/applications/{id}/move` with `{to, version}` under `busy()` and
+  **no confirm** - Undo replaces it - then `moved()` reloads and says "Skipped
+  {title}." or "Reopened {title} as Queued.", with Undo in the slot when offered.
+  `moved()`'s fourth argument, `focusTo`, is a selector from `nextQuickTarget()`:
+  the next quick button in the same List group or Board column, else the previous,
+  else (no match) the card's own focus target. A 401 or non-step-up 403 goes to
+  `onDenied`; a 409 reloads, then shows the server's message in the slot; any
+  other refusal shows it in the slot with no reload and focus back on the button.
 
-### `hunter-board.js` (281 lines)
+### `hunter-board.js` (289 lines)
 
 Home's Board view and the applications export (R86), both drawn by
 `hunter-pipeline.js`. Covered by `frontend/tests/hunter-board.test.js`.
 
-- `renderKanban(data, {name, age, onOpen, onMoved, onDenied})` draws the eight
+- `renderKanban(data, {name, age, onOpen, onMoved, onDenied, quick})` draws the eight
   columns of `BOARD_COLUMNS` (`columnsOf(items, counts)` places each item by
   `boardColumn`; a column's count is the sum of the server's `counts` for its
   statuses, else what is on the page). Each column is a `<section>` labelled by its
@@ -2007,7 +2039,10 @@ Home's Board view and the applications export (R86), both drawn by
   (`provenanceLabel()`, a `.hunter-tile-source` meta line, omitted when empty), a
   status chip, the age as a
   `<time>` (short text hidden from assistive technology and the long form in
-  `sr-only`) and `fitBadge()` when there is a score.
+  `sr-only`) and `fitBadge()` when there is a score. The optional `quick(item)`
+  returns the card's one-click Skip or Reopen button (`hunter-pipeline.js`'s
+  `quickButton`), or null; when it returns one, the card draws it in a
+  `div.hunter-action-row` between the open button and the "Move to" form.
 - **Moving a card** has no drag and drop. When the item carries `allowed_moves`, the
   card has a labelled "Move to" `<select>` ("Choose a status" first, described by
   the card's title) and a Move button named for the job; changing the select does
@@ -2030,6 +2065,62 @@ Home's Board view and the applications export (R86), both drawn by
   `X-Hunter-Truncated: true` is saved and a warning says "Export cut at 5,000
   rows. Narrow it down to get the rest."; a refusal such as `export_limit` shows
   inline.
+
+### `hunter-filters.js` (424 lines)
+
+The Home status board's client-side filters (spec 2026-10-29), drawn by
+`hunter-pipeline.js`. Every filter reads a field `GET /hunter/applications` already
+returns, so filtering is in memory: no request, no query string. Covered by
+`frontend/tests/hunter-filters.test.js`.
+
+- **Exports**: `ATTENTION_STATUSES` (the five statuses "Your next steps" lists and
+  "Needs attention" counts), `hostOf(url)` (moved here from the pipeline),
+  `emptyFilters()`, `isFiltering(filters)`, `moreCount(filters)` (how many "More
+  filters" fields are set), `fitBand(score)`, `matchesFilters(item, filters, now)`,
+  `filterItems(items, filters, now)`, `filterBar(...)`, and
+  `hidesSkipped(filters)` / `visibleItems(items, filters)` /
+  `visibleCounts(counts, filters)` (spec 2026-10-29-hunter-quick-skip): skipped
+  jobs, and the `skipped` key of the server's `counts` (a new object), are dropped
+  unless `filters.skipped` is true or Status is "skipped". `emptyFilters().skipped`
+  is `false`, and `isFiltering()` and `moreCount()` ignore it: showing more is not
+  narrowing, so "Show skipped" is a view toggle, not a filter.
+- **The predicate**: every set filter must match (AND). The search is a trimmed,
+  case-insensitive substring of the title, the company or the `apply_url` host -
+  never its path. Status is a code or `group:progress|employer|closed`
+  (`statusGroup()`). The two toggles keep the `ATTENTION_STATUSES` and
+  `ghosted === true`. The fit bands are `fitTone()`'s 70/40 cut-offs, rounded as
+  `fitBadge()` shows them, so the filter agrees with the badge ("40 and up" includes
+  70+; "Not scored" is a missing or non-finite score). Job site matches `target` or
+  `employer_target`; "Where it came from" matches the `sourceLabel()` words, so a
+  `source_kind` and an older `source` that read the same are one choice; Employer
+  match, Blocked by, Rewrite level and Apply mode compare their codes. The date
+  windows ("Changed in the last 7/30/90 days", "Unchanged for over 30 days") read
+  `status_changed_at`, else `submitted_at`, as the tile's age does; "Applied in the
+  last ..." reads `submitted_at` alone; a missing or unparseable stamp never matches.
+- `filterBar({items, filters, statusOrder, moreOpen, onChange, onClear, onMore})`
+  returns `{node, update(filters, {shown, loaded, total}), focus()}`. The node is a
+  `form[role="search"]` ("Filter jobs"): a "Search jobs" input, a "Status" `select()`
+  ("Any status", the groups present, then the statuses present in board order) and
+  the "Needs attention" / "No reply" chip toggles (`aria-pressed`, each with the
+  count of loaded items it would keep), a third chip, "Show skipped"
+  (`data-filter="skipped"`, the count of loaded skipped jobs), drawn only when one
+  is loaded or it is on, then a "More filters" `<details>` whose
+  summary counts the set fields. Each select in it is drawn only when the loaded
+  items hold two or more distinct values for its field (an empty one counts), or it
+  is set, and offers "Any ..." then only the values present, in label-map order;
+  the disclosure is omitted when none qualifies. The bar never redraws itself:
+  `onChange(patch)` hands one field's change to the pipeline and `onMore(open)` the
+  disclosure's state.
+- **The result line** (`role="status"`) reads "Showing N of M jobs. Downloads include
+  every job." while a filter is on, adding "Filters cover the M most recently updated
+  jobs." when the server's `counts` total more than the loaded items; "Clear
+  filters" beside it is hidden while nothing is set, and turns "Show skipped" off
+  with the rest (`emptyFilters()`).
+- The CSV and XLSX exports stay unfiltered on purpose: the export's `since`
+  compares `created_at`, which `ApplicationSummary` does not carry, so no board
+  filter could be passed through faithfully. Every string is written with
+  `textContent`; the search value is only compared, never rendered, and nothing is
+  stored.
 
 ### `hunter-followups.js` (184 lines)
 

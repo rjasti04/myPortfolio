@@ -369,7 +369,12 @@ const BUDGETS_KIB = { js: 458, css: 350 };
    the Autonomous-accounts consent switch and the "still waits for you" list
    took Hunter JS to 316.4 KiB. Same rule (round up to next 2 KiB + 4 KiB):
    322 KiB JS; CSS stays inside 58. */
-const HUNTER_BUDGETS_KIB = { js: 322, css: 58 };
+/* Hunter board filters (2026-10-29, spec 2026-10-29-hunter-board-filters
+   R11-R18): hunter-filters.js (about 7.3 KiB minified - the search, Status,
+   two toggles and eight "More filters" selects over ApplicationSummary)
+   took Hunter JS to 328.8 KiB. Same rule (round up to next 2 KiB + 4 KiB):
+   334 KiB JS; CSS stays inside 58 (57.5 KiB). */
+const HUNTER_BUDGETS_KIB = { js: 334, css: 58 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>
