@@ -119,7 +119,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `account-purger` | `auth_service.run_account_purger` | Delete accounts soft-deleted more than 30 days ago, at start and every 24 hours |
 | `hunter-mail-sync` | `mail_sync.run_mail_sync` | Poll connected mailboxes (Gmail, IMAP, Microsoft Graph) and the SES queue every `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` (300) |
 | `hunter-retention` | `retention.run_retention` | Null mail excerpts and delete spent codes and retired secrets every `HUNTER_RETENTION_INTERVAL_SECONDS` (3600) |
-| `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300), then run the employer match (behind `HUNTER_EMPLOYER_MATCH_ENABLED`) and the LinkedIn enrichment sweep in the same pass; has no switch of its own |
+| `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300), then run the paid keyword search (JSearch, off unless `HUNTER_JOB_SEARCH_API_KEY` and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` are set), the employer match (behind `HUNTER_EMPLOYER_MATCH_ENABLED`) and the LinkedIn enrichment sweep in the same pass; has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | One pass every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30): reap expired leases and stale Workday verifications; pause on anomalies; fail closed on a sign-in whose result went unreported for 15 minutes (`unreported_login_sweep`); tailor, auto-approve and schedule within pace; promote verified Workday applications (a row already clicked goes to `awaiting_submission`, never a second run); apply exact portal status suggestions. **Started only when `HUNTER_WORKER_ENABLED` is true** |
 | `hunter-broker` | `broker.serve` | Serve the secrets broker on the Unix socket the worker connects to; **started only when `HUNTER_BROKER_SOCKET` is set** |
 
@@ -470,7 +470,12 @@ the same SSRF-guarded fetch as link intake, and turns new matches into postings
 and applications - `discovered`, `queued` when the search auto-queues, or
 `filtered_out` by the ghost-job and salary filters; it submits nothing.
 
-After the polls, the same pass runs the **employer match** (ADR-034, behind
+After the polls, and only with an operator key and daily budget, the pass asks
+the paid keyword search (JSearch, ADR-034 Phase D) once a local day for each
+search that opts in. A result with an ATS apply link becomes a posting on that
+vendor; a LinkedIn or Indeed result is left `discovered` for the match below.
+
+Then the same pass runs the **employer match** (ADR-034, behind
 `HUNTER_EMPLOYER_MATCH_ENABLED`). A LinkedIn or Indeed job has no executor,
 because Hunter never automates those sites. So the match looks the job up on the
 employer's own board: a direct twin from its apply link, or the one listing job

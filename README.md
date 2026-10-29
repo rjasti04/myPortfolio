@@ -122,19 +122,19 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
 │   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 30 tables)
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 31 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email; services/hunter/ for Hunter
 │   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
-│   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory)
+│   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (34 revisions, single head; head b8c9d0e1f2a3 adds the hunter board directory)
+│   ├── alembic/                 # Migrations (35 revisions, single head; head c9d0e1f2a3b4 adds hunter search API usage)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)

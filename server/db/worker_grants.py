@@ -93,6 +93,8 @@ FORBIDDEN = frozenset({
     "user_boards", "company_lookups",
     # The board directory (revision C): the operator's import runs. Nothing the worker does reads them.
     "board_imports",
+    # The paid keyword search (revision D): its daily call counts. Nothing the worker does reads them.
+    "search_api_usage",
 })
 
 # Column-level grants say which columns the worker may write, not which values.

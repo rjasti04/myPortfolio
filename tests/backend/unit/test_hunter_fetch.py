@@ -428,3 +428,87 @@ async def test_post_keeps_the_body_cap():
         await fetch.guarded_post_json(WORKDAY_SEARCH, SEARCH_BODY, transport=transport(lambda r: big, calls),
                                       resolver=resolver_for({}))
     assert refused.value.reason == "body_too_large"
+
+
+# --- the paid keyword search's headers (spec 2026-10-28, R34) ------------------------------------
+
+JSEARCH = "https://jsearch.p.rapidapi.com/search?query=Backend+Engineer&page=1&num_pages=1&date_posted=3days"
+RAPIDAPI = {"X-RapidAPI-Key": "rk-test-key-0123456789", "X-RapidAPI-Host": "jsearch.p.rapidapi.com"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url, headers", [
+    # Headers go to JSearch's one endpoint only - not to an allowlisted vendor host.
+    ("https://boards-api.greenhouse.io/v1/boards/acme/jobs", RAPIDAPI),
+    ("https://jsearch.p.rapidapi.com/search-v2?query=x", RAPIDAPI),
+    ("https://jsearch.p.rapidapi.com/", RAPIDAPI),
+    ("https://other.p.rapidapi.com/search?query=x", RAPIDAPI),
+    ("https://jsearch.p.rapidapi.com.evil.example/search?query=x", RAPIDAPI),
+    ("http://jsearch.p.rapidapi.com/search?query=x", RAPIDAPI),
+    ("https://jsearch.p.rapidapi.com:8443/search?query=x", RAPIDAPI),
+    ("https://u:p@jsearch.p.rapidapi.com/search?query=x", RAPIDAPI),
+    ("https://jsearch.p.rapidapi.com/search?query=x#f", RAPIDAPI),
+    # Only `X-RapidAPI-` names, with printable ASCII values.
+    (JSEARCH, {"Authorization": "Bearer x"}),
+    (JSEARCH, {"Cookie": "a=b"}),
+    (JSEARCH, {"X-RapidAPI-Key": "a\r\nX-Injected: 1"}),
+    (JSEARCH, {"X-RapidAPI-Key": ""}),
+    (JSEARCH, {"X-RapidAPI-Key": "k" * 513}),
+    (JSEARCH, {"X-RapidAPI Key": "k"}),
+    (JSEARCH, {"X-RapidAPI-Key": "kéy"}),
+])
+async def test_headers_only_for_jsearch(url, headers):
+    calls = []
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get(url, headers=headers, transport=transport(lambda r: httpx.Response(200), calls),
+                          resolver=resolver_for({}))
+    assert refused.value.reason in ("headers_not_allowed", "header_not_allowed") and calls == []
+
+
+@pytest.mark.asyncio
+async def test_jsearch_is_reached_only_with_its_headers():
+    """Without them, the host is off the allowlist like any other (a pasted
+    link to it fetches nothing)."""
+    calls = []
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get(JSEARCH, transport=transport(lambda r: httpx.Response(200), calls), resolver=resolver_for({}))
+    assert refused.value.reason == "host_not_allowed" and calls == []
+    assert not fetch.host_allowed(JSEARCH) and fetch.jsearch_allowed(JSEARCH)
+
+
+@pytest.mark.asyncio
+async def test_jsearch_gets_its_headers_and_no_redirect_is_followed():
+    calls, seen = [], []
+
+    def handler(request):
+        seen.append(request.headers)
+        return httpx.Response(200, json={"status": "OK", "data": []})
+
+    result = await guarded_get(JSEARCH, headers=RAPIDAPI, transport=transport(handler, calls), resolver=resolver_for({}))
+    assert result.status == 200 and calls == [JSEARCH]
+    assert seen[0]["X-RapidAPI-Key"] == RAPIDAPI["X-RapidAPI-Key"] and seen[0]["X-RapidAPI-Host"] == RAPIDAPI["X-RapidAPI-Host"]
+
+    # A 3xx would carry the key to its Location: refused, and never followed.
+    calls.clear()
+    moved = httpx.Response(302, headers={"Location": "https://boards-api.greenhouse.io/v1/boards/acme/jobs"})
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get(JSEARCH, headers=RAPIDAPI, transport=transport(lambda r: moved, calls), resolver=resolver_for({}))
+    assert refused.value.reason == "redirect_refused" and calls == [JSEARCH]
+
+
+@pytest.mark.asyncio
+async def test_jsearch_still_refuses_a_private_address():
+    calls = []
+    with pytest.raises(FetchRefused) as refused:
+        await guarded_get(JSEARCH, headers=RAPIDAPI, transport=transport(lambda r: httpx.Response(200), calls),
+                          resolver=resolver_for({"jsearch.p.rapidapi.com": ["10.0.0.7"]}))
+    assert refused.value.reason == "private_address" and calls == []
+
+
+@pytest.mark.asyncio
+async def test_extra_headers_never_ride_a_followed_redirect():
+    calls = []
+    with pytest.raises(ValueError):
+        await fetch._guarded("GET", JSEARCH, transport=transport(lambda r: httpx.Response(200), calls),
+                             resolver=resolver_for({}), headers=dict(RAPIDAPI))
+    assert calls == []

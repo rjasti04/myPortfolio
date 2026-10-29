@@ -863,7 +863,9 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   checked deterministically. The one new egress is Wikipedia's REST summary,
   behind `HUNTER_WIKIPEDIA_ENABLED` (ADR-034's employer match adds no host:
   it probes only the Greenhouse, Lever and Ashby APIs already allowlisted, and
-  its one POST, Workday's job search, goes to Workday hosts already allowlisted); `hunter.html`'s CSP and the SPA are
+  its one POST, Workday's job search, goes to Workday hosts already allowlisted;
+  its Phase D paid keyword search adds `jsearch.p.rapidapi.com`, off unless a key
+  and a daily cap are set); `hunter.html`'s CSP and the SPA are
   unchanged. Nine tables join the `hunter` schema (26), all forbidden to
   `hunter_worker`, and no dependency is added.
 
@@ -1225,7 +1227,7 @@ and must not change the SPA's CSP.
 
 ## ADR-034: Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS
 
-**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A, B and C of the plan)
+**Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A, B, C and D of the plan)
 
 ### Context
 Almost every job on the owner's Hunter board came from a LinkedIn alert email
@@ -1241,10 +1243,12 @@ agent, made raw httpx requests outside the SSRF guard, retried on a timer and
 logged its transitions as `actor="user"`. The plan is
 `.claude/intents/2026-10-28-hunter-employer-match.md` and
 `.claude/specs/2026-10-28-hunter-employer-match.md`. This record covers Phases
-A, B and C. Phase B answers what Phase A left: discovery still polled only the
+A, B, C and D. Phase B answers what Phase A left: discovery still polled only the
 boards a search typed in, so every harvested board sat unread, and the many
 employers on Workday had no board Hunter could read at all. Phase C answers what
-B left: Hunter knew only the boards its users had already met.
+B left: Hunter knew only the boards its users had already met. Phase D answers
+what C left: a job on a board no import or user had met was still out of reach,
+and a keyword search across job sites is a paid service.
 
 ### Decision
 - **The LinkedIn and Indeed refusal stands.** No bot, no sign-in, no Easy Apply,
@@ -1358,6 +1362,27 @@ B left: Hunter knew only the boards its users had already met.
   the board (`origin='directory_match'`), up to the 500-follow cap, so from then
   on the normal lease polls it; a board nobody wanted, or whose poll raised,
   waits 24 hours.
+- **A paid keyword search, off by default (Phase D).** JSearch on RapidAPI sits
+  behind one module, `job_search_api.py`, and runs in the discovery pass after
+  the board polls and before the employer match, only while
+  `HUNTER_JOB_SEARCH_API_KEY` is set and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` is
+  above 0. A search opts in with `criteria.use_search_api` and needs at least one
+  role; each such search is searched at most once a local day of its owner,
+  oldest first. Every call is reserved first against the global per-UTC-day cap
+  in `hunter.search_api_usage` (one UPDATE that raises `calls` only below the
+  cap), with an `audit_events` row that spaces the search's calls; a failed call
+  counts. The key goes only as the `X-RapidAPI-Key` header to
+  `jsearch.p.rapidapi.com/search`: `fetch.guarded_get` accepts extra headers for
+  that one host and path alone, follows no redirect with them, and the host is
+  not on the shared-link allowlist. A result whose apply link is on a form or
+  portal vendor is ingested on that vendor only once the job has been read from
+  that ATS - its text, title, company and pay are the ATS's, never JSearch's, so
+  an auto mode never applies with a third party's description - and falls back
+  to its LinkedIn or Indeed link, or is dropped, when the ATS cannot be read. It
+  lands with `source_kind='search_api'` and its board followed (`origin='search_api'`, held to the 500-follow cap); a LinkedIn-
+  or Indeed-only result becomes a `discovered` LinkedIn or Indeed posting, never
+  queued by the search, so the employer match finds it on the employer's ATS.
+  The usual daily caps apply.
 
 ### Rationale
 - **Moving the application, not retargeting the posting in place.** Retargeting
@@ -1396,6 +1421,11 @@ B left: Hunter knew only the boards its users had already met.
   provenance row per import), and a file can be checked before it is loaded.
   The sweep is the one exception to follow-gated polling, so it is off by
   default and held to an hourly budget.
+- **One paid provider behind one module, over scraping job sites.** A keyword
+  search across job sites is what the board polls cannot do; scraping one is
+  what ADR-027 refuses. A paid API is honest about the cost, so it is off until
+  the operator sets a key and a daily budget, and the LinkedIn refusal still
+  holds: a LinkedIn result is never applied to on LinkedIn.
 
 ### Consequences
 - Vendor APIs rate-limit the match: a 429 ends the pass's resolving, and the
@@ -1424,3 +1454,12 @@ B left: Hunter knew only the boards its users had already met.
   `directory`. The sweep reuses the Greenhouse, Lever, Ashby and Workday list
   calls under its per-hour budget, and the directory is only as fresh as the
   operator's last import.
+- Phase D adds one egress host, `jsearch.p.rapidapi.com` (GET `/search` only,
+  with the key as a header), a third-party paid provider that sees the opted-in
+  searches' roles and first location. Each call costs the operator money, up to
+  `HUNTER_JOB_SEARCH_CALLS_PER_DAY` a UTC day. Revision `c9d0e1f2a3b4` adds
+  `hunter.search_api_usage` (31 tables in the schema, forbidden to
+  `hunter_worker`), and `HUNTER_JOB_SEARCH_API_KEY` is on the worker's forbidden
+  environment (exit 78). The test fixture follows JSearch's documented response
+  shape but was written, not recorded from a live call; the first live call is
+  its real test.

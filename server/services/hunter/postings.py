@@ -604,9 +604,12 @@ BOARD_POLL = "board_poll"
 # own ATS for a LinkedIn or Indeed job (spec 2026-10-28, R10). Never counted
 # against a daily cap: it stands in for a job the user already has.
 EMPLOYER_MATCH = "employer_match"
+# The `source_kind` of a job the paid keyword search found (spec 2026-10-28,
+# R35), with `source='search'`. Counted against a search's caps like a poll's.
+SEARCH_API = "search_api"
 # Every value of `postings.source_kind`, and of `postings.source`. The SPA's
 # labels for both are pinned by `test_hunter_labels_contract.py`.
-POSTING_VIAS = (*INTAKE_VIAS, BOARD_POLL, EMPLOYER_MATCH)
+POSTING_VIAS = (*INTAKE_VIAS, BOARD_POLL, EMPLOYER_MATCH, SEARCH_API)
 POSTING_SOURCES = ("link", "board", "search", "mail_alert")
 # Never fetched from an alert: Indeed never is (R15), and LinkedIn's one guest
 # GET is for a link the user chose, not for every job in a digest.
@@ -772,7 +775,9 @@ async def _intake(
 
 # --- discovery (R77) ----------------------------------------------------------------------
 
-DISCOVERED_KINDS = (BOARD_POLL, "job_alert")
+DISCOVERED_KINDS = (BOARD_POLL, "job_alert", SEARCH_API)
+# What a search found by itself: a search's own daily caps count these.
+SEARCH_KINDS = (BOARD_POLL, SEARCH_API)
 _EMPLOYMENT = {
     "fulltime": "full_time", "parttime": "part_time", "contract": "contract", "contractor": "contract",
     "intern": "internship", "internship": "internship", "temporary": "temporary", "temp": "temporary",
@@ -821,6 +826,9 @@ async def ingest_discovered(
     posted_at=None,
     now=None,
     board_origin: str = "search",
+    source_kind: str = BOARD_POLL,
+    queue: bool = True,
+    shared_url: Optional[str] = None,
 ) -> Optional[HunterApplication]:
     """A posting found on a polled board, and its application (R77, R80).
 
@@ -828,23 +836,33 @@ async def ingest_discovered(
     salary or sponsor filters refuse it, `queued` when the search auto-queues and it
     has a description, `discovered` otherwise. None when the user already has
     the posting (the canonical key is unique per user). The caller commits.
+
+    The paid keyword search (spec 2026-10-28, R35) passes
+    `source_kind=SEARCH_API`: the posting's `source` is then `search`, the
+    description keeps its own `jd_source` (`search_api` for JSearch's own
+    text, `ats_api` for a job read from its ATS), `board` may be None (a job on no board
+    Hunter keeps), and `queue=False` keeps a LinkedIn job `discovered` for
+    the employer match to move and queue.
     """
+    if source_kind not in (BOARD_POLL, SEARCH_API):
+        raise ValueError("unknown discovery path")
     now = now or utcnow()
     if await _existing(db, user.id, link.canonical_key):
         return None
     jd = (description.jd_text or "").strip()
-    company = (description.company or board.company_name or "")[:200] or None
+    company = (description.company or (board.company_name if board is not None else "") or "")[:200] or None
     employment = description.employment_type
     posting = HunterPosting(
         id=uuid.uuid4(),
         user_id=user.id,
         canonical_key=link.canonical_key,
-        source="board",
-        source_kind=BOARD_POLL,
+        source="board" if source_kind == BOARD_POLL else "search",
+        source_kind=source_kind,
         search_id=search.id,
-        board_id=board.id,
+        board_id=board.id if board is not None else None,
         target=link.target,
         external_id=link.external_id,
+        shared_url=shared_url[:2048] if shared_url else None,
         canonical_url=link.canonical_url[:2048],
         apply_url=apply_url[:2048],
         resolved_ats_url=(description.resolved_url or "")[:2048] or None,
@@ -864,7 +882,7 @@ async def ingest_discovered(
         created_at=now,
     )
     if len(jd) >= 100:
-        set_jd(posting, jd, "ats_api")
+        set_jd(posting, jd, description.jd_source or "ats_api")
     application = HunterApplication(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -886,9 +904,10 @@ async def ingest_discovered(
     except IntegrityError:
         # Another pass (or a paste) created it a moment ago.
         return None
-    pipeline.record_event(db, application, "created", actor="system", details={"via": BOARD_POLL, "target": link.target})
+    pipeline.record_event(db, application, "created", actor="system", details={"via": source_kind, "target": link.target})
     # A search's board, now known to this user too (R1); a directory board the
-    # sweep found this job on is followed as `directory_match` (R32).
+    # sweep found this job on is followed as `directory_match` (R32), and one
+    # the keyword search found it on as `search_api` (R35).
     await board_registry.harvest(db, user, link, origin=board_origin, now=now)
     if posting.jd_text:
         await score_fit(db, user, posting, application)
@@ -903,7 +922,7 @@ async def ingest_discovered(
         await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=verdict.reason_code)
     elif sponsor_reason is not None:
         await pipeline.transition(db, application, "filtered_out", actor="system", block_reason=sponsor_reason)
-    elif search.auto_queue and posting.jd_text:
+    elif queue and search.auto_queue and posting.jd_text:
         await pipeline.transition(db, application, "queued", actor="system", details={"fit_score": posting.fit_score})
     return application
 

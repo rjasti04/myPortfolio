@@ -27,6 +27,11 @@ The one POST (`guarded_post_json`, spec 2026-10-28, R27) is a Workday career
 site's public job search, `/wday/cxs/{tenant}/{site}/jobs` on a Workday host
 only, with a JSON body of at most 1 KB. It is never redirected: any 3xx is
 refused. Otherwise it runs under the same pinning, size and time caps as a GET.
+
+The paid keyword search (R34) is a GET of `jsearch.p.rapidapi.com/search`,
+the only request that carries extra headers - RapidAPI's key and host. That
+host is not on the allowlist: `guarded_get` reaches it only with those
+headers, and never follows a redirect there, so the key goes to no other host.
 """
 
 import asyncio
@@ -63,6 +68,14 @@ NEVER_FETCHED = ("indeed.com",)
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 WORKDAY_SEARCH_PATH = re.compile(r"^/wday/cxs/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/jobs$")
 MAX_POST_BODY_BYTES = 1024
+# The paid keyword search (R34): its one path, and the only request headers a
+# guarded GET may add beyond the conditional ones - names starting
+# `X-RapidAPI-`, printable ASCII values of at most HEADER_VALUE_MAX_CHARS.
+JSEARCH_HOST = "jsearch.p.rapidapi.com"
+JSEARCH_PATH = "/search"
+KEY_HEADER_PREFIX = "x-rapidapi-"
+HEADER_VALUE_MAX_CHARS = 512
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 MAX_BODY_BYTES = 2 * 1024 * 1024
 TIMEOUT_SECONDS = 10.0
@@ -110,6 +123,8 @@ class FetchResult:
 # it conditional. A value is printable ASCII, bounded, or it is dropped.
 CONDITIONAL_HEADERS = ("If-None-Match", "If-Modified-Since")
 VALIDATOR_MAX_CHARS = 255
+# What a request that follows redirects may send beyond the client's defaults.
+_REDIRECTABLE_HEADERS = frozenset({"accept", *(name.lower() for name in CONDITIONAL_HEADERS)})
 
 
 def _validator(value: Optional[str]) -> Optional[str]:
@@ -212,11 +227,27 @@ async def system_resolver(host: str) -> list[str]:
     return sorted({info[4][0] for info in infos})
 
 
-async def check_destination(url: str, resolver: Resolver) -> list[str]:
-    """The checked public addresses for `url`, or FetchRefused."""
+def jsearch_allowed(url: str) -> bool:
+    """Whether `url` is the JSearch search endpoint (R34): https on 443, no
+    credentials or fragment, `/search` on `JSEARCH_HOST` and nothing else."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password or parts.fragment or "#" in url:
+        return False
+    try:
+        if parts.port not in (None, 443):
+            return False
+    except ValueError:
+        return False
+    return _host(url) == JSEARCH_HOST and parts.path == JSEARCH_PATH
+
+
+async def check_destination(url: str, resolver: Resolver, allowed: Callable[[str], bool] = host_allowed) -> list[str]:
+    """The checked public addresses for `url`, or FetchRefused. `allowed` is
+    the allowlist the URL is held to: `host_allowed`, or `jsearch_allowed`
+    for the keyword search."""
     if never_fetched(url):
         raise FetchRefused("never_fetched")
-    if not host_allowed(url):
+    if not allowed(url):
         raise FetchRefused("host_not_allowed")
     try:
         addresses = await resolver(_host(url))
@@ -281,13 +312,17 @@ async def _guarded(
     headers: dict[str, str],
     content: Optional[bytes] = None,
     follow_redirects: bool = True,
+    allowed: Callable[[str], bool] = host_allowed,
 ) -> FetchResult:
-    """One guarded request: every hop checked against the allowlist and the
-    resolver, the connection pinned, the body capped, the whole under the
-    timeout. With `follow_redirects` off, any 3xx is refused. A body is
-    never sent with redirects on, so no 307/308 can carry it to another hop."""
+    """One guarded request: every hop checked against the allowlist (`allowed`)
+    and the resolver, the connection pinned, the body capped, the whole under
+    the timeout. With `follow_redirects` off, any 3xx is refused. A body is
+    never sent with redirects on, so no 307/308 can carry it to another hop;
+    nor is any header but the defaults and the conditional ones."""
     if content is not None and follow_redirects:
         raise ValueError("a request with a body must not follow redirects")
+    if follow_redirects and {name.lower() for name in headers} - _REDIRECTABLE_HEADERS:
+        raise ValueError("a request with extra headers must not follow redirects")
 
     async def run() -> FetchResult:
         async with httpx.AsyncClient(
@@ -298,7 +333,7 @@ async def _guarded(
         ) as client:
             current = url
             for hop in range(MAX_REDIRECTS + 1):
-                await check_destination(current, resolver)
+                await check_destination(current, resolver, allowed)
                 async with client.stream(method, current, content=content) as response:
                     if not follow_redirects and 300 <= response.status_code < 400:
                         raise FetchRefused("redirect_refused")
@@ -345,14 +380,35 @@ async def guarded_get(
     resolver: Optional[Resolver] = None,
     accept: str = "application/json, text/html;q=0.9",
     conditional: Optional[dict[str, Optional[str]]] = None,
+    headers: Optional[dict[str, str]] = None,
 ) -> FetchResult:
     """GET `url` under every rule in the module docstring. `conditional` may
-    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such)."""
+    carry `If-None-Match` / `If-Modified-Since` (a 304 comes back as such).
+
+    `headers` is for the keyword search only (R34): FetchRefused unless `url`
+    is `jsearch_allowed` and every name starts `X-RapidAPI-` with a printable
+    ASCII value. Such a request is held to that one endpoint and refuses any
+    3xx, so the headers reach no other host. Values are never logged."""
     extra = {
         name: checked
         for name, value in (conditional or {}).items()
         if name in CONDITIONAL_HEADERS and (checked := _validator(value)) is not None
     }
+    if headers:
+        if not jsearch_allowed(url):
+            raise FetchRefused("headers_not_allowed")
+        for name, value in headers.items():
+            if (
+                not isinstance(name, str) or not _HEADER_NAME.fullmatch(name)
+                or not name.lower().startswith(KEY_HEADER_PREFIX)
+                or not isinstance(value, str) or not 0 < len(value) <= HEADER_VALUE_MAX_CHARS
+                or not all(32 <= ord(char) < 127 for char in value)
+            ):
+                raise FetchRefused("header_not_allowed")
+        return await _guarded(
+            "GET", url, transport=transport, resolver=resolver or system_resolver,
+            headers={"Accept": accept, **extra, **headers}, follow_redirects=False, allowed=jsearch_allowed,
+        )
     return await _guarded(
         "GET", url, transport=transport, resolver=resolver or system_resolver, headers={"Accept": accept, **extra}
     )

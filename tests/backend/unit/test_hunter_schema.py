@@ -1,4 +1,4 @@
-"""Hunter's 30 tables, held to the shape the spec fixes (R1, R3, R5).
+"""Hunter's 31 tables, held to the shape the spec fixes (R1, R3, R5).
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database.
@@ -29,11 +29,16 @@ HUNTER_TABLES = {
     "user_boards", "company_lookups",
     # The board directory (spec 2026-10-28, revision C).
     "board_imports",
+    # The paid keyword search's daily calls (spec 2026-10-28, revision D).
+    "search_api_usage",
 }
 
 # Shared by every user, so no `user_id`: polled boards, public sponsor data
-# the resolver's company lookups and the board directory's import runs.
-GLOBAL_TABLES = {"boards", "sponsor_imports", "sponsor_employers", "company_lookups", "board_imports"}
+# the resolver's company lookups, the board directory's import runs and the
+# keyword search's daily call counts.
+GLOBAL_TABLES = {
+    "boards", "sponsor_imports", "sponsor_employers", "company_lookups", "board_imports", "search_api_usage",
+}
 
 # (child table, child column, parent table, ON DELETE) - spec §3. Required
 # parents cascade; optional ones are NO ACTION and the owning service nulls
@@ -82,7 +87,7 @@ def _public_tables():
 def test_every_hunter_table_is_in_hunter_schema():
     tables = _hunter_tables()
     assert set(tables) == HUNTER_TABLES
-    assert len(tables) == 30
+    assert len(tables) == 31
     for name in HUNTER_TABLES:
         assert f"{HUNTER_SCHEMA}.{name}" in Base.metadata.tables, name
 
@@ -449,15 +454,16 @@ def _revision_module():
 
 def test_the_theme_revision_is_in_the_single_chain():
     """The theme revision sits on the previous head, the employer match's
-    revision A (spec 2026-10-28, R38) on it, revision B on that, and
-    revision C on B, the single head."""
+    revision A (spec 2026-10-28, R38) on it, revision B on that, revision C
+    on B, and revision D on C, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["b8c9d0e1f2a3"]
+    assert script.get_heads() == ["c9d0e1f2a3b4"]
+    assert script.get_revision("c9d0e1f2a3b4").down_revision == "b8c9d0e1f2a3"
     assert script.get_revision("b8c9d0e1f2a3").down_revision == "a7b8c9d0e1f2"
     assert script.get_revision("a7b8c9d0e1f2").down_revision == "f6a7b8c9d0e1"
     assert script.get_revision("f6a7b8c9d0e1").down_revision == "e5f6a7b8c9d0"
@@ -644,3 +650,50 @@ def test_the_directory_revision_round_trips():
         ("drop_index", "ix_hunter_boards_directory"), ("drop_table", "board_imports"),
     ]
     assert "GRANT" not in path.read_text(encoding="utf-8")
+
+
+def test_search_api_usage_is_the_specs():
+    """Revision D's table (spec 2026-10-28, §3, R33): one row per provider and
+    UTC day, its calls defaulted to 0."""
+    import sqlalchemy as sa
+
+    table = _hunter_tables()["search_api_usage"]
+    assert [column.name for column in table.primary_key.columns] == ["provider", "day"]
+    assert set(table.c.keys()) == {"provider", "day", "calls"}
+    assert table.c.provider.type.length == 16 and isinstance(table.c.day.type, sa.Date)
+    assert not table.c.calls.nullable and table.c.calls.server_default is not None
+
+
+def test_the_search_api_revision_round_trips():
+    """Revision D, recorded: the table, dropped again (CI runs it and
+    `alembic check` on Postgres)."""
+    import importlib.util
+
+    path = REPO / "server/alembic/versions/c9d0e1f2a3b4_hunter_search_api_usage.py"
+    spec = importlib.util.spec_from_file_location("revision_d", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: calls.append((name, args, kwargs))
+
+    module.op = Recorder()
+    module.upgrade()
+    assert [(name, args[0], kwargs.get("schema")) for name, args, kwargs in calls] == [
+        ("create_table", "search_api_usage", "hunter"),
+    ]
+    calls.clear()
+    module.downgrade()
+    assert [(name, args[0]) for name, args, _ in calls] == [("drop_table", "search_api_usage")]
+    assert "GRANT" not in path.read_text(encoding="utf-8")
+
+
+def test_use_search_api_is_a_defaulted_criteria_key():
+    """Phase D (R33): a stored search without it parses as off, still version 3."""
+    from server.schemas.hunter import CRITERIA_VERSION, SearchCriteria
+
+    assert SearchCriteria(**{"roles": ["SRE"]}).use_search_api is False
+    assert SearchCriteria(use_search_api=True).use_search_api is True
+    assert CRITERIA_VERSION == 3

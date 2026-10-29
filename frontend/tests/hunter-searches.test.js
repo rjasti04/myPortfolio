@@ -636,3 +636,53 @@ describe('Searches: where to look and the companies Hunter watches (R30)', () =>
     assert.doesNotMatch(root.textContent, /unknown_board|boards_limit|too_many_boards/);
   });
 });
+
+/* Phase D (R33 of .claude/specs/2026-10-28-hunter-employer-match.md): the paid
+   job search's switch, offered only while the server has it on. */
+describe('Hunter Searches job search switch (R33)', () => {
+  const status = (searchApi) => route('GET /api/hunter/discovery/status', ok({ items: [], known_boards: [], search_api: searchApi }));
+
+  it('offers "Also look for this search on job sites once a day" while the server has it on, and sends it', async () => {
+    status({ enabled: true, calls_today: 0, cap: 20 });
+    const root = await mount([SEARCH()]);
+    route('POST /api/hunter/searches', ok(SEARCH()));
+    const create = root.querySelector('details.hunter-searches-new form');
+    const box = create.querySelector('[name="use_search_api"]');
+    assert.equal(box.checked, false, 'off by default');
+    assert.equal(document.querySelector(`label[for="${box.id}"]`).textContent, 'Also look for this search on job sites once a day');
+    assert.match(document.getElementById(box.getAttribute('aria-describedby')).textContent, /employer's own site/);
+    assert.equal(create.querySelector('.hunter-search-api-off'), null, 'no note while it is on');
+    create.querySelector('[name="name"]').value = 'Everywhere';
+    box.checked = true;
+    submit(create);
+    await settle();
+    assert.equal(bodyOf(find('POST', '/api/hunter/searches')[0]).criteria.use_search_api, true);
+  });
+
+  it('offers nothing while the server has it off, or the status failed', async () => {
+    status({ enabled: false, calls_today: 0, cap: 0 });
+    let root = await mount([SEARCH()]);
+    assert.equal(root.querySelector('[name="use_search_api"]'), null);
+    route('GET /api/hunter/discovery/status', fail(500, 'internal_error'));
+    root = await mount([SEARCH()]);
+    assert.equal(root.querySelector('[name="use_search_api"]'), null);
+  });
+
+  it('keeps the switch on a search that uses it, says it does nothing while off, and an edit keeps it', async () => {
+    status({ enabled: false, calls_today: 0, cap: 0 });
+    const using = { ...SEARCH(), criteria: { ...SEARCH().criteria, use_search_api: true } };
+    const root = await mount([using]);
+    assert.match(row(root).textContent, /Also on job sites/);
+    route('PATCH /api/hunter/searches/s1', ok(using));
+    const form = await openEdit(root);
+    const box = form.querySelector('[name="use_search_api"]');
+    assert.equal(box.checked, true);
+    const note = form.querySelector('.hunter-search-api-off');
+    assert.match(note.textContent, /switched off on this server/);
+    assert.ok(box.getAttribute('aria-describedby').split(' ').includes(note.id));
+    form.querySelector('[name="roles"]').value = 'Data engineer, Analytics engineer';
+    submit(form);
+    await settle();
+    assert.equal(bodyOf(find('PATCH', '/api/hunter/searches/s1')[0]).criteria.use_search_api, true);
+  });
+});

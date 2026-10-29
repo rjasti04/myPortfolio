@@ -1543,6 +1543,44 @@ and the sweep that polls the directory is off until it is given a rate.
 5. To turn it off, set it back to `0` and restart. The imported boards stay,
    unpolled.
 
+### Turn on the paid job search
+
+A search can also be looked up once a day on a paid keyword search, JSearch on
+RapidAPI (ADR-034, Phase D), which reaches jobs on boards nobody has met yet.
+It is off until it has both a key and a daily budget, and every call is billed
+to the operator's RapidAPI account. What leaves the server is an opted-in
+search's roles and first location, with no user identity, resume or
+application data.
+
+1. Subscribe to JSearch on RapidAPI and copy the application key.
+2. Set `HUNTER_JOB_SEARCH_API_KEY` in the **API's** `.env` only. Never put it in
+   the worker's EnvironmentFile: the worker refuses to start with it (exit 78,
+   naming the variable). The key is sent only as the `X-RapidAPI-Key` header to
+   `jsearch.p.rapidapi.com`, and never logged or returned.
+3. Set `HUNTER_JOB_SEARCH_CALLS_PER_DAY` (0 to 1000) to the calls a UTC day you
+   are willing to pay for, across all users, and restart `fastapi.service`. The
+   API host must be able to reach `jsearch.p.rapidapi.com:443`; nothing else
+   changes, and the worker never needs it.
+4. A user then ticks "Also look for this search on job sites once a day" on a
+   search with at least one role. Each `hunter-discovery` pass searches every
+   such search not yet searched in its owner's local day, oldest first, until
+   the cap is reached. A failed call counts against the cap and still waits for
+   the next local day. A LinkedIn or Indeed result waits for the employer match,
+   which needs `HUNTER_EMPLOYER_MATCH_ENABLED`; an ATS result is ingested on
+   the employer's board. The daily caps apply as for any discovery.
+5. Watch the spend: `search_api.calls_today` and `cap` in
+   `GET /api/hunter/discovery/status`, or
+   `SELECT day, calls FROM hunter.search_api_usage WHERE provider = 'jsearch'
+   ORDER BY day DESC;`. The logs carry `hunter_search_api_searched` and
+   `hunter_search_api_failed` (with a `reason`) and `hunter_search_api_daily_cap`,
+   with the search id and counts, never the key or the query.
+6. To rotate the key, regenerate it in RapidAPI, replace
+   `HUNTER_JOB_SEARCH_API_KEY` in the API's `.env` and restart; the old key stops
+   working at RapidAPI's end.
+7. To turn it off, set `HUNTER_JOB_SEARCH_CALLS_PER_DAY=0` or unset the key, and
+   restart. Searches keep their opt-in, and the Searches tab says the job search
+   is switched off on this server.
+
 ### Let Autonomous mode create employer accounts
 
 Under Autonomous mode only, the autopilot may approve a portal-vendor job

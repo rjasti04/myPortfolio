@@ -2,6 +2,7 @@ import os
 from typing import Optional
 
 import structlog
+from pydantic import SecretStr
 from server.config.env import env_int as _env_int, required_env as _required_env
 from server.utils.ip_utils import parse_proxy_networks
 
@@ -360,6 +361,14 @@ HUNTER_WORKDAY_JD_PER_POLL = min(_env_int("HUNTER_WORKDAY_JD_PER_POLL", 10), 50)
 # ceil(PER_HOUR x interval / 3600) of them; clamped to 0..600. `_env_int`
 # refuses 0, so this reads through `_env_count`.
 HUNTER_DIRECTORY_SWEEP_PER_HOUR = min(max(_env_count("HUNTER_DIRECTORY_SWEEP_PER_HOUR", 0), 0), 600)
+# The paid keyword search, JSearch on RapidAPI (spec 2026-10-28, R33-R36): off
+# unless the key is set and CALLS_PER_DAY is above 0. Then each search that
+# opts in is searched at most once a local day, and at most CALLS_PER_DAY calls
+# are made a UTC day across all users (clamped to 0..1000). The key is a
+# SecretStr, sent only as a header to jsearch.p.rapidapi.com, never logged, and
+# on the browser worker's forbidden environment (exit 78).
+HUNTER_JOB_SEARCH_API_KEY = SecretStr(_env_text("HUNTER_JOB_SEARCH_API_KEY"))
+HUNTER_JOB_SEARCH_CALLS_PER_DAY = min(max(_env_count("HUNTER_JOB_SEARCH_CALLS_PER_DAY", 0), 0), 1000)
 # LinkedIn guest-page enrichment (spec 2026-10-28, R16): one attempt per
 # posting ever, and at most this many attempts an hour.
 HUNTER_ENRICH_PER_HOUR = _env_int("HUNTER_ENRICH_PER_HOUR", 30)

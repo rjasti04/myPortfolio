@@ -161,9 +161,10 @@ async def harvest(db: AsyncSession, user, link: links.ParsedLink, origin: str = 
     board = await ensure_link_board(db, link, origin, now=now)
     if board is None:
         return None
-    if origin == "directory_match":
-        # The directory sweep never takes a user past `BOARDS_PER_USER` (R29,
-        # R32): past it, the job still counts but its board is not followed.
+    if origin in CAPPED_ORIGINS:
+        # The directory sweep and the keyword search never take a user past
+        # `BOARDS_PER_USER` (R29, R32, R35): past it, the job still counts but
+        # its board is not followed.
         follows = select(func.count()).select_from(HunterUserBoard).where(HunterUserBoard.user_id == user.id)
         if (await db.execute(follows)).scalar_one() >= BOARDS_PER_USER:
             return board
@@ -196,6 +197,9 @@ def vendor_apply_url(link: links.ParsedLink) -> str:
 # `postings._links_in_last_hour` counts pasted links.
 BOARDS_PER_USER = 500
 BOARD_ADDS_PER_HOUR = 60
+# Follows Hunter adds by itself, in bulk, from a source the user did not pick
+# a job from: held to `BOARDS_PER_USER` too.
+CAPPED_ORIGINS = ("directory_match", "search_api")
 KNOWN_BOARDS_LIMIT = 500
 
 

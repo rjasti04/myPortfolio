@@ -134,7 +134,7 @@
              server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
              mail_sync.py, mail_rules.py, mail_connect.py, alerts.py, retention.py,
              tailor.py, fetch.py, discovery.py, executors.py, broker.py,
-             portal_gate.py, followups.py, export.py, ai_keys.py),
+             portal_gate.py, followups.py, export.py, ai_keys.py, job_search_api.py),
              server/services/bedrock_service.py, server/hunter_worker/ -->
         <div class="privacy-card">
           <h2 id="hunter">If you use Hunter</h2>
@@ -173,7 +173,9 @@
             checks the public job boards on <strong>Greenhouse</strong>, <strong>Lever</strong> and
             <strong>Ashby</strong> that a user's saved searches name, sending nothing about the user, and reads a
             connected mailbox through <strong>Google</strong>, <strong>Microsoft</strong> or the mail provider its user
-            chose.</p>
+            chose. If this site has its paid job search turned on and a user switches it on for a saved search,
+            Hunter sends that search's roles and first location, at most once a day, to <strong>JSearch</strong>, a
+            job search sold through <strong>RapidAPI</strong>, with nothing else about the user.</p>
           <p>When this site's browser worker is running, and unless a user has chosen Copilot mode or paused Hunter,
             Hunter submits an approved application itself: a browser run by this site's server opens the employer's
             own form and fills it in. In the automatic modes Hunter does the approving too, after the user has

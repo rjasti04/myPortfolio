@@ -1,5 +1,5 @@
-"""`hunter.searches`, `hunter.boards`, `hunter.board_imports` and
-`hunter.postings`: where jobs come from."""
+"""`hunter.searches`, `hunter.boards`, `hunter.board_imports`,
+`hunter.search_api_usage` and `hunter.postings`: where jobs come from."""
 
 import sqlalchemy as sa
 from sqlalchemy import (
@@ -308,6 +308,20 @@ class HunterUserBoard(TimestampMixin, Base):
         CheckConstraint(in_list("origin", BOARD_ORIGINS), name="ck_hunter_user_boards_origin"),
         {"schema": HUNTER_SCHEMA},
     )
+
+
+class HunterSearchAPIUsage(Base):
+    """Calls made to a paid keyword-search provider on one UTC day (spec
+    2026-10-28, R33). Global: the daily cap is the operator's, across all
+    users. A call is counted here before it is sent."""
+
+    __tablename__ = "search_api_usage"
+
+    provider = Column(String(16), primary_key=True)
+    day = Column(sa.Date, primary_key=True)
+    calls = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+
+    __table_args__ = ({"schema": HUNTER_SCHEMA},)
 
 
 class HunterCompanyLookup(TimestampMixin, Base):

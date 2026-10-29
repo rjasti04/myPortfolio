@@ -268,7 +268,7 @@ anonymous `GET /api/theme`. No row means the built-in theme. Model:
 ## The `hunter` schema
 
 Hunter, the job-application copilot for staff users ([ADR-027](ADR.md)), keeps
-its 30 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
+its 31 tables in a PostgreSQL schema of its own rather than as `job_*` tables in
 `public`: the boundary is visible in every query, the browser worker's role is
 granted `USAGE` on `hunter` alone ([below](#the-hunter_worker-role)), and Hunter
 can be backed up or purged without touching the site's tables. Revision
@@ -278,15 +278,17 @@ Revision `u4d5e6f7a8b9` (Phase 3) adds nine more
 ([below](#phase-3-tables)), `x7a8b9c0d1e2` adds `ai_keys`, `y8b9c0d1e2f3` adds
 the parse and tailoring token limits on `profiles`, `f6a7b8c9d0e1` adds
 `user_boards` and `company_lookups` for the employer match (ADR-034), and
-`a7b8c9d0e1f2` lets `boards` hold Workday career sites, and `b8c9d0e1f2a3` adds
-`board_imports` for the board directory. The models are in `server/models/hunter/`.
+`a7b8c9d0e1f2` lets `boards` hold Workday career sites, `b8c9d0e1f2a3` adds
+`board_imports` for the board directory, and `c9d0e1f2a3b4` adds
+`search_api_usage` for the paid keyword search. The models are in `server/models/hunter/`.
 
 Shared shape, every table:
 
 - `id UUID` primary key (except `application_events`, a `BIGINT` ledger id),
-  `created_at` and `updated_at TIMESTAMPTZ`.
+  `created_at` and `updated_at TIMESTAMPTZ` (except `search_api_usage`, a
+  counter keyed by `(provider, day)` with neither).
 - `user_id UUID NOT NULL` → `public.users.id ON DELETE CASCADE` (except
-  `boards`, `company_lookups`, `sponsor_imports`, `sponsor_employers` and `board_imports`, shared by every user;
+  `boards`, `company_lookups`, `sponsor_imports`, `sponsor_employers`, `board_imports` and `search_api_usage`, shared by every user;
   `company_lookups` is also keyed by `company_key`, not an `id`).
   Deleting the account deletes its Hunter data.
 - A child references its user-owned parent by the composite `(parent_id,
@@ -324,6 +326,7 @@ Shared shape, every table:
 | `user_boards` | A board a user is known to care about, read by the employer match before the resolver and, for a search whose scope is `known` or `all`, by the discovery loop (a board is leased only while somebody follows it unmuted): `board_id`, `origin` (`VARCHAR(16)`: `search`, `harvested`, `resolved`, `manual`, `directory_match`, `search_api`), `muted_at` | FK `board_id` → `boards` (cascade, `fk_hunter_user_boards_board_id`); `UNIQUE(user_id, board_id)` (`uq_hunter_user_boards_user_board`), `UNIQUE(id, user_id)`; partial index `ix_hunter_user_boards_board` `(board_id) WHERE muted_at IS NULL`; `CHECK` on origin. In `worker_grants.FORBIDDEN` |
 | `company_lookups` | The board resolver's cached answer per company, global like `boards`: `company_key` (`VARCHAR(200)`, the primary key), `status` (`found`, `none`, `error`), `boards` JSON (the boards found, each with its confidence), `probes` (smallint, default 0 - the requests the lookup made, summed for the hourly budget), `checked_at` | `CHECK` on status (`ck_hunter_company_lookups_status`). Reused for `HUNTER_COMPANY_LOOKUP_TTL_DAYS`, an `error` for an hour. In `worker_grants.FORBIDDEN` |
 | `board_imports` | One run of the operator's board directory import (`b8c9d0e1f2a3`, global like `boards`): `source` (`VARCHAR(12)`), `filename` (`VARCHAR(255)`), `sha256` (`CHAR(64)`), `rows_read`, `boards_seen` and `boards_added` (integers, default 0), `imported_at` | No unique key - every run, a re-run of the same file included, adds a row; `CHECK` `ck_hunter_board_imports_source` (`common_crawl`, `csv`). In `worker_grants.FORBIDDEN` |
+| `search_api_usage` | Calls the paid keyword search (ADR-034, Phase D) made to one provider on one UTC day (`c9d0e1f2a3b4`, global like `boards`, no timestamps): `provider` (`VARCHAR(16)`, `jsearch`), `day` (`DATE`), `calls` (`INTEGER`, server default 0). A call is reserved before it is sent by one UPDATE that raises `calls` only while it is below `HUNTER_JOB_SEARCH_CALLS_PER_DAY` | Primary key `(provider, day)`. In `worker_grants.FORBIDDEN` |
 | `status_suggestions` | A status change Hunter could not prove: `source` (`mail`, `portal` or `derived`), `source_ref`, `from_state`, `to_state`, `confidence`, `rule_id`, `status` (`pending`/`approved`/`declined`/`auto_applied`/`superseded`) | composite FK to `applications` (cascade); indexes `(user_id, status)`, `(application_id)` |
 
 ### Phase-3 tables
@@ -408,7 +411,7 @@ any kind** on `answers`, `portal_secrets`, `mail_connections`, `mail_secrets`,
 `mail_codes`, `mail_messages`, `mail_sender_rules`, `ai_usage`, `boards`,
 `searches` or any of the nine Phase-3 tables (`resume_experiments`,
 `retarget_reports`, `contacts`, `contact_interactions`, `interview_sessions`,
-`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`), `ai_keys`, `user_boards`, `company_lookups` or `board_imports`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
+`company_briefs`, `sponsor_imports`, `sponsor_employers`, `translations`), `ai_keys`, `user_boards`, `company_lookups`, `board_imports` or `search_api_usage`, never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` on anything, and
 no default privileges: every `hunter` table is in exactly one of the granted and
 forbidden sets in `worker_grants.py`, so a new table is invisible to the role
 until someone decides.
@@ -509,7 +512,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Thirty-four revisions, a single linear chain, one head (`b8c9d0e1f2a3`). CI asserts exactly one head,
+Thirty-five revisions, a single linear chain, one head (`c9d0e1f2a3b4`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -549,7 +552,8 @@ head`).
 | 31 | `e5f6a7b8c9d0` | The [`site_theme`](#site_theme) table (ADR-033); `ck_hunter_profiles_apply_mode` and `ck_hunter_searches_apply_mode` recreated to admit `autonomous` (ADR-032); `ck_hunter_profiles_jobs_per_day_alerts` widened to `BETWEEN 0 AND 50`. Expand only, so the previous release runs against it. The downgrade first rewrites the rows the narrower checks would refuse - `autonomous` to `auto_strong` in `profiles.apply_mode` and `searches.apply_mode_override`, and an alert cap of 0 to 1 - then restores the checks and drops `site_theme` |
 | 32 | `f6a7b8c9d0e1` | Hunter employer match (ADR-034): [`hunter.user_boards`](#the-hunter-schema) and `hunter.company_lookups` (29 in `hunter`), `boards.origin`, and on `postings` `employer_match_state` (server default `unchecked`, with `ck_hunter_postings_employer_match_state`), `employer_checked_at`, `employer_checks` (default 0), `employer_twin` and the partial `ix_hunter_postings_employer_match`. No grants - both tables are in `worker_grants.FORBIDDEN`; the worker's table-wide `SELECT` on `postings` covers the new columns. Every column nullable or defaulted, so the previous release runs against it |
 | 33 | `a7b8c9d0e1f2` | Hunter Workday boards (ADR-034, Phase B): `ck_hunter_boards_ats` admits `workday`; nullable `boards.host` (`VARCHAR(253)`) and `boards.site` (`VARCHAR(100)`); `uq_hunter_boards_ats_region_token` replaced by the partial unique indexes `uq_hunter_boards_ats_region_token_unsited` (`WHERE site IS NULL`) and `uq_hunter_boards_ats_token_site` (`WHERE site IS NOT NULL`). No grants (`boards` stays in `worker_grants.FORBIDDEN`). Both columns nullable, so the previous release runs against it. The downgrade deletes every Workday (or sited) board first - neither the old CHECK nor the old unique key could hold one; their postings keep their rows (`board_id` ON DELETE SET NULL) and their `user_boards` rows cascade |
-| 34 | `b8c9d0e1f2a3` | Hunter board directory (ADR-034, Phase C): [`hunter.board_imports`](#the-hunter-schema) (30 in `hunter`), one row per import run, with `ck_hunter_board_imports_source` and no unique key; the partial `ix_hunter_boards_directory` on `boards (last_polled_at) WHERE origin = 'directory' AND disabled_at IS NULL`. `boards.origin` has no `CHECK`, so its new value needs no column change. No grants (`board_imports` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the index and the table and leaves directory boards in place (head) |
+| 34 | `b8c9d0e1f2a3` | Hunter board directory (ADR-034, Phase C): [`hunter.board_imports`](#the-hunter-schema) (30 in `hunter`), one row per import run, with `ck_hunter_board_imports_source` and no unique key; the partial `ix_hunter_boards_directory` on `boards (last_polled_at) WHERE origin = 'directory' AND disabled_at IS NULL`. `boards.origin` has no `CHECK`, so its new value needs no column change. No grants (`board_imports` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the index and the table and leaves directory boards in place |
+| 35 | `c9d0e1f2a3b4` | Hunter paid keyword search (ADR-034, Phase D): [`hunter.search_api_usage`](#the-hunter-schema) (31 in `hunter`), `(provider, day)` primary key and a `calls` counter, global with no `user_id`. No grants (`search_api_usage` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the table (head) |
 
 ---
 

@@ -34,6 +34,9 @@ TESTING); every `HUNTER_DISCOVERY_INTERVAL_SECONDS` it runs one `run_pass`:
    R32). In such a poll every `scope='all'` search is interested unless its
    owner muted the board, and an owner it creates an application for follows
    the board from then on (`origin='directory_match'`).
+6. **Keyword search, employer match, enrichment.** The paid keyword search
+   (`job_search_api.run`, off by default), then the employer match, then
+   LinkedIn enrichment, each its own failure domain.
 
 A board, and each user on it, is its own failure domain: one that raises is
 logged by kind and the pass moves on. Logs carry the vendor and the board
@@ -109,11 +112,11 @@ class Interest:
     criteria: SearchCriteria
 
 
-async def interests(db, user_id=None) -> list[Interest]:
+async def staff_searches(db, user_id=None) -> list[Interest]:
     """Unpaused searches of active, undeleted staff users whose Hunter
     profile is neither paused nor suspended (a user without one yet is
-    neither). Ordered oldest search first, so a job that two searches match
-    is credited to the older one."""
+    neither) and whose stored criteria parse. Ordered oldest search first, so
+    a job that two searches match is credited to the older one."""
     query = (
         select(HunterSearch, User, HunterProfile)
         .join(User, User.id == HunterSearch.user_id)
@@ -138,9 +141,16 @@ async def interests(db, user_id=None) -> list[Interest]:
             criteria = SearchCriteria(**(search.criteria or {}))
         except ValueError:
             continue
-        if criteria.boards or criteria.scope in FOLLOWING_SCOPES:
-            found.append(Interest(search, user, profile, criteria))
+        found.append(Interest(search, user, profile, criteria))
     return found
+
+
+async def interests(db, user_id=None) -> list[Interest]:
+    """The `staff_searches` that poll boards: the ones that list a board, or
+    whose scope is `known` or `all`."""
+    return [
+        i for i in await staff_searches(db, user_id) if i.criteria.boards or i.criteria.scope in FOLLOWING_SCOPES
+    ]
 
 
 def names_board(criteria: SearchCriteria, board: HunterBoard) -> bool:
@@ -723,7 +733,7 @@ async def _caps(db, mine: list[Interest], now: datetime) -> tuple[int, dict[Any,
         else profile.jobs_per_day_searches
     )
     searches_remaining = searches_cap - await postings.discovered_since(
-        db, user.id, since, kinds=("board_poll",)
+        db, user.id, since, kinds=postings.SEARCH_KINDS
     )
     search_left: dict[Any, Optional[int]] = {}
     for i in mine:
@@ -731,7 +741,7 @@ async def _caps(db, mine: list[Interest], now: datetime) -> tuple[int, dict[Any,
         if sid not in search_left:
             if i.search.max_new_per_day is not None:
                 used = await postings.discovered_since(
-                    db, user.id, since, kinds=("board_poll",), search_id=sid
+                    db, user.id, since, kinds=postings.SEARCH_KINDS, search_id=sid
                 )
                 search_left[sid] = max(0, i.search.max_new_per_day - used)
             else:
@@ -1292,6 +1302,17 @@ async def run_pass(session_factory: Callable, now: Optional[datetime] = None, tr
         for board_id in swept:
             group.create_task(poll(board_id, sweep=True))
     try:
+        # The paid keyword search (spec 2026-10-28, R33-R35), before the match,
+        # so a LinkedIn job it finds is looked up on the employer's ATS this pass.
+        from server.services.hunter import job_search_api
+
+        searched = await job_search_api.run(session_factory, now, transport=transport, resolver=resolver)
+        for outcome, count in searched.items():
+            key = f"search_api_{outcome}"
+            tally[key] = tally.get(key, 0) + count
+    except Exception as exc:  # noqa: BLE001 - one bad search pass must not fail the pass
+        logger.error("hunter_discovery_search_api_error", error=type(exc).__name__)
+    try:
         # After the polls, so a twin listed this pass is found (spec 2026-10-28, R8);
         # before enrichment, so a matched job is never sent to LinkedIn for its text.
         from server.services.hunter import employer_match
@@ -1371,7 +1392,7 @@ async def status(db, user: User) -> DiscoveryStatusOut:
                 select(HunterPosting.search_id, func.count())
                 .where(
                     HunterPosting.user_id == user.id,
-                    HunterPosting.source_kind == "board_poll",
+                    HunterPosting.source_kind.in_(postings.SEARCH_KINDS),
                     HunterPosting.created_at >= now - timedelta(hours=24),
                 )
                 .group_by(HunterPosting.search_id)
@@ -1386,7 +1407,7 @@ async def status(db, user: User) -> DiscoveryStatusOut:
                 select(HunterPosting.search_id, func.count())
                 .where(
                     HunterPosting.user_id == user.id,
-                    HunterPosting.source_kind == "board_poll",
+                    HunterPosting.source_kind.in_(postings.SEARCH_KINDS),
                     HunterPosting.created_at >= since,
                 )
                 .group_by(HunterPosting.search_id)
@@ -1416,9 +1437,12 @@ async def status(db, user: User) -> DiscoveryStatusOut:
             daily_cap=search.max_new_per_day,
             last_matched_at=search.last_matched_at,
         ))
+    from server.services.hunter import job_search_api
+
     return DiscoveryStatusOut(
         items=items, employer_match=await employer_match_status(db, user, now),
         known_boards=await board_registry.known_boards(db, user),
+        search_api=await job_search_api.status(db, now),
     )
 
 

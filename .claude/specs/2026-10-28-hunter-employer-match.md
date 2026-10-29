@@ -494,6 +494,26 @@ Status: Approved 2026-10-28, in implementation
   `criteria.use_search_api = true`.
 - Calls are counted in `hunter.search_api_usage(provider, day, calls)`, and none is made
   once that day's count reaches the cap.
+- Decisions made at implementation (2026-10-29):
+  - The cap's day (`search_api_usage.day`) is the UTC day. A search's "once a day" is
+    its owner's local day (`discovery.day_start`).
+  - A call is reserved before it is sent, by one UPDATE that raises `calls` only while
+    it is below the cap. The same transaction writes an `audit_events` row
+    (`hunter_search_api_call`, `{search_id, provider}`), and that row is what spaces a
+    search's calls. A failed call counts too, so a provider that errors is asked again
+    the next local day, not every pass. Once the cap is reached, the pass stops.
+  - A search with no roles is not searched: a location alone is too broad. Scope does
+    not matter, so a `listed` search with no boards is searched by the API alone.
+    `discovery.staff_searches` is the full list, oldest first, and `interests` is now
+    that list filtered to the searches that poll boards.
+  - `HUNTER_JOB_SEARCH_CALLS_PER_DAY` is clamped to `0..1000`.
+  - Accepted (security review, Low): any one staff user's searches can spend the whole
+    daily cap, since searches are taken oldest first across users and there is no
+    per-user share. Changing `pace_timezone` can also move a search's local day.
+    Spend stays bounded by the cap, and Hunter is a staff-only, owner-run tool.
+  - The Searches form offers the switch while the status's `search_api.enabled` is
+    true. A search that already uses it keeps the switch, with a note while the server
+    has it off (§4).
 - *Check:* `test_hunter_job_search_api.py::test_off_without_key`, `::test_daily_cap`.
 
 **R34 Search API request**
@@ -504,6 +524,16 @@ Status: Approved 2026-10-28, in implementation
   `jsearch.p.rapidapi.com`, and only names starting `X-RapidAPI-`. Anything else raises
   `FetchRefused`.
 - The key never appears in logs or events.
+- Decisions made at implementation (2026-10-29):
+  - The query joins the roles with ` OR `, then adds ` in ` and the first location.
+    Later roles are dropped first to fit 200 characters.
+  - `jsearch.p.rapidapi.com` is not on `fetch.host_allowed`'s list. `guarded_get`
+    reaches it only with headers, through `jsearch_allowed` (path `/search` exactly),
+    and refuses any 3xx (`redirect_refused`), so the key never follows a `Location`.
+    `_guarded` refuses extra headers on any request that follows redirects.
+  - A header name is `[A-Za-z0-9-]` and starts `X-RapidAPI-` (in any case). Its value is
+    printable ASCII of 1 to 512 characters.
+  - Logs carry `loggable(url)` (no query string), the search id, a status and counts.
 - *Check:*
   - `test_hunter_fetch.py::test_headers_only_for_jsearch`;
   - `test_hunter_job_search_api.py::test_key_not_logged` (captured structlog output).
@@ -516,6 +546,37 @@ Status: Approved 2026-10-28, in implementation
   company and description. R8–R11 then apply.
 - Any other result is ingested as `other`, with the result's description.
 - Daily caps follow `HUNTER_DISCOVERY_MAX_NEW_PER_DAY` and the search's cap.
+- Decisions made at implementation (2026-10-29):
+  - Every result is matched against the search's criteria (`discovery.matches`) before
+    it is ingested. The ghost, salary and sponsor filters then apply through
+    `postings.ingest_discovered`.
+  - A vendor result is taken only once its job has been read from that ATS
+    (`postings.fetch_description`, at most 10 reads a call, with no transaction open
+    across a read). The job's text, title, company and pay are then the ATS's, never
+    JSearch's (security review, Medium: an auto mode could otherwise tailor and submit an
+    application built from a third party's description). Before the read the result is
+    matched without its keywords, and after it in full. A result whose ATS cannot be
+    read, or that is past the read budget, falls back to its LinkedIn or Indeed link,
+    then to its `other` link. With neither, it is dropped.
+  - An Indeed-only result is handled like a LinkedIn-only one (an `indeed` posting for
+    the employer match). R8 covers both, and an Indeed URL is never fetched.
+  - A LinkedIn or Indeed result is never queued by the search: it stays `discovered`,
+    and the employer match queues it on the employer's ATS. A vendor result (read from
+    its ATS) or an `other` result follows the search's auto-queue.
+  - A vendor result's posting is attached to its board (`board_id`) when Hunter keeps
+    one, so later polls of that board track it. A portal vendor with no kept board
+    (iCIMS, Taleo and the others) has none.
+  - `search_api` follows count toward the 500-follow cap, as `directory_match` does
+    (`board_registry.CAPPED_ORIGINS`).
+  - Search API postings count against `jobs_per_day_searches` and the search's own cap
+    (`postings.SEARCH_KINDS`), and in the status's found counts.
+  - At most 20 results and 10 apply options per result are read. An apply link must be
+    https, at most 2048 characters, with no credentials, whitespace or control
+    character. A salary is kept only for an annual or unstated period, and a description
+    under 100 characters counts as none.
+  - The fixture follows JSearch's documented `/search` response shape, with names and
+    ids replaced. It was written, not recorded from a live call, because the build
+    environment has no key. The first live call is its real test.
 - *Check:* `test_hunter_job_search_api.py::test_prefers_ats_links`,
   `::test_linkedin_result_goes_to_match` and `::test_caps`. The fixture
   `tests/backend/fixtures/hunter_search_api/jsearch_sample.json` is recorded once.
@@ -700,6 +761,11 @@ every query is scoped to the caller's own rows.
     - directory_match "From the board directory"
     - search_api "From job search"
   - `employerLabel(item)` → "LinkedIn → Greenhouse (employer site)".
+- `POSTING_VIAS.search_api` "Job search" (Phase D).
+- **Searches form (Phase D):** a "Job search" fieldset with "Also look for this search on
+  job sites once a day" (`criteria.use_search_api`), shown while `search_api.enabled`
+  or while the search already uses it. A row describes such a search as "Also on job
+  sites".
 - **Design:** new chips reuse the existing `.hunter-tile-meta`/chip styles and tokens.
   Every button and toggle is at least 44 px.
 

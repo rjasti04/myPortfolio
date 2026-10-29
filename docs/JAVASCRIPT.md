@@ -1752,7 +1752,7 @@ dismisses an open confirm (`dismissConfirm()`). After admission it consumes
 `?mail=` from the OAuth callback (opening Email) and then lets
 `hunter-share.js` post any link that arrived early.
 
-### `hunter-labels.js` (680 lines)
+### `hunter-labels.js` (681 lines)
 
 The one map from the server's codes to words (R36). Every key is a value the
 server sends, read from its own constants, and
@@ -1788,8 +1788,8 @@ five a tailoring call can park with (`ai_key_refused`, `ai_key_throttled`,
 `EMPLOYER_MATCH_STATES` (`unchecked` "Not checked yet", `matched` "On the
 employer's site", `duplicate`, `late` "Also on the employer's site", `no_board`,
 `no_match`, `ambiguous` "Several possible matches"), `BOARD_ORIGINS` (`search`,
-`harvested`, `resolved`, `manual`, `directory_match`, `search_api`), the via
-`employer_match`, the block reason `duplicate_posting` and the events
+`harvested`, `resolved`, `manual`, `directory_match`, `search_api`), the vias
+`employer_match` and (Phase D) `search_api` "Job search", the block reason `duplicate_posting` and the events
 `employer_matched` and `enrich_attempted`; `employerLabel(item)` reads
 "LinkedIn → Greenhouse (employer site)" - `found_on → target` for a moved job,
 `target → employer_target` for an aliased or late one, else "" - and the board
@@ -2391,7 +2391,7 @@ Model output is only ever a textarea's value or `textContent`, and a server code
 such as `translation_limit` shows by its form. Covered by
 `frontend/tests/hunter-translate.test.js`.
 
-### `hunter-searches.js` (854 lines)
+### `hunter-searches.js` (890 lines)
 
 `createSearches(root, ctx)` - saved searches (R41, R87). A note (a
 `dismissibleNote`, key `searches`) says what a
@@ -2452,6 +2452,18 @@ and DOL data can be incomplete and that a link the user adds is always kept), an
 loads beside the searches and the discovery status; when it says `data_loaded:
 false`, the checkbox is also described by "No sponsor data is loaded on this server
 yet, so this filter does nothing for now." A failed status drops only that note.
+
+The employer match's Phase D (R33) adds a **Job search** fieldset after "Where to
+look", built with the same hinted checkbox as the filters: "Also look for this
+search on job sites once a day" (`criteria.use_search_api`, carried by
+`normalCriteria` and the edit form's change check), with a hint that a paid job
+search is asked for the roles in the first location and that a LinkedIn job it
+finds is looked for on the employer's own site. It is offered only while the
+discovery status's `search_api.enabled` is true, or when the search already uses
+it; then, while the server has it off, the checkbox is also described by "The job
+search is switched off on this server, so this does nothing for now." A failed
+discovery status offers no switch, and a search that is not shown it keeps its
+stored value. `describeCriteria()` reads it as "Also on job sites".
 
 After the searches, a **Companies Hunter watches** card (`watchedCard()`) lists the
 discovery status's `known_boards`, newest first, with the count as its meta. Each

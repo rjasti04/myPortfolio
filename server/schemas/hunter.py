@@ -358,6 +358,10 @@ class SearchCriteria(BaseModel):
     # only `boards`; `known` also every board the owner follows unmuted
     # (`user_boards`); `all` adds the board directory sweep (Phase C).
     scope: SearchScope = "known"
+    # Phase D (spec 2026-10-28, R33), still criteria version 3: a defaulted
+    # key. Also search the paid keyword-search API once a local day, while the
+    # operator has it on.
+    use_search_api: bool = False
 
     @model_validator(mode="before")
     @classmethod

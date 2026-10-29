@@ -23,6 +23,11 @@
  * `known_boards` from the discovery status, each with a mute switch
  * (`PATCH /hunter/boards/{id}`), and "Add a company by link"
  * (`POST /hunter/boards`) puts a new one at the top.
+ *
+ * Phase D (R33): while the discovery status's `search_api.enabled` says the
+ * server has the paid job search on, the form offers "Also look for this
+ * search on job sites once a day" (`criteria.use_search_api`). A search that
+ * already uses it keeps the switch, with a note while the server has it off.
  */
 
 import { API_BASE } from "../analytics.js";
@@ -96,6 +101,7 @@ export function describeCriteria(criteria = {}) {
   if (criteria.min_salary) parts.push(`From ${formatSalary(criteria.min_salary, criteria.salary_currency)}`);
   if (criteria.require_salary) parts.push("Pay range shown");
   if (criteria.require_sponsor) parts.push("H-1B sponsors only");
+  if (criteria.use_search_api) parts.push("Also on job sites");
   if (criteria.exclude_keywords?.length) parts.push(`Excluding ${criteria.exclude_keywords.join(", ")}`);
   return parts.join(" · ") || "Any job";
 }
@@ -117,6 +123,7 @@ function normalCriteria(criteria = {}) {
     hide_ghost: criteria.hide_ghost ?? true,
     require_salary: criteria.require_salary ?? false,
     require_sponsor: criteria.require_sponsor ?? false,
+    use_search_api: criteria.use_search_api ?? false,
   };
 }
 
@@ -242,7 +249,7 @@ function boardsEditor(initial, idBase, { reveal = null } = {}) {
  * showError })` runs under `busy()` on the submit button; `showError(result)`
  * puts `search_name_taken` on the name field and anything else above Save.
  */
-function searchForm({ search = null, submitText, onSubmit, onCancel = null, sponsorData = null }) {
+function searchForm({ search = null, submitText, onSubmit, onCancel = null, sponsorData = null, searchApi = null }) {
   const form = el("form", "hunter-form hunter-grid hunter-search-form");
   form.noValidate = true;
   const crit = normalCriteria(search?.criteria);
@@ -305,7 +312,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
   });
   const filters = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-search-filters");
   filters.appendChild(el("legend", "hunter-label", "Filters"));
-  const filter = (key, text, help, checked) => {
+  const hinted = (parent, key, text, help, checked) => {
     const box = el("input");
     box.type = "checkbox";
     box.name = key;
@@ -318,9 +325,10 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     box.setAttribute("aria-describedby", note.id);
     const row = el("span", "hunter-check hunter-check--hinted");
     row.append(box, labelNode, note);
-    filters.appendChild(row);
+    parent.appendChild(row);
     return box;
   };
+  const filter = (key, text, help, checked) => hinted(filters, key, text, help, checked);
   const hideGhost = filter(
     "hide_ghost",
     "Hide jobs that look like they are not really open",
@@ -348,6 +356,27 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     requireSponsor.parentNode.appendChild(empty);
   }
 
+  // Phase D (R33): the paid job search, offered while the server has it on.
+  let searchApiSet = null;
+  let useSearchApi = null;
+  if (searchApi?.enabled || crit.use_search_api) {
+    searchApiSet = el("fieldset", "hunter-fieldset hunter-inline-checks hunter-search-api");
+    searchApiSet.appendChild(el("legend", "hunter-label", "Job search"));
+    useSearchApi = hinted(
+      searchApiSet,
+      "use_search_api",
+      "Also look for this search on job sites once a day",
+      "Hunter asks a paid job search for your roles in your first location. A LinkedIn job it finds is looked for on the employer's own site.",
+      crit.use_search_api
+    );
+    if (!searchApi?.enabled) {
+      const off = el("span", "hunter-hint hunter-search-api-off", "The job search is switched off on this server, so this does nothing for now.");
+      off.id = `${useSearchApi.id}-off`;
+      useSearchApi.setAttribute("aria-describedby", `${useSearchApi.id}-hint ${off.id}`);
+      useSearchApi.parentNode.appendChild(off);
+    }
+  }
+
   form.append(
     nameField,
     field("Roles", roles, { hint: "Separate with commas." }),
@@ -362,6 +391,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
     field("Where to look", scope, {
       hint: "Companies Hunter watches are listed on this tab, below your searches. Mute one there to stop checking it.",
     }),
+    ...(searchApiSet ? [searchApiSet] : []),
     advanced
   );
 
@@ -426,6 +456,7 @@ function searchForm({ search = null, submitText, onSubmit, onCancel = null, spon
       hide_ghost: hideGhost.checked,
       require_salary: requireSalary.checked,
       require_sponsor: requireSponsor.checked,
+      use_search_api: useSearchApi ? useSearchApi.checked : crit.use_search_api,
     };
     const maxNewVal = maxNew.value.trim();
     const maxNewPerDay = maxNewVal === "" ? null : Number(maxNewVal);
@@ -458,6 +489,8 @@ export function createSearches(root, ctx = {}) {
   let newOpen = false;
   // `GET /hunter/sponsors/status`; null when it failed (no note is shown).
   let sponsorData = null;
+  // The discovery status's `search_api`; null when it failed (no switch is offered).
+  let searchApi = null;
 
   /** Runs one request; a refusal hands over to the gate, any other failure
    *  is shown in `slot` (or by `onError`). Resolves to the result when ok. */
@@ -486,6 +519,7 @@ export function createSearches(root, ctx = {}) {
     details.appendChild(summary);
     const { form } = searchForm({
       sponsorData,
+      searchApi,
       submitText: "Save search",
       onSubmit: async ({ form: node, name, criteria, max_new_per_day: maxNewPerDay, showError }) => {
         const body = { name, criteria: Object.fromEntries(Object.entries(criteria).filter(([, value]) => value !== null)) };
@@ -510,6 +544,7 @@ export function createSearches(root, ctx = {}) {
     };
     const { form, name, advanced, boardsAdd } = searchForm({
       sponsorData,
+      searchApi,
       search,
       submitText: "Save changes",
       onCancel: restore,
@@ -836,6 +871,7 @@ export function createSearches(root, ctx = {}) {
     }
     // A failed sponsor status only drops the "no data loaded" note.
     sponsorData = sponsors.ok ? sponsors.data || null : null;
+    searchApi = discovery.ok ? discovery.data?.search_api || null : null;
     // A failed status only drops the chips: the searches are the page.
     const statuses = discovery.ok
       ? new Map((discovery.data?.items || []).map((item) => [String(item.search_id), item]))

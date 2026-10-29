@@ -181,6 +181,7 @@ export const POSTING_VIAS = {
   job_alert: "Job alert email",
   board_poll: "Watched job board",
   employer_match: "Found on the employer's site",
+  search_api: "Job search",
 };
 
 /* `postings.employer_match_state` (spec 2026-10-28, R11/R12): what the

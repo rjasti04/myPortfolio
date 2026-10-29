@@ -99,6 +99,12 @@ def test_the_worker_refuses_a_credential_in_its_environment(variable):
     assert variable in result.stderr and "value-must-not-leak" not in result.stderr + result.stdout
 
 
+def test_the_keyword_search_key_is_forbidden():
+    """Spec 2026-10-28, R36: the RapidAPI key is the API's alone, so the
+    parametrized refusal above covers it; this keeps it on the list."""
+    assert "HUNTER_JOB_SEARCH_API_KEY" in config.FORBIDDEN_VARIABLES
+
+
 def test_the_worker_reads_only_r48_variables():
     assert set(config.READS) == {
         "DATABASE_URL", "HUNTER_BROKER_SOCKET", "HUNTER_WORKER_ID", "HUNTER_WORKER_POLL_SECONDS",

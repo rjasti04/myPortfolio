@@ -39,6 +39,16 @@ class EmployerMatchStatusOut(BaseModel):
     unmatched: int = 0
 
 
+class SearchAPIStatusOut(BaseModel):
+    """The paid keyword search (spec 2026-10-28, R33): whether the operator
+    has it on (a key and a daily cap above 0), and the calls made today (UTC,
+    across all users) against that cap. The key itself is never returned."""
+
+    enabled: bool
+    calls_today: int = 0
+    cap: int = 0
+
+
 class BoardIn(BaseModel):
     """`POST /hunter/boards`: a careers or board URL - a board's own page, a
     job on it, or a Workday career site."""
@@ -76,6 +86,7 @@ class DiscoveryStatusOut(BaseModel):
     employer_match: Optional[EmployerMatchStatusOut] = None
     # The boards the caller follows, newest first, at most `KNOWN_BOARDS_LIMIT` (R29).
     known_boards: list[BoardOut] = []
+    search_api: Optional[SearchAPIStatusOut] = None
 
 
 class PollNowOut(BaseModel):
