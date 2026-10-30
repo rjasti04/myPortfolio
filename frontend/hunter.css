@@ -3509,6 +3509,34 @@ a.hunter-mailto {
   cursor: pointer;
 }
 
+.hunter-cell-select {
+  width: 2.5rem;
+  text-align: center;
+}
+
+.hunter-app-select,
+.hunter-select-all {
+  cursor: pointer;
+  accent-color: var(--accent-fill);
+}
+
+.hunter-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  margin-bottom: var(--space-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.hunter-selection-count {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
 /* The one-click Skip / Reopen column: as wide as its button. */
 .hunter-app-table .admin-cell-action {
   min-width: 0;

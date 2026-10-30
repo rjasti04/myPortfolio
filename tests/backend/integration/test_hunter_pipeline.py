@@ -10,7 +10,7 @@ from tests.backend.hunter_helpers import db_session, make_account, make_applicat
 SPEC = {
     "discovered": {"queued", "needs_input", "skipped", "filtered_out"},
     "filtered_out": {"queued", "skipped"},
-    "queued": {"tailoring"},
+    "queued": {"tailoring", "skipped"},
     "tailoring": {"ready_for_review", "needs_input", "failed"},
     "ready_for_review": {"awaiting_submission", "needs_input", "queued", "skipped"},
     "needs_input": {"queued", "ready_for_review", "awaiting_submission", "skipped"},

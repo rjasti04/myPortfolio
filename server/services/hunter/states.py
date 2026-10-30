@@ -15,7 +15,7 @@ autopilot can schedule.
 TRANSITIONS: dict[str, frozenset[str]] = {
     "discovered": frozenset({"queued", "needs_input", "skipped", "filtered_out"}),
     "filtered_out": frozenset({"queued", "skipped"}),
-    "queued": frozenset({"tailoring"}),
+    "queued": frozenset({"tailoring", "skipped"}),
     "tailoring": frozenset({"ready_for_review", "needs_input", "failed"}),
     "ready_for_review": frozenset({"awaiting_submission", "needs_input", "queued", "skipped"}),
     "needs_input": frozenset({"queued", "ready_for_review", "awaiting_submission", "skipped"}),
@@ -102,7 +102,7 @@ UNDOABLE: frozenset[tuple[str, str]] = frozenset(
     {(source, target) for source in POST_SUBMISSION for target in POST_SUBMISSION if source != target}
     | {
         (source, "skipped")
-        for source in ("discovered", "filtered_out", "needs_input", "ready_for_review", "awaiting_submission")
+        for source in ("discovered", "filtered_out", "queued", "needs_input", "ready_for_review", "awaiting_submission")
     }
     | {(source, "queued") for source in ("filtered_out", "needs_input", "ready_for_review", "skipped", "failed")}
 )

@@ -1932,7 +1932,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (1,023 lines)
+### `hunter-pipeline.js` (1,148 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -1948,7 +1948,7 @@ KPI bar has three tiles.
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
 `frontend/tests/hunter-home.test.js` ("Phase 2 states on Home"),
-`hunter-board.test.js`, `hunter-filters.test.js` and `hunter-quick-skip.test.js`.
+`hunter-board.test.js`, `hunter-filters.test.js`, `hunter-quick-skip.test.js` and `hunter-bulk-skip.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
   basics (the missing fields in words), key answers ("n of total", the server's
@@ -2023,6 +2023,19 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   else (no match) the card's own focus target. A 401 or non-step-up 403 goes to
   `onDenied`; a 409 reloads, then shows the server's message in the slot; any
   other refusal shows it in the slot with no reload and focus back on the button.
+- **Batch Skip with Checkboxes** (spec 2026-10-30-hunter-queued-skip-batch):
+  `TABLE_COLUMNS` starts with `{ key: "select", label: "Select", className: "hunter-cell-select" }`.
+  Row checkboxes (`input.hunter-app-select`) appear on skippable rows and are omitted
+  on non-skippable rows; the table header renders `input.hunter-select-all` with
+  `<span class="sr-only">Select</span>`. Checking the header checkbox selects all skippable
+  applications on the page, unchecking deselects all, and partial selection marks it
+  `indeterminate`. When $\ge 1$ applications are selected, `.hunter-selection-bar` appears above
+  the Applications table with the selection count, a "Skip selected" button (`.hunter-bulk-skip`),
+  and "Deselect all" (`.hunter-bulk-clear`). "Deselect all" clears selection and resets checkboxes.
+  "Skip selected" posts `POST /hunter/applications/bulk-skip` with `{application_ids}`; on 200 it
+  clears selection, reloads, announces `"Skipped N jobs."`, and shows the note in `undoSlot`.
+  On failure or refusal, selection is preserved and the error message appears in `undoSlot`
+  (or calls `onDenied` on 401/403).
 
 ### `hunter-board.js` (289 lines)
 

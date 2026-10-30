@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PHASE_1 = {
     "discovered": {"queued", "needs_input", "skipped", "filtered_out"},
     "filtered_out": {"queued", "skipped"},
-    "queued": {"tailoring"},
+    "queued": {"tailoring", "skipped"},
     "tailoring": {"ready_for_review", "needs_input", "failed"},
     "ready_for_review": {"awaiting_submission", "needs_input", "queued", "skipped"},
     "needs_input": {"queued", "ready_for_review", "awaiting_submission", "skipped"},
@@ -144,11 +144,12 @@ def test_no_actor_may_make_a_correction(actor):
 def test_undoable_pairs_are_pinned():
     post_pairs = {(a, b) for a in POST for b in POST if a != b}
     assert states.UNDOABLE == post_pairs | {
-        ("discovered", "skipped"), ("filtered_out", "skipped"), ("needs_input", "skipped"),
+        ("discovered", "skipped"), ("filtered_out", "skipped"), ("queued", "skipped"), ("needs_input", "skipped"),
         ("ready_for_review", "skipped"), ("awaiting_submission", "skipped"),
         ("filtered_out", "queued"), ("needs_input", "queued"), ("ready_for_review", "queued"),
         ("skipped", "queued"), ("failed", "queued"),
     }
+    assert states.is_allowed("queued", "skipped", "user") is True
     # Never un-apply, never a requeue out of Applying, never an approval.
     assert ("submitted", "awaiting_submission") not in states.UNDOABLE
     assert ("awaiting_submission", "ready_for_review") not in states.UNDOABLE

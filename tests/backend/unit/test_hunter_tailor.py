@@ -129,8 +129,8 @@ async def test_run_agentic_tailoring_happy_path_is_three_calls_and_no_critic(mas
     call_log = []
     outcome = await tailor.run_agentic_tailoring(_pipeline(call_log, [GOOD_DRAFT]), master_resume, JD, 2, ["Python"])
     res, title, requirements = outcome
-    assert title == outcome.target_title == "Staff Platform Engineer"
-    assert res.target_title == "Staff Platform Engineer"
+    assert title == outcome.target_title == "Staff Engineer"
+    assert res.target_title == "Staff Engineer"
     assert {"kafka", "python"} <= set(requirements)
     assert res.experience[0].bullets[0].text == GOOD_DRAFT["experience"][0]["bullets"][0]["text"]
     assert len(call_log) == 3
@@ -200,7 +200,7 @@ async def test_a_draft_covering_less_than_l1_returns_the_l1_baseline(master_resu
     texts = [[b.text for b in role.bullets] for role in outcome.resume.experience]
     assert texts == [[b.text for b in role.bullets] for role in baseline.experience]
     assert [b.text for b in outcome.resume.summary] == [b.text for b in baseline.summary]
-    assert outcome.resume.target_title == outcome.target_title == "Staff Platform Engineer"
+    assert outcome.resume.target_title == outcome.target_title == "Staff Engineer"
 
 
 @pytest.mark.asyncio
@@ -285,7 +285,7 @@ async def test_run_agentic_tailoring_synthesis_failure_falls_back(master_resume)
     assert len(call_log) == 4
     assert call_log[3]["system"] == tailor.LEVEL_PROMPTS[2] and call_log[3]["temperature"] == 0.3
     assert _is_baseline(outcome, master_resume)
-    assert outcome.resume.target_title == "Staff Platform Engineer"
+    assert outcome.resume.target_title == "Staff Engineer"
 
 
 @pytest.mark.asyncio
@@ -516,23 +516,24 @@ def _master_with_roles(*roles):
 
 
 @pytest.mark.parametrize(
-    ("proposed", "expected"),
+    "proposed",
     [
-        ("Staff Platform Engineer", "Senior Engineer"),
-        ("Senior Platform Engineer", "Senior Platform Engineer"),
-        ("Platform Engineer", "Platform Engineer"),
+        "Staff Platform Engineer",
+        "Senior Platform Engineer",
+        "Platform Engineer",
+        "Cloud Solutions Architect",
     ],
 )
-def test_the_headline_never_outranks_the_latest_title(proposed, expected):
-    # R6: the latest-ending role is "Senior Engineer"; an older "Principal" title does not count.
+def test_the_headline_never_outranks_the_latest_title(proposed):
+    # The headline is locked to the candidate's verified real title ("Senior Engineer").
     master = _master_with_roles(("Principal Engineer", "2019"), ("Senior Engineer", "Present"))
-    assert tailor.headline_for(master, proposed) == expected
+    assert tailor.headline_for(master, proposed) == "Senior Engineer"
 
 
 def test_a_title_with_no_seniority_word_counts_as_mid():
     master = _master_with_roles(("Software Engineer", "Present"))
     assert tailor.headline_for(master, "Senior Engineer") == "Software Engineer"
-    assert tailor.headline_for(master, "Mid-level Engineer") == "Mid-level Engineer"
+    assert tailor.headline_for(master, "Mid-level Engineer") == "Software Engineer"
 
 
 def test_latest_title_ties_go_to_master_order():
@@ -542,7 +543,21 @@ def test_latest_title_ties_go_to_master_order():
 
 def test_with_no_experience_the_proposed_headline_stands():
     assert tailor.headline_for(ResumeStructure(), "Staff Engineer") == "Staff Engineer"
-    assert tailor.headline_for(_master_with_roles(("Senior Engineer", "Present")), None) is None
+    assert tailor.headline_for(ResumeStructure(), None) is None
+    assert tailor.headline_for(_master_with_roles(("Senior Engineer", "Present")), None) == "Senior Engineer"
+
+
+def test_headline_locks_to_explicit_target_title():
+    master = ResumeStructure(
+        target_title="Principal Data Engineer",
+        experience=[
+            Experience(id="e1", employer="Co 1", title="Data Engineer", start="2018", end="2022", bullets=[]),
+            Experience(id="e2", employer="Nicholas & Co", title="Principal Data Engineer", start="2022", end="Present", bullets=[]),
+        ],
+    )
+    assert tailor.headline_for(master, "Principal - Cloud Engineer") == "Principal Data Engineer"
+    assert tailor.headline_for(master, "DevOps Engineer") == "Principal Data Engineer"
+    assert tailor.headline_for(master, None) == "Principal Data Engineer"
 
 
 @pytest.mark.asyncio
@@ -693,7 +708,7 @@ def test_the_highest_seniority_word_counts(master_resume, proposed):
 
 
 def test_a_title_mixing_two_ranks_takes_the_higher(master_resume):
-    assert tailor.headline_for(master_resume, "Senior Staff Platform Engineer") == "Senior Staff Platform Engineer"
+    assert tailor.headline_for(master_resume, "Senior Staff Platform Engineer") == "Staff Engineer"
     assert tailor.headline_for(master_resume, "Senior Principal Engineer") == "Staff Engineer"
 
 

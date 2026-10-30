@@ -640,6 +640,16 @@ class SkipIn(BaseModel):
     version: Optional[int] = None
 
 
+class BulkSkipIn(BaseModel):
+    application_ids: list[UUID] = Field(min_length=1, max_length=100)
+    reason: Optional[Annotated[str, Field(max_length=200)]] = None
+
+
+class BulkSkipOut(BaseModel):
+    skipped_ids: list[UUID]
+    count: int
+
+
 # --- step-up and vault ---------------------------------------------------------------
 
 

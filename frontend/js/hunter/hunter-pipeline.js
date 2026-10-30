@@ -192,6 +192,7 @@ export function createPipeline(root, ctx = {}) {
   let nextStepsOffset = 0;
   let openOffset = 0;
   let closedOffset = 0;
+  const selectedIds = new Set();
 
   const review = createReview(reviewHost, {
     announce: ctx.announce,
@@ -583,6 +584,25 @@ export function createPipeline(root, ctx = {}) {
   /** One table row's cells: the Role cell is the button that opens the
    *  review, and keeps `data-application-id` for `moved()`. */
   function applicationCell(item, column) {
+    if (column.key === "select") {
+      const skippable = Array.isArray(item.allowed_moves) && item.allowed_moves.includes("skipped");
+      if (!skippable) return "";
+      const input = el("input", "hunter-app-select");
+      input.type = "checkbox";
+      input.dataset.id = item.id;
+      const title = (item.title || "").trim() || jobName({ ...item, company: null });
+      input.setAttribute("aria-label", `Select ${title}`);
+      input.checked = selectedIds.has(item.id);
+      input.addEventListener("change", () => {
+        if (input.checked) {
+          selectedIds.add(item.id);
+        } else {
+          selectedIds.delete(item.id);
+        }
+        updateSelectionUI();
+      });
+      return input;
+    }
     if (column.key === "role") {
       const open = el("button", "hunter-app-open");
       open.type = "button";
@@ -623,6 +643,7 @@ export function createPipeline(root, ctx = {}) {
   }
 
   const TABLE_COLUMNS = [
+    { key: "select", label: "Select", className: "hunter-cell-select" },
     { key: "role", label: "Role", className: "hunter-app-role" },
     { key: "company", label: "Company" },
     { key: "source", label: "Source" },
@@ -690,9 +711,111 @@ export function createPipeline(root, ctx = {}) {
     await moved(text, item.id, result.data, after);
   }
 
+  async function bulkSkip(trigger) {
+    if (!selectedIds.size) return;
+    const ids = Array.from(selectedIds);
+    const result = await busy(trigger, () =>
+      send(`${API_BASE}/hunter/applications/bulk-skip`, {
+        method: "POST",
+        json: { application_ids: ids },
+      })
+    );
+    if (isDenied(result)) {
+      ctx.onDenied?.();
+      return;
+    }
+    if (!result.ok) {
+      undoSlot.replaceChildren(slotNote(result.message, "error"));
+      return;
+    }
+    selectedIds.clear();
+    const count = result.data?.count ?? ids.length;
+    await load();
+    const text = `Skipped ${count} ${count === 1 ? "job" : "jobs"}.`;
+    ctx.announce?.(text, "ok");
+    undoSlot.replaceChildren(slotNote(text, "ok"));
+  }
+
+  function updateSelectionUI() {
+    const main = boardHost.querySelector('.hunter-board-group[data-group="open"]');
+    if (!main) return;
+    const table = main.querySelector(".hunter-app-table");
+    if (!table) return;
+
+    const rowCheckboxes = [...table.querySelectorAll(".hunter-app-select")];
+    rowCheckboxes.forEach((cb) => {
+      cb.checked = selectedIds.has(cb.dataset.id);
+    });
+
+    const selectAll = table.querySelector(".hunter-select-all");
+    if (selectAll) {
+      const total = rowCheckboxes.length;
+      const checkedCount = rowCheckboxes.filter((cb) => cb.checked).length;
+      if (total === 0 || checkedCount === 0) {
+        selectAll.checked = false;
+        selectAll.indeterminate = false;
+      } else if (checkedCount === total) {
+        selectAll.checked = true;
+        selectAll.indeterminate = false;
+      } else {
+        selectAll.checked = false;
+        selectAll.indeterminate = true;
+      }
+    }
+
+    let bar = main.querySelector(".hunter-selection-bar");
+    if (selectedIds.size > 0) {
+      if (!bar) {
+        bar = el("div", "hunter-selection-bar");
+        const countSpan = el("span", "hunter-selection-count");
+        const skipBtn = button("Skip selected", { variant: "primary", iconName: "times" });
+        skipBtn.classList.add("hunter-bulk-skip");
+        skipBtn.addEventListener("click", () => bulkSkip(skipBtn));
+        const clearBtn = button("Deselect all", { variant: "quiet" });
+        clearBtn.classList.add("hunter-bulk-clear");
+        clearBtn.addEventListener("click", () => {
+          selectedIds.clear();
+          updateSelectionUI();
+        });
+        bar.append(countSpan, skipBtn, clearBtn);
+        main.insertBefore(bar, table.closest(".admin-table-wrap") || table);
+      }
+      const countSpan = bar.querySelector(".hunter-selection-count");
+      if (countSpan) {
+        countSpan.textContent = `${selectedIds.size} selected`;
+      }
+    } else if (bar) {
+      bar.remove();
+    }
+  }
+
   function applicationTable(caption, items) {
     const wrap = dataTable({ caption, columns: TABLE_COLUMNS, rows: items, cell: applicationCell, rowKey: (item) => String(item.id) });
-    wrap.querySelector("table").classList.add("hunter-app-table");
+    const table = wrap.querySelector("table");
+    table.classList.add("hunter-app-table");
+    const selectTh = table.querySelector("thead th");
+    if (selectTh && TABLE_COLUMNS[0]?.key === "select") {
+      selectTh.classList.add("hunter-cell-select");
+      const selectAll = el("input", "hunter-select-all");
+      selectAll.type = "checkbox";
+      selectAll.setAttribute("aria-label", "Select all applications");
+      const label = el("span", "sr-only", "Select");
+      selectAll.addEventListener("change", () => {
+        const checked = selectAll.checked;
+        const rowCheckboxes = [...table.querySelectorAll(".hunter-app-select")];
+        rowCheckboxes.forEach((cb) => {
+          cb.checked = checked;
+          if (checked) {
+            selectedIds.add(cb.dataset.id);
+          } else {
+            selectedIds.delete(cb.dataset.id);
+          }
+        });
+        selectAll.indeterminate = false;
+        updateSelectionUI();
+      });
+      selectTh.replaceChildren(selectAll, label);
+    }
     return wrap;
   }
 
@@ -933,6 +1056,7 @@ export function createPipeline(root, ctx = {}) {
       board.appendChild(closed);
     }
     host.appendChild(board);
+    updateSelectionUI();
   }
 
   // --- Load ---------------------------------------------------------------------------------
@@ -992,6 +1116,7 @@ export function createPipeline(root, ctx = {}) {
   function clear() {
     seq += 1;
     suggestionNotice = null;
+    selectedIds.clear();
     nextStepsOffset = 0;
     openOffset = 0;
     closedOffset = 0;
