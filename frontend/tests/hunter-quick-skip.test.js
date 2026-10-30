@@ -143,7 +143,7 @@ describe('one-click Skip and Reopen (R5-R10)', () => {
       counts: {},
     });
     const heads = [...root.querySelectorAll('#hunter-board [data-group="open"] thead th')].map((th) => th.textContent);
-    assert.deepEqual(heads, ['Role', 'Company', 'Source', 'Status', 'Age', 'Fit', 'Action']);
+    assert.deepEqual(heads, ['Select', 'Role', 'Company', 'Source', 'Status', 'Age', 'Fit', 'Action']);
     const skip = quickOf(root, 'd1');
     assert.equal(skip.textContent, 'Skip');
     assert.equal(skip.getAttribute('aria-label'), 'Skip Data Engineer');

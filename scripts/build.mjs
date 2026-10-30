@@ -374,7 +374,10 @@ const BUDGETS_KIB = { js: 458, css: 350 };
    two toggles and eight "More filters" selects over ApplicationSummary)
    took Hunter JS to 328.8 KiB. Same rule (round up to next 2 KiB + 4 KiB):
    334 KiB JS; CSS stays inside 58 (57.5 KiB). */
-const HUNTER_BUDGETS_KIB = { js: 334, css: 58 };
+/* Hunter queued skip & batch skip (2026-10-30, spec 2026-10-30-hunter-queued-skip-batch):
+   selection toolbar, checkbox column, and bulk skip UI took Hunter CSS to 58.0 KiB.
+   Same rule: 60 KiB CSS; JS stays inside 334. */
+const HUNTER_BUDGETS_KIB = { js: 334, css: 60 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

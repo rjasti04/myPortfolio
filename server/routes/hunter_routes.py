@@ -78,6 +78,8 @@ from server.schemas.hunter import (
     SearchesOut,
     SetupOut,
     SkipIn,
+    BulkSkipIn,
+    BulkSkipOut,
     StepUpIn,
     StepUpOut,
     SuggestionOut,
@@ -502,6 +504,13 @@ async def skip_application(
     application_id: UUID, data: SkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.skip(db, user, application_id, data)
+
+
+@router.post("/applications/bulk-skip", response_model=BulkSkipOut)
+async def bulk_skip_applications(
+    data: BulkSkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    return await applications_service.bulk_skip(db, user, data)
 
 
 @router.post("/enrich", response_model=EnrichOut)

@@ -57,6 +57,7 @@ HUNTER_PATHS = [
     "/hunter/applications/{}/applied",
     "/hunter/applications/{}/outcome",
     "/hunter/applications/{}/skip",
+    "/hunter/applications/bulk-skip",
     "/hunter/enrich",
     "/hunter/step-up",
     "/hunter/vault/accounts",

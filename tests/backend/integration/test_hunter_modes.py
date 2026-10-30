@@ -452,7 +452,7 @@ async def test_resolve_uncertain(async_client):
 EXPECTED_MOVES = {
     "discovered": ["skipped"],
     "filtered_out": ["queued", "skipped"],
-    "queued": [],
+    "queued": ["skipped"],
     "tailoring": [],
     "ready_for_review": ["queued", "skipped"],
     "needs_input": ["queued", "skipped"],

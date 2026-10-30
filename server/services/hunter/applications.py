@@ -46,6 +46,8 @@ from server.schemas.hunter_automation import MoveIn, ResolveUncertainIn, UndoIn,
 from server.schemas.hunter import (
     AppliedIn,
     ApplicationDetailOut,
+    BulkSkipIn,
+    BulkSkipOut,
     EmployerSwitchIn,
     ApplicationEventOut,
     ApplicationSummary,
@@ -85,7 +87,7 @@ TAILORABLE = frozenset({
 })
 # Applying: a re-tailor or a board move back to review starts from these.
 APPLYING = frozenset({"awaiting_submission", "awaiting_verification"})
-SKIPPABLE = frozenset({"discovered", "filtered_out", "ready_for_review", "needs_input", "awaiting_submission"})
+SKIPPABLE = frozenset({"discovered", "filtered_out", "queued", "ready_for_review", "needs_input", "awaiting_submission"})
 
 
 # --- reading --------------------------------------------------------------------------
@@ -853,6 +855,34 @@ async def skip(db: AsyncSession, user: User, application_id, data: SkipIn) -> Ap
     )
     await db.commit()
     return await detail(db, user, application.id)
+
+
+async def bulk_skip(db: AsyncSession, user: User, data: BulkSkipIn) -> BulkSkipOut:
+    stmt = (
+        select(HunterApplication)
+        .where(
+            HunterApplication.id.in_(data.application_ids),
+            HunterApplication.user_id == user.id,
+        )
+    )
+    result = await db.execute(stmt)
+    apps = result.scalars().all()
+    skipped_ids: list[uuid.UUID] = []
+    for app in apps:
+        if app.status in SKIPPABLE:
+            await pipeline.transition(
+                db,
+                app,
+                "skipped",
+                actor="user",
+                reason_code="user_skipped",
+                details={"via": "skip", "prior_block_reason": app.block_reason},
+                values={"notes": (data.reason or app.notes)},
+            )
+            skipped_ids.append(app.id)
+    if skipped_ids:
+        await db.commit()
+    return BulkSkipOut(skipped_ids=skipped_ids, count=len(skipped_ids))
 
 
 async def open_submitted_answers(db: AsyncSession, user: User, application: HunterApplication) -> dict:
