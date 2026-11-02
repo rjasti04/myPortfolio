@@ -462,7 +462,8 @@ def test_the_theme_revision_is_in_the_single_chain():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["c9d0e1f2a3b4"]
+    assert script.get_heads() == ["d0e1f2a3b4c5"]
+    assert script.get_revision("d0e1f2a3b4c5").down_revision == "c9d0e1f2a3b4"
     assert script.get_revision("c9d0e1f2a3b4").down_revision == "b8c9d0e1f2a3"
     assert script.get_revision("b8c9d0e1f2a3").down_revision == "a7b8c9d0e1f2"
     assert script.get_revision("a7b8c9d0e1f2").down_revision == "f6a7b8c9d0e1"
@@ -687,6 +688,37 @@ def test_the_search_api_revision_round_trips():
     calls.clear()
     module.downgrade()
     assert [(name, args[0]) for name, args, _ in calls] == [("drop_table", "search_api_usage")]
+    assert "GRANT" not in path.read_text(encoding="utf-8")
+
+
+def test_the_narrative_anchors_and_outreach_revision_round_trips():
+    """Revision adding narrative_anchors on profiles and outreach_drafts on applications."""
+    import importlib.util
+
+    path = REPO / "server/alembic/versions/d0e1f2a3b4c5_hunter_narrative_anchors_and_outreach.py"
+    spec = importlib.util.spec_from_file_location("revision_anchors", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    calls = []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: calls.append((name, args, kwargs))
+
+    module.op = Recorder()
+    module.upgrade()
+    added_cols = [(name, args[0], args[1].name, kwargs.get("schema")) for name, args, kwargs in calls if name == "add_column"]
+    assert added_cols == [
+        ("add_column", "profiles", "narrative_anchors", "hunter"),
+        ("add_column", "applications", "outreach_drafts", "hunter"),
+    ]
+    calls.clear()
+    module.downgrade()
+    dropped_cols = [(name, args[0], args[1], kwargs.get("schema")) for name, args, kwargs in calls if name == "drop_column"]
+    assert dropped_cols == [
+        ("drop_column", "applications", "outreach_drafts", "hunter"),
+        ("drop_column", "profiles", "narrative_anchors", "hunter"),
+    ]
     assert "GRANT" not in path.read_text(encoding="utf-8")
 
 

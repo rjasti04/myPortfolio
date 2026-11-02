@@ -68,6 +68,7 @@ import {
   EVENT_TYPES,
   blockReasonLabel,
   claimReasons,
+  fallbackReasonLabel,
   employerLabel,
   flagLabel,
   label,
@@ -465,6 +466,28 @@ export function createReview(root, ctx) {
     return bar;
   }
 
+  /* Why a rewrite the user asked for came back as a plain reorder. Nothing
+     renders for a kept draft, or for a package older than this record. */
+  function renderFallback(pkg) {
+    const tailoring = pkg.verification?.tailoring;
+    if (!tailoring?.fallback_reason) return null;
+    const { requested_level: requested, applied_level: applied } = tailoring;
+    const reason = fallbackReasonLabel(tailoring.fallback_reason);
+    return message(
+      `You asked for L${requested}, but this resume is L${applied}, a reorder of your own bullets, because ${reason}. Re-tailor to try again.`,
+      "warn"
+    );
+  }
+
+  /* R3: warns when a job description exceeded 30,000 characters and was truncated. */
+  function renderJdTruncated(pkg) {
+    if (!pkg?.verification?.tailoring?.jd_truncated) return null;
+    return message(
+      "The job description exceeded 30,000 characters; tailoring used the first 30,000 characters.",
+      "warn"
+    );
+  }
+
   /* R11: how much of the job's requirements the tailored resume covers. The
      terms come from the job description, so they reach the DOM only as
      textContent. Nothing renders when the package has no coverage or the job
@@ -643,6 +666,114 @@ export function createReview(root, ctx) {
     return section;
   }
 
+  function copyTextToClipboard(text, copyBtn) {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = copyBtn.textContent;
+        copyBtn.textContent = "Copied!";
+        copyBtn.disabled = true;
+        setTimeout(() => {
+          copyBtn.textContent = orig;
+          copyBtn.disabled = false;
+        }, 2000);
+      });
+    }
+  }
+
+  function renderOutreach(appDetail) {
+    const drafts = appDetail.outreach_drafts;
+    const section = el("section", "hunter-review-section hunter-outreach-section");
+    const head = el("div", "hunter-section-header");
+    head.appendChild(el("h3", "hunter-subtitle", "Tailored Outreach & Application Notes"));
+
+    const regenBtn = button("Draft Outreach", "quiet", async () => {
+      busy(regenBtn, true);
+      try {
+        const updated = await send(`${API_BASE}/hunter/applications/${encodeURIComponent(appDetail.application.id)}/outreach`, { method: "POST" });
+        appDetail.outreach_drafts = updated;
+        section.replaceWith(renderOutreach(appDetail));
+        announce("Outreach messages generated.");
+      } catch (err) {
+        showMessage(messages, err.message || "Failed to generate outreach drafts.", "error");
+      } finally {
+        busy(regenBtn, false);
+      }
+    });
+    head.appendChild(regenBtn);
+    section.appendChild(head);
+
+    if (!drafts) {
+      section.appendChild(
+        el("p", "admin-muted", "No outreach drafts generated yet. Click 'Draft Outreach' to generate tailored notes, LinkedIn DM, and cold email.")
+      );
+      return section;
+    }
+
+    const grid = el("div", "hunter-outreach-grid");
+
+    if (drafts.application_note) {
+      const cardEl = el("div", "hunter-outreach-card");
+      const cHead = el("div", "hunter-outreach-card-head");
+      const charCount = drafts.application_note.char_count ?? drafts.application_note.text.length;
+      cHead.append(
+        el("h4", "hunter-outreach-card-title", "Application Note / Why Us"),
+        badge(`${charCount} / 400 chars`, charCount <= 400 ? "ok" : "warn")
+      );
+      const textP = el("p", "hunter-outreach-text", drafts.application_note.text);
+      const cActions = el("div", "hunter-outreach-card-actions");
+      const copyBtn = button("Copy Note", "quiet", () => copyTextToClipboard(drafts.application_note.text, copyBtn));
+      cActions.appendChild(copyBtn);
+      cardEl.append(cHead, textP, cActions);
+      grid.appendChild(cardEl);
+    }
+
+    if (drafts.linkedin_dm) {
+      const cardEl = el("div", "hunter-outreach-card");
+      const cHead = el("div", "hunter-outreach-card-head");
+      const wordCount = drafts.linkedin_dm.word_count ?? drafts.linkedin_dm.text.split(/\s+/).filter(Boolean).length;
+      cHead.append(
+        el("h4", "hunter-outreach-card-title", "LinkedIn Recruiter / Hiring Manager DM"),
+        badge(`${wordCount} words`, "info")
+      );
+      const textP = el("p", "hunter-outreach-text", drafts.linkedin_dm.text);
+      const cActions = el("div", "hunter-outreach-card-actions");
+      const copyBtn = button("Copy DM", "quiet", () => copyTextToClipboard(drafts.linkedin_dm.text, copyBtn));
+      cActions.appendChild(copyBtn);
+      cardEl.append(cHead, textP, cActions);
+      grid.appendChild(cardEl);
+    }
+
+    if (drafts.cold_email) {
+      const cardEl = el("div", "hunter-outreach-card");
+      const cHead = el("div", "hunter-outreach-card-head");
+      const wordCount = drafts.cold_email.word_count ?? drafts.cold_email.body.split(/\s+/).filter(Boolean).length;
+      cHead.append(
+        el("h4", "hunter-outreach-card-title", "Value-Driven Cold Email"),
+        badge(`${wordCount} words`, "info")
+      );
+      const subjEl = el("p", "hunter-outreach-subject");
+      const subjStrong = el("strong", "", "Subject: ");
+      subjEl.append(subjStrong, document.createTextNode(drafts.cold_email.subject || ""));
+
+      const bodyP = el("div", "hunter-outreach-text hunter-outreach-body", drafts.cold_email.body || "");
+
+      const cActions = el("div", "hunter-outreach-card-actions");
+      const copyBtn = button("Copy Email", "quiet", () => copyTextToClipboard(drafts.cold_email.body, copyBtn));
+      cActions.appendChild(copyBtn);
+
+      const mailtoUrl = `mailto:?subject=${encodeURIComponent(drafts.cold_email.subject || "")}&body=${encodeURIComponent(drafts.cold_email.body || "")}`;
+      const mailtoLink = el("a", "admin-btn admin-btn--quiet", "Open in Mail");
+      mailtoLink.href = mailtoUrl;
+      cActions.appendChild(mailtoLink);
+
+      cardEl.append(cHead, subjEl, bodyP, cActions);
+      grid.appendChild(cardEl);
+    }
+
+    section.appendChild(grid);
+    return section;
+  }
+
   /** The next-step panel: what to do now, then the actions, main one first. */
   function renderNextStep(claims) {
     const { application, posting, package: pkg, allowed_actions: allowed = [] } = detail;
@@ -783,7 +914,9 @@ export function createReview(root, ctx) {
           );
           form.appendChild(field("Base resume", base));
         }
-        const level = select(REWRITE_OPTIONS, application.rewrite_level ?? "", { name: "rewrite_level" });
+        // After a fallback the stored level is L1; a retry means the one asked for.
+        const lastLevel = pkg?.verification?.tailoring?.requested_level ?? application.rewrite_level ?? "";
+        const level = select(REWRITE_OPTIONS, lastLevel, { name: "rewrite_level" });
         form.appendChild(field("Rewrite level", level));
         let jd = null;
         if (application.block_reason === "jd_text_required") {
@@ -816,12 +949,49 @@ export function createReview(root, ctx) {
               );
             });
           }
+          const retryBtn = button("Retry Fetch", {
+            iconName: "rotate-right",
+            variant: "quiet",
+            label: "Retry fetching job description from job site",
+          });
+          retryBtn.id = "hunter-fetch-retry-btn";
+          retryBtn.classList.add("hunter-fetch-retry-btn");
+          retryBtn.addEventListener("click", async () => {
+            await busy(retryBtn, async () => {
+              const res = await send(`${API_BASE}/hunter/applications/${encodeURIComponent(id)}/fetch-jd`, {
+                method: "POST",
+              });
+              if (isDenied(res)) {
+                close();
+                ctx.onDenied?.();
+                return;
+              }
+              if (res.ok && res.data?.status === "ok") {
+                if (jd && res.data.jd_text) jd.value = res.data.jd_text;
+                (ctx.announce || announce)("Job description fetched.", "ok");
+                changed();
+                await open(currentId, { note: "Job description fetched.", tone: "ok" });
+              } else {
+                const msg =
+                  res.data?.message ||
+                  (res.ok
+                    ? "The job site blocked automated retrieval. Please paste the job description below."
+                    : res.message);
+                showMessage(messages, msg, "warn");
+              }
+            });
+          });
           form.appendChild(
             field("Job description", jd, {
-              hint: "Hunter could not fetch this posting. Paste its description (50 characters or more), or auto-fill directly from LinkedIn.",
+              hint: isLinkedIn
+                ? "Hunter could not fetch this posting. Paste its description (50 characters or more), or auto-fill directly from LinkedIn."
+                : "Hunter could not fetch this posting. Paste its description (50 characters or more), or retry fetching from the job site.",
             })
           );
-          if (autoBtn) form.appendChild(autoBtn);
+          const actionsRow = el("div", "hunter-action-row");
+          actionsRow.appendChild(retryBtn);
+          if (autoBtn) actionsRow.appendChild(autoBtn);
+          form.appendChild(actionsRow);
         }
         const formId = `hunter-tailor-form-${id}`;
         form.id = formId;
@@ -833,7 +1003,11 @@ export function createReview(root, ctx) {
         submitBtn.setAttribute("form", formId);
         submitBtn.addEventListener("click", () => {
           if (typeof form.requestSubmit === "function") {
-            form.requestSubmit(submitBtn);
+            try {
+              form.requestSubmit(submitBtn);
+            } catch {
+              form.requestSubmit();
+            }
           } else {
             form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
           }
@@ -1163,6 +1337,10 @@ export function createReview(root, ctx) {
     if (pkg) {
       body.appendChild(sticky);
       body.appendChild(renderDiffHead(pkg));
+      const fallback = renderFallback(pkg);
+      if (fallback) body.appendChild(fallback);
+      const jdTruncated = renderJdTruncated(pkg);
+      if (jdTruncated) body.appendChild(jdTruncated);
       const coverage = renderCoverage(pkg);
       if (coverage) body.appendChild(coverage);
       body.appendChild(renderDiff(pkg));
@@ -1172,6 +1350,7 @@ export function createReview(root, ctx) {
       body.appendChild(el("p", "admin-muted", "No tailored resume yet."));
     }
     body.appendChild(renderAnswers(plan));
+    body.appendChild(renderOutreach(detail));
     const sentClaims = renderSentClaims(events);
     if (sentClaims) body.appendChild(sentClaims);
     const history = renderEvents(events);

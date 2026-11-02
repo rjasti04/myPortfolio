@@ -385,6 +385,7 @@ export const BOARD_REGIONS = {
 export const FLAG_KINDS = {
   number: "New number",
   technology: "New technology",
+  skill_placement: "Only in your skills list",
   scope_verb: "New scope verb",
 };
 
@@ -394,6 +395,16 @@ export const FLAG_KINDS = {
 export const CLAIM_REASONS = {
   no_source: "No source in your resume",
   not_in_source: "Not supported by your resume",
+  cross_section_source: "Cites a different job or project",
+};
+
+/* `tailor.FALLBACK_REASONS`: why an L2 or L3 run ended on the L1 reorder.
+   They finish the sentence "... because <reason>". */
+export const FALLBACK_REASONS = {
+  model_failed: "the AI model could not write a draft",
+  invalid_answer: "the AI model's answer could not be read",
+  failed_verification: "no draft passed verification against your resume",
+  coverage_floor: "the draft covered fewer job requirements than reordering your bullets",
 };
 
 /* Phase 3 (Revision 4). Contacts: `CONTACT_RELATIONSHIPS` and
@@ -650,6 +661,10 @@ export function employerLabel(item) {
 
 export function rewriteLevelLabel(level) {
   return label(REWRITE_LEVELS, level);
+}
+
+export function fallbackReasonLabel(reason) {
+  return label(FALLBACK_REASONS, reason);
 }
 
 export function applyModeLabel(mode) {

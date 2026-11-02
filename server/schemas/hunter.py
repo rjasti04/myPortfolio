@@ -51,6 +51,12 @@ class LinkItem(BaseModel):
     url: HttpUrl
 
 
+class NarrativeAnchor(BaseModel):
+    domain_trigger: Annotated[str, Field(min_length=1, max_length=50)]
+    pain_point: Annotated[str, Field(min_length=1, max_length=300)]
+    proof_points: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
 def _check_timezone(value: Optional[str]) -> Optional[str]:
     if value is None:
         return value
@@ -94,6 +100,7 @@ class ProfileFields(BaseModel):
     ghost_after_days: Optional[Annotated[int, Field(ge=7, le=180)]] = None
     regions: Optional[Annotated[list[Annotated[str, Field(min_length=2, max_length=8)]], Field(max_length=20)]] = None
     skills_inventory: Optional[Annotated[list[SkillItem], Field(max_length=200)]] = None
+    narrative_anchors: Optional[Annotated[list[NarrativeAnchor], Field(max_length=20)]] = None
     use_plus_alias: Optional[bool] = None
     job_checking_enabled: Optional[bool] = None
     jobs_per_day_searches: Optional[Annotated[int, Field(ge=1, le=50)]] = None
@@ -155,6 +162,7 @@ class ProfileOut(BaseModel):
     ghost_after_days: int
     regions: list[str]
     skills_inventory: list[SkillItem]
+    narrative_anchors: Optional[list[NarrativeAnchor]] = None
     use_plus_alias: bool
     job_checking_enabled: bool = True
     jobs_per_day_searches: int = 10
@@ -585,6 +593,31 @@ class ApplicationEventOut(BaseModel):
     details: Optional[dict[str, Any]] = None
 
 
+class ApplicationNoteDraft(BaseModel):
+    text: str = Field(max_length=1000)
+    char_count: int
+    sentence_count: int
+
+
+class LinkedInDMDraft(BaseModel):
+    text: str = Field(max_length=2000)
+    word_count: int
+
+
+class ColdEmailDraft(BaseModel):
+    subject: str = Field(max_length=200)
+    body: str = Field(max_length=5000)
+    word_count: int
+    bullets: list[str] = Field(default_factory=list, max_length=10)
+
+
+class OutreachDrafts(BaseModel):
+    application_note: ApplicationNoteDraft
+    linkedin_dm: LinkedInDMDraft
+    cold_email: ColdEmailDraft
+    generated_at: datetime
+
+
 class ApplicationDetailOut(BaseModel):
     application: ApplicationSummary
     posting: PostingOut
@@ -593,6 +626,7 @@ class ApplicationDetailOut(BaseModel):
     submitted_document_id: Optional[UUID]
     package: Optional[PackageOut]
     answers_plan: list[PlannedAnswer]
+    outreach_drafts: Optional[OutreachDrafts] = None
     events: list[ApplicationEventOut]
     # What the UI may offer next: tailor, approve, applied, outcome, skip,
     # unschedule, resolve_uncertain.
@@ -906,4 +940,16 @@ class EnrichOut(BaseModel):
     failed: int
     message: str
     throttled: bool = False
+
+
+# --- fetch JD ----------------------------------------------------------------------
+
+
+class FetchJdOut(BaseModel):
+    status: Literal["ok", "blocked"]
+    reason: Optional[str] = None
+    message: Optional[str] = None
+    jd_text: Optional[str] = None
+    jd_source: Optional[str] = None
+    fit_score: Optional[int] = None
 

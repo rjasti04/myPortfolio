@@ -793,10 +793,13 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   applied to on the employer's own ATS instead; see ADR-034.)
 - **Rewrite levels 0-3, held by a deterministic verifier.** L0 sends the master
   byte for byte. L1 only selects and reorders its sentences, with no model
-  call. L2 rewrites, with every bullet citing its source. L3 may add claims,
-  each flagged until the user ticks it. Employers, dates, degrees,
-  certifications and titles form an immutable fingerprint at every level, and
-  approval is bound to the sha256 of the package the user reviewed.
+  call. L2 rewrites, with every bullet citing its source from the same role or
+  project; unsupported wording or skills-only tech are flagged (`skill_placement`).
+  L3 may add claims, each flagged until the user ticks it. Duplicate bullets are
+  rejected. Employers, dates, degrees, certifications and titles form an
+  immutable fingerprint at every level, and approval is bound to the sha256 of
+  the package the user reviewed. If synthesis falls back to L1, the fallback is
+  recorded transparently with its reason.
 - **KMS envelope encryption, one key per purpose.** Portal passwords, mailbox
   secrets and special-category answers are sealed with per-value data keys
   under three customer-managed keys. The encryption context binds each

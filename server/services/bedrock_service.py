@@ -153,6 +153,8 @@ _THROTTLED_CODES = frozenset({
     "ThrottlingException", "ServiceQuotaExceededException", "ServiceUnavailableException", "TooManyRequestsException",
 })
 _MODEL_UNAVAILABLE_CODES = frozenset({"ResourceNotFoundException", "ValidationException", "ModelNotReadyException"})
+# A model that takes no sampling parameters refuses them by name.
+_SAMPLING_PARAMETER = re.compile(r"temperature|top[_ ]?p\b|sampling", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -229,13 +231,37 @@ def user_key_client(target: BedrockTarget):
     )
 
 
+def _refuses_sampling(exc: ClientError) -> bool:
+    """Whether AWS refused the request for naming a sampling parameter."""
+    message = str((exc.response or {}).get("Error", {}).get("Message", ""))
+    return _error_code(exc) == "ValidationException" and _SAMPLING_PARAMETER.search(message) is not None
+
+
+def _without_sampling(request: Dict[str, Any]) -> Dict[str, Any]:
+    config = {key: value for key, value in request["inferenceConfig"].items() if key not in ("temperature", "topP")}
+    return {**request, "inferenceConfig": config}
+
+
+def _converse_tolerant(converse, request: Dict[str, Any]) -> Dict[str, Any]:
+    """One Converse call, retried once without sampling when the model refuses
+    it. Users can name any model, so this asks the model rather than keeping a
+    table of which ones take a temperature. Blocking."""
+    try:
+        return converse(**request)
+    except ClientError as exc:
+        if not _refuses_sampling(exc):
+            raise
+    logger.info(f"Retrying Converse without sampling on {request.get('modelId')}")
+    return converse(**_without_sampling(request))
+
+
 def _converse_with_key(target: BedrockTarget, request: Dict[str, Any]) -> Dict[str, Any]:
     """One Converse call on the user's key. Blocking. A refusal AWS pins on
     the key, its quota or the model becomes `BedrockKeyError`; anything else
     (timeouts, connection errors) propagates unchanged."""
     client = user_key_client(target)
     try:
-        return client.converse(**{**request, "modelId": target.model_id})
+        return _converse_tolerant(client.converse, {**request, "modelId": target.model_id})
     except ClientError as exc:
         code = map_key_error(exc)
         if code is None:
@@ -499,15 +525,16 @@ class BedrockService:
         system: Optional[str] = None,
         target: Optional[BedrockTarget] = None,
         temperature: float = 0.2,
-        top_p: Optional[float] = None,
     ) -> "ConverseJSONResult":
         """One non-streaming Converse call whose answer is a JSON document.
 
         Hunter's resume parsing, tailoring and mail fallback (ADR-027). The
         model is the server's - HUNTER_MODEL_ID - as every prompt and ceiling
-        is (ADR-023): callers pass content and a `max_tokens` they own, never a
-        model or a temperature. `documents` (`{"format", "name", "bytes"}`) are
-        attached to the first user message as Converse DocumentBlocks.
+        is (ADR-023): callers pass content, and the server-owned `max_tokens`
+        and `temperature` their pass needs, never a model. A model that refuses
+        sampling is asked again without it. `documents` (`{"format", "name",
+        "bytes"}`) are attached to the first user message as Converse
+        DocumentBlocks.
 
         Runs on a worker thread, like the streaming path, so the call never
         holds the event loop. Raises ValueError when the answer is not JSON.
@@ -528,19 +555,16 @@ class BedrockService:
                 {"document": {"format": doc["format"], "name": doc["name"], "source": {"bytes": doc["bytes"]}}}
                 for doc in documents
             ] + first_user["content"]
-        inference_config: Dict[str, Any] = {"maxTokens": max_tokens, "temperature": temperature}
-        if top_p is not None:
-            inference_config["topP"] = top_p
         request: Dict[str, Any] = {
             "modelId": HUNTER_MODEL_ID,
             "messages": converse_messages,
-            "inferenceConfig": inference_config,
+            "inferenceConfig": {"maxTokens": max_tokens, "temperature": temperature},
         }
         if system:
             request["system"] = [{"text": system}]
         if target is None:
             model_id = HUNTER_MODEL_ID
-            response = await asyncio.to_thread(self.client.converse, **request)
+            response = await asyncio.to_thread(_converse_tolerant, self.client.converse, request)
         else:
             model_id = target.model_id
             # The client is built inside the worker thread too: a botocore
@@ -576,7 +600,7 @@ class BedrockService:
             {
                 "messages": [{"role": "user", "content": [{"text": PROBE_PROMPT}]}],
                 "system": [{"text": PROBE_SYSTEM}],
-                "inferenceConfig": {"maxTokens": HUNTER_LONGEST_ANSWER_TOKENS, "temperature": 0.2},
+                "inferenceConfig": {"maxTokens": HUNTER_LONGEST_ANSWER_TOKENS},
             },
         )
         document_request = {
@@ -587,7 +611,7 @@ class BedrockService:
                     {"text": PROBE_DOCUMENT_PROMPT},
                 ],
             }],
-            "inferenceConfig": {"maxTokens": PROBE_DOCUMENT_MAX_TOKENS, "temperature": 0.2},
+            "inferenceConfig": {"maxTokens": PROBE_DOCUMENT_MAX_TOKENS},
         }
         try:
             await asyncio.to_thread(_probe_documents, target, document_request)

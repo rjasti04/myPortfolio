@@ -53,7 +53,9 @@ from server.schemas.hunter import (
     ApplicationSummary,
     ApplicationsOut,
     ApproveIn,
+    FetchJdOut,
     OutcomeIn,
+    OutreachDrafts,
     PackageOut,
     PlannedAnswer,
     SkipIn,
@@ -61,7 +63,8 @@ from server.schemas.hunter import (
 )
 from server.services import bedrock_service as bedrock_module
 from server.services.hunter import ai_keys, answers as answers_service
-from server.services.hunter import budget, pipeline, render, states, tailor, variants, verify
+from server.services.hunter import budget, links, pipeline, render, states, tailor, variants, verify
+from server.services.hunter import postings as postings_service
 from server.services.hunter import documents as documents_service
 from server.services.hunter import executors, followups, leases, pace, portal_accounts, portal_gate
 from server.services.hunter import profile as profile_service
@@ -73,6 +76,7 @@ from server.services.hunter.common import (
     conflict,
     not_found,
     unavailable,
+    unprocessable,
     utcnow,
 )
 from server.services.hunter.postings import employer_context, posting_out, score_fit, set_jd
@@ -256,7 +260,10 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
                     {"id": c["id"], "bullet_id": c.get("bullet_id"), "text": c["text"], "reason": c["reason"]}
                     for c in application.unverified_claims or []
                 ],
-                verification={key: verification.get(key) for key in ("level", "status", "violations", "flags", "coverage")},
+                verification={
+                    key: verification.get(key)
+                    for key in ("level", "status", "violations", "flags", "coverage", "tailoring")
+                },
                 target_title=(document.structured or {}).get("target_title") if isinstance(document.structured, dict) else None,
             )
     events = (
@@ -279,6 +286,7 @@ async def detail(db: AsyncSession, user: User, application_id) -> ApplicationDet
         submitted_document_id=application.submitted_document_id,
         package=package,
         answers_plan=[PlannedAnswer(**item) for item in application.answers_plan or []],
+        outreach_drafts=OutreachDrafts(**application.outreach_drafts) if application.outreach_drafts else None,
         events=[
             ApplicationEventOut(
                 id=event.id, event_type=event.event_type, from_status=event.from_status,
@@ -393,14 +401,13 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.Tailor
         # makes three to five calls (decompose, blueprint, synthesis, retry).
         results = []
 
-        async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.2, top_p: Optional[float] = None):
+        async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.2):
             res = await bedrock_module.bedrock_service.converse_json(
                 [{"role": "user", "content": prompt}],
                 max_tokens=max_tokens,
                 system=system,
                 target=target,
                 temperature=temperature,
-                top_p=top_p,
             )
             results.append(res)
             return res.data
@@ -412,6 +419,7 @@ async def _model_tailoring(db, profile, master, jd_text, level) -> tailor.Tailor
                 jd_text,
                 level,
                 [s.get("name", "") for s in profile.skills_inventory or []],
+                narrative_anchors=profile.narrative_anchors,
             )
         except Exception as exc:
             # The calls that returned were billed even though the run failed;
@@ -459,6 +467,7 @@ async def tailor_application(
     await db.commit()
 
     inventory = [s.get("name", "") for s in profile.skills_inventory or []]
+    fallback_reason: Optional[str] = None
     try:
         master_struct = await documents_service.ensure_parsed(db, user, master) if (level >= 1 or master.structured) else None
         if level == 0:
@@ -476,6 +485,7 @@ async def tailor_application(
                 try:
                     outcome = await _model_tailoring(db, profile, master_struct, posting.jd_text, level)
                     output_struct, requirements = outcome.resume, outcome.requirements
+                    fallback_reason = outcome.fallback_reason
                 except (*budget.REFUSED, HTTPException):
                     raise
                 except Exception as exc:
@@ -486,14 +496,15 @@ async def tailor_application(
                     )
                     output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
                     requirements = l1_requirements
+                    fallback_reason = tailor.MODEL_FAILED
             result = verify.verify(
                 master_struct,
                 output_struct,
-                level,
+                1 if fallback_reason else level,
                 skills_inventory=inventory,
                 master_fingerprint=master.immutable_fingerprint,
             )
-            if result.status == verify.REJECTED and level > 1:
+            if result.status == verify.REJECTED and level > 1 and not fallback_reason:
                 logger.warning(
                     "hunter_tailoring_rejected_fallback_l1",
                     user_id=str(user.id),
@@ -501,12 +512,17 @@ async def tailor_application(
                 )
                 output_struct = tailor.select_and_reorder(master_struct, posting.jd_text, inventory)
                 requirements = l1_requirements
+                fallback_reason = tailor.FAILED_VERIFICATION
                 result = verify.verify(
                     master_struct,
                     output_struct,
                     level=1,
                     skills_inventory=inventory,
                     master_fingerprint=master.immutable_fingerprint,
+                )
+            if fallback_reason:
+                logger.warning(
+                    "hunter_tailoring_fell_back", user_id=str(user.id), requested_level=level, reason=fallback_reason
                 )
             if getattr(profile, "preferred_format", "pdf") == "pdf":
                 content = await asyncio.to_thread(render.render_pdf, output_struct)
@@ -545,6 +561,10 @@ async def tailor_application(
         await _block(db, application, "document_too_large")
         return await detail(db, user, application.id)
 
+    # What was really made decides the recorded level, so the metrics, the
+    # package hash and the approval rules never describe a rewrite that did not
+    # happen. The level the user asked for stays in `verification.tailoring`.
+    applied_level = 1 if fallback_reason else level
     company = (posting.company_key or "resume")[:40]
     verification_json = result.to_json()
     verification_json["diff"] = tailor.diff(master_struct, output_struct, result) if master_struct else []
@@ -552,6 +572,20 @@ async def tailor_application(
         verification_json["coverage"] = tailor.coverage(
             master_struct, output_struct, requirements, inventory
         ).to_json()
+    if level >= 2:
+        jd_hash = posting.jd_sha256 or (
+            hashlib.sha256(posting.jd_text.encode("utf-8")).hexdigest() if posting.jd_text else None
+        )
+        if posting.jd_text and not posting.jd_sha256:
+            posting.jd_sha256 = jd_hash
+        is_truncated = bool(posting.jd_text and len(posting.jd_text.strip()) > tailor.JD_PROMPT_CHARS)
+        verification_json["tailoring"] = {
+            "requested_level": level,
+            "applied_level": applied_level,
+            "fallback_reason": fallback_reason,
+            "jd_sha256": jd_hash,
+            "jd_truncated": is_truncated,
+        }
     document = HunterDocument(
         id=uuid.uuid4(),
         user_id=user.id,
@@ -565,7 +599,7 @@ async def tailor_application(
         sha256=hashlib.sha256(content).hexdigest(),
         structured=output_struct.model_dump(mode="json") if output_struct else None,
         immutable_fingerprint=master.immutable_fingerprint,
-        rewrite_level=level,
+        rewrite_level=applied_level,
         verification=verification_json,
     )
     db.add(document)
@@ -581,18 +615,19 @@ async def tailor_application(
             db, user.id, posting.company_key, posting.form_schema, regions=profile.regions
         )
     ]
-    package = tailor.package_sha256(document.sha256, level, claims, plan)
+    package = tailor.package_sha256(document.sha256, applied_level, claims, plan)
     await pipeline.transition(
         db,
         application,
         "ready_for_review",
         actor="system",
-        details={"rewrite_level": level, "verification_status": result.status, "package_sha256": package},
+        details={"rewrite_level": applied_level, "verification_status": result.status, "package_sha256": package},
         values={
             "document_id": document.id,
-            "rewrite_level": level,
+            "rewrite_level": applied_level,
             "answers_plan": plan,
             "unverified_claims": claims,
+            "outreach_drafts": application.outreach_drafts,
             "package_sha256": package,
             "approved_snapshot_sha256": None,
             "apply_mode_at_decision": profile.apply_mode,
@@ -885,6 +920,60 @@ async def bulk_skip(db: AsyncSession, user: User, data: BulkSkipIn) -> BulkSkipO
     return BulkSkipOut(skipped_ids=skipped_ids, count=len(skipped_ids))
 
 
+async def fetch_job_description(
+    db: AsyncSession, user: User, application_id: uuid.UUID
+) -> FetchJdOut:
+    """Re-attempts fetching the job description for a stalled application."""
+    application, posting = await _owned(db, user.id, application_id)
+    url = posting.canonical_url or posting.shared_url or posting.apply_url
+    if not url:
+        return FetchJdOut(
+            status="blocked",
+            reason="jd_text_required",
+            message="No job URL available for this application. Please paste the job description below.",
+        )
+
+    parsed = links.classify(url)
+    if parsed.target == "other" and posting.apply_url:
+        apply_parsed = links.classify(posting.apply_url)
+        if apply_parsed.target != "other":
+            parsed = apply_parsed
+
+    description = await postings_service.fetch_description(parsed)
+    if description.block_reason is not None or not description.jd_text or len(description.jd_text.strip()) < 100:
+        return FetchJdOut(
+            status="blocked",
+            reason=description.block_reason or "jd_text_required",
+            message="The job site blocked automated retrieval. Please paste the job description below.",
+        )
+
+    set_jd(posting, description.jd_text, description.jd_source or "page")
+    for name in ("title", "company", "workplace_type", "employment_type", "salary_min", "salary_max", "salary_currency"):
+        val = getattr(description, name, None)
+        if val is not None and getattr(posting, name, None) is None:
+            setattr(posting, name, str(val)[:300] if isinstance(val, str) else val)
+    if description.locations and not posting.locations:
+        posting.locations = [str(place)[:200] for place in description.locations if place][:20]
+
+    await score_fit(db, user, posting, application)
+    if application.status == "needs_input" and application.block_reason == "jd_text_required":
+        application.block_reason = None
+        await pipeline.transition(
+            db,
+            application,
+            "queued",
+            actor="user",
+            details={"via": "fetch_jd", "fit_score": application.fit_score},
+        )
+    await db.commit()
+    return FetchJdOut(
+        status="ok",
+        jd_text=posting.jd_text,
+        jd_source=posting.jd_source,
+        fit_score=application.fit_score,
+    )
+
+
 async def open_submitted_answers(db: AsyncSession, user: User, application: HunterApplication) -> dict:
     """The sealed answers snapshot, for the owner - and for tests proving it
     round-trips."""
@@ -1165,3 +1254,53 @@ async def undo(db: AsyncSession, user: User, application_id, data: UndoIn) -> Ap
     )
     await db.commit()
     return await detail(db, user, application.id)
+
+
+async def generate_application_outreach(db: AsyncSession, user: User, application_id) -> OutreachDrafts:
+    """Generates or regenerates the 3 outreach drafts for an application."""
+    application, posting = await _owned(db, user.id, application_id)
+    if not posting.jd_text:
+        raise unprocessable("jd_text_required")
+    master = await _master_for(db, user, application, None)
+    profile = await profile_service.get_or_create(db, user)
+    master_struct = await documents_service.ensure_parsed(db, user, master)
+
+    own_key_active = await ai_keys.has_active_key(db, profile.user_id)
+    max_tokens = budget.effective_max_tokens(profile, "tailor", own_key_active)
+
+    async def call(target):
+        results = []
+
+        async def call_fn(system: str, prompt: str, max_tokens: int = max_tokens, temperature: float = 0.3):
+            res = await bedrock_module.bedrock_service.converse_json(
+                [{"role": "user", "content": prompt}],
+                max_tokens=max_tokens,
+                system=system,
+                target=target,
+                temperature=temperature,
+            )
+            results.append(res)
+            return res.data
+
+        decomp = await tailor.decompose_jd(call_fn, posting.jd_text)
+        blueprint = await tailor.create_blueprint(
+            call_fn, master_struct, decomp, 2, [s.get("name", "") for s in profile.skills_inventory or []],
+            narrative_anchors=profile.narrative_anchors,
+        )
+        drafts = await tailor.generate_outreach_drafts(
+            call_fn, decomp, blueprint, master_struct, narrative_anchors=profile.narrative_anchors
+        )
+        if not drafts:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="outreach_generation_failed")
+        return bedrock_module.ConverseJSONResult(
+            data=drafts,
+            input_tokens=sum(r.input_tokens for r in results),
+            output_tokens=sum(r.output_tokens for r in results),
+            model_id=results[-1].model_id if results else "agentic-outreach",
+        )
+
+    estimate = budget.estimate_micro(len(posting.jd_text) + 2000, max_tokens)
+    result = await budget.run_metered(db, profile, estimate, call)
+    application.outreach_drafts = result.data
+    await db.commit()
+    return OutreachDrafts(**result.data)

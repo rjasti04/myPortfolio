@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.config import settings
 from server.models.hunter import HunterProfile
 from server.models.user import User
-from server.schemas.hunter import LinkItem, ProfileIn, ProfileOut, SkillItem
+from server.schemas.hunter import LinkItem, NarrativeAnchor, ProfileIn, ProfileOut, SkillItem
 from server.services.hunter import catalog
 from server.services.hunter.budget import ceiling_usd
 from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
@@ -91,6 +91,7 @@ def to_out(profile: HunterProfile) -> ProfileOut:
         ghost_after_days=profile.ghost_after_days,
         regions=list(profile.regions or []),
         skills_inventory=[SkillItem(**item) for item in profile.skills_inventory or []],
+        narrative_anchors=[NarrativeAnchor(**item) for item in profile.narrative_anchors] if profile.narrative_anchors is not None else None,
         use_plus_alias=bool(profile.use_plus_alias),
         job_checking_enabled=True if profile.job_checking_enabled is None else bool(profile.job_checking_enabled),
         jobs_per_day_searches=10 if profile.jobs_per_day_searches is None else profile.jobs_per_day_searches,

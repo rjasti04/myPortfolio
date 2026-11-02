@@ -108,13 +108,105 @@ def test_l2_flags_what_the_sources_do_not_contain(master, text, kind, token):
     assert [claim.bullet_id for claim in result.claims] == ["t1"]
 
 
-def test_l2_the_skills_inventory_counts_as_a_source(master):
+def test_l2_a_technology_only_in_the_skills_list_is_a_placement_claim(master):
     output = _with_bullets(master, 0, [
         {"id": "t1", "text": "Built a Kafka pipeline on Kubernetes handling 40,000 events per second.",
          "sources": ["e1b1"]},
     ])
     result = verify.verify(master, output, 2, skills_inventory=["Kubernetes"])
-    assert "kubernetes" not in {flag.token for flag in result.flags}
+    assert result.status == verify.FLAGGED
+    assert {(flag.kind, flag.token) for flag in result.flags} == {("skill_placement", "kubernetes")}
+    assert result.claims[0].reason == "new_skill_placement"
+
+
+def test_l2_a_number_only_in_the_skills_list_is_not_supported(master):
+    output = _with_bullets(master, 0, [
+        {"id": "t1", "text": "Built a Kafka pipeline ingesting 40,000 events per second on 90 nodes.",
+         "sources": ["e1b1"]},
+    ])
+    result = verify.verify(master, output, 2, skills_inventory=["Certified 90"])
+    assert ("number", "90") in {(flag.kind, flag.token) for flag in result.flags}
+
+
+def test_l2_unsupported_wording_is_a_claim_not_a_rejection(master):
+    output = _with_bullets(master, 0, [
+        {"id": "t1", "text": "Cut fraud losses for regulated banking clients.", "sources": ["e1b1"]},
+    ])
+    result = verify.verify(master, output, 2)
+    assert result.status == verify.FLAGGED
+    assert [claim.reason for claim in result.claims] == ["not_in_source"]
+
+
+@pytest.mark.parametrize(
+    "wider, narrower",
+    [
+        ("second.", "second"), ("processes", "process"), ("migrated", "migrating"),
+        ("cache", "caches"), ("ingested", "ingests"), ("scaling", "scale"),
+    ],
+)
+def test_word_support_ignores_punctuation_and_endings(wider, narrower):
+    assert verify._content_words(wider) == verify._content_words(narrower)
+
+
+def test_word_support_counts_the_alias_of_a_cited_technology(master):
+    output = master.model_copy(deep=True)
+    source = output.experience[0].bullets[0]
+    source.text = "Ran k8s clusters"
+    plain = master.model_copy(deep=True)
+    plain.experience[0].bullets[0].text = "Ran k8s clusters"
+    output.experience[0].bullets = [Bullet(id="t1", text="Ran kubernetes clusters", sources=[source.id])]
+    result = verify.verify(plain, output, 2)
+    assert result.status == verify.PASS and result.claims == []
+
+
+def _citing_other_role(master):
+    other = master.experience[1].bullets[0]
+    return _with_bullets(master, 0, [{"id": "t1", "text": "Maintained billing Python services.", "sources": [other.id]}])
+
+
+def test_l2_a_bullet_citing_another_role_rejects_the_output(master):
+    result = verify.verify(master, _citing_other_role(master), 2)
+    assert result.status == verify.REJECTED
+    assert "cross_section_source:t1" in result.violations
+
+
+def test_l3_a_bullet_citing_another_role_is_a_claim(master):
+    result = verify.verify(master, _citing_other_role(master), 3)
+    assert result.status == verify.FLAGGED
+    assert [claim.reason for claim in result.claims] == ["cross_section_source"]
+
+
+def test_a_role_citing_the_summary_is_cross_section(master):
+    summary = master.summary[0]
+    output = _with_bullets(master, 0, [{"id": "t1", "text": summary.text, "sources": [summary.id]}])
+    assert "cross_section_source:t1" in verify.verify(master, output, 2).violations
+
+
+def test_the_summary_may_cite_any_section(master):
+    output = master.model_copy(deep=True)
+    role_bullet = master.experience[1].bullets[0]
+    output.summary = [Bullet(id="st1", text=role_bullet.text, sources=[role_bullet.id])]
+    assert verify.verify(master, output, 2).violations == []
+
+
+@pytest.mark.parametrize("level", [2, 3])
+def test_a_repeated_bullet_rejects_the_output(master, level):
+    source = master.experience[0].bullets[0]
+    output = _with_bullets(master, 0, [
+        {"id": "t1", "text": source.text, "sources": [source.id]},
+        {"id": "t2", "text": f"  {source.text.upper()}.", "sources": [source.id]},
+    ])
+    result = verify.verify(master, output, level)
+    assert result.status == verify.REJECTED
+    assert "duplicate_bullet:t2" in result.violations
+
+
+def test_a_duplicate_the_master_already_has_is_not_rejected(master):
+    repeated = master.model_copy(deep=True)
+    text = repeated.experience[0].bullets[0].text
+    repeated.experience[0].bullets.append(Bullet(id="e1copy", text=text, sources=[]))
+    output = repeated.model_copy(deep=True)
+    assert not any("duplicate" in violation for violation in verify.verify(repeated, output, 2).violations)
 
 
 # --- L3 ---------------------------------------------------------------------------

@@ -46,8 +46,6 @@ import { createSearches } from "./hunter-searches.js";
 import { createVault } from "./hunter-vault.js";
 import { consumeMailReturn, createMail } from "./hunter-mail.js";
 import { createDashboard } from "./hunter-dashboard.js";
-import { createNetwork } from "./hunter-network.js";
-import { createPrep } from "./hunter-prep.js";
 
 /* Tab order, which the arrow keys follow: the daily tabs, then the setup
    ones (hunter.html marks Resumes `data-group-start="setup"`, and the
@@ -56,8 +54,6 @@ import { createPrep } from "./hunter-prep.js";
 export const TABS = [
   "pipeline",
   "dashboard",
-  "network",
-  "prep",
   "resumes",
   "profile",
   "answers",
@@ -70,8 +66,6 @@ export const STAFF_ROLES = new Set(["admin", "superuser"]);
 const TAB_ICONS = {
   pipeline: "table-list",
   dashboard: "chart-line",
-  network: "share-nodes",
-  prep: "dumbbell",
   resumes: "file-lines",
   profile: "sliders",
   answers: "pen",
@@ -83,8 +77,6 @@ const TAB_ICONS = {
 const TAB_LABELS = {
   pipeline: "Home",
   dashboard: "Insights",
-  network: "Network",
-  prep: "Prep",
   resumes: "Resumes",
   profile: "Profile",
   answers: "Answers",
@@ -115,9 +107,6 @@ const loaded = new Set();
    - `openTab(tabId)` selects a tab as a click would (pushes history).
    - `openApplication(id)` selects Home (pushes) and opens that application's
      review card. `openReview` and `selectTab` are the older names for these.
-   - `openNetwork({ company_key, company })` selects Network (pushes) showing
-     only that company's contacts; `openPrep(applicationId)` selects Prep
-     (pushes) with that application chosen. Both are the review card's links.
    - `setBeforeRefresh(fn)`: Refresh awaits `fn(activeTab)` first and does
      nothing when it returns false. `null` removes it; so does sign-out,
      without calling it. */
@@ -137,8 +126,6 @@ export const ctx = {
   },
   openTab: (tabId) => selectTab(tabId, { history: "push" }),
   openApplication: (id) => openApplication(id),
-  openNetwork: (filter) => openWith("network", (tab) => tab.filter(filter || {})),
-  openPrep: (applicationId) => openWith("prep", (tab) => tab.choose(applicationId)),
   setBeforeRefresh: (fn) => {
     beforeRefresh = typeof fn === "function" ? fn : null;
   },
@@ -189,8 +176,6 @@ function getTabs() {
       vault: createVault($("hunter-panel-vault"), ctx),
       mail: createMail($("hunter-panel-mail"), ctx),
       dashboard: createDashboard($("hunter-panel-dashboard"), { ...ctx, pickerSlot: $("hunter-window") }),
-      network: createNetwork($("hunter-panel-network"), ctx),
-      prep: createPrep($("hunter-panel-prep"), ctx),
     };
   }
   return tabs;
@@ -437,15 +422,6 @@ async function openApplication(id) {
   await selectTab("pipeline", { history: "push" });
   if (!admitted || !id) return;
   getTabs().pipeline.openReview(id);
-}
-
-/** Sets tab `name`'s state through `prime` (its first load reads it, a
- *  loaded tab reloads with it), then selects the tab (pushes history). */
-async function openWith(name, prime) {
-  if (!admitted) return false;
-  const primed = prime(getTabs()[name]);
-  await selectTab(name, { history: "push" });
-  return primed;
 }
 
 function bindTabs() {

@@ -165,7 +165,11 @@ describe('Hunter Insights (R42)', () => {
     const popovers = document.querySelectorAll('.admin-calendar-popover');
     const popover = popovers[popovers.length - 1];
 
-    const activeDays1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    let activeDays1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    if (activeDays1.length < 2) {
+      click(popover.querySelector('.admin-calendar-nav--prev'));
+      activeDays1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    }
     assert.ok(activeDays1.length >= 2);
     click(activeDays1[0]);
     const activeDays2 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));

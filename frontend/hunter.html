@@ -310,8 +310,6 @@
               <optgroup label="Daily">
                 <option value="pipeline" selected>Home</option>
                 <option value="dashboard">Insights</option>
-                <option value="network">Network</option>
-                <option value="prep">Prep</option>
               </optgroup>
               <optgroup label="Setup">
                 <option value="resumes">Resumes</option>
@@ -343,16 +341,6 @@
                 <button type="button" role="option" class="hunter-section-item" data-tab="dashboard" aria-selected="false">
                   <i class="fas fa-chart-line hunter-section-item-icon" aria-hidden="true"></i>
                   <span class="hunter-section-item-text">Insights</span>
-                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
-                </button>
-                <button type="button" role="option" class="hunter-section-item" data-tab="network" aria-selected="false">
-                  <i class="fas fa-share-nodes hunter-section-item-icon" aria-hidden="true"></i>
-                  <span class="hunter-section-item-text">Network</span>
-                  <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
-                </button>
-                <button type="button" role="option" class="hunter-section-item" data-tab="prep" aria-selected="false">
-                  <i class="fas fa-dumbbell hunter-section-item-icon" aria-hidden="true"></i>
-                  <span class="hunter-section-item-text">Prep</span>
                   <i class="fas fa-check hunter-section-check" aria-hidden="true"></i>
                 </button>
               </div>
@@ -409,14 +397,6 @@
               aria-controls="hunter-panel-dashboard" aria-selected="false" tabindex="-1">
               <i class="fas fa-chart-line" aria-hidden="true"></i><span>Insights</span>
             </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-network" data-tab="network"
-              aria-controls="hunter-panel-network" aria-selected="false" tabindex="-1">
-              <i class="fas fa-share-nodes" aria-hidden="true"></i><span>Network</span>
-            </button>
-            <button type="button" class="admin-tab" role="tab" id="hunter-tab-prep" data-tab="prep"
-              aria-controls="hunter-panel-prep" aria-selected="false" tabindex="-1">
-              <i class="fas fa-dumbbell" aria-hidden="true"></i><span>Prep</span>
-            </button>
             <button type="button" class="admin-tab" role="tab" id="hunter-tab-resumes" data-tab="resumes"
               data-group-start="setup" aria-controls="hunter-panel-resumes" aria-selected="false" tabindex="-1">
               <i class="fas fa-file-lines" aria-hidden="true"></i><span>Resumes</span>
@@ -470,10 +450,6 @@
             <button type="button" class="admin-window-btn" id="hunter-custom-btn" data-custom="true" aria-pressed="false" aria-haspopup="dialog" aria-expanded="false"><span>Custom</span></button>
           </div>
         </div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-network" role="tabpanel"
-          aria-labelledby="hunter-tab-network" tabindex="0" hidden></div>
-        <div class="admin-panel hunter-panel" id="hunter-panel-prep" role="tabpanel" aria-labelledby="hunter-tab-prep"
-          tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-resumes" role="tabpanel"
           aria-labelledby="hunter-tab-resumes" tabindex="0" hidden></div>
         <div class="admin-panel hunter-panel" id="hunter-panel-profile" role="tabpanel"
