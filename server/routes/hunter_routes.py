@@ -54,6 +54,7 @@ from server.schemas.hunter import (
     EmployerSwitchIn,
     EnrichIn,
     EnrichOut,
+    FetchJdOut,
     ForwardOut,
     GoogleStartOut,
     ImapIn,
@@ -64,6 +65,7 @@ from server.schemas.hunter import (
     MicrosoftStartOut,
     MetricsOut,
     OutcomeIn,
+    OutreachDrafts,
     PortalAccountCreatedOut,
     PostingsOut,
     PortalAccountIn,
@@ -468,6 +470,14 @@ async def tailor_application(
     return await applications_service.tailor_application(db, user, application_id, data)
 
 
+@router.post("/applications/{application_id}/outreach", response_model=OutreachDrafts)
+async def generate_outreach(
+    application_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    """Generates or regenerates the 3 multi-channel outreach drafts for an application."""
+    return await applications_service.generate_application_outreach(db, user, application_id)
+
+
 @router.post("/applications/{application_id}/approve", response_model=ApplicationDetailOut)
 async def approve_application(
     application_id: UUID, data: ApproveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
@@ -511,6 +521,14 @@ async def bulk_skip_applications(
     data: BulkSkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.bulk_skip(db, user, data)
+
+
+@router.post("/applications/{application_id}/fetch-jd", response_model=FetchJdOut)
+async def fetch_job_description(
+    application_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+):
+    """Re-attempts fetching the job description for a stalled application."""
+    return await applications_service.fetch_job_description(db, user, application_id)
 
 
 @router.post("/enrich", response_model=EnrichOut)

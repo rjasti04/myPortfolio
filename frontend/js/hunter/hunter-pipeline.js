@@ -198,8 +198,6 @@ export function createPipeline(root, ctx = {}) {
     announce: ctx.announce,
     onDenied: ctx.onDenied,
     onChanged: () => load(),
-    openNetwork: (filter) => ctx.openNetwork?.(filter),
-    openPrep: (id) => ctx.openPrep?.(id),
   });
   /* "Needs attention" = waiting applications + pending suggestions + due
      follow-ups (R12). The first two come from Home's load; the follow-ups

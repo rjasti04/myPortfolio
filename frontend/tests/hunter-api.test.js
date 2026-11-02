@@ -133,6 +133,9 @@ describe('label parsers', () => {
       ['New number', 'New scope verb', 'New technology']);
     assert.deepEqual(labels.claimReasons('new_scope_verb'), ['New scope verb']);
     assert.deepEqual(labels.claimReasons('no_source'), ['No source in your resume']);
+    assert.deepEqual(labels.claimReasons('new_skill_placement_technology;cross_section_source'),
+      ['Only in your skills list', 'New technology', 'Cites a different job or project']);
+    assert.equal(labels.fallbackReasonLabel('model_failed'), 'the AI model could not write a draft');
     assert.deepEqual(labels.claimReasons('skill_not_in_master'), ['Skill not in master']);
     assert.deepEqual(labels.claimReasons(''), []);
   });
@@ -283,5 +286,19 @@ describe('Autonomous in the automation panel (R13)', () => {
     assert.equal(automation.isAutoMode('autonomous'), true);
     const source = readFileSync(new URL('../js/hunter/hunter-automation.js', import.meta.url), 'utf8');
     assert.match(source, /Autonomous is the one exception/);
+  });
+});
+
+describe('fetchJobDescription (R4, R6)', () => {
+  it('posts to /api/hunter/applications/{id}/fetch-jd', async () => {
+    let called = null;
+    route('POST /api/hunter/applications/app123/fetch-jd', (call) => {
+      called = call;
+      return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
+    });
+    const res = await api.fetchJobDescription('app123');
+    assert.equal(res.ok, true);
+    assert.ok(called);
+    assert.equal(called.url.pathname, '/api/hunter/applications/app123/fetch-jd');
   });
 });

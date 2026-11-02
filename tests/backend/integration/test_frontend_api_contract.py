@@ -57,6 +57,7 @@ HUNTER_PATHS = [
     "/hunter/applications/{}/applied",
     "/hunter/applications/{}/outcome",
     "/hunter/applications/{}/skip",
+    "/hunter/applications/{}/fetch-jd",
     "/hunter/applications/bulk-skip",
     "/hunter/enrich",
     "/hunter/step-up",
@@ -124,6 +125,8 @@ HUNTER_PATHS = [
     # Spec 2026-10-28 (R29, R30): follow a company by link, and mute one.
     "/hunter/boards",
     "/hunter/boards/{}",
+    # Spec 2026-11-01 (Domain Bridge & Outreach): generate tailored outreach drafts
+    "/hunter/applications/{}/outreach",
 ]
 
 # The frontend pins this prefix in analytics.js; every call is built from it.

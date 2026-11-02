@@ -3634,3 +3634,54 @@ a.hunter-mailto {
   min-width: 0;
   margin: 0;
 }
+
+.hunter-outreach-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.hunter-outreach-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.hunter-outreach-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.hunter-outreach-card-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.hunter-outreach-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.hunter-outreach-subject {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.hunter-outreach-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}

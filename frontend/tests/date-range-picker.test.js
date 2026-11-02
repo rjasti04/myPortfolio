@@ -135,7 +135,11 @@ describe("date-range-picker popover component", () => {
     const applyBtn = popover.querySelector(".admin-calendar-btn--apply");
     assert.equal(applyBtn.disabled, true);
 
-    const days1 = Array.from(popover.querySelectorAll(".admin-calendar-day:not([disabled])"));
+    let days1 = Array.from(popover.querySelectorAll(".admin-calendar-day:not([disabled])"));
+    if (days1.length < 2) {
+      popover.querySelector(".admin-calendar-nav--prev").click();
+      days1 = Array.from(popover.querySelectorAll(".admin-calendar-day:not([disabled])"));
+    }
     assert.ok(days1.length >= 2, "at least two active days available");
 
     // Click first day as start

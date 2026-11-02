@@ -336,3 +336,79 @@ async def test_without_a_target_the_system_client_and_model_are_used(monkeypatch
     monkeypatch.setattr(bedrock_service.bedrock_service, "_client", _SystemClient())
     result = await bedrock_service.bedrock_service.converse_json([{"role": "user", "content": "hi"}], max_tokens=10)
     assert seen["modelId"] == bedrock_service.HUNTER_MODEL_ID == result.model_id
+
+
+# --- Models that refuse sampling parameters ---------------------------------------
+
+
+SAMPLING_REFUSAL = (400, {"__type": "ValidationException", "message": "`temperature` is not supported on this model"})
+HI = [{"role": "user", "content": "hi"}]
+
+
+@pytest.mark.asyncio
+async def test_a_user_key_model_refusing_sampling_is_asked_again_without_it(bedrock):
+    bedrock["answers"] = [SAMPLING_REFUSAL, _ok()]
+    result = await bedrock_service.bedrock_service.converse_json(HI, max_tokens=10, target=_target())
+    assert result.data == {"ok": True}
+    first, second = (_body(request) for request in bedrock["requests"])
+    assert first["inferenceConfig"]["temperature"] == pytest.approx(0.2)
+    assert second["inferenceConfig"] == {"maxTokens": 10}
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_on_the_sampling_retry_still_maps_to_a_key_code(bedrock):
+    bedrock["answers"] = [SAMPLING_REFUSAL]
+    with pytest.raises(BedrockKeyError) as raised:
+        await bedrock_service.bedrock_service.converse_json(HI, max_tokens=10, target=_target())
+    assert raised.value.code == "ai_key_model_unavailable"
+    assert len(bedrock["requests"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_validation_failure_about_anything_else_is_not_retried(bedrock):
+    bedrock["answers"] = [_error(400, "ValidationException")]
+    with pytest.raises(BedrockKeyError):
+        await bedrock_service.bedrock_service.converse_json(HI, max_tokens=10, target=_target())
+    assert len(bedrock["requests"]) == 1
+
+
+class _RefusingSystemClient:
+    def __init__(self, message):
+        self.message = message
+        self.requests = []
+
+    def converse(self, **request):
+        self.requests.append(request)
+        if len(self.requests) == 1:
+            error = {"Error": {"Code": "ValidationException", "Message": self.message}}
+            raise ClientError(error, "Converse")
+        return _ok()[1]
+
+
+@pytest.mark.parametrize(
+    "message", ["temperature and top_p cannot both be set", "topP is not supported", "Sampling parameters are removed"]
+)
+@pytest.mark.asyncio
+async def test_the_system_key_retries_a_sampling_refusal(monkeypatch, message):
+    client = _RefusingSystemClient(message)
+    monkeypatch.setattr(bedrock_service.bedrock_service, "_client", client)
+    result = await bedrock_service.bedrock_service.converse_json(HI, max_tokens=10)
+    assert result.data == {"ok": True}
+    assert "temperature" in client.requests[0]["inferenceConfig"]
+    assert client.requests[1]["inferenceConfig"] == {"maxTokens": 10}
+
+
+@pytest.mark.asyncio
+async def test_the_system_key_does_not_retry_another_validation_failure(monkeypatch):
+    client = _RefusingSystemClient("The provided model identifier is invalid")
+    monkeypatch.setattr(bedrock_service.bedrock_service, "_client", client)
+    with pytest.raises(ClientError):
+        await bedrock_service.bedrock_service.converse_json(HI, max_tokens=10)
+    assert len(client.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_probe_sends_no_sampling(bedrock):
+    await bedrock_service.bedrock_service.probe_key(_target())
+    for request in bedrock["requests"]:
+        assert set(_body(request)["inferenceConfig"]) == {"maxTokens"}

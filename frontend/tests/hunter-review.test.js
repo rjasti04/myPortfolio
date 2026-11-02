@@ -159,6 +159,57 @@ describe('approval card', () => {
     await settle();
     assert.equal(find('POST', '/api/hunter/applications/app1/skip').length, 1);
   });
+
+  it('offers Retry Fetch when job description is required, and handles ok response', async () => {
+    const detail = DETAIL();
+    detail.application.status = 'needs_input';
+    detail.application.block_reason = 'jd_text_required';
+    detail.package = null;
+    detail.allowed_actions = ['tailor', 'skip'];
+    route('GET /api/hunter/applications/app1', () => ok(detail));
+    route('POST /api/hunter/applications/app1/fetch-jd', () => ok({
+      status: 'ok',
+      jd_text: 'Fetched job description from site...',
+      jd_source: 'ats_api',
+      fit_score: 85,
+    }));
+    const root = container();
+    const announced = [];
+    await createReview(root, { announce: (msg) => announced.push(msg) }).open('app1');
+
+    const retryBtn = root.querySelector('#hunter-fetch-retry-btn');
+    assert.ok(retryBtn, 'Retry Fetch button should be rendered');
+    click(retryBtn);
+    await settle();
+
+    assert.equal(find('POST', '/api/hunter/applications/app1/fetch-jd').length, 1);
+    assert.ok(announced.includes('Job description fetched.'));
+  });
+
+  it('handles blocked response from Retry Fetch by displaying warning message', async () => {
+    const detail = DETAIL();
+    detail.application.status = 'needs_input';
+    detail.application.block_reason = 'jd_text_required';
+    detail.package = null;
+    detail.allowed_actions = ['tailor', 'skip'];
+    route('GET /api/hunter/applications/app1', () => ok(detail));
+    route('POST /api/hunter/applications/app1/fetch-jd', () => ok({
+      status: 'blocked',
+      reason: 'jd_text_required',
+      message: 'The job site blocked automated retrieval. Please paste the job description below.',
+    }));
+    const root = container();
+    await createReview(root, {}).open('app1');
+
+    const retryBtn = root.querySelector('#hunter-fetch-retry-btn');
+    assert.ok(retryBtn);
+    click(retryBtn);
+    await settle();
+
+    const warn = root.querySelector('.hunter-msg-slot .hunter-msg--warn');
+    assert.ok(warn);
+    assert.match(warn.textContent, /blocked automated retrieval/);
+  });
 });
 
 /* R35: the review card as Revision 2 lays it out. The fixture gains the two
@@ -395,6 +446,101 @@ describe('resume changes (R35)', () => {
     const claim = root.querySelector('.hunter-claims .hunter-check-label').textContent;
     assert.match(claim, /New number, new scope verb and not supported by your resume/);
     assert.doesNotMatch(root.textContent, /number:40%|scope_verb|not_in_source|new_number/);
+  });
+});
+
+/* R18, R19 (.claude/specs/2026-10-30-hunter-tailoring-truthfulness.md): a
+   rewrite that came back as the L1 reorder says so. */
+
+const FELL_BACK = (edit = () => {}) => detail((value) => {
+  value.allowed_actions = ['tailor', 'skip'];
+  value.application.rewrite_level = 1;
+  value.package.rewrite_level = 1;
+  value.package.verification = {
+    tailoring: { requested_level: 3, applied_level: 1, fallback_reason: 'coverage_floor' },
+  };
+  edit(value);
+});
+
+const fallbackNote = (root) => [...root.querySelectorAll('.hunter-msg--warn')]
+  .find((node) => node.textContent.startsWith('You asked for'));
+
+describe('tailoring fallback (R18, R19)', () => {
+  it('says what was asked for, what was made and why', async () => {
+    const { root } = await openCard(FELL_BACK());
+    assert.equal(
+      fallbackNote(root).textContent,
+      'You asked for L3, but this resume is L1, a reorder of your own bullets, because the draft covered fewer job requirements than reordering your bullets. Re-tailor to try again.',
+    );
+    assert.doesNotMatch(root.textContent, /coverage_floor/);
+  });
+
+  it('shows nothing for a kept draft or a package older than the record', async () => {
+    for (const value of [
+      detail(),
+      detail((v) => { v.package.verification = { tailoring: null }; }),
+      detail((v) => {
+        v.package.verification = { tailoring: { requested_level: 2, applied_level: 2, fallback_reason: null } };
+      }),
+    ]) {
+      const { root } = await openCard(value);
+      assert.equal(fallbackNote(root), undefined);
+    }
+  });
+
+  it('never reads a reason as markup', async () => {
+    const { root } = await openCard(FELL_BACK((value) => {
+      value.package.verification.tailoring.fallback_reason = '<img src=x onerror=alert(1)>';
+    }));
+    assert.equal(fallbackNote(root).querySelector('img'), null);
+  });
+
+  it('offers the level asked for when re-tailoring', async () => {
+    const { root } = await openCard(FELL_BACK());
+    assert.equal(root.querySelector('select[name="rewrite_level"]').value, '3');
+  });
+
+  it('otherwise offers the level on the application', async () => {
+    const { root } = await openCard(detail((value) => {
+      value.allowed_actions = ['tailor', 'skip'];
+      value.application.rewrite_level = 2;
+    }));
+    assert.equal(root.querySelector('select[name="rewrite_level"]').value, '2');
+  });
+});
+
+describe('tailoring JD truncation warning (R3)', () => {
+  it('renders a warning when jd_truncated is true', async () => {
+    const value = detail((v) => {
+      v.package.verification = {
+        tailoring: { requested_level: 2, applied_level: 2, fallback_reason: null, jd_truncated: true },
+      };
+    });
+    const { root } = await openCard(value);
+    const warn = [...root.querySelectorAll('.hunter-msg--warn')]
+      .find((node) => node.textContent.includes('exceeded 30,000 characters'));
+    assert.ok(warn);
+    assert.equal(
+      warn.textContent,
+      'The job description exceeded 30,000 characters; tailoring used the first 30,000 characters.',
+    );
+  });
+
+  it('renders no warning when jd_truncated is false or absent', async () => {
+    for (const val of [
+      detail(),
+      detail((v) => {
+        v.package.verification = {
+          tailoring: { requested_level: 2, applied_level: 2, fallback_reason: null, jd_truncated: false },
+        };
+      }),
+      detail((v) => { v.package.verification = { tailoring: null }; }),
+    ]) {
+      const { root } = await openCard(val);
+      const warn = [...root.querySelectorAll('.hunter-msg--warn')]
+        .find((node) => node.textContent.includes('exceeded 30,000 characters'));
+      assert.equal(warn, undefined);
+    }
   });
 });
 
@@ -1040,5 +1186,53 @@ describe('employer match on the card (R14, R21)', () => {
     click(switchButton(again.root));
     await settle();
     assert.ok(again.root.querySelector('[role="alert"]').textContent.includes(MESSAGES.employer_unreadable));
+  });
+});
+
+describe('outreach drafts in review card', () => {
+  it('renders application notes, linkedin dm, and cold email with counts', async () => {
+    const detailWithOutreach = DETAIL();
+    detailWithOutreach.outreach_drafts = {
+      application_note: {
+        text: 'Principal Data Engineer scaling real-time pricing APIs to 200k/min. Exact structural parallel to your streaming infrastructure.',
+        char_count: 125,
+        sentence_count: 2,
+      },
+      linkedin_dm: {
+        text: 'Hi Jordan, I noticed your search for a Principal Data Engineer. I lead data platform engineering at Nicholas & Co, scaling distributed APIs to 200k executions/min. Open to a brief 10-minute chat?',
+        word_count: 32,
+      },
+      cold_email: {
+        subject: 'Real-time Event Streaming Architecture & Scale',
+        body: 'Hi Jordan,\n\nI noticed your team is building out high-throughput distributed pipelines. Here are 3 areas of structural alignment from my background:\n- Real-time pricing API handling 200k exec/min\n- Replaced third-party pricing vendors with in-house platforms\n- Unified customer master data using Zoho MDM\n\nOpen to a brief conversation next week?',
+        word_count: 48,
+        bullets: [
+          'Real-time pricing API handling 200k exec/min',
+          'Replaced third-party pricing vendors with in-house platforms',
+          'Unified customer master data using Zoho MDM',
+        ],
+      },
+      generated_at: '2026-11-01T21:00:00Z',
+    };
+    route('GET /api/hunter/applications/app_outreach', () => ok(detailWithOutreach));
+    const root = container();
+    await createReview(root, {}).open('app_outreach');
+
+    const section = root.querySelector('.hunter-outreach-section');
+    assert.ok(section, 'outreach section exists');
+    assert.match(section.textContent, /Tailored Outreach & Application Notes/);
+
+    const cards = root.querySelectorAll('.hunter-outreach-card');
+    assert.equal(cards.length, 3);
+    assert.match(cards[0].textContent, /Application Note/);
+    assert.match(cards[0].textContent, /125 \/ 400 chars/);
+    assert.match(cards[1].textContent, /LinkedIn Recruiter \/ Hiring Manager DM/);
+    assert.match(cards[1].textContent, /32 words/);
+    assert.match(cards[2].textContent, /Value-Driven Cold Email/);
+    assert.match(cards[2].textContent, /Subject:/);
+
+    const mailto = cards[2].querySelector('a[href^="mailto:"]');
+    assert.ok(mailto);
+    assert.match(mailto.href, /subject=Real-time%20Event%20Streaming/);
   });
 });

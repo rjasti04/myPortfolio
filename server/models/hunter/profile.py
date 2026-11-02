@@ -60,6 +60,7 @@ class HunterProfile(TimestampMixin, Base):
     ghost_after_days = Column(Integer, nullable=False, default=30, server_default=sa.text("30"))
 
     skills_inventory = Column(JSONType, nullable=True)
+    narrative_anchors = Column(JSONType, nullable=True)
     regions = Column(JSONType, nullable=True)
     portal_automation = Column(JSONType, nullable=True)
     portal_consent_version = Column(String(32), nullable=True)

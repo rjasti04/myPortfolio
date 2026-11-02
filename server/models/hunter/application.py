@@ -67,6 +67,7 @@ class HunterApplication(TimestampMixin, Base):
     # answer is never copied here; it stays sealed in `answers`.
     answers_plan = Column(JSONType, nullable=True)
     unverified_claims = Column(JSONType, nullable=True)
+    outreach_drafts = Column(JSONType, nullable=True)
 
     package_sha256 = Column(String(64), nullable=True)
     approved_snapshot_sha256 = Column(String(64), nullable=True)

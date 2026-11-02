@@ -26,6 +26,7 @@ from server.models.hunter.vault import PORTAL_STATES
 from server.services.hunter.lifecycle import INACTIVE
 from server.services.hunter.postings import POSTING_SOURCES, POSTING_VIAS
 from server.services.hunter.states import EVENT_TYPES
+from server.services.hunter.tailor import FALLBACK_REASONS
 
 ROOT = Path(__file__).resolve().parents[3]
 LABELS = (ROOT / "frontend/js/hunter/hunter-labels.js").read_text(encoding="utf-8")
@@ -85,6 +86,9 @@ def test_every_error_code_the_server_raises_has_a_message():
     ("POSTING_VIAS", POSTING_VIAS),
     ("EMPLOYER_MATCH_STATES", EMPLOYER_MATCH_STATES),
     ("BOARD_ORIGINS", BOARD_ORIGINS),
+    ("FALLBACK_REASONS", FALLBACK_REASONS),
+    ("FLAG_KINDS", ("number", "technology", "skill_placement", "scope_verb")),
+    ("CLAIM_REASONS", ("no_source", "not_in_source", "cross_section_source")),
 ])
 def test_every_server_enum_value_has_a_label(name, server_values):
     missing = set(server_values) - js_keys(LABELS, name)

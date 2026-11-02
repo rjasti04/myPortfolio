@@ -11,17 +11,20 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
+from structlog.testing import capture_logs
 
 from server.models.hunter import (
     HunterAIUsage,
     HunterApplication,
     HunterApplicationEvent,
+    HunterDocument,
     HunterPortalAccount,
     HunterProfile,
     HunterStatusSuggestion,
 )
 from server.config import settings
-from server.services.hunter import autopilot, budget, portal_accounts, portal_gate, portal_vendors
+from server.services.hunter import autopilot, budget, portal_accounts, portal_gate, portal_vendors, tailor
+from server.services.hunter.documents import Bullet
 from tests.backend.hunter_automation_helpers import (
     EMPLOYER_URL,
     MONDAY_10,
@@ -308,6 +311,115 @@ async def test_tailoring_model_failure_falls_back_to_l1(async_client, monkeypatc
     application = await _app(application_id)
     assert application.status == "ready_for_review"
     assert application.document_id is not None
+    async with db_session() as db:
+        document = await db.get(HunterDocument, application.document_id)
+    assert (application.rewrite_level, document.rewrite_level, document.verification["level"]) == (1, 1, 1)
+    assert document.verification["tailoring"]["requested_level"] == 2
+    assert document.verification["tailoring"]["applied_level"] == 1
+    assert document.verification["tailoring"]["fallback_reason"] == tailor.MODEL_FAILED
+    assert len(document.verification["tailoring"]["jd_sha256"]) == 64
+    assert document.verification["tailoring"]["jd_truncated"] is False
+
+
+def _model_answering(fallback_reason=None, invented=False):
+    """A `_model_tailoring` whose resume is the L1 reorder, as a real run's
+    baseline is, or a draft the verifier must reject."""
+
+    async def model(_db, _profile, master, jd_text, _level):
+        resume = tailor.select_and_reorder(master, jd_text, [])
+        if invented:
+            resume.experience[0].bullets = [Bullet(id="new", text="Won a Nobel prize.", sources=[])]
+        return tailor.TailoringOutcome(resume, None, [], fallback_reason)
+
+    return model
+
+
+async def _tailor_at(account, application_id, level):
+    """The application and document after tailoring, and the package shown."""
+    from server.models.user import User
+    from server.schemas.hunter import TailorIn
+    from server.services.hunter import applications as applications_service
+
+    async with db_session() as db:
+        user = await db.get(User, account.user_id)
+        shown = await applications_service.tailor_application(db, user, application_id, TailorIn(rewrite_level=level))
+    application = await _app(application_id)
+    async with db_session() as db:
+        return application, await db.get(HunterDocument, application.document_id), shown.package
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", tailor.FALLBACK_REASONS)
+async def test_a_fallback_is_recorded_as_the_l1_it_is(async_client, monkeypatch, bedrock, reason):
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, f"fallback-{reason}")
+    application_id = await make_application(account.user_id, status="queued")
+    monkeypatch.setattr(applications_service, "_model_tailoring", _model_answering(reason))
+    with capture_logs() as logs:
+        application, document, package = await _tailor_at(account, application_id, 3)
+
+    assert (application.rewrite_level, document.rewrite_level, document.verification["level"]) == (1, 1, 1)
+    assert package.rewrite_level == 1
+    assert package.verification["tailoring"]["requested_level"] == 3
+    assert package.verification["tailoring"]["applied_level"] == 1
+    assert package.verification["tailoring"]["fallback_reason"] == reason
+    assert len(package.verification["tailoring"]["jd_sha256"]) == 64
+    assert package.verification["tailoring"]["jd_truncated"] is False
+    assert application.package_sha256 == tailor.package_sha256(
+        document.sha256, application.rewrite_level, application.unverified_claims or [], application.answers_plan or [],
+    )
+    fell_back = [entry for entry in logs if entry["event"] == "hunter_tailoring_fell_back"]
+    assert [(entry["requested_level"], entry["reason"]) for entry in fell_back] == [(3, reason)]
+
+    async with db_session() as db:
+        ready = [
+            event for event in (await db.scalars(
+                select(HunterApplicationEvent).where(HunterApplicationEvent.application_id == application_id)
+            )).all()
+            if (event.details or {}).get("rewrite_level") is not None and event.to_status == "ready_for_review"
+        ]
+        assert [event.details["rewrite_level"] for event in ready] == [1]
+        profile = await db.scalar(select(HunterProfile).where(HunterProfile.user_id == account.user_id))
+        blocker = await autopilot.auto_approve_reason(db, profile, application, NOW)
+    assert blocker not in ("rewrite_level", "unverified_claims", "verification")
+
+
+@pytest.mark.asyncio
+async def test_a_draft_failing_the_final_verification_is_recorded_as_l1(async_client, monkeypatch, bedrock):
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, "fallback-rejected")
+    application_id = await make_application(account.user_id, status="queued")
+    monkeypatch.setattr(applications_service, "_model_tailoring", _model_answering(invented=True))
+    application, document, _ = await _tailor_at(account, application_id, 2)
+    assert (application.rewrite_level, document.rewrite_level) == (1, 1)
+    assert document.verification["tailoring"]["fallback_reason"] == tailor.FAILED_VERIFICATION
+
+
+@pytest.mark.asyncio
+async def test_a_kept_draft_stays_at_its_level_with_no_fallback(async_client, monkeypatch, bedrock):
+    from server.services.hunter import applications as applications_service
+
+    account = await _tailoring_user(async_client, "fallback-none")
+    application_id = await make_application(account.user_id, status="queued")
+    monkeypatch.setattr(applications_service, "_model_tailoring", _model_answering())
+    application, document, _ = await _tailor_at(account, application_id, 2)
+    assert (application.rewrite_level, document.rewrite_level) == (2, 2)
+    assert document.verification["tailoring"]["requested_level"] == 2
+    assert document.verification["tailoring"]["applied_level"] == 2
+    assert document.verification["tailoring"]["fallback_reason"] is None
+    assert len(document.verification["tailoring"]["jd_sha256"]) == 64
+    assert document.verification["tailoring"]["jd_truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_level_that_uses_no_model_records_no_tailoring(async_client, bedrock):
+    account = await _tailoring_user(async_client, "fallback-l1")
+    application_id = await make_application(account.user_id, status="queued")
+    _, document, package = await _tailor_at(account, application_id, 1)
+    assert "tailoring" not in document.verification
+    assert package.verification["tailoring"] is None
 
 
 # --- R62: Workday promotion and R74's exact suggestions --------------------------------------

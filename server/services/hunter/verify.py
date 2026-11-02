@@ -5,21 +5,24 @@ The user picks how far Hunter may rewrite a master resume for a job:
 - L0 - nothing: the output is the master's own bytes.
 - L1 - select and reorder: every sentence is byte-identical to a master one.
 - L2 - rephrase with citations: every bullet cites at least one master bullet
-  (an uncited bullet rejects the output), and any number, tool or technology
-  or scope verb ("led", "architected") its sources and the skills inventory do
-  not contain is flagged.
+  of its own role or project (an uncited or foreign citation rejects the
+  output). Any number, tool or technology, scope verb ("led", "architected")
+  or sentence its sources do not support is flagged; a technology found only
+  in the skills list is a `skill_placement` flag, because a skill the candidate
+  has is not evidence of using it in this role.
 - L3 - free rewrite: every claim the sources do not support is flagged
-  `unverified`.
+  `unverified`, and so is a sentence citing another role or project.
 
-Flags at L2 and L3 become unverified claims the user must tick before the
-package can be approved: the user, not the model, makes each claim. At every
-level the immutable facts - employers, titles, dates, degrees, institutions,
-certifications - must hash to the master's fingerprint, or the output is
-rejected outright.
+Above L1 a role or project repeating a bullet is rejected. Flags at L2 and L3
+become unverified claims the user must tick before the package can be approved:
+the user, not the model, makes each claim. At every level the immutable facts -
+employers, titles, dates, degrees, institutions, certifications - must hash to
+the master's fingerprint, or the output is rejected outright.
 """
 
 import hashlib
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Iterable, Optional
 
@@ -101,6 +104,7 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 # Below this share of a sentence's content words found in its sources, an L3
 # sentence is a claim the sources do not support.
 SUPPORT_THRESHOLD = 0.6
+_WORD_SUFFIXES = ("ing", "es", "ed", "s")
 STOPWORDS = frozenset("""
 a an the and or of to in on for with by at from as into via per over under across within using used use
 that this these those is are was were be been being it its their our my your his her we i you they
@@ -167,8 +171,43 @@ def scope_verbs_in(text: str) -> set[str]:
     return {_VERB_LEMMA[word] for word in re.findall(r"[a-z-]+", text.lower()) if word in _VERB_LEMMA}
 
 
+def _stem(word: str) -> str:
+    """`word` without its ending, so "migrated" supports "migrating" and
+    "caches" supports "cache". Deliberately light: a rewrite is held to its
+    sources, not to their exact inflection."""
+    if not word.endswith("ss"):
+        for suffix in _WORD_SUFFIXES:
+            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+                word = word[: -len(suffix)]
+                break
+    return word[:-1] if word.endswith("e") and len(word) > 3 else word
+
+
 def _content_words(text: str) -> set[str]:
-    return {word for word in re.findall(r"[a-z0-9][a-z0-9+#.-]*", text.lower()) if word not in STOPWORDS}
+    words = (word.rstrip(".-") for word in re.findall(r"[a-z0-9][a-z0-9+#.-]*", text.lower()))
+    return {_stem(word) for word in words if word and word not in STOPWORDS}
+
+
+def _with_aliases(terms: set[str]) -> set[str]:
+    """`terms` plus each one's `TECH_ALIASES` form and that form's words."""
+    expanded = set(terms)
+    for term in terms:
+        if term in TECH_ALIASES:
+            expanded.add(TECH_ALIASES[term])
+            expanded.update(TECH_ALIASES[term].split())
+    return expanded
+
+
+def _named_in(technology: str, known: set[str]) -> bool:
+    return technology in known or TECH_ALIASES.get(technology) in known
+
+
+def _known_terms(text: str) -> set[str]:
+    return _with_aliases(technologies_in(text) | set(text.lower().split()))
+
+
+def _duplicate_key(text: str) -> str:
+    return " ".join(text.lower().split()).rstrip(".,;:!?")
 
 
 def claim_id(bullet_id: str, sentence: str) -> str:
@@ -213,8 +252,16 @@ def verify(
                     result.reject(f"sentence_not_in_master:{bullet.id}")
         return result
 
-    inventory = " ".join(list(skills_inventory) + list(master.skills))
-    for _, bullet in iter_bullets(output):
+    skills = _known_terms(" ".join(list(skills_inventory) + list(master.skills)))
+    home = {bullet.id: section for section, bullet in iter_bullets(master)}
+    in_master = Counter(_duplicate_key(bullet.text) for section, bullet in iter_bullets(master) if section != "summary")
+    in_output: Counter = Counter()
+    for section, bullet in iter_bullets(output):
+        if section != "summary":
+            key = _duplicate_key(bullet.text)
+            in_output[key] += 1
+            if in_output[key] > max(1, in_master[key]):
+                result.reject(f"duplicate_bullet:{bullet.id}")
         # A master bullet carried over unchanged cites itself.
         implicit = [bullet.id] if not bullet.sources and sources.get(bullet.id) == bullet.text else []
         cited = [source for source in (bullet.sources or implicit) if source in sources]
@@ -228,36 +275,36 @@ def verify(
                     result.claims.append(Claim(claim_id(bullet.id, sentence), bullet.id, sentence, "no_source"))
             continue
 
+        foreign = section != "summary" and any(home[source] != section for source in cited)
+        if foreign and level == 2:
+            result.reject(f"cross_section_source:{bullet.id}")
+
         source_text = " ".join(sources[source] for source in cited)
-        allowed = f"{source_text} {inventory}"
-        new_numbers = numbers_in(bullet.text) - numbers_in(allowed)
-        allowed_tech = technologies_in(allowed) | set(allowed.lower().split())
-        allowed_expanded = set(allowed_tech)
-        for t in allowed_tech:
-            if t in TECH_ALIASES:
-                alias = TECH_ALIASES[t]
-                allowed_expanded.add(alias)
-                allowed_expanded.update(alias.split())
-        raw_new_tech = technologies_in(bullet.text) - allowed_tech
-        new_tech = {
-            t for t in raw_new_tech
-            if t not in allowed_expanded and TECH_ALIASES.get(t) not in allowed_expanded
-        }
+        source_terms = _known_terms(source_text)
+        new_numbers = numbers_in(bullet.text) - numbers_in(source_text)
+        new_tech = {t for t in technologies_in(bullet.text) if not _named_in(t, source_terms)}
+        skill_only = {t for t in new_tech if _named_in(t, skills)}
         new_verbs = scope_verbs_in(bullet.text) - scope_verbs_in(source_text)
-        for kind, tokens in (("number", new_numbers), ("technology", new_tech), ("scope_verb", new_verbs)):
+        for kind, tokens in (
+            ("number", new_numbers),
+            ("technology", new_tech - skill_only),
+            ("skill_placement", skill_only),
+            ("scope_verb", new_verbs),
+        ):
             result.flags += [Flag(bullet.id, kind, token) for token in sorted(tokens)]
 
-        source_words = _content_words(allowed)
+        source_words = _content_words(" ".join(source_terms))
         for sentence in split_sentences(bullet.text):
             reasons = []
             if any(_mentions(sentence, flag) for flag in result.flags if flag.bullet_id == bullet.id):
                 reasons.append("new_" + "_".join(sorted({
                     flag.kind for flag in result.flags if flag.bullet_id == bullet.id and _mentions(sentence, flag)
                 })))
-            if level == 3:
-                words = _content_words(sentence)
-                if words and len(words & source_words) / len(words) < SUPPORT_THRESHOLD:
-                    reasons.append("not_in_source")
+            words = _content_words(sentence)
+            if words and len(words & source_words) / len(words) < SUPPORT_THRESHOLD:
+                reasons.append("not_in_source")
+            if foreign:
+                reasons.append("cross_section_source")
             if reasons:
                 result.claims.append(Claim(claim_id(bullet.id, sentence), bullet.id, sentence, ";".join(reasons)))
 

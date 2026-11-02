@@ -86,6 +86,7 @@ export const MESSAGES = {
   ai_busy: "The AI is busy with another job. Try again in a minute.",
   ai_budget_above_ceiling: "Choose a daily AI budget at or under the ceiling shown.",
   tailoring_failed: "Tailoring failed. Try again, or lower the rewrite level.",
+  outreach_generation_failed: "Outreach generation failed. Try again.",
   // Phase 2: automatic submission
   profile_incomplete: "Finish your profile before turning on automatic submission.",
   no_active_resume: "Choose a default resume in Resumes before turning on automatic submission.",
@@ -1223,3 +1224,9 @@ export function splitList(text) {
     .map((part) => part.trim())
     .filter(Boolean);
 }
+
+/** Re-attempts fetching the job description for a stalled application. */
+export async function fetchJobDescription(id) {
+  return send(`${API_BASE}/hunter/applications/${encodeURIComponent(id)}/fetch-jd`, { method: "POST" });
+}
+

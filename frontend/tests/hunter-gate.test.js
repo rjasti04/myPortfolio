@@ -36,7 +36,7 @@ const METRICS = {
   by_source: [], by_master_variant: [],
 };
 
-const TAB_ORDER = ['pipeline', 'dashboard', 'network', 'prep', 'resumes', 'profile', 'answers', 'searches', 'mail', 'vault'];
+const TAB_ORDER = ['pipeline', 'dashboard', 'resumes', 'profile', 'answers', 'searches', 'mail', 'vault'];
 
 describe('Hunter page gate (R26)', () => {
   let dom;
@@ -223,17 +223,17 @@ describe('Hunter page gate (R26)', () => {
   };
   const metricsCalls = () => paths().filter((path) => path === '/api/hunter/metrics').length;
 
-  it('orders the tabs Home, Insights, Network, Prep, then the setup group (R15)', () => {
+  it('orders the tabs Home, Insights, then the setup group (R15)', () => {
     assert.deepEqual(TABS, TAB_ORDER);
     const tabs = [...document.querySelectorAll('#hunter-tabs [role=tab]')];
     assert.deepEqual(tabs.map((tab) => tab.dataset.tab), TAB_ORDER);
     assert.deepEqual(tabs.map((tab) => tab.textContent.trim()),
-      ['Home', 'Insights', 'Network', 'Prep', 'Resumes', 'Profile', 'Answers', 'Searches', 'Email', 'Vault']);
+      ['Home', 'Insights', 'Resumes', 'Profile', 'Answers', 'Searches', 'Email', 'Vault']);
     assert.deepEqual(tabs.filter((tab) => tab.dataset.groupStart).map((tab) => [tab.dataset.tab, tab.dataset.groupStart]),
       [['resumes', 'setup']]);
     const groups = [...$('hunter-tab-select').querySelectorAll('optgroup')];
     assert.deepEqual(groups.map((group) => [group.label, [...group.querySelectorAll('option')].map((option) => option.value)]),
-      [['Daily', TAB_ORDER.slice(0, 4)], ['Setup', TAB_ORDER.slice(4)]]);
+      [['Daily', TAB_ORDER.slice(0, 2)], ['Setup', TAB_ORDER.slice(2)]]);
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
     assert.match(css, /\[data-group-start="setup"\]/);
     assert.match(css, /content: "Daily" \/ ""/);
@@ -294,32 +294,6 @@ describe('Hunter page gate (R26)', () => {
     const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
     assert.match(css, /@media \(width < 1024px\), \(orientation: portrait\) \{\s*\.hunter-tab-select-wrap \{\s*display: block;/);
     assert.match(css, /@media \(width >= 1024px\) and \(orientation: landscape\) \{\s*\.hunter-shell \{\s*display: grid;/);
-  });
-
-  it('opens Network filtered to a company and Prep with an application, pushing history (R122, R123)', async () => {
-    await admit();
-    const seen = [];
-    const base = respond;
-    respond = (url, init) => {
-      seen.push(`${url.pathname}${url.search}`);
-      if (url.pathname === '/api/hunter/contacts') return ok({ items: [] });
-      if (url.pathname === '/api/hunter/prep/sessions' || url.pathname === '/api/hunter/prep/briefs') return ok({ items: [] });
-      return base(url, init);
-    };
-    await ctx.openNetwork({ company_key: 'acme', company: 'Acme' });
-    await settle();
-    assert.equal(dom.window.location.hash, '#network');
-    assert.equal(visible('hunter-panel-network'), true);
-    assert.ok(seen.includes('/api/hunter/contacts?company_key=acme'));
-    assert.match($('hunter-panel-network').textContent, /Showing contacts at Acme/);
-
-    await ctx.openPrep('a1');
-    await settle();
-    assert.equal(dom.window.location.hash, '#prep');
-    assert.equal(visible('hunter-panel-prep'), true);
-    assert.equal($('hunter-prep-application').value, 'a1');
-    assert.ok(seen.includes('/api/hunter/prep/sessions?application_id=a1'));
-    assert.match($('hunter-panel-prep').textContent, /Practice sessions/);
   });
 
   it('pushes history for a click and the select, and replaces it for arrow keys (R43, R8)', async () => {
@@ -404,14 +378,13 @@ describe('Hunter page gate (R26)', () => {
       $('hunter-tab-dashboard').click();
       assert.equal($('hunter-kpi-bar').hidden, true, 'Insights hides KPI bar');
       assert.equal($('hunter-window').hidden, false, 'Insights shows window picker');
-      $('hunter-tab-prep').click();
+      key($('hunter-tab-dashboard'), 'ArrowRight');
+      assert.equal($('hunter-tab-resumes').getAttribute('aria-selected'), 'true');
       assert.equal($('hunter-kpi-bar').hidden, true);
       assert.equal($('hunter-window').hidden, true);
-      key($('hunter-tab-prep'), 'ArrowRight');
-      assert.equal($('hunter-tab-resumes').getAttribute('aria-selected'), 'true');
       key($('hunter-tab-resumes'), 'ArrowLeft');
-      assert.equal($('hunter-tab-prep').getAttribute('aria-selected'), 'true');
-      key($('hunter-tab-prep'), 'End');
+      assert.equal($('hunter-tab-dashboard').getAttribute('aria-selected'), 'true');
+      key($('hunter-tab-resumes'), 'End');
       assert.equal($('hunter-tab-vault').getAttribute('aria-selected'), 'true');
       assert.equal($('hunter-kpi-bar').hidden, true);
       assert.equal($('hunter-window').hidden, true);
@@ -466,11 +439,11 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(card.getAttribute('role'), 'dialog');
       assert.equal($('hunter-tabs').closest('[inert]') !== null, true, 'the tab bar is out of reach behind the card');
 
-      dom.window.history.replaceState(null, '', '/hunter.html#network');
+      dom.window.history.replaceState(null, '', '/hunter.html#resumes');
       dom.window.dispatchEvent(new dom.window.Event('hashchange'));
       await settle();
       assert.equal(card.hidden, true, 'leaving Home closed the card');
-      assert.equal(visible('hunter-panel-network'), true);
+      assert.equal(visible('hunter-panel-resumes'), true);
       assert.equal(document.querySelectorAll('[inert]').length, 0, 'nothing on the page is left inert');
     } finally {
       history.restore();

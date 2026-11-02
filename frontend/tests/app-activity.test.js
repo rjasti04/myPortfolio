@@ -161,7 +161,11 @@ describe('Activity tabs', () => {
     assert.equal(popover.hidden, false);
     assert.equal(customBtn.getAttribute('aria-expanded'), 'true');
 
-    const days1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    let days1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    if (days1.length < 2) {
+      popover.querySelector('.admin-calendar-nav--prev').click();
+      days1 = Array.from(popover.querySelectorAll('.admin-calendar-day:not([disabled])'));
+    }
     assert.ok(days1.length >= 2, 'calendar renders selectable days');
 
     // Pick first and second selectable days

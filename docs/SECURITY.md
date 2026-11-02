@@ -790,7 +790,15 @@ between markers as data, the model's output is schema-validated, and the
 deterministic verifier (`services/hunter/verify.py`) holds every rewrite level
 to the master: employers, dates, degrees, certifications and titles never
 change, and an L3 claim the source does not support blocks approval until the
-user ticks it. Tailoring prompts carry no contact details - only the one-time
+user ticks it. At L2 and L3, bullets are held strictly to their cited sources;
+foreign-section citations and duplicate bullets are rejected or flagged,
+unsupported phrases become claims, and a technology found only in the skills
+inventory flags `skill_placement`. If Bedrock rejects sampling parameters
+(`temperature`/`top_p`), Hunter retries once without sampling so models are
+supported safely without degrading prompt ceilings. When model synthesis fails or
+falls below the L1 coverage floor, the fallback to L1 reordering is recorded
+transparently with its reason in `verification.tailoring`, and logged with reason
+codes only (no resume or job text). Tailoring prompts carry no contact details - only the one-time
 parse sends the resume file itself - and special-category answers never reach
 Bedrock or a log. Every call first reserves its estimated cost in
 `ai_usage` against the user's daily budget, which `HUNTER_AI_DAILY_CEILING_CENTS`
@@ -1079,7 +1087,8 @@ neither roles nor this attack, and the Python layer enforces the same rules.
   a unique title match with compatible locations. Only an
   application before tailoring is moved, by a compare-and-set on its version
   and status; an already-tailored one waits for "Switch to employer site".
-  `POST /hunter/applications/{id}/employer-switch` and
+  `POST /hunter/applications/{id}/employer-switch`,
+  `POST /hunter/applications/{id}/fetch-jd` and
   `PUT /hunter/portal-automation/autonomous` sit on the `require_superuser`
   routers and touch only the caller's own rows (another user's id is 404).
 - **Auto-pause.** Three worker outcomes in a row from the anomaly set
