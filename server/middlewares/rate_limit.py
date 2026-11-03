@@ -60,6 +60,16 @@ USERNAME_CHECK_PATHS = frozenset({
 })
 USERNAME_CHECK_RATE_LIMIT_PER_MINUTE = 20
 
+# The admin Logs tab. Live tail polls every 3 s (20/min), and each request may
+# scan 5,000 buffered entries, so it gets a budget of its own: generous for one
+# admin with a couple of tabs open, and off the general bucket so tailing does
+# not spend the rest of the dashboard's allowance.
+ADMIN_LOGS_PATHS = frozenset({
+    "/admin/logs",
+    "/admin/logs/",
+})
+ADMIN_LOGS_RATE_LIMIT_PER_MINUTE = 120
+
 # Bedrock inference. These sat on the general 60/min budget, which is far too
 # generous for the only endpoint on the service that spends money per call and
 # takes no authentication. Paired with the size caps in `schemas/chat.py`, this
@@ -149,6 +159,7 @@ class RateLimitMiddleware:
         self._chat_hits: dict[str, list[float]] = defaultdict(list)
         self._contact_hits: dict[str, list[float]] = defaultdict(list)
         self._username_hits: dict[str, list[float]] = defaultdict(list)
+        self._admin_logs_hits: dict[str, list[float]] = defaultdict(list)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or os.getenv("TESTING") == "true":
@@ -162,6 +173,7 @@ class RateLimitMiddleware:
         is_chat_route = normalised_path in CHAT_RATE_LIMITED_PATHS
         is_contact_route = normalised_path in CONTACT_RATE_LIMITED_PATHS
         is_username_check = normalised_path in USERNAME_CHECK_PATHS
+        is_admin_logs = normalised_path in ADMIN_LOGS_PATHS
         client_ip = _rate_bucket(client_ip_from_request(request, TRUSTED_PROXY_NETWORKS))
 
         now = time.time()
@@ -179,6 +191,18 @@ class RateLimitMiddleware:
                 await response(scope, receive, send)
                 return
             self._username_hits[client_ip].append(now)
+        elif is_admin_logs:
+            self._admin_logs_hits[client_ip] = [
+                t for t in self._admin_logs_hits[client_ip] if now - t < 60
+            ]
+            if len(self._admin_logs_hits[client_ip]) >= ADMIN_LOGS_RATE_LIMIT_PER_MINUTE:
+                response = JSONResponse(
+                    {"detail": "Too many log requests. Try again in a minute."},
+                    status_code=429,
+                )
+                await response(scope, receive, send)
+                return
+            self._admin_logs_hits[client_ip].append(now)
         elif is_chat_route:
             chat_window = 60
             self._chat_hits[client_ip] = [
@@ -249,6 +273,10 @@ class RateLimitMiddleware:
                 self._chat_hits[ip] = [t for t in self._chat_hits[ip] if now - t < 60]
                 if not self._chat_hits[ip]:
                     del self._chat_hits[ip]
+            for ip in list(self._admin_logs_hits.keys()):
+                self._admin_logs_hits[ip] = [t for t in self._admin_logs_hits[ip] if now - t < 60]
+                if not self._admin_logs_hits[ip]:
+                    del self._admin_logs_hits[ip]
             for ip in list(self._contact_hits.keys()):
                 self._contact_hits[ip] = [
                     t for t in self._contact_hits[ip]

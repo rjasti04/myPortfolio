@@ -88,6 +88,7 @@ for the whole site rather than one per client.
 | Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
 | Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
+| Admin logs | `/admin/logs`, `/admin/logs/` | **120/min** (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), outside the general bucket | no (hardcoded) |
 | General | everything else | `RATE_LIMIT_PER_MINUTE` (default **1000/min**) | yes |
 
 The general budget is deliberately loose — it covers the analytics session,
@@ -906,6 +907,83 @@ reactivating it within 30 days signs back in as `user`. Effective roles are
 resolved from the live user row on each request, so a change takes effect on
 the target's next request.
 
+## Admin logs 🔒
+
+The admin page's Logs tab (`frontend/js/admin-logs.js`) reads the server's
+recent logs through one route, `server/routes/admin_log_routes.py` →
+`server/services/log_service.py`. Its guard is tier 1, `require_admin`: the
+configured admin only, so a delegated superuser gets 403.
+
+### `GET /admin/logs` 🔒 → 200
+
+Vector appends every journald and log-file line to the Valkey list `logs:list`
+with `RPUSH` (`deploy/vector/vector.yaml`), so the newest entry is at the
+**tail**. The service reads tail-first, in chunks of 200, and returns entries
+**newest first**. A request examines at most 5,000 entries (`SCAN_BUDGET`), so a
+filter that matches nothing cannot walk the whole buffer. The store is reached
+through `LOGS_REDIS_URL` (`docs/CONFIGURATION.md#admin-logs`), under one
+`LOGS_REDIS_TIMEOUT_SECONDS` deadline per request.
+
+| Param | Type | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `service` | `fastapi` \| `httpd` \| `alembic` \| `worker` \| `system` \| `all` | `all` | Only entries from this service |
+| `level` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `CRITICAL` \| `ALL` | `ALL` | Minimum severity |
+| `query` | string, ≤ 200 | – | Case-insensitive substring of the message, host, request id or `raw` JSON |
+| `request_id` | string, `^[A-Za-z0-9-]{1,64}$` | – | Exact match |
+| `limit` | int, 1–200 | 100 | Max entries returned |
+| `before` | string, ≤ 128, `^\d{1,12}\.[0-9a-f]{16}$` | – | A `next_cursor` from an earlier page: the next **older** page |
+| `after` | string, ≤ 64, `^[0-9a-f]{16}(-\d{1,6})?$` | – | An entry `id`: only entries **newer** than it (live tail) |
+
+The cursor is `"<head index>.<entry id>"` and is minted by the server; treat it
+as opaque. An entry `id` is the first 16 hex characters of the SHA-1 of the
+entry's bytes, with a `-n` suffix on byte-identical repeats within one response,
+so it survives the head being trimmed between requests.
+
+**422** for an unknown `service` or `level`, a `limit` outside 1–200, a `query`
+over 200 characters, a `request_id`, `before` or `after` that fails its pattern,
+and for `before` and `after` together (`"Pass either before or after, not
+both."`).
+
+**Response** (`AdminLogsResponse`, `server/schemas/admin_logs.py`):
+
+| Field | Meaning |
+| :--- | :--- |
+| `status` | `connected`, `empty`, `unconfigured` or `error` (below) |
+| `detail` | One of the fixed strings below when `status` is `error` or `unconfigured`, else `null` |
+| `key` | Always `logs:list` |
+| `total_buffered` | Entries in the list now |
+| `scanned` | Entries examined for this response |
+| `oldest_scanned_at` | Timestamp of the oldest examined entry that has one |
+| `has_more` | Older entries exist beyond the oldest one examined |
+| `next_cursor` | Pass as `before` for the next older page; `null` when `has_more` is false |
+| `gap` | Live tail only (see below) |
+| `summary` | Newest page only: `[{service, warnings, errors}]` over the newest 1,000 entries, unfiltered; `errors` counts `ERROR` plus `CRITICAL` |
+| `summary_scanned` | Entries the summary was counted over |
+| `logs` | `[{id, timestamp, service, level, message, host, request_id, raw}]`, newest first. `timestamp` is the source's own time or `null`; `message` and `raw` are redacted (bearer tokens, `Authorization` headers, password/token/secret/cookie values, AWS key ids), and `raw` drops journald noise fields |
+
+| `status` | When | `detail` |
+| :--- | :--- | :--- |
+| `connected` | The list has entries | `null` |
+| `empty` | The list is empty or absent | `null` |
+| `unconfigured` | `LOGS_REDIS_URL=off` | `"Log store is switched off (LOGS_REDIS_URL=off)."` |
+| `error` | The store could not answer | `"Log store unreachable."`, `"Log store timed out."`, `"Log store rejected the credentials."` or `"Log store returned an error."` |
+
+A store failure is a 200 with `status: "error"`, never a 5xx, and the `detail`
+strings are fixed so a failure cannot echo the URL, host or a credential.
+
+**`gap`** is set on an `after` request when the client's view has a hole that
+prepending cannot fill: either the `after` entry was not found within the 5,000
+entries the request may examine, or more new entries matched than `limit`
+holds. Either way the client reloads the newest page. A `before` cursor whose
+anchor has been trimmed away returns no entries and no cursor.
+
+**Errors:** 401 without a token, 403 for anyone but the configured admin, 422
+as above, and **429** (`"Too many log requests. Try again in a minute."`) past
+the route's dedicated budget of 120 requests per minute per IP
+(`ADMIN_LOGS_PATHS` in `server/middlewares/rate_limit.py`, under either mount
+prefix and outside the general bucket): live tail polls every 3 s and each
+request may scan 5,000 entries.
+
 ## Site theme
 
 The site default theme (ADR-033): the admin's palette and light/dark mode, worn
@@ -1414,6 +1492,7 @@ endpoint in the left column exists on the backend.
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
+| `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
 | `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |

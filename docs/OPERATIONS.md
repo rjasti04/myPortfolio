@@ -359,6 +359,36 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | Smoke test | Apache routing, the `/api` prefix and the landed `sw.js` are properties of the deployed site |
 | Rollback + confirmation | Recovers the host |
 
+### Deploy the Vector config by hand
+
+The admin Logs tab reads a Valkey list, `logs:list`, that Vector fills from
+journald (`fastapi.service`, `httpd.service`, `hunter-worker.service`) and the
+httpd and Alembic log files. `deploy/vector/vector.yaml` is host configuration:
+the deploy workflow never ships it, and CI has no `vector` binary, so its VRL
+is checked only on the host. A typo there stops log shipping entirely, so
+validate before you restart:
+
+```bash
+sudo cp deploy/vector/vector.yaml /etc/vector/vector.yaml
+sudo vector validate /etc/vector/vector.yaml
+sudo systemctl restart vector
+
+# Entries are arriving, and the newest one (the tail) looks right
+valkey-cli LLEN logs:list
+valkey-cli LRANGE logs:list -1 -1
+```
+
+Vector's redis sink appends with `rpush`, so the newest entry is the tail; the
+config states the method rather than relying on Vector's default, because the
+API reads from the tail. Vector cannot trim a list, so retention is the API's
+job: the `log-trimmer` lifespan task runs `LTRIM logs:list -N -1` every
+`LOGS_TRIM_INTERVAL_SECONDS` and keeps the newest `LOGS_MAX_ENTRIES`
+(`docs/CONFIGURATION.md#admin-logs`). With the API stopped the list grows
+unbounded until it starts again.
+
+The owner chose Vector over Fluent Bit on 2026-11-03; `deploy/fluent-bit/` has
+been removed, and `tests/backend/test_admin_logs.py` fails if it comes back.
+
 ---
 
 ## Failure behaviour
@@ -459,6 +489,7 @@ touches them:
 | `GET /api/hunter/automation/status` | Staff only. `worker_enabled`, and `worker_online`, true while the worker has pinged the broker within the last 60 s, with `last_ping_at` |
 | `journalctl -u hunter-worker.service` | The browser worker's log: ids, job kinds, outcomes and reason codes, never an answer, a mailed code, a URL's query string or a lease token |
 | `client_error` events | Client-side exceptions, forwarded through the analytics pipeline into `user_activity_events` |
+| `/admin` → Logs tab | Configured admin only. The newest `LOGS_MAX_ENTRIES` journald and log-file lines from the Valkey buffer, filterable by service, level, text and request id, with a live tail (`GET /admin/logs`) |
 
 **Pipeline health rules of thumb**
 
@@ -885,6 +916,10 @@ Quick command reference for manually launching, stopping, restarting, inspecting
 | **Restart** | Hunter worker (`systemd`) | `sudo systemctl restart hunter-worker` *(SIGTERM first; see [Stopping or restarting the worker](#stopping-or-restarting-the-worker))* |
 | **Live logs** | Hunter worker (`systemd`) | `sudo journalctl -u hunter-worker.service -f` |
 | **Re-read the unit** | Hunter worker (`systemd`) | `sudo systemctl daemon-reload && sudo systemctl restart hunter-worker` *(after changing the unit or a drop-in; a deploy does not)* |
+| **Status** | Vector (`systemd`) | `sudo systemctl status vector` |
+| **Validate config** | Vector (`systemd`) | `sudo vector validate /etc/vector/vector.yaml` *(before every restart; see [Deploy the Vector config by hand](#deploy-the-vector-config-by-hand))* |
+| **Restart** | Vector (`systemd`) | `sudo systemctl restart vector` |
+| **Buffer depth** | Valkey (`logs:list`) | `valkey-cli LLEN logs:list` |
 
 ---
 

@@ -407,7 +407,32 @@ HUNTER_MS_REDIRECT_URI = _env_text(
 )
 HUNTER_MS_AUTHORITY = _env_text("HUNTER_MS_AUTHORITY", "common")
 
-# Valkey / Redis URL for centralized log aggregation and admin monitoring.
-# Default to redis://127.0.0.1:6379/0; if unconfigured/unreachable, log_service handles graceful fallback.
+# --- Admin Logs tab -----------------------------------------------------------
+# The Valkey list Vector appends to (`logs:list`). `redis://` or `rediss://`
+# (TLS, certificate verified); a password or `user:password` sends AUTH and a
+# path `/n` selects db n. `off`, in any case, switches the tab and the trimmer
+# off, so a host without Valkey reports "unconfigured" instead of an outage.
 LOGS_REDIS_URL = _env_text("LOGS_REDIS_URL") or _env_text("REDIS_URL", "redis://127.0.0.1:6379/0")
+LOGS_ENABLED = LOGS_REDIS_URL.lower() != "off"
+# Vector cannot trim a list, so the API's trimmer keeps the newest N entries.
+# The floors stop a typo from emptying the buffer or hammering Valkey.
+LOGS_MAX_ENTRIES = max(_env_int("LOGS_MAX_ENTRIES", 50_000), 1_000)
+LOGS_TRIM_INTERVAL_SECONDS = max(_env_int("LOGS_TRIM_INTERVAL_SECONDS", 60), 10)
+
+
+def _env_seconds(name: str, default: float) -> float:
+    """A positive number of seconds; fractions allowed, unlike `_env_int`."""
+    raw = _env_text(name, str(default)) or str(default)
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a number of seconds") from exc
+    if not value > 0:
+        raise RuntimeError(f"{name} must be greater than zero")
+    return value
+
+
+# One deadline over connect, AUTH and every read of a request, so a store that
+# accepts and never answers costs the admin this long, not a hung tab.
+LOGS_REDIS_TIMEOUT_SECONDS = _env_seconds("LOGS_REDIS_TIMEOUT_SECONDS", 2.0)
 
