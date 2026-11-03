@@ -31,11 +31,12 @@ import { createOverview } from "./admin-overview.js";
 import { createVisitors } from "./admin-visitors.js";
 import { createUsers } from "./admin-users.js";
 import { createTheme } from "./admin-theme.js";
+import { createLogs } from "./admin-logs.js";
 import { el, icon } from "./admin-ui.js";
 import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
-const TABS = ["overview", "visitors", "users", "theme"];
-const ADMIN_ONLY_TABS = new Set(["users", "theme"]);
+const TABS = ["overview", "visitors", "users", "theme", "logs"];
+const ADMIN_ONLY_TABS = new Set(["users", "theme", "logs"]);
 // Tabs whose figures depend on the reporting window.
 const WINDOWED_TABS = new Set(["overview", "visitors"]);
 
@@ -48,9 +49,9 @@ let customRange = null;
 let datePicker = null;
 let tabs = null;
 // The window each tab last loaded for; null means "not loaded since reset".
-const loadedFor = { overview: null, visitors: null, users: null, theme: null };
+const loadedFor = { overview: null, visitors: null, users: null, theme: null, logs: null };
 // When each tab last painted, for the "Updated" line beside the refresh.
-const loadedAt = { overview: null, visitors: null, users: null, theme: null };
+const loadedAt = { overview: null, visitors: null, users: null, theme: null, logs: null };
 let menuListeners = null;
 // Set when a tab's own request was refused. The gate then asks /auth/me again:
 // a revoked role reads as denied, and a role the API still reports but the
@@ -87,6 +88,7 @@ function getTabs() {
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
       theme: createTheme($("admin-panel-theme"), { onDenied }),
+      logs: createLogs($("admin-panel-logs"), { onDenied }),
     };
   }
   return tabs;

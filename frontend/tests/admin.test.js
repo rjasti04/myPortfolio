@@ -124,7 +124,7 @@ describe('Admin page', () => {
 
     assert.equal(visible('admin-state-content'), true);
     assert.equal(visible('admin-tabs'), true);
-    for (const tab of ['overview', 'visitors', 'users', 'theme']) {
+    for (const tab of ['overview', 'visitors', 'users', 'theme', 'logs']) {
       assert.equal(visible(`admin-tab-${tab}`), true, tab);
     }
     assert.match($('admin-role-badge').textContent, /Admin/);
@@ -199,6 +199,7 @@ describe('Admin page', () => {
     assert.equal(visible('admin-tab-visitors'), true);
     assert.equal(visible('admin-tab-users'), false);
     assert.equal(visible('admin-tab-theme'), false, 'the Theme tab is admin-only (R10)');
+    assert.equal(visible('admin-tab-logs'), false, 'the Logs tab is admin-only');
     assert.equal(visible('admin-panel-overview'), true, 'an admin-only hash falls back to the overview');
     assert.match($('admin-role-badge').textContent, /Superuser/);
     assert.equal(paths().some((path) => path.endsWith('/ip-activity')), false, 'visitors loads only when opened');
@@ -262,7 +263,7 @@ describe('Admin page', () => {
     assert.equal($('admin-tab-visitors').tabIndex, 0);
     assert.equal($('admin-tab-overview').tabIndex, -1);
     key('End');
-    assert.equal(document.activeElement, $('admin-tab-theme'), 'Theme is the last tab (R10)');
+    assert.equal(document.activeElement, $('admin-tab-logs'), 'Logs is the last tab');
     key('ArrowRight');
     assert.equal(document.activeElement, $('admin-tab-overview'));
     await settle();

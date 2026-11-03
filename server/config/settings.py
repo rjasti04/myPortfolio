@@ -406,3 +406,8 @@ HUNTER_MS_REDIRECT_URI = _env_text(
     "HUNTER_MS_REDIRECT_URI", "https://rjasti.com/api/hunter/mail/oauth/microsoft/callback"
 )
 HUNTER_MS_AUTHORITY = _env_text("HUNTER_MS_AUTHORITY", "common")
+
+# Valkey / Redis URL for centralized log aggregation and admin monitoring.
+# Default to redis://127.0.0.1:6379/0; if unconfigured/unreachable, log_service handles graceful fallback.
+LOGS_REDIS_URL = _env_text("LOGS_REDIS_URL") or _env_text("REDIS_URL", "redis://127.0.0.1:6379/0")
+

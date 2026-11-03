@@ -19,7 +19,7 @@ tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
 ```bash
-grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 136 headings, ~1,500 tokens
+grep -n '^#\{2,3\} ' docs/JAVASCRIPT.md   # 137 headings, ~1,500 tokens
 sed -n '284,298p' docs/JAVASCRIPT.md      # just the module you are touching
 ```
 
@@ -32,7 +32,7 @@ whole doc only when you genuinely need all of it.
 | `docs/API.md` | ~32,000 | adding or modifying a FastAPI route, or calling one from the client | `grep -n '^### ' docs/API.md` (54 endpoint sections) |
 | `docs/BACKEND.md` | ~24,000 | changing anything under `server/` - it is the package-by-package reference | `grep -n '^#\{2,3\} '` (37 headings) |
 | `docs/DATABASE.md` | ~17,000 | changing a model, an index, or writing a migration | `grep -n '^#\{2,3\} '` (23 headings) |
-| `docs/JAVASCRIPT.md` | ~51,000 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (120 module sections) |
+| `docs/JAVASCRIPT.md` | ~51,000 | adding or refactoring a frontend ES module | `grep -n '^### ' docs/JAVASCRIPT.md` (121 module sections) |
 | `docs/FRONTEND.md` | ~18,000 | touching `index.html`, the CSS, the service worker, the fonts, or the build | `grep -n '^#\{2,3\} '` (23 headings) |
 | `docs/DESIGN.md` | ~6,000 | adding a colour, a size, a duration or an easing to the stylesheet - it is the token contract, not the plumbing | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/CONFIGURATION.md` | ~12,000 | adding or interpreting an environment variable | `grep -n '^## '` (17 headings), or just grep the variable name |
