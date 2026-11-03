@@ -62,7 +62,7 @@ Two conventions are worth internalising:
 168 lines. Constructs the app, the middleware stack and the lifespan.
 
 **Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules seven
-background tasks and up to two more:
+background tasks and up to three more:
 
 | Task | Function | Starts |
 | :--- | :--- | :--- |
@@ -73,6 +73,7 @@ background tasks and up to two more:
 | `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | Only when `HUNTER_WORKER_ENABLED` is true |
 | `hunter-broker` | `broker.serve` | Only when `HUNTER_BROKER_SOCKET` is set |
+| `log-trimmer` | `log_service.run_log_trimmer` | Unless `LOGS_REDIS_URL=off`: keeps the newest `LOGS_MAX_ENTRIES` of `logs:list`, since Vector cannot trim |
 
 On shutdown it cancels them, flushes the remaining write buffer via
 `save_batch()`, awaits in-flight fire-and-forget tasks via
@@ -291,6 +292,14 @@ The site default theme's bodies (ADR-033). `SiteThemeIn` takes `mode`
 lower-cases: nothing else may reach a CSS custom property. `SiteThemeOut` adds
 `updated_at`; `NoSiteTheme` is the `{"theme": null}` answer when no row exists.
 
+### `admin_logs.py`
+
+The Logs tab's response (`docs/API.md` "Admin logs"). `LogItem` (id, timestamp,
+service, level, redacted message, host, request id, redacted `raw`),
+`ServiceSummary` (warnings and errors per service) and `AdminLogsResponse`,
+whose `status` is `connected`, `empty`, `unconfigured` or `error`. The query
+parameters are validated in the route, not here.
+
 ### `hunter.py`, `hunter_automation.py`, `hunter_discovery.py`, `hunter_export.py`, Phase 3's five and `hunter_ai.py`
 
 Hunter's bodies, split by route module. `hunter.py` holds the bounded request
@@ -334,6 +343,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
 | `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert |
+| `admin_log_routes.py` | `/admin/logs` | `Admin log monitoring` | `GET /admin/logs`, `require_admin`. Validates the query against fixed patterns for the cursor (`before`) and entry id (`after`), refuses both together (422), and hands the rest to `log_service.get_admin_logs` |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 39 paths: `router` (37) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 12 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation` and `PUT /portal-automation/autonomous`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 4 paths, all `require_superuser`: `GET /discovery/status`, `POST /searches/{search_id}/poll-now` (202), and the boards a user follows, `POST /boards` (`board_registry.add_board`) and `PATCH /boards/{board_id}` (`board_registry.set_muted`) |
@@ -540,6 +550,37 @@ ratchet the reported queue upward.
 k-anonymity: only the first 5 characters of the SHA-1 hash leave the process.
 5-second timeout, and **fails open** (returns `False`) if HIBP is unreachable,
 so an outage there does not block password changes.
+
+### `log_service.py` (905 lines)
+
+The admin Logs tab's reader and the buffer's trimmer. Vector appends journald
+and log-file lines to the Valkey list `logs:list` with `RPUSH`, so the newest
+entry is at the tail. `get_admin_logs()` reads backwards from the tail in
+200-entry chunks, examining at most 5,000 entries a request (`SCAN_BUDGET`),
+and serves three reads: the newest page plus a per-service warning/error
+summary over the newest 1,000; an older page from a `before` cursor
+(`"<head index>.<id>"`, re-found within 2,000 entries if the head was trimmed
+since); and entries newer than an `after` id for live tail, flagging `gap` when
+the anchor is not found or more arrived than `limit`. Each entry's id is a
+SHA-1 prefix of its bytes. Normalization - service, level, timestamp,
+structlog fields, journald noise stripped from `raw` - happens here rather than
+in Vector's VRL, so it applies to entries already buffered; a record that
+fails to parse is skipped, never fatal. Messages and `raw` are redacted
+(bearer tokens, `Authorization` headers, password/token/secret/cookie values,
+AWS key ids).
+
+The RESP client is hand-rolled on asyncio streams (`redis://` or `rediss://`
+with a verified certificate, `AUTH` and `SELECT` from the URL, `MULTI`/`EXEC`
+for a consistent `LLEN` + `LRANGE`), because `redis-py` would be a new
+hash-pinned dependency (ADR-021). One `LOGS_REDIS_TIMEOUT_SECONDS` deadline
+covers a whole request. Every failure maps to one of four fixed `detail`
+strings, so neither the response nor the log line can carry the URL or a
+credential; `LOGS_REDIS_URL=off` answers `unconfigured`.
+
+`run_log_trimmer()` is the `log-trimmer` lifespan task: `LTRIM logs:list -N -1`
+every `LOGS_TRIM_INTERVAL_SECONDS`, warning once per outage and once on
+recovery so its own warnings do not flood the buffer. Like the rate limiter it
+assumes one API instance (ADR-012).
 
 ### `notification_service.py` (202 lines)
 
@@ -829,7 +870,7 @@ hot event-ingest path.
 | :--- | :--- |
 | `request_id.py` | Sets `scope["request_id"]` and appends `X-Request-ID` |
 | `body_size.py` | 413 on an oversized `Content-Length`, and again mid-stream via a wrapped `receive` that raises `BodyTooLargeError` |
-| `rate_limit.py` | Four sliding windows (chat / contact / auth / general) keyed by `_rate_bucket(client IP)` - the address for IPv4, the /64 for IPv6 - with `_normalise_path` stripping the `/api` mount prefix; 1-in-100 probabilistic pruning bounds memory. No-op when `TESTING=true` |
+| `rate_limit.py` | Sliding windows (chat / contact / auth / username check / admin logs at 120/min / general) keyed by `_rate_bucket(client IP)` - the address for IPv4, the /64 for IPv6 - with `_normalise_path` stripping the `/api` mount prefix; 1-in-100 probabilistic pruning bounds memory. No-op when `TESTING=true` |
 | `server_timing.py` | Appends `Server-Timing: app;dur=<ms>` measuring handler time only; left off `/auth/*`, where it would time an enumeration attack |
 
 ---

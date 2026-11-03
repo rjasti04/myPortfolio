@@ -88,7 +88,15 @@ function getTabs() {
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
       theme: createTheme($("admin-panel-theme"), { onDenied }),
-      logs: createLogs($("admin-panel-logs"), { onDenied }),
+      logs: createLogs($("admin-panel-logs"), {
+        onDenied,
+        // Live tail repaints without going through loadTab, so it stamps
+        // "Updated" itself.
+        onUpdate: () => {
+          loadedAt.logs = new Date();
+          if (activeTab === "logs") showUpdated();
+        },
+      }),
     };
   }
   return tabs;
@@ -246,7 +254,8 @@ function allowedTabs() {
 }
 
 function tabFromHash() {
-  const name = window.location.hash.replace(/^#/, "");
+  // `#logs?service=httpd` names the tab before the `?`; the rest is the tab's own.
+  const name = window.location.hash.replace(/^#/, "").split("?")[0];
   return allowedTabs().includes(name) ? name : "overview";
 }
 
@@ -319,8 +328,14 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
     }
   }
   showUpdated();
-  if (updateHash && window.location.hash !== `#${name}`) {
-    window.history.replaceState(null, "", name === "overview" ? window.location.pathname : `#${name}`);
+  if (updateHash) {
+    // A tab may keep its own state after the name (Logs keeps its filters),
+    // so compare whole hashes built the same way rather than the bare name.
+    const suffix = name === "overview" ? "" : getTabs()[name].hashSuffix?.() || "";
+    const wanted = name === "overview" ? "" : `#${name}${suffix}`;
+    if (window.location.hash !== wanted) {
+      window.history.replaceState(null, "", name === "overview" ? window.location.pathname : wanted);
+    }
   }
   return loadTab(name);
 }

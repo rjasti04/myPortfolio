@@ -5,6 +5,7 @@ nothing, and therefore inert at runtime.
 """
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -13,6 +14,8 @@ from server.config import bedrock as bedrock_config
 from server.config import settings
 from server.middlewares.body_size import BodySizeLimitMiddleware
 from server.middlewares.rate_limit import (
+    ADMIN_LOGS_PATHS,
+    ADMIN_LOGS_RATE_LIMIT_PER_MINUTE,
     AUTH_RATE_LIMITED_PATHS,
     CHAT_RATE_LIMITED_PATHS,
     RateLimitMiddleware,
@@ -314,6 +317,45 @@ def test_raising_the_general_budget_did_not_loosen_the_strict_ones():
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR == 5
     assert settings.CHAT_RATE_LIMIT_PER_MINUTE < limiter.max_requests
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR < limiter.max_requests
+
+
+@pytest.mark.asyncio
+async def test_admin_logs_budget():
+    """Live tail polls every 3 s and each request may scan 5,000 entries, so
+    the Logs tab has its own 120/min - under either mount prefix, and outside
+    the general bucket, which a general limit of 3 proves here."""
+    assert ADMIN_LOGS_RATE_LIMIT_PER_MINUTE == 120
+    assert {"/admin/logs", "/admin/logs/"} <= ADMIN_LOGS_PATHS
+    limiter = RateLimitMiddleware(app=_downstream, max_requests=3)
+
+    for i in range(ADMIN_LOGS_RATE_LIMIT_PER_MINUTE):
+        path = "/api/admin/logs" if i % 2 else "/admin/logs"
+        assert await _send(limiter, "203.0.113.7", path) == 200
+    assert await _send(limiter, "203.0.113.7", "/admin/logs") == 429
+    assert await _send(limiter, "203.0.113.7", "/api/admin/logs") == 429
+
+    sent: list[dict] = []
+
+    async def _capture(message):
+        sent.append(message)
+
+    previous = os.environ.pop("TESTING", None)
+    try:
+        await limiter(
+            {"type": "http", "method": "GET", "path": "/api/admin/logs", "headers": [], "client": ("203.0.113.7", 51000)},
+            _receive_nothing,
+            _capture,
+        )
+    finally:
+        if previous is not None:
+            os.environ["TESTING"] = previous
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    assert json.loads(body) == {"detail": "Too many log requests. Try again in a minute."}
+
+    # The general bucket never saw that traffic, and another client is untouched.
+    for _ in range(3):
+        assert await _send(limiter, "203.0.113.7", "/sessions") == 200
+    assert await _send(limiter, "198.51.100.4", "/admin/logs") == 200
 
 
 def test_chat_and_auth_budgets_are_tracked_separately():

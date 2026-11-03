@@ -1,5 +1,9 @@
 # Vector Configuration for EC2 Log Ingestion to Valkey / Redis
 # /etc/vector/vector.yaml
+#
+# Deployed by hand. CI has no `vector` binary, so the VRL below is never
+# validated here: run `vector validate /etc/vector/vector.yaml` on the host
+# before restarting Vector, or a typo stops log shipping entirely.
 
 sources:
   # 1. FastAPI and HTTPD journald logs
@@ -8,6 +12,7 @@ sources:
     include_units:
       - fastapi.service
       - httpd.service
+      - hunter-worker.service
 
   # 2. Apache & Alembic File Logs
   file_logs:
@@ -25,13 +30,17 @@ transforms:
       - journal
       - file_logs
     source: |
-      .timestamp = now()
+      # Keep the source's own time (journald's, for journal entries); only an
+      # entry that arrives without one is stamped with the time Vector read it.
+      if !exists(.timestamp) { .timestamp = now() }
       .host = get_hostname!()
       if !is_null(._SYSTEMD_UNIT) {
         if ._SYSTEMD_UNIT == "fastapi.service" {
           .service = "fastapi"
         } else if ._SYSTEMD_UNIT == "httpd.service" {
           .service = "httpd"
+        } else if ._SYSTEMD_UNIT == "hunter-worker.service" {
+          .service = "worker"
         } else {
           .service = "system"
         }
@@ -57,6 +66,12 @@ sinks:
     url: redis://127.0.0.1:6379
     key: logs:list
     data_type: list
+    # Appends, so the newest entry is the tail. Stated rather than left to
+    # Vector's default: the API reads from the tail and trims the head
+    # (`LTRIM logs:list -N -1`), and switching to lpush would interleave two
+    # orders in the one list.
+    list_option:
+      method: rpush
     encoding:
       codec: json
 

@@ -307,7 +307,17 @@ const SKIP_DIRS = new Set(["tests"]);
    2026-11-01-admin-logs-elasticache R7-R9): the admin-only Logs tab
    (admin-logs.js, loads only on /admin). Measured 461.2 KiB.
    Same rule: 464 KiB. CSS stays inside 350. */
-const BUDGETS_KIB = { js: 464, css: 350 };
+/* JS raised 464 -> 476 and CSS 350 -> 356 for the Logs tab's revision 2
+   (2026-11-03, spec 2026-11-01-admin-logs-elasticache R16-R29). Both are
+   admin-only: admin-logs.js and admin.css load on /admin and nowhere else.
+   admin-logs.js gained live-tail deltas, request ordering, held entries,
+   paging, request drill-down, the summary bar, copy actions and filters in
+   the hash (+10.2 KiB). The Logs CSS block was rescoped (it had restyled
+   the Users and Visitors tabs) and given its phone layout (+1.3 KiB, after
+   folding the alert and summary colours into one --log-ink token). Measured
+   471.4 KiB JS, 350.8 KiB CSS. Same rule (round up to the next 2 KiB, plus
+   4 KiB): 476 and 356. */
+const BUDGETS_KIB = { js: 476, css: 356 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

@@ -269,6 +269,33 @@ describe('Admin page', () => {
     await settle();
   });
 
+  it('opens Logs from #logs?…, and keeps its filters in the hash across tab switches', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    const base = staff('admin');
+    const emptyLogs = {
+      status: 'connected', key: 'logs:list', total_buffered: 0, scanned: 0, has_more: false,
+      next_cursor: null, gap: false, summary: [], summary_scanned: 0, logs: [],
+    };
+    respond = (url) => (url.pathname.endsWith('/admin/logs') ? ok(emptyLogs) : base(url));
+    dom.window.history.replaceState(null, '', '/admin#logs?service=httpd&level=ERROR');
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-panel-logs'), true, 'the query does not stop the hash naming the tab');
+    assert.equal(dom.window.location.hash, '#logs?service=httpd&level=ERROR', 'selecting Logs kept the query');
+    const logsCall = calls.find((url) => url.pathname.endsWith('/admin/logs'));
+    assert.equal(logsCall.searchParams.get('service'), 'httpd');
+    assert.equal(logsCall.searchParams.get('level'), 'ERROR');
+
+    $('admin-tab-overview').click();
+    await settle();
+    assert.equal(dom.window.location.hash, '');
+    $('admin-tab-logs').click();
+    await settle();
+    assert.equal(dom.window.location.hash, '#logs?service=httpd&level=ERROR', 'coming back restores the filters in the URL');
+  });
+
   it('reloads the open tab for a new reporting window', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
     respond = staff('admin');

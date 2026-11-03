@@ -301,6 +301,7 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 | Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
 | Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
 | Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (12/min) | The only endpoint that spends money per call and takes no authentication |
+| Admin logs budget | 120/min per client (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`) | `GET /admin/logs` is admin-only, but each request may scan 5,000 buffered entries and live tail polls every 3 s; its own bucket keeps that out of, and bounded apart from, the general budget |
 | General budget | `RATE_LIMIT_PER_MINUTE` (1000/min) per client | Everything else |
 | Free-message cap | `CHAT_FREE_MESSAGE_LIMIT` (6) | Unlimited anonymous inference. The browser enforced this first; the server now does too, because calling the API directly bypassed it entirely |
 | Bedrock concurrency | `CHAT_MAX_CONCURRENCY` (4) | Unbounded parallel inference. `/chat/summarize` takes a slot too — it once took none and could drive concurrency straight past the cap |
@@ -526,6 +527,7 @@ Structured JSON via structlog, with `request_id` on every line.
 | Analytics click tracking records shape, not content | tag name, whether an id exists, link origin — not text or href |
 | A deleted account is deleted | `auth_service.run_account_purger` — 30 days after deletion the row and everything cascading from it goes. "Scheduled for deletion" used to delete nothing |
 | An account's chat history leaves the browser at sign-out | `chat.js` `dropForeignSessions()` — rows are tagged with the owning account; anonymous conversations stay |
+| Log lines shown in the admin Logs tab are redacted server-side, before serialization | `log_service.sanitize_text` / `sanitize_data`: whole `Authorization`/`Cookie` values, bearer tokens, bare JWTs, AWS key ids, and password/token/secret/api-key values and keys, applied to the message, host and `raw` alike. It is pattern redaction, so a secret in an unrecognised shape can still show. The API's own lines also pass `redact_registered_secrets` before they are written; the Hunter worker's (`hunter-worker.service`, shipped by Vector since 2026-11-03) and httpd's do not, so the patterns are their only filter. Admin-only (`require_admin`) |
 
 The `robots.txt` disallows `/api/`.
 

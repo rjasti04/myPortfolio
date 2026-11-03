@@ -13,6 +13,9 @@ this is the exhaustive list.
 - [Server-sent events](#server-sent-events)
 - [Multi-instance fan-out](#multi-instance-fan-out)
 - [Outbound email](#outbound-email)
+- [Admin access](#admin-access)
+- [Admin logs](#admin-logs)
+- [Contact form](#contact-form)
 - [Hunter](#hunter)
 - [Logging and test mode](#logging-and-test-mode)
 - [AWS credentials](#aws-credentials)
@@ -113,7 +116,7 @@ choose its own rate-limit bucket.
 | :--- | ---: | :--- |
 | `MAX_BODY_BYTES` | `1048576` | Request body ceiling; over it → **413** |
 | `MAX_STREAMS_PER_SESSION` | `2` | Concurrent SSE connections one analytics session may hold; over it → **429** |
-| `RATE_LIMIT_PER_MINUTE` | `1000` | General budget, **per client IP**, for everything that is not chat, auth or contact; over it → **429** |
+| `RATE_LIMIT_PER_MINUTE` | `1000` | General budget, **per client IP**, for everything that is not chat, auth, contact or admin logs; over it → **429** |
 
 `RATE_LIMIT_PER_MINUTE` covers the analytics session, event and dashboard
 routes. It was a hardcoded `60`, which the activity dashboard alone could
@@ -126,6 +129,8 @@ not inference, so the budget only has to stop a runaway client.
 The three endpoints that need a tight bound keep their own and are **not**
 affected by this number — `CHAT_RATE_LIMIT_PER_MINUTE` (12), the hardcoded 5/min
 on the credential-guessing auth routes, and `CONTACT_RATE_LIMIT_PER_HOUR` (5).
+`GET /admin/logs` likewise has a hardcoded 120/min of its own
+(`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), sized for a 3-second live tail.
 Raising any of those trades away a cost or brute-force control, so they are
 deliberately separate knobs.
 
@@ -267,6 +272,28 @@ required. The default is safe to ship because the match needs a *verified*
 account: registering the address without access to its inbox resolves to
 `user`. After a deploy with neither variable set, that address is the admin in
 every environment, staging included.
+
+---
+
+## Admin logs
+
+The admin page's Logs tab (`GET /admin/logs`, `docs/API.md` "Admin logs") reads
+the Valkey list `logs:list` that Vector appends to (`deploy/vector/vector.yaml`,
+`docs/OPERATIONS.md#deploy-the-vector-config-by-hand`). All four are read in
+`server/config/settings.py`.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `LOGS_REDIS_URL` | `REDIS_URL`, else `redis://127.0.0.1:6379/0` | The Valkey/Redis store. `redis://` or `rediss://` (TLS, certificate verified). A password or `user:password` in the URL sends `AUTH`; a path `/n` selects database *n*. `AUTH` travels in clear over `redis://`, so a store anywhere but loopback (ElastiCache, say) should be `rediss://`. `off`, in any case, switches the Logs tab and the trimmer off: the route answers `status: "unconfigured"` instead of reporting an outage. Unset or empty falls back to `REDIS_URL`, then to the default |
+| `LOGS_MAX_ENTRIES` | `50000` | Entries the `log-trimmer` lifespan task keeps (`LTRIM logs:list -N -1`, the newest *N*). Floor **1000**: a smaller value is raised to it |
+| `LOGS_TRIM_INTERVAL_SECONDS` | `60` | Seconds between trims. Floor **10** |
+| `LOGS_REDIS_TIMEOUT_SECONDS` | `2.0` | One deadline over connect, `AUTH` and every read of a request (fractions allowed). Must be a number greater than zero, or the API refuses to start |
+
+Vector's redis sink can append but not trim, which is why retention lives in the
+API. The trimmer assumes a single API instance, like the rate limiter
+(ADR-012). A store failure never surfaces its URL, host or credentials: the
+route returns one of four fixed `detail` strings, and the trimmer logs once per
+outage and once on recovery.
 
 ---
 

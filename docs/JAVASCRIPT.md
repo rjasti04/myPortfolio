@@ -126,7 +126,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (510 lines)
+### `admin.js` (525 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -150,16 +150,20 @@ keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
 the admin page wears the site default theme like the SPA.
 
-Four ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
+Five ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
 reporting-window control and a refresh button: Overview and Visitors for both
-roles, Users and Theme for the admin alone (`ADMIN_ONLY_TABS`); a superuser
-never sees the Theme tab or its panel. Only `WINDOWED_TABS` are passed the
-reporting window - Users and Theme load without one. Each tab loads when
+roles, Users, Theme and Logs for the admin alone (`ADMIN_ONLY_TABS`); a superuser
+never sees those tabs or their panels. Only `WINDOWED_TABS` are passed the
+reporting window - Users, Theme and Logs load without one. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
-painted is shown beside that button. The open tab is kept in the hash with
-`replaceState`. The API enforces the same boundary on every route. On a tab
-that is not windowed (Users, Theme) the window control is concealed, not removed:
+painted is shown beside that button. Logs' live tail repaints outside
+`loadTab`, so its `onUpdate` hook stamps that time itself. The open tab is kept
+in the hash with `replaceState`. `tabFromHash()` reads the tab name before any
+`?`, so `#logs?service=httpd` opens Logs, and `selectTab()` appends the tab's own
+`hashSuffix()` (Logs keeps its filters there) and compares whole hashes, so
+switching tabs and back keeps the filters. The API enforces the same boundary on
+every route. On a tab that is not windowed (Users, Theme, Logs) the window control is concealed, not removed:
 `admin-window--concealed` (`visibility: hidden`) plus `inert`, so the row keeps
 its width and the tab strip does not jump. The Overview gets
 `canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
@@ -259,17 +263,6 @@ beside a colour picker that stays in step. A preview of the page's current mode
 and three swatches repaint from the derived palette (`getDerivedPalette`); colours
 reach CSS only after the hex check, and every string goes in through `textContent`.
 
-### `admin-logs.js` (387 lines)
-
-`createLogs(root, {onDenied})` - the admin-only Logs tab over
-`GET /admin/logs`: operational service and kernel events streamed through Valkey/Redis
-with service filters (`all`, `fastapi`, `httpd`, `alembic`, `system`), severity levels
-(`ALL`, `INFO`, `WARNING`, `ERROR`), and real-time substring search. A live-tail toggle button
-automatically polls every 3 seconds with an animated status indicator. Log lines render in a
-monospace terminal viewport with color-coded severity borders and service badges. Clicking any
-entry with metadata toggles an expandable JSON drawer. Strictly zero `innerHTML`: all message
-strings, timestamps, and headers are set through `textContent` and `el(...)`.
-
 **Randomize** rolls a new harmonious palette (`randomPalette`), fills and validates
 all three colour fields and pickers, updates the preview, and announces the new
 codes to `#admin-theme-status` without saving. **Save** refuses while a colour is invalid (toast, focus on the first bad field),
@@ -279,6 +272,58 @@ built-in** goes through `confirmAction()` and sends `DELETE`; a 404 counts as
 success. Both announce the outcome through `showToast` and update the local cache
 through `applySiteTheme`. A 401 or 403 on any request clears the tab and calls
 `onDenied`. Covered by `frontend/tests/admin-theme.test.js`.
+
+### `admin-logs.js` (849 lines)
+
+`createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
+the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the
+Valkey buffer Vector fills from journald and the httpd and Alembic logs.
+
+- **Persistent structure.** The header (title, one **Live tail** toggle with
+  `aria-pressed` and a static label, no in-tab refresh) and the toolbar
+  (service and level filter groups, the debounced 300 ms search box capped at
+  200 characters, the request-id pill, **Reset**) are built once per sign-in and
+  never rebuilt, so focus stays in the search box mid-word. Only the rows, the
+  summary and the footer repaint, and rows repaint incrementally: live tail
+  prepends, "Load older" appends, an expand toggles one drawer.
+- **Request sequencing.** Every newest-page request takes the next `seq` and
+  aborts the one in flight (`AbortController`); a response under an older
+  number - a filter changed, or the tab was cleared - is dropped unpainted.
+  `applyFilters()` drops the old cursor so a page is never continued under new
+  filters.
+- **Live tail.** Polls every 3 s with `after=<newest id>` and prepends what is
+  new. It asks for nothing while the panel is hidden behind another tab, the
+  document is hidden, or a foreground load is running. Failures keep the rows
+  on screen, show a notice and back off (3, 6, 12, then 30 s); `gap: true`
+  reloads the newest page. A 401 or 403 switches it off and calls `onDenied`.
+- **Holding new entries.** While the owner is reading - the console scrolled
+  more than 8 px down, or any drawer open - new entries wait behind an "N new
+  entries" button instead of shifting the list; clicking it, or closing the
+  last drawer, merges them.
+- **Load older.** `before=<next_cursor>` with the current filters, appended
+  below. The footer says how far the search reached ("searched the newest N of
+  M back to …"), and a filtered miss offers Load older to search further back.
+- **1,000-row cap.** The screen holds at most `MAX_ROWS` (1,000); past it the
+  oldest rows drop, the paging position goes with them and the footer says to
+  reload.
+- **Drill-down, summary, copy.** A row with a `request_id` has a filter button
+  that narrows to that request and shows a removable pill. The summary bar shows
+  the store's status and buffer depth, and turns each service's warning/error
+  count over the newest 1,000 entries into a one-click filter. Each row copies
+  its line; each drawer (host, request id, `raw` JSON) copies the entry as JSON.
+  Outcomes are announced through a `sr-only` status region.
+- **Hash filters.** `#logs?service=…&level=…&q=…&rid=…` is read once per
+  sign-in (invalid values ignored) and written back with `replaceState` while
+  Logs is the open tab; `hashSuffix()` gives `admin.js` the same suffix.
+- **States.** Skeleton rows under an already usable toolbar on first paint,
+  `aria-busy` on reloads, a retry card naming a failed request, and distinct
+  copy for the `error`, `unconfigured` and `empty` store statuses.
+- **No markup from log data.** Every message, host, request id and metadata
+  string reaches the DOM through `textContent` (`el(...)`), never `innerHTML`.
+
+`onUpdate` fires after every paint, including live-tail ones that bypass
+`admin.js`'s `loadTab`, so the page's "Updated" stamp stays current. Covered by
+`frontend/tests/admin-logs.test.js`.
 
 ### `app-logic.js` (46 lines)
 
