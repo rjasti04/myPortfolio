@@ -1,0 +1,62 @@
+# Vector Configuration for EC2 Log Ingestion to Valkey / Redis
+# /etc/vector/vector.yaml
+
+sources:
+  # 1. FastAPI and HTTPD journald logs
+  journal:
+    type: journald
+    include_units:
+      - fastapi.service
+      - httpd.service
+
+  # 2. Apache & Alembic File Logs
+  file_logs:
+    type: file
+    include:
+      - /var/log/httpd/access_log
+      - /var/log/httpd/error_log
+      - /var/log/alembic.log
+
+transforms:
+  # Format log records into clean JSON
+  format_logs:
+    type: remap
+    inputs:
+      - journal
+      - file_logs
+    source: |
+      .timestamp = now()
+      .host = get_hostname!()
+      if !is_null(._SYSTEMD_UNIT) {
+        if ._SYSTEMD_UNIT == "fastapi.service" {
+          .service = "fastapi"
+        } else if ._SYSTEMD_UNIT == "httpd.service" {
+          .service = "httpd"
+        } else {
+          .service = "system"
+        }
+      } else if !is_null(.file) {
+        file_str = string!(.file)
+        if contains(file_str, "httpd") {
+          .service = "httpd"
+        } else if contains(file_str, "alembic") {
+          .service = "alembic"
+        } else {
+          .service = "system"
+        }
+      } else {
+        .service = "system"
+      }
+
+sinks:
+  # Output directly to local Valkey Redis list
+  valkey:
+    type: redis
+    inputs:
+      - format_logs
+    url: redis://127.0.0.1:6379
+    key: logs:list
+    data_type: list
+    encoding:
+      codec: json
+

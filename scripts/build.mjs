@@ -303,7 +303,11 @@ const SKIP_DIRS = new Set(["tests"]);
    and precedence (site-theme.js plus theme, theme-bootstrap and customiser
    edits, ~2.7 KiB). Measured 452.1 KiB. Same rule as Hunter's line (round up
    to next 2 KiB + 4 KiB): 458 KiB. CSS stays inside 350. */
-const BUDGETS_KIB = { js: 458, css: 350 };
+/* JS raised 458 -> 464 for centralized log monitoring (2026-11-01, spec
+   2026-11-01-admin-logs-elasticache R7-R9): the admin-only Logs tab
+   (admin-logs.js, loads only on /admin). Measured 461.2 KiB.
+   Same rule: 464 KiB. CSS stays inside 350. */
+const BUDGETS_KIB = { js: 464, css: 350 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

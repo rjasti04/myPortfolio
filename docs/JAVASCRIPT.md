@@ -126,7 +126,7 @@ never through the `innerHTML` template.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (508 lines)
+### `admin.js` (510 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -258,6 +258,17 @@ checked live by `isHexColor` (`aria-invalid` and an error message when it fails)
 beside a colour picker that stays in step. A preview of the page's current mode
 and three swatches repaint from the derived palette (`getDerivedPalette`); colours
 reach CSS only after the hex check, and every string goes in through `textContent`.
+
+### `admin-logs.js` (387 lines)
+
+`createLogs(root, {onDenied})` - the admin-only Logs tab over
+`GET /admin/logs`: operational service and kernel events streamed through Valkey/Redis
+with service filters (`all`, `fastapi`, `httpd`, `alembic`, `system`), severity levels
+(`ALL`, `INFO`, `WARNING`, `ERROR`), and real-time substring search. A live-tail toggle button
+automatically polls every 3 seconds with an animated status indicator. Log lines render in a
+monospace terminal viewport with color-coded severity borders and service badges. Clicking any
+entry with metadata toggles an expandable JSON drawer. Strictly zero `innerHTML`: all message
+strings, timestamps, and headers are set through `textContent` and `el(...)`.
 
 **Randomize** rolls a new harmonious palette (`randomPalette`), fills and validates
 all three colour fields and pickers, updates the preview, and announces the new
