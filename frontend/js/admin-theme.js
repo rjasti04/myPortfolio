@@ -11,6 +11,9 @@
  * The mode control is a custom combobox over a hidden native <select>
  * (design-system rule 2): the admin page does not load hunter.css, so it
  * cannot borrow Hunter's `select()`.
+ *
+ * Saved themes (admin-theme-library.js) render as a second card below the
+ * editor. Loading one only fills this form; Save is still what publishes.
  */
 
 import { API_BASE } from "./analytics.js";
@@ -20,6 +23,7 @@ import { showToast } from "./utils.js";
 import { DEFAULT_COLORS, getDerivedPalette, isHexColor, randomPalette } from "./theme-customizer.js";
 import { applySiteTheme, parseSiteTheme } from "./site-theme.js";
 import { card, el, failureCard, formatDate, icon, skeleton } from "./admin-ui.js";
+import { createThemeLibrary } from "./admin-theme-library.js";
 
 const MODE_OPTIONS = [
   ["", "System"],
@@ -186,10 +190,19 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
   let saved = null;
   let form = null;
 
+  const library = createThemeLibrary({
+    getDraft: () => readDraft(),
+    loadDraft: (preset) => loadDraft(preset),
+    // What visitors see now: the saved default, or the built-in one.
+    getPublished: () => (saved ? { mode: saved.mode, ...saved.raw } : { mode: null, ...DEFAULT_COLORS }),
+    onDenied: () => denied(),
+  });
+
   function clear() {
     loadSeq += 1;
     listeners?.abort();
     listeners = null;
+    library.clear();
     root.replaceChildren();
     saved = null;
     form = null;
@@ -234,6 +247,9 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
     const formNode = el("form", "admin-theme-form");
     formNode.noValidate = true;
 
+    // Fields and preview side by side on a desktop (.admin-theme-editor).
+    const editor = el("div", "admin-theme-editor");
+    const fieldsNode = el("div", "admin-theme-fields");
     const mode = combobox({
       id: "admin-theme-mode",
       label: "Mode",
@@ -241,7 +257,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       value: saved?.mode || "",
       signal,
     });
-    formNode.appendChild(mode.node);
+    fieldsNode.appendChild(mode.node);
 
     const colours = el("fieldset", "admin-theme-colors");
     colours.appendChild(el("legend", "admin-theme-label", "Colours"));
@@ -286,7 +302,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
         preview();
       });
     }
-    formNode.appendChild(colours);
+    fieldsNode.appendChild(colours);
 
     const previewNode = el("section", "admin-theme-preview");
     previewNode.setAttribute("aria-label", "Preview");
@@ -306,7 +322,8 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       swatches.appendChild(swatch[key]);
     }
     previewNode.append(caption, sample, swatches);
-    formNode.appendChild(previewNode);
+    editor.append(fieldsNode, previewNode);
+    formNode.appendChild(editor);
 
     const actions = el("div", "admin-theme-actions");
     const randomize = el("button", "admin-btn");
@@ -376,10 +393,42 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
     randomize.addEventListener("click", () => randomizeColours());
     reset.addEventListener("click", () => removeTheme());
 
-    body.appendChild(formNode);
-    root.replaceChildren(node);
-    form = { mode, fields, validate, preview, meta, randomize, reset, save };
+    body.append(formNode, library.saveAs);
+    root.replaceChildren(node, library.node);
+    form = { mode, fields, validate, preview, meta, randomize, reset, save, status };
     preview();
+  }
+
+  /**
+   * The editor's values for a write, or null when a colour is invalid - then
+   * the first bad field takes focus and a toast says so, for Save and for
+   * "Save as theme" alike.
+   */
+  function readDraft() {
+    if (!form) return null;
+    const invalid = COLORS.map(([key]) => key).filter((key) => !form.validate(key));
+    if (invalid.length) {
+      form.fields[invalid[0]].hex.focus();
+      showToast("Fix the highlighted colour before saving.", "error");
+      return null;
+    }
+    const draft = { mode: form.mode.value || null };
+    for (const [key] of COLORS) draft[key] = form.fields[key].hex.value.trim().toLowerCase();
+    return draft;
+  }
+
+  /** A saved theme into the form. Nothing is sent: Save publishes it. */
+  function loadDraft(preset) {
+    if (!form) return;
+    form.mode.set(preset.mode || "");
+    for (const [key] of COLORS) {
+      if (!isHexColor(preset[key])) continue;
+      form.fields[key].hex.value = preset[key].toUpperCase();
+      form.fields[key].picker.value = preset[key].toLowerCase();
+      form.validate(key);
+    }
+    form.preview();
+    form.status.textContent = `Loaded "${preset.name}" — Save to publish it.`;
   }
 
   async function load() {
@@ -413,19 +462,14 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
     applySiteTheme(result.data);
     saved = result.record;
     build();
+    library.load();
     return true;
   }
 
   async function submit() {
     if (!form || form.save.getAttribute("aria-busy") === "true") return;
-    const invalid = COLORS.map(([key]) => key).filter((key) => !form.validate(key));
-    if (invalid.length) {
-      form.fields[invalid[0]].hex.focus();
-      showToast("Fix the highlighted colour before saving.", "error");
-      return;
-    }
-    const body = { mode: form.mode.value || null };
-    for (const [key] of COLORS) body[key] = form.fields[key].hex.value.trim().toLowerCase();
+    const body = readDraft();
+    if (!body) return;
     // aria-busy rather than `disabled`: disabling the focused button would
     // drop keyboard focus to the page.
     const { save } = form;
@@ -455,6 +499,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
         form.reset.disabled = false;
         form.preview();
       }
+      library.markLive();
       showToast("Site theme saved.", "success");
     } catch (error) {
       showToast(error.message || "Could not save the theme. Try again.", "error");
@@ -487,6 +532,7 @@ export function createTheme(root, { onDenied = () => {} } = {}) {
       applySiteTheme({ theme: null });
       saved = null;
       build();
+      library.markLive();
       // Reset is disabled now there is nothing to reset; Save is where focus goes.
       form?.save.focus();
       showToast("Site theme reset to built-in.", "success");

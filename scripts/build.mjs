@@ -317,7 +317,13 @@ const SKIP_DIRS = new Set(["tests"]);
    folding the alert and summary colours into one --log-ink token). Measured
    471.4 KiB JS, 350.8 KiB CSS. Same rule (round up to the next 2 KiB, plus
    4 KiB): 476 and 356. */
-const BUDGETS_KIB = { js: 476, css: 356 };
+/* JS raised 476 -> 484 for the admin's saved themes (2026-11-03, spec
+   2026-11-03-admin-uiux-and-theme-presets R15-R20): admin-theme-library.js
+   (new) and admin-theme.js's Save-as row and editor split, both admin-only
+   (load on /admin and nowhere else). Measured 478.5 KiB JS. Same rule:
+   484. The same spec's layout polish (R1-R8) and preset styles stay inside
+   356 KiB CSS (measured 353.6). */
+const BUDGETS_KIB = { js: 484, css: 356 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

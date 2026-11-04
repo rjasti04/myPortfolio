@@ -248,7 +248,7 @@ server would refuse (the configured admin; unverified, inactive or deleted
 accounts) show why instead of a button, and a refused change toasts the
 server's own reason.
 
-### `admin-theme.js` (500 lines)
+### `admin-theme.js` (546 lines)
 
 `createTheme(root, {onDenied})` - the admin-only Theme tab (ADR-033): the site
 default palette and light/dark mode every visitor wears until they choose their
@@ -271,7 +271,49 @@ lower-cased, marking the button `aria-busy` rather than `disabled`. **Reset to
 built-in** goes through `confirmAction()` and sends `DELETE`; a 404 counts as
 success. Both announce the outcome through `showToast` and update the local cache
 through `applySiteTheme`. A 401 or 403 on any request clears the tab and calls
-`onDenied`. Covered by `frontend/tests/admin-theme.test.js`.
+`onDenied`.
+
+The form's fields (mode and colours, `.admin-theme-fields`) and the preview sit
+together in `.admin-theme-editor`, two columns from 1024px with a sticky preview
+(`admin.css`). The Save/Randomize/Reset row is followed by the saved-theme
+library's **Save as theme** row, and the library's card renders below the editor
+card (`createThemeLibrary`, below). `readDraft()` is the shared validation Save and
+Save as both use (null, toast and focus on the first bad field when a hex fails);
+`loadDraft(preset)` fills mode, hex fields and pickers, repaints the preview and
+announces `Loaded "<name>" — Save to publish it.` without sending anything. After
+a Save or a Reset the library's "Live" badge is re-marked (`markLive`). Covered by
+`frontend/tests/admin-theme.test.js`.
+
+### `admin-theme-library.js` (390 lines)
+
+`createThemeLibrary({getDraft, loadDraft, getPublished, onDenied})` returns
+`{node, saveAs, load, clear, markLive}` - the Theme tab's saved themes, over the
+`require_admin` routes `/api/admin/theme/presets` (spec 2026-11-03, ADR-033 as
+amended). A preset is a draft, never the published default: loading one calls
+`loadDraft` to fill the editor and stops there; only the editor's Save writes
+`/api/admin/theme`. `admin-theme.js` places `saveAs` (a name field capped at 40
+characters, `#admin-theme-preset-name`, and a **Save as theme** button) inside
+the editor card and `node` (the "Saved themes" card, `#admin-theme-library`,
+meta `N of <limit>`) after it.
+
+`load()` reads the list with `cache: "no-store"`; a failure shows a retry card
+and leaves the editor working. Each row shows the name (as `textContent`, full
+name in `title`), three swatches, the mode label, a screen-reader colour summary,
+a "Live" badge when the preset matches `getPublished()` in mode and all three
+colours, and **Load** / **Delete** buttons. **Save as theme** refuses an empty
+name inline, takes `getDraft()` (null blocks it, as Save is blocked), and `POST`s;
+a `409 preset_exists` asks through `confirmAction()` before a `PUT` to the
+returned `preset_id`, and any other 409 (`preset_limit`) toasts the server's
+detail. **Delete** confirms destructively, treats 204 and 404 alike, and moves
+focus to the next row's Load, else the previous one, else the name field. Buttons
+are marked `aria-busy`, never `disabled`; a re-render keeps the focused row's
+button focused. `clear()` bumps an epoch so a write still in flight cannot touch
+a cleared tab. A 401 or 403 on any call calls `onDenied`. Nothing from the server
+reaches markup: names go through `textContent` and `aria-label`, and a colour
+reaches `style` only after `isHexColor` (a preset that fails it is dropped by
+`parsePreset`). Imports `analytics.js`, `auth.js`, `confirm-dialog.js`,
+`utils.js`, `theme-customizer.js` and `admin-ui.js`. Covered by
+`frontend/tests/admin-theme.test.js`.
 
 ### `admin-logs.js` (842 lines)
 

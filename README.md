@@ -134,7 +134,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (35 revisions, single head; head c9d0e1f2a3b4 adds hunter search API usage)
+│   ├── alembic/                 # Migrations (37 revisions, single head; head e1f2a3b4c5d6 adds site_theme_preset (admin saved themes))
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)
