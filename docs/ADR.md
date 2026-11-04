@@ -1228,6 +1228,15 @@ and must not change the SPA's CSP.
 - The standalone app pages (`ucl.html`, `worldcup.html`) are excluded: they load
   neither the bootstrap nor `site-theme.js`.
 
+### Amendments
+- **Amended 2026-11-03 — saved themes.** The admin can keep up to 24 named
+  presets in a second table, `public.site_theme_preset`, through four
+  `require_admin` routes under `/api/admin/theme/presets` (audit events
+  `admin_theme_preset_created` / `_updated` / `_deleted`). A preset is a draft:
+  loading one only fills the Theme tab's editor, and only `PUT /api/admin/theme`
+  publishes. `site_theme` stays the single row visitors read, and `GET
+  /api/theme` is unchanged.
+
 ## ADR-034: Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS
 
 **Status**: Accepted (amends ADR-027's R63/R95 for the `autonomous` apply mode and R78 for alert jobs; Phases A, B, C and D of the plan)

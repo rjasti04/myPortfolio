@@ -227,6 +227,7 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `AuditEvent` | `audit_events` | Append-only sign-in and admin-action ledger |
 | `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache |
 | `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
+| `SiteThemePreset` | `site_theme_preset` | The admin's saved themes (ADR-033, amended): UUID `id`, `name` (`PRESET_NAME_MAX` 40) and its lower-cased `name_key` (unique, `uq_site_theme_preset_name_key`), `mode`, three colours, `created_at`/`updated_at`, `created_by` `ON DELETE SET NULL`. `PRESET_LIMIT` (24) is enforced by the route. Never read by `GET /theme` |
 
 Hunter's 29 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
@@ -292,6 +293,13 @@ The site default theme's bodies (ADR-033). `SiteThemeIn` takes `mode`
 lower-cases: nothing else may reach a CSS custom property. `SiteThemeOut` adds
 `updated_at`; `NoSiteTheme` is the `{"theme": null}` answer when no row exists.
 
+The saved-theme library adds three. `PresetIn` is `SiteThemeIn` plus `name`, a
+`PresetName` (whitespace-stripped, 1 to `PRESET_NAME_MAX` characters) that a
+validator refuses if any character is Unicode category C (control, format,
+private-use - bidi overrides and zero-width joiners included). `PresetOut` adds
+`id`, `created_at` and `updated_at`, and leaves `created_by` out; `PresetList` is
+`{items, limit}`.
+
 ### `admin_logs.py`
 
 The Logs tab's response (`docs/API.md` "Admin logs"). `LogItem` (id, timestamp,
@@ -342,7 +350,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `session_routes.py` | `/sessions` | `Sessions` | 4, via `add_api_route` |
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
-| `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert |
+| `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert. `admin_router` also holds the saved-theme library, `GET`/`POST /admin/theme/presets` and `PUT`/`DELETE /admin/theme/presets/{preset_id}`, each `require_admin`: a case-insensitive name clash or the 24-preset cap is a `409` with `code` `preset_exists` (plus `preset_id`) or `preset_limit`, a duplicate that races past the pre-check is caught at `uq_site_theme_preset_name_key` and answered the same way, writes audit `admin_theme_preset_created` / `_updated` / `_deleted`, and `DELETE` is an idempotent 204. None touches the `site_theme` row |
 | `admin_log_routes.py` | `/admin/logs` | `Admin log monitoring` | `GET /admin/logs`, `require_admin`. Validates the query against fixed patterns for the cursor (`before`) and entry id (`after`), refuses both together (422), and hands the rest to `log_service.get_admin_logs` |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 39 paths: `router` (37) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 12 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation` and `PUT /portal-automation/autonomous`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
@@ -362,7 +370,7 @@ registered before the paginated `/events` list for the same reason.
 
 `chat_routes.py` and `theme_routes.py` are the routers that also hold handler
 bodies — chat's streaming generator, telemetry write and transcript
-persistence; the theme's single-row read, upsert, delete and audit write.
+persistence; the theme's single-row read, upsert, delete and audit write, and the saved-theme library's CRUD.
 
 ---
 

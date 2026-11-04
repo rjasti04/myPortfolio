@@ -1289,7 +1289,7 @@ says the same.
 | :--- | :--- | :--- |
 | In-memory rate limiting | Budgets are per process; N instances means N× the limit | Redis-backed limiter (ADR-012) |
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
-| `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) take `require_admin` |
+| `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) and the saved-theme library (`/api/admin/theme/presets`, which never changes what `GET /api/theme` serves) take `require_admin` |
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
