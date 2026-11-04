@@ -336,18 +336,11 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     return Boolean(entry.host) || Boolean(entry.raw && Object.keys(entry.raw).length);
   }
 
-  function sameDay(a, b) {
-    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  }
-
   function timeNode(value) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return el("span", "admin-log-time", "—");
     const clock = date.toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    // A time alone made yesterday's 13:00 look like today's.
-    const label = sameDay(date, new Date())
-      ? clock
-      : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${clock}`;
+    const label = `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${clock}`;
     const node = el("time", "admin-log-time", label);
     node.dateTime = date.toISOString();
     node.title = date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });

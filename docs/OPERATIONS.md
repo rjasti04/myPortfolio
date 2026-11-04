@@ -243,9 +243,11 @@ ruff's syntax target enforces it now.
    (`docs/TESTING.md`, "The `browser` marker and the fixture harness"). The
    tests launch Chromium unsandboxed, because the runner is root; they do not
    prove the worker's sandbox or egress block.
-5. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55`.
-   The suite is CPU-bound (bcrypt at production cost in the auth tests), and
-   run serially it was 2m32s of a roughly 3-minute pipeline.
+5. `pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55 --durations=25`.
+   The suite is CPU-bound. bcrypt at production cost 12 in the auth tests was
+   most of it, so `tests/backend/conftest.py` hashes at cost 4, and the one
+   heartbeat test that needs real cost opts back into 12. `--durations=25`
+   lists the slowest tests in the log, so a later slowdown names its cause.
    - `-n auto` runs one `pytest-xdist` worker per vCPU. Each is its own process
      with its own in-memory database.
    - `worksteal` keeps the slow auth tests from piling onto one worker.

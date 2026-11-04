@@ -369,6 +369,50 @@ describe('Admin Logs tab', () => {
       assert.match(panel.querySelector('.admin-log-scope').textContent, /newest 1,000/);
       assert.equal(panel.querySelector('.admin-log-older').hidden, true);
     });
+
+    it('formats timestamps with both date and clock consistently for today and prior days', async () => {
+      const todayIso = new Date().toISOString();
+      const pastIso = new Date(Date.now() - 86400000 * 5).toISOString();
+      await mount(
+        page([
+          entry('today', { timestamp: todayIso }),
+          entry('past', { timestamp: pastIso }),
+          entry('nodate', { timestamp: null }),
+        ]),
+      );
+      const [todayRow, pastRow, noDateRow] = rows();
+      const todayTime = todayRow.querySelector('.admin-log-time');
+      const pastTime = pastRow.querySelector('.admin-log-time');
+      const noDateTime = noDateRow.querySelector('.admin-log-time');
+
+      assert.equal(todayTime.tagName, 'TIME');
+      assert.equal(todayTime.dateTime, new Date(todayIso).toISOString());
+      const expectedTodayClock = new Date(todayIso).toLocaleTimeString(undefined, {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const expectedTodayDate = new Date(todayIso).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+      assert.equal(todayTime.textContent, `${expectedTodayDate} ${expectedTodayClock}`);
+
+      const expectedPastClock = new Date(pastIso).toLocaleTimeString(undefined, {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const expectedPastDate = new Date(pastIso).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+      assert.equal(pastTime.textContent, `${expectedPastDate} ${expectedPastClock}`);
+
+      assert.equal(noDateTime.textContent, '—');
+    });
   });
 
   describe('R22 states', () => {
