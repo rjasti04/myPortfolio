@@ -1818,12 +1818,18 @@ async def test_password_hashing_never_runs_on_the_event_loop(async_client):
 
 
 @pytest.mark.asyncio
-async def test_a_wrong_login_does_not_stall_the_event_loop(async_client):
+async def test_a_wrong_login_does_not_stall_the_event_loop(async_client, monkeypatch):
     """Anyone could freeze the worker for half a second per wrong password: two
     real bcrypt checks ran inline. Drive one wrong login and assert an
     unrelated coroutine keeps getting scheduled throughout."""
     import asyncio
 
+    from server.auth import security
+
+    # The suite hashes at cost 4 (conftest.py), which is too fast to starve
+    # anything. This test needs the production cost: verification reads the
+    # cost from the stored hash, so registering at 12 is enough.
+    monkeypatch.setattr(security, "BCRYPT_ROUNDS", 12)
     email, _ = await _register(async_client)
     ticks = 0
 

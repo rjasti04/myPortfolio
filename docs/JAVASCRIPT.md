@@ -273,7 +273,7 @@ success. Both announce the outcome through `showToast` and update the local cach
 through `applySiteTheme`. A 401 or 403 on any request clears the tab and calls
 `onDenied`. Covered by `frontend/tests/admin-theme.test.js`.
 
-### `admin-logs.js` (849 lines)
+### `admin-logs.js` (842 lines)
 
 `createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
 the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the

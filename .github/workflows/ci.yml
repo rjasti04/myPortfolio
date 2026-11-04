@@ -290,6 +290,17 @@ jobs:
       # already in the lock - and says where it is. HUNTER_REQUIRE_BROWSER turns a
       # missing or unlaunchable browser from a skip into a failure, so a broken
       # install can never make these tests quietly vanish from the run.
+      #
+      # The browser download is cached; the key follows the hash-pinned lock,
+      # which holds the playwright pin, so a bump fetches a fresh build. The
+      # install below still runs every time: it skips a browser already present
+      # and installs the system libraries (--with-deps), which no cache restores.
+      - name: Cache Playwright Browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('server/requirements-dev.txt') }}
+
       - name: Install Chromium for the Browser Tests
         timeout-minutes: 10
         run: |
@@ -301,15 +312,16 @@ jobs:
           echo "HUNTER_BROWSER_EXECUTABLE=$executable" >> "$GITHUB_ENV"
           echo "HUNTER_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
 
-      # Serially this step was 2m32s of a ~3-minute run on one of the runner's
-      # vCPUs: the suite is CPU-bound, bcrypt at production cost in the auth
-      # tests. -n auto starts a worker per vCPU, each its own process with its
-      # own in-memory database, and pytest-cov merges their data before the
-      # floor is checked. worksteal rather than load because the cost is
-      # lopsided - the slow auth tests would otherwise pile onto one worker.
-      # The weekly audit still runs the suite serially.
+      # The suite is CPU-bound. bcrypt at production cost 12 in every auth test
+      # was most of it, so tests/backend/conftest.py hashes at cost 4; the one
+      # test that needs real cost (the event-loop heartbeat) opts back in.
+      # -n auto starts a worker per vCPU, each its own process with its own
+      # in-memory database, and pytest-cov merges their data before the floor
+      # is checked. worksteal rather than load because the cost is lopsided.
+      # --durations=25 lists the slowest tests, so the next regression in run
+      # time names itself. The weekly audit still runs the suite serially.
       - name: Run Backend Pytest Suite
-        run: pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55
+        run: pytest -n auto --dist worksteal --cov=server --cov-report=term-missing --cov-fail-under=55 --durations=25
         env:
           PYTHONPATH: .
           TESTING: 'true'

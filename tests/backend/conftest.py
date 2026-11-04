@@ -16,8 +16,17 @@ from sqlalchemy.pool import NullPool, StaticPool
 
 from server.main import app
 import os
+from server.auth import security
 from server.db.database import Base, get_db
 from server.db.schemas import HUNTER_SCHEMA
+
+# bcrypt at cost 4 (its floor) for the test process only: at the production cost
+# of 12 every registration, login and reuse check burned ~250 ms of CPU, which is
+# what pinned the 2-vCPU CI runner. get_password_hash reads the module global at
+# call time, so the lazily built timing-equalisation hash follows it too.
+# Production is untouched - test_bcrypt_test_cost.py asserts security.py still
+# assigns 12. Hashes stored at cost 12 still verify: bcrypt reads cost from the hash.
+security.BCRYPT_ROUNDS = 4
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:?cache=shared")
 IS_SQLITE = DATABASE_URL.startswith("sqlite")

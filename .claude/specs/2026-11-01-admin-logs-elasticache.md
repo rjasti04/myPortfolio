@@ -214,7 +214,7 @@ class AdminLogsResponse(BaseModel):
   - A `role="status"` `.sr-only` live region.
 - **Row**: `li.admin-log-row.log-level-<level>[data-id]`, with:
   - `.admin-log-line`, holding:
-    - `time.admin-log-time[datetime][title]` — `HH:MM:SS` today, `MMM D HH:MM:SS` otherwise, `—` when null;
+    - `time.admin-log-time[datetime][title]` — `MMM D HH:MM:SS`, `—` when null;
     - `span.admin-log-service`;
     - a level badge: muted for DEBUG/INFO, `warn` for WARNING, `danger` for ERROR/CRITICAL;
     - `span.admin-log-msg`;
