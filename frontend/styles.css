@@ -5173,6 +5173,32 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   padding-bottom: var(--space-lg);
 }
 
+/* Opening and closing glide instead of snapping. `::details-content` is the
+   slot <details> hides its body in; animating its block-size to `auto` needs
+   `interpolate-size`, and where that is missing the height simply snaps as it
+   did before. `content-visibility` is the UA's own open/closed switch, made
+   discrete so it flips at the right end of the transition (late on close).
+   Still no JS: the group opens and closes exactly as a plain <details>.
+   The clip margin keeps focus rings near the edge of the list visible. */
+@supports selector(::details-content) {
+  .exp-group {
+    interpolate-size: allow-keywords;
+  }
+
+  .exp-group::details-content {
+    block-size: 0;
+    overflow: clip;
+    overflow-clip-margin: var(--space-xs);
+    transition:
+      block-size var(--motion-slow) var(--ease-standard),
+      content-visibility var(--motion-slow) var(--ease-standard) allow-discrete;
+  }
+
+  .exp-group[open]::details-content {
+    block-size: auto;
+  }
+}
+
 /* Shape and states come from the shared pill rule in the APPS region; only the
    placement is specific to this one. The margin covers the fallback placement
    in js/experience-groups.js, where the button lands on its own line above the
@@ -8251,6 +8277,13 @@ header.scrolled .logo-text:hover {
     display: grid !important;
   }
 
+  /* The open/close transition above collapses the slot to 0 when closed;
+     undo it, or the forced-open content would print into a zero-height box. */
+  .exp-group::details-content {
+    block-size: auto !important;
+    content-visibility: visible !important;
+  }
+
   .exp-group-summary::after,
   .exp-group-count,
   .exp-toggle-all,
@@ -9202,6 +9235,58 @@ section:focus {
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+/* ── Route view transitions ──
+   Where the browser has the View Transitions API, transitionToSection() in
+   js/navigation.js runs the section swap inside one, naming the outgoing view
+   `route-out` and the incoming one `route-in`. Two names, so neither group
+   morphs between the old and the new box. data-route-direction says which way
+   along the nav order the visitor moved; the shift sign follows it.
+
+   The incoming section gets .is-route-swap so `section-enter` above does not
+   play a second time inside the live snapshot. Reduced motion never reaches
+   here - the JS skips the transition - and the motion tokens are 0ms there
+   regardless. */
+:root[data-route-direction] {
+  --route-shift: 28px;
+}
+
+:root[data-route-direction="back"] {
+  --route-shift: -28px;
+}
+
+.js-enabled section.active.is-route-swap {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--motion-base);
+}
+
+::view-transition-old(route-out) {
+  animation: route-out var(--motion-base) var(--ease-standard) both;
+}
+
+::view-transition-new(route-in) {
+  animation: route-in var(--motion-slow) var(--ease-enter) both;
+}
+
+@keyframes route-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--route-shift, 28px) * -1));
+  }
+}
+
+@keyframes route-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--route-shift, 28px));
   }
 }
 

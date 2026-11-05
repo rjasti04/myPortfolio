@@ -206,26 +206,98 @@ function announceRoute(target) {
   if (announcer && label) announcer.textContent = label;
 }
 
-export function setActiveSection(target) {
-  if (!target || !window.AppLogic?.setActiveSection) return;
+/**
+ * The views in reading order - the header nav's order, and the order a swipe
+ * steps through. A route transition reads its direction from it: moving to a
+ * later view slides forward, to an earlier one slides back.
+ */
+const SECTION_ORDER = ["home", "about", "resume", "hobbies", "apps", "activity", "ai", "contact"];
+
+/** Bumped per transition, so a superseded one does not clean up after its successor. */
+let routeTransitionId = 0;
+
+function renderSection(target, afterRender) {
   clearBootTarget();
   window.AppLogic.setActiveSection(target, sections, navLinks);
   updateMobileNavActive(target);
   applyRouteMeta(target);
   announceRoute(target);
+  afterRender?.();
+}
+
+/**
+ * A directional cross-slide between two views, via the View Transitions API.
+ *
+ * The outgoing and incoming sections carry DIFFERENT names on purpose. With
+ * one shared name the browser morphs the old box into the new one, and since
+ * the old view is usually scrolled and the new one is at the top, that morph
+ * is a long vertical fly-in. Two names give each its own exit-only and
+ * entry-only group, so only the opacity/translate keyframes in the SECTION
+ * ROUTER region play. Everything else - header, backdrop - stays in the root
+ * snapshot, which only crossfades.
+ *
+ * Returns false when it did not run, so the caller renders directly; the
+ * `section-enter` keyframe is that path's animation, exactly as before.
+ */
+function transitionToSection(target, afterRender) {
+  // The boot sync renders the page as loaded; it is not a navigation.
+  if (!routeSyncedOnce || prefersReducedMotion.matches) return false;
+  if (typeof document.startViewTransition !== "function") return false;
+
+  const outgoing = sections?.find((section) => section.classList.contains("active"));
+  const incoming = sections?.find((section) => section.id === target);
+  if (!outgoing || !incoming || outgoing === incoming) return false;
+
+  const root = document.documentElement;
+  const id = ++routeTransitionId;
+  const forward = SECTION_ORDER.indexOf(target) >= SECTION_ORDER.indexOf(outgoing.id);
+  root.dataset.routeDirection = forward ? "forward" : "back";
+  outgoing.style.viewTransitionName = "route-out";
+
+  const transition = document.startViewTransition(() => {
+    outgoing.style.viewTransitionName = "";
+    // The incoming view's motion is the transition; without this its own
+    // `section-enter` keyframe would play inside the live snapshot as well.
+    // Left on until the section is next deactivated: removing it any sooner
+    // changes `animation` back and replays the keyframe.
+    incoming.classList.add("is-route-swap");
+    incoming.style.viewTransitionName = "route-in";
+    renderSection(target, afterRender);
+  });
+
+  transition.finished.finally(() => {
+    if (incoming.style.viewTransitionName === "route-in") incoming.style.viewTransitionName = "";
+    if (id === routeTransitionId) delete root.dataset.routeDirection;
+  });
+  return true;
+}
+
+export function setActiveSection(target, { afterRender } = {}) {
+  if (!target || !window.AppLogic?.setActiveSection) return;
+  // Only from the views being left: the one that stays (a re-clicked link,
+  // the skip link) would otherwise replay `section-enter` on a page already
+  // showing.
+  sections?.forEach((section) => {
+    if (section.id !== target) section.classList.remove("is-route-swap");
+  });
+  if (transitionToSection(target, afterRender)) return;
+  renderSection(target, afterRender);
 }
 
 export function navigateToSection(target, { updateHash = true } = {}) {
   if (!target) return;
   closeTransientUi();
-  setActiveSection(target);
+
+  // Instant, and inside the render: the new view replaces the old one, so a
+  // smooth scroll only animated the NEW section scrolling up from wherever
+  // the old one had been read to. In a transition this runs after the old
+  // snapshot is taken, so the outgoing view still leaves from where it was.
+  setActiveSection(target, { afterRender: () => window.scrollTo({ top: 0, behavior: "instant" }) });
 
   if (updateHash) {
     const nextHash = `#${target}`;
     if (window.location.hash !== nextHash) history.pushState(null, "", nextHash);
   }
-
-  window.scrollTo({ top: 0, behavior: prefersReducedMotion.matches ? "auto" : "smooth" });
 }
 
 /**
@@ -732,7 +804,7 @@ function updateMobileNavActive(target) {
 }
 
 function initSwipeGestures() {
-  const sectionOrder = ['home', 'about', 'resume', 'hobbies', 'apps', 'activity', 'ai', 'contact'];
+  const sectionOrder = SECTION_ORDER;
 
   // Returned so the caller can tear it down when the viewport stops being a
   // phone; the handler binds to document, so leaving it attached would keep
