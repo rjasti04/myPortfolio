@@ -416,3 +416,90 @@ async def test_a_blank_message_is_rejected_before_bedrock_is_called(async_client
         )
         assert response.status_code == 422, response.text
         mock_converse.assert_not_called()
+
+
+def _fake_stream(*chunks):
+    """Stands in for `bedrock_service.stream_chat_response`, yielding the
+    route's own chunk dicts so a test can script a mid-stream failure."""
+
+    async def _stream(**_kwargs):
+        for chunk in chunks:
+            yield chunk
+
+    return _stream
+
+
+@pytest.mark.asyncio
+async def test_an_answer_cut_off_by_an_error_is_not_saved(async_client):
+    """A throttle or read timeout after some deltas sent the error frame and then
+    saved the partial text as a finished assistant turn, so the next history
+    sync handed back a truncated answer that looked complete."""
+    from server.routes import chat_routes
+
+    headers = await _register_and_login(async_client)
+    with patch.object(
+        chat_routes.bedrock_service,
+        "stream_chat_response",
+        _fake_stream(
+            {"type": "delta", "text": "Rajeev is a data"},
+            {"type": "error", "error": "ThrottlingException"},
+        ),
+    ):
+        response = await async_client.post(
+            "/api/chat/stream",
+            headers=headers,
+            json={"messages": [{"role": "user", "content": "Who is Rajeev?"}]},
+        )
+    assert response.status_code == 200
+    assert "unavailable" in response.text
+
+    listing = await async_client.get("/api/chat/history", headers=headers)
+    assert listing.json()["conversations"] == []
+
+
+@pytest.mark.asyncio
+async def test_no_transaction_is_held_open_while_the_answer_streams(async_client):
+    """The user lookup and the ownership SELECT autobegin a transaction on the
+    request session, which outlives the response, so the pooled connection sat
+    idle in transaction for the whole Bedrock stream. It is committed before the
+    slot is taken."""
+    from server.main import app
+    from server.db.database import get_db
+    from server.routes import chat_routes
+
+    headers = await _register_and_login(async_client)
+    sessions = []
+    previous = app.dependency_overrides[get_db]
+
+    async def _capturing_get_db():
+        # Wraps the suite's own override, so the session is on the test database.
+        async for session in previous():
+            sessions.append(session)
+            yield session
+
+    in_transaction_at_slot = []
+    real_acquire = chat_routes.acquire_bedrock_slot
+
+    async def _acquire(*args, **kwargs):
+        in_transaction_at_slot.append(sessions[-1].in_transaction())
+        return await real_acquire(*args, **kwargs)
+
+    app.dependency_overrides[get_db] = _capturing_get_db
+    try:
+        with patch.object(chat_routes, "acquire_bedrock_slot", _acquire), patch(
+            "server.services.bedrock_service.bedrock_service.client.converse_stream"
+        ) as mock_converse:
+            mock_converse.return_value = _stream("Hello.")
+            response = await async_client.post(
+                "/api/chat/stream",
+                headers=headers,
+                json={
+                    "model_id": "google.gemma-3-4b-it",
+                    "messages": [{"role": "user", "content": "Hi"}],
+                },
+            )
+    finally:
+        app.dependency_overrides[get_db] = previous
+
+    assert response.status_code == 200
+    assert in_transaction_at_slot == [False]

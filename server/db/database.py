@@ -9,7 +9,11 @@ from server.config.env import database_url
 # Bedrock and JWT configuration - alembic needs this module and none of that.
 # A hosted console's `postgresql://` URL is accepted as pasted (config.env).
 DATABASE_URL = database_url()
-engine = create_async_engine(DATABASE_URL, echo=False)
+# pre_ping: a connection Postgres or a proxy dropped while it sat in the pool
+# (a restart, a failover, an idle timeout) used to fail its next request with a
+# 500 before the pool noticed. recycle retires connections before the usual
+# server-side idle limits. The Hunter worker's engine already pings.
+engine = create_async_engine(DATABASE_URL, echo=False, pool_pre_ping=True, pool_recycle=1800)
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,

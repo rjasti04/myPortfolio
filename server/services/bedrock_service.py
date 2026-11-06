@@ -5,6 +5,7 @@ import logging
 import asyncio
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import AsyncGenerator, Callable, Dict, Any, Iterable, List, Optional
 
@@ -19,6 +20,7 @@ from server.config.bedrock import bedrock_config, bedrock_runtime
 from server.config.settings import (
     AWS_REGION,
     BEDROCK_QUEUE_PUT_TIMEOUT_SECONDS,
+    CHAT_MAX_CONCURRENCY,
     CHAT_STREAM_QUEUE_SIZE,
     DEFAULT_MODEL_ID,
     HUNTER_MODEL_ID,
@@ -44,6 +46,16 @@ _QUEUE_PUT_TIMEOUT_SECONDS = BEDROCK_QUEUE_PUT_TIMEOUT_SECONDS
 # Bounded so a fast model cannot buffer an unlimited response in memory while a
 # slow client drains it.
 _STREAM_QUEUE_SIZE = CHAT_STREAM_QUEUE_SIZE
+
+# Each stream's reader thread lives as long as the model's answer. On the loop's
+# default executor (min(32, cpus + 4) threads: 6 on a 2-vCPU host) a handful of
+# streams starved every asyncio.to_thread call and the getaddrinfo lookups that
+# new database and SMTP connections need. Sized like the boto connection pool,
+# so threads still draining after a disconnect (up to the queue-put timeout)
+# have room too.
+_PUMP_EXECUTOR = ThreadPoolExecutor(
+    max_workers=max(10, CHAT_MAX_CONCURRENCY * 2), thread_name_prefix="bedrock-pump"
+)
 
 _STREAM_DONE = object()
 
@@ -98,7 +110,7 @@ async def _iter_blocking_stream(
                     pass
             _put(_STREAM_DONE)
 
-    loop.run_in_executor(None, pump)
+    loop.run_in_executor(_PUMP_EXECUTOR, pump)
     try:
         while True:
             item = await queue.get()

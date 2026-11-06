@@ -626,6 +626,25 @@ async def test_the_model_inventory_route_is_gone(async_client):
     assert not hasattr(bedrock_config, "bedrock_mgmt")
 
 
+def test_the_prune_covers_every_bucket_the_limiter_keeps():
+    """`_username_hits` was the one bucket the prune never visited, so every
+    client that checked a username kept an entry for the life of the process.
+    Every `*_hits` dict must be listed in `_buckets()`, so a new one cannot be
+    forgotten the same way."""
+    limiter = RateLimitMiddleware(app=None)
+    kept = {id(value) for name, value in vars(limiter).items() if name.endswith("_hits")}
+    pruned = {id(hits) for hits, _window in limiter._buckets()}
+    assert kept and kept == pruned
+
+
+def test_the_prune_empties_expired_entries_in_every_bucket():
+    limiter = RateLimitMiddleware(app=None)
+    for hits, _window in limiter._buckets():
+        hits["198.51.100.7"] = [0.0]
+    limiter._prune(now=10_000_000.0)
+    assert all(not hits for hits, _window in limiter._buckets())
+
+
 # --- repository hygiene ---------------------------------------------------
 
 

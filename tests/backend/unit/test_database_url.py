@@ -61,3 +61,12 @@ def test_alembic_takes_a_url_with_a_percent_sign(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "interpolation" not in result.stderr
+
+
+def test_the_api_engine_pings_and_recycles_pooled_connections():
+    """A connection Postgres or a proxy dropped while pooled used to fail its next
+    request with a 500 before the pool noticed."""
+    from server.db.database import engine
+
+    assert engine.pool._pre_ping is True
+    assert engine.pool._recycle == 1800

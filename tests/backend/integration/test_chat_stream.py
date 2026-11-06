@@ -597,3 +597,25 @@ async def test_summarize_sends_the_verified_session_id(async_client):
 
     assert response.status_code == 200
     assert mock_converse.call_args.kwargs["requestMetadata"] == {"session_id": session_id}
+
+
+@pytest.mark.asyncio
+async def test_summarize_asks_for_a_summary_sized_answer(async_client):
+    """The route asks for 2-3 sentences but used to allow the chat answer's 4096
+    output tokens, so a crafted conversation could steer it into full-length
+    output on an anonymous route."""
+    from server.routes import chat_routes
+
+    seen = {}
+
+    async def _stream(**kwargs):
+        seen.update(kwargs)
+        yield {"type": "delta", "text": "A short summary."}
+
+    with patch.object(chat_routes.bedrock_service, "stream_chat_response", _stream):
+        response = await async_client.post(
+            "/api/chat/summarize", json={"messages": [{"role": "user", "content": "Hi"}]}
+        )
+
+    assert response.status_code == 200
+    assert seen["max_tokens"] == chat_routes.SUMMARY_MAX_TOKENS == 512

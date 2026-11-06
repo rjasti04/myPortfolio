@@ -261,28 +261,27 @@ class RateLimitMiddleware:
 
         # Prune empty or expired entries to prevent unbounded memory growth
         if random.random() < 0.01:
-            for ip in list(self._hits.keys()):
-                self._hits[ip] = [t for t in self._hits[ip] if now - t < self.window_seconds]
-                if not self._hits[ip]:
-                    del self._hits[ip]
-            for ip in list(self._auth_hits.keys()):
-                self._auth_hits[ip] = [t for t in self._auth_hits[ip] if now - t < 60]
-                if not self._auth_hits[ip]:
-                    del self._auth_hits[ip]
-            for ip in list(self._chat_hits.keys()):
-                self._chat_hits[ip] = [t for t in self._chat_hits[ip] if now - t < 60]
-                if not self._chat_hits[ip]:
-                    del self._chat_hits[ip]
-            for ip in list(self._admin_logs_hits.keys()):
-                self._admin_logs_hits[ip] = [t for t in self._admin_logs_hits[ip] if now - t < 60]
-                if not self._admin_logs_hits[ip]:
-                    del self._admin_logs_hits[ip]
-            for ip in list(self._contact_hits.keys()):
-                self._contact_hits[ip] = [
-                    t for t in self._contact_hits[ip]
-                    if now - t < CONTACT_WINDOW_SECONDS
-                ]
-                if not self._contact_hits[ip]:
-                    del self._contact_hits[ip]
+            self._prune(now)
 
         await self.app(scope, receive, send)
+
+    def _buckets(self) -> tuple[tuple[dict[str, list[float]], int], ...]:
+        """Every bucket with its window, in one place. The prune used to be five
+        hand-copied loops, and `_username_hits` - the sixth bucket - was never
+        among them, so each client that checked a username kept an entry for
+        the life of the process."""
+        return (
+            (self._hits, self.window_seconds),
+            (self._auth_hits, 60),
+            (self._chat_hits, 60),
+            (self._contact_hits, CONTACT_WINDOW_SECONDS),
+            (self._username_hits, 60),
+            (self._admin_logs_hits, 60),
+        )
+
+    def _prune(self, now: float) -> None:
+        for hits, window in self._buckets():
+            for ip in list(hits.keys()):
+                hits[ip] = [t for t in hits[ip] if now - t < window]
+                if not hits[ip]:
+                    del hits[ip]
