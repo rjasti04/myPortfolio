@@ -577,7 +577,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,659 lines, lazy)
+### `chat.js` (2,678 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -614,7 +614,7 @@ Internals worth knowing:
 | Voice | Separate `SpeechRecognition` instances per input — a shared singleton had both mic buttons overwriting each other's `onresult` and routing transcripts to the wrong field. Buttons are hidden entirely when unsupported. Both composers are wired by one `setupVoiceInput()`: the mic opens a `.voice-bar` over the composer (cancel, an animated waveform sized to the row, stop, send), and every run ends in `onend` with an intent — `insert` writes the transcript to the field, `send` writes it and calls `requestSubmit()`, `cancel` (the X, Escape, or a recognition error) discards it |
 | Waiting state | `createTypingIndicator()` renders an *indeterminate* indicator. It used to march "Initializing context -> Fetching profile data -> Querying Bedrock LLM" on a fixed 700 ms timer with nothing behind it, so a slow turn showed three completed steps while nothing had arrived and a fast turn showed steps for work that never happened. Waiting and streaming are the only two states this code can observe |
 | Busy composer | `setInputState()` sets `readOnly`, not `disabled`, and puts `aria-busy` on the two message lists - the live regions the reply is being re-rendered into - rather than on the field. Both send buttons swap their `aria-label` along with their `title` ("Stop generating" / "Send message"), because the markup's static label outranks a title. The visitor is almost always focused in the composer when they press Enter, and disabling the focused element drops focus to `<body>`; both submit handlers already guard on `isGenerating`, so Enter cannot re-send. The refocus after a turn is gated on `#ai` still being the active section |
-| Modality | The widget sets `aria-modal` while open and traps Tab with `handleFocusTrap` from `modal.js`. `body.chat-open` paints a scrim that takes pointer events, so it was already modal for a mouse while Tab walked out of it into a page the visitor could no longer click. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
+| Modality | The widget is a `modal.js` layer. `setChatOpen()`, the single writer of the open state, calls `pushLayer(widget, {trap: dialog, onEscape, onNavigate})` on open — `.chat-widget` is the layer and `#chat-dialog` the Tab trap — and `removeLayer(widget)` on close, and sets `aria-modal` itself. While it is open the stack makes `#main-content` and the site header `inert` while `#chat-toggle-btn` stays reachable; Escape (from the stack, top layer only) closes the chat and focuses the toggle; a route change, back and forward included, closes it through `onNavigate` without moving focus into it. The chat's own document `keydown` handler for Escape and Tab is gone. `body.chat-open` paints a scrim that takes pointer events; before the trap a mouse already found it modal while Tab walked out into a page the visitor could no longer click. Click-outside closes it only when the click is outside the widget, is not inside another `[role="dialog"]` / `[role="alertdialog"]`, and the chat is the top layer (`isTopLayer`) — so a click in the auth modal or a confirm opened over the chat no longer closes the chat beneath it, and one Escape there closes only that dialog. The `#ai` sidebar's Escape handler stands down when the event is `defaultPrevented` or any layer is open (`hasOpenLayer()`), so Escape in a confirm over the drawer closes only the confirm. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
@@ -821,12 +821,14 @@ completion on an empty prompt. Claiming Tab in both directions made
 `#terminal-input` a keyboard trap (WCAG 2.1.2): focus could enter the About
 prompt and never leave it without a mouse.
 
-### `palette.js` (277 lines)
+### `palette.js` (282 lines)
 
 `initPalette({registry, run, panel, navigate})` — the `Ctrl+K` overlay. A second
 renderer over the same registry, which is the payoff for modelling commands as
 data: every terminal command is reachable site-wide with no duplicated list.
-`role="dialog"`, `aria-modal`, focus restoration on close.
+`role="dialog"`, `aria-modal`, focus restoration on close. `Ctrl+K` /
+`⌘+K` does not open it while a `modal.js` layer is open (`hasOpenLayer()`), so
+it never lands over a dialog or the chat widget.
 
 It searches page content on that same seam. `matches()` merges command hits
 with hits from `CONTENT_INDEX` (`js/search-index.js`), capped at
@@ -868,7 +870,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (833 lines)
+### `navigation.js` (838 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -881,9 +883,22 @@ copy of the header but none of the sections, can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
 menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
-gestures between sections, and online/offline banners. `isModalOpen()` checks
-**both** dialog implementations — `.image-modal.active` and
-`#auth-modal:not(.hidden)` — or shortcuts would fire through an open dialog.
+gestures between sections, and online/offline banners. `isModalOpen()` is
+`hasOpenLayer()` from `modal.js`: "a dialog is open" is the layer stack, not a
+hand-kept list of selectors that each new dialog had to be added to, so digit
+and other shortcuts stand down over any layer — the chat widget included.
+
+`setActiveSection()` calls `dismissLayersOnNavigate()` first, so every route
+change closes the layers that registered an `onNavigate` (the chat widget).
+Back and forward reach it through `syncSectionWithHash()`, so they are
+covered too.
+
+The keyboard shortcuts overlay (`#keyboard-overlay`, toggled by `?`) is a
+layer: `toggleOverlay` pushes it with `onEscape: toggleOverlay` on open and
+removes it on close, keeping its own scroll lock and focus handling. Escape and
+the Tab wrap come from the stack, which replaced the overlay's own Escape branch
+and a `Tab` listener whose `handleFocusTrap` arguments were swapped and so never
+trapped. `?` still toggles it, and is ignored while another layer is open.
 
 `setMobileMenuState()` owns the panel's focus and scroll behaviour. It moves
 focus to `#nav-menu-close` on open, traps Tab via `handleFocusTrap`, returns
@@ -923,15 +938,53 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (208 lines)
+### `modal.js` (248 lines)
 
 `openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
-`getFocusableElements(container)`, `handleFocusTrap(event, modal)`.
+`getFocusableElements(container)`, `handleFocusTrap(event, modal)`, and the
+layer stack: `pushLayer(el, {trap = el, onEscape, onNavigate})`,
+`removeLayer(el)`, `hasOpenLayer()`, `isTopLayer(el)`,
+`dismissLayersOnNavigate()`.
 
 Focus trapping, focus return via a `WeakMap`, per-modal teardown callbacks, and
 a **reference-counted** body scroll lock — nested opens must not each stash
 their own scroll position, so only the outermost close restores the page.
 Integrates `ModalSwipeDismiss` for touch.
+
+**One dialog stack for every scrimmed surface.** A *layer* is an open surface
+registered with `pushLayer`; the *top layer* is the last one registered that is
+still open. Pushing an element already on the stack does nothing (it is not
+moved to the top), and `removeLayer` takes an element out wherever it sits.
+Registered today: every `openModal` dialog (so `confirm-dialog.js`, the auth
+modal and the resume PDF), the chat widget (`chat.js`) and the keyboard
+shortcuts overlay (`navigation.js`).
+
+- **Inert follows the top layer.** After every push and remove, `syncInert()`
+  clears `inert` from everything it marked last time, then walks the top
+  layer's ancestor chain up to `<body>` and marks each sibling — so a lower
+  layer goes inert under a higher one, and comes back when the higher one
+  closes. Removing a lower layer first leaves the page behind the remaining
+  one inert. An `[aria-live]` region is never marked, and an element that was
+  already `inert` is neither marked nor released, so it stays inert after the
+  stack empties. `inert` is the only attribute the stack writes; `aria-hidden`
+  and `aria-modal` stay with each surface. This replaced per-modal lift/hold
+  bookkeeping that recorded what each modal had inerted and lifted.
+- **One `keydown` listener**, on `document` in the bubble phase, installed
+  lazily by the first `pushLayer` — however many layers are open. It acts on
+  the top layer only: Escape calls `preventDefault()` and that layer's
+  `onEscape`, so one Escape closes one layer; Tab runs `handleFocusTrap`
+  against its `trap` element, so a lower layer's controls are never reached.
+  An Escape that is already `defaultPrevented` — a surface inside the layer
+  handled it first — is left alone.
+- **`dismissLayersOnNavigate()`** calls each layer's `onNavigate`, top first;
+  `setActiveSection` calls it on every route change. Layers without one are
+  untouched.
+
+`openModal` and `closeModal` are built on it with unchanged signatures:
+`openModal` takes the scroll lock and pushes the modal with an `onEscape` that
+closes it, then does initial focus and swipe dismiss as before; `closeModal`
+removes the layer before restoring focus, unlocking and calling `onClose`.
+There is no per-modal keydown listener any more.
 
 `lockBodyScroll` / `unlockBodyScroll` are exported for the mobile nav in
 `navigation.js`, which is not a `.active`-toggled dialog but needs the same

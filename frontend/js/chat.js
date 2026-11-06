@@ -3,7 +3,7 @@ import { prefersReducedMotion } from "./config.js";
 import { copyText, escapeHTML, estimateTokens } from "./utils.js";
 import { authenticatedFetch, getAuthToken, getTokenSubject } from "./auth.js";
 import { highlightCode } from "./syntax-highlighter.js";
-import { handleFocusTrap } from "./modal.js";
+import { hasOpenLayer, isTopLayer, pushLayer, removeLayer } from "./modal.js";
 import { confirmAction } from "./confirm-dialog.js";
 
 // Constants
@@ -417,6 +417,24 @@ export function initChat() {
     dialog.setAttribute('aria-modal', String(open));
     toggleBtn?.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('chat-open', open);
+    // A layer on modal.js's stack, so the page behind the scrim is inert for a
+    // screen reader's browse cursor too, and Escape and Tab belong to whichever
+    // surface is on top - a login form opened over the chat closes on its own
+    // Escape, not both. The whole widget is the layer, so the toggle (the
+    // visible close control, a sibling of the dialog) stays reachable; Tab is
+    // trapped in the dialog. A route change closes it without moving focus.
+    if (open) {
+      pushLayer(widget || dialog, {
+        trap: dialog,
+        onEscape: () => {
+          setChatOpen(false);
+          toggleBtn?.focus();
+        },
+        onNavigate: () => setChatOpen(false),
+      });
+    } else {
+      removeLayer(widget || dialog);
+    }
   }
   const FREE_MESSAGE_LIMIT = 6;
 
@@ -1314,6 +1332,10 @@ export function initChat() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !aiLayout) return;
+    // An Escape meant for a dialog over the drawer - the delete-chat confirm -
+    // is that dialog's alone. Either the stack has already taken it
+    // (defaultPrevented) or it is about to (a layer is still open).
+    if (e.defaultPrevented || hasOpenLayer()) return;
     if (!isDrawerLayout() || aiLayout.classList.contains('sidebar-hidden')) return;
     setSidebarHidden(true, { persist: false });
     if (sidebarOpenBtn) sidebarOpenBtn.focus();
@@ -1774,26 +1796,23 @@ export function initChat() {
   /* The scrim covers the page and takes pointer events, so without a way out
      the blurred area would be a dead zone - clicks land on it and nothing
      happens. Dismissal mirrors the header dropdowns: a document-level click
-     that misses the widget closes it, and Escape does the same for a dialog
-     that now reads as modal. The click that opens the widget is inside it,
-     so it is filtered out here rather than reopening a race with itself. */
+     that misses the widget closes it. Escape and the Tab trap come from
+     modal.js's layer stack (setChatOpen registers the widget).
+     - The click that opens the widget is inside it, so it is filtered out
+       rather than reopening a race with itself.
+     - A click inside any dialog is that dialog's, even after its own handler
+       has already closed it (a close button, its backdrop): the first click
+       in a login form opened over the chat used to close the chat.
+     - Only while the chat is the top layer, so a click meant for a surface
+       above it never reaches through. */
   if (dialog && widget) {
     document.addEventListener('click', (event) => {
-      if (!isOpen || widget.contains(event.target)) return;
-      setChatOpen(false);
-    });
-
-    document.addEventListener('keydown', (event) => {
       if (!isOpen) return;
-      if (event.key === 'Escape') {
-        setChatOpen(false);
-        toggleBtn?.focus();
-        return;
-      }
-      // Same trap js/modal.js gives every other dialog, and js/navigation.js
-      // gives the header dropdowns. The widget was the one scrimmed surface
-      // without it.
-      if (event.key === 'Tab') handleFocusTrap(event, dialog);
+      const target = event.target;
+      if (widget.contains(target)) return;
+      if (typeof target?.closest === 'function' && target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (!isTopLayer(widget)) return;
+      setChatOpen(false);
     });
   }
 

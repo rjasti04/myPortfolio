@@ -2,7 +2,6 @@ import { ModalSwipeDismiss } from "./swipe-handler.js";
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const modalFocusReturn = new WeakMap();
-const modalKeydown = new WeakMap();
 const modalSwipeHandlers = new WeakMap();
 // Per-modal teardown, so a dialog with bookkeeping of its own still gets it run
 // when the close comes from inside this module - Escape, the swipe dismiss, or
@@ -61,28 +60,26 @@ export function handleFocusTrap(event, modal) {
   }
 }
 
-/* Elements this module marked inert for a given modal, so close un-marks
-   exactly what open marked - never something that was already inert, and
-   never something a second, nested modal still needs held down. */
-const modalInerted = new WeakMap();
+/* ── The layer stack ──
+   Every scrimmed surface that claims to be modal - the dialogs below, the chat
+   widget, the keyboard-shortcut overlay - registers here while it is open, in
+   the order it opened. Each used to own its own Escape listener, Tab trap and
+   "outside" test, and none knew which was on top: one Escape in a confirm
+   closed the auth modal under it too, and closing an outer dialog first
+   un-inerted the page behind the inner one still open. Everything those
+   handlers decided is now derived from one fact, the stack:
+   - what is inert: everything outside the top layer;
+   - who answers Escape and Tab: the top layer, and only it;
+   - whether "a dialog is open": the stack is not empty. */
+const layers = [];
 
-/* A dialog stacked over another one starts life inert: the confirm modal is a
-   permanent child of <body>, so the auth modal's open marks it, and the inert
-   sibling check below would then leave it unclickable when it opens on top.
-   Open lifts inert off the dialog and its ancestors and remembers what it
-   lifted; close puts it back only where a dialog still open is holding it. */
-const modalLifted = new WeakMap();
-const openModals = new Set();
-
-function heldByOpenModal(el) {
-  for (const open of openModals) {
-    if (modalInerted.get(open)?.includes(el)) return true;
-  }
-  return false;
-}
+/* Elements syncInert marked, so it can un-mark exactly those and never an
+   element something else made inert - before any layer opened, or for its own
+   reasons (the AI sidebar inerts itself while collapsed). */
+const markedInert = new Set();
 
 /**
- * Make everything outside `modal` inert while it is open.
+ * Make everything outside the top layer inert, and nothing else.
  *
  * The Tab trap alone was not enough: it holds the Tab ring, but a screen
  * reader's browse cursor does not use Tab, so #main-content and the header
@@ -90,50 +87,111 @@ function heldByOpenModal(el) {
  * `aria-modal` is not a substitute; support for it is inconsistent and it
  * does nothing for the Tab ring in the browsers that ignore it.
  *
+ * Recomputed from scratch on every push and remove rather than undone per
+ * layer: a dialog stacked over another starts life inert (the confirm modal is
+ * a permanent <body> child, so the dialog under it marked it), and close order
+ * is the visitor's, not ours. One rule covers both. It walks one ancestor
+ * chain, on open and close only.
+ *
  * Walks the ancestor chain and inerts each level's siblings rather than just
- * body's children, so it is correct wherever the dialog sits in the tree.
+ * body's children, so it is correct wherever the layer sits in the tree.
  * Live regions are left alone: a toast raised while a dialog is open still
  * has to reach assistive tech.
  */
-function setOutsideInert(modal, inert) {
-  if (typeof document === "undefined" || !document.body) return;
+function syncInert() {
+  markedInert.forEach((el) => el.removeAttribute("inert"));
+  markedInert.clear();
 
-  if (inert) {
-    const lifted = [];
-    for (let node = modal; node && node !== document.body; node = node.parentElement) {
-      if (!node.hasAttribute("inert")) continue;
-      node.removeAttribute("inert");
-      lifted.push(node);
-    }
-    modalLifted.set(modal, lifted);
+  const top = layers.at(-1);
+  if (!top || typeof document === "undefined" || !document.body) return;
 
-    const marked = [];
-    for (let node = modal; node && node !== document.body; node = node.parentElement) {
-      const parent = node.parentElement;
-      if (!parent) break;
-      for (const sibling of Array.from(parent.children)) {
-        if (sibling === node) continue;
-        if (sibling.hasAttribute("aria-live")) continue;
-        if (sibling.hasAttribute("inert")) continue;
-        sibling.setAttribute("inert", "");
-        marked.push(sibling);
-      }
+  for (let node = top.el; node && node !== document.body; node = node.parentElement) {
+    const parent = node.parentElement;
+    if (!parent) break;
+    for (const sibling of Array.from(parent.children)) {
+      if (sibling === node) continue;
+      if (sibling.hasAttribute("aria-live")) continue;
+      if (sibling.hasAttribute("inert")) continue;
+      sibling.setAttribute("inert", "");
+      markedInert.add(sibling);
     }
-    modalInerted.set(modal, marked);
-    openModals.add(modal);
+  }
+}
+
+/* One listener for every layer, so only the top one can act. Bubble phase on
+   purpose: an inner control that wants Escape for itself (a listbox, a field)
+   handles it first and calls preventDefault(), and the stack leaves it alone.
+   A capture listener would pre-empt every one of them. */
+function onLayerKeydown(event) {
+  const top = layers.at(-1);
+  if (!top) return;
+  if (event.key === "Escape") {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    top.onEscape?.();
     return;
   }
+  if (event.key === "Tab") handleFocusTrap(event, top.trap);
+}
 
-  const marked = modalInerted.get(modal);
-  if (!marked) return;
-  marked.forEach((el) => el.removeAttribute("inert"));
-  modalInerted.delete(modal);
-  openModals.delete(modal);
+/* The document the listener is on. Installed by the first push and moved if
+   `document` has since been replaced - which only the tests' jsdom swaps do,
+   but a listener left on a discarded document would leave every layer in the
+   new one without Escape or a Tab trap. */
+let keydownDocument = null;
 
-  (modalLifted.get(modal) || []).forEach((el) => {
-    if (heldByOpenModal(el)) el.setAttribute("inert", "");
-  });
-  modalLifted.delete(modal);
+function ensureKeydownListener() {
+  if (typeof document === "undefined" || keydownDocument === document) return;
+  keydownDocument?.removeEventListener("keydown", onLayerKeydown);
+  document.addEventListener("keydown", onLayerKeydown);
+  keydownDocument = document;
+}
+
+/**
+ * Register an open surface as the top layer.
+ *
+ * `el` is what stays reachable - everything outside it goes inert. `trap` is
+ * what Tab cycles inside, when that is narrower than `el` (the chat keeps its
+ * toggle button reachable but traps Tab in the dialog). `onEscape` closes the
+ * surface; `onNavigate` is called on a route change, for a surface that does
+ * not belong to the route it was opened on.
+ *
+ * Pushing a layer that is already registered does nothing: it is not moved to
+ * the top, so a duplicate open cannot reorder the stack under a dialog that
+ * opened after it.
+ */
+export function pushLayer(el, { trap = el, onEscape = null, onNavigate = null } = {}) {
+  if (!el || layers.some((layer) => layer.el === el)) return;
+  layers.push({ el, trap, onEscape, onNavigate });
+  ensureKeydownListener();
+  syncInert();
+}
+
+/** Unregister `el` wherever it sits in the stack - close order is free. */
+export function removeLayer(el) {
+  const index = layers.findIndex((layer) => layer.el === el);
+  if (index === -1) return;
+  layers.splice(index, 1);
+  syncInert();
+}
+
+/** True while any layer is open. */
+export function hasOpenLayer() {
+  return layers.length > 0;
+}
+
+/** True when `el` is the layer Escape and Tab currently belong to. */
+export function isTopLayer(el) {
+  return Boolean(el) && layers.at(-1)?.el === el;
+}
+
+/**
+ * Called by the router on every route change. Each layer registered with an
+ * `onNavigate` is dismissed, top first; the rest are left open. Iterates a
+ * copy because each `onNavigate` removes its own layer.
+ */
+export function dismissLayersOnNavigate() {
+  for (const layer of layers.slice().reverse()) layer.onNavigate?.();
 }
 
 export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
@@ -155,24 +213,12 @@ export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
   modal.classList.add("active");
   modal.setAttribute("aria-hidden", "false");
   lockBodyScroll();
-  setOutsideInert(modal, true);
+  pushLayer(modal, { onEscape: () => closeModal(modal) });
 
   if (!modalSwipeHandlers.has(modal)) {
     const swipeDismiss = new ModalSwipeDismiss(modal, () => closeModal(modal));
     modalSwipeHandlers.set(modal, swipeDismiss);
   }
-
-  const onKeydown = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeModal(modal);
-      return;
-    }
-    handleFocusTrap(event, modal);
-  };
-
-  modalKeydown.set(modal, onKeydown);
-  document.addEventListener("keydown", onKeydown);
 
   const focusable = getFocusableElements(modal);
   const target = initialFocus || focusable[0] || modal;
@@ -188,13 +234,7 @@ export function closeModal(modal, { restoreFocus = true } = {}) {
   unlockBodyScroll();
   // Before the focus restore below: the trigger has to be reachable again
   // for .focus() to land on it.
-  setOutsideInert(modal, false);
-
-  const handler = modalKeydown.get(modal);
-  if (handler) {
-    document.removeEventListener("keydown", handler);
-    modalKeydown.delete(modal);
-  }
+  removeLayer(modal);
 
   const onClose = modalOnClose.get(modal);
   if (typeof onClose === "function") onClose();
