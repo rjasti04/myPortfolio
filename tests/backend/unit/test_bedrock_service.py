@@ -44,3 +44,27 @@ def test_extract_json_mid_string_cutoff():
 def test_extract_json_non_json_raises():
     with pytest.raises(ValueError, match="the model's answer was not JSON"):
         extract_json("There is no json here at all.")
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_threads_run_on_their_own_pool():
+    """Each reader thread lives as long as the model's answer. On the loop's
+    default executor (6 threads on a 2-vCPU host) a few streams starved every
+    `asyncio.to_thread` call and the DNS lookups new DB and SMTP connections
+    make. The pool is sized like the boto connection pool."""
+    import threading
+
+    from server.config.settings import CHAT_MAX_CONCURRENCY
+    from server.services import bedrock_service as module
+
+    names = []
+
+    def _open():
+        names.append(threading.current_thread().name)
+        return iter(["a", "b"])
+
+    items = [item async for item in module._iter_blocking_stream(_open)]
+
+    assert items == ["a", "b"]
+    assert names[0].startswith("bedrock-pump")
+    assert module._PUMP_EXECUTOR._max_workers == max(10, CHAT_MAX_CONCURRENCY * 2)
