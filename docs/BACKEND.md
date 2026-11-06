@@ -445,14 +445,14 @@ used twice; `_totp_time` is its clock, a seam the tests walk forward.
 | `revoke_user_tokens` | Revokes refresh tokens, ends active `user_sessions`, and voids unused one-time tokens (a pending reset link is a credential too) |
 | `logout_user` | Ends one device's session: the row named by the refresh token in the body, or by the bearer's `sid` claim when there is no body. Only a pre-`sid` bearer still ends every session. 401 when neither names one |
 | `change_user_password` | `check_current_password` → HIBP → reuse check (current + last 5) → archive old → set new → prune history → revoke everything → email |
-| `request_password_reset` / `request_magic_link` | Identical generic response for every outcome, so neither enumerates accounts |
-| `reset_password_with_token` | Burn the token first, then the same pipeline, plus clearing the **password** tally only - the code tally stays, or an inbox holder could reset between code guesses |
+| `request_password_reset` / `request_magic_link` | Identical generic response for every outcome, so neither enumerates accounts. `request_magic_link` sends a never-verified account no magic link: it issues a `password_reset` one-time token (`PASSWORD_RESET_TTL`, 15 minutes, shared with forgot-password) and mails it through `send_account_setup_email`, with the same insert, commit and background task as the magic-link branch. A magic link would vouch for a sign-up password nobody proved (pre-hijacking) |
+| `reset_password_with_token` | Burn the token first, then the same pipeline, plus clearing the **password** tally only - the code tally stays, or an inbox holder could reset between code guesses. The only caller of `confirm_address_if_unverified`. While the account is unverified the reuse check leaves out the current hash (history still counts), so a registrant finishing setup may keep their sign-up password |
 | `delete_user_account` | Requires the literal phrase `DELETE` and the current password (`check_current_password`); soft delete with `ACCOUNT_REACTIVATION_WINDOW` (30 days) reactivation |
 | `purge_deleted_accounts` / `run_account_purger` | Deletes every account soft-deleted more than the window ago; `ON DELETE CASCADE` takes its tokens, history, conversations and session rows. The window is compared in Python, as token expiry is. The runner goes at start and every 24 hours, and logs a failed run rather than ending |
 | `setup_2fa` | **Refuses** if 2FA is already enabled — re-enrolling would overwrite the live secret and lock the account behind a factor nobody can produce |
 | `enable_2fa` / `disable_2fa` | Both require the current password **and** a valid code, and both run **password (password tally) → state → code (code tally) → mutate → revoke → notify**. A state error ("2FA is not enabled") counts toward neither. Each revokes every *other* session and emails the owner |
 | `verify_2fa_login` | Burns the pre-auth `jti` (otherwise a captured token bought unlimited code guesses), then checks the **code tally only** - a password lock must not close the emailed-link route - and clears both tallies on success |
-| `verify_magic_link` | Redeems, then still routes through 2FA if enabled |
+| `verify_magic_link` | Redeems, then still routes through 2FA if enabled. Refuses a never-verified account with 400 (request a new sign-in link to finish setting up) and never confirms the address |
 | `get_user_sessions` / `revoke_all_other_sessions` / `revoke_specific_session` | Session management for the account UI |
 
 ### `bedrock_service.py` (639 lines)
@@ -593,7 +593,9 @@ assumes one API instance (ADR-012).
 ### `notification_service.py` (202 lines)
 
 `send_security_notification_email`, `send_password_reset_email`,
-`send_magic_link_email`, all built on a shared `_send`.
+`send_magic_link_email`, `send_account_setup_email` (the "finish setting up"
+mail for a sign-in request from a never-verified account: the reset link, its
+own copy), all built on a shared `_send`.
 
 - `_smtp_kwargs()` enables STARTTLS and certificate validation for anything that
   is not loopback. These messages carry live account-recovery credentials, so a

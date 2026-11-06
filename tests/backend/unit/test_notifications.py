@@ -54,6 +54,7 @@ async def test_a_failed_send_does_not_raise(sent):
     await ns.send_security_notification_email("user@example.com", "user-1")
     await ns.send_password_reset_email("user@example.com", "tok")
     await ns.send_magic_link_email("user@example.com", "tok")
+    await ns.send_account_setup_email("user@example.com", "tok")
 
 
 # --- SEC-03 -----------------------------------------------------------------
@@ -61,8 +62,8 @@ async def test_a_failed_send_does_not_raise(sent):
 
 @pytest.mark.parametrize(
     "sender",
-    [ns.send_password_reset_email, ns.send_magic_link_email, None],
-    ids=["password_reset", "magic_link", "password_change"],
+    [ns.send_password_reset_email, ns.send_magic_link_email, ns.send_account_setup_email, None],
+    ids=["password_reset", "magic_link", "account_setup", "password_change"],
 )
 @pytest.mark.asyncio
 async def test_remote_relays_get_certificate_validation(sent, sender, monkeypatch):
@@ -115,3 +116,53 @@ async def test_no_email_leaks_the_raw_token_into_the_logs(sent, caplog):
     account-takeover credential in the log stream."""
     await ns.send_magic_link_email("user@example.com", "super-secret-token")
     assert "super-secret-token" not in caplog.text
+
+
+# --- account setup (magic-link pre-hijacking) ---------------------------------
+# A sign-in link asked for an unconfirmed address gets this mail instead of a
+# magic link: a reset token, so the inbox owner chooses the password rather than
+# inheriting whichever one the registrant picked.
+
+
+def _plain(sent):
+    return sent.await_args.args[0].get_body(preferencelist=("plain",)).get_content()
+
+
+@pytest.mark.asyncio
+async def test_account_setup_email_links_to_the_reset_page(sent):
+    """It reuses the forgotten-password page, so it carries a reset token in
+    the fragment - never a magic token, and never in the query string."""
+    await ns.send_account_setup_email("user@example.com", "SETUP.TOKEN")
+
+    message = sent.await_args.args[0]
+    assert message["To"] == "user@example.com"
+    plain = _plain(sent)
+    html = message.get_body(preferencelist=("html",)).get_content()
+    for body in (plain, html):
+        assert "https://rjasti.com/#reset_token=SETUP.TOKEN" in body
+        assert "magic_token" not in body
+        assert "?reset_token=" not in body
+
+
+@pytest.mark.asyncio
+async def test_account_setup_email_says_what_happened_and_what_to_do(sent):
+    """The recipient asked to sign in and got a set-a-password mail instead, so
+    the copy has to say why, how long they have, and that ignoring it is safe."""
+    await ns.send_account_setup_email("user@example.com", "tok")
+
+    assert "Finish setting up" in sent.await_args.args[0]["Subject"]
+    plain = _plain(sent).lower()
+    assert "sign-in link" in plain
+    assert "not been confirmed" in plain
+    assert "choose a password" in plain
+    assert "15 minutes" in plain
+    assert "did not ask" in plain and "ignore" in plain
+
+
+@pytest.mark.asyncio
+async def test_account_setup_email_logs_only_the_token_fingerprint(sent, caplog):
+    """The token is a working password-reset credential, so it is as sensitive
+    as the reset and magic links that were once logged in full."""
+    await ns.send_account_setup_email("user@example.com", "super-secret-token")
+    assert "super-secret-token" not in caplog.text
+    assert ns._token_fingerprint("super-secret-token") in caplog.text
