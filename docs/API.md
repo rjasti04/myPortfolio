@@ -198,8 +198,8 @@ access token.
 | POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required) |
 | POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** code required) |
 | POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in |
-| POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link |
-| POST | `/auth/magic-link/verify` | token in body | Redeem a magic link; also confirms the address |
+| POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link; a never-verified account gets an account-setup (reset) link instead |
+| POST | `/auth/magic-link/verify` | token in body | Redeem a magic link. **400** for a never-verified account, which it neither signs in nor confirms |
 | POST | `/auth/change-password` | 🔒 | Change password |
 | POST | `/auth/forgot-password` | — | Email a reset link |
 | POST | `/auth/reset-password` | token in body | Complete a reset |
@@ -237,9 +237,10 @@ login. `auth.js` did, and painted the resulting 403 as a registration failure.
 
 ### `POST /auth/login` → 200 `TokenResponseOr2FA`
 
-> Returns **403** when the address has not been confirmed — which redeeming a
-> magic link or completing a password reset also clears, since both prove
-> control of the same inbox. The check sits
+> Returns **403** when the address has not been confirmed — which completing a
+> password reset also clears, since it proves control of the same inbox and
+> replaces the password. A magic link does not clear it (see
+> `POST /auth/magic-link/request`). The check sits
 > *after* the password comparison deliberately: answering 403 to a wrong
 > password would make the status code an account-enumeration oracle, whereas
 > here it reveals nothing a successful login would not have. Accounts created
@@ -400,19 +401,42 @@ Both answer with a generic message regardless of whether the address exists or
 is active, so neither can be used to enumerate accounts. Email delivery is a
 background task and its failure is never surfaced to the caller.
 
+A magic-link request for an active account that has never confirmed its address
+(`email_verified_at IS NULL`) sends no magic link. It mails a "finish setting
+up" link instead (`send_account_setup_email`), which is a password-reset token -
+the same `password_reset` type, `one_time_tokens` purpose and 15-minute TTL as
+forgot-password - pointing at the existing `#reset_token=` page. Redeeming it at
+`POST /auth/reset-password` confirms the address and replaces the sign-up
+password, which a magic link would otherwise have vouched for without anyone
+proving it (account pre-hijacking; `docs/SECURITY.md`, "A redeemed reset link
+confirms the address; a magic link does not"). The response is the same generic
+200, and the branch does the same work: one token insert, one commit, one
+background mail.
+
+`POST /auth/magic-link/verify` refuses a never-verified account with **400**
+("Finish setting up your account first: request a new sign-in link and follow
+it to choose a password."). It issues no tokens and leaves `email_verified_at`
+unset, so a magic token minted before this branch existed cannot sign in or
+confirm such an account either. Verified accounts behave as before, including
+the 2FA challenge.
+
 ### `POST /auth/reset-password` → 200
 
 `{"token": "…", "new_password": "…"}`. In order: verify and burn the one-time
 token → HIBP breach check → reuse check against the current hash plus the last
-5 in `password_history` → archive the old hash → set the new one → clear lockout
+5 in `password_history` (the current hash is left out while the account is still
+unverified: nobody has vouched for the sign-up password, so a registrant
+finishing setup may choose it again) → archive the old hash → set the new one → clear lockout
 → **confirm the address if it was still unverified** → revoke all refresh
 tokens, end sessions and void pending one-time tokens → email a security
 notification.
 
 The confirmation step is there because the link was mailed to that address and
 has just been redeemed, which is the same proof clicking the verification link
-gives. Without it a reset could report success and still leave the caller unable
-to log in, which reads as the new password not having taken.
+gives, and the reset has just replaced the password. Without it a reset could
+report success and still leave the caller unable to log in, which reads as the
+new password not having taken. This is also how a never-verified account
+finishes setup after asking for a sign-in link.
 
 ### `POST /auth/change-password` → 200
 

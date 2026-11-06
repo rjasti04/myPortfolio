@@ -80,16 +80,41 @@ sessions.
 **Type binding.** `verify_token(token, expected_type)` enforces the `type` claim,
 so a refresh token cannot be presented as an access token.
 
-**A redeemed link confirms the address.** Redeeming a magic link or a
-password-reset link is the same proof of inbox control that clicking the
-verification link is, delivered the same way, so both now record it through
-`confirm_address_if_unverified`. Neither did, and an account that registered but
-never clicked the confirmation link was left in a dead end it could not
-diagnose: the magic link signed them in while `authenticate_user` kept answering
+**A redeemed reset link confirms the address; a magic link does not.**
+Redeeming a password-reset link is the same proof of inbox control that clicking
+the verification link is, and it also replaces the password, so
+`reset_password_with_token` records it through `confirm_address_if_unverified`.
+A magic link proves the inbox too, but nothing about the password the account
+already has, so it neither confirms the address nor signs in an account that
+has never been verified. `request_magic_link` sends such an account a "finish
+setting up" mail instead (`send_account_setup_email`): its link is an ordinary
+password-reset token with the same 15-minute TTL as forgot-password, landing on
+the existing `#reset_token=` page. Choosing a password there confirms the
+address, replaces the sign-up password and revokes every outstanding token, as
+any reset does. `verify_magic_link` refuses a never-verified account itself with
+a 400 telling the visitor to request a new sign-in link, so a magic token minted
+before this change cannot get round it.
+
+The reason is account pre-hijacking. An attacker registers someone else's
+address with a password they know and leaves it unverified. When the inbox owner
+later signed in by magic link, the redemption confirmed the address and so
+vouched for the attacker's password, which then passed the `email_verified_at`
+gate at login and gave the attacker a lasting session on the victim's account -
+one a victim who only ever uses magic links had no reason to notice. A password
+now only works once someone has proven control of the inbox *while that
+password was in force*.
+
+History: confirming on redemption was added to fix a dead end. An account that
+registered but never clicked the confirmation link could not diagnose why it
+was stuck: the magic link signed them in while `authenticate_user` kept answering
 403 to their password, and a password reset reported success and still left them
-unable to log in — which reads as the new password not having taken. It is
-recorded before the 2FA branch on the magic-link path: whether a second factor
-is still owed does not change what the redemption has already proven.
+unable to log in, which reads as the new password not having taken. The setup
+flow keeps that dead end closed: a genuine registrant who asks for a sign-in
+link gets the setup mail, chooses a password and can sign in. They may choose
+their sign-up password again - while the account is unverified the reuse check
+leaves out the current hash (the history hashes still count), because nobody
+has vouched for it. The one path still open is the verification link in a
+sign-up mail the attacker triggered; see "Known limitations".
 
 **Blast radius of a revocation.** `revoke_user_tokens` revokes all refresh
 tokens **and** voids unused one-time tokens — a pending reset link is a
@@ -239,7 +264,7 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
 | `/auth/register` | One 202 and one body whether or not the address has an account, at the cost of one bcrypt hash either way. An existing address is mailed a "you already have an account" note instead of a link. "Email already registered" was a direct oracle. Username availability is validated upfront or upon form submission |
 | `/auth/username-available` | Public endpoint returning boolean availability. Rate-limited to 20/min/IP to prevent handle scraping. Unverified accounts hold handles for 7 days before squatting takeover is permitted |
 | `/auth/forgot-password` | One generic 200 for every outcome: unknown address, inactive user, success |
-| `/auth/magic-link/request` | Same generic 200 contract |
+| `/auth/magic-link/request` | Same generic 200 contract, for an unknown address, a verified account and a never-verified one. The never-verified branch mails the account-setup link instead of a magic link but does the same request-path work: one token insert, one commit, one background mail |
 | Email delivery failures | Logged, never surfaced — "your mail server is down" through that channel would also leak which addresses are real |
 | `Server-Timing` | Left off `/auth/*`. It is exposed cross-origin, and a millisecond-accurate handler time with the network jitter taken out is exactly what a timing attack wants |
 | Session-scoped endpoints | 403 with an identical body whether or not the session exists |
@@ -1295,6 +1320,8 @@ says the same.
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
 | Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
+| A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
+| Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |
 | No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | HIBP fails open | An HIBP outage lets a breached password through | Deliberate; failing closed would block all password changes |

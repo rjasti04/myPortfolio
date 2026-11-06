@@ -47,7 +47,8 @@ from server.auth.security import (
 from server.services.hibp_service import check_password_breached
 from server.services.notification_service import (
     send_security_notification_email, send_password_reset_email, send_magic_link_email,
-    send_email_verification_email, send_2fa_change_notification, send_existing_account_email
+    send_email_verification_email, send_2fa_change_notification, send_existing_account_email,
+    send_account_setup_email,
 )
 from sqlalchemy.exc import IntegrityError
 import structlog
@@ -322,15 +323,19 @@ async def consume_totp(db: AsyncSession, user: User, code: str) -> bool:
 
 
 def confirm_address_if_unverified(db: AsyncSession, user: User, now: datetime, via: str) -> None:
-    """Mark an address confirmed because a link mailed to it was just redeemed.
+    """Mark an address confirmed because a password-reset link mailed to it was
+    just redeemed.
 
-    Redeeming a magic link or a password-reset link is the same proof of
-    control that clicking the verification link is, and it is delivered the
-    same way. Neither recorded it, so an account that signed up but never
-    clicked the confirmation link stayed flagged unverified for good: the magic
-    link signed them in while `authenticate_user` kept answering 403 to their
-    password, and a completed password reset left them still unable to log in.
-    Both are dead ends the visitor has no way to diagnose.
+    Redeeming that link is the same proof of control that clicking the
+    verification link is, and it is delivered the same way. It was not
+    recorded, so an account that signed up but never clicked the confirmation
+    link could complete a reset and still be refused at login: a dead end the
+    visitor has no way to diagnose.
+
+    Only the reset path may call this, because only it also replaces the
+    password. Confirming on any link that leaves the sign-up password in place
+    would make valid a password whoever registered the address may have chosen
+    (account pre-hijacking), which is why a sign-in link no longer confirms.
     """
     if user.email_verified_at is not None:
         return
@@ -348,6 +353,11 @@ PURPOSE_EMAIL_VERIFY = "email_verify"
 # the JWT expiry and the one_time_tokens row must not disagree, or one of the
 # two checks becomes decorative.
 EMAIL_VERIFY_TTL = timedelta(hours=24)
+# How long a password-reset link lives. Forgot-password and the account-setup
+# mail a magic-link request sends an unverified account both mint this token,
+# so one constant keeps the two from drifting apart. Matches the default expiry
+# in create_password_reset_token, for the same reason as EMAIL_VERIFY_TTL.
+PASSWORD_RESET_TTL = timedelta(minutes=15)
 
 
 def issue_one_time_token(db: AsyncSession, user_id: uuid.UUID, purpose: str, ttl: timedelta) -> str:
@@ -1040,7 +1050,7 @@ async def request_password_reset(
         logger.info("password_reset_requested_inactive_user", user_id=str(user.id), email=email_normalized)
         return generic_response
 
-    reset_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, timedelta(minutes=15))
+    reset_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, PASSWORD_RESET_TTL)
     await db.commit()
 
     reset_token = create_password_reset_token(subject=str(user.id), jti=reset_jti)
@@ -1106,7 +1116,10 @@ async def reset_password_with_token(
     )
     recent_history_hashes = history_result.scalars().all()
 
-    all_candidate_hashes = [user.hashed_password] + list(recent_history_hashes)
+    # An unverified account's current hash is the sign-up password, which nobody
+    # has vouched for; refusing it only stops the genuine registrant re-choosing it.
+    current_hash = [user.hashed_password] if user.email_verified_at is not None else []
+    all_candidate_hashes = current_hash + list(recent_history_hashes)
     if await run_bcrypt(matches_any, data.new_password, all_candidate_hashes):
         logger.warning("password_reset_failed_reused", user_id=str(user.id))
         raise HTTPException(
@@ -1486,6 +1499,19 @@ async def request_magic_link(
         logger.info("magic_link_requested_inactive_user", user_id=str(user.id))
         return generic_response
 
+    if user.email_verified_at is None:
+        # A magic link proves the inbox, not the sign-up password; signing in here
+        # would vouch for a password someone else may have chosen (pre-hijacking).
+        # Route through the reset flow instead: it confirms the address, replaces
+        # the password and revokes tokens.
+        setup_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, PASSWORD_RESET_TTL)
+        await db.commit()
+        setup_token = create_password_reset_token(subject=str(user.id), jti=setup_jti)
+        if background_tasks:
+            background_tasks.add_task(send_account_setup_email, user.email, setup_token)
+        logger.info("magic_link_rerouted_to_account_setup", user_id=str(user.id))
+        return generic_response
+
     magic_jti = issue_one_time_token(db, user.id, PURPOSE_MAGIC_LINK, timedelta(minutes=10))
     await db.commit()
 
@@ -1522,10 +1548,14 @@ async def verify_magic_link(
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="User not found or inactive")
 
-    # Before the 2FA branch: the link came out of this address's inbox, which is
-    # what confirmation means. Whether a second factor is still owed does not
-    # change what has already been proven.
-    confirm_address_if_unverified(db, user, now, via="magic_link")
+    # Checked here and not only at request time, so a link minted before the
+    # request side stopped issuing them to unverified accounts is refused too.
+    # Signing in would vouch for a sign-up password nobody has proven is theirs.
+    if user.email_verified_at is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Finish setting up your account first: request a new sign-in link and follow it to choose a password.",
+        )
 
     if user.is_totp_enabled:
         pre_auth_jti = issue_one_time_token(db, user.id, PURPOSE_2FA_PRE_AUTH, timedelta(minutes=5))
