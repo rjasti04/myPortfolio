@@ -923,7 +923,7 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (178 lines)
+### `modal.js` (208 lines)
 
 `openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
 `getFocusableElements(container)`, `handleFocusTrap(event, modal)`.

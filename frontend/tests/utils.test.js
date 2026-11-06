@@ -205,4 +205,47 @@ describe('Modal Module', () => {
       assert.strictEqual(modal.getAttribute('aria-hidden'), 'true');
     });
   });
+
+  // The confirm dialog is a permanent <body> child, so opening the auth modal
+  // marks it inert; opening it on top used to leave it unclickable.
+  describe('stacked modals', () => {
+    function mountPair() {
+      document.body.innerHTML = `
+        <main id="page"><button>page</button></main>
+        <div id="outer" class="modal"><button>outer</button></div>
+        <div id="inner" class="modal"><button>inner</button></div>`;
+      return [document.getElementById('outer'), document.getElementById('inner'), document.getElementById('page')];
+    }
+
+    it('lifts inert off a dialog opened over one that marked it, and restores it on close', async () => {
+      const { openModal, closeModal } = await import('../js/modal.js');
+      const [outer, inner, page] = mountPair();
+
+      openModal(outer);
+      assert.ok(inner.hasAttribute('inert'), 'the closed confirm sits inert behind the outer modal');
+
+      openModal(inner);
+      assert.ok(!inner.hasAttribute('inert'), 'the stacked dialog is reachable');
+      assert.ok(outer.hasAttribute('inert'), 'the dialog underneath is held down');
+
+      closeModal(inner);
+      assert.ok(inner.hasAttribute('inert'), 'still held by the open outer modal');
+      assert.ok(!outer.hasAttribute('inert'), 'the outer modal is reachable again');
+      assert.ok(page.hasAttribute('inert'), 'the page stays behind the outer modal');
+
+      closeModal(outer);
+      assert.strictEqual(document.querySelectorAll('[inert]').length, 0, 'nothing left inert');
+    });
+
+    it('leaves nothing inert when the outer modal closes first', async () => {
+      const { openModal, closeModal } = await import('../js/modal.js');
+      const [outer, inner] = mountPair();
+
+      openModal(outer);
+      openModal(inner);
+      closeModal(outer, { restoreFocus: false });
+      closeModal(inner, { restoreFocus: false });
+      assert.strictEqual(document.querySelectorAll('[inert]').length, 0, 'nothing left inert');
+    });
+  });
 });

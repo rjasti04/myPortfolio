@@ -66,6 +66,21 @@ export function handleFocusTrap(event, modal) {
    never something a second, nested modal still needs held down. */
 const modalInerted = new WeakMap();
 
+/* A dialog stacked over another one starts life inert: the confirm modal is a
+   permanent child of <body>, so the auth modal's open marks it, and the inert
+   sibling check below would then leave it unclickable when it opens on top.
+   Open lifts inert off the dialog and its ancestors and remembers what it
+   lifted; close puts it back only where a dialog still open is holding it. */
+const modalLifted = new WeakMap();
+const openModals = new Set();
+
+function heldByOpenModal(el) {
+  for (const open of openModals) {
+    if (modalInerted.get(open)?.includes(el)) return true;
+  }
+  return false;
+}
+
 /**
  * Make everything outside `modal` inert while it is open.
  *
@@ -84,6 +99,14 @@ function setOutsideInert(modal, inert) {
   if (typeof document === "undefined" || !document.body) return;
 
   if (inert) {
+    const lifted = [];
+    for (let node = modal; node && node !== document.body; node = node.parentElement) {
+      if (!node.hasAttribute("inert")) continue;
+      node.removeAttribute("inert");
+      lifted.push(node);
+    }
+    modalLifted.set(modal, lifted);
+
     const marked = [];
     for (let node = modal; node && node !== document.body; node = node.parentElement) {
       const parent = node.parentElement;
@@ -97,6 +120,7 @@ function setOutsideInert(modal, inert) {
       }
     }
     modalInerted.set(modal, marked);
+    openModals.add(modal);
     return;
   }
 
@@ -104,6 +128,12 @@ function setOutsideInert(modal, inert) {
   if (!marked) return;
   marked.forEach((el) => el.removeAttribute("inert"));
   modalInerted.delete(modal);
+  openModals.delete(modal);
+
+  (modalLifted.get(modal) || []).forEach((el) => {
+    if (heldByOpenModal(el)) el.setAttribute("inert", "");
+  });
+  modalLifted.delete(modal);
 }
 
 export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
