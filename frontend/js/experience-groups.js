@@ -44,13 +44,21 @@ export function initExperienceGroups() {
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "exp-toggle-all";
+  // Icon-only so it fits on the resume pair's line; the chevron turns over
+  // (styles.css) when everything is open, and the label carries the words.
+  const icon = document.createElement("i");
+  icon.className = "fas fa-chevron-down";
+  icon.setAttribute("aria-hidden", "true");
+  toggle.appendChild(icon);
 
   // The button reports what it will DO, and its aria-expanded reports the
   // state of the set it controls - those are two different things and
   // conflating them is why this kind of control usually announces backwards.
   const sync = () => {
     const allOpen = groups.every((group) => group.open);
-    toggle.textContent = allOpen ? "Collapse all" : "Expand all";
+    const label = allOpen ? "Collapse all" : "Expand all";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
     toggle.setAttribute("aria-expanded", String(allOpen));
   };
 

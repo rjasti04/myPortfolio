@@ -176,17 +176,22 @@ test("expand-all toggles every group and reports the set's state", async () => {
   const toggle = d.querySelector(".exp-toggle-all");
   assert.ok(toggle, "the expand-all control is injected by JS and was not found");
 
-  assert.equal(toggle.textContent, "Expand all");
+  // Icon-only: the accessible name lives in aria-label, the glyph is hidden.
+  assert.equal(toggle.textContent.trim(), "", "the toggle is an icon, not a text label");
+  assert.equal(toggle.querySelector("i")?.getAttribute("aria-hidden"), "true");
+  assert.equal(toggle.getAttribute("aria-label"), "Expand all");
+  assert.equal(toggle.title, "Expand all", "the tooltip names the same action");
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
 
   click(dom, toggle);
   assert.ok(groups.every((g) => g.open), "expand all must open every group");
-  assert.equal(toggle.textContent, "Collapse all", "the label states the NEXT action");
+  assert.equal(toggle.getAttribute("aria-label"), "Collapse all", "the label states the NEXT action");
+  assert.equal(toggle.title, "Collapse all");
   assert.equal(toggle.getAttribute("aria-expanded"), "true", "aria-expanded states the STATE");
 
   click(dom, toggle);
   assert.ok(groups.every((g) => !g.open), "collapse all must close every group");
-  assert.equal(toggle.textContent, "Expand all");
+  assert.equal(toggle.getAttribute("aria-label"), "Expand all");
 });
 
 test("expand-all lands in the section's controls row, after the resume pair", async () => {
