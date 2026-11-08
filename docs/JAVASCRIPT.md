@@ -1017,7 +1017,7 @@ laid out and tabbable.
 The chip row is `js-only` — with scripting off the grid shows everything, which
 is the right state for a launcher.
 
-### `experience-groups.js` (96 lines)
+### `experience-groups.js` (104 lines)
 
 `initExperienceGroups()` — the Experience section's seven bullet groups are
 `<details>` elements emitted by `scripts/generate_resume.py`, with the first
@@ -1025,7 +1025,9 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
 `<details>` cannot do alone:
 
 - **Expand all / Collapse all**, injected here rather than shipped in the markup
-  because it does nothing without JS. Its label states what the next press will
+  because it does nothing without JS. It is icon-only (a chevron that turns over
+  once every group is open) so it fits on the resume pair's line; its
+  `aria-label` and `title` state what the next press will
   do, while `aria-expanded` reports the state of the set it controls — two
   different facts, and conflating them is why this kind of control usually
   announces backwards. A `toggle` listener on every group keeps the label honest

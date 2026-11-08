@@ -4892,15 +4892,44 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-lg);
+  gap: var(--space-md);
   margin: 0 0 var(--space-2xl);
 }
 
 /* A capsule, as every other page-level action is - the hero's Resume and
-   Ask my AI, the home buttons, "Expand all" beside it. .btn keeps
-   --radius-md for the sheets and forms it also serves. */
+   Ask my AI, the home buttons, the expand toggle beside it. .btn keeps
+   --radius-md for the sheets and forms it also serves. Compact here so View
+   resume, Download PDF and the toggle share one line down to a 320px phone. */
 .section-actions .btn {
   border-radius: var(--radius-full);
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-lg);
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+.section-actions .btn,
+.section-actions .link-action {
+  white-space: nowrap;
+}
+
+/* A 320px phone leaves ~290px for the row; one step smaller type and tighter
+   gaps keep all three on it. `wrap` above stays as the fallback below that, so
+   a control drops a line rather than being clipped. */
+@media (width <=480px) {
+  .section-actions {
+    gap: var(--space-sm);
+  }
+
+  .section-actions .btn,
+  .section-actions .link-action {
+    gap: var(--space-xs);
+    font-size: var(--text-xs);
+  }
+
+  .section-actions .btn {
+    padding: var(--space-xs) var(--space-sm);
+  }
 }
 
 /* The secondary action. A button beside a button reads as a choice between
@@ -5217,6 +5246,24 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 .section-actions .exp-toggle-all {
   margin-inline-start: auto;
   margin-bottom: 0;
+}
+
+/* Icon-only: a round touch target holding a chevron that turns over once
+   every group is open (aria-expanded="true"), so the arrow points the way the
+   next press will go. */
+.exp-toggle-all {
+  flex-shrink: 0;
+  justify-content: center;
+  min-width: var(--min-touch-target);
+  padding: 0;
+}
+
+.exp-toggle-all i {
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.exp-toggle-all[aria-expanded="true"] i {
+  transform: rotate(180deg);
 }
 
 #resume .item-bullets {
