@@ -94,7 +94,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,838 lines)
+### `auth-ui.js` (1,861 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -122,6 +122,18 @@ Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
 never through the `innerHTML` template.
+
+A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
+`initAuthUI` asks "Finish signing in?" through `confirmAction`: the body names
+the account by the token's `hint` claim (`readTokenClaim`), or "the account it
+was sent for" when there is none or it cannot be decoded, and adds that the
+current session will be replaced when an access token is already stored. "Not
+now" removes the token from the address bar and returns, spending nothing and
+leaving the stored tokens alone; "Sign in" runs the existing flow, 2FA hand-off
+included. This closes login CSRF through a link minted for someone else's
+account (`docs/SECURITY.md`, "A magic link asks before it signs in").
+`confirmAction` sets the text with `textContent`, so the hint cannot inject
+markup.
 
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
@@ -472,7 +484,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (573 lines)
+### `auth.js` (579 lines)
 
 Token storage and every authenticated call.
 
@@ -481,6 +493,7 @@ Token storage and every authenticated call.
 | `AUTH_TOKEN_KEY`, `REFRESH_TOKEN_KEY` | `rj_access_token`, `rj_refresh_token` |
 | `getAuthToken()`, `setTokens(a, r)`, `clearTokens()` | `localStorage` accessors |
 | `getTokenSubject()` | The `sub` (account id) in the stored access token, or `null` - decoded, not verified. It only labels which chat rows in this browser belong to which account; the server still authorises every read |
+| `readTokenClaim(token, name)` | A string claim from any JWT's payload, or `null`. It uses the same decoder as `getTokenSubject` and does not verify the token. It is display-only and authorises nothing; `auth-ui.js` uses it to read a magic-link token's `hint` |
 | `getErrorMessage(errorData, fallback)` | Normalises FastAPI's string / array `detail` shapes |
 | `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation; it ends this device's session only |
 | `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password |
@@ -577,7 +590,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,678 lines, lazy)
+### `chat.js` (2,774 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -590,9 +603,9 @@ Internals worth knowing:
 
 | Area | Behaviour |
 | :--- | :--- |
-| Rendering | `renderBotHTML` (exported for its test) = `DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'image'] })`, and a marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL. Degrades to escaped text with `<br>` if either global is missing |
+| Rendering | `renderBotHTML` (exported for its test) = `finishCodeBlocks(sanitizeReply(marked.parse(text)))`, where `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`: `FORBID_TAGS` is `img`, `image`, `form`, `input`, `button`, `textarea`, `select`, `option` and `style`, and `FORBID_ATTR` is `style`, `hidden` and `id`. A marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL, nor draw a working form or a styled overlay (a prompt-injected fake sign-in form). `marked` emits none of them, so normal markdown is unaffected. A DOMPurify `uponSanitizeAttribute` hook, added and removed around this one call (other `DOMPurify.sanitize` callers are untouched), keeps `class` only when every token matches `^(language-\|hljs)`, so a reply cannot borrow the site's own classes to draw a convincing panel. Degrades to escaped text with `<br>` if either global is missing |
 | Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns |
-| Code blocks | A custom `marked` renderer injects a copy button carrying the source as a URI-encoded `data-code` attribute; a delegated document listener handles the copy |
+| Code blocks | The custom `marked` renderer emits a bare `<pre><code>`; `renderBotHTML` adds each block's copy button **after** sanitizing, so the sanitizer can forbid `button` outright and no reply can forge one. Only a `<pre>` whose sole element child is one `<code>` gets a button, so a `<pre>` hiding an extra `<code>` cannot make the copy differ from the text on screen. A delegated document listener copies that `pre > code`'s `textContent`. It and the retry listener match only `button.code-copy-btn` / `button.retry-btn`, real buttons the module built, so a reply's `<span class="code-copy-btn">` or `<span class="retry-btn" data-retry-text>` does nothing. Each decorated block's `<code>` is first flattened to its own `textContent`, so a reply's raw block cannot keep elements the browser hides by default (`<rp>`, a closed `<details>`) and make Copy put unseen text on the clipboard. **Highlighting also runs after sanitizing** (`finishCodeBlocks`): the renderer emits `<code class="language-<lang>">` with escaped text, and each block's `<code>` is rebuilt from `highlightCode(code.textContent, lang)`, so the `highlighted-code`, `lang-*` and `token-*` classes only ever come from the module. `lang` is read only from a `language-` class and must match `^[a-z0-9+#-]{0,20}$` - `highlightCode` interpolates it unescaped - or the block stays plain. The catch-path error card (`.chat-error-boundary` with its `button.retry-btn`) is module-built, not a reply, so it goes through `appendMessage(…, { trusted: true })`, which skips `renderBotHTML`; its two interpolations stay `escapeHTML`'d, and it is the only `trusted` caller |
 | Highlighting | `syntax-highlighter.js`, not a library |
 | Sessions | Up to 50 conversations in `localStorage` (`rj_chat_sessions`, `rj_chat_active_session`), with a sidebar for rename/delete/switch. Each carries `createdAt`/`updatedAt`; rows stored before those shipped fall back to `Number(session.id)`, which is the creation timestamp, so there is no migration |
 | History rail | Rows are ordered by `updatedAt` and bucketed into Today / Yesterday / Previous 7 days / Previous 30 days / Older against local midnights, with an empty state for a cleared or unmatched list. The row's title is a real `<button>` — as a bare `<div>` with a click listener the whole history was unreachable by keyboard |

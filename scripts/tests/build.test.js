@@ -532,6 +532,29 @@ describe("build: shipped Content-Security-Policy", () => {
     assert.equal(directive(shipped, "img-src"), "img-src 'self' data:");
   });
 
+  /* #11 (2026-11-08): `form-action https://formsubmit.co` let a form post to
+     any FormSubmit inbox, so a form smuggled into the page - a chat reply's,
+     say - could relay what a visitor typed to an attacker's address. The
+     directive is pinned to the contact form's own action, path and all, and
+     the two must not drift: a narrower CSP than the action breaks the form's
+     no-fetch fallback, a wider one reopens the relay. */
+  it("pins form-action to the contact form's action, in the source and the build", () => {
+    const actionOf = (file) => {
+      const tag = readFileSync(file, "utf8").match(/<form\b[^>]*\bid="contact-form"[^>]*>/);
+      assert.ok(tag, `${file} has no #contact-form`);
+      return tag[0].match(/\baction="([^"]*)"/)[1];
+    };
+    for (const [csp, file] of [[source, join(ROOT, "frontend", "index.html")], [shipped, join(DIST, "index.html")]]) {
+      const action = actionOf(file);
+      assert.equal(action, "https://formsubmit.co/inboxtorj@gmail.com", file);
+      assert.equal(directive(csp, "form-action"), `form-action ${action}`, file);
+      // No bare host: every source names a path, so no other inbox matches.
+      for (const src of directive(csp, "form-action").split(/\s+/).slice(1)) {
+        assert.match(src, /^https:\/\/[^/]+\/.+/, `form-action allows a whole host: ${src}`);
+      }
+    }
+  });
+
   it("still pins every inline script the shipped page carries", async () => {
     const { createHash } = await import("node:crypto");
     const html = readFileSync(join(DIST, "index.html"), "utf8");

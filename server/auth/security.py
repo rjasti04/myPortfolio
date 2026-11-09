@@ -202,8 +202,19 @@ def decode_refresh_token_for_revocation(token: str) -> Optional[dict]:
         return None
     return payload
 
-def create_pre_auth_token(subject: Union[str, int], jti: str) -> str:
-    """Half-authenticated token issued between password and second factor.
+PRE_AUTH_VIA_PASSWORD = "password"
+PRE_AUTH_VIA_MAGIC_LINK = "magic_link"
+
+
+def create_pre_auth_token(subject: Union[str, int], jti: str, via: str) -> str:
+    """Half-authenticated token issued between the first factor and the second.
+
+    `via` names that first factor: `"password"` from `authenticate_user`,
+    `"magic_link"` from `verify_magic_link`. Only a password-born token may
+    bring a deleted account back (`verify_2fa_login`): a magic-link redeem can
+    commit its pre-auth row just after `delete_user_account` burned the
+    outstanding ones, so the inbox plus a code must not undo a deletion. Required
+    for the same reason `jti` is, below; a token without one is not "password".
 
     Carries a `jti` so the server can burn it on use; without one the token was
     replayable for its full five-minute life, letting an attacker who captured
@@ -217,7 +228,7 @@ def create_pre_auth_token(subject: Union[str, int], jti: str) -> str:
     guard that treats its absence as consent is one caller away from a hole.
     """
     expire = datetime.now(timezone.utc) + timedelta(minutes=5)
-    to_encode = {"exp": expire, "sub": str(subject), "type": "2fa_pre_auth", "jti": jti}
+    to_encode = {"exp": expire, "sub": str(subject), "type": "2fa_pre_auth", "jti": jti, "via": via}
     return jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
 
 def create_email_verification_token(subject: Union[str, int], jti: str) -> str:
@@ -232,7 +243,19 @@ def create_email_verification_token(subject: Union[str, int], jti: str) -> str:
     to_encode = {"exp": expire, "sub": str(subject), "type": "email_verify", "jti": jti}
     return jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
 
-def create_magic_link_token(subject: Union[str, int], jti: str) -> str:
+def create_magic_link_token(
+    subject: Union[str, int], jti: str, hint: Optional[str] = None
+) -> str:
+    """A ten-minute sign-in link.
+
+    `hint` is the account's address (domain in ASCII) for the SPA to name in its
+    "Finish signing in?" prompt, so a visitor sent someone else's link sees whose
+    account it opens before it is redeemed (login CSRF). It is display text
+    only: the SPA reads it without checking the signature, and verification
+    ignores it. Optional because links minted before it shipped carry none.
+    """
     expire = datetime.now(timezone.utc) + timedelta(minutes=10)
     to_encode = {"exp": expire, "sub": str(subject), "type": "magic_link", "jti": jti}
+    if hint:
+        to_encode["hint"] = hint
     return jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)

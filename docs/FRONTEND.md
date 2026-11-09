@@ -139,7 +139,7 @@ Delivered as a `<meta http-equiv>` on `index.html`:
 default-src 'self';
 base-uri 'self';
 object-src 'none';
-form-action https://formsubmit.co;
+form-action https://formsubmit.co/inboxtorj@gmail.com;
 script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI='
                   'sha256-yzYiY2txuGXfQhrhnwCfv0b87ZqbKtjm/Y+Ltl3Uze4='
                   'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA=';

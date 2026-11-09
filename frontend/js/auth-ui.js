@@ -1,4 +1,4 @@
-import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
+import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
 import { API_BASE } from './analytics.js';
 import { closeAllDropdowns } from './navigation.js';
 import { closeModal, openModal } from './modal.js';
@@ -1539,6 +1539,30 @@ export async function initAuthUI() {
     const magicTokenParam = linkTokens.magic_token;
     if (magicTokenParam) {
         (async () => {
+            const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
+            // Login CSRF: anyone can mail a link for their own account, or
+            // plant one on a page, and redeeming it on open signed this browser
+            // into the sender's account - replacing the visitor's own session -
+            // with nothing on screen to say so. Nothing is redeemed until the
+            // visitor agrees. The hint is the full address the server put in
+            // the token (domain as punycode); it is read unverified, so it only labels the choice,
+            // and confirmAction sets it as text, never markup.
+            const hint = readTokenClaim(magicTokenParam, 'hint');
+            const replacing = Boolean(getAuthToken());
+            const ok = await confirmAction({
+                title: 'Finish signing in?',
+                body: `This link signs this browser in as ${hint || 'the account it was sent for'}.` +
+                    (replacing ? " You're already signed in here, and continuing replaces that session." : '') +
+                    " If you didn't ask for it, choose Not now.",
+                confirmLabel: 'Sign in',
+                cancelLabel: 'Not now',
+                destructive: false,
+            });
+            if (!ok) {
+                // The token is single-use either way; keep it out of history.
+                window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+                return;
+            }
             try {
                 if (modal) openAuthModal('login');
                 const result = await verifyMagicLink(magicTokenParam);
@@ -1554,7 +1578,6 @@ export async function initAuthUI() {
                 switchTab('login');
                 if (loginError) loginError.textContent = e.message || "This sign-in link didn't work. Request a new one.";
             }
-            const cleanUrl = window.location.protocol + "//" + window.location.host + window.location.pathname;
             window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
         })();
     }
