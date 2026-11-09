@@ -225,7 +225,7 @@ layer. Reading `server/main.py` innermost-first:
    CORS-safelisted. Sits above the limiter so rejections are readable by the
    browser rather than surfacing as opaque network errors.
 3. **`RateLimitMiddleware`** — three separate sliding windows keyed by client IP:
-   chat routes (`CHAT_RATE_LIMIT_PER_MINUTE`, default 12/min), auth routes
+   chat routes (`CHAT_RATE_LIMIT_PER_MINUTE`, default 60/min), auth routes
    (5/min, hardcoded), everything else (60/min). `_normalise_path` strips the
    optional `/api` mount prefix first, so the strict budgets cannot be
    sidestepped by adding four characters to the URL. Disabled when

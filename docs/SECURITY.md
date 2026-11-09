@@ -368,11 +368,11 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 | :--- | :--- | :--- |
 | Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
 | Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
-| Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (12/min) | The only endpoint that spends money per call and takes no authentication |
+| Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (60/min) | The only endpoint that spends money per call and takes no authentication |
 | Admin logs budget | 120/min per client (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`) | `GET /admin/logs` is admin-only, but each request may scan 5,000 buffered entries and live tail polls every 3 s; its own bucket keeps that out of, and bounded apart from, the general budget |
 | General budget | `RATE_LIMIT_PER_MINUTE` (1000/min) per client | Everything else |
-| Free-message cap | `CHAT_FREE_MESSAGE_LIMIT` (6) | Unlimited anonymous inference. The browser enforced this first; the server now does too, because calling the API directly bypassed it entirely |
-| Bedrock concurrency | `CHAT_MAX_CONCURRENCY` (4) | Unbounded parallel inference. `/chat/summarize` takes a slot too — it once took none and could drive concurrency straight past the cap |
+| Free-message cap | `CHAT_FREE_MESSAGE_LIMIT` (6) | A nudge to sign in, not a cost guard. The server counts `user` turns in the history the client sends, so the SPA honours it, but a direct caller that trims or relabels its history is never refused. The real bound on anonymous inference is the per-minute chat budget and the message-size caps above |
+| Bedrock concurrency | `CHAT_MAX_CONCURRENCY` (8) | Unbounded parallel inference. `/chat/summarize` takes a slot too — it once took none and could drive concurrency straight past the cap |
 | SSE stream cap | `MAX_STREAMS_PER_SESSION` (2) | Worker-slot exhaustion. A session token costs one unauthenticated POST |
 | Body size | `MAX_BODY_BYTES` (1 MiB) | Memory exhaustion and oversized payloads |
 | Conversation size | 60 messages / 8,000 chars each / 24,000 total | Token-cost inflation |

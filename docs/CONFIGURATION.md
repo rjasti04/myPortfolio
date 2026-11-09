@@ -149,9 +149,9 @@ hardcoded constant respectively.
 
 | Variable | Default | Purpose |
 | :--- | ---: | :--- |
-| `CHAT_MAX_CONCURRENCY` | `4` | Concurrent Bedrock streams across the process; over it → **429** |
+| `CHAT_MAX_CONCURRENCY` | `8` | Concurrent Bedrock streams across the process; over it → **429** |
 | `CHAT_FREE_MESSAGE_LIMIT` | `6` | User-role messages an unauthenticated caller may send before **401** |
-| `CHAT_RATE_LIMIT_PER_MINUTE` | `12` | Per-IP requests/min against `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `60` | Per-IP requests/min against `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` |
 | `CHAT_STREAM_QUEUE_SIZE` | `128` | Bounded queue between the Bedrock reader thread and the SSE response |
 | `BEDROCK_TIMEOUT_SECONDS` | `30` | Bedrock read timeout (connect timeout is a fixed 10 s) |
 | `BEDROCK_QUEUE_PUT_TIMEOUT_SECONDS` | `10` | How long the reader thread waits for queue room before concluding the client is gone |
