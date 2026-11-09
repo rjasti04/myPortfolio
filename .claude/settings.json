@@ -186,6 +186,8 @@
     "frontend-design@anthropic-plugin-directory": true,
     "session-report@claude-plugins-official": true,
     "rj-mods@rj-mods": true,
+    "data@claude-plugins-official": false,
+    "data-engineering@claude-plugins-official": false,
     "aws-agents@claude-plugins-official": false,
     "supabase@claude-plugins-official": false,
     "claude-code-setup@anthropic-plugin-directory": false,
