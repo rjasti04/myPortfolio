@@ -23,8 +23,8 @@ these files the number here has to move with it.
 | `frontend/styles.css` | 14,686 | ~127,500 | `grep -n '#region' frontend/styles.css` returns a 28-entry map with live line numbers (~500 tokens). Then `sed -n 'START,ENDp'`. |
 | `package-lock.json` | 3,461 | ~32,500 | Never read. `package.json` lists every direct dep in 25 lines. |
 | `frontend/index.html` | 2,733 | ~41,500 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
-| `frontend/js/chat.js` | 2,678 | ~29,500 | One large `initChat()` from line 74; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (59 hits). |
-| `frontend/js/auth-ui.js` | 1,838 | ~24,000 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (15 hits). |
+| `frontend/js/chat.js` | 2,774 | ~31,000 | One large `initChat()` from line 74; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (59 hits). |
+| `frontend/js/auth-ui.js` | 1,861 | ~24,500 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (15 hits). |
 
 `server/.venv/`, **once you have created one locally**, holds ~7,500 dependency
 files (136 MB), far more than the repository's own. It is gitignored, so ripgrep-backed

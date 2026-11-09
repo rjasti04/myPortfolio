@@ -20,8 +20,44 @@ const MARKDOWN_PARSE_THROTTLE_MS = 100;
    that carries conversation text out in the URL. Script execution was never at
    risk, but it was a third-party request the SPA does not otherwise make
    (ADR-016). The marked renderer below turns an image into a link, this strips
-   any that arrive as HTML, and the CSP's `img-src 'self' data:` backs both. */
-const RENDER_SANITIZE_CONFIG = { FORBID_TAGS: ["img", "image"] };
+   any that arrive as HTML, and the CSP's `img-src 'self' data:` backs both.
+
+   Form controls and inline styles go for a related reason: DOMPurify's default
+   keeps them, so a reply could paint a convincing "session expired - enter your
+   password" form inside the site's own chrome, styled to match, and post it
+   wherever its `action` named. No reply needs a form, and markdown never emits
+   one or a `style`. The CSP's pinned `form-action` backs the tag list.
+
+   The site's own hooks go too. DOMPurify keeps `class`, `id` and `hidden`, so
+   a reply could borrow the page's classes - `.hidden`, `.sr-only`, a modal's
+   or an overlay's - to draw a panel indistinguishable from the real UI, or
+   hide one code block behind another. `hidden` and `id` are forbidden
+   outright; `class` survives only as a code-language marker (see
+   keepReplyClass). */
+const RENDER_SANITIZE_CONFIG = {
+  FORBID_TAGS: ["img", "image", "form", "input", "button", "textarea", "select", "option", "style"],
+  FORBID_ATTR: ["style", "hidden", "id"],
+};
+
+const REPLY_CLASS_TOKEN = /^(language-|hljs)/;
+
+/* A DOMPurify hook, added for renderBotHTML's own sanitize call and removed
+   straight after it: hooks are global to DOMPurify, and every other caller of
+   sanitize() must keep its own rules. */
+function keepReplyClass(node, data) {
+  if (data.attrName !== "class") return;
+  const tokens = data.attrValue.split(/\s+/).filter(Boolean);
+  if (!tokens.every((token) => REPLY_CLASS_TOKEN.test(token))) data.keepAttr = false;
+}
+
+function sanitizeReply(html) {
+  DOMPurify.addHook("uponSanitizeAttribute", keepReplyClass);
+  try {
+    return DOMPurify.sanitize(html, RENDER_SANITIZE_CONFIG);
+  } finally {
+    DOMPurify.removeHook("uponSanitizeAttribute", keepReplyClass);
+  }
+}
 
 /* Exported for the render test; nothing else imports it. */
 export function renderBotHTML(text) {
@@ -34,7 +70,58 @@ export function renderBotHTML(text) {
     return escapeHTML(text).replace(/\n/g, "<br>");
   }
 
-  return DOMPurify.sanitize(marked.parse(text), RENDER_SANITIZE_CONFIG);
+  return finishCodeBlocks(sanitizeReply(marked.parse(text)));
+}
+
+/* Code blocks are finished here, after the sanitizer, from what survived it.
+   The sanitizer forbids `button` and keeps a reply's `class` only as a
+   `language-`/`hljs` marker, so neither the Copy button nor the highlighter's
+   `highlighted-code`/`token-*` classes can come from a reply: a reply could
+   otherwise forge either. This module builds both. The Copy handler below
+   copies the block's visible code, not an attribute.
+
+   Only a <pre> holding exactly one <code> and nothing else is finished, so the
+   button always copies the one block on screen. The language is read back from
+   the renderer's `language-` class and must look like one: highlightCode puts
+   it into markup unescaped, so anything else stays plain text. The template is
+   inert, so parsing it runs nothing. */
+const COPY_LABEL_HTML = '<i class="fas fa-copy"></i> <span>Copy</span>';
+const SAFE_CODE_LANG = /^[a-z0-9+#-]{0,20}$/;
+
+function codeLangOf(code) {
+  const marker = [...code.classList].find((token) => token.startsWith('language-'));
+  if (marker === undefined) return null;
+  const lang = marker.slice('language-'.length);
+  return SAFE_CODE_LANG.test(lang) ? lang : null;
+}
+
+function finishCodeBlocks(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const blocks = [...template.content.querySelectorAll('pre')]
+    .filter((pre) => pre.children.length === 1 && pre.firstElementChild.tagName === 'CODE');
+  if (blocks.length === 0) return html;
+  for (const pre of blocks) {
+    const code = pre.firstElementChild;
+    // Flatten to plain text before anything else, so Copy copies what is shown.
+    // A reply's raw block could keep DOMPurify-allowed elements the browser
+    // hides by default (`<rp>` inside `<ruby>`, a closed `<details>`), and
+    // textContent would then put that hidden text on the clipboard.
+    code.textContent = code.textContent;
+    const lang = codeLangOf(code);
+    if (lang !== null && code.textContent) {
+      const highlighted = document.createElement('template');
+      highlighted.innerHTML = highlightCode(code.textContent, lang);
+      code.replaceWith(highlighted.content);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'code-copy-btn';
+    btn.title = 'Copy code';
+    btn.innerHTML = COPY_LABEL_HTML;
+    pre.prepend(btn);
+  }
+  return template.innerHTML;
 }
 
 if (typeof marked !== 'undefined') {
@@ -42,9 +129,11 @@ if (typeof marked !== 'undefined') {
   renderer.code = function (token) {
     const text = typeof token === 'object' ? token.text : arguments[0];
     const lang = typeof token === 'object' ? (token.lang || '') : (arguments[1] || '');
-    const escapedText = encodeURIComponent(text);
-    const highlightedContent = highlightCode(text, lang);
-    return `<pre><button type="button" class="code-copy-btn" data-code="${escapedText}" title="Copy code"><i class="fas fa-copy"></i> <span>Copy</span></button>${highlightedContent}</pre>`;
+    if (!text) return '<pre></pre>';
+    // Plain on purpose: renderBotHTML highlights and adds the Copy button
+    // after sanitizing (finishCodeBlocks). The language rides in the one class
+    // a reply may also carry, and is checked again when it is read back.
+    return `<pre><code class="language-${escapeHTML(lang.toLowerCase().trim())}">${escapeHTML(text)}</code></pre>`;
   };
   renderer.image = function (token) {
     const href = typeof token === 'object' ? token.href : arguments[0];
@@ -54,16 +143,17 @@ if (typeof marked !== 'undefined') {
   marked.use({ renderer });
 
   document.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.code-copy-btn');
+    // `button.`, not just the class: every <button> in a reply is one this
+    // module built, but a <span class="code-copy-btn"> could come from anywhere.
+    const btn = e.target.closest('button.code-copy-btn');
     if (btn) {
       try {
-        const code = decodeURIComponent(btn.getAttribute('data-code'));
-        await copyText(code);
+        await copyText(btn.parentElement.querySelector(':scope > code').textContent);
         btn.classList.add('copied');
         btn.innerHTML = '<i class="fas fa-check"></i> <span>Copied</span>';
         setTimeout(() => {
           btn.classList.remove('copied');
-          btn.innerHTML = '<i class="fas fa-copy"></i> <span>Copy</span>';
+          btn.innerHTML = COPY_LABEL_HTML;
         }, 1500);
       } catch (err) {
         console.error('Failed to copy code', err);
@@ -1544,12 +1634,15 @@ export function initChat() {
     return container;
   }
 
-  function appendMessage(text, sender, { save = true, showCopy = save, target = 'all' } = {}) {
+  /* `trusted` is for HTML this module built itself, never for text that came
+     from the model or the visitor: it skips the reply sanitizer, which would
+     strip the card's own <button> and classes. */
+  function appendMessage(text, sender, { save = true, showCopy = save, target = 'all', trusted = false } = {}) {
     const isBot = sender === 'bot';
-    const htmlContent = isBot ? renderBotHTML(text) : text;
+    const htmlContent = isBot && !trusted ? renderBotHTML(text) : text;
     const renderWidget = target === 'all' || target === 'widget';
     const renderAiPage = target === 'all' || target === 'ai';
-    const canRenderHTML = typeof DOMPurify !== "undefined" && typeof marked !== "undefined";
+    const canRenderHTML = trusted || (typeof DOMPurify !== "undefined" && typeof marked !== "undefined");
 
     if (renderWidget && messagesContainer) {
       const msgEl = document.createElement('div');
@@ -2437,7 +2530,8 @@ export function initChat() {
         '<i class="fas fa-sync-alt"></i> Try again' +
         '</button>' +
         '</div>';
-      appendMessage(errorMsg, 'bot', { save: false, showCopy: false });
+      // Trusted: built here from constants, with detail and retryText escaped.
+      appendMessage(errorMsg, 'bot', { save: false, showCopy: false, trusted: true });
 
       // Bring the widget forward so the error and its Retry are reachable - but
       // only when the widget is the surface the visitor is on. appendMessage()
@@ -2484,7 +2578,9 @@ export function initChat() {
   // is rendered into both the widget and the AI page, so there are two buttons
   // carrying the same text - all the more reason to guard.
   document.addEventListener('click', (e) => {
-    const retryBtn = e.target.closest('.retry-btn');
+    // A <button> only: replies cannot carry one, so a reply's
+    // <span class="retry-btn" data-retry-text> cannot send a prompt as the user.
+    const retryBtn = e.target.closest('button.retry-btn');
     if (!retryBtn) return;
     if (isGenerating) return;
 

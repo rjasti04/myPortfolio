@@ -2325,6 +2325,243 @@ async def test_deleted_accounts_are_purged_after_the_reactivation_window(async_c
         await sessions.aclose()
 
 
+# --- deleted accounts come back with every factor they had --------------------
+
+
+def _wrong_code(secret):
+    """A six-digit code the server would refuse at any step it accepts from."""
+    totp = pyotp.TOTP(secret)
+    accepted = {
+        totp.at(datetime.fromtimestamp(_TOTP_CLOCK[0] + offset, timezone.utc))
+        for offset in (-30, 0, 30, 60)
+    }
+    return next(code for code in (f"{n:06d}" for n in range(1_000_000)) if code not in accepted)
+
+
+async def _set_user(email: str, **values):
+    from server.models.user import User
+
+    async with _db_session() as session:
+        await session.execute(update(User).where(User.email == email).values(**values))
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_2fa_account_needs_its_code_as_well_as_its_password_to_come_back(
+    async_client,
+):
+    """Login restored a deleted account as soon as the password matched, then
+    committed on its way to the 2FA challenge - before any code was checked.
+    Someone holding only the password could undo the owner's deletion and stop
+    the purge. Now the challenge is issued with the account still deleted, a
+    wrong code leaves it deleted, and only a correct code brings it back."""
+    from structlog.testing import capture_logs
+
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    headers = await _auth_header_2fa(async_client, email, password, secret)
+    deleted = await async_client.request(
+        "DELETE",
+        "/api/auth/account",
+        headers=headers,
+        json={"current_password": password, "confirmation_phrase": "DELETE"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    deleted_at = (await _user_row(email)).deleted_at
+    assert deleted_at is not None
+
+    with capture_logs() as logs:
+        challenge = await _login(async_client, email, password)
+        assert challenge["requires_2fa"] is True
+        assert challenge["pre_auth_token"]
+        assert "access_token" not in challenge or not challenge["access_token"]
+        row = await _user_row(email)
+        assert row.deleted_at == deleted_at, "the password alone must not undo the deletion"
+        assert row.is_active is False
+
+        refused = await async_client.post(
+            "/api/auth/2fa/verify",
+            json={"pre_auth_token": challenge["pre_auth_token"], "code": _wrong_code(secret)},
+        )
+        assert refused.status_code == 400
+        row = await _user_row(email)
+        assert row.deleted_at == deleted_at, "a wrong code must not undo the deletion"
+        assert row.is_active is False
+    assert not [entry for entry in logs if entry["event"] == "account_auto_reactivated"]
+
+    # The pre-auth token was spent on the wrong code, so this is a fresh login.
+    challenge = await _login(async_client, email, password)
+    with capture_logs() as logs:
+        verified = await async_client.post(
+            "/api/auth/2fa/verify",
+            json={"pre_auth_token": challenge["pre_auth_token"], "code": _totp_now(secret)},
+        )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["access_token"] and verified.json()["refresh_token"]
+    row = await _user_row(email)
+    assert row.deleted_at is None
+    assert row.is_active is True
+    assert [entry["user_id"] for entry in logs if entry["event"] == "account_auto_reactivated"] == [
+        str(row.id)
+    ]
+    me = await async_client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {verified.json()['access_token']}"}
+    )
+    assert me.status_code == 200, me.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param({"is_active": False}, id="disabled-never-deleted"),
+        pytest.param({"is_active": False, "deleted_at": "past-window"}, id="deleted-past-window"),
+    ],
+)
+async def test_a_pre_auth_token_does_not_reopen_an_account_that_cannot_be_reactivated(
+    async_client, state
+):
+    """verify_2fa_login now lets a deleted-within-the-window account through to
+    the code check. That opening is exactly that wide: an account disabled
+    without being deleted, or deleted longer ago than the window, is refused
+    even holding a valid pre-auth token and a correct code."""
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    challenge = await _login(async_client, email, password)
+    assert challenge["requires_2fa"] is True
+
+    values = dict(state)
+    if values.get("deleted_at") == "past-window":
+        values["deleted_at"] = (
+            datetime.now(timezone.utc) - auth_service.ACCOUNT_REACTIVATION_WINDOW - timedelta(days=1)
+        )
+    await _set_user(email, **values)
+
+    refused = await async_client.post(
+        "/api/auth/2fa/verify",
+        json={"pre_auth_token": challenge["pre_auth_token"], "code": _totp_now(secret)},
+    )
+    assert refused.status_code == 400, refused.text
+    assert "access_token" not in refused.text
+    row = await _user_row(email)
+    assert row.is_active is False
+    assert (row.deleted_at is None) == ("deleted_at" not in state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["magic_link", None], ids=["via-magic-link", "no-via"])
+async def test_only_a_password_born_pre_auth_token_can_reactivate_a_deleted_account(
+    async_client, via
+):
+    """verify_magic_link refuses an inactive account, but under READ COMMITTED
+    its pre-auth row can commit just after delete_user_account burned the
+    outstanding ones. That token plus a code would then have brought the account
+    back on the inbox alone. A pre-auth token records the factor that minted it,
+    and only `via="password"` may reactivate; one with no `via` (minted before
+    the claim) is treated as not password. The token here is minted directly,
+    with its one-time-token row, as the losing side of that race would have."""
+    import jwt as pyjwt
+
+    from server.auth.security import ALGORITHM, JWT_SECRET, create_pre_auth_token
+
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    headers = await _auth_header_2fa(async_client, email, password, secret)
+    deleted = await async_client.request(
+        "DELETE",
+        "/api/auth/account",
+        headers=headers,
+        json={"current_password": password, "confirmation_phrase": "DELETE"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    row = await _user_row(email)
+    deleted_at = row.deleted_at
+    assert deleted_at is not None
+
+    async with _db_session() as session:
+        jti = auth_service.issue_one_time_token(
+            session, row.id, auth_service.PURPOSE_2FA_PRE_AUTH, timedelta(minutes=5)
+        )
+        await session.commit()
+    if via is None:
+        pre_auth = pyjwt.encode(
+            {
+                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                "sub": str(row.id),
+                "type": "2fa_pre_auth",
+                "jti": jti,
+            },
+            JWT_SECRET,
+            algorithm=ALGORITHM,
+        )
+    else:
+        pre_auth = create_pre_auth_token(str(row.id), jti=jti, via=via)
+
+    refused = await async_client.post(
+        "/api/auth/2fa/verify", json={"pre_auth_token": pre_auth, "code": _totp_now(secret)}
+    )
+    assert refused.status_code == 400, refused.text
+    assert "access_token" not in refused.text
+    row = await _user_row(email)
+    assert row.deleted_at == deleted_at, "the inbox and a code must not undo a deletion"
+    assert row.is_active is False
+
+
+# --- magic links name the account they sign in to ---------------------------
+
+
+def test_the_email_hint_is_the_whole_address_with_an_ascii_domain():
+    """Every mask was impersonable - it hides the length, so `raXXXXev@gmail.com`
+    produced `rajeev@gmail.com`'s hint. The hint is the full address, and an
+    internationalised domain goes out as punycode so a look-alike cannot pass
+    for the real one."""
+    cases = {
+        "rajeev@gmail.com": "rajeev@gmail.com",
+        "r@example.co.uk": "r@example.co.uk",
+        "raxxxxev@gmail.com": "raxxxxev@gmail.com",
+        "user@bücher.example": "user@xn--bcher-kva.example",
+        "user@gооgle.com": "user@xn--ggle-55da.com",  # Cyrillic о
+    }
+    for email, hint in cases.items():
+        assert auth_service.email_hint(email) == hint, email
+    assert auth_service.email_hint("rajeev@gmail.com") != auth_service.email_hint("raxxxxev@gmail.com")
+
+
+@pytest.mark.asyncio
+async def test_a_magic_link_carries_its_address_as_a_hint_and_still_signs_in(async_client):
+    """A link redeemed on sight let an attacker sign a victim's browser in to the
+    attacker's account (login CSRF). The SPA now asks first, naming the account
+    from the `hint` inside the token. The hint rides only in the mailed
+    token, so the request answers exactly as before, and the server still
+    redeems the token whatever extra claim it carries."""
+    import jwt
+
+    email, _ = await _register(async_client)
+    captured = {}
+
+    async def _capture(_recipient, token):
+        captured["token"] = token
+
+    with patch.object(auth_service, "send_magic_link_email", _capture):
+        requested = await async_client.post("/api/auth/magic-link/request", json={"email": email})
+    assert requested.status_code == 200
+    token = captured["token"]
+
+    hint = jwt.decode(token, options={"verify_signature": False})["hint"]
+    assert hint == email
+    assert hint.isascii(), "the SPA decodes the payload with atob"
+    assert hint not in requested.text
+    unknown = await async_client.post(
+        "/api/auth/magic-link/request", json={"email": f"absent-{uuid.uuid4().hex}@example.com"}
+    )
+    assert requested.json() == unknown.json()
+
+    redeemed = await async_client.post("/api/auth/magic-link/verify", json={"token": token})
+    assert redeemed.status_code == 200, redeemed.text
+    assert redeemed.json()["access_token"]
+    assert hint not in redeemed.text
+
+
 # --- passlib -> bcrypt --------------------------------------------------------
 
 # Made by passlib 1.7.4 over bcrypt 3.2.2, the pair this code used before it
