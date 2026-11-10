@@ -84,7 +84,7 @@ for the whole site rather than one per client.
 
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
-| Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **12/min**) | yes |
+| Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **60/min**) | yes |
 | Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
 | Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
@@ -99,7 +99,7 @@ credential guessing and outbound mail respectively.
 All limiting is skipped when `TESTING=true`. Additional ceilings:
 
 - Request bodies above `MAX_BODY_BYTES` (default 1 MiB) → **413**
-- Concurrent Bedrock streams above `CHAT_MAX_CONCURRENCY` (default 4) → **429**
+- Concurrent Bedrock streams above `CHAT_MAX_CONCURRENCY` (default 8) → **429**
 - Concurrent SSE streams per session above `MAX_STREAMS_PER_SESSION` (default 2) → **429**
 
 ---
@@ -708,7 +708,7 @@ persistence.
 | Total characters | ≤ 24,000 | `MAX_TOTAL_CONTENT_CHARS` |
 | `role` | `user` or `assistant` only | `Literal` |
 | Anonymous user-role messages | ≤ `CHAT_FREE_MESSAGE_LIMIT` (6) | server-enforced |
-| Concurrent streams | ≤ `CHAT_MAX_CONCURRENCY` (4) | semaphore |
+| Concurrent streams | ≤ `CHAT_MAX_CONCURRENCY` (8) | semaphore |
 
 `system_prompt` is **not accepted**. It was once passed straight through,
 unauthenticated and unbounded, which both replaced the portfolio persona and
@@ -760,7 +760,7 @@ busy.
 **Model routing** — models whose id starts with `anthropic.`, `us.anthropic.` or
 `eu.anthropic.` use `invoke_model_with_response_stream` (the API that supports
 ephemeral prompt caching for the system prompt); everything else uses
-`converse_stream`. `max_tokens` 2048, `temperature` 0.7. A verified session id
+`converse_stream`. `max_tokens` 4096 (the stream and `/chat/summarize` alike), `temperature` 0.7. A verified session id
 goes to Bedrock as `requestMetadata: {"session_id": …}`, which only labels the
 call in the account's model invocation logs.
 

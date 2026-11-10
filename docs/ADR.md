@@ -812,7 +812,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   app password, or a forwarding alias - never the mailbox password.
   Deterministic rules classify; only a DMARC-aligned DKIM pass, read from the
   mailbox provider's own topmost verdict, may change state; Bedrock sees only
-  unmatched, non-sensitive job mail, capped per day.
+  unmatched, non-sensitive job mail (capped per day until 2026-11-10, when the
+  cap was removed as an accepted risk: `SECURITY.md` "Known limitations").
 - **A per-user AI budget ledger.** Every Bedrock call first reserves its
   estimated cost in `hunter.ai_usage`, and background calls never take the
   last two of the shared chat slots.

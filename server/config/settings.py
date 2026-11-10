@@ -250,7 +250,6 @@ HUNTER_AI_OUTPUT_MICRO_USD_PER_1K = _env_int("HUNTER_AI_OUTPUT_MICRO_USD_PER_1K"
 # the per-IP middleware - they bound a signed-in user, not an address.
 HUNTER_LINKS_PER_HOUR = _env_int("HUNTER_LINKS_PER_HOUR", 60)
 HUNTER_REVEALS_PER_HOUR = _env_int("HUNTER_REVEALS_PER_HOUR", 10)
-HUNTER_MAIL_LLM_DAILY_LIMIT = _env_int("HUNTER_MAIL_LLM_DAILY_LIMIT", 50)
 
 # IMAP servers an app password may be used against. Allowlisted so the connect
 # route cannot be pointed at an arbitrary host.

@@ -14,7 +14,7 @@
    subject nor excerpt.
 4. Other job mail is matched to an application. Exact matches move it; fuzzy
    ones become suggestions. Unmatched job mail that is neither credential-
-   class nor sensitive may go to the Bedrock fallback, capped per day. Mail
+   class nor sensitive may go to the Bedrock fallback (uncapped; an accepted risk). Mail
    that still matches nothing is not stored.
 
 The loops (`run_mail_sync`, and the SES inbound poller for forward-only

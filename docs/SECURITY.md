@@ -300,11 +300,11 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 | :--- | :--- | :--- |
 | Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
 | Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
-| Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (12/min) | The only endpoint that spends money per call and takes no authentication |
+| Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (60/min) | The only endpoint that spends money per call and takes no authentication |
 | Admin logs budget | 120/min per client (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`) | `GET /admin/logs` is admin-only, but each request may scan 5,000 buffered entries and live tail polls every 3 s; its own bucket keeps that out of, and bounded apart from, the general budget |
 | General budget | `RATE_LIMIT_PER_MINUTE` (1000/min) per client | Everything else |
 | Free-message cap | `CHAT_FREE_MESSAGE_LIMIT` (6) | Unlimited anonymous inference. The browser enforced this first; the server now does too, because calling the API directly bypassed it entirely |
-| Bedrock concurrency | `CHAT_MAX_CONCURRENCY` (4) | Unbounded parallel inference. `/chat/summarize` takes a slot too — it once took none and could drive concurrency straight past the cap |
+| Bedrock concurrency | `CHAT_MAX_CONCURRENCY` (8) | Unbounded parallel inference. `/chat/summarize` takes a slot too — it once took none and could drive concurrency straight past the cap |
 | SSE stream cap | `MAX_STREAMS_PER_SESSION` (2) | Worker-slot exhaustion. A session token costs one unauthenticated POST |
 | Body size | `MAX_BODY_BYTES` (1 MiB) | Memory exhaustion and oversized payloads |
 | Conversation size | 60 messages / 8,000 chars each / 24,000 total | Token-cost inflation |
@@ -764,8 +764,8 @@ Autonomous opt-in and turning bot access off need none.
   are sealed, their rows keep no subject or excerpt, and they are deleted once
   used or after 900 seconds. Credential and sensitive mail (background checks,
   drug screens, medical, immigration) never reaches Bedrock; other job mail
-  reaches it only when the rules find nothing, at most
-  `HUNTER_MAIL_LLM_DAILY_LIMIT` messages a day.
+  reaches it only when the rules find nothing. There is no daily cap on that
+  fallback (see Known limitations).
 
 **Egress.** Hunter adds server-side destinations only. The browser still talks
 to nothing but the API: `hunter.html`'s CSP is `connect-src 'self'` plus the
@@ -802,10 +802,10 @@ falls below the L1 coverage floor, the fallback to L1 reordering is recorded
 transparently with its reason in `verification.tailoring`, and logged with reason
 codes only (no resume or job text). Tailoring prompts carry no contact details - only the one-time
 parse sends the resume file itself - and special-category answers never reach
-Bedrock or a log. Every call first reserves its estimated cost in
-`ai_usage` against the user's daily budget, which `HUNTER_AI_DAILY_CEILING_CENTS`
-bounds, and a background call takes a Bedrock slot only while 2 remain for
-visitor chat.
+Bedrock or a log. Every call records its estimated cost in `ai_usage`
+for telemetry, but no daily budget refuses a call any more (the 2026-10-26
+spec removed the cap); a background call takes a Bedrock slot only while 2
+remain for visitor chat.
 
 **Own Bedrock API keys.** A user may run Hunter's AI on their own AWS account
 (ADR-030, `services/hunter/ai_keys.py`), and the key is the most sensitive thing
@@ -1297,6 +1297,8 @@ says the same.
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
+| Anonymous chat ceilings are generous | Since the 2026-10-26 spec, one client IP may make 60 chat requests a minute, up to 8 streams run at once, and each reply (`/chat` and `/chat/summarize`) may run to 4,096 output tokens; the free-message cap (6), the stream cap and the conversation-size caps still apply | Accepted to keep the visitor demo unconstrained. Lower `CHAT_RATE_LIMIT_PER_MINUTE` or `max_tokens` in `routes/chat_routes.py` if Bedrock spend climbs |
+| Hunter's mail classification fallback is uncapped | Anyone who can email a connected Hunter inbox can cause one small Bedrock call (about 2,200 characters in, 300 tokens out) per job mail the rules cannot match, with no daily limit; credential-class and sensitive mail never reaches Bedrock | Accepted (owner decision, 2026-11-10); background calls still yield a Bedrock slot to visitor chat. Reinstate a per-connection daily cap if inbox spam drives cost |
 | HIBP fails open | An HIBP outage lets a breached password through | Deliberate; failing closed would block all password changes |
 | Deploy host key is TOFU without `EC2_HOST_KEY` | A first-run MITM on the deploy channel | Set the `EC2_HOST_KEY` secret |
 | Hunter's secrets are open to the operator | Whoever runs the host and its KMS keys can decrypt the vault, mailbox tokens, special-category answers and users' own Bedrock API keys | Disclosed on the vault and mail screens and on `/privacy`; every decrypt is a CloudTrail event carrying its encryption context |

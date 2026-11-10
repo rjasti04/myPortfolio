@@ -298,8 +298,7 @@ async def test_sensitive_job_mail_never_reaches_bedrock(async_client, model):
 
 
 @pytest.mark.asyncio
-async def test_the_bedrock_fallback_is_not_capped_per_day(async_client, model, monkeypatch):
-    monkeypatch.setattr(settings, "HUNTER_MAIL_LLM_DAILY_LIMIT", 1)
+async def test_the_bedrock_fallback_is_not_capped_per_day(async_client, model):
     account = await _setup(async_client, "mail-cap")
     for index in range(3):
         raw = mail(sender="no-reply@lever.co", subject=f"Update {index}", body="Regarding your submission.",
