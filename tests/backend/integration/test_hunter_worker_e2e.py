@@ -7,6 +7,7 @@ Chromium runs unsandboxed: this environment is root, and Chromium cannot
 sandbox as root. The sandboxed run is the operator's, on the host.
 """
 
+import functools
 import logging
 
 import pytest
@@ -55,7 +56,7 @@ PLAN = [
 
 
 @pytest.mark.asyncio
-async def test_a_scheduled_application_is_submitted_end_to_end(async_client, caplog):
+async def test_a_scheduled_application_is_submitted_end_to_end(async_client, caplog, monkeypatch):
     vendor = VENDORS["greenhouse"]
     account = await staff(async_client, "e2e")
     await add_profile(account.user_id)
@@ -74,6 +75,13 @@ async def test_a_scheduled_application_is_submitted_end_to_end(async_client, cap
 
     async def fixture_browser():
         return FixtureBrowser(worker_browser, site)
+
+    # The suites share one database per xdist worker, and the runner claims the
+    # oldest due `scheduled` row of anyone's. Other tests leave rows scheduled
+    # at a fixed past date, claimable whenever the clock is inside their
+    # profile's pace window, so scope the claim to this test's user as every
+    # other worker test does with `only_users`.
+    monkeypatch.setattr(store, "claim_next", functools.partial(store.claim_next, only_users=[account.user_id]))
 
     caplog.set_level(logging.INFO)
     async with running_broker() as path:
