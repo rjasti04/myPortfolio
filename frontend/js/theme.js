@@ -121,8 +121,11 @@ export function toggleTheme() {
  */
 function readStoredTheme() {
   try {
+    // Only a real mode counts as saved, as in readThemeMode: an empty or stale
+    // value falls through to the site default and the OS, so a dark-OS visitor
+    // keeps the dark first paint the inline bootstrap gave them.
     const saved = localStorage.getItem("theme");
-    if (saved !== null) return saved === "dark";
+    if (THEME_MODES.includes(saved)) return saved === "dark";
   } catch {
     // Storage blocked - fall back to system preference below.
   }
