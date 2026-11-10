@@ -2,10 +2,11 @@
 
 import uuid
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from server.models.hunter import HunterApplication, HunterApplicationEvent
 from server.services.hunter import applications as applications_service
+from server.services.hunter import pipeline
 from tests.backend.hunter_helpers import db_session, make_account, make_application
 
 
@@ -130,6 +131,41 @@ async def test_bulk_skip_ignores_non_skippable_and_unowned(async_client):
         assert app1.status == "skipped"
         assert app2.status == "tailoring"  # unchanged
         assert app3.status == "queued"     # unchanged
+
+
+@pytest.mark.asyncio
+async def test_bulk_skip_keeps_the_other_rows_when_one_races(async_client, monkeypatch):
+    account = await make_account(async_client, "bulk-skip-race")
+    first = await make_application(account.user_id, status="queued", title="Job 1")
+    raced = await make_application(account.user_id, status="queued", title="Job 2")
+    last = await make_application(account.user_id, status="discovered", title="Job 3")
+    real_transition = pipeline.transition
+
+    async def racing_transition(db, application, *args, **kwargs):
+        if application.id == raced:
+            # Another writer bumps the row after bulk_skip read it, so the
+            # compare-and-set misses and pipeline.transition raises 409.
+            await db.execute(
+                update(HunterApplication)
+                .where(HunterApplication.id == raced)
+                .values(version=HunterApplication.version + 1)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
+        return await real_transition(db, application, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "transition", racing_transition)
+    res = await async_client.post(
+        "/api/hunter/applications/bulk-skip",
+        json={"application_ids": [str(first), str(raced), str(last)]},
+        headers=account.headers,
+    )
+    assert res.status_code == 200, res.text
+    assert set(res.json()["skipped_ids"]) == {str(first), str(last)}
+    async with db_session() as db:
+        assert (await db.get(HunterApplication, first)).status == "skipped"
+        assert (await db.get(HunterApplication, raced)).status == "queued"
+        assert (await db.get(HunterApplication, last)).status == "skipped"
 
 
 @pytest.mark.asyncio
