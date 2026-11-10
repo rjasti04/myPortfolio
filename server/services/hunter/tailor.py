@@ -441,16 +441,26 @@ def _hero_roles(master: ResumeStructure, hero_ids: Iterable[str], now_year: int)
 def headline_for(master: ResumeStructure, proposed: Optional[str] = None) -> Optional[str]:
     """The headline is locked to the candidate's verified real title (or
     master.target_title if explicitly configured), preventing AI from
-    altering the candidate's professional identity to match the job posting."""
+    altering the candidate's professional identity to match the job posting.
+
+    The newest role with a usable title wins, so a blank latest title falls
+    back to the role before it rather than to the model's proposal. A master
+    with no titled role at all has no rank to check a proposal against, so the
+    proposal stands only when it claims no seniority ("Data Engineer", not
+    "Staff Engineer" or "CTO")."""
     if master.target_title:
         return _headline(master.target_title)
-    if master.experience:
-        now_year = _now_year()
-        latest = min(range(len(master.experience)), key=lambda i: (-_end_year(master.experience[i].end, now_year), i))
-        own = _headline(master.experience[latest].title)
+    now_year = _now_year()
+    newest_first = sorted(
+        range(len(master.experience)), key=lambda i: (-_end_year(master.experience[i].end, now_year), i)
+    )
+    for index in newest_first:
+        own = _headline(master.experience[index].title)
         if own:
             return own
-    return _headline(proposed) if proposed else None
+    if proposed and _seniority_rank(proposed) is None:
+        return _headline(proposed)
+    return None
 
 
 # Executive words `fit` does not rank, for the headline check only.
@@ -1100,7 +1110,7 @@ async def run_agentic_tailoring(
             budget,
             requirements=requirements,
         )
-        # A headline the synthesis supplied itself gets the same seniority check.
+        # A headline the synthesis supplied itself is locked to the real title too.
         draft.target_title = headline_for(master, draft.target_title)
         measured = coverage(master, draft, requirements, skills_inventory)
         master_bullets = _bullet_text(master)
