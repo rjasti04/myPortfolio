@@ -176,6 +176,15 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
       denied();
       return false;
     }
+    // A change of access can empty the page being shown: on the last page of
+    // a filtered list, the only matching row stops matching. The server then
+    // answers with no items and a total at or below the offset, and with no
+    // items there is no pager to step back with, so go to the last real page.
+    const total = Number(result.data?.total) || 0;
+    if (result.data && !result.data.items?.length && offset > 0 && total > 0 && offset >= total) {
+      offset = Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE;
+      return fetchPage();
+    }
     paint(result);
     return true;
   }

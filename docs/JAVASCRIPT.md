@@ -235,7 +235,7 @@ reading the figures sit in a `<details>` above the table, one of them that locat
 are approximate, looked up from GeoJS the first time an address appears there, and
 that private and proxy addresses have none.
 
-### `admin-users.js` (372 lines)
+### `admin-users.js` (381 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
 `GET /admin/users`: role, status with the lock's end, 2FA, "Signed-in devices"

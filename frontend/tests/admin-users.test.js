@@ -212,6 +212,35 @@ describe('Admin users tab', () => {
     assert.equal(buttonFor('user-1').disabled, false);
   });
 
+  it('steps back a page when a change empties the last page of a filtered list', async () => {
+    // 51 plain users match the "user" filter: 50 on page 1, one on page 2.
+    const filler = Array.from({ length: 50 }, (_, index) => account({ id: `u-${index}`, email: `u${index}@example.com` }));
+    const last = account({ id: 'user-last', email: 'last@example.com', username: 'last' });
+    let matching = [...filler, last];
+    respond = (url, options) => {
+      if (options.method === 'PATCH') {
+        matching = filler; // granted, so it no longer matches role=user
+        return ok({ user_id: last.id, role: 'superuser', changed: true });
+      }
+      const offset = Number(url.searchParams.get('offset'));
+      return ok({ items: matching.slice(offset, offset + 50), total: matching.length, offset, limit: 50 });
+    };
+    await users.load();
+    root.querySelector('button[aria-label="Next accounts"], .admin-pager button:last-child').click();
+    await tick();
+    assert.ok(buttonFor('user-last'), 'page 2 shows the last matching account');
+
+    buttonFor('user-last').click();
+    await tick();
+    confirmDialog().querySelector('.confirm-modal-confirm').click();
+    await tick();
+    await tick();
+
+    assert.doesNotMatch(root.textContent, /No account matches/);
+    assert.ok(buttonFor('u-0'), 'back on page 1, which still has accounts');
+    assert.equal(calls.at(-1).url.searchParams.get('offset'), '0');
+  });
+
   it('filters by role and status and searches through the API', async () => {
     await users.load();
     const role = root.querySelector('#admin-users-role');
