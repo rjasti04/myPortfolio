@@ -7,7 +7,7 @@ In rjWebApp:
 2. Python dependencies are strictly hash-pinned in server/requirements.txt (ADR-021).
    Direct `pip install <pkg>` breaks the hash contract. New dependencies must be
    added to server/requirements.in and compiled with:
-     uv pip compile server/requirements.in --universal --python-version 3.10 \
+     uv pip compile server/requirements.in --universal --python-version 3.11 \
        --generate-hashes -o server/requirements.txt
 
 Exit 2 blocks the PreToolUse shell command. Exit 0 allows it.
@@ -65,7 +65,7 @@ def is_unsafe_command(cmd: str) -> str | None:
                     return (
                         f"Direct 'pip install {' '.join(pkgs)}' is prohibited. "
                         "Dependencies must be added to server/requirements.in and compiled "
-                        "with 'uv pip compile server/requirements.in --universal --python-version 3.10 "
+                        "with 'uv pip compile server/requirements.in --universal --python-version 3.11 "
                         "--generate-hashes -o server/requirements.txt'."
                     )
 

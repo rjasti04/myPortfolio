@@ -1,7 +1,7 @@
 # The backend had no linting at all: the frontend ran ESLint and Stylelint in CI
 # while Python ran nothing. F821 alone would have caught the five auth routes
 # that shipped calling service functions that do not exist.
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 
 [lint]
@@ -22,6 +22,12 @@ ignore = [
     # `Column == False` is not a truthiness test, it builds SQL. Ruff's fix
     # would turn a WHERE clause into a Python bool and silently break the query.
     "E712",
+    # Raised once the target became py311 (asyncio.timeout exists from 3.11).
+    # The flagged `timeout` parameters are either httpcore's own backend
+    # interface (fetch.py's connect_tcp/connect_unix_socket, whose signature is
+    # fixed) or values handed straight to asyncio.wait_for or a deadline, so the
+    # caller-set bound is the point, not a smell.
+    "ASYNC109",
 ]
 
 [lint.per-file-ignores]

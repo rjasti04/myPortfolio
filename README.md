@@ -337,7 +337,7 @@ flowchart TD
 | :--- | :--- |
 | Node.js ≥ 22 | Declared in `package.json` `engines`; CI uses 22 |
 | npm | `npm ci` is used by CI; the deploy installs nothing |
-| Python 3.10+ | CI runs the backend suite on 3.11, the production host's version |
+| Python 3.11+ | The production host's version, and the one CI runs the backend suite on |
 | PostgreSQL | Required for the API; CI's migration job uses `postgres:16` |
 | AWS credentials | Only for chat/model endpoints; must permit `bedrock` and `bedrock-runtime` |
 | SMTP relay | Optional; only for password-reset and magic-link email |
@@ -378,13 +378,13 @@ To add or upgrade a dependency, edit `server/requirements.in` (or
 
 ```bash
 uv pip compile server/requirements.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements.txt
+  --python-version 3.11 --generate-hashes -o server/requirements.txt
 uv pip compile server/requirements-dev.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements-dev.txt
+  --python-version 3.11 --generate-hashes -o server/requirements-dev.txt
 ```
 
 `--universal` is load-bearing: it emits environment markers so one lock covers
-every interpreter from 3.10 up. A single-version resolve pins conditional
+every interpreter from 3.11 up. A single-version resolve pins conditional
 packages unconditionally and breaks the moment CI and the host disagree on the
 Python version. `tests/backend/unit/test_dependency_locks.py` enforces this.
 

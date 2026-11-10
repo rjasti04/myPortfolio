@@ -4,14 +4,14 @@
 # production host actually install from is generated with:
 #
 #   uv pip compile server/requirements.in --universal \
-#     --python-version 3.10 --generate-hashes \
+#     --python-version 3.11 --generate-hashes \
 #     -o server/requirements.txt
 #
+# The floor is 3.11, the production host's interpreter and the one CI tests.
 # `--universal` is required, not cosmetic: it emits environment markers so one
-# lock covers every interpreter from 3.10 up. A lock resolved for a single
-# version pins conditional dependencies unconditionally - a 3.10 resolve pins
-# backports-asyncio-runner, which refuses to install on 3.11 - so it would
-# break the moment CI and the host disagreed on the Python version.
+# lock covers every interpreter from 3.11 up. A lock resolved for a single
+# version pins conditional dependencies unconditionally, so it would break the
+# moment CI and the host disagreed on the Python version.
 
 # --- Web framework and ASGI server ---
 fastapi>=0.104.0
@@ -32,10 +32,8 @@ python-dotenv>=1.0.0
 pydantic>=2.5.0
 python-multipart>=0.0.6
 email-validator>=2.1.0
-# dnspython 2.9.0+ resolves CVE-2026-114605; Python 3.10 floor is retained via marker
-# since dnspython 2.9.0 dropped Python 3.10 support.
-dnspython>=2.9.0; python_version >= '3.11'
-dnspython>=2.8.0; python_version < '3.11'
+# dnspython 2.9.0+ resolves CVE-2026-114605.
+dnspython>=2.9.0
 
 # --- AWS Bedrock ---
 boto3>=1.34.0
@@ -54,10 +52,8 @@ anyio>=4.2.0
 pyjwt>=2.14.0
 pyotp>=2.9.0
 qrcode>=7.4.2
-# Pillow 13.0.0+ resolves CVE-2026-112895 etc.; Python 3.10 floor is retained via marker
-# since Pillow 13 dropped Python 3.10 support.
-pillow>=13.0.0; python_version >= '3.11'
-pillow>=10.0.0; python_version < '3.11'
+# Pillow 13.0.0+ resolves CVE-2026-112895 etc.
+pillow>=13.0.0
 
 # --- Activity ingest pipeline ---
 aiokafka>=0.10.0
