@@ -683,7 +683,7 @@ refetched) and a refresh with its "Updated" time. `admin.css` is linked from
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.
 
-### `activity-charts.js` (247 lines)
+### `activity-charts.js` (249 lines)
 
 Pure paint helpers — `activity.js` owns all state; every export here renders
 from a snapshot passed in.
