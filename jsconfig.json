@@ -10,7 +10,6 @@
     "frontend/js/**/*"
   ],
   "exclude": [
-    "frontend/js/vendor/**/*",
     "node_modules"
   ]
 }

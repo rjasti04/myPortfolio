@@ -39,6 +39,6 @@
     "font-family-name-quotes": null,
     "function-url-quotes": null
   },
-  "ignoreFiles": ["frontend/vendor/**", "frontend/js/vendor/**"]
+  "ignoreFiles": ["frontend/vendor/**"]
 }
 

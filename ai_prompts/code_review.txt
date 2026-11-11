@@ -386,7 +386,7 @@ Paste §A, then:
 
 Read-only UI/UX and feature review of the
 Activity dashboard: the #activity section,
-js/activity.js, js/owner-analytics.js and the
+js/activity.js, js/admin-overview.js and the
 SSE stream behind them. Nothing else.
 
 uiux.md tier 6 reached it through one finding
