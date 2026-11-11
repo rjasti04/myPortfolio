@@ -14,13 +14,11 @@ When authoring or refactoring frontend code in `frontend/`:
   - Fonts (Plus Jakarta Sans) and icons (Font Awesome) are self-hosted subsets.
   - Vendored libraries (`DOMPurify`, `marked`) are checked into repo source; do not link to cdnjs, unpkg, or Google Fonts.
   - The sole permitted external network egress is the fallback contact form endpoint (`formsubmit.co`).
-  - **Known gap - images are not CSP-enforced.** `frontend/index.html` ships
-    `img-src 'self' data: https:`, so any HTTPS image origin is permitted. That
-    is load-bearing: chat renders model output through `marked.parse()` +
-    `DOMPurify.sanitize()`, and a markdown `![](https://...)` becomes a real
-    `<img>`. The no-third-party-images rule therefore holds by convention in the
-    source, not by the CSP - do not add one and assume the CSP would have caught
-    it, and do not tighten `img-src` without handling chat markdown images.
+  - **Images are CSP-enforced.** `frontend/index.html` ships `img-src 'self'
+    data:`, so a third-party image is refused by the browser. Chat backs it in
+    `frontend/js/chat.js`: its marked renderer turns a markdown image into a link
+    and `DOMPurify` forbids `img`/`image` (`RENDER_SANITIZE_CONFIG`). Widening
+    `img-src` would reopen model-chosen image fetches, so don't.
 
 ## 2. Style & Design Token Contract
 - Modify `frontend/styles.css` using established CSS variables defined in `:root` (`docs/DESIGN.md`).
