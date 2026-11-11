@@ -238,6 +238,49 @@ describe('opaque Hunter dropdowns (R14)', () => {
   });
 });
 
+describe('select() and multiSelect() document listeners', () => {
+  // Counts live pointerdown listeners on document by wrapping add/remove.
+  function trackPointerdown() {
+    const live = new Set();
+    const add = document.addEventListener;
+    const remove = document.removeEventListener;
+    document.addEventListener = function (type, listener, options) {
+      if (type === 'pointerdown') live.add(listener);
+      return add.call(this, type, listener, options);
+    };
+    document.removeEventListener = function (type, listener, options) {
+      if (type === 'pointerdown') live.delete(listener);
+      return remove.call(this, type, listener, options);
+    };
+    return { live, restore: () => { document.addEventListener = add; document.removeEventListener = remove; } };
+  }
+
+  it('listen on document only while a menu is open, so re-renders do not pile listeners up', () => {
+    const tracker = trackPointerdown();
+    try {
+      const host = container();
+      const widgets = [];
+      for (let i = 0; i < 5; i += 1) {
+        widgets.push(api.select([['a', 'A'], ['b', 'B']], 'a'));
+        widgets.push(api.multiSelect([{ label: 'G', options: [['x', 'X']] }], []));
+      }
+      host.append(...widgets);
+      assert.equal(tracker.live.size, 0, 'building widgets adds no document listener');
+
+      for (const wrap of [widgets[0], widgets[1]]) {
+        click(wrap.querySelector('.hunter-select-trigger'));
+        assert.equal(tracker.live.size, 1, 'an open menu listens for the outside click');
+        document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+        assert.ok(wrap.querySelector('[role="listbox"], .hunter-select-menu').hidden, 'the outside click closes it');
+        assert.equal(tracker.live.size, 0, 'closing removes the listener');
+      }
+      host.remove();
+    } finally {
+      tracker.restore();
+    }
+  });
+});
+
 describe('guardInvalidSubmits() (R15, every Hunter form)', () => {
   function form({ self = false } = {}) {
     const f = document.createElement('form');

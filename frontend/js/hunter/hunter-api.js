@@ -602,11 +602,18 @@ export function select(options, value, { name = "" } = {}) {
 
   setOptions(options, value);
 
+  // Listening only while open: an always-on document listener per widget piled
+  // up across re-renders and kept every detached menu alive.
+  function onOutsidePointerDown(event) {
+    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
+  }
+
   function closeMenu({ restoreFocus = false } = {}) {
     if (menu.hidden) return;
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     wrap.classList.remove("is-open");
+    document.removeEventListener("pointerdown", onOutsidePointerDown);
     if (restoreFocus) trigger.focus();
   }
 
@@ -618,6 +625,7 @@ export function select(options, value, { name = "" } = {}) {
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     wrap.classList.add("is-open");
+    document.addEventListener("pointerdown", onOutsidePointerDown);
     const selectedItem = menu.querySelector('.hunter-select-item[aria-selected="true"]') || menu.querySelector(".hunter-select-item");
     if (selectedItem) selectedItem.focus();
   }
@@ -670,12 +678,6 @@ export function select(options, value, { name = "" } = {}) {
       event.preventDefault();
       closeMenu({ restoreFocus: true });
     } else if (event.key === "Tab") {
-      closeMenu();
-    }
-  });
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !wrap.contains(event.target)) {
       closeMenu();
     }
   });
@@ -970,11 +972,18 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     changed();
   }
 
+  // Listening only while open: an always-on document listener per widget piled
+  // up across re-renders and kept every detached menu alive.
+  function onOutsidePointerDown(event) {
+    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
+  }
+
   function closeMenu({ restoreFocus = false } = {}) {
     if (menu.hidden) return;
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     wrap.classList.remove("is-open");
+    document.removeEventListener("pointerdown", onOutsidePointerDown);
     if (restoreFocus) trigger.focus();
   }
 
@@ -988,6 +997,7 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     wrap.classList.add("is-open");
+    document.addEventListener("pointerdown", onOutsidePointerDown);
     search.focus();
   }
   wrap.closeMenu = closeMenu;
@@ -1070,10 +1080,6 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     toggle(remove.dataset.value);
     const rest = [...chips.querySelectorAll(".hunter-multi-chip-remove")];
     (rest[Math.min(at, rest.length - 1)] || trigger).focus();
-  });
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
   });
 
   Object.defineProperty(wrap, "values", {
