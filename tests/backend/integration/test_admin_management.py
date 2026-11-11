@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -579,8 +580,10 @@ async def test_ip_activity_includes_stored_location(async_client, admin_configur
     headers = await _admin_headers(async_client)
     now = datetime.now(timezone.utc)
     # Global (2a00:1450::/32), unlike the documentation-space fixture above.
-    prefix = f"2a00:1450:a{uuid.uuid4().hex[:3]}:"
-    located, unlocated = f"{prefix}:1", f"{prefix}:2"
+    # 32 random bits in groups 3-4: rows persist across the tests on one xdist worker.
+    block = (0x2A001450 << 96) | (uuid.uuid4().int >> 96 << 64)
+    located, unlocated = (str(ipaddress.IPv6Address(block | n)) for n in (1, 2))
+    prefix = located[:-1]  # the two differ only in their last digit
     generator, db = await _db_session()
     try:
         for ip in (located, unlocated):
