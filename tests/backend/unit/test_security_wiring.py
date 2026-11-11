@@ -7,6 +7,7 @@ nothing, and therefore inert at runtime.
 import asyncio
 import json
 import os
+import time
 
 import pytest
 
@@ -317,6 +318,27 @@ def test_raising_the_general_budget_did_not_loosen_the_strict_ones():
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR == 5
     assert settings.CHAT_RATE_LIMIT_PER_MINUTE < limiter.max_requests
     assert settings.CONTACT_RATE_LIMIT_PER_HOUR < limiter.max_requests
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_prunes_expired_username_check_buckets(monkeypatch):
+    """Every bucket dict is swept, the anonymous username check's included:
+    without it, each address that ever called the check kept a key for the
+    life of the process."""
+    from server.middlewares import rate_limit
+
+    limiter = RateLimitMiddleware(app=_downstream, max_requests=1000)
+    limiter._username_hits["198.51.100.7"] = [time.time() - 120]
+    limiter._username_hits["198.51.100.9"] = [time.time() - 120, time.time() - 30]
+    limiter._chat_hits["198.51.100.8"] = [time.time() - 120]
+    monkeypatch.setattr(rate_limit.random, "random", lambda: 0.0)  # take the 1% sweep
+
+    assert await _send(limiter, "203.0.113.20") == 200
+
+    assert "198.51.100.7" not in limiter._username_hits
+    assert "198.51.100.8" not in limiter._chat_hits
+    # A hit still inside the 60 s window survives, so the sweep never loosens the limit.
+    assert len(limiter._username_hits["198.51.100.9"]) == 1
 
 
 @pytest.mark.asyncio
