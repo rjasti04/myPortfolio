@@ -9,7 +9,7 @@ Procedures for evaluating, benchmarking, and asserting safety guardrails on the 
 
 ## 1. Core Architecture Invariants
 1. **Server Owns Persona & Budget (ADR-023)**: The client cannot dictate model IDs, system prompts, or token ceilings. The server owns persona framing, temperature, max tokens, and cost rate limits.
-2. **Anonymous Endpoint Protection**: `POST /chat` is intentionally unauthenticated for visitor demos. The defense is in-memory rate limiting, token streaming caps, and AWS Bedrock cost ceilings.
+2. **Anonymous Endpoint Protection**: `POST /chat` and `POST /chat/summarize` are intentionally unauthenticated for visitor demos. The defense is the in-memory per-IP chat rate limit (`CHAT_RATE_LIMIT_PER_MINUTE`), the free-message cap, the stream and concurrency caps, and a server-owned `max_tokens` (4096). There is no cost budget: `docs/SECURITY.md` "Known limitations" records the worst case.
 3. **No Third-Party Runtime Egress (ADR-016)**: Chat interaction from the frontend (`frontend/js/chat.js`) connects strictly to the first-party `/chat` endpoint.
 
 ## 2. Evaluation Dimensions
