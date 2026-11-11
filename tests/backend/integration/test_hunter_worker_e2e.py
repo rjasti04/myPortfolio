@@ -78,7 +78,9 @@ async def test_a_scheduled_application_is_submitted_end_to_end(async_client, cap
     caplog.set_level(logging.INFO)
     async with running_broker() as path:
         client = BrokerClient(path)
-        runner = Runner(CONFIG, session_factory, client, browser_factory=fixture_browser)
+        runner = Runner(
+            CONFIG, session_factory, client, browser_factory=fixture_browser, only_users=[account.user_id],
+        )
         try:
             with capture_logs() as broker_logs:
                 assert await runner.run_once() == "application"
@@ -88,6 +90,7 @@ async def test_a_scheduled_application_is_submitted_end_to_end(async_client, cap
 
     async with db_session() as db:
         application = await db.get(HunterApplication, application_id, populate_existing=True)
+        assert application.status == "submitted" and application.submitted_via == "auto"
         events = (await db.execute(
             select(HunterApplicationEvent.event_type, HunterApplicationEvent.to_status)
             .where(HunterApplicationEvent.application_id == application_id)
@@ -97,7 +100,6 @@ async def test_a_scheduled_application_is_submitted_end_to_end(async_client, cap
         sealed = await applications_service.open_submitted_answers(db, user, application)
         profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == account.user_id))).scalar_one()
 
-    assert application.status == "submitted" and application.submitted_via == "auto"
     assert application.executor == "form_bot" and application.follow_up_due_at is not None
     # The lease token stays on the row: it is what makes a retried
     # `complete_submission` idempotent (R52).

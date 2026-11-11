@@ -3,6 +3,7 @@ over a socket (R57, R58, R66-R68, R53)."""
 
 import logging
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -204,3 +205,33 @@ async def test_logs_carry_no_secret(async_client, caplog):
     for secret in (SECRET_ANSWER, job.lease_token, "?token", "+15125550100"):
         assert secret not in text
     assert any(entry.get("event") == "hunter_broker_op" for entry in broker_logs)
+
+
+@pytest.mark.asyncio
+async def test_run_once_scopes_claim_to_only_users(async_client):
+    other = await staff(async_client, "runner-other")
+    await add_profile(other.user_id)
+    older_id, _ = await leased_application(
+        other.user_id, status="scheduled", scheduled_at=store.utcnow() - timedelta(hours=1),
+    )
+    account = await staff(async_client, "runner-scoped")
+    await add_profile(account.user_id)
+    target_id, _ = await leased_application(
+        account.user_id, status="scheduled", scheduled_at=store.utcnow(),
+    )
+    adapter = FakeAdapter(lambda document: Submitted(_proof(document)))
+    async with running_broker() as path:
+        client = BrokerClient(path)
+        runner = Runner(
+            CONFIG, session_factory, client, browser_factory=_fake_browser,
+            adapter_for=lambda vendor: adapter, only_users=[account.user_id],
+        )
+        try:
+            assert await runner.run_once() == "application"
+        finally:
+            await client.close()
+    older, _ = await _state(older_id)
+    target, clicks = await _state(target_id)
+    assert older.status == "scheduled"
+    assert target.status == "submitted" and target.submitted_via == "auto" and clicks == 1
+    assert target.submitted_answers_ciphertext is not None
