@@ -107,7 +107,7 @@ describe('approval card', () => {
   });
 
   for (const [status, code, pattern] of [
-    [429, 'ai_budget_exhausted', /AI budget is spent/],
+    [429, 'ai_budget_exhausted', /couldn't record this AI call/],
     [429, 'ai_busy', /busy/],
     [409, 'l3_claims_unacknowledged', /Tick every unverified claim/],
   ]) {

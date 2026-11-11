@@ -21,10 +21,9 @@ from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterApplication, HunterInterviewSession, HunterPosting, HunterProfile
 from server.models.user import User
 from server.schemas.hunter_prep import (
@@ -113,21 +112,6 @@ def local_day_start(profile: HunterProfile, now: Optional[datetime] = None) -> d
     """The UTC instant the user's current local day began (`budget.local_day`)."""
     day = budget.local_day(profile, now)
     return datetime.combine(day, time.min, tzinfo=_zone(profile)).astimezone(timezone.utc)
-
-
-async def started_today(db: AsyncSession, user: User, profile: HunterProfile, event_type: str) -> int:
-    """How many audit rows of `event_type` the user wrote since local midnight."""
-    return (
-        await db.execute(
-            select(func.count())
-            .select_from(AuditEvent)
-            .where(
-                AuditEvent.subject_user_id == user.id,
-                AuditEvent.event_type == event_type,
-                AuditEvent.created_at >= local_day_start(profile),
-            )
-        )
-    ).scalar_one()
 
 
 async def owned_application(db: AsyncSession, user_id, application_id) -> tuple[HunterApplication, HunterPosting]:

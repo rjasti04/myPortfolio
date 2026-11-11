@@ -86,7 +86,7 @@ describe('AI model section: render', () => {
     const system = root.querySelector(`label[for="${all[0].id}"]`).textContent;
     assert.match(system, /System key/);
     assert.match(system, /claude-haiku-4-5/);
-    assert.match(system, /Counts against your daily AI budget/);
+    assert.match(system, /Recorded in your daily AI usage/);
 
     const first = rowOf(root, KEY().id).textContent;
     assert.match(first, /Personal/);

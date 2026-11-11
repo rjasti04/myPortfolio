@@ -82,7 +82,7 @@ export const MESSAGES = {
   search_name_taken: "Choose another name: a saved search already uses that one.",
   suggestion_decided: "This suggestion was already decided. Refresh the tab.",
   // AI
-  ai_budget_exhausted: "Today's AI budget is spent. Raise it in Profile, or try again tomorrow.",
+  ai_budget_exhausted: "Hunter couldn't record this AI call. Try again.",
   ai_busy: "The AI is busy with another job. Try again in a minute.",
   ai_budget_above_ceiling: "Choose a daily AI budget at or under the ceiling shown.",
   tailoring_failed: "Tailoring failed. Try again, or lower the rewrite level.",

@@ -2425,7 +2425,7 @@ Bedrock key Hunter's AI features run on. `createAIKeys(container, ctx)` returns
 The System key keeps working.") and Retry.
 
 - **The list** is a `role="radiogroup"` labelled by the card's heading: "System
-  key" (the server's `system_model_id`, "Counts against your daily AI budget")
+  key" (the server's `system_model_id`, "Recorded in your daily AI usage")
   and one radio per saved key with its label, model, region and `…` plus the last
   four characters, a "Reads resumes" or "Can't read resume files" badge, its
   `last_error` through `aiKeyErrorLabel`, and its usage (`usageText`, exported:

@@ -1,13 +1,10 @@
-"""Per-user daily Bedrock spend for Hunter (R18).
+"""Per-user daily Bedrock spend for Hunter (R18), recorded as telemetry.
 
 Every call reserves its estimated cost in `hunter.ai_usage` before it runs and
-settles the actual cost afterwards. The reservation is a single conditional
-UPDATE, so concurrent calls cannot jointly overshoot the budget: the database
-hands the headroom out one call at a time.
-
-The day is the user's own (their pace time zone), the budget is theirs capped
-by the operator's ceiling, and a call that would exceed it is refused with 429
-`ai_budget_exhausted` before Bedrock is touched.
+settles the actual cost afterwards, on the user's own day (their pace time
+zone). Since the 2026-10-26 spec no cap refuses a call: the ledger records
+spend and nothing more. `ai_budget_exhausted` (429) now means only that the
+day's usage row could not be updated, in which case Bedrock is not touched.
 
 Background work also yields to visitor chat: it runs only on a slot
 `try_acquire_background_slot` grants, which never takes the last two.
@@ -146,8 +143,10 @@ async def _usage_row(db: AsyncSession, user_id, day: date) -> HunterAIUsage:
     ).scalar_one()
 
 
-async def reserve(db: AsyncSession, profile: HunterProfile, estimate: int, *, bypass_cap: bool = True) -> Reservation:
-    """Hold `estimate` micro-dollars of today's budget for telemetry tracking."""
+async def reserve(db: AsyncSession, profile: HunterProfile, estimate: int) -> Reservation:
+    """Hold `estimate` micro-dollars on today's usage row for telemetry. No cap
+    refuses it (the 2026-10-26 spec); `BudgetExhausted` now means only that the
+    row vanished between its upsert and this update."""
     row = await _usage_row(db, profile.user_id, local_day(profile))
     claimed = await db.execute(
         update(HunterAIUsage)
@@ -190,14 +189,13 @@ async def run_metered(
     call: Callable[[Optional[BedrockTarget]], Awaitable],
     *,
     needs_documents: bool = False,
-    bypass_cap: bool = False,
 ):
     """Reserve, take a background slot, run `call`, settle.
 
     `call(target)` returns a `ConverseJSONResult` and must forward `target` to
-    `converse_json`. With the System key (`target` None): BudgetExhausted when
-    today's budget cannot cover the estimate; SlotUnavailable when visitor chat
-    needs the remaining slots. Either way Bedrock was not called.
+    `converse_json`. With the System key (`target` None) the estimate is
+    recorded on today's usage row, and SlotUnavailable is raised when visitor
+    chat needs the remaining slots, in which case Bedrock was not called.
 
     With the user's own key active: no reservation and no spend on the ledger,
     usage counted on the key's row, and every failure AWS pins on the key is
@@ -208,7 +206,7 @@ async def run_metered(
     target = await ai_keys.active_target(db, profile.user_id)
     if target is not None:
         return await _run_on_user_key(db, target, call, needs_documents)
-    reservation = await reserve(db, profile, estimate, bypass_cap=bypass_cap)
+    reservation = await reserve(db, profile, estimate)
     slot = await try_acquire_background_slot(min_free=2)
     if slot is None:
         await settle(db, reservation)
