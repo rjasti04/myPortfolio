@@ -7,6 +7,7 @@ Chromium runs unsandboxed: this environment is root, and Chromium cannot
 sandbox as root. The sandboxed run is the operator's, on the host.
 """
 
+import functools
 import logging
 
 import pytest
@@ -55,9 +56,12 @@ PLAN = [
 
 
 @pytest.mark.asyncio
-async def test_a_scheduled_application_is_submitted_end_to_end(async_client, caplog):
+async def test_a_scheduled_application_is_submitted_end_to_end(async_client, caplog, monkeypatch):
     vendor = VENDORS["greenhouse"]
     account = await staff(async_client, "e2e")
+    # The suites share one database, and an unscoped claim gives up after
+    # MAX_CANDIDATES other tests' due rows: claim this test's user only.
+    monkeypatch.setattr(store, "claim_next", functools.partial(store.claim_next, only_users=[account.user_id]))
     await add_profile(account.user_id)
     async with db_session() as db:
         user = await db.get(User, account.user_id)
