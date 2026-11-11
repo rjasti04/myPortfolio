@@ -1884,49 +1884,6 @@
       bracketWinner: {} // Keyed by Match ID -> Winning Team Object
     };
 
-    // MATCH DIRECTORY DEFINITION (MATCH RELATIONSHIP MAP)
-    // Feeds matches to the next rounds. Represents parent nodes in the tournament tree.
-    const MATCH_FLOW = {
-      // Round of 32 -> Round of 16
-      "r32-1": { parent: "r16-1", slot: "team1" },
-      "r32-2": { parent: "r16-1", slot: "team2" },
-      "r32-3": { parent: "r16-2", slot: "team1" },
-      "r32-4": { parent: "r16-2", slot: "team2" },
-      "r32-5": { parent: "r16-3", slot: "team1" },
-      "r32-6": { parent: "r16-3", slot: "team2" },
-      "r32-7": { parent: "r16-4", slot: "team1" },
-      "r32-8": { parent: "r16-4", slot: "team2" },
-      "r32-9": { parent: "r16-5", slot: "team1" },
-      "r32-10": { parent: "r16-5", slot: "team2" },
-      "r32-11": { parent: "r16-6", slot: "team1" },
-      "r32-12": { parent: "r16-6", slot: "team2" },
-      "r32-13": { parent: "r16-7", slot: "team1" },
-      "r32-14": { parent: "r16-7", slot: "team2" },
-      "r32-15": { parent: "r16-8", slot: "team1" },
-      "r32-16": { parent: "r16-8", slot: "team2" },
-
-      // Round of 16 -> Quarterfinals
-      "r16-1": { parent: "qf-1", slot: "team1" },
-      "r16-2": { parent: "qf-1", slot: "team2" },
-      "r16-3": { parent: "qf-2", slot: "team1" },
-      "r16-4": { parent: "qf-2", slot: "team2" },
-      "r16-5": { parent: "qf-3", slot: "team1" },
-      "r16-6": { parent: "qf-3", slot: "team2" },
-      "r16-7": { parent: "qf-4", slot: "team1" },
-      "r16-8": { parent: "qf-4", slot: "team2" },
-
-      // Quarterfinals -> Semifinals
-      "qf-1": { parent: "sf-1", slot: "team1" },
-      "qf-2": { parent: "sf-1", slot: "team2" },
-      "qf-3": { parent: "sf-2", slot: "team1" },
-      "qf-4": { parent: "sf-2", slot: "team2" },
-
-      // Semifinals -> Grand Final & 3rd Place
-      // Semifinals feed winners to Grand Final, and losers to the 3rd Place Match
-      "sf-1": { parent: "final", slot: "team1", loserParent: "third-place", loserSlot: "team1" },
-      "sf-2": { parent: "final", slot: "team2", loserParent: "third-place", loserSlot: "team2" }
-    };
-
     /**
      * Attribute-safe text. Team names are ours, but they are interpolated into
      * an aria-label inside a template literal, and a name carrying a quote
@@ -2228,7 +2185,6 @@
     }
 
     // Setup HTML5 Drag and Drop listeners
-    let dragSrcElement = null;
     let dragSrcGroup = null;
     let dragSrcIndex = null;
 
@@ -2239,7 +2195,6 @@
         const item = e.target.closest(".team-item");
         if (!item) return;
 
-        dragSrcElement = item;
         dragSrcGroup = item.closest(".team-list").getAttribute("data-group");
         dragSrcIndex = parseInt(item.getAttribute("data-index"));
 
@@ -3028,72 +2983,6 @@
         renderSharedBanner();
         document.getElementById("share-btn")?.focus();
       });
-    }
-
-    // TEXT & JSON EXPORT GENERATOR
-    function exportPredictions() {
-      const matches = calculateMatchesData();
-
-      const gold = getMatchWinner(matches, "final");
-      const silver = getMatchLoser(matches, "final");
-      const bronze = getMatchWinner(matches, "third-place");
-
-      let doc = "=========================================\n";
-      doc += "  2026 FIFA WORLD CUP BRACKET PREDICTIONS\n";
-      doc += "=========================================\n\n";
-
-      doc += "--- GROUP STAGE RESULTS ---\n";
-      Object.keys(state.groups).forEach(g => {
-        doc += `Group ${g}: 1. ${state.groups[g][0].name} | 2. ${state.groups[g][1].name} | 3. ${state.groups[g][2].name} | 4. ${state.groups[g][3].name}\n`;
-      });
-      doc += "\n";
-
-      doc += "--- SELECTED WILDCARDS (BEST 3RD PLACE) ---\n";
-      doc += state.wildcards.map(g => `${state.groups[g][2].name} (Gp ${g})`).join(", ") + "\n\n";
-
-      const getMatchSummary = (mId) => {
-        const m = matches[mId];
-        const winner = state.bracketWinner[mId];
-        const t1 = m.team1 ? m.team1.name : "?";
-        const t2 = m.team2 ? m.team2.name : "?";
-        return `${t1} vs ${t2} --> Winner: ${winner || "Undecided"}`;
-      };
-
-      doc += "--- KNOCKOUT MATCHES ---\n";
-      doc += "Round of 32:\n";
-      for (let i = 1; i <= 16; i++) doc += `  Match ${i}: ${getMatchSummary("r32-" + i)}\n`;
-
-      doc += "\nRound of 16:\n";
-      for (let i = 1; i <= 8; i++) doc += `  Match ${i}: ${getMatchSummary("r16-" + i)}\n`;
-
-      doc += "\nQuarterfinals:\n";
-      for (let i = 1; i <= 4; i++) doc += `  QF ${i}: ${getMatchSummary("qf-" + i)}\n`;
-
-      doc += "\nSemifinals:\n";
-      doc += `  Semifinal 1: ${getMatchSummary("sf-1")}\n`;
-      doc += `  Semifinal 2: ${getMatchSummary("sf-2")}\n`;
-
-      doc += "\nFinals:\n";
-      doc += `  Grand Final: ${getMatchSummary("final")}\n`;
-      doc += `  Third Place: ${getMatchSummary("third-place")}\n\n`;
-
-      doc += "--- FINAL PODIUM ---\n";
-      doc += `🥇 CHAMPION: ${gold ? gold.name : "Undecided"}\n`;
-      doc += `🥈 RUNNER-UP: ${silver ? silver.name : "Undecided"}\n`;
-      doc += `🥉 3RD PLACE: ${bronze ? bronze.name : "Undecided"}\n\n`;
-      doc += "Generated at: " + new Date().toLocaleString() + "\n";
-      doc += "Share Link: " + createShareableUrl() + "\n";
-
-      // Download file attachment
-      const blob = new Blob([doc], { type: "text/plain;charset=utf-8" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `RJ_WorldCup_Predictor_${Date.now()}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      showToast("Predictions summary downloaded!", "success");
     }
 
     function createShareableUrl() {

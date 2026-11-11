@@ -762,34 +762,6 @@
       white-space: nowrap;
     }
 
-    /* The zone is already carried by the row's left edge and its rank pill, so
-       in the table it only needs to be a quiet marker, not a third label. */
-    .status-badge {
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      padding: 3px 8px;
-      border-radius: 12px;
-      letter-spacing: 0.5px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    .status-badge.advances {
-      background-color: var(--badge-success-bg);
-      color: var(--badge-success-text);
-    }
-
-    .status-badge.playoff {
-      background-color: var(--badge-warning-bg);
-      color: var(--badge-warning-text);
-    }
-
-    .status-badge.eliminated {
-      background-color: var(--badge-danger-bg);
-      color: var(--badge-danger-text);
-    }
-
     .drag-handle {
       color: var(--text-muted);
       font-size: 13px;
@@ -2431,9 +2403,9 @@
     // STAGE 1 — LEAGUE PHASE TABLE
     // ---------------------------------------------------------------------
     function zoneFor(rank) {
-      if (rank <= 8) return { cls: "zone-r16", badge: "advances", label: "Round of 16" };
-      if (rank <= 24) return { cls: "zone-po", badge: "playoff", label: "Play-off" };
-      return { cls: "zone-out", badge: "eliminated", label: "Eliminated" };
+      if (rank <= 8) return { cls: "zone-r16", label: "Round of 16" };
+      if (rank <= 24) return { cls: "zone-po", label: "Play-off" };
+      return { cls: "zone-out", label: "Eliminated" };
     }
 
     function renderLeaguePhase() {
@@ -3315,68 +3287,6 @@
         renderAllViews();
         showToast("Bracket reset to the seeding-pot order.", "success");
       }
-    }
-
-    // ---------------------------------------------------------------------
-    // EXPORT
-    // ---------------------------------------------------------------------
-    function exportPredictions() {
-      const matches = calculateMatchesData();
-      const champion = resolveWinner(matches.final, state.bracketWinner.final);
-      const runnerUp = getFinalLoser(matches);
-
-      const tieLine = (id, store) => {
-        const m = matches[id];
-        const t1 = m.team1 ? m.team1.name : "?";
-        const t2 = m.team2 ? m.team2.name : "?";
-        return `${t1} v ${t2} --> ${store[id] || "Undecided"}`;
-      };
-
-      let doc = "=================================================\n";
-      doc += "  2026/27 UEFA CHAMPIONS LEAGUE BRACKET PREDICTION\n";
-      doc += "=================================================\n\n";
-
-      doc += "--- LEAGUE PHASE TABLE ---\n";
-      state.order.forEach((teamIndex, i) => {
-        const rank = i + 1;
-        const marker = rank <= 8 ? "[R16]" : rank <= 24 ? "[PO] " : "[OUT]";
-        doc += `${String(rank).padStart(2, " ")}. ${marker} ${LEAGUE_TEAMS[teamIndex].name}\n`;
-      });
-
-      doc += "\n--- KNOCKOUT PLAY-OFFS ---\n";
-      PLAYOFF_TIES.forEach((tie, i) => {
-        doc += `  Play-off ${i + 1} (${ordinal(tie.seedA)} v ${ordinal(tie.seedB)}): ${tieLine(tie.id, state.playoffWinner)}\n`;
-      });
-
-      doc += "\n--- ROUND OF 16 ---\n";
-      R16_IDS.forEach((id, i) => { doc += `  Tie ${i + 1}: ${tieLine(id, state.bracketWinner)}\n`; });
-
-      doc += "\n--- QUARTER-FINALS ---\n";
-      QF_IDS.forEach((id, i) => { doc += `  QF ${i + 1}: ${tieLine(id, state.bracketWinner)}\n`; });
-
-      doc += "\n--- SEMI-FINALS ---\n";
-      SF_IDS.forEach((id, i) => { doc += `  SF ${i + 1}: ${tieLine(id, state.bracketWinner)}\n`; });
-
-      doc += "\n--- FINAL (Estadio Metropolitano, Madrid, 5 June 2027) ---\n";
-      doc += `  ${tieLine("final", state.bracketWinner)}\n\n`;
-
-      doc += "--- RESULT ---\n";
-      doc += `Champion:   ${champion ? champion.name : "Undecided"}\n`;
-      doc += `Runner-up:  ${runnerUp ? runnerUp.name : "Undecided"}\n\n`;
-      doc += `Generated at: ${new Date().toLocaleString()}\n`;
-      doc += `Share link: ${createShareableUrl()}\n`;
-
-      const blob = new Blob([doc], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `RJ_UCL_2627_Bracket_${Date.now()}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      showToast("Prediction summary downloaded.", "success");
     }
 
     // ---------------------------------------------------------------------
