@@ -733,16 +733,25 @@ async def sync_all(db: AsyncSession) -> int:
     return total
 
 
+def _inbound_clients():
+    """The SQS and S3 clients for forward-only mail. Building a boto3 client
+    loads its service model and resolves credentials synchronously, so the
+    caller runs this in a thread rather than on the event loop."""
+    import boto3
+
+    return (
+        boto3.client("sqs", region_name=settings.AWS_REGION),
+        boto3.client("s3", region_name=settings.AWS_REGION),
+    )
+
+
 async def poll_inbound(session_factory: Callable) -> int:
     """Forward-only mail: SES stores each message in S3 and notifies SQS. The
     raw object is deleted once read, whatever it matched."""
     queue = settings.HUNTER_INBOUND_SQS_QUEUE_URL
     if not queue:
         return 0
-    import boto3
-
-    sqs = boto3.client("sqs", region_name=settings.AWS_REGION)
-    s3 = boto3.client("s3", region_name=settings.AWS_REGION)
+    sqs, s3 = await asyncio.to_thread(_inbound_clients)
     received = await asyncio.to_thread(sqs.receive_message, QueueUrl=queue, MaxNumberOfMessages=10, WaitTimeSeconds=1)
     handled = 0
     for envelope in received.get("Messages", []):
