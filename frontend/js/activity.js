@@ -122,7 +122,9 @@ export function paintContactHue() {
   const key = hues.map(Math.round).join();
   if (key === contactHueKey) return;
   contactHueKey = key;
-  document.documentElement.style.setProperty("--fam-reach-hue", pickDistinctHue(hues).toFixed(1));
+  // Unrounded: a pick near the edge of a free arc is only just 45 degrees clear,
+  // and rounding to one decimal could land it inside that gap.
+  document.documentElement.style.setProperty("--fam-reach-hue", String(pickDistinctHue(hues)));
 }
 
 // ── State ──
