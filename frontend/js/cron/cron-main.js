@@ -303,6 +303,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
+    const csMeta = document.querySelector('meta[name="color-scheme"]');
+    if (csMeta) csMeta.content = theme;
     updateThemeIcon(theme);
     syncThemeColorMeta(theme);
     try {

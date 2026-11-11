@@ -30,6 +30,8 @@
       window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
   document.documentElement.setAttribute("data-theme", theme);
+  var csMeta = document.querySelector('meta[name="color-scheme"]');
+  if (csMeta) csMeta.content = theme;
   if (document.body) {
     document.body.classList.toggle("dark-theme", theme === "dark");
     document.documentElement.style.colorScheme = theme;

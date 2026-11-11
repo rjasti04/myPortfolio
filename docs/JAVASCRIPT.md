@@ -327,7 +327,7 @@ reaches `style` only after `isHexColor` (a preset that fails it is dropped by
 `utils.js`, `theme-customizer.js` and `admin-ui.js`. Covered by
 `frontend/tests/admin-theme.test.js`.
 
-### `admin-logs.js` (842 lines)
+### `admin-logs.js` (843 lines)
 
 `createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
 the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the
@@ -389,7 +389,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (87 lines)
+### `theme-bootstrap.js` (89 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
@@ -590,7 +590,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,775 lines, lazy)
+### `chat.js` (2,778 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -1171,7 +1171,7 @@ See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
 
-### `theme.js` (162 lines)
+### `theme.js` (165 lines)
 
 `initTheme()`, `applyTheme(isDark)`, `toggleTheme()`, `cycleTheme()`. `toggleTheme` is exported
 so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
@@ -1196,7 +1196,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,242 lines)
+### `theme-customizer.js` (1,244 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
@@ -1417,7 +1417,7 @@ entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (38 lines)
+### `theme-prepaint.js` (40 lines)
 
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
@@ -1619,7 +1619,7 @@ resolved in as many slices as that takes.
 
 A standalone visual developer utility for back-end engineers and technical visitors. Like the Arcade, it lives on its own page (`frontend/cron.html`) with its own entry point (`js/cron/cron-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
 
-### `cron-main.js` (333 lines)
+### `cron-main.js` (335 lines)
 
 The application controller. Binds the tab switcher between Cron and Regex views, synchronizes state to the URL hash and query string (`#cron?expr=...` and `#regex?pattern=...&flags=...`), handles clipboard sharing with visual toast feedback, and persists user inputs in `localStorage`.
 
@@ -2335,7 +2335,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,375 lines)
+### `hunter-review.js` (1,377 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,

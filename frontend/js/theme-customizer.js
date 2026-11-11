@@ -845,6 +845,7 @@ export function initThemeCustomizer() {
     }
 
     if (event.key === 'Enter' && event.target === colorPopoverHex) {
+      if (event.isComposing || event.keyCode === 229) return;
       const normalized = normalizeHex(colorPopoverHex.value);
       if (!normalized || !activeColorKey) return;
 
@@ -1166,6 +1167,7 @@ export function initThemeCustomizer() {
 
   saveNameInput?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
+      if (event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       commitSave();
     }

@@ -35,6 +35,8 @@
     if (site && (site.mode === "light" || site.mode === "dark") && localStorage.getItem("theme") === null) {
       document.body.classList.toggle("dark-theme", site.mode === "dark");
       document.documentElement.style.colorScheme = site.mode;
+      var csMeta = document.querySelector('meta[name="color-scheme"]');
+      if (csMeta) csMeta.content = site.mode;
       // admin.html and hunter.html also carry theme-prepaint's root attribute.
       if (document.documentElement.hasAttribute("data-theme")) {
         document.documentElement.setAttribute("data-theme", site.mode);

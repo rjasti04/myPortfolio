@@ -1067,7 +1067,11 @@ export function initChat() {
         };
 
         input.addEventListener('keydown', (evt) => {
-          if (evt.key === 'Enter') saveRename();
+          if (evt.key === 'Enter') {
+            if (evt.isComposing || evt.keyCode === 229) return;
+            evt.preventDefault();
+            saveRename();
+          }
           if (evt.key === 'Escape') renderSidebar();
         });
         input.addEventListener('blur', saveRename);
@@ -1795,16 +1799,15 @@ export function initChat() {
     syncJumpBtn();
   }
 
-  // Auto-resize textarea
+  // Update token counter and handle Enter-to-submit (sizing is CSS field-sizing: content)
   if (aiPageInput) {
     aiPageInput.addEventListener('input', function () {
-      this.style.height = 'auto';
-      this.style.height = (this.scrollHeight) + 'px';
       updateTokenCounter();
     });
     aiPageInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
+        if (e.isComposing || e.keyCode === 229) return;
         aiPageForm.dispatchEvent(new Event('submit'));
       }
     });

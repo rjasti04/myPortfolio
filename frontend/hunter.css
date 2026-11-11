@@ -196,19 +196,19 @@
   border-left: 3px solid var(--accent-fill);
   border-radius: var(--radius-xs);
   background: var(--wash-sink);
-}
 
-.hunter-msg--ok {
-  border-left-color: var(--color-success);
-}
+  &--ok {
+    border-left-color: var(--color-success);
+  }
 
-.hunter-msg--warn {
-  border-left-color: var(--color-warning);
-}
+  &--warn {
+    border-left-color: var(--color-warning);
+  }
 
-.hunter-msg--error {
-  color: var(--color-error);
-  border-left-color: var(--color-error);
+  &--error {
+    color: var(--color-error);
+    border-left-color: var(--color-error);
+  }
 }
 
 .hunter-msg-slot:empty {
@@ -265,6 +265,14 @@
 
 .hunter-fieldset > legend {
   padding: 0 var(--space-sm) 0 0;
+}
+
+#hunter-vault-add > .hunter-field,
+#hunter-ai-key-add .hunter-grid > .hunter-field {
+  grid-row: span 3;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  grid-template-rows: subgrid;
 }
 
 .hunter-field {
