@@ -7,6 +7,7 @@ addresses from a prefix no other test uses.
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
 import uuid
@@ -25,8 +26,10 @@ from server.services import geoip_service
 
 def _addresses(count):
     """Global IPv6 addresses (2a00:1450::/32) in canonical form, unique to the caller."""
-    block = "a" + uuid.uuid4().hex[:3]
-    return [f"2a00:1450:{block}::{n}" for n in range(1, count + 1)]
+    # 32 random bits in groups 3-4: the tests on one xdist worker share a
+    # database, so a narrower block let one test find another's stored row.
+    block = (0x2A001450 << 96) | (uuid.uuid4().int >> 96 << 64)
+    return [str(ipaddress.IPv6Address(block | n)) for n in range(1, count + 1)]
 
 
 def _entry(ip, city="Milton Keynes", region="England", country="United Kingdom", code="GB"):
