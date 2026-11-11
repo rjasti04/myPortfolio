@@ -54,7 +54,7 @@ export function formatDate(value, { time = true, short = false } = {}) {
 }
 
 /** "5 min ago", with the exact time kept for the title attribute. */
-export function relativeTime(value, now = Date.now()) {
+function relativeTime(value, now = Date.now()) {
   const date = toDate(value);
   if (!date) return "—";
   const seconds = Math.round((now - date.getTime()) / 1000);

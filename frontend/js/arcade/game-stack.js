@@ -31,7 +31,7 @@ const BASE_WIDTH = 168;
 /** Within this many units of a clean edge counts as perfect and snaps flush. */
 export const PERFECT_TOLERANCE = 4;
 /** Below this the block can no longer be landed on, which ends the run. */
-export const MIN_WIDTH = 9;
+const MIN_WIDTH = 9;
 /** Width handed back per perfect once the streak reward kicks in. */
 const PERFECT_REWARD = 6;
 const REWARD_AFTER = 3;

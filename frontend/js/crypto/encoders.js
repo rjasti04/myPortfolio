@@ -11,7 +11,7 @@
  * Uses native browser TextEncoder, TextDecoder, and FileReader. Zero dependencies.
  */
 
-export const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /**
  * Encodes a string to UTF-8 Base64.

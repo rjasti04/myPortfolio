@@ -40,7 +40,7 @@
  * overrides it, and the tests use a deliberately tiny value to force the
  * fallback path on small inputs.
  */
-export const DEFAULT_MAX_WORK = 2_000_000;
+const DEFAULT_MAX_WORK = 2_000_000;
 
 /**
  * Appended to the comparison key of a final line that has no newline after it,

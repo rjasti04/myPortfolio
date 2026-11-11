@@ -77,7 +77,7 @@ function writePreferences(patch) {
 }
 
 /** "12 lines · 340 bytes", or "empty". */
-export function describeText(text) {
+function describeText(text) {
   if (text === "") return "empty";
   const lines = text.split("\n").length;
   const bytes = new TextEncoder().encode(text).length;

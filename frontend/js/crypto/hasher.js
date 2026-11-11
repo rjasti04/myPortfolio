@@ -6,7 +6,7 @@
  * Zero external libraries.
  */
 
-export const SUPPORTED_ALGORITHMS = ["SHA-256", "SHA-512", "SHA-1"];
+const SUPPORTED_ALGORITHMS = ["SHA-256", "SHA-512", "SHA-1"];
 
 /**
  * Safely resolves the Web Cryptography API instance across environments

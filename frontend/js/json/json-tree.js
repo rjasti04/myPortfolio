@@ -19,8 +19,6 @@
  * Pure vanilla ES module. Zero dependencies.
  */
 
-import { formatPath } from "./json-query.js";
-
 /** Children rendered per node before a "show more" control appears. */
 export const CHILD_PAGE_SIZE = 200;
 
@@ -247,6 +245,3 @@ export function renderTree(container, value, options = {}) {
     },
   };
 }
-
-/** Re-exported so the breadcrumb and the tree agree on path syntax. */
-export { formatPath };
