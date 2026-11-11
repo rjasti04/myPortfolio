@@ -67,7 +67,7 @@ export const AI_KEY_ERRORS = {
    codes `ensure_parsed()` and the budget raise appear here too. */
 export const BLOCK_REASONS = {
   jd_text_required: "Paste the job description",
-  ai_budget_exhausted: "Today's AI budget is spent: raise it in Profile or try tomorrow",
+  ai_budget_exhausted: "Hunter couldn't record this AI call: try again",
   ai_busy: "The AI was busy: tailor it again",
   tailoring_failed: "Tailoring failed: tailor it again",
   tailoring_rejected: "The tailored resume failed its checks: tailor it again",

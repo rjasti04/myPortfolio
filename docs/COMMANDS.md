@@ -194,10 +194,10 @@ Whenever editing `server/requirements.in` or `server/requirements-dev.in`:
 ```bash
 # Recompile both locks with universal markers and sha256 hashes
 server/.venv/bin/uv pip compile server/requirements.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements.txt
+  --python-version 3.11 --generate-hashes -o server/requirements.txt
 
 server/.venv/bin/uv pip compile server/requirements-dev.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements-dev.txt
+  --python-version 3.11 --generate-hashes -o server/requirements-dev.txt
 
 # Verify dependency locks match
 PYTHONPATH=. server/.venv/bin/pytest tests/backend/unit/test_dependency_locks.py

@@ -668,14 +668,20 @@ async def apply_portal_suggestions(session_factory: Callable, now: datetime) -> 
                 .order_by(HunterStatusSuggestion.created_at)
             )
         ).scalars().all()
-        for suggestion in suggestions:
-            application = (
+        # One query for every suggestion's application, not one per suggestion.
+        wanted = {suggestion.application_id for suggestion in suggestions}
+        applications = {
+            application.id: application
+            for application in (
                 await db.execute(
                     select(HunterApplication).where(
-                        HunterApplication.id == suggestion.application_id, HunterApplication.user_id == user_id
+                        HunterApplication.id.in_(wanted), HunterApplication.user_id == user_id
                     )
                 )
-            ).scalar_one_or_none()
+            ).scalars()
+        } if wanted else {}
+        for suggestion in suggestions:
+            application = applications.get(suggestion.application_id)
             if (
                 application is None
                 # What the scraper can mean, for a portal application that is where the suggestion says

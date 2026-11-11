@@ -1033,7 +1033,7 @@ async def ensure_parsed(db: AsyncSession, user: User, document: HunterDocument) 
     """The structured resume, parsing it on first use only (R9).
 
     The document goes to Bedrock as a Converse DocumentBlock; nothing about the
-    user's other data is sent. Metered against the user's daily AI budget.
+    user's other data is sent. Recorded in the user's daily AI usage ledger.
     """
     if document.structured is not None:
         return ResumeStructure(**dict(document.structured))

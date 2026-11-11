@@ -20,7 +20,8 @@ Carry forward, in this order:
    or `AGENTS.md`, so a settled question is not reopened.
 3. **Paths already located** — the `grep -n` results and line ranges that
    replaced a whole-file read. Losing these is what makes a compacted session
-   re-read `styles.css` and burn 91,000 tokens twice.
+   re-read `styles.css`, the costliest file in `.claude/rules/navigation.md`,
+   twice.
 4. **What is still unverified** — assumptions stated but not checked, and gates
    not yet run.
 

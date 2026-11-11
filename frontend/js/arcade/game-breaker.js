@@ -67,7 +67,7 @@ const PADDLE_SPEED = 520;
 export const BALL_RADIUS = 7;
 const BASE_SPEED = 290;
 export const MAX_SPEED = 520;
-export const LIVES = 3;
+const LIVES = 3;
 
 /** Top rows are worth more, which is the whole reason to dig a channel up one side. */
 const ROW_POINTS = [7, 6, 5, 3, 2, 1];

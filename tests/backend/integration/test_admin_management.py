@@ -73,8 +73,8 @@ async def _grant_role(email):
 
 
 def _parse(value):
-    # A trailing "Z" is only accepted by fromisoformat from Python 3.11; the
-    # declared floor is 3.10, and tz-aware values serialise with it.
+    # Normalises a trailing "Z" (fromisoformat takes it from Python 3.11, the
+    # declared floor) so the helper reads the same on any interpreter.
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 

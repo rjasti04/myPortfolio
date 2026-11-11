@@ -493,17 +493,19 @@ installed with `--require-hashes`.
 - `--require-hashes` makes an unpinned or substituted artifact a hard failure
   rather than a silent upgrade.
 - `--universal` emits environment markers so one lock covers every interpreter
-  from 3.10 up. A single-version resolve pins conditional packages
-  unconditionally — a 3.10 resolve pins `backports-asyncio-runner`, which
-  refuses to install on 3.11 — so it breaks the moment CI and the host disagree.
+  from the floor up (3.11 since 2026-11-10; 3.10 before). A single-version
+  resolve pins conditional packages unconditionally — a 3.10 resolve pinned
+  `backports-asyncio-runner`, which refuses to install on 3.11 — so it breaks
+  the moment CI and the host disagree.
 - The dev lock includes the runtime set, resolved in one pass, so CI can never
   test against a different version of a shared package than production installs.
 
 ### Consequences
 - Adding a dependency means regenerating **both** locks.
 - CI tests Python 3.11, the production host's interpreter. It tested 3.10 and
-  3.12 until 2026-09-29, when it was found that neither was the host's version;
-  the lock still installs on the 3.10 floor, but CI no longer proves it.
+  3.12 until 2026-09-29, when it was found that neither was the host's version.
+  The untested 3.10 floor was dropped on 2026-11-10: its lock branch had
+  resolved Pillow 12.3.0 and dnspython 2.8.0, both with known advisories.
 - `test_dependency_locks.py` asserts every direct dependency is pinned, every pin
   carries a hash, and the two locks agree.
 
@@ -812,7 +814,8 @@ API host (ADR-012). The plan is `.claude/intents/2026-10-03-hunter.md` and
   app password, or a forwarding alias - never the mailbox password.
   Deterministic rules classify; only a DMARC-aligned DKIM pass, read from the
   mailbox provider's own topmost verdict, may change state; Bedrock sees only
-  unmatched, non-sensitive job mail, capped per day.
+  unmatched, non-sensitive job mail (capped per day until 2026-11-10, when the
+  cap was removed as an accepted risk: `SECURITY.md` "Known limitations").
 - **A per-user AI budget ledger.** Every Bedrock call first reserves its
   estimated cost in `hunter.ai_usage`, and background calls never take the
   last two of the shared chat slots.

@@ -893,6 +893,13 @@ async def skip(db: AsyncSession, user: User, application_id, data: SkipIn) -> Ap
 
 
 async def bulk_skip(db: AsyncSession, user: User, data: BulkSkipIn) -> BulkSkipOut:
+    """Skip each skippable row the user owns, one commit per row.
+
+    A row the autopilot or discovery moved in the meantime loses its
+    compare-and-set and is left out of `skipped_ids`; the rest still skip.
+    `pipeline.transition` rolls the whole session back on that miss, so each
+    skip is committed as it lands rather than once at the end.
+    """
     stmt = (
         select(HunterApplication)
         .where(
@@ -901,10 +908,14 @@ async def bulk_skip(db: AsyncSession, user: User, data: BulkSkipIn) -> BulkSkipO
         )
     )
     result = await db.execute(stmt)
-    apps = result.scalars().all()
+    app_ids = [app.id for app in result.scalars().all()]
     skipped_ids: list[uuid.UUID] = []
-    for app in apps:
-        if app.status in SKIPPABLE:
+    for app_id in app_ids:
+        # From the identity map, or re-read if a conflict's rollback expired it.
+        app = await db.get(HunterApplication, app_id)
+        if app is None or app.status not in SKIPPABLE:
+            continue
+        try:
             await pipeline.transition(
                 db,
                 app,
@@ -914,9 +925,13 @@ async def bulk_skip(db: AsyncSession, user: User, data: BulkSkipIn) -> BulkSkipO
                 details={"via": "skip", "prior_block_reason": app.block_reason},
                 values={"notes": (data.reason or app.notes)},
             )
-            skipped_ids.append(app.id)
-    if skipped_ids:
+        except HTTPException as exc:
+            if exc.status_code != status.HTTP_409_CONFLICT:
+                raise
+            logger.info("hunter_bulk_skip_raced", application_id=str(app_id))
+            continue
         await db.commit()
+        skipped_ids.append(app_id)
     return BulkSkipOut(skipped_ids=skipped_ids, count=len(skipped_ids))
 
 

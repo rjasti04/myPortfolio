@@ -20,8 +20,9 @@
 export const TIMELINE_BUCKETS = 48;
 
 // Paint order within a stacked bar, bottom to top. Stable so a bucket does not
-// reshuffle its own segments between repaints.
-export const FAMILY_ORDER = ["nav", "tap", "pref", "reach"];
+// reshuffle its own segments between repaints. `sys` (AI telemetry and client
+// errors, activity.js) paints last; a family outside the list counts as `nav`.
+export const FAMILY_ORDER = ["nav", "tap", "pref", "reach", "sys"];
 
 // Smallest value the strip will scale to, so a handful of events reads as a
 // handful rather than filling the plot.
@@ -43,6 +44,7 @@ export function bucketSession(samples, from, to, buckets = TIMELINE_BUCKETS) {
     tap: 0,
     pref: 0,
     reach: 0,
+    sys: 0,
     total: 0,
   }));
 

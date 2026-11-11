@@ -10314,8 +10314,9 @@ nav a:focus-visible .nav-shortcut {
    Tiers 1 and 2 take --min-touch-target; the visitor's own controls used to
    sit at ~30px. */
 
-/* Tier 1. --accent-fill is a fill and never text - 1.62:1 on --bg, measured
-   in the token region - so --on-accent is the pair that makes it legible. */
+/* Tier 1. --accent-fill is a fill and never text - 2.58:1 on the light --bg
+   (#d88d31 on #f8fafb), under the 4.5:1 text needs - so --on-accent is the
+   pair that makes it legible. */
 .act-refresh {
   display: inline-flex;
   align-items: center;
@@ -10786,18 +10787,17 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   list-style: none;
 }
 
-/* Two columns only once the row cannot take all four. On one line they need
-   354.6px (79.6 + 80.2 + 82.1 + 64.7 plus three 16px gaps); below that a plain
-   wrap strands "Contact" on a line of its own, so the key goes 2x2 instead -
-   178px, which holds from 320px up. This was the 640px viewport query, which
-   kept the 2x2 on phones with 230px to spare; measured against the strip
-   instead, one line returns from a 414px viewport. 360px leaves ~5px for font
-   rendering. The labels are rem but the gaps px, so the threshold takes
-   whichever is larger: 22.5rem tracks a bigger default font size, and the px
-   floor holds under a smaller one, where rem alone widowed "Contact" on
-   369-377px viewports at a 14px root. Without container queries the key keeps
-   the plain wrap. */
-@container (width < 22.5rem) or (width < 360px) {
+/* Two columns only once the row cannot take all five. The four original
+   entries need 354.6px on one line (79.6 + 80.2 + 82.1 + 64.7 plus three 16px
+   gaps); "System" (20260928-C2) adds about 62px and a fourth gap, ~433px.
+   Below that a plain wrap strands the last entry on a line of its own, so the
+   key becomes a two-column grid instead - 178px wide, which holds from 320px
+   up. The labels are rem but the gaps px, so the threshold takes whichever is
+   larger: 27.5rem tracks a bigger default font size, and the px floor holds
+   under a smaller one (at a 14px root, rem alone widowed the last entry).
+   440px leaves ~7px for font rendering. Without container queries the key
+   keeps the plain wrap. */
+@container (width < 27.5rem) or (width < 440px) {
   .act-key {
     display: grid;
     grid-template-columns: repeat(2, max-content);

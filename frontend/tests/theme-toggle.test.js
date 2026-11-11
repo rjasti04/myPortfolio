@@ -54,6 +54,20 @@ describe('Theme toggle (2-state binary toggle, light default)', () => {
     assert.strictEqual(icon.className, 'fas fa-sun');
   });
 
+  it('treats an empty or unknown stored theme as unset, like readThemeMode', () => {
+    dom.window.matchMedia = (query) => ({ matches: query === '(prefers-color-scheme: dark)' });
+    for (const stale of ['', 'auto']) {
+      dom.window.localStorage.setItem('theme', stale);
+      themeModule.initTheme();
+      assert.strictEqual(themeModule.readThemeMode(), 'dark', `readThemeMode with "${stale}"`);
+      assert.strictEqual(
+        dom.window.document.body.classList.contains('dark-theme'),
+        true,
+        `initTheme with "${stale}" follows the OS, as the inline bootstrap does`
+      );
+    }
+  });
+
   it('cycles strictly between light and dark', () => {
     themeModule.initTheme();
     const btn = dom.window.document.getElementById('theme-toggle');

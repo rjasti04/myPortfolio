@@ -78,4 +78,25 @@ describe('Contact family hue', () => {
     paintContactHue();
     assertClear();
   });
+
+  it('stays clear when the pick lands on the very edge of a free arc', () => {
+    // At either end of a free arc the pick is exactly 45 degrees from a theme
+    // colour, so any rounding of the stored hue can cross into the gap. With
+    // this palette, rounding to one decimal put the upper edge at 44.99.
+    const realRandom = Math.random;
+    try {
+      for (const edge of [0, 1 - 1e-12]) {
+        Math.random = () => edge;
+        palette = {
+          '--accent-text': 'rgb(129, 82, 25)',
+          '--secondary-text': 'rgb(30, 113, 75)',
+          '--data-text': edge ? 'rgb(108, 37, 177)' : 'rgb(108, 37, 176)',
+        };
+        paintContactHue();
+        assertClear();
+      }
+    } finally {
+      Math.random = realRandom;
+    }
+  });
 });

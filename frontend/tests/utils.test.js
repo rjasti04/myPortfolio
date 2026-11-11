@@ -107,7 +107,7 @@ describe('Utils Module', () => {
   });
 
   describe('debounce', () => {
-    it('should debounce function calls', async (t) => {
+    it('should debounce function calls', async () => {
       const { debounce } = await import('../js/utils.js');
       
       let callCount = 0;

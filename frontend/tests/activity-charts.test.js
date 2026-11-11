@@ -77,6 +77,19 @@ describe('Activity chart widgets', () => {
       assert.strictEqual(buckets[0].total, 1);
       assert.strictEqual(buckets[0].nav, 1);
     });
+
+    it('counts System events as sys, not navigation, and paints them as their own segment', async () => {
+      const { bucketSession, renderTimeline } = await import('../js/activity-charts.js');
+      const buckets = bucketSession([{ t: 0, fam: 'sys' }, { t: 0, fam: 'nav' }], 0, 48_000);
+
+      assert.strictEqual(buckets[0].sys, 1);
+      assert.strictEqual(buckets[0].nav, 1);
+      assert.strictEqual(buckets[0].total, 2);
+
+      const root = document.createElement('div');
+      renderTimeline(root, buckets);
+      assert.ok(root.querySelector('.act-tl-bar[data-bucket="0"] .act-tl-seg[data-fam="sys"]'));
+    });
   });
 
   describe('renderTimeline', () => {

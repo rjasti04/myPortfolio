@@ -222,9 +222,10 @@ Python 3.11 because the production host runs 3.11.14: the suite tests the
 interpreter that ships. It used to run 3.10 and 3.12, the declared floor and a
 newer release, and neither was the host's. The job is a one-entry matrix, so
 the version appears once and in the check name — change it with the host, and
-update the branch protection's required check to match. The 3.10 floor is still
-declared (`ruff.toml`'s `py310`, the locks' `--python-version 3.10`), but only
-ruff's syntax target enforces it now.
+update the branch protection's required check to match. The declared floor is
+3.11 too (`ruff.toml`'s `py311`, the locks' `--python-version 3.11`): the 3.10
+floor was dropped on 2026-11-10, because nothing tested it and its lock
+branch resolved Pillow and dnspython releases with known advisories.
 
 1. `pip install --require-hashes -r server/requirements-dev.txt` (a superset of
    the runtime lock resolved in one pass, so CI can never test against a
@@ -1815,9 +1816,9 @@ it: the test harness drops and recreates every table.
 ```bash
 # edit server/requirements.in (or requirements-dev.in), then regenerate BOTH:
 uv pip compile server/requirements.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements.txt
+  --python-version 3.11 --generate-hashes -o server/requirements.txt
 uv pip compile server/requirements-dev.in --universal \
-  --python-version 3.10 --generate-hashes -o server/requirements-dev.txt
+  --python-version 3.11 --generate-hashes -o server/requirements-dev.txt
 ```
 
 `--universal` is required, not cosmetic — a single-version resolve pins

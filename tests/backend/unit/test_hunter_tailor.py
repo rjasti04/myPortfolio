@@ -610,10 +610,20 @@ def test_latest_title_ties_go_to_master_order():
     assert tailor.headline_for(master, "Principal Engineer") == "Senior Engineer"
 
 
-def test_with_no_experience_the_proposed_headline_stands():
-    assert tailor.headline_for(ResumeStructure(), "Staff Engineer") == "Staff Engineer"
+def test_with_no_experience_only_a_headline_claiming_no_seniority_stands():
+    # Nothing to verify a rank against, so a proposal may not claim one.
+    assert tailor.headline_for(ResumeStructure(), "Data Engineer") == "Data Engineer"
+    assert tailor.headline_for(ResumeStructure(), "Staff Engineer") is None
+    assert tailor.headline_for(ResumeStructure(), "Chief Technology Officer") is None
     assert tailor.headline_for(ResumeStructure(), None) is None
     assert tailor.headline_for(_master_with_roles(("Senior Engineer", "Present")), None) == "Senior Engineer"
+
+
+def test_a_blank_latest_title_falls_back_to_the_previous_role_not_the_proposal():
+    master = _master_with_roles(("", "Present"), ("Senior Engineer", "2022"))
+    assert tailor.headline_for(master, "Chief Technology Officer") == "Senior Engineer"
+    assert tailor.headline_for(_master_with_roles(("  ", "Present")), "Staff Engineer") is None
+    assert tailor.headline_for(_master_with_roles(("  ", "Present")), "Platform Engineer") == "Platform Engineer"
 
 
 def test_headline_locks_to_explicit_target_title():

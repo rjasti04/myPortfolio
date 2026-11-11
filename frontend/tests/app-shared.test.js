@@ -95,13 +95,12 @@ test("every app the switcher lists is a page that actually ships", () => {
 
 test("the shortcuts sheet is generated from the bindings, not written beside them", () => {
   const dom = mount("diff.html", "https://rjasti.com/diff");
-  let stepped = 0;
   const sheet = initAppShortcuts({
     focusPrimary: "#input-left",
     tabs: ".mode-tabs .tab-btn",
     extra: [
-      { keys: ["j"], label: "Next change", run: () => { stepped += 1; } },
-      { keys: ["k"], label: "Previous change", run: () => { stepped -= 1; } },
+      { keys: ["j"], label: "Next change", run: () => {} },
+      { keys: ["k"], label: "Previous change", run: () => {} },
     ],
     doc: dom.window.document,
   });

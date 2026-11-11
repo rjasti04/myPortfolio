@@ -238,6 +238,112 @@ describe('opaque Hunter dropdowns (R14)', () => {
   });
 });
 
+describe('select() and multiSelect() document listeners', () => {
+  // Counts live pointerdown listeners on document by wrapping add/remove.
+  function trackPointerdown() {
+    const live = new Set();
+    const add = document.addEventListener;
+    const remove = document.removeEventListener;
+    document.addEventListener = function (type, listener, options) {
+      if (type === 'pointerdown') live.add(listener);
+      return add.call(this, type, listener, options);
+    };
+    document.removeEventListener = function (type, listener, options) {
+      if (type === 'pointerdown') live.delete(listener);
+      return remove.call(this, type, listener, options);
+    };
+    return { live, restore: () => { document.addEventListener = add; document.removeEventListener = remove; } };
+  }
+
+  it('listen on document only while a menu is open, so re-renders do not pile listeners up', () => {
+    const tracker = trackPointerdown();
+    try {
+      const host = container();
+      const widgets = [];
+      for (let i = 0; i < 5; i += 1) {
+        widgets.push(api.select([['a', 'A'], ['b', 'B']], 'a'));
+        widgets.push(api.multiSelect([{ label: 'G', options: [['x', 'X']] }], []));
+      }
+      host.append(...widgets);
+      assert.equal(tracker.live.size, 0, 'building widgets adds no document listener');
+
+      for (const wrap of [widgets[0], widgets[1]]) {
+        click(wrap.querySelector('.hunter-select-trigger'));
+        assert.equal(tracker.live.size, 1, 'an open menu listens for the outside click');
+        document.body.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+        assert.ok(wrap.querySelector('[role="listbox"], .hunter-select-menu').hidden, 'the outside click closes it');
+        assert.equal(tracker.live.size, 0, 'closing removes the listener');
+      }
+      host.remove();
+    } finally {
+      tracker.restore();
+    }
+  });
+});
+
+describe('select() from the keyboard (WCAG 2.2 SC 2.1.1)', () => {
+  const key = (node, name) =>
+    node.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+
+  for (const name of ['Enter', ' ']) {
+    it(`chooses the focused option with ${name === ' ' ? 'Space' : name}`, () => {
+      const wrap = api.select([['a', 'Alpha'], ['b', 'Beta']], 'a');
+      container().append(wrap);
+      let changes = 0;
+      wrap.addEventListener('change', () => { changes += 1; });
+      const trigger = wrap.querySelector('.hunter-select-trigger');
+
+      key(trigger, 'ArrowDown');
+      const menu = wrap.querySelector('.hunter-select-menu');
+      assert.equal(menu.hidden, false, 'the menu opens');
+      key(document.activeElement, 'ArrowDown');
+      assert.equal(document.activeElement.dataset.value, 'b');
+      key(document.activeElement, name);
+
+      assert.equal(wrap.querySelector('select').value, 'b', 'the focused option is chosen');
+      assert.equal(changes, 1, 'exactly one change event reaches the wrapper');
+      assert.equal(menu.hidden, true, 'the menu closes');
+      assert.equal(document.activeElement, trigger, 'focus returns to the trigger');
+      wrap.remove();
+    });
+  }
+});
+
+describe('select() wrapper listeners', () => {
+  it('see a change once, and still see the native select\'s non-bubbling events', () => {
+    const wrap = api.select([['a', 'Alpha'], ['b', 'Beta']], 'a');
+    container().append(wrap);
+    const native = wrap.querySelector('select');
+    let changes = 0;
+    let blurs = 0;
+    const onBlur = () => { blurs += 1; };
+    wrap.addEventListener('change', () => { changes += 1; });
+    wrap.addEventListener('blur', onBlur);
+
+    native.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(changes, 1, 'a bubbling change reaches the wrapper once');
+
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(blurs, 1, 'a non-bubbling event on the native select is forwarded');
+
+    wrap.removeEventListener('blur', onBlur);
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(blurs, 1, 'removing the listener removes its forward too');
+
+    let captured = 0;
+    wrap.addEventListener('blur', () => { captured += 1; }, { capture: true });
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(captured, 1, 'a capture listener sees the event once, not again through a forward');
+
+    let onceBlurs = 0;
+    wrap.addEventListener('blur', () => { onceBlurs += 1; }, { once: true });
+    native.dispatchEvent(new window.Event('blur'));
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(onceBlurs, 1, 'a once listener still runs only once through its forward');
+    wrap.remove();
+  });
+});
+
 describe('guardInvalidSubmits() (R15, every Hunter form)', () => {
   function form({ self = false } = {}) {
     const f = document.createElement('form');
@@ -286,19 +392,5 @@ describe('Autonomous in the automation panel (R13)', () => {
     assert.equal(automation.isAutoMode('autonomous'), true);
     const source = readFileSync(new URL('../js/hunter/hunter-automation.js', import.meta.url), 'utf8');
     assert.match(source, /Autonomous is the one exception/);
-  });
-});
-
-describe('fetchJobDescription (R4, R6)', () => {
-  it('posts to /api/hunter/applications/{id}/fetch-jd', async () => {
-    let called = null;
-    route('POST /api/hunter/applications/app123/fetch-jd', (call) => {
-      called = call;
-      return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
-    });
-    const res = await api.fetchJobDescription('app123');
-    assert.equal(res.ok, true);
-    assert.ok(called);
-    assert.equal(called.url.pathname, '/api/hunter/applications/app123/fetch-jd');
   });
 });

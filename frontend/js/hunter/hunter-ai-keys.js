@@ -2,8 +2,8 @@
  * The Profile tab's "AI model" section (ADR-030, spec 2026-10-22 R18): which
  * Amazon Bedrock key Hunter's AI features run on.
  *
- * - A radio group: "System key" (the server's model, counted against the
- *   daily AI budget) and one radio per saved key, with its model, region,
+ * - A radio group: "System key" (the server's model, recorded in the daily
+ *   AI usage ledger) and one radio per saved key, with its model, region,
  *   last four characters, whether it reads resume files, its last error and
  *   its usage. Changing the radio is `PUT /hunter/ai-keys/active`; a refusal
  *   puts the previous radio back.
@@ -108,7 +108,7 @@ export function createAIKeys(container, ctx = {}) {
     text.append(
       el("span", "hunter-mode-name", "System key"),
       el("span", "hunter-hint", state.system_model_id || ""),
-      el("span", "hunter-hint", "Counts against your daily AI budget")
+      el("span", "hunter-hint", "Recorded in your daily AI usage")
     );
     return row;
   }

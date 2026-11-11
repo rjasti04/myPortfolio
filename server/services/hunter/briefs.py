@@ -16,8 +16,8 @@ sections of bullets that each name a source and quote it. `citations.check`
 keeps only the bullets whose quote is in that source's stored text, so every
 bullet shown can be shown in context; a brief with none left is `empty`.
 
-At most `HUNTER_BRIEFS_PER_DAY` briefs per user per local day, counted from an
-audit row per brief as `prep` counts sessions.
+There is no per-day limit on briefs (the 2026-10-26 spec removed it); each
+model call is recorded in the AI usage ledger.
 """
 
 import json

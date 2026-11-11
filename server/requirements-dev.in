@@ -2,7 +2,7 @@
 # CI can never install a different version of a shared package than production.
 #
 #   uv pip compile server/requirements-dev.in --universal \
-#     --python-version 3.10 --generate-hashes \
+#     --python-version 3.11 --generate-hashes \
 #     -o server/requirements-dev.txt
 #
 # CI installs requirements-dev.txt only; the host installs requirements.txt only.

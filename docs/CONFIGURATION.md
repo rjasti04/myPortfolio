@@ -127,7 +127,7 @@ clock tick running throughout. These are cheap session-scoped database calls,
 not inference, so the budget only has to stop a runaway client.
 
 The three endpoints that need a tight bound keep their own and are **not**
-affected by this number — `CHAT_RATE_LIMIT_PER_MINUTE` (12), the hardcoded 5/min
+affected by this number — `CHAT_RATE_LIMIT_PER_MINUTE` (60), the hardcoded 5/min
 on the credential-guessing auth routes, and `CONTACT_RATE_LIMIT_PER_HOUR` (5).
 `GET /admin/logs` likewise has a hardcoded 120/min of its own
 (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), sized for a 3-second live tail.
@@ -149,9 +149,9 @@ hardcoded constant respectively.
 
 | Variable | Default | Purpose |
 | :--- | ---: | :--- |
-| `CHAT_MAX_CONCURRENCY` | `4` | Concurrent Bedrock streams across the process; over it → **429** |
+| `CHAT_MAX_CONCURRENCY` | `8` | Concurrent Bedrock streams across the process; over it → **429** |
 | `CHAT_FREE_MESSAGE_LIMIT` | `6` | User-role messages an unauthenticated caller may send before **401** |
-| `CHAT_RATE_LIMIT_PER_MINUTE` | `12` | Per-IP requests/min against `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` |
+| `CHAT_RATE_LIMIT_PER_MINUTE` | `60` | Per-IP requests/min against `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` |
 | `CHAT_STREAM_QUEUE_SIZE` | `128` | Bounded queue between the Bedrock reader thread and the SSE response |
 | `BEDROCK_TIMEOUT_SECONDS` | `30` | Bedrock read timeout (connect timeout is a fixed 10 s) |
 | `BEDROCK_QUEUE_PUT_TIMEOUT_SECONDS` | `10` | How long the reader thread waits for queue room before concluding the client is gone |
@@ -342,7 +342,6 @@ environments.
 | `HUNTER_AI_OUTPUT_MICRO_USD_PER_1K` | `15000` | The same for output tokens. Both defaults price high, so the ledger over-counts rather than under-counts |
 | `HUNTER_LINKS_PER_HOUR` | `60` | Links one user may submit an hour; over it → 429 |
 | `HUNTER_REVEALS_PER_HOUR` | `10` | Vault reveals one user may make an hour; over it → 429 |
-| `HUNTER_MAIL_LLM_DAILY_LIMIT` | `50` | Unmatched job mails per user per day that may be sent to Bedrock for classification |
 | `HUNTER_IMAP_ALLOWED_HOSTS` | the Gmail, Office 365, Yahoo, Fastmail, iCloud, Zoho and AOL IMAP hosts | Comma-separated. The only hosts an app password may be used against, on port 993 |
 | `HUNTER_MAIL_AUTHSERV_IDS` | `gmail=mx.google.com,imap.gmail.com=mx.google.com,forward=amazonses.com` | Comma-separated `source=authserv-id` pairs, one per mail source: `gmail` (OAuth), `outlook` (Microsoft Graph), `forward` (SES inbound) or an IMAP host. For the DMARC-aligned DKIM check, Hunter believes only a message's topmost `Authentication-Results` header, and only when it carries exactly its source's id. A source with no entry fails closed, so its status-changing mail, job alerts and login codes are ignored; add an IMAP host only with the id its provider is known to write on every message. `outlook` is the one exception: Exchange Online often writes its verdict with no id, so for that source alone an id-less topmost header counts, while one that carries an id must carry the configured `outlook` value (the default has none, so such a header is refused) |
 | `HUNTER_INBOUND_MAIL_DOMAIN` | *(unset)* | The domain forward-only aliases live on (SES inbound). Unset → forward-only answers 503 `forwarding_not_configured` |

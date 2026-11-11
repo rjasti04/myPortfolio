@@ -72,7 +72,7 @@ test.after(() => {
 
 test("a hidden flush that cannot be sent keeps the queue, in memory and persisted", async () => {
   const events = queued(3);
-  const { dom } = await boot(events, async (url, options) => {
+  const { dom } = await boot(events, async (url) => {
     if (String(url).includes("/events/bulk")) throw new TypeError("Failed to fetch");
     return ok();
   });

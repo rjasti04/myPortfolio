@@ -44,7 +44,7 @@ function fail(line, column, message, source) {
  * One line of context with a caret under the offending column, for the UI to
  * show verbatim.
  */
-export function excerptAt(lines, line, column) {
+function excerptAt(lines, line, column) {
   const text = lines[line - 1] ?? "";
   return `${text}\n${" ".repeat(Math.max(0, column - 1))}^`;
 }

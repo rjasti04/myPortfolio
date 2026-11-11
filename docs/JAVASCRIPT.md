@@ -235,7 +235,7 @@ reading the figures sit in a `<details>` above the table, one of them that locat
 are approximate, looked up from GeoJS the first time an address appears there, and
 that private and proxy addresses have none.
 
-### `admin-users.js` (372 lines)
+### `admin-users.js` (381 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
 `GET /admin/users`: role, status with the lock's end, 2FA, "Signed-in devices"
@@ -618,7 +618,7 @@ Internals worth knowing:
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
-### `activity.js` (1,566 lines, lazy)
+### `activity.js` (1,568 lines, lazy)
 
 `initActivity()`, `loadActivity()`, `loadActivitySummary()`,
 `loadActivityFunnel()`.
@@ -683,7 +683,7 @@ refetched) and a refresh with its "Updated" time. `admin.css` is linked from
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.
 
-### `activity-charts.js` (247 lines)
+### `activity-charts.js` (249 lines)
 
 Pure paint helpers — `activity.js` owns all state; every export here renders
 from a snapshot passed in.
@@ -1097,7 +1097,7 @@ See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
 
-### `theme.js` (159 lines)
+### `theme.js` (162 lines)
 
 `initTheme()`, `applyTheme(isDark)`, `toggleTheme()`, `cycleTheme()`. `toggleTheme` is exported
 so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
@@ -1657,7 +1657,7 @@ Strict parsing, error location and repair. `JSON.parse` decides validity so the 
 
 The query engine, in three stages: a path parser, a precedence-climbing expression parser for filters, and an evaluator. Supports `$`, `.name`, `['name']`, `[n]`, `[-n]`, `[start:end:step]`, `[*]`, `..name`, `..*` and `[?(expr)]`, plus bare dot-notation and `filter(...)` sugar that also chains (`items.filter(price > 50)`). Filter operators are `||`, `&&`, `!`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `startsWith` and `endsWith`. Member access goes through a helper that reads own enumerable properties only, so `@.constructor` and `@.__proto__` resolve to Nothing rather than JavaScript internals. `formatPath()` renders a path as JSONPath, dot or bracket notation and is the single source of truth for path syntax on the page.
 
-### `json-tree.js` (252 lines)
+### `json-tree.js` (247 lines)
 
 The collapsible tree. Children are built on first expand and cached, collapsing hides rather than destroys, and a node renders at most `CHILD_PAGE_SIZE` (200) children before offering a "show more" control — without which a 5 MB document expanded whole would lock the tab. `expandAll()` refuses past 5,000 nodes and returns an explanation instead of hanging.
 
@@ -1907,7 +1907,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,232 lines)
+### `hunter-api.js` (1,261 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure
@@ -2425,7 +2425,7 @@ Bedrock key Hunter's AI features run on. `createAIKeys(container, ctx)` returns
 The System key keeps working.") and Retry.
 
 - **The list** is a `role="radiogroup"` labelled by the card's heading: "System
-  key" (the server's `system_model_id`, "Counts against your daily AI budget")
+  key" (the server's `system_model_id`, "Recorded in your daily AI usage")
   and one radio per saved key with its label, model, region and `…` plus the last
   four characters, a "Reads resumes" or "Can't read resume files" badge, its
   `last_error` through `aiKeyErrorLabel`, and its usage (`usageText`, exported:

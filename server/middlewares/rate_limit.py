@@ -277,6 +277,10 @@ class RateLimitMiddleware:
                 self._admin_logs_hits[ip] = [t for t in self._admin_logs_hits[ip] if now - t < 60]
                 if not self._admin_logs_hits[ip]:
                     del self._admin_logs_hits[ip]
+            for ip in list(self._username_hits.keys()):
+                self._username_hits[ip] = [t for t in self._username_hits[ip] if now - t < 60]
+                if not self._username_hits[ip]:
+                    del self._username_hits[ip]
             for ip in list(self._contact_hits.keys()):
                 self._contact_hits[ip] = [
                     t for t in self._contact_hits[ip]

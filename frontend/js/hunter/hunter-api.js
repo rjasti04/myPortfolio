@@ -82,7 +82,7 @@ export const MESSAGES = {
   search_name_taken: "Choose another name: a saved search already uses that one.",
   suggestion_decided: "This suggestion was already decided. Refresh the tab.",
   // AI
-  ai_budget_exhausted: "Today's AI budget is spent. Raise it in Profile, or try again tomorrow.",
+  ai_budget_exhausted: "Hunter couldn't record this AI call. Try again.",
   ai_busy: "The AI is busy with another job. Try again in a minute.",
   ai_budget_above_ceiling: "Choose a daily AI budget at or under the ceiling shown.",
   tailoring_failed: "Tailoring failed. Try again, or lower the rewrite level.",
@@ -602,11 +602,18 @@ export function select(options, value, { name = "" } = {}) {
 
   setOptions(options, value);
 
+  // Listening only while open: an always-on document listener per widget piled
+  // up across re-renders and kept every detached menu alive.
+  function onOutsidePointerDown(event) {
+    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
+  }
+
   function closeMenu({ restoreFocus = false } = {}) {
     if (menu.hidden) return;
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     wrap.classList.remove("is-open");
+    document.removeEventListener("pointerdown", onOutsidePointerDown);
     if (restoreFocus) trigger.focus();
   }
 
@@ -618,6 +625,7 @@ export function select(options, value, { name = "" } = {}) {
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     wrap.classList.add("is-open");
+    document.addEventListener("pointerdown", onOutsidePointerDown);
     const selectedItem = menu.querySelector('.hunter-select-item[aria-selected="true"]') || menu.querySelector(".hunter-select-item");
     if (selectedItem) selectedItem.focus();
   }
@@ -644,8 +652,9 @@ export function select(options, value, { name = "" } = {}) {
       nativeSelect.value = newVal;
       syncUI();
       closeMenu({ restoreFocus: true });
+      // One event: it bubbles from the native select through `wrap`, so a
+      // second dispatch on `wrap` ran every wrap listener twice.
       nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      wrap.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
       closeMenu({ restoreFocus: true });
     }
@@ -671,12 +680,11 @@ export function select(options, value, { name = "" } = {}) {
       closeMenu({ restoreFocus: true });
     } else if (event.key === "Tab") {
       closeMenu();
-    }
-  });
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !wrap.contains(event.target)) {
-      closeMenu();
+    } else if ((event.key === "Enter" || event.key === " ") && currentIndex >= 0) {
+      // The options are divs, so nothing activates them natively: choose the
+      // focused one the way a click does (WCAG 2.2 SC 2.1.1).
+      event.preventDefault();
+      items[currentIndex].click();
     }
   });
 
@@ -775,16 +783,38 @@ export function select(options, value, { name = "" } = {}) {
     nativeSelect.focus(opts);
   };
 
+  // A listener on `wrap` is also forwarded to the native select, for the events
+  // that do not bubble out of it (focus, blur, invalid). A bubbling event such as
+  // change already reaches `wrap` on its own, so forwarding it too ran the
+  // listener twice for one choice.
+  const forwards = new WeakMap();
+  const forwardFor = (type, listener) => {
+    let byType = forwards.get(listener);
+    if (!byType) forwards.set(listener, (byType = new Map()));
+    if (!byType.has(type)) {
+      byType.set(type, function forwarded(event) {
+        if (event.bubbles) return;
+        return typeof listener === "function" ? listener.call(this, event) : listener.handleEvent(event);
+      });
+    }
+    return byType.get(type);
+  };
+
   const origAddEventListener = wrap.addEventListener.bind(wrap);
+  // A capture listener on `wrap` already sees the native select's events on the
+  // way down, so it is not forwarded.
+  const isCapture = (options) => options === true || Boolean(options?.capture);
   wrap.addEventListener = function addEventListener(type, listener, options) {
     origAddEventListener(type, listener, options);
-    nativeSelect.addEventListener(type, listener, options);
+    if (!listener || isCapture(options)) return;
+    nativeSelect.addEventListener(type, forwardFor(type, listener), options);
   };
 
   const origRemoveEventListener = wrap.removeEventListener.bind(wrap);
   wrap.removeEventListener = function removeEventListener(type, listener, options) {
     origRemoveEventListener(type, listener, options);
-    nativeSelect.removeEventListener(type, listener, options);
+    const forwarded = listener && forwards.get(listener)?.get(type);
+    if (forwarded) nativeSelect.removeEventListener(type, forwarded, options);
   };
 
   const origSetAttribute = wrap.setAttribute.bind(wrap);
@@ -970,11 +1000,18 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     changed();
   }
 
+  // Listening only while open: an always-on document listener per widget piled
+  // up across re-renders and kept every detached menu alive.
+  function onOutsidePointerDown(event) {
+    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
+  }
+
   function closeMenu({ restoreFocus = false } = {}) {
     if (menu.hidden) return;
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     wrap.classList.remove("is-open");
+    document.removeEventListener("pointerdown", onOutsidePointerDown);
     if (restoreFocus) trigger.focus();
   }
 
@@ -988,6 +1025,7 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     wrap.classList.add("is-open");
+    document.addEventListener("pointerdown", onOutsidePointerDown);
     search.focus();
   }
   wrap.closeMenu = closeMenu;
@@ -1070,10 +1108,6 @@ export function multiSelect(groups, values = [], { name = "", max = Infinity, la
     toggle(remove.dataset.value);
     const rest = [...chips.querySelectorAll(".hunter-multi-chip-remove")];
     (rest[Math.min(at, rest.length - 1)] || trigger).focus();
-  });
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!menu.hidden && !wrap.contains(event.target)) closeMenu();
   });
 
   Object.defineProperty(wrap, "values", {
@@ -1223,10 +1257,5 @@ export function splitList(text) {
     .split(/[,\n]/)
     .map((part) => part.trim())
     .filter(Boolean);
-}
-
-/** Re-attempts fetching the job description for a stalled application. */
-export async function fetchJobDescription(id) {
-  return send(`${API_BASE}/hunter/applications/${encodeURIComponent(id)}/fetch-jd`, { method: "POST" });
 }
 

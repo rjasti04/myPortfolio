@@ -105,9 +105,9 @@ def test_dev_lock_agrees_with_runtime_lock_on_shared_packages():
 
 
 def test_locks_target_the_supported_python_floor():
-    """`--universal` is what makes one lock valid on 3.10 and on newer hosts.
+    """`--universal` is what makes one lock valid on 3.11 and on newer hosts.
     Without it, conditional dependencies are pinned unconditionally and the
     install breaks wherever CI and the host disagree on the interpreter."""
     header = RUNTIME_LOCK.read_text()[:400]
     assert "--universal" in header, "lock was not compiled with --universal"
-    assert "--python-version 3.10" in header, "lock does not target the documented 3.10 floor"
+    assert "--python-version 3.11" in header, "lock does not target the documented 3.11 floor"
