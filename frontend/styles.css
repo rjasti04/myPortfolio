@@ -10314,8 +10314,9 @@ nav a:focus-visible .nav-shortcut {
    Tiers 1 and 2 take --min-touch-target; the visitor's own controls used to
    sit at ~30px. */
 
-/* Tier 1. --accent-fill is a fill and never text - 1.62:1 on --bg, measured
-   in the token region - so --on-accent is the pair that makes it legible. */
+/* Tier 1. --accent-fill is a fill and never text - 2.58:1 on the light --bg
+   (#d88d31 on #f8fafb), under the 4.5:1 text needs - so --on-accent is the
+   pair that makes it legible. */
 .act-refresh {
   display: inline-flex;
   align-items: center;
