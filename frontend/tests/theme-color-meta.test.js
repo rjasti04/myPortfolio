@@ -190,10 +190,8 @@ describe('theme-color meta tag', () => {
 });
 
 describe('theme-color meta tag at first paint', () => {
-  let dom;
-
   beforeEach(() => {
-    dom = installDom();
+    installDom();
   });
 
   afterEach(uninstallDom);
