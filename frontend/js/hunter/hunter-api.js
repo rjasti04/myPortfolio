@@ -679,6 +679,11 @@ export function select(options, value, { name = "" } = {}) {
       closeMenu({ restoreFocus: true });
     } else if (event.key === "Tab") {
       closeMenu();
+    } else if ((event.key === "Enter" || event.key === " ") && currentIndex >= 0) {
+      // The options are divs, so nothing activates them natively: choose the
+      // focused one the way a click does (WCAG 2.2 SC 2.1.1).
+      event.preventDefault();
+      items[currentIndex].click();
     }
   });
 

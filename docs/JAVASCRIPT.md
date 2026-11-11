@@ -1907,7 +1907,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,233 lines)
+### `hunter-api.js` (1,238 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure

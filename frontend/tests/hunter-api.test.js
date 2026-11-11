@@ -281,6 +281,34 @@ describe('select() and multiSelect() document listeners', () => {
   });
 });
 
+describe('select() from the keyboard (WCAG 2.2 SC 2.1.1)', () => {
+  const key = (node, name) =>
+    node.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+
+  for (const name of ['Enter', ' ']) {
+    it(`chooses the focused option with ${name === ' ' ? 'Space' : name}`, () => {
+      const wrap = api.select([['a', 'Alpha'], ['b', 'Beta']], 'a');
+      container().append(wrap);
+      let changes = 0;
+      wrap.addEventListener('change', () => { changes += 1; });
+      const trigger = wrap.querySelector('.hunter-select-trigger');
+
+      key(trigger, 'ArrowDown');
+      const menu = wrap.querySelector('.hunter-select-menu');
+      assert.equal(menu.hidden, false, 'the menu opens');
+      key(document.activeElement, 'ArrowDown');
+      assert.equal(document.activeElement.dataset.value, 'b');
+      key(document.activeElement, name);
+
+      assert.equal(wrap.querySelector('select').value, 'b', 'the focused option is chosen');
+      assert.ok(changes > 0, 'a change event fires, as for a mouse click');
+      assert.equal(menu.hidden, true, 'the menu closes');
+      assert.equal(document.activeElement, trigger, 'focus returns to the trigger');
+      wrap.remove();
+    });
+  }
+});
+
 describe('guardInvalidSubmits() (R15, every Hunter form)', () => {
   function form({ self = false } = {}) {
     const f = document.createElement('form');
