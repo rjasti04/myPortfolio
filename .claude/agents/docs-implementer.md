@@ -44,7 +44,7 @@ When tasked with verifying or updating documentation in `docs/`, map the touched
 1. **API & Endpoint Contracts (`docs/API.md`)**:
    - Check against FastAPI routers in `server/routes/` and controllers in `server/controllers/`.
    - Update endpoint lists, HTTP methods, paths, request body schemas, response shapes, authentication dependencies (e.g. `get_current_user`, `get_optional_current_user`), and rate limit guards.
-   - Cross-check against client contract tests in `tests/backend/contracts/test_frontend_api_contract.py`.
+   - Cross-check against the client contract test, `tests/backend/integration/test_frontend_api_contract.py`.
 
 2. **Database & Schema (`docs/DATABASE.md`)**:
    - Check against SQLAlchemy models in `server/models/` and Alembic versions in `server/alembic/versions/`.
