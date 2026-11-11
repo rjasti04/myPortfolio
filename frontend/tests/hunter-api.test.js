@@ -288,17 +288,3 @@ describe('Autonomous in the automation panel (R13)', () => {
     assert.match(source, /Autonomous is the one exception/);
   });
 });
-
-describe('fetchJobDescription (R4, R6)', () => {
-  it('posts to /api/hunter/applications/{id}/fetch-jd', async () => {
-    let called = null;
-    route('POST /api/hunter/applications/app123/fetch-jd', (call) => {
-      called = call;
-      return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
-    });
-    const res = await api.fetchJobDescription('app123');
-    assert.equal(res.ok, true);
-    assert.ok(called);
-    assert.equal(called.url.pathname, '/api/hunter/applications/app123/fetch-jd');
-  });
-});

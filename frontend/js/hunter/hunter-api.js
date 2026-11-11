@@ -1225,8 +1225,3 @@ export function splitList(text) {
     .filter(Boolean);
 }
 
-/** Re-attempts fetching the job description for a stalled application. */
-export async function fetchJobDescription(id) {
-  return send(`${API_BASE}/hunter/applications/${encodeURIComponent(id)}/fetch-jd`, { method: "POST" });
-}
-
