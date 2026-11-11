@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { JSDOM } from 'jsdom';
+import fs from 'node:fs';
 
 /* The Stop button and the busy flag (codebase review C12).
 
@@ -199,6 +200,53 @@ describe('Chat Stop and busy state', () => {
     assert.equal(streamCalls().length, 0, 'a stopped turn must not go on to stream');
     assert.doesNotMatch(transcript().textContent, /should never stream/);
     assert.equal(input().readOnly, false, 'the composer is usable again');
+  });
+
+  /* #11 (2026-11-08): the reply sanitizer forbids <button> and foreign
+     classes, and this card - built here, not by the model - went through it,
+     so a failed turn showed "Try again" as dead text. The vendored DOMPurify
+     and marked are loaded for this one test so the card meets the sanitizer
+     it would meet on the page. */
+  it('a failed turn offers a working Retry that re-sends the original text', async () => {
+    const vendor = (name) => fs.readFileSync(new URL(`../vendor/${name}`, import.meta.url), 'utf8');
+    const libs = new JSDOM('<!DOCTYPE html>', { runScripts: 'outside-only' });
+    libs.window.eval(vendor('purify.min.js'));
+    libs.window.eval(vendor('marked.min.js'));
+    global.DOMPurify = libs.window.DOMPurify;
+    global.marked = libs.window.marked;
+    const sent = [];
+    let failing = true;
+    handlers['/chat/stream'] = async (_url, options) => {
+      sent.push(JSON.parse(options.body).messages);
+      if (failing) return { ok: false, status: 500, json: async () => ({}) };
+      return { ok: true, status: 200, body: sseBody(['data: {"text": "ok"}', 'data: [DONE]']) };
+    };
+    try {
+      initChat();
+      await settle();
+      submit('what does Rajeev build?');
+      await settle();
+
+      const retry = transcript().querySelector('.chat-error-boundary button.retry-btn');
+      assert.ok(retry, 'the error card keeps its Retry button');
+      assert.match(retry.textContent, /Try again/);
+
+      failing = false;
+      retry.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      await settle();
+
+      // Each earlier test's initChat() left its own document-level retry
+      // listener behind, so count what was re-sent, not how many times.
+      assert.ok(sent.length > 1, 'Retry sends the turn again');
+      for (const messages of sent.slice(1)) {
+        assert.deepEqual(messages.at(-1), { role: 'user', content: 'what does Rajeev build?' });
+      }
+      assert.equal(transcript().querySelector('.chat-error-boundary'), null, 'the error card is cleared');
+    } finally {
+      delete global.DOMPurify;
+      delete global.marked;
+      libs.window.close();
+    }
   });
 
   it('Stop before the response headers is a clean stop, not a connection error', async () => {

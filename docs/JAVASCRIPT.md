@@ -94,7 +94,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,838 lines)
+### `auth-ui.js` (1,861 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -122,6 +122,18 @@ Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
 never through the `innerHTML` template.
+
+A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
+`initAuthUI` asks "Finish signing in?" through `confirmAction`: the body names
+the account by the token's `hint` claim (`readTokenClaim`), or "the account it
+was sent for" when there is none or it cannot be decoded, and adds that the
+current session will be replaced when an access token is already stored. "Not
+now" removes the token from the address bar and returns, spending nothing and
+leaving the stored tokens alone; "Sign in" runs the existing flow, 2FA hand-off
+included. This closes login CSRF through a link minted for someone else's
+account (`docs/SECURITY.md`, "A magic link asks before it signs in").
+`confirmAction` sets the text with `textContent`, so the hint cannot inject
+markup.
 
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
@@ -315,7 +327,7 @@ reaches `style` only after `isHexColor` (a preset that fails it is dropped by
 `utils.js`, `theme-customizer.js` and `admin-ui.js`. Covered by
 `frontend/tests/admin-theme.test.js`.
 
-### `admin-logs.js` (842 lines)
+### `admin-logs.js` (843 lines)
 
 `createLogs(panel, { onDenied, onUpdate })` returns `{ load, clear, hashSuffix }`:
 the admin-only Logs tab over `GET /admin/logs` (`docs/API.md` "Admin logs"), the
@@ -377,7 +389,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (87 lines)
+### `theme-bootstrap.js` (89 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
@@ -472,7 +484,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (573 lines)
+### `auth.js` (579 lines)
 
 Token storage and every authenticated call.
 
@@ -481,6 +493,7 @@ Token storage and every authenticated call.
 | `AUTH_TOKEN_KEY`, `REFRESH_TOKEN_KEY` | `rj_access_token`, `rj_refresh_token` |
 | `getAuthToken()`, `setTokens(a, r)`, `clearTokens()` | `localStorage` accessors |
 | `getTokenSubject()` | The `sub` (account id) in the stored access token, or `null` - decoded, not verified. It only labels which chat rows in this browser belong to which account; the server still authorises every read |
+| `readTokenClaim(token, name)` | A string claim from any JWT's payload, or `null`. It uses the same decoder as `getTokenSubject` and does not verify the token. It is display-only and authorises nothing; `auth-ui.js` uses it to read a magic-link token's `hint` |
 | `getErrorMessage(errorData, fallback)` | Normalises FastAPI's string / array `detail` shapes |
 | `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation; it ends this device's session only |
 | `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password |
@@ -577,7 +590,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,659 lines, lazy)
+### `chat.js` (2,778 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -590,9 +603,9 @@ Internals worth knowing:
 
 | Area | Behaviour |
 | :--- | :--- |
-| Rendering | `renderBotHTML` (exported for its test) = `DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'image'] })`, and a marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL. Degrades to escaped text with `<br>` if either global is missing |
+| Rendering | `renderBotHTML` (exported for its test) = `finishCodeBlocks(sanitizeReply(marked.parse(text)))`, where `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`: `FORBID_TAGS` is `img`, `image`, `form`, `input`, `button`, `textarea`, `select`, `option` and `style`, and `FORBID_ATTR` is `style`, `hidden` and `id`. A marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL, nor draw a working form or a styled overlay (a prompt-injected fake sign-in form). `marked` emits none of them, so normal markdown is unaffected. A DOMPurify `uponSanitizeAttribute` hook, added and removed around this one call (other `DOMPurify.sanitize` callers are untouched), keeps `class` only when every token matches `^(language-\|hljs)`, so a reply cannot borrow the site's own classes to draw a convincing panel. Degrades to escaped text with `<br>` if either global is missing |
 | Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns |
-| Code blocks | A custom `marked` renderer injects a copy button carrying the source as a URI-encoded `data-code` attribute; a delegated document listener handles the copy |
+| Code blocks | The custom `marked` renderer emits a bare `<pre><code>`; `renderBotHTML` adds each block's copy button **after** sanitizing, so the sanitizer can forbid `button` outright and no reply can forge one. Only a `<pre>` whose sole element child is one `<code>` gets a button, so a `<pre>` hiding an extra `<code>` cannot make the copy differ from the text on screen. A delegated document listener copies that `pre > code`'s `textContent`. It and the retry listener match only `button.code-copy-btn` / `button.retry-btn`, real buttons the module built, so a reply's `<span class="code-copy-btn">` or `<span class="retry-btn" data-retry-text>` does nothing. Each decorated block's `<code>` is first flattened to its own `textContent`, so a reply's raw block cannot keep elements the browser hides by default (`<rp>`, a closed `<details>`) and make Copy put unseen text on the clipboard. **Highlighting also runs after sanitizing** (`finishCodeBlocks`): the renderer emits `<code class="language-<lang>">` with escaped text, and each block's `<code>` is rebuilt from `highlightCode(code.textContent, lang)`, so the `highlighted-code`, `lang-*` and `token-*` classes only ever come from the module. `lang` is read only from a `language-` class and must match `^[a-z0-9+#-]{0,20}$` - `highlightCode` interpolates it unescaped - or the block stays plain. The catch-path error card (`.chat-error-boundary` with its `button.retry-btn`) is module-built, not a reply, so it goes through `appendMessage(…, { trusted: true })`, which skips `renderBotHTML`; its two interpolations stay `escapeHTML`'d, and it is the only `trusted` caller |
 | Highlighting | `syntax-highlighter.js`, not a library |
 | Sessions | Up to 50 conversations in `localStorage` (`rj_chat_sessions`, `rj_chat_active_session`), with a sidebar for rename/delete/switch. Each carries `createdAt`/`updatedAt`; rows stored before those shipped fall back to `Number(session.id)`, which is the creation timestamp, so there is no migration |
 | History rail | Rows are ordered by `updatedAt` and bucketed into Today / Yesterday / Previous 7 days / Previous 30 days / Older against local midnights, with an empty state for a cleared or unmatched list. The row's title is a real `<button>` — as a bare `<div>` with a click listener the whole history was unreachable by keyboard |
@@ -614,7 +627,7 @@ Internals worth knowing:
 | Voice | Separate `SpeechRecognition` instances per input — a shared singleton had both mic buttons overwriting each other's `onresult` and routing transcripts to the wrong field. Buttons are hidden entirely when unsupported. Both composers are wired by one `setupVoiceInput()`: the mic opens a `.voice-bar` over the composer (cancel, an animated waveform sized to the row, stop, send), and every run ends in `onend` with an intent — `insert` writes the transcript to the field, `send` writes it and calls `requestSubmit()`, `cancel` (the X, Escape, or a recognition error) discards it |
 | Waiting state | `createTypingIndicator()` renders an *indeterminate* indicator. It used to march "Initializing context -> Fetching profile data -> Querying Bedrock LLM" on a fixed 700 ms timer with nothing behind it, so a slow turn showed three completed steps while nothing had arrived and a fast turn showed steps for work that never happened. Waiting and streaming are the only two states this code can observe |
 | Busy composer | `setInputState()` sets `readOnly`, not `disabled`, and puts `aria-busy` on the two message lists - the live regions the reply is being re-rendered into - rather than on the field. Both send buttons swap their `aria-label` along with their `title` ("Stop generating" / "Send message"), because the markup's static label outranks a title. The visitor is almost always focused in the composer when they press Enter, and disabling the focused element drops focus to `<body>`; both submit handlers already guard on `isGenerating`, so Enter cannot re-send. The refocus after a turn is gated on `#ai` still being the active section |
-| Modality | The widget sets `aria-modal` while open and traps Tab with `handleFocusTrap` from `modal.js`. `body.chat-open` paints a scrim that takes pointer events, so it was already modal for a mouse while Tab walked out of it into a page the visitor could no longer click. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
+| Modality | The widget is a `modal.js` layer. `setChatOpen()`, the single writer of the open state, calls `pushLayer(widget, {trap: dialog, onEscape, onNavigate})` on open — `.chat-widget` is the layer and `#chat-dialog` the Tab trap — and `removeLayer(widget)` on close, and sets `aria-modal` itself. While it is open the stack makes `#main-content` and the site header `inert` while `#chat-toggle-btn` stays reachable; Escape (from the stack, top layer only) closes the chat and focuses the toggle; a route change, back and forward included, closes it through `onNavigate` without moving focus into it. The chat's own document `keydown` handler for Escape and Tab is gone. `body.chat-open` paints a scrim that takes pointer events; before the trap a mouse already found it modal while Tab walked out into a page the visitor could no longer click. Click-outside closes it only when the click is outside the widget, is not inside another `[role="dialog"]` / `[role="alertdialog"]`, and the chat is the top layer (`isTopLayer`) — so a click in the auth modal or a confirm opened over the chat no longer closes the chat beneath it, and one Escape there closes only that dialog. The `#ai` sidebar's Escape handler stands down when the event is `defaultPrevented` or any layer is open (`hasOpenLayer()`), so Escape in a confirm over the drawer closes only the confirm. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
 | Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
 
@@ -821,12 +834,14 @@ completion on an empty prompt. Claiming Tab in both directions made
 `#terminal-input` a keyboard trap (WCAG 2.1.2): focus could enter the About
 prompt and never leave it without a mouse.
 
-### `palette.js` (277 lines)
+### `palette.js` (282 lines)
 
 `initPalette({registry, run, panel, navigate})` — the `Ctrl+K` overlay. A second
 renderer over the same registry, which is the payoff for modelling commands as
 data: every terminal command is reachable site-wide with no duplicated list.
-`role="dialog"`, `aria-modal`, focus restoration on close.
+`role="dialog"`, `aria-modal`, focus restoration on close. `Ctrl+K` /
+`⌘+K` does not open it while a `modal.js` layer is open (`hasOpenLayer()`), so
+it never lands over a dialog or the chat widget.
 
 It searches page content on that same seam. `matches()` merges command hits
 with hits from `CONTENT_INDEX` (`js/search-index.js`), capped at
@@ -868,7 +883,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (833 lines)
+### `navigation.js` (837 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -881,9 +896,25 @@ copy of the header but none of the sections, can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
 menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
-gestures between sections, and online/offline banners. `isModalOpen()` checks
-**both** dialog implementations — `.image-modal.active` and
-`#auth-modal:not(.hidden)` — or shortcuts would fire through an open dialog.
+gestures between sections, and online/offline banners. `isModalOpen()` is
+`hasOpenLayer()` from `modal.js`: "a dialog is open" is the layer stack, not a
+hand-kept list of selectors that each new dialog had to be added to, so digit
+and other shortcuts stand down over any layer — the chat widget included.
+
+`renderSection()` calls `dismissLayersOnNavigate()` right before
+`announceRoute()`, so every route change closes the layers that registered an
+`onNavigate` (the chat widget) and moves focus into the incoming section in the
+same synchronous step — including when `startViewTransition` defers the swap
+callback. Back and forward reach it through `syncSectionWithHash()`, so they
+are covered too.
+
+The keyboard shortcuts overlay (`#keyboard-overlay`, toggled by `?`) is a
+layer: `toggleOverlay` pushes it with `onEscape: toggleOverlay` on open and
+removes it on close, keeping its own scroll lock and restoring focus through
+`restoreFocus` from `modal.js`. Escape and
+the Tab wrap come from the stack, which replaced the overlay's own Escape branch
+and a `Tab` listener whose `handleFocusTrap` arguments were swapped and so never
+trapped. `?` still toggles it, and is ignored while another layer is open.
 
 `setMobileMenuState()` owns the panel's focus and scroll behaviour. It moves
 focus to `#nav-menu-close` on open, traps Tab via `handleFocusTrap`, returns
@@ -923,15 +954,58 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (178 lines)
+### `modal.js` (272 lines)
 
 `openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
-`getFocusableElements(container)`, `handleFocusTrap(event, modal)`.
+`restoreFocus(opener)`, `getFocusableElements(container)`,
+`handleFocusTrap(event, modal)`, and the layer stack:
+`pushLayer(el, {trap = el, onEscape, onNavigate})`, `removeLayer(el)`,
+`hasOpenLayer()`, `isTopLayer(el)`, `dismissLayersOnNavigate()`.
 
 Focus trapping, focus return via a `WeakMap`, per-modal teardown callbacks, and
 a **reference-counted** body scroll lock — nested opens must not each stash
 their own scroll position, so only the outermost close restores the page.
 Integrates `ModalSwipeDismiss` for touch.
+
+**One dialog stack for every scrimmed surface.** A *layer* is an open surface
+registered with `pushLayer`; the *top layer* is the last one registered that is
+still open. Pushing an element already on the stack does nothing (it is not
+moved to the top), and `removeLayer` takes an element out wherever it sits.
+Registered today: every `openModal` dialog (so `confirm-dialog.js`, the auth
+modal and the resume PDF), the chat widget (`chat.js`) and the keyboard
+shortcuts overlay (`navigation.js`).
+
+- **Inert follows the top layer.** After every push and remove, `syncInert()`
+  clears `inert` from everything it marked last time, then walks the top
+  layer's ancestor chain up to `<body>` and marks each sibling — so a lower
+  layer goes inert under a higher one, and comes back when the higher one
+  closes. Removing a lower layer first leaves the page behind the remaining
+  one inert. An `[aria-live]` region is never marked, and an element that was
+  already `inert` is neither marked nor released, so it stays inert after the
+  stack empties. `inert` is the only attribute the stack writes; `aria-hidden`
+  and `aria-modal` stay with each surface. This replaced per-modal lift/hold
+  bookkeeping that recorded what each modal had inerted and lifted.
+- **One `keydown` listener**, on `document` in the bubble phase, installed
+  lazily by the first `pushLayer` — however many layers are open. It acts on
+  the top layer only: Escape calls `preventDefault()` and that layer's
+  `onEscape`, so one Escape closes one layer; Tab runs `handleFocusTrap`
+  against its `trap` element, so a lower layer's controls are never reached.
+  An Escape that is already `defaultPrevented` — a surface inside the layer
+  handled it first — is left alone.
+- **`dismissLayersOnNavigate()`** calls each layer's `onNavigate`, top first;
+  `renderSection` calls it on every route change right before `announceRoute`.
+  Layers without one are untouched.
+- **`restoreFocus(opener)`** focuses `opener` only when it is still connected
+  and not inside `[inert]`; otherwise, if a layer is still on the stack and
+  focus is not already inside it, it moves focus to that top layer's first
+  focusable element (or `trap` itself). Used by `closeModal` and the keyboard
+  overlay's close.
+
+`openModal` and `closeModal` are built on it with unchanged signatures:
+`openModal` takes the scroll lock and pushes the modal with an `onEscape` that
+closes it, then does initial focus and swipe dismiss as before; `closeModal`
+removes the layer before restoring focus, unlocking and calling `onClose`.
+There is no per-modal keydown listener any more.
 
 `lockBodyScroll` / `unlockBodyScroll` are exported for the mobile nav in
 `navigation.js`, which is not a `.active`-toggled dialog but needs the same
@@ -1097,7 +1171,7 @@ See [The flip card](FRONTEND.md#the-flip-card) for the markup and CSS contract.
 `initTilt()` — pointer-tracked 3D tilt on `.tilt-card`, `requestAnimationFrame`
 batched, and a complete no-op without hover support or with reduced motion.
 
-### `theme.js` (162 lines)
+### `theme.js` (165 lines)
 
 `initTheme()`, `applyTheme(isDark)`, `toggleTheme()`, `cycleTheme()`. `toggleTheme` is exported
 so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
@@ -1122,7 +1196,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,242 lines)
+### `theme-customizer.js` (1,244 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
@@ -1343,7 +1417,7 @@ entry of their own to hang the two above on. This is it, and the only external
 script either page loads. Which app it is comes from the URL rather than a
 per-page parameter, so both pages load byte-identical script.
 
-### `theme-prepaint.js` (38 lines)
+### `theme-prepaint.js` (40 lines)
 
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
@@ -1545,7 +1619,7 @@ resolved in as many slices as that takes.
 
 A standalone visual developer utility for back-end engineers and technical visitors. Like the Arcade, it lives on its own page (`frontend/cron.html`) with its own entry point (`js/cron/cron-main.js`), zero third-party assets (ADR-016), and pure vanilla ES modules (ADR-001).
 
-### `cron-main.js` (333 lines)
+### `cron-main.js` (335 lines)
 
 The application controller. Binds the tab switcher between Cron and Regex views, synchronizes state to the URL hash and query string (`#cron?expr=...` and `#regex?pattern=...&flags=...`), handles clipboard sharing with visual toast feedback, and persists user inputs in `localStorage`.
 
@@ -2261,7 +2335,7 @@ A success closes the dialog, announces, and reloads the card; an error shows ins
 the dialog. Focus starts on the first control and, after an action removes the
 row, lands on the Draft button now where that one was, else on the card's place.
 
-### `hunter-review.js` (1,375 lines)
+### `hunter-review.js` (1,377 lines)
 
 `createReview(root, ctx)` - the approval card over `GET /hunter/applications/{id}`
 (spec R35). The heading is the job title (else "Job at {host}"), with the company,

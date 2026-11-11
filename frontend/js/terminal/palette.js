@@ -11,6 +11,7 @@
 // eighths of the site is never there for the browser to find.
 
 import { CONTENT_INDEX } from "../search-index.js";
+import { hasOpenLayer } from "../modal.js";
 
 const OPEN_KEY = "k";
 
@@ -247,6 +248,10 @@ export function initPalette({ registry, run, panel, navigate }) {
   }
 
   function open() {
+    // Not over a dialog, the chat or the shortcut overlay: a sixth surface on
+    // top would compete with the layer under it for Escape, and the layer's
+    // inert page is where the palette would navigate.
+    if (hasOpenLayer()) return;
     if (!root) build();
     lastFocused = document.activeElement;
     root.hidden = false;

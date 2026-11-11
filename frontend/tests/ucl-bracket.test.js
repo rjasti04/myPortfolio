@@ -270,7 +270,7 @@ test("quick fill settles every remaining tie with the higher seed", async () => 
     "Bracket complete",
   );
   assert.equal(
-    doc.getElementById("progress-track").getAttribute("aria-valuenow"),
+    doc.getElementById("progress-track").getAttribute("value"),
     "23",
   );
   assert.equal(

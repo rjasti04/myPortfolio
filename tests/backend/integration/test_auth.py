@@ -11,6 +11,7 @@ import re
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -53,6 +54,7 @@ def offline_side_effects(monkeypatch):
     monkeypatch.setattr(auth_service, "check_password_breached", _not_breached)
     monkeypatch.setattr(auth_service, "send_security_notification_email", _noop)
     monkeypatch.setattr(auth_service, "send_magic_link_email", _noop)
+    monkeypatch.setattr(auth_service, "send_account_setup_email", _noop)
     monkeypatch.setattr(auth_service, "send_existing_account_email", _noop)
 
 
@@ -1522,25 +1524,36 @@ async def _capture_link(async_client, sender_name: str, path: str, email: str) -
 
 
 @pytest.mark.asyncio
-async def test_redeeming_a_magic_link_confirms_the_address(async_client):
+async def test_a_sign_in_link_request_sends_the_setup_link_and_redeeming_it_confirms_the_address(
+    async_client,
+):
     """Redeeming a link out of the inbox is the same proof clicking the
-    verification link is. It was not recorded, so the account stayed flagged
-    unverified for good: the magic link signed them in while their password
-    kept being refused, with nothing explaining why."""
-    email, password = await _unverified(async_client)
+    verification link is, and it used to go unrecorded: the account stayed
+    flagged unverified for good. A magic link once closed that dead end by
+    confirming the address and signing in - which also made valid whatever
+    password the registrant chose, even if that was not the inbox owner. Now a
+    sign-in request for an unconfirmed address mails a set-a-password link, and
+    it is that link, which replaces the password, that confirms."""
+    email, _ = await _unverified(async_client)
 
     token = await _capture_link(
-        async_client, "send_magic_link_email", "/api/auth/magic-link/request", email
+        async_client, "send_account_setup_email", "/api/auth/magic-link/request", email
     )
-    signed_in = await async_client.post("/api/auth/magic-link/verify", json={"token": token})
-    assert signed_in.status_code == 200
-    assert signed_in.json()["access_token"]
+    chosen = "Ch0sen-By-The-Inbox!"
+    reset = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": chosen}
+    )
+    assert reset.status_code == 200, reset.text
 
-    # The dead end is gone: the password now works too.
+    # The dead end is still closed: the password the inbox owner chose works.
     allowed = await async_client.post(
-        "/api/auth/login", json={"email": email, "password": password}
+        "/api/auth/login", json={"email": email, "password": chosen}
     )
     assert allowed.status_code == 200, allowed.text
+    me = await async_client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {allowed.json()['access_token']}"}
+    )
+    assert me.json()["email_verified_at"] is not None
 
 
 @pytest.mark.asyncio
@@ -1567,15 +1580,22 @@ async def test_completing_a_password_reset_confirms_the_address(async_client):
 
 @pytest.mark.asyncio
 async def test_confirming_twice_does_not_move_the_timestamp(async_client):
-    """A second redemption must not rewrite when the address was confirmed."""
-    email, password = await _unverified(async_client)
+    """A later redemption must not rewrite when the address was confirmed.
+
+    The setup link confirms; the magic link that follows, now the address is
+    confirmed, signs in and leaves the timestamp exactly where it was."""
+    email, _ = await _unverified(async_client)
     token = await _capture_link(
-        async_client, "send_magic_link_email", "/api/auth/magic-link/request", email
+        async_client, "send_account_setup_email", "/api/auth/magic-link/request", email
     )
-    await async_client.post("/api/auth/magic-link/verify", json={"token": token})
+    chosen = "Ch0sen-By-The-Inbox!"
+    reset = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": chosen}
+    )
+    assert reset.status_code == 200, reset.text
 
     login = await async_client.post(
-        "/api/auth/login", json={"email": email, "password": password}
+        "/api/auth/login", json={"email": email, "password": chosen}
     )
     first = (
         await async_client.get(
@@ -1583,19 +1603,239 @@ async def test_confirming_twice_does_not_move_the_timestamp(async_client):
             headers={"Authorization": f"Bearer {login.json()['access_token']}"},
         )
     ).json()["email_verified_at"]
+    assert first is not None
 
-    second_token = await _capture_link(
+    magic_token = await _capture_link(
         async_client, "send_magic_link_email", "/api/auth/magic-link/request", email
     )
-    await async_client.post("/api/auth/magic-link/verify", json={"token": second_token})
+    signed_in = await async_client.post(
+        "/api/auth/magic-link/verify", json={"token": magic_token}
+    )
+    assert signed_in.status_code == 200, signed_in.text
     after = (
         await async_client.get(
             "/api/auth/me",
-            headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+            headers={"Authorization": f"Bearer {signed_in.json()['access_token']}"},
         )
     ).json()["email_verified_at"]
 
     assert first == after
+
+
+# --- a magic link never vouches for a sign-up password -----------------------
+# Account pre-hijacking: someone registers the victim's address with a password
+# they know and leaves it unverified. If the victim's own magic link confirmed
+# the address, that password would start working, and the attacker would share
+# the account. A sign-in request for an unconfirmed address now sends the reset
+# flow instead, which confirms *and* replaces the password.
+
+
+@asynccontextmanager
+async def _db_session():
+    """A session on the test database, through the same override `_user_row` uses."""
+    from server.db.database import get_db
+    from server.main import app
+
+    sessions = app.dependency_overrides[get_db]()
+    session = await sessions.__anext__()
+    try:
+        yield session
+    finally:
+        await sessions.aclose()
+
+
+def _aware(moment: datetime) -> datetime:
+    """SQLite hands timezone-aware columns back naive; they were stored as UTC."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_request_for_an_unverified_account_sends_a_setup_token_not_a_magic_link(
+    async_client,
+):
+    """No magic link may reach an unconfirmed account at all. What it gets is an
+    ordinary password-reset token - same JWT type, same purpose row, same 15
+    minutes as forgot-password - so the reset endpoint redeems it unchanged."""
+    from sqlalchemy import select
+
+    from server.auth.security import verify_token
+    from server.models.one_time_token import OneTimeToken
+
+    email, _ = await _unverified(async_client)
+    magic: list[str] = []
+    setup: list[str] = []
+
+    async def _magic(_recipient, token):
+        magic.append(token)
+
+    async def _setup(_recipient, token):
+        setup.append(token)
+
+    with patch.object(auth_service, "send_magic_link_email", _magic), patch.object(
+        auth_service, "send_account_setup_email", _setup
+    ):
+        response = await async_client.post("/api/auth/magic-link/request", json={"email": email})
+    assert response.status_code == 200
+    assert magic == [], "an unverified account must never be mailed a magic link"
+    assert len(setup) == 1, "the setup mail was never scheduled"
+
+    issued_at = datetime.now(timezone.utc)
+    payload = verify_token(setup[0], expected_type="password_reset")
+    assert timedelta(minutes=14) < (
+        datetime.fromtimestamp(payload["exp"], timezone.utc) - issued_at
+    ) <= auth_service.PASSWORD_RESET_TTL
+
+    async with _db_session() as session:
+        row = (
+            await session.execute(select(OneTimeToken).where(OneTimeToken.jti == payload["jti"]))
+        ).scalar_one()
+    assert row.purpose == auth_service.PURPOSE_PASSWORD_RESET
+    assert row.used_at is None
+    assert timedelta(minutes=14) < _aware(row.expires_at) - issued_at <= auth_service.PASSWORD_RESET_TTL
+
+
+@pytest.mark.asyncio
+async def test_magic_link_answers_an_unverified_account_like_any_other(async_client):
+    """The new branch is a side effect only. Unknown, verified and unverified
+    addresses get one status and one body, or the request would tell anyone
+    which addresses were registered and never confirmed."""
+    verified, _ = await _register(async_client)
+    unverified, _ = await _unverified(async_client)
+
+    answers = [
+        await async_client.post("/api/auth/magic-link/request", json={"email": address})
+        for address in (verified, unverified, f"absent-{uuid.uuid4().hex}@example.com")
+    ]
+    assert {answer.status_code for answer in answers} == {200}
+    assert answers[0].json() == answers[1].json() == answers[2].json()
+
+
+@pytest.mark.asyncio
+async def test_a_sign_up_password_never_survives_the_inbox_owner_signing_in(async_client):
+    """The regression. An attacker registers the address with P and never
+    confirms it. The inbox owner asks for a sign-in link, gets the setup link,
+    and chooses Q. P must be dead and Q live - not both."""
+    email, attacker_password = await _unverified(async_client)
+
+    token = await _capture_link(
+        async_client, "send_account_setup_email", "/api/auth/magic-link/request", email
+    )
+    owner_password = "0wner-Chose-This!"
+    reset = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": owner_password}
+    )
+    assert reset.status_code == 200, reset.text
+
+    attacker = await async_client.post(
+        "/api/auth/login", json={"email": email, "password": attacker_password}
+    )
+    assert attacker.status_code == 401, "the sign-up password must not become valid"
+
+    owner = await async_client.post(
+        "/api/auth/login", json={"email": email, "password": owner_password}
+    )
+    assert owner.status_code == 200, owner.text
+    me = await async_client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {owner.json()['access_token']}"}
+    )
+    assert me.json()["email_verified_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_magic_link_already_minted_for_an_unverified_account_is_refused(async_client):
+    """No request can mint one any more, but a link issued before the fix could
+    still be in an inbox. The verify side refuses it on its own: no session, no
+    confirmation, and the sign-up password stays locked out."""
+    from sqlalchemy import func, select
+
+    from server.auth.security import create_magic_link_token
+    from server.models.token import RefreshToken
+
+    email, password = await _unverified(async_client)
+    user_id = (await _user_row(email)).id
+
+    async with _db_session() as session:
+        jti = auth_service.issue_one_time_token(
+            session, user_id, auth_service.PURPOSE_MAGIC_LINK, timedelta(minutes=10)
+        )
+        await session.commit()
+    token = create_magic_link_token(subject=str(user_id), jti=jti)
+
+    refused = await async_client.post("/api/auth/magic-link/verify", json={"token": token})
+    assert refused.status_code == 400, refused.text
+    assert "request a new sign-in link" in refused.json()["detail"]
+    assert "choose a password" in refused.json()["detail"]
+
+    async with _db_session() as session:
+        sessions = (
+            await session.execute(
+                select(func.count()).select_from(RefreshToken).where(RefreshToken.user_id == user_id)
+            )
+        ).scalar_one()
+    assert sessions == 0, "a refused magic link must not mint a session"
+    assert (await _user_row(email)).email_verified_at is None
+
+    still_refused = await async_client.post(
+        "/api/auth/login", json={"email": email, "password": password}
+    )
+    assert still_refused.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_an_unverified_account_may_choose_its_sign_up_password_again(async_client):
+    """The genuine registrant who follows the setup link may type the password
+    they signed up with. That hash was never vouched for, so refusing it as
+    "recently used" would only get in their way."""
+    email, password = await _unverified(async_client)
+
+    token = await _capture_link(
+        async_client, "send_account_setup_email", "/api/auth/magic-link/request", email
+    )
+    reset = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": password}
+    )
+    assert reset.status_code == 200, reset.text
+    await _login(async_client, email, password)
+
+
+@pytest.mark.asyncio
+async def test_a_verified_account_still_cannot_reset_to_its_current_password(async_client):
+    """The exemption is for a hash nobody has vouched for. Once the address is
+    confirmed, the current password counts as recent like any other."""
+    email, password = await _register(async_client)
+
+    token = await _capture_link(
+        async_client, "send_password_reset_email", "/api/auth/forgot-password", email
+    )
+    refused = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": password}
+    )
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "You cannot reuse a recent password."
+
+
+@pytest.mark.asyncio
+async def test_an_unverified_account_still_cannot_reset_to_a_password_in_its_history(async_client):
+    """Only the current hash is exempt. Earlier passwords stay refused, verified
+    or not."""
+    from server.models.password_history import PasswordHistory
+
+    email, _ = await _unverified(async_client)
+    user_id = (await _user_row(email)).id
+    earlier = "Earl1er-Passw0rd!"
+
+    async with _db_session() as session:
+        session.add(PasswordHistory(user_id=user_id, password_hash=auth_service.get_password_hash(earlier)))
+        await session.commit()
+
+    token = await _capture_link(
+        async_client, "send_account_setup_email", "/api/auth/magic-link/request", email
+    )
+    refused = await async_client.post(
+        "/api/auth/reset-password", json={"token": token, "new_password": earlier}
+    )
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "You cannot reuse a recent password."
 
 
 # --- an expired lockout clears the tally -------------------------------------
@@ -2083,6 +2323,243 @@ async def test_deleted_accounts_are_purged_after_the_reactivation_window(async_c
         assert await _count(User, User.email, active_email) == 1
     finally:
         await sessions.aclose()
+
+
+# --- deleted accounts come back with every factor they had --------------------
+
+
+def _wrong_code(secret):
+    """A six-digit code the server would refuse at any step it accepts from."""
+    totp = pyotp.TOTP(secret)
+    accepted = {
+        totp.at(datetime.fromtimestamp(_TOTP_CLOCK[0] + offset, timezone.utc))
+        for offset in (-30, 0, 30, 60)
+    }
+    return next(code for code in (f"{n:06d}" for n in range(1_000_000)) if code not in accepted)
+
+
+async def _set_user(email: str, **values):
+    from server.models.user import User
+
+    async with _db_session() as session:
+        await session.execute(update(User).where(User.email == email).values(**values))
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_2fa_account_needs_its_code_as_well_as_its_password_to_come_back(
+    async_client,
+):
+    """Login restored a deleted account as soon as the password matched, then
+    committed on its way to the 2FA challenge - before any code was checked.
+    Someone holding only the password could undo the owner's deletion and stop
+    the purge. Now the challenge is issued with the account still deleted, a
+    wrong code leaves it deleted, and only a correct code brings it back."""
+    from structlog.testing import capture_logs
+
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    headers = await _auth_header_2fa(async_client, email, password, secret)
+    deleted = await async_client.request(
+        "DELETE",
+        "/api/auth/account",
+        headers=headers,
+        json={"current_password": password, "confirmation_phrase": "DELETE"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    deleted_at = (await _user_row(email)).deleted_at
+    assert deleted_at is not None
+
+    with capture_logs() as logs:
+        challenge = await _login(async_client, email, password)
+        assert challenge["requires_2fa"] is True
+        assert challenge["pre_auth_token"]
+        assert "access_token" not in challenge or not challenge["access_token"]
+        row = await _user_row(email)
+        assert row.deleted_at == deleted_at, "the password alone must not undo the deletion"
+        assert row.is_active is False
+
+        refused = await async_client.post(
+            "/api/auth/2fa/verify",
+            json={"pre_auth_token": challenge["pre_auth_token"], "code": _wrong_code(secret)},
+        )
+        assert refused.status_code == 400
+        row = await _user_row(email)
+        assert row.deleted_at == deleted_at, "a wrong code must not undo the deletion"
+        assert row.is_active is False
+    assert not [entry for entry in logs if entry["event"] == "account_auto_reactivated"]
+
+    # The pre-auth token was spent on the wrong code, so this is a fresh login.
+    challenge = await _login(async_client, email, password)
+    with capture_logs() as logs:
+        verified = await async_client.post(
+            "/api/auth/2fa/verify",
+            json={"pre_auth_token": challenge["pre_auth_token"], "code": _totp_now(secret)},
+        )
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["access_token"] and verified.json()["refresh_token"]
+    row = await _user_row(email)
+    assert row.deleted_at is None
+    assert row.is_active is True
+    assert [entry["user_id"] for entry in logs if entry["event"] == "account_auto_reactivated"] == [
+        str(row.id)
+    ]
+    me = await async_client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {verified.json()['access_token']}"}
+    )
+    assert me.status_code == 200, me.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "state",
+    [
+        pytest.param({"is_active": False}, id="disabled-never-deleted"),
+        pytest.param({"is_active": False, "deleted_at": "past-window"}, id="deleted-past-window"),
+    ],
+)
+async def test_a_pre_auth_token_does_not_reopen_an_account_that_cannot_be_reactivated(
+    async_client, state
+):
+    """verify_2fa_login now lets a deleted-within-the-window account through to
+    the code check. That opening is exactly that wide: an account disabled
+    without being deleted, or deleted longer ago than the window, is refused
+    even holding a valid pre-auth token and a correct code."""
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    challenge = await _login(async_client, email, password)
+    assert challenge["requires_2fa"] is True
+
+    values = dict(state)
+    if values.get("deleted_at") == "past-window":
+        values["deleted_at"] = (
+            datetime.now(timezone.utc) - auth_service.ACCOUNT_REACTIVATION_WINDOW - timedelta(days=1)
+        )
+    await _set_user(email, **values)
+
+    refused = await async_client.post(
+        "/api/auth/2fa/verify",
+        json={"pre_auth_token": challenge["pre_auth_token"], "code": _totp_now(secret)},
+    )
+    assert refused.status_code == 400, refused.text
+    assert "access_token" not in refused.text
+    row = await _user_row(email)
+    assert row.is_active is False
+    assert (row.deleted_at is None) == ("deleted_at" not in state)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["magic_link", None], ids=["via-magic-link", "no-via"])
+async def test_only_a_password_born_pre_auth_token_can_reactivate_a_deleted_account(
+    async_client, via
+):
+    """verify_magic_link refuses an inactive account, but under READ COMMITTED
+    its pre-auth row can commit just after delete_user_account burned the
+    outstanding ones. That token plus a code would then have brought the account
+    back on the inbox alone. A pre-auth token records the factor that minted it,
+    and only `via="password"` may reactivate; one with no `via` (minted before
+    the claim) is treated as not password. The token here is minted directly,
+    with its one-time-token row, as the losing side of that race would have."""
+    import jwt as pyjwt
+
+    from server.auth.security import ALGORITHM, JWT_SECRET, create_pre_auth_token
+
+    email, password = await _register(async_client)
+    secret = await _enable_2fa(async_client, email, password)
+    headers = await _auth_header_2fa(async_client, email, password, secret)
+    deleted = await async_client.request(
+        "DELETE",
+        "/api/auth/account",
+        headers=headers,
+        json={"current_password": password, "confirmation_phrase": "DELETE"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    row = await _user_row(email)
+    deleted_at = row.deleted_at
+    assert deleted_at is not None
+
+    async with _db_session() as session:
+        jti = auth_service.issue_one_time_token(
+            session, row.id, auth_service.PURPOSE_2FA_PRE_AUTH, timedelta(minutes=5)
+        )
+        await session.commit()
+    if via is None:
+        pre_auth = pyjwt.encode(
+            {
+                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                "sub": str(row.id),
+                "type": "2fa_pre_auth",
+                "jti": jti,
+            },
+            JWT_SECRET,
+            algorithm=ALGORITHM,
+        )
+    else:
+        pre_auth = create_pre_auth_token(str(row.id), jti=jti, via=via)
+
+    refused = await async_client.post(
+        "/api/auth/2fa/verify", json={"pre_auth_token": pre_auth, "code": _totp_now(secret)}
+    )
+    assert refused.status_code == 400, refused.text
+    assert "access_token" not in refused.text
+    row = await _user_row(email)
+    assert row.deleted_at == deleted_at, "the inbox and a code must not undo a deletion"
+    assert row.is_active is False
+
+
+# --- magic links name the account they sign in to ---------------------------
+
+
+def test_the_email_hint_is_the_whole_address_with_an_ascii_domain():
+    """Every mask was impersonable - it hides the length, so `raXXXXev@gmail.com`
+    produced `rajeev@gmail.com`'s hint. The hint is the full address, and an
+    internationalised domain goes out as punycode so a look-alike cannot pass
+    for the real one."""
+    cases = {
+        "rajeev@gmail.com": "rajeev@gmail.com",
+        "r@example.co.uk": "r@example.co.uk",
+        "raxxxxev@gmail.com": "raxxxxev@gmail.com",
+        "user@bücher.example": "user@xn--bcher-kva.example",
+        "user@gооgle.com": "user@xn--ggle-55da.com",  # Cyrillic о
+    }
+    for email, hint in cases.items():
+        assert auth_service.email_hint(email) == hint, email
+    assert auth_service.email_hint("rajeev@gmail.com") != auth_service.email_hint("raxxxxev@gmail.com")
+
+
+@pytest.mark.asyncio
+async def test_a_magic_link_carries_its_address_as_a_hint_and_still_signs_in(async_client):
+    """A link redeemed on sight let an attacker sign a victim's browser in to the
+    attacker's account (login CSRF). The SPA now asks first, naming the account
+    from the `hint` inside the token. The hint rides only in the mailed
+    token, so the request answers exactly as before, and the server still
+    redeems the token whatever extra claim it carries."""
+    import jwt
+
+    email, _ = await _register(async_client)
+    captured = {}
+
+    async def _capture(_recipient, token):
+        captured["token"] = token
+
+    with patch.object(auth_service, "send_magic_link_email", _capture):
+        requested = await async_client.post("/api/auth/magic-link/request", json={"email": email})
+    assert requested.status_code == 200
+    token = captured["token"]
+
+    hint = jwt.decode(token, options={"verify_signature": False})["hint"]
+    assert hint == email
+    assert hint.isascii(), "the SPA decodes the payload with atob"
+    assert hint not in requested.text
+    unknown = await async_client.post(
+        "/api/auth/magic-link/request", json={"email": f"absent-{uuid.uuid4().hex}@example.com"}
+    )
+    assert requested.json() == unknown.json()
+
+    redeemed = await async_client.post("/api/auth/magic-link/verify", json={"token": token})
+    assert redeemed.status_code == 200, redeemed.text
+    assert redeemed.json()["access_token"]
+    assert hint not in redeemed.text
 
 
 # --- passlib -> bcrypt --------------------------------------------------------

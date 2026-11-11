@@ -5131,10 +5131,19 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    ---------------------------------------------------------------------- */
 .exp-group {
   border-top: 1px solid var(--border);
-}
 
-.exp-group:first-of-type {
-  border-top: none;
+  &:first-of-type {
+    border-top: none;
+  }
+
+  &[open] > .exp-group-summary::after {
+    transform: rotate(-135deg) translate(-2px, -2px);
+  }
+
+  & > .item-bullets {
+    margin-top: 0;
+    padding-bottom: var(--space-lg);
+  }
 }
 
 .exp-group-summary {
@@ -5148,40 +5157,36 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   cursor: pointer;
   list-style: none;
   transition: color var(--motion-base) var(--ease-standard);
-}
 
-/* Safari paints its own disclosure triangle through this pseudo-element and
-   ignores `list-style: none` without it. */
-.exp-group-summary::-webkit-details-marker {
-  display: none;
-}
+  /* Safari paints its own disclosure triangle through this pseudo-element and
+     ignores `list-style: none` without it. */
+  &::-webkit-details-marker {
+    display: none;
+  }
 
-/* The chevron, drawn here rather than shipped as an icon in the generated
-   markup: it is presentation, and generate_resume.py should not know about it. */
-.exp-group-summary::after {
-  content: '';
-  width: 8px;
-  height: 8px;
-  margin-left: auto;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(45deg) translate(-2px, -2px);
-  transition: transform var(--motion-base) var(--ease-standard);
-  flex: none;
-}
+  /* The chevron, drawn here rather than shipped as an icon in the generated
+     markup: it is presentation, and generate_resume.py should not know about it. */
+  &::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg) translate(-2px, -2px);
+    transition: transform var(--motion-base) var(--ease-standard);
+    flex: none;
+  }
 
-.exp-group[open] > .exp-group-summary::after {
-  transform: rotate(-135deg) translate(-2px, -2px);
-}
+  &:hover .item-bullets-group {
+    color: var(--text);
+  }
 
-.exp-group-summary:hover .item-bullets-group {
-  color: var(--text);
-}
-
-.exp-group-summary:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
+  &:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
 }
 
 /* How much is behind the row, so a closed group still says something about
@@ -5197,11 +5202,6 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   flex: none;
 }
 
-.exp-group > .item-bullets {
-  margin-top: 0;
-  padding-bottom: var(--space-lg);
-}
-
 /* Opening and closing glide instead of snapping. `::details-content` is the
    slot <details> hides its body in; animating its block-size to `auto` needs
    `interpolate-size`, and where that is missing the height simply snaps as it
@@ -5212,19 +5212,19 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 @supports selector(::details-content) {
   .exp-group {
     interpolate-size: allow-keywords;
-  }
 
-  .exp-group::details-content {
-    block-size: 0;
-    overflow: clip;
-    overflow-clip-margin: var(--space-xs);
-    transition:
-      block-size var(--motion-slow) var(--ease-standard),
-      content-visibility var(--motion-slow) var(--ease-standard) allow-discrete;
-  }
+    &::details-content {
+      block-size: 0;
+      overflow: clip;
+      overflow-clip-margin: var(--space-xs);
+      transition:
+        block-size var(--motion-slow) var(--ease-standard),
+        content-visibility var(--motion-slow) var(--ease-standard) allow-discrete;
+    }
 
-  .exp-group[open]::details-content {
-    block-size: auto;
+    &[open]::details-content {
+      block-size: auto;
+    }
   }
 }
 
@@ -5303,18 +5303,22 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
    the flat list used to be, so .item-tags span styling carries over. */
 #resume .item-tags {
   display: grid;
-  gap: var(--space-md);
+  grid-template-columns: minmax(0, 120px) 1fr;
+  gap: var(--space-md) var(--space-lg);
   margin-top: var(--space-xl);
   padding-top: var(--space-lg);
   border-top: 1px solid var(--border);
 }
 
 /* Label beside its row, not above it: six stacked labels cost six extra line
-   boxes on a card that is already long. Stacks below 768px, where a label
+   boxes on a card that is already long. Subgrid shares the parent <dl>'s label
+   and value tracks across every group; stacks below 768px, where a label
    column would leave the pills too narrow. */
 #resume .tag-group {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 120px) 1fr;
+  grid-template-columns: subgrid;
   gap: var(--space-sm) var(--space-lg);
   align-items: start;
 }
@@ -5412,6 +5416,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   }
 
   #resume .item-tags {
+    grid-template-columns: 1fr;
     gap: var(--space-md);
     padding-bottom: var(--space-2xs);
   }
@@ -6072,7 +6077,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   border-color: var(--color-error);
 }
 
-.input-wrapper input:not(:placeholder-shown):valid {
+.input-wrapper input:not(:placeholder-shown):is(:user-valid, .user-valid-fallback) {
   border-color: var(--color-success);
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%23047857' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
   background-repeat: no-repeat;
@@ -6080,7 +6085,7 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background-size: 14px 14px;
 }
 
-.input-wrapper input:not(:placeholder-shown):invalid {
+.input-wrapper input:not(:placeholder-shown):is(:user-invalid, .user-invalid-fallback) {
   border-color: var(--color-error);
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='%23be123c' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23be123c' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
   background-repeat: no-repeat;
@@ -6088,11 +6093,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   background-size: 10px 10px;
 }
 
-body.dark-theme .input-wrapper input:not(:placeholder-shown):valid {
+body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-valid, .user-valid-fallback) {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%2334d399' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
 }
 
-body.dark-theme .input-wrapper input:not(:placeholder-shown):invalid {
+body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .user-invalid-fallback) {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' fill='%23fb7185' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23fb7185' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
 }
 
@@ -6117,10 +6122,10 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):invalid {
   font-size: var(--text-xs);
   line-height: var(--leading-snug);
   visibility: hidden;
-}
 
-.form-error-message[data-active="true"] {
-  visibility: visible;
+  &[data-active="true"] {
+    visibility: visible;
+  }
 }
 
 .form-status {
@@ -6128,44 +6133,60 @@ body.dark-theme .input-wrapper input:not(:placeholder-shown):invalid {
   margin-top: 10px;
   font-size: var(--text-body-xs);
   text-align: left;
-}
 
-.form-status[data-state="error"] {
-  color: var(--color-error);
-}
+  &[data-state="error"] {
+    color: var(--color-error);
 
-.form-status[data-state="error"]::before {
-  content: "⚠ ";
-  font-weight: 700;
-}
+    &::before {
+      content: "⚠ ";
+      font-weight: 700;
+    }
+  }
 
-.form-status[data-state="success"] {
-  color: var(--color-success);
-}
+  &[data-state="success"] {
+    color: var(--color-success);
 
-.form-status[data-state="success"]::before {
-  content: "✓ ";
-  font-weight: 700;
-}
+    &::before {
+      content: "✓ ";
+      font-weight: 700;
+    }
+  }
 
-.form-status[data-state="info"] {
-  color: var(--muted);
-}
+  &[data-state="info"] {
+    color: var(--muted);
 
-.form-status[data-state="info"]::before {
-  content: "ℹ ";
-  font-weight: 700;
+    &::before {
+      content: "ℹ ";
+      font-weight: 700;
+    }
+  }
 }
 
 /* #endregion */
 
 /* #region STAT COUNTERS -----------------------------------------------*/
 /* Stat Counter - Clean 3x2 Glassmorphism Grid */
+#about {
+  container: about / inline-size;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-md);
   margin: var(--space-xl) 0;
+}
+
+@container about (width <= 680px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@container about (width <= 420px) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (width <=768px) {
@@ -6895,17 +6916,17 @@ header.scrolled .logo-text:hover {
     transition:
       color var(--motion-fast) var(--ease-standard),
       background-color var(--motion-fast) var(--ease-standard);
-  }
 
-  .skills-carousel-pause[aria-pressed="true"],
-  .skills-carousel-pause:hover {
-    color: var(--accent-text);
-    background: var(--accent-soft);
-  }
+    &[aria-pressed="true"],
+    &:hover {
+      color: var(--accent-text);
+      background: var(--accent-soft);
+    }
 
-  .skills-carousel-pause:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -4px;
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: -4px;
+    }
   }
 
   /* The button is the hit target (24px square, WCAG 2.2 SC 2.5.8); the
@@ -6921,31 +6942,31 @@ header.scrolled .logo-text:hover {
     display: grid;
     place-items: center;
     cursor: pointer;
-  }
 
-  .skills-carousel-dot::before {
-    content: '';
-    width: 7px;
-    height: 7px;
-    border-radius: var(--radius-full);
+    &::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-full);
 
-    /* --border is a 13%-alpha ink: about 1.2:1 on the card, against the 3:1
-       WCAG 1.4.11 asks of a control that carries meaning. These dots are the
-       only signal of how many groups there are and which one is showing. */
-    background: var(--control-border);
-    transition:
-      width var(--motion-base) var(--ease-standard),
-      background-color var(--motion-base) var(--ease-standard);
-  }
+      /* --border is a 13%-alpha ink: about 1.2:1 on the card, against the 3:1
+         WCAG 1.4.11 asks of a control that carries meaning. These dots are the
+         only signal of how many groups there are and which one is showing. */
+      background: var(--control-border);
+      transition:
+        width var(--motion-base) var(--ease-standard),
+        background-color var(--motion-base) var(--ease-standard);
+    }
 
-  .skills-carousel-dot.is-active::before {
-    width: 18px;
-    background: var(--accent-fill);
-  }
+    &.is-active::before {
+      width: 18px;
+      background: var(--accent-fill);
+    }
 
-  .skills-carousel-dot:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -4px;
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: -4px;
+    }
   }
 }
 
@@ -8357,6 +8378,7 @@ header.scrolled .logo-text:hover {
 }
 
 .hobby-card {
+  container: hobby-card / inline-size;
   grid-column: span 2;
   position: relative;
   display: flex;
@@ -8378,6 +8400,20 @@ header.scrolled .logo-text:hover {
 
 .hobby-card--wide {
   grid-column: span 4;
+}
+
+@container hobby-card (width >= 480px) {
+  .hobby-title {
+    font-size: var(--text-3xl);
+  }
+}
+
+@container hobby-card (width <= 260px) {
+  .hobby-glyph {
+    width: 44px;
+    height: 44px;
+    font-size: var(--text-xl);
+  }
 }
 
 /* Accent bloom, matching the language already used on .contact-section. */
@@ -8802,8 +8838,11 @@ body:not(.dark-theme) .site-backdrop::before {
 }
 
 .app-tile {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: 1fr;
+  grid-template-rows: subgrid;
+  row-gap: 0;
   margin: 0;
   overflow: hidden;
   background: var(--glass-sheen), var(--card-bg);
@@ -8932,9 +8971,10 @@ a.app-tile:active {
 }
 
 .app-tile-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: auto auto 1fr auto auto;
+  grid-template-rows: subgrid;
   gap: var(--space-md);
   padding: var(--space-xl);
 }
@@ -10252,6 +10292,21 @@ nav a:focus-visible .nav-shortcut {
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
   color: var(--text);
+
+  &[data-status="connected"] .act-live-dot {
+    background: var(--color-success);
+    animation: actBeat 2.4s var(--ease-standard) infinite;
+  }
+
+  /* The stream used to map onerror back to "connecting", so a permanently dead
+     connection read as permanently connecting. It gives up now, and says so. */
+  &[data-status="error"] {
+    color: var(--color-error);
+
+    & .act-live-dot {
+      background: var(--color-error);
+    }
+  }
 }
 
 .act-live-dot {
@@ -10260,21 +10315,6 @@ nav a:focus-visible .nav-shortcut {
   border-radius: var(--radius-full);
   background: var(--muted);
   flex: none;
-}
-
-.act-live[data-status="connected"] .act-live-dot {
-  background: var(--color-success);
-  animation: actBeat 2.4s var(--ease-standard) infinite;
-}
-
-/* The stream used to map onerror back to "connecting", so a permanently dead
-   connection read as permanently connecting. It gives up now, and says so. */
-.act-live[data-status="error"] {
-  color: var(--color-error);
-}
-
-.act-live[data-status="error"] .act-live-dot {
-  background: var(--color-error);
 }
 
 /* Tracks the theme. These three stops used to hardcode rgb(4 120 87), which
@@ -10486,6 +10526,25 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   color: var(--muted);
   white-space: nowrap;
   cursor: help;
+
+  &[data-health="ok"] .act-stage-dot {
+    background: var(--color-success);
+  }
+
+  &[data-health="warn"] .act-stage-dot {
+    background: var(--color-warning-fill);
+  }
+
+  &[data-health="error"] .act-stage-dot {
+    background: var(--color-error);
+  }
+
+  /* A bypassed broker is a configuration, not a fault: it reads as deliberate
+     rather than as the bare dash a missing snapshot used to print. */
+  &[data-health="bypass"] .act-stage-dot {
+    background: transparent;
+    border: 1.5px dashed var(--muted);
+  }
 }
 
 .act-stage-dot {
@@ -10494,25 +10553,6 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   border-radius: var(--radius-full);
   background: var(--muted);
   flex: none;
-}
-
-.act-stage[data-health="ok"] .act-stage-dot {
-  background: var(--color-success);
-}
-
-.act-stage[data-health="warn"] .act-stage-dot {
-  background: var(--color-warning-fill);
-}
-
-.act-stage[data-health="error"] .act-stage-dot {
-  background: var(--color-error);
-}
-
-/* A bypassed broker is a configuration, not a fault: it reads as deliberate
-   rather than as the bare dash a missing snapshot used to print. */
-.act-stage[data-health="bypass"] .act-stage-dot {
-  background: transparent;
-  border: 1.5px dashed var(--muted);
 }
 
 /* ---- The stream ---------------------------------------------------------
@@ -13158,6 +13198,8 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 .ai-textarea {
   flex: 1;
   min-width: 0;
+  field-sizing: content;
+  height: auto;
   padding: var(--space-xs) var(--space-xs) var(--space-2xs) 0;
   border: none;
   background: transparent;

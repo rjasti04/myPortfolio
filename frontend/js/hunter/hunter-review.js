@@ -192,16 +192,18 @@ export function createReview(root, ctx) {
     close();
   });
 
-  root.addEventListener("click", (event) => {
-    if (event.target === root) {
-      const jd = root.querySelector('textarea[name="jd_text"]');
-      if (jd && jd.value.trim()) {
-        jd.focus();
-        return;
+  if (typeof HTMLDialogElement === "undefined" || !("closedBy" in HTMLDialogElement.prototype) || root.tagName !== "DIALOG") {
+    root.addEventListener("click", (event) => {
+      if (event.target === root) {
+        const jd = root.querySelector('textarea[name="jd_text"]');
+        if (jd && jd.value.trim()) {
+          jd.focus();
+          return;
+        }
+        close();
       }
-      close();
-    }
-  });
+    });
+  }
 
   function returnFocus(id) {
     const matches = [...document.querySelectorAll("[data-application-id]")].filter(

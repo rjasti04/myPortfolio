@@ -85,7 +85,10 @@ export function applyTheme(isDark) {
   // viewport scrollbars and the canvas from the ROOT element, so body alone
   // leaves a white scrollbar on a dark page. Mirrors the inline bootstrap in
   // index.html, which sets the same property before first paint.
-  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+  const scheme = isDark ? "dark" : "light";
+  document.documentElement.style.colorScheme = scheme;
+  const csMeta = document.querySelector('meta[name="color-scheme"]');
+  if (csMeta) csMeta.content = scheme;
 
   if (typeof reapplyCustomTheme === "function") {
     reapplyCustomTheme(isDark);

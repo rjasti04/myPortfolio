@@ -38,9 +38,9 @@ neither substitutes for the other.
 | :--- | :--- | :--- | :--- | :--- |
 | Access | `access` | 30 minutes | no | Authenticates account-scoped calls |
 | Refresh | `refresh` | 30 days | yes (in `refresh_tokens`) | Exchanged for a new pair; rotated and revoked on use |
-| 2FA pre-auth | `2fa_pre_auth` | 5 minutes | yes (in `one_time_tokens`) | Half-authenticated state between password and TOTP |
+| 2FA pre-auth | `2fa_pre_auth` | 5 minutes | yes (in `one_time_tokens`) | Half-authenticated state between password and TOTP. Carries `via` (`password` or `magic_link`), the step that minted it |
 | Password reset | `password_reset` | 15 minutes | yes (in `one_time_tokens`) | Emailed reset link |
-| Magic link | `magic_link` | 10 minutes | yes (in `one_time_tokens`) | Emailed passwordless sign-in |
+| Magic link | `magic_link` | 10 minutes | yes (in `one_time_tokens`) | Emailed passwordless sign-in. Also carries a display-only `hint` claim, the account's full address with its domain in ASCII (punycode), which the SPA shows before redeeming |
 
 Single-use tokens are validated **and** burned against `one_time_tokens`, with a
 `purpose` check, so a token minted for one flow cannot be redeemed in another.
@@ -198,8 +198,8 @@ access token.
 | POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required) |
 | POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** code required) |
 | POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in |
-| POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link |
-| POST | `/auth/magic-link/verify` | token in body | Redeem a magic link; also confirms the address |
+| POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link; a never-verified account gets an account-setup (reset) link instead |
+| POST | `/auth/magic-link/verify` | token in body | Redeem a magic link. **400** for a never-verified account, which it neither signs in nor confirms |
 | POST | `/auth/change-password` | 🔒 | Change password |
 | POST | `/auth/forgot-password` | — | Email a reset link |
 | POST | `/auth/reset-password` | token in body | Complete a reset |
@@ -237,9 +237,10 @@ login. `auth.js` did, and painted the resulting 403 as a registration failure.
 
 ### `POST /auth/login` → 200 `TokenResponseOr2FA`
 
-> Returns **403** when the address has not been confirmed — which redeeming a
-> magic link or completing a password reset also clears, since both prove
-> control of the same inbox. The check sits
+> Returns **403** when the address has not been confirmed — which completing a
+> password reset also clears, since it proves control of the same inbox and
+> replaces the password. A magic link does not clear it (see
+> `POST /auth/magic-link/request`). The check sits
 > *after* the password comparison deliberately: answering 403 to a wrong
 > password would make the status code an account-enumeration oracle, whereas
 > here it reveals nothing a successful login would not have. Accounts created
@@ -250,6 +251,11 @@ login. `auth.js` did, and painted the resulting 403 as a registration failure.
 { "identifier": "you@example.com or username", "password": "…" }
 ```
 *(Accepts either `identifier` or legacy `email`).*
+
+A correct password for an account deleted within the 30-day window reactivates
+it, unless the account has 2FA. Then the response is `requires_2fa: true` with a
+pre-auth token and the account stays deleted: reactivation waits for a valid
+code at `POST /auth/2fa/verify`. Past the window the answer is the generic 401.
 
 ### `GET /auth/username-available` → 200 `UsernameAvailabilityResponse`
 
@@ -372,6 +378,14 @@ its step: a replay is **400** `"Invalid 2FA code"` and counts as a wrong code.
 **400** — `"This sign-in attempt has expired. Please log in again."` on replay
 of the pre-auth token.
 
+An account deleted within the 30-day reactivation window is accepted here
+only when the pre-auth token's `via` claim is `"password"`, and is reactivated
+only once the code passes (`deleted_at` cleared, `is_active` set); a wrong code
+leaves it deleted. A pre-auth token from `POST /auth/magic-link/verify`
+(`via: "magic_link"`), or one with no `via`, cannot reactivate a deleted
+account: **400**, and it stays deleted. An inactive account that was never
+deleted is still refused with **400**. The response shape is unchanged.
+
 ### `POST /auth/verify-email` → 200
 
 Confirms the address a registration was made with. Takes no credential: the
@@ -400,19 +414,55 @@ Both answer with a generic message regardless of whether the address exists or
 is active, so neither can be used to enumerate accounts. Email delivery is a
 background task and its failure is never surfaced to the caller.
 
+A magic-link request for an active account that has never confirmed its address
+(`email_verified_at IS NULL`) sends no magic link. It mails a "finish setting
+up" link instead (`send_account_setup_email`), which is a password-reset token -
+the same `password_reset` type, `one_time_tokens` purpose and 15-minute TTL as
+forgot-password - pointing at the existing `#reset_token=` page. Redeeming it at
+`POST /auth/reset-password` confirms the address and replaces the sign-up
+password, which a magic link would otherwise have vouched for without anyone
+proving it (account pre-hijacking; `docs/SECURITY.md`, "A redeemed reset link
+confirms the address; a magic link does not"). The response is the same generic
+200, and the branch does the same work: one token insert, one commit, one
+background mail.
+
+`POST /auth/magic-link/verify` refuses a never-verified account with **400**
+("Finish setting up your account first: request a new sign-in link and follow
+it to choose a password."). It issues no tokens and leaves `email_verified_at`
+unset, so a magic token minted before this branch existed cannot sign in or
+confirm such an account either. Verified accounts behave as before, including
+the 2FA challenge.
+
+The mailed magic-link token carries a `hint` claim: the account's full
+address, with an internationalised domain in its ASCII (punycode) form so a
+look-alike domain cannot pass for the real one. It was masked at first, and
+every mask was impersonable - it hides the length, so an attacker who knew the
+victim's address registered `raXXXXev@gmail.com` and got `rajeev@gmail.com`'s
+hint. The full address hides nothing worth hiding: the token reaches only that
+inbox, or the attacker who minted it for their own account. It appears in no HTTP response, so the request's single generic 200 is
+unchanged. The SPA reads it, without verifying it, to label a "Finish signing
+in?" confirmation before it calls `/auth/magic-link/verify`, which closes login
+CSRF through a link minted for someone else's account (`docs/SECURITY.md`, "A
+magic link asks before it signs in"). Verification ignores the claim, and a
+token minted before it existed still redeems.
+
 ### `POST /auth/reset-password` → 200
 
 `{"token": "…", "new_password": "…"}`. In order: verify and burn the one-time
 token → HIBP breach check → reuse check against the current hash plus the last
-5 in `password_history` → archive the old hash → set the new one → clear lockout
+5 in `password_history` (the current hash is left out while the account is still
+unverified: nobody has vouched for the sign-up password, so a registrant
+finishing setup may choose it again) → archive the old hash → set the new one → clear lockout
 → **confirm the address if it was still unverified** → revoke all refresh
 tokens, end sessions and void pending one-time tokens → email a security
 notification.
 
 The confirmation step is there because the link was mailed to that address and
 has just been redeemed, which is the same proof clicking the verification link
-gives. Without it a reset could report success and still leave the caller unable
-to log in, which reads as the new password not having taken.
+gives, and the reset has just replaced the password. Without it a reset could
+report success and still leave the caller unable to log in, which reads as the
+new password not having taken. This is also how a never-verified account
+finishes setup after asking for a sign-in link.
 
 ### `POST /auth/change-password` → 200
 
@@ -435,7 +485,8 @@ treats it as a refused credential and signs the visitor out.
 
 `{"current_password": "…", "confirmation_phrase": "DELETE"}` (case-insensitive,
 trimmed). Soft delete: `deleted_at` set, `is_active` cleared, all tokens
-revoked. Signing in within 30 days automatically reactivates the account; after
+revoked. Signing in within 30 days automatically reactivates the account - for
+a 2FA account, only once the code passes at `/auth/2fa/verify`; after
 that the account and everything attached to it is purged by a daily job.
 **400** on a wrong current password or confirmation phrase. The password check
 is held to the password tally and the strict auth budget, as change-password is.

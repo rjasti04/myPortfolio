@@ -108,11 +108,19 @@ async def chat_stream_endpoint(
     # attributed to a session and the telemetry row below was never written.
     session_uuid = verified_session_id(request)
 
+    # End the read transaction the pre-checks opened (the user lookup, the
+    # ownership SELECT). The session outlives the response, so the pooled
+    # connection otherwise sat idle in transaction for the whole Bedrock
+    # stream. expire_on_commit=False keeps current_user readable, and the
+    # writes after the stream begin a fresh, short transaction of their own.
+    await db.commit()
+
     slot = await acquire_bedrock_slot("AI streaming service is busy. Try again shortly.")
 
     async def event_generator() -> AsyncGenerator[str, None]:
         complete_text = ""
         telemetry_metrics = None
+        stream_failed = False
         try:
             # No system_prompt: the service falls back to DEFAULT_SYSTEM_PROMPT.
             # Callers used to be able to override it, unauthenticated and
@@ -133,6 +141,7 @@ async def chat_stream_endpoint(
                     yield f"data: {json.dumps({'type': 'metrics', 'metrics': telemetry_metrics})}\n\n"
 
                 elif chunk["type"] == "error":
+                    stream_failed = True
                     request_id = request.scope.get("request_id", "unknown")
                     logger.error(
                         f"Bedrock streaming error for model {DEFAULT_MODEL_ID} "
@@ -170,7 +179,10 @@ async def chat_stream_endpoint(
             # service and its migration all shipped, but nothing ever wrote to
             # the table because the only code that called this lived in an
             # unrouted module.
-            if current_user is not None and complete_text:
+            # Not after an error frame: the answer was cut off, and saving it
+            # would hand back a truncated reply that looks finished on the
+            # next history sync.
+            if current_user is not None and complete_text and not stream_failed:
                 try:
                     transcript = [
                         {"role": message.role, "content": message.content}

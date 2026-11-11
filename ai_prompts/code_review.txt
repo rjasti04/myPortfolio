@@ -41,6 +41,10 @@ Binding context:
 - `ucl.html` and `worldcup.html` load Google Fonts,
   cdnjs and FlagCDN on purpose. Not a finding, and
   not precedent for the SPA.
+- `scripts/sqls/activity.sql` and
+  `scripts/{kafka,rabbitmq}-{commands.md,poc.ipynb}`
+  are intentional operator/broker lab references.
+  Not dead code, not a finding.
 - Read the status header of every `docs/review/*.md`
   before you start. Do not re-report a closed
   finding. If you believe one regressed, say so and

@@ -497,6 +497,57 @@ async def send_password_reset_email(email: str, reset_token: str) -> None:
     )
 
 
+async def send_account_setup_email(email: str, token: str) -> None:
+    """A sign-in link was asked for an address that was never confirmed.
+
+    A magic link would vouch for the sign-up password, which whoever registered
+    the address chose - not necessarily the owner of this inbox. So this mail
+    carries a password-reset token instead: the inbox owner picks the password,
+    and redeeming it confirms the address and ends every other session. It lands
+    on the same `#reset_token=` page as a forgotten-password link.
+    """
+    setup_link = f"https://rjasti.com/#reset_token={token}"
+    logger.info(
+        "sending_account_setup_email",
+        recipient_email=email,
+        token_fingerprint=_token_fingerprint(token),
+    )
+
+    plain = (
+        "Someone asked for a sign-in link for this address on rjasti.com, but the "
+        "address has not been confirmed yet.\n\n"
+        "To finish setting up the account, choose a password here:\n"
+        f"{setup_link}\n\n"
+        "This link will expire in 15 minutes. Choosing a password confirms the "
+        "address and signs out anyone else.\n\n"
+        "If you did not ask for this, ignore this email - nothing will change."
+    )
+    html = _wrap_html(
+        heading="Finish setting up your account",
+        badge="ACCOUNT SETUP",
+        preview_text="Choose a password to finish setting up your rjasti.com account.",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">Someone asked for a sign-in link for this address, but it has not been confirmed yet.</p>'
+            '<p style="margin:0 0 24px; color:#475569;">Choose a password to finish setting up your account. Doing so confirms the address and signs out anyone else:</p>'
+            f'<p style="margin:24px 0;"><a href="{setup_link}" style="display:inline-block; background-color:#a1661f; background:linear-gradient(135deg, #d88d31 0%, #a1661f 100%); color:#ffffff; font-size:15px; font-weight:700; text-decoration:none; padding:13px 28px; border-radius:8px; box-shadow:0 4px 12px rgba(161, 102, 31, 0.25); text-align:center;">Choose a Password &rarr;</a></p>'
+            '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 18px; margin:22px 0; word-break:break-all; font-size:13px; color:#475569;">'
+            '<span style="display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; font-weight:700; color:#64748b; margin-bottom:4px;">Direct Link</span>'
+            f'<a href="{setup_link}" style="color:#a1661f; text-decoration:underline;">{setup_link}</a>'
+            '</div>'
+            '<div style="background:#fffbeb; border:1px solid #fef3c7; border-left:4px solid #f59e0b; border-radius:6px; padding:12px 16px; font-size:13px; color:#92400e; margin-top:24px; line-height:1.6;">'
+            '<strong>Notice:</strong> This link will expire in <strong>15 minutes</strong>. If you did not ask for it, you can safely ignore this email; nothing will change.'
+            '</div>'
+        ),
+    )
+    await _send(
+        subject="Finish setting up your account - rjasti.com",
+        recipient=email,
+        plain=plain,
+        html=html,
+        log_event="account_setup_email",
+    )
+
+
 async def send_email_verification_email(email: str, verify_token: str) -> None:
     """Confirms the registrant controls the address."""
     link = f"https://rjasti.com/#verify_token={verify_token}"

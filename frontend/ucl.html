@@ -7,6 +7,7 @@
   <meta name="description"
     content="Interactive 2026/27 UEFA Champions League bracket predictor. Rank the 36-team league phase, pick the knockout play-off winners, and run the bracket from the round of 16 to the final in Madrid.">
   <meta name="theme-color" content="#0b1023">
+  <meta name="color-scheme" content="dark light">
   <title>2026/27 Champions League Bracket Predictor</title>
   <link rel="canonical" href="https://rjasti.com/ucl">
   <meta property="og:locale" content="en_US">
@@ -35,7 +36,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+    integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw=="
+    crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="app-shared.css">
 
   <!-- Theme resolution, before first paint. `theme` is the same localStorage
@@ -55,6 +58,8 @@
         ? saved
         : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
       document.documentElement.setAttribute("data-theme", theme);
+      var csMeta = document.querySelector('meta[name="color-scheme"]');
+      if (csMeta) csMeta.content = theme;
     }());
   </script>
 
@@ -314,6 +319,9 @@
     }
 
     .progress-track {
+      appearance: none;
+      display: block;
+      width: 100%;
       height: 6px;
       border-radius: 999px;
       background-color: var(--surface-card);
@@ -321,12 +329,20 @@
       overflow: hidden;
     }
 
-    .progress-fill {
-      height: 100%;
-      width: 0;
+    .progress-track::-webkit-progress-bar {
+      background-color: var(--surface-card);
+      border-radius: 999px;
+    }
+
+    .progress-track::-webkit-progress-value {
       border-radius: 999px;
       background: linear-gradient(90deg, var(--primary), var(--secondary));
       transition: width 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .progress-track::-moz-progress-bar {
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary), var(--secondary));
     }
 
     .progress-label {
@@ -1863,10 +1879,8 @@
         <span class="hero-chip"><i class="fas fa-location-dot" aria-hidden="true"></i> Final · Madrid · 5 Jun 2027</span>
       </div>
       <div class="progress-wrap">
-        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="23" aria-valuenow="0"
-          aria-label="Ties decided" id="progress-track">
-          <div class="progress-fill" id="progress-fill"></div>
-        </div>
+        <progress class="progress-track" max="23" value="0" aria-label="Ties decided"
+          id="progress-track">0 of 23 ties decided</progress>
         <div class="progress-label" id="progress-label">0 of 23 ties decided</div>
       </div>
       <div class="shared-banner" id="shared-banner" hidden>
@@ -2521,7 +2535,7 @@
       };
 
       input.addEventListener("keydown", e => {
-        if (e.key === "Enter") { e.preventDefault(); commit(true); }
+        if (e.key === "Enter") { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); commit(true); }
         else if (e.key === "Escape") { e.preventDefault(); commit(false); }
       });
       input.addEventListener("blur", () => commit(true));
@@ -3035,11 +3049,16 @@
     function renderProgress() {
       const done = decidedCount();
       const total = ALL_TIE_IDS.length;
-      document.getElementById("progress-fill").style.width = `${(done / total) * 100}%`;
-      document.getElementById("progress-track").setAttribute("aria-valuenow", String(done));
-      document.getElementById("progress-label").textContent = done === total
+      const track = document.getElementById("progress-track");
+      const text = done === total
         ? "Bracket complete"
         : `${done} of ${total} ties decided`;
+      track.max = total;
+      track.value = done;
+      track.setAttribute("max", String(total));
+      track.setAttribute("value", String(done));
+      track.textContent = text;
+      document.getElementById("progress-label").textContent = text;
     }
 
     // Resolves a tie with weighted seed probability, giving higher seeds an edge

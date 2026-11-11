@@ -60,6 +60,14 @@ They are single self-contained files outside the SPA's CSP, and that is
 intentional — do not "fix" them to match the SPA, and do not cite them as
 precedent for the SPA.
 
+Five standalone operator/lab reference files under `scripts/` are also kept
+intentionally outside the automated runtime and CI suites:
+`scripts/sqls/activity.sql` (ad-hoc session/IP inspection query),
+`scripts/kafka-poc.ipynb`, `scripts/kafka-commands.md`,
+`scripts/rabbitmq-poc.ipynb`, and `scripts/rabbitmq-commands.md` (local
+message-broker interactive notebooks and Docker CLI cheatsheets). Do not flag
+or delete them as dead code.
+
 ## Navigating This Repo Without Burning Context
 
 Seven path-scoped rules files carry domain details, so they load only when you actually touch the code

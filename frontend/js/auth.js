@@ -7,23 +7,29 @@ export function getAuthToken() {
   return localStorage.getItem(AUTH_TOKEN_KEY);
 }
 
-/* The account id (`sub`) in the stored access token, or null. Read without
-   verifying the signature, which only the server can do: it labels which
+/* One non-empty string claim from a JWT's payload, or null for a missing,
+   malformed or non-string one. The signature is NOT verified - only the server
+   can do that - so what this returns is for display and bookkeeping only and
+   must never decide what anyone may do. */
+export function readTokenClaim(token, name) {
+  try {
+    const payload = typeof token === 'string' ? token.split('.')[1] : '';
+    if (!payload) return null;
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const value = JSON.parse(atob(padded))?.[name];
+    return typeof value === 'string' && value ? value : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* The account id (`sub`) in the stored access token, or null. It labels which
    conversations in this browser belong to which account, so they can be
    dropped at sign-out. It authorises nothing - the server still checks every
    read against the bearer. */
 export function getTokenSubject() {
-  try {
-    const token = getAuthToken();
-    const payload = token ? token.split('.')[1] : '';
-    if (!payload) return null;
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-    const sub = JSON.parse(atob(padded))?.sub;
-    return typeof sub === 'string' && sub ? sub : null;
-  } catch (e) {
-    return null;
-  }
+  return readTokenClaim(getAuthToken(), 'sub');
 }
 
 export function setTokens(access, refresh) {

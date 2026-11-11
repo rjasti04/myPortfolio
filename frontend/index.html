@@ -4,11 +4,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action https://formsubmit.co; script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI=' 'sha256-yzYiY2txuGXfQhrhnwCfv0b87ZqbKtjm/Y+Ltl3Uze4=' 'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA='; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000 https://formsubmit.co;" />
+    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action https://formsubmit.co/inboxtorj@gmail.com; script-src 'self' 'sha256-sI5s9yaTHalORCqpF/t6hv9DuC1mU/DRnTqMXP3RXsI=' 'sha256-SgGjv4+e3oSNqKiAxrt7DwaEoPJTq3JLO4hYLpcV9tQ=' 'sha256-wRyuMR28oLoEfEgbzTK+XzcmdHY0f0biqTJB9VT6yuA='; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000 https://formsubmit.co;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta name="author" content="Rajeev Jasti" />
   <meta name="theme-color" content="#D88D31" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="description"
     content="Portfolio of Rajeev Jasti, Principal Data Engineer specializing in enterprise data platforms, backend services, and AI-enabled web applications." />
   <link rel="canonical" href="https://rjasti.com/" />
@@ -251,7 +252,10 @@
       // the canvas it paints before the stylesheet lands. Set it here, in the
       // same pre-paint pass, or a dark visitor gets a white scrollbar until
       // applyTheme() runs at DOMContentLoaded.
-      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      var scheme = dark ? 'dark' : 'light';
+      document.documentElement.style.colorScheme = scheme;
+      var csMeta = document.querySelector('meta[name="color-scheme"]');
+      if (csMeta) csMeta.content = scheme;
     }());
   </script>
   <script src="js/theme-bootstrap.js"></script>
@@ -2229,14 +2233,14 @@
         <form class="auth-form" id="login-form">
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="text" id="login-email" name="identifier" autocomplete="username" placeholder=" " required />
+              <input type="text" id="login-email" name="identifier" autocomplete="username" spellcheck="false" placeholder=" " required />
               <label class="form-label" for="login-email">Email or username</label>
               <i class="fas fa-user input-icon" aria-hidden="true"></i>
             </div>
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="login-password" name="password" placeholder=" " required />
+              <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder=" " required />
               <label class="form-label" for="login-password">Password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="login-password">
@@ -2265,7 +2269,7 @@
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
               <input type="text" id="register-username" name="username" placeholder=" " autocomplete="username"
-                minlength="3" maxlength="30" required />
+                spellcheck="false" minlength="3" maxlength="30" required />
               <label class="form-label" for="register-username">Username</label>
               <i class="fas fa-user input-icon" aria-hidden="true"></i>
             </div>
@@ -2273,14 +2277,14 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="email" id="register-email" name="email" placeholder=" " required />
+              <input type="email" id="register-email" name="email" autocomplete="email" spellcheck="false" placeholder=" " required />
               <label class="form-label" for="register-email">Email</label>
               <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
             </div>
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="register-password" name="password" placeholder=" " required />
+              <input type="password" id="register-password" name="password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="register-password">Password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="register-password">
@@ -2308,7 +2312,7 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="register-confirm-password" name="confirm-password" placeholder=" " required />
+              <input type="password" id="register-confirm-password" name="confirm-password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="register-confirm-password">Confirm password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="register-confirm-password">
@@ -2335,7 +2339,7 @@
         <form class="auth-form" id="forgot-form">
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="email" id="forgot-email" name="email" placeholder=" " required />
+              <input type="email" id="forgot-email" name="email" autocomplete="email" spellcheck="false" placeholder=" " required />
               <label class="form-label" for="forgot-email">Email</label>
               <i class="fas fa-envelope input-icon" aria-hidden="true"></i>
             </div>
@@ -2362,7 +2366,7 @@
           <input type="hidden" id="reset-token-input" name="token" value="" />
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="reset-new-password" name="new_password" placeholder=" " required />
+              <input type="password" id="reset-new-password" name="new_password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="reset-new-password">New password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="reset-new-password">
@@ -2390,7 +2394,7 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="reset-confirm-password" name="confirm_password" placeholder=" " required />
+              <input type="password" id="reset-confirm-password" name="confirm_password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="reset-confirm-password">Confirm new password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="reset-confirm-password">
@@ -2415,7 +2419,7 @@
         <form class="auth-form" id="change-password-form">
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="change-current-password" name="current_password" placeholder=" " required />
+              <input type="password" id="change-current-password" name="current_password" autocomplete="current-password" placeholder=" " required />
               <label class="form-label" for="change-current-password">Current password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="change-current-password">
@@ -2425,7 +2429,7 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="change-new-password" name="new_password" placeholder=" " required />
+              <input type="password" id="change-new-password" name="new_password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="change-new-password">New password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="change-new-password">
@@ -2453,7 +2457,7 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="change-confirm-password" name="confirm_password" placeholder=" " required />
+              <input type="password" id="change-confirm-password" name="confirm_password" autocomplete="new-password" placeholder=" " required />
               <label class="form-label" for="change-confirm-password">Confirm new password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="change-confirm-password">
@@ -2635,7 +2639,7 @@
         <form class="auth-form" id="delete-account-form">
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="password" id="delete-current-password" name="current_password" placeholder=" " required />
+              <input type="password" id="delete-current-password" name="current_password" autocomplete="current-password" placeholder=" " required />
               <label class="form-label" for="delete-current-password">Current password</label>
               <button type="button" class="password-toggle-btn" aria-label="Show password"
                 data-toggle-target="delete-current-password">

@@ -1,24 +1,29 @@
 import { compactViewport, mobileDevice, prefersReducedMotion, supportsHover } from "./config.js";
-import { handleFocusTrap, lockBodyScroll, unlockBodyScroll } from "./modal.js";
+import {
+  dismissLayersOnNavigate,
+  handleFocusTrap,
+  hasOpenLayer,
+  lockBodyScroll,
+  pushLayer,
+  removeLayer,
+  restoreFocus,
+  unlockBodyScroll,
+} from "./modal.js";
 import { onOnline, onOffline, isNetworkOnline } from "./utils.js";
 import { SwipeHandler } from "./swipe-handler.js";
 
 let hamburger, navMenu, navLinks, sections;
 
 /**
- * True while any dialog is on screen.
+ * True while any dialog is on screen: the layer stack in modal.js is not empty.
  *
- * `.pdf-modal` is shown by modal.js adding `.active`; the auth modal is a
- * separate implementation that toggles `.hidden` instead. Keyboard shortcuts
- * have to respect both, or they fire through an open dialog.
+ * This used to be a hand-kept list of selectors, one per dialog, and the chat
+ * widget was never added to it - so a digit shortcut routed the page behind an
+ * open chat. Every scrimmed surface now registers on the stack when it opens,
+ * so there is no list to forget a dialog from.
  */
 function isModalOpen() {
-  return Boolean(
-    document.querySelector(".pdf-modal.active") ||
-      document.querySelector("#auth-modal:not(.hidden)") ||
-      document.querySelector("#keyboard-overlay.active") ||
-      document.querySelector(".confirm-modal.active")
-  );
+  return hasOpenLayer();
 }
 
 /** True when focus is somewhere the user is typing, so single keys are text. */
@@ -221,6 +226,12 @@ function renderSection(target, afterRender) {
   window.AppLogic.setActiveSection(target, sections, navLinks);
   updateMobileNavActive(target);
   applyRouteMeta(target);
+  // Dismiss route-scoped layers (the chat widget) here rather than at the top
+  // of setActiveSection: back/forward and setActiveSection both pass through
+  // renderSection, and running it right before announceRoute closes the chat
+  // and moves focus into the incoming section in one synchronous step - even
+  // when startViewTransition defers the swap callback.
+  dismissLayersOnNavigate();
   announceRoute(target);
   afterRender?.();
 }
@@ -658,14 +669,18 @@ export function initNavigation() {
         overlay.classList.remove("active");
         overlay.setAttribute("aria-hidden", "true");
         unlockBodyScroll();
-        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
-          lastFocusedElement.focus();
-        }
+        // Before the focus restore: the trigger has to be reachable again.
+        removeLayer(overlay);
+        restoreFocus(lastFocusedElement);
       } else {
         lastFocusedElement = document.activeElement;
         overlay.classList.add("active");
         overlay.setAttribute("aria-hidden", "false");
         lockBodyScroll();
+        // The stack owns Escape and the Tab trap. The overlay's own trap had
+        // its arguments swapped - handleFocusTrap(overlay, e) - so it never
+        // trapped anything.
+        pushLayer(overlay, { onEscape: toggleOverlay });
         closeBtn.focus();
       }
     };
@@ -679,17 +694,6 @@ export function initNavigation() {
       if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         toggleOverlay();
-      }
-
-      if (event.key === "Escape" && overlay.classList.contains("active")) {
-        event.preventDefault();
-        toggleOverlay();
-      }
-    });
-
-    overlay.addEventListener("keydown", (e) => {
-      if (e.key === "Tab") {
-        handleFocusTrap(overlay, e);
       }
     });
 

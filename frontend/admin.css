@@ -20,6 +20,7 @@
 
 .admin-main,
 .admin-embed {
+  container: admin-surface / inline-size;
   /* The same stack the SPA's code blocks use, named once for the page. */
   --admin-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
   --admin-trend-height: 184px;
@@ -351,17 +352,17 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
-}
 
-.admin-calendar-nav:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--wash-raise);
-  border-color: var(--border);
-}
+  &:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--wash-raise);
+    border-color: var(--border);
+  }
 
-.admin-calendar-nav:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
 }
 
 .admin-calendar-weekdays {
@@ -405,51 +406,51 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
-}
 
-.admin-calendar-day:hover:not(:disabled) {
-  background: var(--wash-raise);
-}
+  &:hover:not(:disabled) {
+    background: var(--wash-raise);
+  }
 
-.admin-calendar-day.is-today {
-  font-weight: var(--weight-bold);
-  border: 1px solid var(--accent);
-}
+  &.is-today {
+    font-weight: var(--weight-bold);
+    border: 1px solid var(--accent);
+  }
 
-.admin-calendar-day.is-in-range {
-  color: var(--text);
-  background: var(--accent-soft);
-  border-radius: 0;
-}
+  &.is-in-range {
+    color: var(--text);
+    background: var(--accent-soft);
+    border-radius: 0;
+  }
 
-.admin-calendar-day.is-selected-start {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-top-left-radius: var(--radius-sm);
-  border-bottom-left-radius: var(--radius-sm);
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
+  &.is-selected-start {
+    color: var(--on-accent);
+    background: var(--accent-fill);
+    border-top-left-radius: var(--radius-sm);
+    border-bottom-left-radius: var(--radius-sm);
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
 
-.admin-calendar-day.is-selected-end {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border-top-right-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
+  &.is-selected-end {
+    color: var(--on-accent);
+    background: var(--accent-fill);
+    border-top-right-radius: var(--radius-sm);
+    border-bottom-right-radius: var(--radius-sm);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
 
-.admin-calendar-day.is-selected-start.is-selected-end {
-  border-radius: var(--radius-sm);
-}
+  &.is-selected-start.is-selected-end {
+    border-radius: var(--radius-sm);
+  }
 
-.admin-calendar-day:disabled,
-.admin-calendar-day.is-disabled {
-  color: var(--muted);
-  opacity: 0.35;
-  cursor: not-allowed;
-  background: transparent !important;
+  &:disabled,
+  &.is-disabled {
+    color: var(--muted);
+    opacity: 0.35;
+    cursor: not-allowed;
+    background: transparent !important;
+  }
 }
 
 .admin-calendar-summary {
@@ -478,41 +479,41 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border-radius: var(--radius-full);
   cursor: pointer;
   transition: background-color 0.15s, opacity 0.15s;
-}
 
-.admin-calendar-btn--reset {
-  margin-right: auto;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid transparent;
-}
+  &--reset {
+    margin-right: auto;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid transparent;
 
-.admin-calendar-btn--reset:hover {
-  color: var(--text);
-  background: var(--wash-raise);
-}
+    &:hover {
+      color: var(--text);
+      background: var(--wash-raise);
+    }
+  }
 
-.admin-calendar-btn--cancel {
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--border);
-}
+  &--cancel {
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
 
-.admin-calendar-btn--cancel:hover {
-  color: var(--text);
-  background: var(--wash-raise);
-}
+    &:hover {
+      color: var(--text);
+      background: var(--wash-raise);
+    }
+  }
 
-.admin-calendar-btn--apply {
-  color: var(--on-accent);
-  background: var(--accent-fill);
-  border: 0;
-  box-shadow: var(--elev-1);
-}
+  &--apply {
+    color: var(--on-accent);
+    background: var(--accent-fill);
+    border: 0;
+    box-shadow: var(--elev-1);
 
-.admin-calendar-btn--apply:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
 }
 
 .admin-updated {
@@ -687,6 +688,19 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-lg);
+}
+
+@container admin-surface (width <= 960px) {
+  .admin-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container admin-surface (width <= 540px) {
+  .admin-kpis {
+    grid-template-columns: 1fr;
+    gap: var(--space-md);
+  }
 }
 
 .admin-kpi {

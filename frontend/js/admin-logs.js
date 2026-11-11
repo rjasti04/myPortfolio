@@ -241,6 +241,7 @@ export function createLogs(panelNode, { onDenied, onUpdate } = {}) {
     input.addEventListener("search", commitSearch);
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
+        if (event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         commitSearch();
       }

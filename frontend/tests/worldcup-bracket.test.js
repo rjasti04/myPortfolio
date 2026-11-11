@@ -254,10 +254,10 @@ test("the progress bar counts the whole tournament, not one tab's wildcards", as
   const doc = window.document;
 
   const track = doc.getElementById("progress-track");
-  assert.equal(track.getAttribute("role"), "progressbar");
+  assert.equal(track.tagName, "PROGRESS");
   // Eight wildcard places plus 32 knockout ties.
-  assert.equal(track.getAttribute("aria-valuemax"), "40");
-  assert.equal(track.getAttribute("aria-valuenow"), "8", "the eight default wildcards are decided");
+  assert.equal(track.getAttribute("max"), "40");
+  assert.equal(track.getAttribute("value"), "8", "the eight default wildcards are decided");
   assert.match(doc.getElementById("progress-label").textContent, /8 of 40 decisions made/);
 });
 
@@ -272,7 +272,7 @@ test("a filled bracket reads as complete", async () => {
     // the state it is celebrating has already been computed.
   }
 
-  assert.equal(doc.getElementById("progress-track").getAttribute("aria-valuenow"), "40");
+  assert.equal(doc.getElementById("progress-track").getAttribute("value"), "40");
   assert.match(doc.getElementById("progress-label").textContent, /Bracket complete/);
 });
 
@@ -302,7 +302,7 @@ test("Reset takes two presses and never raises a browser dialog", async () => {
 
   reset.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   assert.equal(reset.classList.contains("is-confirming"), false);
-  assert.equal(doc.getElementById("progress-track").getAttribute("aria-valuenow"), "8");
+  assert.equal(doc.getElementById("progress-track").getAttribute("value"), "8");
 });
 
 test("the page loads the shared chrome", () => {

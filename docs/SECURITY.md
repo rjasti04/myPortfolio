@@ -80,16 +80,67 @@ sessions.
 **Type binding.** `verify_token(token, expected_type)` enforces the `type` claim,
 so a refresh token cannot be presented as an access token.
 
-**A redeemed link confirms the address.** Redeeming a magic link or a
-password-reset link is the same proof of inbox control that clicking the
-verification link is, delivered the same way, so both now record it through
-`confirm_address_if_unverified`. Neither did, and an account that registered but
-never clicked the confirmation link was left in a dead end it could not
-diagnose: the magic link signed them in while `authenticate_user` kept answering
+**A redeemed reset link confirms the address; a magic link does not.**
+Redeeming a password-reset link is the same proof of inbox control that clicking
+the verification link is, and it also replaces the password, so
+`reset_password_with_token` records it through `confirm_address_if_unverified`.
+A magic link proves the inbox too, but nothing about the password the account
+already has, so it neither confirms the address nor signs in an account that
+has never been verified. `request_magic_link` sends such an account a "finish
+setting up" mail instead (`send_account_setup_email`): its link is an ordinary
+password-reset token with the same 15-minute TTL as forgot-password, landing on
+the existing `#reset_token=` page. Choosing a password there confirms the
+address, replaces the sign-up password and revokes every outstanding token, as
+any reset does. `verify_magic_link` refuses a never-verified account itself with
+a 400 telling the visitor to request a new sign-in link, so a magic token minted
+before this change cannot get round it.
+
+The reason is account pre-hijacking. An attacker registers someone else's
+address with a password they know and leaves it unverified. When the inbox owner
+later signed in by magic link, the redemption confirmed the address and so
+vouched for the attacker's password, which then passed the `email_verified_at`
+gate at login and gave the attacker a lasting session on the victim's account -
+one a victim who only ever uses magic links had no reason to notice. A password
+now only works once someone has proven control of the inbox *while that
+password was in force*.
+
+History: confirming on redemption was added to fix a dead end. An account that
+registered but never clicked the confirmation link could not diagnose why it
+was stuck: the magic link signed them in while `authenticate_user` kept answering
 403 to their password, and a password reset reported success and still left them
-unable to log in — which reads as the new password not having taken. It is
-recorded before the 2FA branch on the magic-link path: whether a second factor
-is still owed does not change what the redemption has already proven.
+unable to log in, which reads as the new password not having taken. The setup
+flow keeps that dead end closed: a genuine registrant who asks for a sign-in
+link gets the setup mail, chooses a password and can sign in. They may choose
+their sign-up password again - while the account is unverified the reuse check
+leaves out the current hash (the history hashes still count), because nobody
+has vouched for it. The one path still open is the verification link in a
+sign-up mail the attacker triggered; see "Known limitations".
+
+**A magic link asks before it signs in.** This guards against login CSRF. An
+attacker can request a link for their own account and send it to a victim. If it
+were redeemed when the page opened, the victim would be signed in as the
+attacker, and could replace a session they already had. Whatever they then typed
+into the AI chat would be saved to the attacker's history. So the SPA redeems
+nothing until the visitor answers a "Finish signing in?" `confirmAction` dialog.
+The dialog names the account through the token's `hint` claim: the full
+address, with an internationalised domain shown as punycode so a look-alike
+domain the attacker owns cannot render as the real one. Masks were tried and
+were impersonable - `r***@gmail.com` matched every Gmail address starting with
+`r`, and `ra***ev@gmail.com` still matched any `ra…ev@gmail.com` an attacker who
+knew the victim's address registered, because a mask hides the length. Showing
+the address costs nothing: the token reaches only that inbox, or the attacker
+who minted it for their own account. If the token has no hint or cannot be
+decoded, it says "the account it was sent for". It also warns when a stored
+session would be replaced. "Not now" makes no verify request, leaves the stored
+tokens alone and removes the token from the address bar, so the link stays
+unspent. The hint is plain ASCII, so `atob` decodes it exactly. It is
+display-only: the client reads it without verifying the signature and writes it
+with `textContent`, and it authorises nothing. The server still verifies the
+whole token at `/auth/magic-link/verify`. It appears only inside the mailed
+token and in no HTTP response, so the request endpoint's single response is
+unchanged. The prompt does not bind the link to the browser that requested it,
+so a link opened on another device still works. Links minted before the hint
+existed get the fallback wording.
 
 **Blast radius of a revocation.** `revoke_user_tokens` revokes all refresh
 tokens **and** voids unused one-time tokens — a pending reset link is a
@@ -221,6 +272,23 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
   unlimited attempts at a six-digit code for its full five-minute life. The
   consequence is that every failed challenge is terminal — the client starts the
   sign-in again rather than retrying on a spent token.
+- **A deleted account comes back only with every factor it had.** A password
+  login to an account deleted within `ACCOUNT_REACTIVATION_WINDOW` reactivates
+  it, but with 2FA on the password is only half of that: `authenticate_user`
+  answers `requires_2fa` and leaves `deleted_at` and `is_active` as they are,
+  and `verify_2fa_login` reactivates the account (`_reactivate`, logged as
+  `account_auto_reactivated`) only after `consume_totp` accepts a code. A wrong
+  code leaves it deleted. The pre-auth token records where it came from in a
+  `via` claim - `"password"` from `authenticate_user`, `"magic_link"` from
+  `verify_magic_link` - and `verify_2fa_login` admits a deleted account only
+  when `via == "password"`. A magic-link pre-auth token therefore cannot
+  reactivate one, which closes the race where a link redeemed while the account
+  was being deleted would otherwise bring it back; a token with no `via`
+  (minted before the claim existed) counts as not `"password"`. Before this, the password alone cleared `deleted_at`
+  and committed before any code was checked, so someone holding only the
+  password could undo the owner's deletion and stop the 30-day purge. A deleted
+  account without 2FA still reactivates on the password alone, and
+  `verify_2fa_login` still refuses an inactive account that was never deleted.
 - `/auth/2fa/verify`, `/auth/2fa/enable` and `/auth/2fa/disable` are on the
   strict 5/min auth rate budget, alongside `/auth/magic-link/request`.
   `/auth/2fa/setup` is deliberately **not**: it guesses nothing, and the budget
@@ -239,7 +307,7 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
 | `/auth/register` | One 202 and one body whether or not the address has an account, at the cost of one bcrypt hash either way. An existing address is mailed a "you already have an account" note instead of a link. "Email already registered" was a direct oracle. Username availability is validated upfront or upon form submission |
 | `/auth/username-available` | Public endpoint returning boolean availability. Rate-limited to 20/min/IP to prevent handle scraping. Unverified accounts hold handles for 7 days before squatting takeover is permitted |
 | `/auth/forgot-password` | One generic 200 for every outcome: unknown address, inactive user, success |
-| `/auth/magic-link/request` | Same generic 200 contract |
+| `/auth/magic-link/request` | Same generic 200 contract, for an unknown address, a verified account and a never-verified one. The never-verified branch mails the account-setup link instead of a magic link but does the same request-path work: one token insert, one commit, one background mail |
 | Email delivery failures | Logged, never surfaced — "your mail server is down" through that channel would also leak which addresses are real |
 | `Server-Timing` | Left off `/auth/*`. It is exposed cross-origin, and a millisecond-accurate handler time with the network jitter taken out is exactly what a timing attack wants |
 | Session-scoped endpoints | 403 with an identical body whether or not the session exists |
@@ -368,13 +436,25 @@ which carries the account id and role ARN, is only logged.
 - **Terminal output is structural.** Every builder in `js/terminal/output.js`
   writes through `textContent`, so a command handler cannot inject markup even
   if it forgets to sanitise.
-- **Markdown is sanitised, and carries no images.** `renderBotHTML()` is
-  `DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'image'] })`,
-  and a marked renderer turns a markdown image into a link, degrading to escaped
-  plain text with `<br>` if either global is missing. DOMPurify's default kept
-  `<img>`, so a reply could make the page fetch any URL it named - a tracking
-  pixel, or conversation text carried out in the URL. `img-src 'self' data:`
-  backs it.
+- **Markdown is sanitised, and carries no images, form controls or inline
+  styles.** `renderBotHTML()` is `finishCodeBlocks(sanitizeReply(marked.parse(text)))`;
+  `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`, which
+  sets `FORBID_TAGS` to `img`, `image`, `form`, `input`, `button`, `textarea`,
+  `select`, `option` and `style`, and `FORBID_ATTR` to `style`, `hidden` and `id`. A marked renderer turns a markdown image into a
+  link, and the whole thing degrades to escaped plain text with `<br>` if either
+  global is missing. DOMPurify's default kept `<img>`, so a reply could make the
+  page fetch any URL it named - a tracking pixel, or conversation text carried
+  out in the URL; `img-src 'self' data:` backs that. It also kept form controls
+  and `style` attributes, which `style-src-attr 'unsafe-inline'` lets through,
+  so a prompt-injected reply could draw a full-page "session expired" form
+  posting a password to any path on `formsubmit.co`. `marked` emits neither, so
+  no legitimate answer loses anything, and the pinned `form-action` (below)
+  backs it. A DOMPurify `uponSanitizeAttribute` hook, added and removed around
+  that one call (other `DOMPurify.sanitize` callers are untouched), keeps
+  `class` only when every token matches `^(language-|hljs)`; `FORBID_ATTR`
+  drops `hidden` and `id`, so a reply
+  cannot borrow the site's own classes to draw a convincing panel or hide
+  content from the reader.
 - **Site theme colours** (ADR-033) reach CSS custom properties only after
   matching `^#[0-9a-fA-F]{6}$`: on the server (`server/schemas/theme.py`, 422
   otherwise, stored lower-cased) and again on the client (`isHexColor` in
@@ -382,9 +462,26 @@ which carries the account id and role ARN, is only logged.
   `theme-bootstrap.js` re-checks the cached `rj_theme_default` before first
   paint and pattern-checks each derived palette value (no `:` or `/`, so no
   `url()`), because `localStorage` can be edited.
-- **Code copy buttons** carry their payload URI-encoded in a `data-code`
-  attribute and decode it in JavaScript, so no code content is ever interpolated
-  as markup.
+- **Code copy buttons** are added by `renderBotHTML` after `DOMPurify.sanitize`,
+  only to a `<pre>` whose sole element child is one `<code>`, and copy that
+  `pre > code`'s `textContent`; a `<pre>` carrying a hidden extra `<code>` gets
+  no button, and a decorated `<code>` is flattened to plain text first, since a
+  reply's raw block could otherwise keep `<rp>` or a closed `<details>` - kept
+  by DOMPurify, hidden by the browser - so the copied text is the text on screen. The copy and retry click
+  handlers match only `button.code-copy-btn` and `button.retry-btn`, and every
+  `<button>` in a reply was built by the module, so a reply's
+  `<span class="code-copy-btn">` or `<span class="retry-btn" data-retry-text>`
+  does nothing. Syntax highlighting is applied after sanitizing too, so its
+  classes come only from the module; the language name, which the highlighter
+  interpolates unescaped, is accepted only if it matches `^[a-z0-9+#-]{0,20}$`.
+  The one piece of module-built chat HTML that must keep a button - the failed
+  turn's error card and its Retry - skips the reply sanitizer through
+  `appendMessage(…, { trusted: true })`, with both interpolations escaped. The
+  renderer used to emit them with the source URI-encoded in a `data-code`
+  attribute; once the sanitizer began forbidding `button`, that would have
+  stripped them, and a sanitizer that let them through would also let a reply
+  forge one carrying any clipboard text it liked. Now no button comes from the
+  model at all, and no code content is ever interpolated as markup.
 
 ---
 
@@ -395,10 +492,16 @@ Two policies apply.
 **Page-level** (`<meta>` in `index.html`) — see
 [`FRONTEND.md`](FRONTEND.md#content-security-policy) for the full text.
 Highlights: `default-src 'self'`, `object-src 'none'`, `base-uri 'self'`,
-`form-action https://formsubmit.co`, `script-src 'self'` plus three `sha256-`
-pinned inline scripts, `font-src 'self'`, `img-src 'self' data:`. The shipped
-copy (`dist/index.html`) drops the two loopback `connect-src` origins that local
-development needs.
+`form-action https://formsubmit.co/inboxtorj@gmail.com`, `script-src 'self'`
+plus three `sha256-` pinned inline scripts, `font-src 'self'`,
+`img-src 'self' data:`. The shipped copy (`dist/index.html`) drops the two
+loopback `connect-src` origins that local development needs.
+
+`form-action` names the exact URL the no-JS contact form (`#contact-form`)
+posts to, not the bare host, so a form injected into the page cannot post to
+another path on `formsubmit.co`; a test asserts the directive equals the
+form's `action`, in `frontend/` and in `dist/`, so the two cannot drift. The
+JavaScript path posts with `fetch` and needs only `connect-src`.
 
 **Server-level** (`.htaccess`) — `Content-Security-Policy: frame-ancestors
 'self'`, which a `<meta>` CSP cannot express.
@@ -1291,10 +1394,12 @@ says the same.
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
 | `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) and the saved-theme library (`/api/admin/theme/presets`, which never changes what `GET /api/theme` serves) take `require_admin` |
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
-| No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict` | Revisit if cookie-authenticated state-changing routes are added |
+| No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
 | Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
+| A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
+| Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |
 | No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | Anonymous chat ceilings are generous | Since the 2026-10-26 spec, one client IP may make 60 chat requests a minute, up to 8 streams run at once, and each reply (`/chat` and `/chat/summarize`) may run to 4,096 output tokens; the free-message cap (6), the stream cap and the conversation-size caps still apply | Accepted to keep the visitor demo unconstrained. Lower `CHAT_RATE_LIMIT_PER_MINUTE` or `max_tokens` in `routes/chat_routes.py` if Bedrock spend climbs |

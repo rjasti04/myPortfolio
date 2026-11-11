@@ -27,4 +27,4 @@ Guidance for maintaining and testing the async Kafka ingest pipeline in `server/
   ```bash
   PYTHONPATH=. pytest tests/backend/unit/test_ingest_buffer.py tests/backend/unit/test_pipeline_simulation.py tests/backend/integration/test_activity_events.py
   ```
-- Manual broker experiments live in `scripts/tests/kafka-poc.ipynb` and `scripts/tests/kafka-commands.md`; they are not part of the suite.
+- Manual broker experiments and command references live in `scripts/kafka-poc.ipynb`, `scripts/kafka-commands.md`, `scripts/rabbitmq-poc.ipynb`, and `scripts/rabbitmq-commands.md`; they are intentional standalone lab assets, not part of the automated test suite, and must not be pruned as dead code.

@@ -38,6 +38,8 @@ from server.auth.security import (
     create_refresh_token,
     create_password_reset_token,
     create_pre_auth_token,
+    PRE_AUTH_VIA_MAGIC_LINK,
+    PRE_AUTH_VIA_PASSWORD,
     create_email_verification_token,
     create_magic_link_token,
     decode_refresh_token_for_revocation,
@@ -47,7 +49,8 @@ from server.auth.security import (
 from server.services.hibp_service import check_password_breached
 from server.services.notification_service import (
     send_security_notification_email, send_password_reset_email, send_magic_link_email,
-    send_email_verification_email, send_2fa_change_notification, send_existing_account_email
+    send_email_verification_email, send_2fa_change_notification, send_existing_account_email,
+    send_account_setup_email,
 )
 from sqlalchemy.exc import IntegrityError
 import structlog
@@ -97,6 +100,21 @@ CODE_LOCKED_DETAIL = (
 def _as_utc(value: datetime) -> datetime:
     """A naive timestamp from SQLite read as UTC; a tz-aware one left alone."""
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _within_reactivation_window(user: User, now: datetime) -> bool:
+    """Deleted, and recently enough that signing back in still restores it."""
+    return user.deleted_at is not None and now - _as_utc(user.deleted_at) <= ACCOUNT_REACTIVATION_WINDOW
+
+
+def _reactivate(user: User) -> None:
+    """Undo a deletion. Only once every factor the account has is proven:
+    the password alone for an account without 2FA, the code too for one with
+    it - which is why both `authenticate_user` and `verify_2fa_login` call this.
+    The caller commits."""
+    user.deleted_at = None
+    user.is_active = True
+    logger.info("account_auto_reactivated", user_id=str(user.id))
 
 
 def _session_context(request: Optional[Request]) -> dict[str, Any]:
@@ -322,15 +340,19 @@ async def consume_totp(db: AsyncSession, user: User, code: str) -> bool:
 
 
 def confirm_address_if_unverified(db: AsyncSession, user: User, now: datetime, via: str) -> None:
-    """Mark an address confirmed because a link mailed to it was just redeemed.
+    """Mark an address confirmed because a password-reset link mailed to it was
+    just redeemed.
 
-    Redeeming a magic link or a password-reset link is the same proof of
-    control that clicking the verification link is, and it is delivered the
-    same way. Neither recorded it, so an account that signed up but never
-    clicked the confirmation link stayed flagged unverified for good: the magic
-    link signed them in while `authenticate_user` kept answering 403 to their
-    password, and a completed password reset left them still unable to log in.
-    Both are dead ends the visitor has no way to diagnose.
+    Redeeming that link is the same proof of control that clicking the
+    verification link is, and it is delivered the same way. It was not
+    recorded, so an account that signed up but never clicked the confirmation
+    link could complete a reset and still be refused at login: a dead end the
+    visitor has no way to diagnose.
+
+    Only the reset path may call this, because only it also replaces the
+    password. Confirming on any link that leaves the sign-up password in place
+    would make valid a password whoever registered the address may have chosen
+    (account pre-hijacking), which is why a sign-in link no longer confirms.
     """
     if user.email_verified_at is not None:
         return
@@ -348,6 +370,11 @@ PURPOSE_EMAIL_VERIFY = "email_verify"
 # the JWT expiry and the one_time_tokens row must not disagree, or one of the
 # two checks becomes decorative.
 EMAIL_VERIFY_TTL = timedelta(hours=24)
+# How long a password-reset link lives. Forgot-password and the account-setup
+# mail a magic-link request sends an unverified account both mint this token,
+# so one constant keeps the two from drifting apart. Matches the default expiry
+# in create_password_reset_token, for the same reason as EMAIL_VERIFY_TTL.
+PASSWORD_RESET_TTL = timedelta(minutes=15)
 
 
 def issue_one_time_token(db: AsyncSession, user_id: uuid.UUID, purpose: str, ttl: timedelta) -> str:
@@ -545,13 +572,16 @@ async def authenticate_user(
     clear_tally(db, user, PASSWORD_TALLY)
     await db.commit()
 
-    # Automatic reactivation if account was soft deleted within 30 days
-    if user.deleted_at:
-        logger.info("account_auto_reactivated", user_id=str(user.id), email=user.email)
-        user.deleted_at = None
-        user.is_active = True
+    # A deleted account comes back only with every factor it had. With 2FA on,
+    # the password is half of that, so reactivation waits for verify_2fa_login:
+    # restoring it here, then committing on the 2FA branch below, let someone
+    # holding only the password undo the owner's deletion and stop the purge.
+    # Purged accounts were refused above, so a deleted one here is in its window.
+    reactivating = user.deleted_at is not None
+    if reactivating and not user.is_totp_enabled:
+        _reactivate(user)
 
-    if not user.is_active:
+    if not user.is_active and not (reactivating and user.is_totp_enabled):
         logger.warning("login_failed_inactive", email=user.email)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -587,7 +617,9 @@ async def authenticate_user(
         pre_auth_jti = issue_one_time_token(db, user.id, PURPOSE_2FA_PRE_AUTH, timedelta(minutes=5))
         db.add(user)
         await db.commit()
-        pre_auth_token = create_pre_auth_token(str(user.id), jti=pre_auth_jti)
+        pre_auth_token = create_pre_auth_token(
+            str(user.id), jti=pre_auth_jti, via=PRE_AUTH_VIA_PASSWORD
+        )
         logger.info("login_requires_2fa", user_id=str(user.id))
         return TokenResponseOr2FA(
             requires_2fa=True,
@@ -1040,7 +1072,7 @@ async def request_password_reset(
         logger.info("password_reset_requested_inactive_user", user_id=str(user.id), email=email_normalized)
         return generic_response
 
-    reset_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, timedelta(minutes=15))
+    reset_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, PASSWORD_RESET_TTL)
     await db.commit()
 
     reset_token = create_password_reset_token(subject=str(user.id), jti=reset_jti)
@@ -1106,7 +1138,10 @@ async def reset_password_with_token(
     )
     recent_history_hashes = history_result.scalars().all()
 
-    all_candidate_hashes = [user.hashed_password] + list(recent_history_hashes)
+    # An unverified account's current hash is the sign-up password, which nobody
+    # has vouched for; refusing it only stops the genuine registrant re-choosing it.
+    current_hash = [user.hashed_password] if user.email_verified_at is not None else []
+    all_candidate_hashes = current_hash + list(recent_history_hashes)
     if await run_bcrypt(matches_any, data.new_password, all_candidate_hashes):
         logger.warning("password_reset_failed_reused", user_id=str(user.id))
         raise HTTPException(
@@ -1419,7 +1454,22 @@ async def verify_2fa_login(
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalars().first()
 
-    if not user or not user.is_active or not user.is_totp_enabled or not user.totp_secret:
+    # A deleted account inside its window gets this far only on a pre-auth token
+    # born of the password - authenticate_user issues one to such an account and
+    # leaves the reactivation to the code below. A magic-link one never may:
+    # verify_magic_link refuses an inactive account, but its pre-auth row can
+    # commit just after delete_user_account burned the outstanding ones (READ
+    # COMMITTED), and the inbox plus a code must not undo a deletion. A token
+    # with no `via` predates the claim and is not "password". Any other
+    # inactive account - disabled, or deleted past the window - stops here.
+    via_password = payload.get("via") == PRE_AUTH_VIA_PASSWORD
+    reactivatable = user is not None and via_password and _within_reactivation_window(user, now)
+    if (
+        not user
+        or not (user.is_active or reactivatable)
+        or not user.is_totp_enabled
+        or not user.totp_secret
+    ):
         raise HTTPException(status_code=400, detail="User not found or 2FA not enabled")
 
     # The second factor was outside the lockout entirely: failed codes were not
@@ -1434,6 +1484,11 @@ async def verify_2fa_login(
         await db.commit()
         logger.warning("2fa_verify_failed", user_id=str(user.id))
         raise HTTPException(status_code=400, detail="Invalid 2FA code")
+
+    # Both factors are proven, so a deletion the password alone could not undo
+    # is undone now - committed with the session below, never before the code.
+    if user.deleted_at is not None:
+        _reactivate(user)
 
     # A completed sign-in clears both tallies.
     clear_tally(db, user, CODE_TALLY)
@@ -1464,6 +1519,29 @@ async def verify_2fa_login(
     )
 
 
+def email_hint(email: str) -> str:
+    """The address a sign-in link signs in to, for the SPA's "Finish signing
+    in?" prompt (login CSRF): the full address, domain in its ASCII form.
+
+    It used to be masked - `r***@gmail.com`, then `ra***ev@gmail.com` - and both
+    were impersonable: the mask hides the length, so an attacker who knew the
+    victim's address registered `raXXXXev@gmail.com` and mailed a link whose
+    hint was the victim's own. Masking hides nothing worth hiding here: the
+    token reaches only that inbox, or the attacker who minted it for their own
+    account, and either way it already signs in to exactly this address.
+
+    The domain goes out as punycode so a look-alike internationalised domain
+    the attacker owns cannot render as the real one. It travels only inside the
+    mailed token, never in an HTTP response, so it adds nothing to the request
+    endpoint's enumeration surface."""
+    local, _, domain = email.partition("@")
+    try:
+        domain = domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass  # EmailStr already validated it; show it as given rather than fail the mail
+    return f"{local}@{domain}"
+
+
 async def request_magic_link(
     db: AsyncSession,
     data: MagicLinkRequest,
@@ -1486,10 +1564,25 @@ async def request_magic_link(
         logger.info("magic_link_requested_inactive_user", user_id=str(user.id))
         return generic_response
 
+    if user.email_verified_at is None:
+        # A magic link proves the inbox, not the sign-up password; signing in here
+        # would vouch for a password someone else may have chosen (pre-hijacking).
+        # Route through the reset flow instead: it confirms the address, replaces
+        # the password and revokes tokens.
+        setup_jti = issue_one_time_token(db, user.id, PURPOSE_PASSWORD_RESET, PASSWORD_RESET_TTL)
+        await db.commit()
+        setup_token = create_password_reset_token(subject=str(user.id), jti=setup_jti)
+        if background_tasks:
+            background_tasks.add_task(send_account_setup_email, user.email, setup_token)
+        logger.info("magic_link_rerouted_to_account_setup", user_id=str(user.id))
+        return generic_response
+
     magic_jti = issue_one_time_token(db, user.id, PURPOSE_MAGIC_LINK, timedelta(minutes=10))
     await db.commit()
 
-    magic_token = create_magic_link_token(subject=str(user.id), jti=magic_jti)
+    magic_token = create_magic_link_token(
+        subject=str(user.id), jti=magic_jti, hint=email_hint(user.email)
+    )
     if background_tasks:
         background_tasks.add_task(send_magic_link_email, user.email, magic_token)
 
@@ -1522,14 +1615,20 @@ async def verify_magic_link(
     if not user or not user.is_active:
         raise HTTPException(status_code=400, detail="User not found or inactive")
 
-    # Before the 2FA branch: the link came out of this address's inbox, which is
-    # what confirmation means. Whether a second factor is still owed does not
-    # change what has already been proven.
-    confirm_address_if_unverified(db, user, now, via="magic_link")
+    # Checked here and not only at request time, so a link minted before the
+    # request side stopped issuing them to unverified accounts is refused too.
+    # Signing in would vouch for a sign-up password nobody has proven is theirs.
+    if user.email_verified_at is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Finish setting up your account first: request a new sign-in link and follow it to choose a password.",
+        )
 
     if user.is_totp_enabled:
         pre_auth_jti = issue_one_time_token(db, user.id, PURPOSE_2FA_PRE_AUTH, timedelta(minutes=5))
-        pre_token = create_pre_auth_token(str(user.id), jti=pre_auth_jti)
+        pre_token = create_pre_auth_token(
+            str(user.id), jti=pre_auth_jti, via=PRE_AUTH_VIA_MAGIC_LINK
+        )
         await db.commit()
         return TokenResponseOr2FA(requires_2fa=True, pre_auth_token=pre_token)
 

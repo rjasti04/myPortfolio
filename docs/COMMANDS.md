@@ -209,6 +209,12 @@ Run after adding a new Font Awesome icon used on the site:
 server/.venv/bin/python scripts/vendor_fonts.py
 ```
 
+### Standalone Operator SQL & Message-Broker Labs
+The following files in `scripts/` are intentional manual operator and broker lab reference files (not part of automated CI):
+- `scripts/sqls/activity.sql` — Ad-hoc SQL query for inspecting recent visitor session counts by IP (`psql "$DATABASE_URL" -f scripts/sqls/activity.sql`).
+- `scripts/kafka-commands.md` & `scripts/kafka-poc.ipynb` — Local Kafka (KRaft) Docker CLI cheatsheet and interactive notebook lab.
+- `scripts/rabbitmq-commands.md` & `scripts/rabbitmq-poc.ipynb` — Local RabbitMQ (AMQP + Management UI) Docker CLI cheatsheet and interactive notebook lab.
+
 ---
 
 ## 🌐 5. Default Ports & URLs Reference
