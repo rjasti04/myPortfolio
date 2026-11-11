@@ -652,8 +652,9 @@ export function select(options, value, { name = "" } = {}) {
       nativeSelect.value = newVal;
       syncUI();
       closeMenu({ restoreFocus: true });
+      // One event: it bubbles from the native select through `wrap`, so a
+      // second dispatch on `wrap` ran every wrap listener twice.
       nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      wrap.dispatchEvent(new Event("change", { bubbles: true }));
     } else {
       closeMenu({ restoreFocus: true });
     }
@@ -782,16 +783,38 @@ export function select(options, value, { name = "" } = {}) {
     nativeSelect.focus(opts);
   };
 
+  // A listener on `wrap` is also forwarded to the native select, for the events
+  // that do not bubble out of it (focus, blur, invalid). A bubbling event such as
+  // change already reaches `wrap` on its own, so forwarding it too ran the
+  // listener twice for one choice.
+  const forwards = new WeakMap();
+  const forwardFor = (type, listener) => {
+    let byType = forwards.get(listener);
+    if (!byType) forwards.set(listener, (byType = new Map()));
+    if (!byType.has(type)) {
+      byType.set(type, function forwarded(event) {
+        if (event.bubbles) return;
+        return typeof listener === "function" ? listener.call(this, event) : listener.handleEvent(event);
+      });
+    }
+    return byType.get(type);
+  };
+
   const origAddEventListener = wrap.addEventListener.bind(wrap);
+  // A capture listener on `wrap` already sees the native select's events on the
+  // way down, so it is not forwarded.
+  const isCapture = (options) => options === true || Boolean(options?.capture);
   wrap.addEventListener = function addEventListener(type, listener, options) {
     origAddEventListener(type, listener, options);
-    nativeSelect.addEventListener(type, listener, options);
+    if (!listener || isCapture(options)) return;
+    nativeSelect.addEventListener(type, forwardFor(type, listener), options);
   };
 
   const origRemoveEventListener = wrap.removeEventListener.bind(wrap);
   wrap.removeEventListener = function removeEventListener(type, listener, options) {
     origRemoveEventListener(type, listener, options);
-    nativeSelect.removeEventListener(type, listener, options);
+    const forwarded = listener && forwards.get(listener)?.get(type);
+    if (forwarded) nativeSelect.removeEventListener(type, forwarded, options);
   };
 
   const origSetAttribute = wrap.setAttribute.bind(wrap);

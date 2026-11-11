@@ -929,7 +929,7 @@ export function createPipeline(root, ctx = {}) {
         statusOrder: STATUS_ORDER,
         moreOpen,
         onChange: (patch) => {
-          // select() reports one choice more than once.
+          // Ignore a change that leaves the filters as they are.
           if (Object.entries(patch).every(([key, value]) => filters[key] === value)) return;
           filters = { ...filters, ...patch };
           resetPages();

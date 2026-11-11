@@ -301,12 +301,47 @@ describe('select() from the keyboard (WCAG 2.2 SC 2.1.1)', () => {
       key(document.activeElement, name);
 
       assert.equal(wrap.querySelector('select').value, 'b', 'the focused option is chosen');
-      assert.ok(changes > 0, 'a change event fires, as for a mouse click');
+      assert.equal(changes, 1, 'exactly one change event reaches the wrapper');
       assert.equal(menu.hidden, true, 'the menu closes');
       assert.equal(document.activeElement, trigger, 'focus returns to the trigger');
       wrap.remove();
     });
   }
+});
+
+describe('select() wrapper listeners', () => {
+  it('see a change once, and still see the native select\'s non-bubbling events', () => {
+    const wrap = api.select([['a', 'Alpha'], ['b', 'Beta']], 'a');
+    container().append(wrap);
+    const native = wrap.querySelector('select');
+    let changes = 0;
+    let blurs = 0;
+    const onBlur = () => { blurs += 1; };
+    wrap.addEventListener('change', () => { changes += 1; });
+    wrap.addEventListener('blur', onBlur);
+
+    native.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(changes, 1, 'a bubbling change reaches the wrapper once');
+
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(blurs, 1, 'a non-bubbling event on the native select is forwarded');
+
+    wrap.removeEventListener('blur', onBlur);
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(blurs, 1, 'removing the listener removes its forward too');
+
+    let captured = 0;
+    wrap.addEventListener('blur', () => { captured += 1; }, { capture: true });
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(captured, 1, 'a capture listener sees the event once, not again through a forward');
+
+    let onceBlurs = 0;
+    wrap.addEventListener('blur', () => { onceBlurs += 1; }, { once: true });
+    native.dispatchEvent(new window.Event('blur'));
+    native.dispatchEvent(new window.Event('blur'));
+    assert.equal(onceBlurs, 1, 'a once listener still runs only once through its forward');
+    wrap.remove();
+  });
 });
 
 describe('guardInvalidSubmits() (R15, every Hunter form)', () => {
