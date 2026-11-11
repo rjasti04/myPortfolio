@@ -142,7 +142,8 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
-├── scripts/                     # build.mjs, CSP hash check, docs drift check, font vendoring, image helpers
+├── scripts/                     # build.mjs, CSP hash check, docs drift check, font vendoring, image helpers, broker labs & SQL queries
+│   ├── sqls/                    # Standalone operator SQL queries (activity.sql)
 │   └── tests/                   # Node suites for the build's caching contract
 ├── docs/                        # Documentation set (see index below)
 ├── assets/                      # Generator sources (icon, headshot, landing portrait, paint swipe) — deliberately outside the published web root
@@ -601,6 +602,11 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | `generate_app_tiles.py` | Re-render raster WebP preview tiles for app shelf items | Pillow |
 | `generate_resume.py` | Generate and check plain-text and PDF resume targets from `content/resume.json` (`npm run generate:resume`) | stdlib only |
 | `serve.py` | Local development HTTP server with dual static & API proxying | stdlib only |
+| `sqls/activity.sql` | Standalone operator SQL query for inspecting recent session counts and activity by IP | `psql` / SQL client |
+| `kafka-poc.ipynb` / `kafka-commands.md` | Standalone Kafka KRaft interactive lab notebook and Docker CLI cheatsheet | Jupyter, `kafka-python`, Docker |
+| `rabbitmq-poc.ipynb` / `rabbitmq-commands.md` | Standalone RabbitMQ AMQP interactive lab notebook and Docker CLI cheatsheet | Jupyter, `pika`, Docker |
+
+> `scripts/sqls/activity.sql` and `scripts/{kafka,rabbitmq}-{commands.md,poc.ipynb}` are intentional standalone operator and message-broker lab reference files. They are not wired into CI or runtime and must not be pruned as dead code.
 
 Fonts are self-hosted and subset so no third-party origin sits in the critical
 rendering path. `frontend/fonts.css` and `frontend/fonts/` are generated —
