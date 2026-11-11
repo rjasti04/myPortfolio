@@ -90,11 +90,13 @@ class Runner:
         *,
         browser_factory: Optional[Callable[[], Awaitable[Any]]] = None,
         adapter_for: Callable[[Optional[str]], Any] = adapters.adapter_for,
+        only_users: Optional[Any] = None,
     ):
         self.config = config
         self.session_factory = session_factory
         self.broker = broker
         self.adapter_for = adapter_for
+        self.only_users = only_users
         self._browser_factory = browser_factory or self._launch
         self._browser: Any = None
         self._last_ping = 0.0
@@ -458,6 +460,7 @@ async def _claim_application(runner: Runner) -> Optional[store.Job]:
     config = runner.config
     return await store.claim_next(
         runner.session_factory, config.worker_id, config.lease_seconds,
+        only_users=runner.only_users,
         consent_max_age=timedelta(days=config.consent_max_age_days),
     )
 

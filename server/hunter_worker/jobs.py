@@ -298,7 +298,10 @@ def _claim(kind: str):
         config = runner.config
         if not config.portal_automation_enabled:
             return None
-        return await store.claim_account(runner.session_factory, kind, config.worker_id, config.lease_seconds)
+        return await store.claim_account(
+            runner.session_factory, kind, config.worker_id, config.lease_seconds,
+            only_users=runner.only_users,
+        )
 
     return claim
 
