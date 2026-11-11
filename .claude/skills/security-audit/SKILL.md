@@ -30,7 +30,7 @@ them - live in `server/controllers/`, not next to the route.
 | Tier | Dependency | Guards |
 | :--- | :--- | :--- |
 | Account | `get_current_user` (`server/auth/dependencies.py`) | Anything reading or writing a user's own data |
-| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`), and every `/hunter` route (`require_superuser` on the router) |
+| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`), and every `/hunter` route on `hunter_routes.router` and the other Hunter routers (`require_superuser` on each router), except the two OAuth callbacks on `callback_router` (see below) |
 | Session capability | `require_session_access` (`server/auth/session_token.py`) | `PATCH /sessions/{id}/heartbeat`, `PATCH /sessions/{id}/end`, `GET /sessions/{id}`, `/events*` - an HMAC token issued once at session creation, because these exist to track anonymous visitors and cannot require a login |
 
 A new endpoint that touches user or session state must sit in one of these three.
@@ -54,6 +54,15 @@ is the exact bug `require_session_access` was introduced to close.
   (`enforce_free_message_limit`) before it takes a concurrency slot. It is still
   a second anonymous inference path, so treat any change that widens it as a
   cost-exposure change.
+- `GET /hunter/mail/oauth/google/callback` and
+  `GET /hunter/mail/oauth/microsoft/callback`, on `callback_router` in
+  `server/routes/hunter_routes.py`. The provider's redirect carries no bearer
+  token, so each is bound to the browser that started the flow instead: an
+  HttpOnly transaction cookie scoped to the callback path, a single-use state
+  burned with a compare-and-set, the PKCE verifier, and the account's own
+  verified address (`services/hunter/mail_connect.py`, `docs/SECURITY.md`
+  "Hunter"). A new route added to `callback_router` skips `require_superuser`,
+  so it needs the same binding or it does not belong there.
 
 **Secret Hygiene**: `JWT_SECRET` is never hardcoded and meets the 32-character
 minimum enforced by `server/config/settings.py`.
