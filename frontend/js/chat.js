@@ -512,7 +512,8 @@ export function initChat() {
     // surface is on top - a login form opened over the chat closes on its own
     // Escape, not both. The whole widget is the layer, so the toggle (the
     // visible close control, a sibling of the dialog) stays reachable; Tab is
-    // trapped in the dialog. A route change closes it without moving focus.
+    // trapped in the dialog. On a route change, renderSection dismisses it and
+    // moves focus into the new view in the same step.
     if (open) {
       pushLayer(widget || dialog, {
         trap: dialog,

@@ -194,6 +194,33 @@ export function dismissLayersOnNavigate() {
   for (const layer of layers.slice().reverse()) layer.onNavigate?.();
 }
 
+/**
+ * Return focus to `opener` if it can still take it: connected to the document
+ * and not inside an inert subtree (held down by another layer still on the
+ * stack, or inside a region that inerts itself such as the collapsed AI
+ * sidebar). Browsers ignore `.focus()` on an inert node, dropping focus to
+ * `<body>`; jsdom does not, which hid the bug in tests. When `opener` cannot
+ * take focus and a layer is still open, keep focus inside that top layer's
+ * trap instead.
+ */
+export function restoreFocus(opener) {
+  if (
+    opener &&
+    opener.isConnected !== false &&
+    typeof opener.focus === "function" &&
+    !(typeof opener.closest === "function" && opener.closest("[inert]"))
+  ) {
+    opener.focus();
+    return;
+  }
+  const top = layers.at(-1);
+  if (!top || top.el.contains(document.activeElement)) return;
+  const target = getFocusableElements(top.trap)[0] || top.trap;
+  if (target && typeof target.focus === "function") {
+    target.focus();
+  }
+}
+
 export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
   if (!modal) return;
   // Idempotent: the scroll lock is reference counted, so opening the same modal
@@ -227,7 +254,7 @@ export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
   }
 }
 
-export function closeModal(modal, { restoreFocus = true } = {}) {
+export function closeModal(modal, { restoreFocus: shouldRestoreFocus = true } = {}) {
   if (!modal || !modal.classList.contains("active")) return;
   modal.classList.remove("active");
   modal.setAttribute("aria-hidden", "true");
@@ -239,10 +266,7 @@ export function closeModal(modal, { restoreFocus = true } = {}) {
   const onClose = modalOnClose.get(modal);
   if (typeof onClose === "function") onClose();
 
-  if (restoreFocus) {
-    const focusReturn = modalFocusReturn.get(modal);
-    if (focusReturn && typeof focusReturn.focus === "function") {
-      focusReturn.focus();
-    }
+  if (shouldRestoreFocus) {
+    restoreFocus(modalFocusReturn.get(modal));
   }
 }

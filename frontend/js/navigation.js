@@ -6,6 +6,7 @@ import {
   lockBodyScroll,
   pushLayer,
   removeLayer,
+  restoreFocus,
   unlockBodyScroll,
 } from "./modal.js";
 import { onOnline, onOffline, isNetworkOnline } from "./utils.js";
@@ -225,6 +226,12 @@ function renderSection(target, afterRender) {
   window.AppLogic.setActiveSection(target, sections, navLinks);
   updateMobileNavActive(target);
   applyRouteMeta(target);
+  // Dismiss route-scoped layers (the chat widget) here rather than at the top
+  // of setActiveSection: back/forward and setActiveSection both pass through
+  // renderSection, and running it right before announceRoute closes the chat
+  // and moves focus into the incoming section in one synchronous step - even
+  // when startViewTransition defers the swap callback.
+  dismissLayersOnNavigate();
   announceRoute(target);
   afterRender?.();
 }
@@ -278,12 +285,6 @@ function transitionToSection(target, afterRender) {
 
 export function setActiveSection(target, { afterRender } = {}) {
   if (!target || !window.AppLogic?.setActiveSection) return;
-  // Here rather than in navigateToSection, because this is the one path every
-  // route takes: back and forward come through syncSectionWithHash and never
-  // call closeTransientUi. The chat is a page overlay, not part of a route, and
-  // left open it kept its scrim over a view it no longer belonged to - on /ai,
-  // which hides the widget, that was a scrim with nothing focusable under it.
-  dismissLayersOnNavigate();
   // Only from the views being left: the one that stays (a re-clicked link,
   // the skip link) would otherwise replay `section-enter` on a page already
   // showing.
@@ -670,9 +671,7 @@ export function initNavigation() {
         unlockBodyScroll();
         // Before the focus restore: the trigger has to be reachable again.
         removeLayer(overlay);
-        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
-          lastFocusedElement.focus();
-        }
+        restoreFocus(lastFocusedElement);
       } else {
         lastFocusedElement = document.activeElement;
         overlay.classList.add("active");

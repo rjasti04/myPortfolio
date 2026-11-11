@@ -269,6 +269,51 @@ describe('the layer stack (modal.js)', () => {
     assert.ok(modal.isTopLayer(b), 'a layer with no onNavigate stays open');
     modal.removeLayer(b);
   });
+
+  it('restoreFocus returns focus to a connected non-inert opener, or falls back to the top layer', () => {
+    const [a, b] = [$('a'), $('b')];
+    const pageBtn = $('page-btn');
+
+    // Non-LIFO close: A opened from pageBtn, then B opened from a-first.
+    // Closing A while B stays open leaves pageBtn inert under B, so focus
+    // must land inside B rather than on the inert pageBtn.
+    pageBtn.focus();
+    modal.openModal(a);
+    $('a-first').focus();
+    modal.openModal(b);
+    $('b-last').focus();
+    modal.closeModal(a);
+    assert.ok(modal.isTopLayer(b));
+    assert.notStrictEqual(document.activeElement, pageBtn, 'does not restore focus to the inert opener');
+    assert.strictEqual(document.activeElement, $('b-last'), 'leaves focus inside B when already inside it');
+    // When focus has left the top layer (e.g. blurred to <body>), restoreFocus
+    // brings it back to the top layer's first focusable element.
+    $('b-last').blur();
+    modal.restoreFocus(pageBtn);
+    assert.strictEqual(document.activeElement, $('b-first'), 'falls back to top layer first focusable when focus was outside B');
+    modal.closeModal(b, { restoreFocus: false });
+
+    // Detached opener while a layer is still open -> falls back to top layer without throwing.
+    const transient = document.createElement('button');
+    document.body.appendChild(transient);
+    transient.focus();
+    modal.openModal(a);
+    modal.openModal(b);
+    transient.remove();
+    document.activeElement?.blur?.();
+    modal.closeModal(a);
+    assert.strictEqual(document.activeElement, $('b-first'), 'detached opener falls back to top layer');
+    modal.closeModal(b, { restoreFocus: false });
+
+    // Opener inside a self-inerted region with no layer open -> leaves focus alone.
+    const selfInert = $('pre-inert');
+    const innerBtn = document.createElement('button');
+    selfInert.appendChild(innerBtn);
+    pageBtn.focus();
+    modal.restoreFocus(innerBtn);
+    assert.strictEqual(document.activeElement, pageBtn, 'inert opener with empty stack leaves focus untouched');
+    innerBtn.remove();
+  });
 });
 
 /* The SPA's own surfaces. A cut-down index.html: the same tree shape the stack
@@ -438,19 +483,47 @@ describe('the SPA surfaces on the stack', () => {
     assert.ok(!modal.hasOpenLayer());
   });
 
-  it('R8: a route change closes the chat, on setActiveSection and on back/forward', () => {
+  it('R8: a route change closes the chat and focuses the incoming section, on setActiveSection, back/forward, and deferred view transitions', () => {
+    // Boot sync has not run yet; the first setActiveSection marks routeSyncedOnce.
+    nav.setActiveSection('home');
+
     openChat();
+    $('chat-input').focus();
     nav.setActiveSection('ai');
     assert.ok(!chatOpen());
     assert.ok(!document.body.classList.contains('chat-open'));
     assert.ok(!widget().contains(document.activeElement), 'navigating focuses nothing in the chat');
+    assert.strictEqual(document.activeElement, $('ai'), 'direct navigation focuses the incoming section');
 
     openChat();
+    $('chat-input').focus();
     nav.syncSectionWithHash('#home');
     assert.strictEqual(activeSection(), 'home');
     assert.ok(!chatOpen());
     assert.ok(!document.body.classList.contains('chat-open'));
     assert.ok(!$('main-content').hasAttribute('inert'));
+    assert.strictEqual(document.activeElement, $('home'), 'hash sync focuses the incoming section');
+
+    // View transition path: startViewTransition defers its callback, so the
+    // chat stays open (and keeps focus) until the swap callback runs, then
+    // closes and moves focus to the incoming section in the same synchronous step.
+    openChat();
+    $('chat-input').focus();
+    let swapCallback = null;
+    document.startViewTransition = (cb) => {
+      swapCallback = cb;
+      return { finished: Promise.resolve() };
+    };
+    try {
+      nav.setActiveSection('about');
+      assert.ok(chatOpen(), 'chat remains open before the view-transition callback runs');
+      assert.strictEqual(document.activeElement, $('chat-input'), 'focus does not drop to <body> before the swap');
+      swapCallback();
+      assert.ok(!chatOpen(), 'swap callback dismisses the chat');
+      assert.strictEqual(document.activeElement, $('about'), 'swap callback focuses the incoming section immediately');
+    } finally {
+      delete document.startViewTransition;
+    }
   });
 
   it('R8: a layer without onNavigate survives a route change', () => {

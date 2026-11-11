@@ -590,7 +590,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,774 lines, lazy)
+### `chat.js` (2,775 lines, lazy)
 
 `export function initChat()` — one large initialiser driving **two surfaces**
 from the same state: the floating chat widget and the full-page `#ai` section.
@@ -883,7 +883,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (838 lines)
+### `navigation.js` (837 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -901,14 +901,17 @@ gestures between sections, and online/offline banners. `isModalOpen()` is
 hand-kept list of selectors that each new dialog had to be added to, so digit
 and other shortcuts stand down over any layer — the chat widget included.
 
-`setActiveSection()` calls `dismissLayersOnNavigate()` first, so every route
-change closes the layers that registered an `onNavigate` (the chat widget).
-Back and forward reach it through `syncSectionWithHash()`, so they are
-covered too.
+`renderSection()` calls `dismissLayersOnNavigate()` right before
+`announceRoute()`, so every route change closes the layers that registered an
+`onNavigate` (the chat widget) and moves focus into the incoming section in the
+same synchronous step — including when `startViewTransition` defers the swap
+callback. Back and forward reach it through `syncSectionWithHash()`, so they
+are covered too.
 
 The keyboard shortcuts overlay (`#keyboard-overlay`, toggled by `?`) is a
 layer: `toggleOverlay` pushes it with `onEscape: toggleOverlay` on open and
-removes it on close, keeping its own scroll lock and focus handling. Escape and
+removes it on close, keeping its own scroll lock and restoring focus through
+`restoreFocus` from `modal.js`. Escape and
 the Tab wrap come from the stack, which replaced the overlay's own Escape branch
 and a `Tab` listener whose `handleFocusTrap` arguments were swapped and so never
 trapped. `?` still toggles it, and is ignored while another layer is open.
@@ -951,13 +954,13 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (248 lines)
+### `modal.js` (272 lines)
 
 `openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
-`getFocusableElements(container)`, `handleFocusTrap(event, modal)`, and the
-layer stack: `pushLayer(el, {trap = el, onEscape, onNavigate})`,
-`removeLayer(el)`, `hasOpenLayer()`, `isTopLayer(el)`,
-`dismissLayersOnNavigate()`.
+`restoreFocus(opener)`, `getFocusableElements(container)`,
+`handleFocusTrap(event, modal)`, and the layer stack:
+`pushLayer(el, {trap = el, onEscape, onNavigate})`, `removeLayer(el)`,
+`hasOpenLayer()`, `isTopLayer(el)`, `dismissLayersOnNavigate()`.
 
 Focus trapping, focus return via a `WeakMap`, per-modal teardown callbacks, and
 a **reference-counted** body scroll lock — nested opens must not each stash
@@ -990,8 +993,13 @@ shortcuts overlay (`navigation.js`).
   An Escape that is already `defaultPrevented` — a surface inside the layer
   handled it first — is left alone.
 - **`dismissLayersOnNavigate()`** calls each layer's `onNavigate`, top first;
-  `setActiveSection` calls it on every route change. Layers without one are
-  untouched.
+  `renderSection` calls it on every route change right before `announceRoute`.
+  Layers without one are untouched.
+- **`restoreFocus(opener)`** focuses `opener` only when it is still connected
+  and not inside `[inert]`; otherwise, if a layer is still on the stack and
+  focus is not already inside it, it moves focus to that top layer's first
+  focusable element (or `trap` itself). Used by `closeModal` and the keyboard
+  overlay's close.
 
 `openModal` and `closeModal` are built on it with unchanged signatures:
 `openModal` takes the scroll lock and pushes the modal with an `onEscape` that
