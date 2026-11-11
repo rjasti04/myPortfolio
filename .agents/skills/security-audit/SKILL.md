@@ -30,7 +30,7 @@ them - live in `server/controllers/`, not next to the route.
 | Tier | Dependency | Guards |
 | :--- | :--- | :--- |
 | Account | `get_current_user` (`server/auth/dependencies.py`) | Anything reading or writing a user's own data |
-| Owner | `require_owner` (wraps `get_current_user`) | The four `/analytics/*` routes |
+| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`), and every `/hunter` route (`require_superuser` on the router) |
 | Session capability | `require_session_access` (`server/auth/session_token.py`) | `PATCH /sessions/{id}/heartbeat`, `PATCH /sessions/{id}/end`, `GET /sessions/{id}`, `/events*` - an HMAC token issued once at session creation, because these exist to track anonymous visitors and cannot require a login |
 
 A new endpoint that touches user or session state must sit in one of these three.
@@ -40,8 +40,9 @@ is the exact bug `require_session_access` was introduced to close.
 ### Deliberately unauthenticated
 
 - `POST /chat` (`get_optional_current_user`) and `POST /sessions`. Do **not** add
-  auth to these - it is a standing non-goal in `AGENTS.md`. The guard is the cost
-  budget and stream cap, not a login.
+  auth to these - it is a standing non-goal in `AGENTS.md`. The guard is the per-IP
+  chat rate limit, the free-message cap and the stream and concurrency caps, not
+  a login.
 - The account-recovery surface, which cannot require a token by definition:
   `/register`, `/verify-email`, `/resend-verification`, `/login`, `/refresh`,
   `/2fa/verify`, `/magic-link/request`, `/magic-link/verify`, `/forgot-password`,
