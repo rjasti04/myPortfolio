@@ -1194,19 +1194,21 @@ async def _workday_user(
         if not mine:
             return 0
         user = mine[0].user
-        for posting_id, outcome in checked:
-            if outcome == "gone":
-                await db.execute(
-                    update(HunterPosting)
-                    .where(HunterPosting.id == posting_id, HunterPosting.user_id == user.id,
-                           HunterPosting.closed_at.is_(None))
-                    .values(closed_at=now).execution_options(synchronize_session=False)
-                )
-            elif outcome == "ok":
-                await db.execute(
-                    update(HunterPosting).where(HunterPosting.id == posting_id, HunterPosting.user_id == user.id)
-                    .values(last_seen_at=now).execution_options(synchronize_session=False)
-                )
+        # Two statements for the whole recheck, not one per posting.
+        gone = [posting_id for posting_id, outcome in checked if outcome == "gone"]
+        seen = [posting_id for posting_id, outcome in checked if outcome == "ok"]
+        if gone:
+            await db.execute(
+                update(HunterPosting)
+                .where(HunterPosting.id.in_(gone), HunterPosting.user_id == user.id,
+                       HunterPosting.closed_at.is_(None))
+                .values(closed_at=now).execution_options(synchronize_session=False)
+            )
+        if seen:
+            await db.execute(
+                update(HunterPosting).where(HunterPosting.id.in_(seen), HunterPosting.user_id == user.id)
+                .values(last_seen_at=now).execution_options(synchronize_session=False)
+            )
         remaining, search_left = await _caps(db, mine, now)
         matched = set()
         for job, outcome, description in found:
