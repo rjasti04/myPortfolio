@@ -9,9 +9,8 @@ before it reaches storage or the reply, so nothing here is a script to read out
 in a real interview (R114). Completing a session is arithmetic, not a model
 call.
 
-At most `HUNTER_PREP_SESSIONS_PER_DAY` sessions are started per user per local
-day, counted from an audit row per start so deleting a session does not free a
-slot.
+There is no per-day limit on sessions (the 2026-10-26 spec removed it); each
+model call is recorded in the AI usage ledger.
 """
 
 import json
