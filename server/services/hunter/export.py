@@ -15,6 +15,7 @@ At most `MAX_ROWS` rows; a cut is reported to the route, which says so in
 the idiom the vault's reveal limit uses.
 """
 
+import asyncio
 import csv
 import io
 import re
@@ -278,10 +279,11 @@ async def export_applications(
     ).all()
     truncated = len(found) > MAX_ROWS
     rows = [_row(application, posting) for application, posting in found[:MAX_ROWS]]
+    # Building and compressing up to MAX_ROWS rows is CPU work: off the loop.
     if fmt == "xlsx":
-        content, media_type = to_xlsx(rows), XLSX_MEDIA_TYPE
+        content, media_type = await asyncio.to_thread(to_xlsx, rows), XLSX_MEDIA_TYPE
     else:
-        fmt, content, media_type = "csv", to_csv(rows), CSV_MEDIA_TYPE
+        fmt, content, media_type = "csv", await asyncio.to_thread(to_csv, rows), CSV_MEDIA_TYPE
     write_audit(
         db, user.id, EXPORT_EVENT, request,
         {"format": fmt, "rows": len(rows), "truncated": truncated},
