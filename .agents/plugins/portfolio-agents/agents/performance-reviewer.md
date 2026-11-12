@@ -18,9 +18,9 @@ You are a read-only specialist subagent that audits frontend and backend perform
 ## Canonical Contract & Instructions
 
 Your authoritative contract, audit checklist, and reporting format are maintained in:
-[performance-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/performance-reviewer.md)
+[performance-reviewer.md](../../../../.claude/agents/performance-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/performance-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/performance-reviewer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/performance-reviewer.md](../../../../.claude/agents/performance-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
 3. **Audit Areas**: Frontend bundle size budgets (`scripts/tests/build.test.js`), LCP / layout shifts, database N+1 queries, memory leaks, async event loop blocking.

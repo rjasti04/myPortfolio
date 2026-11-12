@@ -13,6 +13,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 # Every lifecycle event Claude Code dispatches a hook for, as the hooks
 # reference documents them (33 rows, in table order).
@@ -873,6 +874,232 @@ def check_plugins(errors):
             )
 
 
+# An MCP server is a tool an agent calls with whatever arguments it was talked
+# into, so every one in committed configuration is a reviewed decision - the
+# same shape as PERMITTED_PROJECT_PLUGINS above.
+#
+# A loopback URL needs no entry: it carries no credential and reaches only what
+# the developer already runs locally (Supabase's CLI stack serves MCP at
+# http://localhost:54321/mcp). Anything else - a `command`, an `npx -y` download,
+# a remote URL - has to be named here, with the reason beside it.
+#
+# This replaced a launcher that read DATABASE_URL out of .env and ran `npx -y
+# @modelcontextprotocol/server-postgres <url>`: an unpinned download of a
+# deprecated server whose read-only transaction a stacked query escapes, holding
+# the API's own credential on its command line. Nothing here would have noticed.
+PERMITTED_MCP_SERVERS: set[str] = set()
+
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# The keys MCP clients read a remote server's address from.
+MCP_URL_KEYS = ("serverUrl", "url", "httpUrl")
+# What else a loopback entry may carry. Not `headers`, `env` or `args`: each is
+# somewhere a token or a connection string ends up committed.
+MCP_HARMLESS_KEYS = {"type", "transport", "disabled", "description"}
+# Where the tools this repository has been opened with keep project MCP servers.
+MCP_CONFIG_FILES = [".mcp.json", ".vscode/mcp.json", ".cursor/mcp.json",
+                    ".amazonq/mcp.json", ".gemini/settings.json"]
+
+
+def mcp_config_files():
+    files = []
+    agents_dir = ROOT / ".agents"
+    if agents_dir.is_dir():
+        files.extend(sorted(agents_dir.rglob("mcp_config.json")))
+    for rel in MCP_CONFIG_FILES:
+        path = ROOT / rel
+        if path.exists():
+            files.append(path)
+    return files
+
+
+def check_mcp_servers(errors):
+    for path in mcp_config_files():
+        rel = path.relative_to(ROOT).as_posix()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as e:
+            errors.append(f"{rel} is invalid JSON: {e}")
+            continue
+        servers = data.get("mcpServers") if isinstance(data, dict) else None
+        if not isinstance(servers, dict):
+            # A settings file that happens to configure no server is not an error.
+            if path.name != "settings.json":
+                errors.append(f"{rel} has no 'mcpServers' object.")
+            continue
+        for name, spec in servers.items():
+            if name in PERMITTED_MCP_SERVERS:
+                continue
+            spec = spec if isinstance(spec, dict) else {}
+            # Every address the entry carries has to be loopback, not the first
+            # one found: which key a client reads when two are present is the
+            # client's business, and a remote `url` beside a local `serverUrl`
+            # would otherwise ride through.
+            urls = [spec[key] for key in MCP_URL_KEYS if key in spec]
+            hosts = [urlparse(u).hostname if isinstance(u, str) else None for u in urls]
+            extra = set(spec) - set(MCP_URL_KEYS) - MCP_HARMLESS_KEYS
+            if urls and all(h in LOOPBACK_HOSTS for h in hosts) and not extra:
+                continue
+            errors.append(
+                f"MCP server '{name}' in {rel} is neither a loopback URL nor in "
+                "PERMITTED_MCP_SERVERS. A server that runs a command or reaches a "
+                "remote host is a reviewed decision: add it to PERMITTED_MCP_SERVERS "
+                "in scripts/check_agent_config.py with the reason, pinned and without "
+                "a credential in its arguments."
+            )
+
+
+# `file://` and an absolute home directory name one machine. The ten Antigravity
+# plugin agents linked their contracts as file:///Users/<account>/myPortfolio/...,
+# which resolved for exactly one checkout and published a local account name.
+MACHINE_PATH = re.compile(r"file://|(?<![\w.~-])/(?:Users|home)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\")
+
+# Instructions and tool configuration an agent reads. .claude/intents, specs and
+# ecc/install-state.json are records, not instructions, and are left alone.
+AGENT_CONFIG_GLOBS = [
+    "AGENTS.md",
+    ".claude/CLAUDE.md",
+    ".claude/REVIEW.md",
+    ".claude/settings.json",
+    ".claude/agents/*.md",
+    ".claude/rules/*.md",
+    ".claude/skills/*/SKILL.md",
+    ".claude/templates/*.md",
+    ".agents/**/*.md",
+    ".agents/**/*.json",
+    ".agents/**/*.py",
+    ".antigravity/**/*.md",
+    ".codex/**/*.md",
+    ".amazonq/**/*.md",
+]
+
+
+def agent_config_files():
+    seen = {}
+    for pattern in AGENT_CONFIG_GLOBS:
+        for path in ROOT.glob(pattern):
+            if path.is_file():
+                seen[path] = None
+    return sorted(seen)
+
+
+def check_machine_paths(errors):
+    for path in agent_config_files():
+        rel = path.relative_to(ROOT).as_posix()
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for number, line in enumerate(text.splitlines(), 1):
+            if MACHINE_PATH.search(line):
+                errors.append(
+                    f"{rel}:{number} names one machine (a file:// URL or an absolute "
+                    "home-directory path). Use a path relative to the repository."
+                )
+                break
+
+    # The links those agents carry instead have to land on a real contract.
+    plugins_dir = ROOT / ".agents" / "plugins"
+    if plugins_dir.is_dir():
+        for agent_file in sorted(plugins_dir.glob("*/agents/*.md")):
+            rel = agent_file.relative_to(ROOT).as_posix()
+            text = agent_file.read_text(encoding="utf-8", errors="replace")
+            for target in re.findall(r"\]\(([^)\s]+\.md)\)", text):
+                if "://" in target:
+                    continue
+                if not (agent_file.parent / target).exists():
+                    errors.append(f"{rel} links to '{target}', which does not exist.")
+
+
+def check_antigravityignore(errors):
+    """.antigravityignore must not hide what .agents/ is built on, and must hide secrets.
+
+    `.claude/` was listed as "another AI tool's config", while .agents/rules links
+    into it, the plugin agents read their contracts from it and the guards read
+    .claude/hooks/. And only the exact name `.env` was ignored, so `.env.local` and
+    `.env.production` were ordinary files to Antigravity.
+    """
+    path = ROOT / ".antigravityignore"
+    if not path.exists():
+        return
+    entries = [
+        line.strip() for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    if any(e.strip("/") == ".claude" for e in entries):
+        errors.append(
+            ".antigravityignore ignores .claude/, which .agents/rules, the plugin "
+            "agents' contracts and the guards all read. Remove the entry."
+        )
+    if ".env*" not in entries:
+        errors.append(
+            ".antigravityignore must ignore every .env variant: add '.env*' followed "
+            "by '!.env.example'."
+        )
+    elif "!.env.example" not in entries or entries.index("!.env.example") < entries.index(".env*"):
+        errors.append(
+            ".antigravityignore ignores '.env*' and nothing carves the tracked "
+            ".env.example back out. Add '!.env.example' after it."
+        )
+
+
+SECRET_PATTERNS = ".claude/hooks/_secret_patterns.py"
+SHELL_RULES = ".claude/hooks/_shell_rules.py"
+SECRET_GUARD = ".claude/hooks/protect-secrets.py"
+# Which shared module each guard has to read. A guard that restates a rule
+# instead of importing it is the second implementation the first one drifts from:
+# Antigravity's own reading of `alembic upgrade` looked at the first word of the
+# command, and passed `timeout 60 alembic upgrade head`.
+SHARED_RULE_READERS = {
+    SECRET_GUARD: ["_secret_patterns"],
+    SHELL_RULES: ["_secret_patterns", "_bash_targets"],
+    ".claude/hooks/protect-bash-writes.py": ["_shell_rules"],
+    ".agents/hooks/pre_tool_guard.py": ["_secret_patterns", "_shell_rules"],
+}
+# Every Claude Code tool that puts text into a file.
+SECRET_GUARD_TOOLS = {"Write", "Edit", "NotebookEdit"}
+
+
+def check_secret_guard(errors):
+    """The credential guard holds on every write path, from one set of rules.
+
+    Claude Code's file tools, its Bash path and Antigravity's file edits and
+    shell are four call sites. That is the asymmetry
+    .claude/hooks/_bash_targets.py exists to close: a rule enforced on one path
+    and not the next is not enforced.
+    """
+    for shared in (SECRET_PATTERNS, SHELL_RULES):
+        if not (ROOT / shared).exists():
+            errors.append(f"{shared} is missing; the guards in both tools read their rules from it.")
+    for reader, modules in SHARED_RULE_READERS.items():
+        reader_path = ROOT / reader
+        if not reader_path.exists():
+            if reader != SHELL_RULES:
+                errors.append(f"{reader} is missing; it enforces the credential rules on its write path.")
+            continue
+        text = reader_path.read_text(encoding="utf-8")
+        for module in modules:
+            if module not in text:
+                errors.append(
+                    f"{reader} does not read {module}.py; its write path is unguarded "
+                    "or holds a second copy of the rule."
+                )
+
+    settings_file = ROOT / ".claude" / "settings.json"
+    try:
+        data = json.loads(settings_file.read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported it.
+    covered = set()
+    for item in data.get("hooks", {}).get("PreToolUse", []):
+        tools = {t for t in re.split(r"[|,\s]+", item.get("matcher", "")) if t}
+        if any(SECRET_GUARD in h.get("command", "") for h in item.get("hooks", [])):
+            covered |= tools
+    missing = sorted(SECRET_GUARD_TOOLS - covered)
+    if missing:
+        errors.append(
+            f"{SECRET_GUARD} is not registered under PreToolUse for {', '.join(missing)}; "
+            "a credential-shaped value can be written through "
+            f"{'that tool' if len(missing) == 1 else 'those tools'} unchecked."
+        )
+
+
 def main():
     errors = []
     check_entrypoint(errors)
@@ -891,6 +1118,10 @@ def main():
     check_plugins(errors)
     check_prohibited_config(errors)
     check_vendored_ecc(errors)
+    check_mcp_servers(errors)
+    check_machine_paths(errors)
+    check_antigravityignore(errors)
+    check_secret_guard(errors)
 
     if errors:
         print("Agent configuration check failed with errors:", file=sys.stderr)

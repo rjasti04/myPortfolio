@@ -21,10 +21,10 @@ You implement the frontend step the orchestrator assigned, to its spec, and hand
 ## Canonical Contract & Instructions
 
 Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[frontend-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/frontend-implementer.md)
+[frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/frontend-implementer.md) before making edits.
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md) before making edits.
 2. **Scope**: May edit `frontend/**` (JS modules, CSS tokens, HTML) and `scripts/tests/**`. Respect ADR-001 (vanilla ES modules) and ADR-016 (zero third-party assets in SPA).
 3. **Verification**: Run `npm run lint` and `npm test`. If touching inline scripts in `frontend/index.html`, run `python3 scripts/check_csp_hashes.py`.
 4. **Handoff**: Provide changed files, verification results, and deviations from spec.

@@ -32,6 +32,10 @@ Whenever a task involves adding or modifying database tables, columns, indexes, 
    PYTHONPATH=.. alembic downgrade -1
    PYTHONPATH=.. alembic upgrade head
    ```
+   `upgrade`, `downgrade` and `stamp` change whichever database `DATABASE_URL`
+   names, so a guard holds them for the owner: Claude Code asks before running
+   one, and Antigravity refuses and leaves it to the owner. The offline `--sql`
+   form only prints the SQL and runs without a prompt.
 
 ## 3. Verification Checklist
 - [ ] Exactly one migration head exists.

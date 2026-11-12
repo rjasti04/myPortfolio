@@ -18,9 +18,9 @@ You are a read-only specialist subagent that reviews frontend code, styles, and 
 ## Canonical Contract & Instructions
 
 Your authoritative contract, audit checklist, and reporting format are maintained in:
-[frontend-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/frontend-reviewer.md)
+[frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/frontend-reviewer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-reviewer.md](../../../../.claude/agents/frontend-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
 3. **Audit Areas**: Zero external asset egress (ADR-016), DOMPurify sanitization before innerHTML, WCAG 2.2 AA accessibility, CSS custom property usage.

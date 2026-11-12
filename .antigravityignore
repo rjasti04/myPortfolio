@@ -3,16 +3,20 @@ node_modules/
 venv/
 .venv/
 server/.venv/
-.env
 .git/
+
+# Secrets. Every variant, as in .gitignore; the example is the tracked reference.
+.env*
+!.env.example
 
 # Ignore build/dist folders
 dist/
 build/
 out/
 
-# Ignore other AI configs to avoid context confusion
-.claude/
+# Ignore other AI tools' stubs to avoid context confusion. .claude/ is not one of
+# them: .agents/rules links into it, the plugin agents read their contracts from
+# it, and the guards read .claude/hooks/.
 .amazonq/
 .codex/
 

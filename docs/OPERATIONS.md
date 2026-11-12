@@ -171,11 +171,12 @@ binary is pinned by version and sha256.
 
 ## Quality gates
 
-All five jobs in `ci.yml` run on every pull request, in parallel, and again on
-a push to `main` unless [`pr-check`](#when-main-runs-the-checks-again) shows the
-pull request's run already covered that tree. The deploy needs every one of them
-green, in one run or the other. Their job names are what branch protection
-matches, so they stay stable.
+All six jobs in `ci.yml` run on every pull request, in parallel. Five of them
+run again on a push to `main` unless [`pr-check`](#when-main-runs-the-checks-again)
+shows the pull request's run already covered that tree; `secret-scan` is the
+exception, pull requests only. The deploy needs the five green, in one run or
+the other. Their job names are what branch protection matches, so they stay
+stable.
 
 ### `agent-config-check` (5 min)
 
@@ -192,6 +193,45 @@ runs `shellcheck` over every `run:` block.
 `deploy.yml` does not run on pull requests. Without this job, a mistake in it
 would surface only after merge, as a push that runs nothing. Dependabot does not
 track the pin, so bump the version and checksum together.
+
+### `secret-scan` (8 min, pull requests only)
+
+`gitleaks dir . --config .gitleaks.toml --no-banner --redact --ignore-gitleaks-allow`
+over the checked-out tree. The agent guards (see `docs/SECURITY.md`, "Agent guardrails") stop an agent
+writing six vendor-prefixed credential shapes; this asks the same question of the
+whole tree, whoever wrote it, with gitleaks' full default rule set. `--redact`
+keeps a finding's value out of the log, which on a public repository is public,
+and the checkout sets `persist-credentials: false` so no token sits in
+`.git/config` for the scanner to walk past.
+
+- **Pull requests only** (`if: github.event_name == 'pull_request'`). A scan
+  after the merge cannot un-publish a credential, so the job is skipped when
+  `deploy.yml` calls `ci.yml` and is not on the deploy path.
+- **The pin.** gitleaks 8.30.1 is built from source with
+  `go install github.com/zricethezav/gitleaks/v8@v8.30.1` (Go ships on the hosted
+  runner; `GOTOOLCHAIN=auto` fetches the toolchain the module asks for). The Go
+  checksum database verifies every module, which is what pins it. Dependabot does
+  not see the version: bump `GITLEAKS_VERSION` in the job's `Install gitleaks`
+  step by hand.
+- **The allowlist.** `.gitleaks.toml` extends the default rules with a path
+  allowlist, each entry anchored at the repository root: the test directories
+  (`tests/`, `frontend/tests/`, `scripts/tests/`),
+  `scripts/rabbitmq-commands.md` (RabbitMQ's documented default login), the two
+  question-catalog JSON files, and `node_modules/`, `.venv/` and `dist/`, which
+  exist only in a local checkout.
+- **Locally**: install the same version
+  (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`) and run the job's
+  command from the repository root.
+
+A finding is a real credential until proven otherwise. **Rotate it first** - the
+pull request's branch is already public - then remove it from the tree and read
+it from the environment (`docs/CONFIGURATION.md`). A deliberate fake belongs
+under a test directory. An inline `gitleaks:allow` comment clears nothing - the
+job runs with `--ignore-gitleaks-allow` and the agent guards ignore it too, so no
+line can wave itself through. One reviewed exception elsewhere is its
+fingerprint, printed with the finding, in a committed `.gitleaksignore`; add a
+path to `.gitleaks.toml` only when the whole file is fakes, because a path
+exempts every future line in it.
 
 ### `frontend-check` (20 min, Node 22)
 

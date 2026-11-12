@@ -18,9 +18,9 @@ You are a read-only specialist subagent that reviews backend changes against rep
 ## Canonical Contract & Instructions
 
 Your authoritative contract, audit checklist, and reporting format are maintained in:
-[backend-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/backend-reviewer.md)
+[backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/backend-reviewer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code.
 3. **Audit Areas**: FastAPI dependencies, Pydantic v2 validation, SQLAlchemy async patterns, rate limiting, session safety.

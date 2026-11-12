@@ -1,0 +1,34 @@
+# gitleaks configuration for the `secret-scan` job in .github/workflows/ci.yml.
+#
+# The default rules, plus the paths below. Each one was a finding in the baseline
+# scan of 2026-11-12 (18 findings, none a credential) or is a directory that only
+# exists outside CI's clean checkout.
+#
+# The job runs with --ignore-gitleaks-allow, so a trailing `gitleaks:allow`
+# comment exempts nothing: an agent told its write was refused could otherwise
+# append one and pass the local guard and this scan together. One reviewed
+# exception is a fingerprint in a committed `.gitleaksignore` (gitleaks prints
+# the fingerprint with the finding). A path here exempts every future line in the
+# file, so it is for files that are fixtures through and through.
+title = "rjWebApp"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deliberate fakes, default-credential cheatsheets and identifier catalogs"
+paths = [
+  # Test suites: the log redactor's cases, the Hunter key vault's fixtures, reset
+  # tokens. Anchored at the repository root, and the same three directories
+  # .claude/hooks/_secret_patterns.py exempts: a `tests/` folder anywhere else is
+  # scanned.
+  '''^(tests|frontend/tests|scripts/tests)/''',
+  # RabbitMQ's documented guest:guest default, in a local-broker cheatsheet that
+  # AGENTS.md keeps outside the runtime on purpose.
+  '''^scripts/rabbitmq-commands\.md$''',
+  # Question catalogs: a JSON field named "key" holding an identifier.
+  '''^server/services/hunter/question_catalog\.json$''',
+  '''^\.claude/specs/[^/]+\.catalog\.json$''',
+  # Not in CI's checkout; listed so a local `gitleaks dir .` is usable.
+  '''^(node_modules|\.venv|server/\.venv|dist)/''',
+]

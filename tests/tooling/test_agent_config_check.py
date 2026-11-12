@@ -738,3 +738,297 @@ def test_mirror_drift_detects_missing_or_drifted_agents_rules(checker, tmp_path)
     assert any("Rule mirror drift detected" in e for e in errors)
 
 
+
+
+# --- MCP servers, machine paths, .antigravityignore, the secret guard ---------
+#
+# Four checks added with the 2026-11-12 audit. Each pins a defect the validator
+# had been green over: an MCP launcher that ran an unpinned download with the
+# API's database credential on its command line, plugin agents that linked to
+# one machine's home directory, an ignore file that hid the directory .agents/
+# is built on, and a credential guard that has to hold on three write paths.
+
+
+def write_mcp(tmp_path: Path, servers: dict, rel: str = ".agents/plugins/p/mcp_config.json") -> None:
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+
+
+MCP_REJECTED = [
+    ("a command", {"db": {"command": "python3", "args": ["launcher.py"]}}),
+    ("an unpinned npx download",
+     {"db": {"command": "npx", "args": ["-y", "some-mcp-server", "postgresql://u:p@db.example.com/x"]}}),
+    ("a remote URL", {"db": {"serverUrl": "https://mcp.example.com/mcp"}}),
+    ("a loopback URL that also runs a command",
+     {"db": {"serverUrl": "http://localhost:54321/mcp", "command": "sh"}}),
+    ("no transport at all", {"db": {}}),
+    ("a remote address beside a loopback one",
+     {"db": {"serverUrl": "http://localhost:54321/mcp", "url": "https://mcp.example.com/mcp"}}),
+    ("localhost as the userinfo of a remote host", {"db": {"serverUrl": "http://localhost@evil.example.com/mcp"}}),
+    ("localhost as a subdomain", {"db": {"serverUrl": "http://localhost.evil.example.com/mcp"}}),
+    ("an address that is not a string", {"db": {"serverUrl": ["http://localhost:54321/mcp"]}}),
+    # Somewhere a token or a connection string ends up committed.
+    ("headers on a loopback entry",
+     {"db": {"serverUrl": "http://localhost:54321/mcp", "headers": {"Authorization": "Bearer x"}}}),
+    ("env on a loopback entry", {"db": {"serverUrl": "http://localhost:54321/mcp", "env": {"DATABASE_URL": "x"}}}),
+    ("args on a loopback entry", {"db": {"url": "http://127.0.0.1:1/mcp", "args": ["--token", "x"]}}),
+]
+
+MCP_ACCEPTED = [
+    ("localhost", {"supabase-local": {"serverUrl": "http://localhost:54321/mcp"}}),
+    ("127.0.0.1 under the url key", {"local": {"url": "http://127.0.0.1:54321/mcp"}}),
+    ("the IPv6 loopback", {"local": {"serverUrl": "http://[::1]:54321/mcp"}}),
+    ("with a transport type", {"local": {"type": "http", "url": "http://localhost:54321/mcp"}}),
+]
+
+
+@pytest.mark.parametrize("label,servers", MCP_REJECTED, ids=[c[0] for c in MCP_REJECTED])
+def test_mcp_server_must_be_loopback_or_permitted(checker, tmp_path, label, servers):
+    write_mcp(tmp_path, servers)
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert len(errors) == 1 and "PERMITTED_MCP_SERVERS" in errors[0], label
+
+
+@pytest.mark.parametrize("label,servers", MCP_ACCEPTED, ids=[c[0] for c in MCP_ACCEPTED])
+def test_mcp_server_on_loopback_is_accepted(checker, tmp_path, label, servers):
+    write_mcp(tmp_path, servers)
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert errors == [], label
+
+
+def test_mcp_server_permitted_by_name_is_accepted(checker, tmp_path, monkeypatch):
+    write_mcp(tmp_path, {"db": {"command": "pinned-server", "args": ["--read-only"]}})
+    monkeypatch.setattr(checker, "PERMITTED_MCP_SERVERS", {"db"})
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert errors == []
+
+
+def test_mcp_server_in_a_root_mcp_json_is_checked_too(checker, tmp_path):
+    """Claude Code loads `.mcp.json` without asking in cloud and `-p` sessions."""
+    write_mcp(tmp_path, {"db": {"command": "npx", "args": ["-y", "x"]}}, rel=".mcp.json")
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert len(errors) == 1 and ".mcp.json" in errors[0]
+
+
+@pytest.mark.parametrize("rel", [".vscode/mcp.json", ".cursor/mcp.json", ".amazonq/mcp.json",
+                                 ".gemini/settings.json"])
+def test_mcp_server_in_another_tools_config_is_checked(checker, tmp_path, rel):
+    write_mcp(tmp_path, {"db": {"command": "npx", "args": ["-y", "x"]}}, rel=rel)
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert len(errors) == 1 and rel in errors[0]
+
+
+def test_mcp_server_check_ignores_a_settings_file_with_no_servers(checker, tmp_path):
+    target = tmp_path / ".gemini" / "settings.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"context": {"fileName": ["AGENTS.md"]}}), encoding="utf-8")
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert errors == []
+
+
+def test_mcp_server_file_that_is_not_json_is_an_error(checker, tmp_path):
+    target = tmp_path / ".agents" / "mcp_config.json"
+    target.parent.mkdir(parents=True)
+    target.write_text("{not json", encoding="utf-8")
+    errors = []
+    checker.check_mcp_servers(errors)
+    assert len(errors) == 1 and "invalid JSON" in errors[0]
+
+
+def test_mcp_server_check_passes_on_the_real_tree():
+    module = load_checker()
+    errors = []
+    module.check_mcp_servers(errors)
+    assert errors == []
+    assert not (ROOT / ".agents" / "scripts" / "run_postgres_mcp.py").exists()
+    servers = json.loads(
+        (ROOT / ".agents/plugins/portfolio-agents/mcp_config.json").read_text(encoding="utf-8")
+    )["mcpServers"]
+    assert servers == {"supabase-local": {"serverUrl": "http://localhost:54321/mcp"}}
+
+
+MACHINE_PATHS = [
+    ("a file URL", "[contract](file:///Users/someone/repo/.claude/agents/x.md)"),
+    ("a macOS home directory", "open /Users/someone/repo/.claude/agents/x.md first"),
+    ("a Linux home directory", "open /home/someone/repo/.claude/agents/x.md first"),
+    ("a Windows home directory", "open C:\\Users\\someone\\repo first"),
+]
+
+
+@pytest.mark.parametrize("label,text", MACHINE_PATHS, ids=[c[0] for c in MACHINE_PATHS])
+def test_agent_config_has_no_machine_paths(checker, tmp_path, label, text):
+    target = tmp_path / ".agents" / "rules" / "x.md"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"# rule\n\n{text}\n", encoding="utf-8")
+    errors = []
+    checker.check_machine_paths(errors)
+    assert len(errors) == 1 and ".agents/rules/x.md:3" in errors[0], label
+
+
+def test_agent_config_has_no_machine_paths_leaves_portable_paths_alone(checker, tmp_path):
+    """A tilde, a system path and a relative link name no particular machine."""
+    target = tmp_path / ".claude" / "agents" / "x-reviewer.md"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "~/claude-mods/rj-mods\n/opt/pw-browsers/chromium\nserver/.venv/bin/ruff\n"
+        "https://rjasti.com/home/page\n",
+        encoding="utf-8",
+    )
+    errors = []
+    checker.check_machine_paths(errors)
+    assert errors == []
+
+
+def test_plugin_agent_contract_links_resolve(checker, tmp_path):
+    agents = tmp_path / ".agents" / "plugins" / "p" / "agents"
+    agents.mkdir(parents=True)
+    contracts = tmp_path / ".claude" / "agents"
+    contracts.mkdir(parents=True)
+    (contracts / "verifier.md").write_text("# contract\n", encoding="utf-8")
+    (agents / "verifier.md").write_text(
+        "[ok](../../../../.claude/agents/verifier.md)\n"
+        "[gone](../../../../.claude/agents/missing-reviewer.md)\n"
+        "[web](https://example.com/guide.md)\n",
+        encoding="utf-8",
+    )
+    errors = []
+    checker.check_machine_paths(errors)
+    assert len(errors) == 1 and "missing-reviewer.md" in errors[0]
+
+
+def test_plugin_agent_contract_links_resolve_on_the_real_tree():
+    module = load_checker()
+    errors = []
+    module.check_machine_paths(errors)
+    assert errors == []
+    agents = sorted((ROOT / ".agents/plugins/portfolio-agents/agents").glob("*.md"))
+    assert len(agents) == 10
+    for agent in agents:
+        assert f"../../../../.claude/agents/{agent.name}" in agent.read_text(encoding="utf-8")
+
+
+def antigravityignore_errors(checker, tmp_path: Path, body: str) -> list[str]:
+    (tmp_path / ".antigravityignore").write_text(body, encoding="utf-8")
+    errors = []
+    checker.check_antigravityignore(errors)
+    return errors
+
+
+def test_antigravityignore_must_not_hide_claude(checker, tmp_path):
+    errors = antigravityignore_errors(checker, tmp_path, ".env*\n!.env.example\n.claude/\n")
+    assert len(errors) == 1 and ".claude/" in errors[0]
+
+
+def test_antigravityignore_must_cover_every_env_variant(checker, tmp_path):
+    errors = antigravityignore_errors(checker, tmp_path, "# secrets\n.env\n")
+    assert len(errors) == 1 and "'.env*'" in errors[0]
+
+
+@pytest.mark.parametrize("body", [".env*\n", "!.env.example\n.env*\n"],
+                         ids=["no negation", "negation listed first"])
+def test_antigravityignore_must_carve_the_example_back_out(checker, tmp_path, body):
+    errors = antigravityignore_errors(checker, tmp_path, body)
+    assert len(errors) == 1 and "!.env.example" in errors[0]
+
+
+def test_antigravityignore_accepts_the_shape_the_repo_uses(checker, tmp_path):
+    assert antigravityignore_errors(
+        checker, tmp_path, "node_modules/\n\n# Secrets\n.env*\n!.env.example\n.amazonq/\n.codex/\n"
+    ) == []
+    module = load_checker()
+    errors = []
+    module.check_antigravityignore(errors)
+    assert errors == []
+
+
+def write_secret_guard_tree(tmp_path: Path, matchers: tuple[str, ...] = ("Write|Edit", "NotebookEdit"),
+                            registered: bool = True) -> None:
+    """The shared modules, their readers and the registrations check_secret_guard looks for."""
+    hooks = tmp_path / ".claude" / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "_secret_patterns.py").write_text("PATTERNS = []\n", encoding="utf-8")
+    (hooks / "_shell_rules.py").write_text(
+        "from _bash_targets import parse\nfrom _secret_patterns import scan\n", encoding="utf-8")
+    (hooks / "protect-secrets.py").write_text("from _secret_patterns import scan\n", encoding="utf-8")
+    (hooks / "protect-bash-writes.py").write_text("from _shell_rules import live_migration\n", encoding="utf-8")
+    agents_hooks = tmp_path / ".agents" / "hooks"
+    agents_hooks.mkdir(parents=True, exist_ok=True)
+    (agents_hooks / "pre_tool_guard.py").write_text(
+        'load_shared(root, "_secret_patterns")\nload_shared(root, "_shell_rules")\n', encoding="utf-8")
+    command = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/protect-secrets.py' if registered else "true"
+    (tmp_path / ".claude" / "settings.json").write_text(
+        json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
+            for matcher in matchers
+        ]}}),
+        encoding="utf-8",
+    )
+
+
+def test_secret_guard_is_wired_on_the_real_tree():
+    module = load_checker()
+    errors = []
+    module.check_secret_guard(errors)
+    assert errors == []
+
+
+def test_secret_guard_wiring_accepts_a_complete_tree(checker, tmp_path):
+    write_secret_guard_tree(tmp_path)
+    errors = []
+    checker.check_secret_guard(errors)
+    assert errors == []
+
+
+def test_secret_guard_must_be_registered(checker, tmp_path):
+    write_secret_guard_tree(tmp_path, registered=False)
+    errors = []
+    checker.check_secret_guard(errors)
+    assert len(errors) == 1 and "not registered" in errors[0]
+    assert all(tool in errors[0] for tool in ("Write", "Edit", "NotebookEdit"))
+
+
+@pytest.mark.parametrize("matchers,missing", [
+    (("Write", "NotebookEdit"), "Edit"),
+    (("Edit", "NotebookEdit"), "Write"),
+    (("Write|Edit",), "NotebookEdit"),
+    (("Bash|PowerShell",), "Edit, NotebookEdit, Write"),
+])
+def test_secret_guard_must_cover_every_tool_that_writes_a_file(checker, tmp_path, matchers, missing):
+    """One tool name short is the asymmetry _bash_targets.py was written to close:
+    a notebook cell was a way to write a key into a tracked file unchecked."""
+    write_secret_guard_tree(tmp_path, matchers=matchers)
+    errors = []
+    checker.check_secret_guard(errors)
+    assert len(errors) == 1 and f"for {missing};" in errors[0]
+
+
+@pytest.mark.parametrize("reader,module", [
+    (".claude/hooks/protect-secrets.py", "_secret_patterns"),
+    (".claude/hooks/protect-bash-writes.py", "_shell_rules"),
+    (".agents/hooks/pre_tool_guard.py", "_shell_rules"),
+    (".claude/hooks/_shell_rules.py", "_secret_patterns"),
+])
+def test_secret_guard_readers_must_share_the_rules(checker, tmp_path, reader, module):
+    """A guard that restates a rule is the second implementation the first drifts from."""
+    write_secret_guard_tree(tmp_path)
+    target = tmp_path / reader
+    target.write_text(target.read_text(encoding="utf-8").replace(module, "my_own_copy"), encoding="utf-8")
+    errors = []
+    checker.check_secret_guard(errors)
+    assert len(errors) == 1 and reader in errors[0] and f"{module}.py" in errors[0]
+
+
+@pytest.mark.parametrize("shared", ["_secret_patterns.py", "_shell_rules.py"])
+def test_secret_guard_needs_its_shared_modules(checker, tmp_path, shared):
+    write_secret_guard_tree(tmp_path)
+    (tmp_path / ".claude" / "hooks" / shared).unlink()
+    errors = []
+    checker.check_secret_guard(errors)
+    assert len(errors) == 1 and f"{shared} is missing" in errors[0]

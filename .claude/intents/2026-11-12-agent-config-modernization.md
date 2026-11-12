@@ -1,0 +1,151 @@
+# Intent: Agent Configuration Modernization (Claude Code + Antigravity)
+
+**Status**: Active (`2026-11-12`) - phase 1 of 5 delivered; phases 2-5 not started
+
+## Goal
+
+Make the agent configuration correct and safe for the two tools the owner uses,
+Claude Code and Google Antigravity, from one source of truth. The audit of
+2026-11-12 found the Claude Code side mature and the cross-tool side partly broken:
+an MCP launcher that hands an agent the API's database credentials through an
+unpinned, deprecated package; plugin agents that link to one machine's home
+directory; an ignore file that hides the directory those agents read; and three
+guard gaps (schema migrations, credential-shaped content, formatting) that are
+enforced by prose or not at all. This initiative closes them in five phases, each
+shippable alone.
+
+## Scope
+
+- **Phase 1 - Safety (this delivery)**
+  - Replace the Postgres MCP launcher with Supabase's own local MCP endpoint.
+  - Repo-relative contract links in the ten Antigravity plugin agents.
+  - `.antigravityignore`: stop hiding `.claude/`; cover every `.env` variant.
+  - A confirmation before an agent migrates a live database (`alembic upgrade`,
+    `downgrade`, `stamp`).
+  - Secret scanning: a pre-write guard in both tools and a pinned gitleaks job in CI.
+  - `scripts/check_agent_config.py` and `tests/tooling/` hold each of the above.
+- **Phase 2 - Prettier baseline**: `.prettierrc.json` (`printWidth: 120`), a scoped
+  `.prettierignore`, one mechanical reformat as its own pull request, `format:check`
+  in CI and a check-only step in both tools' post-edit hooks.
+- **Phase 3 - Single source of truth**: tool-neutral `AGENTS.md`; Claude-only
+  mechanics behind the import in `.claude/CLAUDE.md`; rules carrying both `paths:`
+  and Antigravity's `trigger:`/`globs:`; per-item symlinks for portable skills; the
+  Antigravity guard importing the shared shell parser; dead stubs removed.
+- **Phase 4 - Hygiene**: stale path references, `Read` deny rules for locks and
+  vendored code, an archive folder plus `.ignore` for finished intents and specs, a
+  narrower design-system rule, `REVIEW.md` at the repository root.
+- **Phase 5 - SDLC additions**: `test-authoring` and `ci-cd` skills, a read-only
+  `impact-reviewer`, a plan-before-edit gate, a `security-reviewer` gate.
+
+Phases 2-5 are recorded here so the pair is updated, not replaced, when each
+starts. Their requirements are added to the spec at that point.
+
+## Decisions
+
+1. **Supabase's MCP endpoint replaces the launcher; it is not pinned and kept.**
+   `@modelcontextprotocol/server-postgres` was deprecated and archived in July 2025
+   and its read-only transaction can be escaped with a stacked query, with no patch.
+   Pinning a version would pin the defect. The local CLI stack already serves MCP at
+   `http://localhost:54321/mcp`, so the committed entry needs no credential, no
+   `.env` parsing and no package download. *Rejected*: a dedicated read-only role
+   plus a third-party Postgres MCP package - more moving parts and a new dependency
+   to trust. The hosted, read-only endpoint is documented for the owner's user-level
+   config and not committed, so the project ref stays out of a public repository.
+2. **Migrations are confirmed, not blocked, in Claude Code.** The guard returns a
+   `PreToolUse` `ask` decision for `alembic upgrade|downgrade|stamp` unless the
+   command is the offline `--sql` form. *Rejected*: a `permissions.ask` rule - its
+   glob would also match `grep "alembic upgrade"` and commit messages; and a
+   localhost-only check that parses `.env` - it must mirror how alembic resolves
+   its URL and fails open when that drifts. Antigravity has no documented `ask`
+   decision, so its guard denies with a reason and the owner runs the command.
+3. **One set of rules, read by every guard.** `.claude/hooks/_secret_patterns.py`
+   holds the credential shapes and `.claude/hooks/_shell_rules.py` holds what a
+   shell command is asked (does it migrate, does it keep or publish a credential,
+   does it touch a secret file). Claude Code's guards and Antigravity's import
+   both, as `spa-egress.json` is already shared. Only prefix-identifiable formats
+   are matched, so there is no entropy heuristic to tune. Test directories are the
+   one exemption. *Rejected*: an inline `gitleaks:allow` marker - the first draft
+   honoured it and named it in the refusal, and the security review showed that
+   this teaches an agent to append the comment and pass the guard and the CI scan
+   together. *Rejected*: a second implementation in the Antigravity guard - the
+   first draft had one, reading the first word of the command, and it passed
+   `timeout 60 alembic upgrade head`.
+4. **gitleaks is built with `go install` at a pinned version.** Release downloads
+   could not be reached from the authoring session, so a checksum for the release
+   archive could not be read or verified. `go install module@version` is held to the
+   Go checksum database, and the binary validated locally is the one CI builds.
+   The job runs on pull requests only: a scan after the merge cannot un-publish a
+   credential, and gating the deploy on a third-party module proxy buys nothing.
+   It runs with `--ignore-gitleaks-allow`; a reviewed exception is a fingerprint
+   in `.gitleaksignore` or a path in `.gitleaks.toml`.
+5. **`.antigravityignore` keeps its role as a context boundary** for the other
+   tools' stubs (`.amazonq/`, `.codex/`) but no longer lists `.claude/`: the rule
+   symlinks, the plugin agents' contracts, the mirrored skills' templates and the
+   egress allowlist all live there.
+
+## Assumptions
+
+- Antigravity accepts `serverUrl` for a remote MCP server in a plugin's
+  `mcp_config.json`. This comes from migration guides, not from the official page,
+  which was unreachable; the owner confirms it in the smoke check below.
+- Antigravity's `.antigravityignore` uses gitignore syntax, including `!` negation.
+- The owner's local database is the Supabase CLI stack described in
+  `docs/COMMANDS.md`.
+- Owner smoke check after merge (cannot be run from a cloud session): the
+  `supabase-local` server lists in Antigravity with `supabase start` running; a
+  plugin agent opens its contract; writing a line containing an AWS-style key id
+  into `server/` is refused; `alembic upgrade head` is refused with the reason text.
+
+## 1. Problem & Persona Context
+- **Target Persona Priority**:
+  - [ ] 1. Visitor / Recruiter (Priority: First paint, mobile responsiveness, accessibility, intuitive UX)
+  - [x] 2. Portfolio as a Work Sample (Priority: Architectural discipline, vanilla ES modules, clean code)
+  - [x] 3. Owner (Priority: Analytics dashboard, Bedrock chat demo, personal utility)
+- **Problem Statement**:
+  1. `.agents/scripts/run_postgres_mcp.py` reads `DATABASE_URL` from `.env` and runs
+     `npx -y @modelcontextprotocol/server-postgres <url>`: an unpinned download of a
+     deprecated server whose read-only guarantee is broken, with the credential on
+     the process command line. Nothing documents or validates it.
+  2. All ten `.agents/plugins/portfolio-agents/agents/*.md` link their contract as
+     `file:///Users/<account>/myPortfolio/...`, which resolves on one machine.
+  3. `.antigravityignore` ignores `.claude/`, which `.agents/` depends on, and only
+     the exact name `.env`.
+  4. `alembic upgrade` and `downgrade` are refused to read-only agents only. The
+     main session and `backend-implementer` migrate whichever database `.env` names.
+  5. Nothing checks written content or commits for credentials. The hooks block
+     reading `.env`; CI audits dependencies and lints workflows.
+
+## 2. Constraints & Non-Goals
+- **Inviolable Constraints**:
+  - ADR-001: Pure vanilla ES modules. No frameworks (React, Vue, etc.) or component abstractions.
+  - ADR-016: Zero third-party asset requests. All scripts, fonts, and stylesheets must remain local/self-hosted.
+  - ADR-023: Client cannot dictate model ID, system prompt, or token ceilings.
+  - ADR-021: dependency pins stay hash-verified; no new unpinned executable in CI.
+  - `docs/ECC.md`: no fourth vendored skill and no third-party hook.
+- **Explicit Non-Goals**:
+  - Codex, Gemini CLI or Amazon Q support beyond what exists (owner decision).
+  - Any change to application runtime code under `frontend/` or `server/`.
+  - Python formatting (`ruff format`).
+  - Giving Claude Code the database MCP server (`.mcp.json`).
+  - Scanning git history for credentials; the CI job scans the tree.
+
+## 3. Impacted Layer Matrix & Quality Gates
+Determine impacted layers and execute matching quality gates:
+
+- [ ] **Frontend**: None (`frontend/` untouched)
+- [x] **Backend**: `ruff check server tests` && `PYTHONPATH=. pytest` (tooling tests under `tests/tooling/`)
+- [ ] **Database**: None (`server/models/` and `server/alembic/` untouched)
+- [x] **Docs / Hashes**: `python3 scripts/check_agent_config.py` && `python3 scripts/check_docs.py`
+- [x] **CI**: `actionlint` over `.github/workflows/`; `gitleaks dir` over a clean export of the tree
+
+## 4. Risks & Mitigations
+- **Performance / Asset Size Impact**: None on the shipped bundle. One more
+  `PreToolUse` process per Write/Edit (a stdlib Python script, no subprocess).
+- **API Cost / Rate Limits**: None.
+- **Security / Authentication**: This is the subject. A guard that is too eager is
+  switched off by the first person it annoys, so every new refusal has an "allowed"
+  counterpart in the tests (searching for a fake key, the `--sql` migration form,
+  test fixtures). The secret guard never echoes the value it matched.
+- **CI**: a false positive in the new job would redden pull requests. The baseline
+  scan's 18 findings are all fixtures or catalog identifiers and are allowlisted by
+  path in `.gitleaks.toml`; the job does not run on the deploy path.
