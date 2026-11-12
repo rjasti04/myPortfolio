@@ -3872,6 +3872,22 @@ body.dark-theme .home-portrait picture {
   overflow-wrap: anywhere;
 }
 
+/* ── Hold the plain name until it has been split ──
+   The <h1> is in the markup as plain text, so it painted first; hero-title.js
+   then replaced it with `.hero-char` spans at opacity 0 and rolled them in -
+   the name visible, blank, then visible again. Slow first loads (an iPad
+   parsing the bundle) widen that window to hundreds of ms. The script adds
+   `.is-split` on every path out, so this only ever holds the name for the
+   gap before it runs.
+
+   Same deadline as `.hero-char`: if the module never runs the name is revealed
+   from CSS alone at 1.5s. `.js-enabled` is set by the inline head script, so
+   without JS this does not match and the name just shows. */
+.js-enabled .home-name:not(.is-split) {
+  opacity: 0;
+  animation: hero-char-failsafe 0s linear 1.5s forwards;
+}
+
 /* ── No glow behind the name on the light theme ──
    `.hero-char` carries `drop-shadow(0 0 18px var(--accent-soft))` at rest, and
    --accent-soft is 0.15 alpha citron on this ground against 0.20 on the dark

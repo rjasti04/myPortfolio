@@ -24,14 +24,22 @@ export function initHeroTitle() {
   const element = document.querySelector(HERO_TITLE_SELECTOR);
   if (!element) return;
 
+  // `.is-split` is what lifts the CSS hold on the name (`.home-name:not(.is-split)`):
+  // until this runs the plain <h1> would paint, then be blanked by the
+  // tokenising below and roll in again - the name appearing twice. Every path
+  // out of here sets it; a throw in between is covered by the CSS deadline.
   const originalText = element.textContent.trim();
-  if (!originalText) return;
+  if (!originalText) {
+    element.classList.add("is-split");
+    return;
+  }
 
   // Immediate accessible label
   element.setAttribute("aria-label", originalText);
 
   // If reduced motion is preferred, keep simple layout without transforms
   if (prefersReducedMotion.matches) {
+    element.classList.add("is-split");
     return;
   }
 
@@ -75,7 +83,8 @@ export function initHeroTitle() {
     element.appendChild(wordContainer);
   });
 
-  element.setAttribute("data-text", originalText);
+  // The characters now stand in for the plain text, and start at opacity 0.
+  element.classList.add("is-split");
 
   // Start kinetic entrance animation once font rendering is ready
   const startKineticEntrance = () => {
