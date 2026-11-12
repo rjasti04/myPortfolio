@@ -1,0 +1,230 @@
+"""CI's `secret-scan` job and `.gitleaks.toml` keep their shape, and the tree stays clean.
+
+The job is four lines of YAML that are easy to weaken without anyone noticing: an
+`@latest` instead of a version, a dropped `--redact` on a public repository, an
+allowlist path widened until it exempts real configuration. The static cases
+below hold those lines and always run.
+
+gitleaks and actionlint are Go binaries, not Python dependencies, so the cases
+that run them are skipped where neither `GITLEAKS_BIN`/`ACTIONLINT_BIN` nor PATH
+finds one - the backend job in CI among them, where the `secret-scan` and
+`workflow-lint` jobs are the runs that count. Locally, and for a read-only agent
+that may run `pytest` but not an arbitrary binary, they are how the same checks
+are run:
+
+    GITLEAKS_BIN=/path/to/gitleaks PYTHONPATH=. pytest tests/tooling/test_secret_scan_config.py -rs
+
+The planted credential is assembled at run time, as in test_secret_guard.py.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / ".gitleaks.toml"
+WORKFLOW = ROOT / ".github/workflows/ci.yml"
+
+# An access key id and a secret key of the shapes gitleaks' AWS rules match.
+PLANTED_ID = "AK" + "IA" + "QX7RBLMSZVTN3KWD"
+PLANTED_SECRET = "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYzT3qkLmN9v"
+
+
+def binary(env_name: str, name: str) -> str:
+    found = os.environ.get(env_name) or shutil.which(name)
+    if not found:
+        pytest.skip(f"no {name} binary: set {env_name} or put {name} on PATH")
+    return found
+
+
+def job_block() -> str:
+    """The `secret-scan` job's text, up to the next job."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    match = re.search(r"^  secret-scan:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text, re.M | re.S)
+    assert match, "ci.yml has no secret-scan job"
+    return match.group(1)
+
+
+def allowlist_paths() -> list[re.Pattern[str]]:
+    data = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    return [re.compile(p) for entry in data["allowlists"] for p in entry.get("paths", [])]
+
+
+# --- the configuration -----------------------------------------------------------
+
+
+def test_config_extends_the_default_rules() -> None:
+    """Without `useDefault` a config file *replaces* gitleaks' rules with its own,
+    and this one defines none: the scan would pass on anything."""
+    data = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    assert data["extend"]["useDefault"] is True
+    assert "rules" not in data
+    assert allowlist_paths(), "the allowlist is empty; the baseline fixtures would fail the job"
+
+
+EXEMPT = [
+    "tests/backend/hunter_helpers.py",
+    "tests/tooling/test_secret_guard.py",
+    "frontend/tests/auth-reset-password.test.js",
+    "scripts/tests/build.test.js",
+    "scripts/rabbitmq-commands.md",
+    "server/services/hunter/question_catalog.json",
+    ".claude/specs/2026-10-03-hunter.catalog.json",
+    "node_modules/some-package/index.js",
+    "server/.venv/lib/python3.11/site-packages/x.py",
+    "dist/assets/app.js",
+]
+
+SCANNED = [
+    "server/main.py",
+    "server/config/settings.py",
+    "server/services/hunter/job_search_api.py",
+    "server/services/hunter/portal_vendors.py",
+    "frontend/js/chat.js",
+    "frontend/js/latests.js",
+    "docs/SECURITY.md",
+    "README.md",
+    ".env.example",
+    ".github/workflows/deploy.yml",
+    "scripts/kafka-commands.md",
+    "scripts/seed_mock_data.py",
+    ".claude/specs/2026-11-12-agent-config-modernization.md",
+    ".claude/specs/routine/20261109/x.catalog.json",
+    ".claude/settings.json",
+    # Anchored at the root: the same directory names deeper in the tree are scanned.
+    "server/tests/fixtures/settings.py",
+    "extension/hunter/dist/background.js",
+    "frontend/node_modules/x/index.js",
+    "docs/scripts/rabbitmq-commands.md",
+]
+
+
+@pytest.mark.parametrize("path", EXEMPT)
+def test_allowlist_covers_the_fixtures_it_names(path: str) -> None:
+    assert any(p.search(path) for p in allowlist_paths()), f"{path} would be scanned"
+
+
+@pytest.mark.parametrize("path", SCANNED)
+def test_allowlist_exempts_nothing_else(path: str) -> None:
+    """A path is the bluntest exemption there is: it covers every future line in
+    the file. None of them may reach source, configuration or documentation."""
+    matched = [p.pattern for p in allowlist_paths() if p.search(path)]
+    assert not matched, f"{path} is exempted by {matched}"
+
+
+# --- the job -------------------------------------------------------------------------
+
+
+def test_job_runs_on_pull_requests_only() -> None:
+    """Not on deploy.yml's `workflow_call`: a scan after the merge cannot un-publish
+    a credential, and the deploy would wait on a module proxy for nothing."""
+    assert "if: github.event_name == 'pull_request'" in job_block()
+
+
+def test_job_pins_gitleaks_to_an_exact_version() -> None:
+    block = job_block()
+    assert re.search(r"GITLEAKS_VERSION: \d+\.\d+\.\d+\n", block)
+    assert 'go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}"' in block
+    assert "@latest" not in block
+
+
+def test_job_redacts_findings_and_keeps_no_token() -> None:
+    """The log of a public repository is public, so a finding's value stays out of
+    it, and the checkout leaves no credential in .git/config."""
+    block = job_block()
+    scan = next(line for line in block.splitlines() if "gitleaks\" dir" in line)
+    assert "--redact" in scan
+    assert "--config .gitleaks.toml" in scan
+    assert "persist-credentials: false" in block
+
+
+def test_job_ignores_inline_allow_comments() -> None:
+    """With `gitleaks:allow` honoured, any one line can wave itself through, and an
+    agent told its write was refused has every reason to try. A reviewed exception
+    is a fingerprint in .gitleaksignore or a path in .gitleaks.toml."""
+    scan = next(line for line in job_block().splitlines() if "gitleaks\" dir" in line)
+    assert "--ignore-gitleaks-allow" in scan
+
+
+# --- the scanner, where one is installed ----------------------------------------------
+
+
+def export_tree(destination: Path) -> None:
+    """What CI's checkout holds: tracked files plus new ones, nothing ignored."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT, capture_output=True, check=True,
+    ).stdout.decode("utf-8").split("\0")
+    for rel in filter(None, listed):
+        source = ROOT / rel
+        if not source.is_symlink() and not source.is_file():
+            continue  # deleted in the working tree
+        target = destination / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
+def scan(gitleaks: str, tree: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [gitleaks, "dir", ".", "--config", ".gitleaks.toml", "--no-banner", "--redact",
+         "--ignore-gitleaks-allow"],
+        cwd=tree, capture_output=True, text=True,
+    )
+
+
+def test_the_tree_is_clean_under_the_config(tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    export_tree(tmp_path)
+    result = scan(gitleaks, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_planted_credential_fails_the_scan_without_being_printed(tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")
+    planted = tmp_path / "server" / "config"
+    planted.mkdir(parents=True)
+    (planted / "leak.py").write_text(
+        f'aws_access_key_id = "{PLANTED_ID}"\naws_secret_access_key = "{PLANTED_SECRET}"\n',
+        encoding="utf-8",
+    )
+    result = scan(gitleaks, tmp_path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert PLANTED_ID not in result.stdout + result.stderr
+    assert PLANTED_SECRET not in result.stdout + result.stderr
+
+
+def test_an_inline_allow_comment_does_not_clear_a_finding(tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")
+    (tmp_path / "settings.py").write_text(
+        f'aws_access_key_id = "{PLANTED_ID}"  # gitleaks:allow\n'
+        f'aws_secret_access_key = "{PLANTED_SECRET}"  # gitleaks:allow\n',
+        encoding="utf-8",
+    )
+    assert scan(gitleaks, tmp_path).returncode == 1
+
+
+def test_the_same_credential_under_tests_is_allowlisted(tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")
+    fixtures = tmp_path / "tests" / "backend"
+    fixtures.mkdir(parents=True)
+    (fixtures / "fixture.py").write_text(
+        f'aws_access_key_id = "{PLANTED_ID}"\naws_secret_access_key = "{PLANTED_SECRET}"\n',
+        encoding="utf-8",
+    )
+    assert scan(gitleaks, tmp_path).returncode == 0
+
+
+def test_workflows_pass_actionlint() -> None:
+    actionlint = binary("ACTIONLINT_BIN", "actionlint")
+    result = subprocess.run([actionlint, "-no-color"], cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

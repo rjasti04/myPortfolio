@@ -582,6 +582,58 @@ still works while production always gets it.
 
 ---
 
+## Agent guardrails
+
+Coding agents (Claude Code under `.claude/`, Antigravity under `.agents/`) run
+with the repository's `.env` on disk. These hooks hold the line around it;
+`scripts/check_agent_config.py` fails CI if any of the wiring goes missing.
+
+- **Reading secrets.** `.claude/settings.json` denies `Read` and `Edit` on
+  `.env` and `.env.*` (bar `.env.example`), and `protect-bash-writes.py` refuses
+  the same files from the shell, as Antigravity's guard does from its own.
+  `.antigravityignore` must ignore `.env*` and carve `!.env.example` back out.
+- **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds six
+  vendor-prefixed shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16
+  characters), a private key block, a GitHub token, a Slack token, an Anthropic
+  API key and a Bedrock API key - with no entropy heuristic. Every guard reads
+  that one list: `protect-secrets.py` (Claude Code `PreToolUse` on `Write`,
+  `Edit` and `NotebookEdit`), and, through `.claude/hooks/_shell_rules.py`,
+  `protect-bash-writes.py` and `.agents/hooks/pre_tool_guard.py` for both tools'
+  shells; Antigravity's guard reads it for file edits too. On the shell path the
+  rule covers a command that writes a tracked, non-test file and one that keeps
+  or publishes its own text: `git commit -m`, `git notes`, `gh pr create --body`,
+  a diff handed to `git apply` or `patch`. `tests/**`, `frontend/tests/**` and
+  `scripts/tests/**` are exempt, and nothing else is: no inline comment clears a
+  line, because a refusal that named one would teach an agent to append it. A
+  refusal names the rule, the file and the line, and shows at most the
+  four-character prefix, never the value.
+- **Live migrations.** `alembic upgrade`, `downgrade` and `stamp` migrate
+  whichever database `DATABASE_URL` names. `_shell_rules.live_migration` reads
+  the utility each part of a command really runs - through `timeout`, `sudo -u`,
+  `env`, `uv run`, `python -m`, `bash -c` and the like - so both tools give one
+  answer. In Claude Code, `protect-bash-writes.py` turns it into a `PreToolUse`
+  `permissionDecision: "ask"`, so the person confirms each one; Antigravity's
+  guard, which has no documented "ask", denies with the reason. The offline
+  `--sql` form, read-only subcommands and text that merely mentions the words
+  pass. `readonly-bash.py` still refuses them to read-only agents.
+- **MCP servers.** Every server in `.agents/**/mcp_config.json` or a root
+  `.mcp.json` must be a loopback URL or be named in `PERMITTED_MCP_SERVERS` in
+  `scripts/check_agent_config.py` (empty today). The one committed server is
+  `supabase-local`, the local Supabase CLI stack's own endpoint
+  (`http://localhost:54321/mcp`), which carries no credential. An unpermitted
+  entry may hold an address and nothing else - no `command`, `args`, `env` or
+  `headers`, each of which is somewhere a token ends up committed - and the same
+  rule reaches `.vscode/mcp.json`, `.cursor/mcp.json`, `.amazonq/mcp.json` and
+  `.gemini/settings.json` should one appear. A hosted project
+  belongs in the owner's user-level configuration, read-only, never in the
+  repository. Agent configuration may also not carry a `file://` URL or an
+  absolute home-directory path.
+- **The wide net.** The guards are a tripwire for the obvious paste; CI's
+  `secret-scan` job runs gitleaks' full rule set over every pull request's tree
+  (`docs/OPERATIONS.md`, "`secret-scan`").
+
+---
+
 ## Supply chain
 
 - **Hash-pinned Python locks.** `server/requirements*.txt` are `uv pip compile
@@ -604,6 +656,9 @@ still works while production always gets it.
   the weekly audit.
 - **Actions are pinned to commit SHAs**, with the release in a comment and
   Dependabot moving them, and every workflow's token is `contents: read`.
+- **gitleaks** scans every pull request's tree (`secret-scan`), built from
+  source at a pinned version that the Go checksum database verifies. Dependabot
+  does not track it.
 - **Vendored libraries** are copied verbatim from pinned npm packages, not
   fetched from a CDN. With them local, `script-src` is `'self'` alone and there
   is no third-party origin that could be compromised or blocked.
@@ -1460,6 +1515,14 @@ Before merging anything that touches these areas:
       entry — and a reason it cannot be vendored.
 - [ ] **New secret?** Required with no fallback, documented in
       `CONFIGURATION.md` and `.env.example`, never logged.
+- [ ] **A fake credential in a fixture or doc?** Under a test directory;
+      otherwise the agent guards and `secret-scan` refuse it, and an inline
+      `gitleaks:allow` comment clears neither. A reviewed exception is a
+      fingerprint in `.gitleaksignore`. A real one that reached a branch is
+      rotated first.
+- [ ] **New MCP server in agent configuration?** A loopback URL, or an entry in
+      `PERMITTED_MCP_SERVERS` with its reason, pinned and with no credential in
+      its arguments.
 - [ ] **New dependency?** Edit the `.in` file and regenerate **both** locks with
       `uv pip compile --universal --generate-hashes`.
 - [ ] **Model or schema change?** Ship the Alembic migration; `alembic check`

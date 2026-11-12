@@ -336,3 +336,170 @@ def test_a_powershell_secret_read_is_refused():
 
 def test_a_harmless_powershell_command_runs():
     assert run_powershell("Get-ChildItem docs").returncode == 0
+
+
+# --- credential-shaped values on the Bash write path ---------------------------
+#
+# protect-secrets.py is matched on Write|Edit, so `echo … > file`, a heredoc and
+# `sed -i` reached it no more than they reached the migration guard. The value is
+# assembled at run time, as SECRET is: this file must not carry one itself.
+
+FAKE_KEY = "AK" + "IA" + "Q7RBLMSZVTN3KWDX"
+
+SECRET_WRITE_BLOCKED = [
+    ("redirect into source", f"echo 'KEY = \"{FAKE_KEY}\"' > server/config/example.py"),
+    ("heredoc into a doc", f"cat > docs/NOTES.md <<'EOF'\nkey {FAKE_KEY}\nEOF"),
+    ("sed -i into source", f"sed -i 's/placeholder/{FAKE_KEY}/' server/main.py"),
+    ("tee into the readme", f"echo {FAKE_KEY} | tee -a README.md"),
+    ("an opaque writer",
+     f"python3 -c \"open('server/main.py', 'a').write('{FAKE_KEY}')\""),
+    ("a write on a second line", f"cd /tmp\necho {FAKE_KEY} >> server/main.py"),
+    # No write target shows these, and a scan of the tree never reads them: a
+    # diff applied from a heredoc, and text that is kept or published as it is.
+    ("git apply from a heredoc",
+     f"git apply <<'P'\n--- a/server/main.py\n+++ b/server/main.py\n@@ -1 +1,2 @@\n x\n+k = '{FAKE_KEY}'\nP"),
+    ("patch from a heredoc",
+     f"patch -p1 <<'P'\n--- a/server/main.py\n+++ b/server/main.py\n@@ -1 +1,2 @@\n x\n+k = '{FAKE_KEY}'\nP"),
+    ("a commit message", f"git commit -m 'rotate {FAKE_KEY}'"),
+    ("a commit message from a heredoc", f"git commit -F - <<'M'\nrotate {FAKE_KEY}\nM"),
+    ("a commit in another directory", f"git -C /tmp/clone commit -m 'key {FAKE_KEY}'"),
+    ("a note", f"git notes add -m '{FAKE_KEY}'"),
+    ("a pull request body", f"gh pr create --title x --body 'key {FAKE_KEY}'"),
+    ("an issue comment", f"gh issue comment 12 --body '{FAKE_KEY}'"),
+]
+
+SECRET_WRITE_ALLOWED = [
+    ("searching the fixtures for a fake", f"grep -rn {FAKE_KEY} tests/backend"),
+    ("searching source for it", f"grep -n {FAKE_KEY} server/main.py"),
+    ("printing it", f"echo {FAKE_KEY}"),
+    ("writing a test fixture", f"echo 'FAKE = \"{FAKE_KEY}\"' > tests/backend/fixture.py"),
+    ("a scratch file outside the repo", f"echo {FAKE_KEY} > /tmp/scratch.txt"),
+    ("a pattern that only describes the shape",
+     "grep -nE 'AKIA[0-9A-Z]{16}' server/main.py > /tmp/hits.txt"),
+    ("a patch that only touches a fixture",
+     f"git apply <<'P'\n--- a/tests/backend/x.py\n+++ b/tests/backend/x.py\n@@ -1 +1,2 @@\n x\n+k = '{FAKE_KEY}'\nP"),
+    ("searching history for it", f"git log -S {FAKE_KEY} --oneline"),
+    ("a commit message that names only the prefix", "git commit -m 'redact AKIA and ASIA key ids in logs'"),
+]
+
+
+@pytest.mark.parametrize("label,command", SECRET_WRITE_BLOCKED,
+                         ids=[c[0] for c in SECRET_WRITE_BLOCKED])
+def test_secret_written_through_the_shell_is_blocked(label: str, command: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 2, f"{label}: expected a block, got {result.returncode}"
+    assert "AWS access key id" in result.stderr, f"{label}: the rule is not named"
+    assert FAKE_KEY not in result.stderr, f"{label}: the message repeats the value"
+
+
+@pytest.mark.parametrize("label,command", SECRET_WRITE_ALLOWED,
+                         ids=[c[0] for c in SECRET_WRITE_ALLOWED])
+def test_secret_shaped_text_that_writes_nothing_tracked_is_allowed(label: str, command: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 0, f"{label}: blocked, stderr={result.stderr.strip()}"
+    assert result.stdout.strip() == ""
+
+
+# --- live database migrations: asked about, not refused ------------------------
+#
+# readonly-bash.py refuses these to read-only agents. Everyone else could run
+# them, against whichever database .env names. The guard answers with a
+# PreToolUse "ask" decision, so the person sees the command before it runs.
+
+MIGRATION_ASK = [
+    ("upgrade", "alembic upgrade head", "upgrade"),
+    ("the documented form", "cd server && PYTHONPATH=.. alembic upgrade head", "upgrade"),
+    ("downgrade", "cd server && PYTHONPATH=.. alembic downgrade -1", "downgrade"),
+    ("stamp", "alembic stamp head", "stamp"),
+    ("the virtualenv's alembic", "server/.venv/bin/alembic upgrade head", "upgrade"),
+    ("python -m", "python3 -m alembic upgrade head", "upgrade"),
+    ("a config option first", "alembic -c server/alembic.ini upgrade head", "upgrade"),
+    ("on a second line", "cd server\nPYTHONPATH=.. alembic upgrade head", "upgrade"),
+    ("inside bash -c", "bash -c 'cd server && alembic upgrade head'", "upgrade"),
+    ("through a runner", "uv run alembic downgrade base", "downgrade"),
+    ("the round trip", "alembic upgrade head && alembic check", "upgrade"),
+    # Wrappers run their operand as the command; reading the wrapper as the
+    # utility is how each of these went unasked.
+    ("under timeout", "timeout 600 alembic upgrade head", "upgrade"),
+    ("under timeout with a signal", "timeout -s KILL 600 alembic upgrade head", "upgrade"),
+    ("under nice", "nice -n 10 alembic upgrade head", "upgrade"),
+    ("under sudo -u", "sudo -u postgres alembic upgrade head", "upgrade"),
+    ("under env -u", "env -u DEBUG PYTHONPATH=.. alembic downgrade -1", "downgrade"),
+    ("under xargs", "echo head | xargs -n1 alembic upgrade", "upgrade"),
+    ("under watch", "watch -n 5 alembic upgrade head", "upgrade"),
+    ("quoted for watch", "watch 'alembic upgrade head'", "upgrade"),
+    ("through eval", "eval alembic upgrade head", "upgrade"),
+    ("python with options before -m", "python3 -I -m alembic upgrade head", "upgrade"),
+    ("a runner with its own options", "uv run --quiet alembic stamp head", "stamp"),
+    ("the Windows executable", "alembic.exe upgrade head", "upgrade"),
+    ("in a brace group", "{ alembic upgrade head; }", "upgrade"),
+    ("in the background", "true & alembic upgrade head", "upgrade"),
+    ("--sql only in a comment", "alembic upgrade head # --sql", "upgrade"),
+]
+
+MIGRATION_SILENT = [
+    ("offline upgrade", "alembic upgrade head --sql"),
+    ("offline downgrade", "cd server && PYTHONPATH=.. alembic downgrade head:base --sql"),
+    ("check", "cd server && PYTHONPATH=.. alembic check"),
+    ("current", "alembic current"),
+    ("heads", "cd server && PYTHONPATH=.. alembic heads"),
+    ("history", "alembic history --verbose"),
+    ("a new revision", "cd server && PYTHONPATH=.. alembic revision --autogenerate -m 'add table'"),
+    ("searching for the words", "grep -rn 'alembic upgrade' docs"),
+    ("echoing the words", "echo alembic upgrade head"),
+    ("a commit message", "git commit -m 'run alembic upgrade head after deploy'"),
+    ("the test suite", "PYTHONPATH=. pytest -k upgrade"),
+]
+
+
+def decision(result: subprocess.CompletedProcess[str]) -> dict:
+    return json.loads(result.stdout)["hookSpecificOutput"]
+
+
+@pytest.mark.parametrize("label,command,sub", MIGRATION_ASK, ids=[c[0] for c in MIGRATION_ASK])
+def test_live_migration_asks_the_person(label: str, command: str, sub: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 0, f"{label}: {result.stderr.strip()}"
+    output = decision(result)
+    assert output["hookEventName"] == "PreToolUse"
+    assert output["permissionDecision"] == "ask", label
+    assert f"`alembic {sub}`" in output["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("label,command", MIGRATION_SILENT, ids=[c[0] for c in MIGRATION_SILENT])
+def test_no_migration_no_question(label: str, command: str) -> None:
+    """Asking about a search or a commit message teaches the person to click through."""
+    result = run(GUARD, command)
+    assert result.returncode == 0, f"{label}: blocked, stderr={result.stderr.strip()}"
+    assert result.stdout.strip() == "", f"{label}: asked about a command that migrates nothing"
+
+
+def test_a_refusal_outranks_the_migration_question() -> None:
+    """The question is the last check: a command that is refused is never asked about."""
+    result = run(GUARD, "alembic upgrade head && echo x > .claude/templates/spec.md")
+    assert result.returncode == 2
+    assert result.stdout.strip() == ""
+
+
+def test_a_key_inside_an_origin_is_not_repeated_by_the_egress_message() -> None:
+    """The egress check quotes the origin it refuses, so the secret check runs first."""
+    result = run(GUARD, f"echo \"<img src='https://{FAKE_KEY}.example.com/a.png'>\" >> frontend/index.html")
+    assert result.returncode == 2
+    assert FAKE_KEY not in result.stderr
+    assert "AWS access key id" in result.stderr
+
+
+def test_powershell_paths_are_read_with_their_backslashes() -> None:
+    """A backslash separates path segments in PowerShell; the POSIX lexer drops it."""
+    result = run_powershell(f"'{FAKE_KEY}' | Out-File server\\config\\example.py")
+    assert result.returncode == 2
+    assert "AWS access key id" in result.stderr
+    result = run_powershell("server\\.venv\\Scripts\\alembic.exe upgrade head")
+    assert result.returncode == 0, result.stderr.strip()
+    assert decision(result)["permissionDecision"] == "ask"
+
+
+def test_a_powershell_migration_asks_too() -> None:
+    result = run_powershell("cd server; $env:PYTHONPATH='..'; alembic upgrade head")
+    assert result.returncode == 0, result.stderr.strip()
+    assert decision(result)["permissionDecision"] == "ask"

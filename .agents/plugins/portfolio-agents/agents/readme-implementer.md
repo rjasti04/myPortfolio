@@ -21,9 +21,9 @@ You keep `README.md` synchronized in lockstep with code, architecture, and confi
 ## Canonical Contract & Instructions
 
 Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[readme-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/readme-implementer.md)
+[readme-implementer.md](../../../../.claude/agents/readme-implementer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/readme-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/readme-implementer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/readme-implementer.md](../../../../.claude/agents/readme-implementer.md).
 2. **Scope**: May edit `README.md` only.
 3. **Verification**: Run `python3 scripts/check_docs.py` to ensure all links and section syncs are verified.

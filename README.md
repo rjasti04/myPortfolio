@@ -208,11 +208,14 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── scratch/                 # Hook-written session snapshots (compact-state.md)
 │   └── hooks/                   # Session, tool and stop hooks
 │       ├── _bash_targets.py     # Shared shell-command target parser for the Bash hooks
+│       ├── _secret_patterns.py  # Six vendor-prefixed credential shapes shared by every guard
+│       ├── _shell_rules.py      # Shell-command rules both tools' guards import (live migrations, credential exposure, secret files)
 │       ├── auto-lint.py         # Incremental lint runner on modified files
 │       ├── pre-compact.py       # Captures session state snapshot before context compaction
-│       ├── protect-bash-writes.py # Prevents unqualified Bash writes and directory traps
+│       ├── protect-bash-writes.py # Prevents unqualified Bash writes, directory traps and credential writes; asks before a live migration
 │       ├── protect-lockfiles.py # Prevents accidental modifications to package lockfiles
 │       ├── protect-migrations.sh # Blocks edits to existing Alembic revisions
+│       ├── protect-secrets.py   # Blocks credential-shaped text in Write/Edit to tracked files
 │       ├── protect-spa-egress.sh # Blocks third-party asset links/scripts in the SPA
 │       ├── spa-egress.json      # Egress allowlist read by protect-spa-egress.sh
 │       ├── readonly-bash.py     # Read-only Bash command guard
@@ -222,10 +225,11 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │       ├── verify-csp.sh        # Validates index.html inline script hashes
 │       ├── verify-docs.sh       # Verifies line counts and token metrics in docs
 │       └── workflow-gate.py     # Records verifier verdicts; sends back unverified high-risk work
-├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, mirrored rules/ & skills/)
+├── .agents/                     # Antigravity workspace configuration (hooks.json, hooks/, mirrored rules/ & skills/, plugins/ with subagents and the local Supabase MCP entry)
 ├── .antigravity/                # Google Antigravity IDE setup (instructions & architecture stubs → AGENTS.md)
 ├── .amazonq/                    # Amazon Q developer configuration (rules/AMAZONQ.md → AGENTS.md)
 ├── .codex/                      # OpenAI Codex CLI configuration (AGENTS.md → ../AGENTS.md)
+├── .gitleaks.toml               # gitleaks config for CI's pull-request secret scan
 ├── ai_prompts/                  # Operational prompt blueprints (sdlc.txt, code_review.txt, to_do.txt)
 └── docs/review/                 # Consolidated specialist subagent review findings
 ```
@@ -277,8 +281,8 @@ orchestrator and in every subagent.
 ```mermaid
 flowchart LR
     M["Model requests a tool call<br/>(orchestrator or subagent)"] --> P{{"PreToolUse"}}
-    P -->|Write / Edit| P1["protect-migrations<br/>protect-spa-egress"]
-    P -->|Bash| P2["protect-bash-writes · readonly-bash · protect-lockfiles<br/>+ rj-mods blast radius"]
+    P -->|Write / Edit| P1["protect-migrations<br/>protect-spa-egress<br/>protect-secrets"]
+    P -->|Bash| P2["protect-bash-writes · readonly-bash · protect-lockfiles<br/>(credential writes; asks before live alembic)<br/>+ rj-mods blast radius"]
     P -->|Read| P3["rj-mods read guard<br/>refuses whole-file reads of navigation.md files"]
     P1 --> D1{"exit 2?"}
     P2 --> D1
@@ -326,9 +330,10 @@ flowchart TD
 ```
 
 - `{{ }}` hexagons are hook events. Exit code 2 blocks a `PreToolUse` call, or returns a `PostToolUse` gate's output to the model.
+- `protect-secrets.py` refuses a Write, Edit or NotebookEdit that puts a credential-shaped value (the shapes in `_secret_patterns.py`) into a tracked file outside the test directories; `protect-bash-writes.py` refuses the same in a command that writes a non-test tracked file or publishes its own text (a commit message, a `gh` body, a diff handed to `git apply`), and answers `alembic upgrade|downgrade|stamp` with an "ask" decision so the owner confirms a live migration (the offline `--sql` form runs unprompted). Both shell rules live in `_shell_rules.py`, which Antigravity's guard imports too.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
 - `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
-- Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; Codex and Amazon Q read `AGENTS.md` directly.
+- Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Codex and Amazon Q read `AGENTS.md` directly.
 
 ---
 
@@ -557,6 +562,7 @@ and stays runnable on its own; the build only ever reads from it.
 
 - the agent configuration
 - `actionlint` over the workflows
+- a gitleaks secret scan of the checked-out tree (pull requests only; gitleaks 8.30.1 built with `go install` at a pinned version, configured by `.gitleaks.toml`)
 - frontend lint, test, build, CSP and the shipped-package audit
 - backend lint, `pip-audit` and pytest, on Python 3.11
 - migrations and `alembic check` drift detection against a real PostgreSQL

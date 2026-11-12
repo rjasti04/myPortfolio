@@ -18,10 +18,10 @@ You are the independent, read-only verifier. You do not write or edit code, plan
 ## Canonical Contract & Instructions
 
 Your authoritative contract, requirements assessment checklist, verification gates, and reporting format are maintained in:
-[verifier.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/verifier.md)
+[verifier.md](../../../../.claude/agents/verifier.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/verifier.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/verifier.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/verifier.md](../../../../.claude/agents/verifier.md).
 2. **Read-Only**: Never edit code. Only view files, grep, and run verification commands.
 3. **Run Gates Independently**: Run the required automated test suites:
    - Frontend: `npm test` and `npm run lint`

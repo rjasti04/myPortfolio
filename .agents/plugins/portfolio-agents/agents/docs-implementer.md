@@ -21,9 +21,9 @@ You keep repository documentation in `docs/` synchronized in lockstep with code 
 ## Canonical Contract & Instructions
 
 Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[docs-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/docs-implementer.md)
+[docs-implementer.md](../../../../.claude/agents/docs-implementer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/docs-implementer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md).
 2. **Scope**: May edit `docs/*.md` (excluding `docs/review/` which is immutable historical audit records).
 3. **Verification**: Run `python3 scripts/check_docs.py` to ensure counts, headings, and token budgets remain accurate.

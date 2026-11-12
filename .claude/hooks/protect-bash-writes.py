@@ -7,6 +7,12 @@ covers the same invariants on the Bash path, plus the two rules that only ever
 existed as prose in AGENTS.md: secrets are never read from the shell, and a
 repo-wide search never descends into `server/.venv/`.
 
+Two later additions follow the same split. A credential-shaped value in a command
+that writes a tracked file is refused, from the patterns `protect-secrets.py`
+reads. And a command that would migrate a live database (`alembic upgrade`,
+`downgrade`, `stamp`) is not refused but handed to the person for a yes: it prints
+a PreToolUse `ask` decision and exits 0.
+
 Exit 2 blocks the call and returns stderr to the model.
 """
 
@@ -27,8 +33,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # main()'s guard, so its failure is kept here and acted on there (20260928-CS3).
 try:
     from _bash_targets import (  # noqa: E402
-        REDIRECTS, _operands, _utility, expand, normalize, parse, segments,
+        REDIRECTS, _operands, _utility, normalize, parse, segments,
         strip_heredocs, tokenize,
+    )
+    from _shell_rules import (  # noqa: E402
+        is_secret, live_migration, resolve_all, secret_exposure,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -79,29 +88,6 @@ def tracked(root: Path, pathspec: str) -> set[str]:
     return {line for line in out.stdout.splitlines() if line}
 
 
-def resolve_all(tokens: set[str], root: Path) -> set[str]:
-    found: set[str] = set()
-    for tok in tokens:
-        rel = normalize(tok, root)
-        if rel is not None:
-            found.update(expand(rel, root))
-    return found
-
-
-# Tracked, committed templates that merely share the prefix. .env.example is the
-# documented variable reference (docs/CONFIGURATION.md points at it) and blocking
-# it made the one file an agent is supposed to read unreadable.
-SECRET_EXEMPT = {".env.example", ".env.sample", ".env.template"}
-
-
-def is_secret(rel: str) -> bool:
-    name = Path(rel).name
-    parent = Path(rel).parent.as_posix()
-    if name in SECRET_EXEMPT:
-        return False
-    return name.startswith(".env") and parent in (".", "server")
-
-
 # An origin reference: any scheme followed by `//host`, or a scheme-less `//host`
 # that begins a token. `https?://` alone let `<script src="//cdn…">`,
 # `import x from '//cdn…'` and `new WebSocket('wss://…')` through. The host must
@@ -134,6 +120,54 @@ def check_spa_egress(command: str, written: set[str]) -> None:
             f"Error: Unapproved external asset/origin detected in {guarded[0]}: {ref}",
             "Egress protection blocked this modification per ADR-016.",
         )
+
+
+def check_secret_writes(command: str, written: set[str]) -> None:
+    """protect-secrets.py's rule, on the Bash path.
+
+    `_shell_rules.secret_exposure` decides, for this guard and Antigravity's
+    alike: a credential-shaped value in a command that writes a tracked file
+    which is not a test fixture, or that keeps or publishes its own text
+    (`git commit -m`, `gh pr create --body`, a heredoc handed to `git apply`).
+    """
+    found = secret_exposure(command, written)
+    if not found:
+        return
+    rule, masked, where = found
+    die(
+        f"Error: {rule} in {where}: {masked}",
+        "A credential-shaped value must not be written to a tracked file or published.",
+        "Read it from the environment instead (docs/CONFIGURATION.md). A deliberate",
+        "fake belongs under tests/.",
+    )
+
+
+def migration_confirmation(command: str) -> None:
+    """Hand a live migration to the person instead of running it unasked.
+
+    `readonly-bash.py` already refuses these to read-only agents. The main session
+    and `backend-implementer` may run them, and they migrate whichever database
+    DATABASE_URL names - the repo-root .env by default, which nothing guarantees
+    is a local one. So this asks rather than refuses: `permissionDecision: "ask"`
+    puts the command in front of the person, with the reason, whatever the
+    permission mode.
+    """
+    try:
+        sub = live_migration(command)
+    except Exception:  # noqa: BLE001 - syntax the lexer cannot follow still gets the question
+        m = re.search(r"\balembic(?:\.exe)?\b[^\n;|&]*?\b(upgrade|downgrade|stamp)\b", command)
+        sub = m.group(1) if m and "--sql" not in command else None
+    if not sub:
+        return
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "ask",
+        "permissionDecisionReason": (
+            f"`alembic {sub}` changes the schema of whichever database DATABASE_URL "
+            "names (the repo-root .env by default). Confirm it is your local "
+            "database. The offline `--sql` form prints the SQL and needs no confirmation."
+        ),
+    }}))
 
 
 def check_venv_search(command: str, root: Path) -> None:
@@ -197,6 +231,11 @@ def main() -> int:
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if payload.get("tool_name") == "PowerShell":
+        # A backslash separates path segments in PowerShell and escapes the next
+        # character in POSIX shell, so the lexer read `server\x.py` as
+        # `serverx.py` and a path rule could not match it. Nothing here runs the
+        # command, so reading it with forward slashes costs nothing.
+        command = command.replace("\\", "/")
         # The PowerShell tool fills tool_input.command like Bash, but this
         # parser lexes POSIX shell. Nothing it finds is trusted as the whole
         # set of targets: every path the command mentions is treated as
@@ -242,8 +281,13 @@ def main() -> int:
 
     # Opaque writers too, like the migration rule: a `python3 -c` appending to
     # an SPA file was never checked for origins.
+    # Before the egress check, which quotes the origin it refuses: a key inside
+    # a URL would be repeated in that message.
+    check_secret_writes(command, at_risk)
     check_spa_egress(command, at_risk)
     check_venv_search(command, root)
+    # Last on purpose: every refusal above exits 2 before this can ask.
+    migration_confirmation(command)
     return 0
 
 

@@ -94,6 +94,53 @@ jobs:
         run: |
           "$RUNNER_TEMP/actionlint" -color
 
+  # ─── SECRET SCAN ─────────────────────────────────────────────────────
+  # The guards in .claude/hooks/ and .agents/hooks/ stop an agent writing a
+  # credential-shaped value. This asks the same question of the whole tree,
+  # whoever wrote it, with gitleaks' full rule set rather than the guards' six
+  # vendor prefixes. .gitleaks.toml holds the allowlist.
+  #
+  # Pull requests only. A scan after the merge cannot un-publish a credential,
+  # and running it on deploy.yml's call would gate the deploy on a module proxy
+  # for nothing.
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: secret-scan-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      # persist-credentials: this job never pushes, so the token is not left in
+      # .git/config for a scanner to walk past.
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Built from source at an exact version rather than downloaded: `go
+      # install module@version` verifies every module against the Go checksum
+      # database, which is the pin. Go ships on the hosted image, and
+      # GOTOOLCHAIN=auto lets it fetch the toolchain the module asks for.
+      # Dependabot does not see this version: bump it here.
+      - name: Install gitleaks
+        timeout-minutes: 5
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GOTOOLCHAIN: auto
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}"
+
+      # The checkout is the tree: no node_modules, no virtualenv. --redact keeps
+      # a finding's value out of the log, which on a public repository is public.
+      # --ignore-gitleaks-allow: an inline `gitleaks:allow` comment exempts
+      # nothing here, so no one line can wave itself through. A reviewed
+      # exception is a fingerprint in .gitleaksignore or a path in .gitleaks.toml.
+      - name: Scan the Tree
+        run: |
+          "$RUNNER_TEMP/bin/gitleaks" dir . --config .gitleaks.toml --no-banner --redact --ignore-gitleaks-allow
+
   # ─── 1. FRONTEND QUALITY GATE ─────────────────────────────────────────
   frontend-check:
     name: Frontend Lint & Tests

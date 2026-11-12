@@ -21,10 +21,10 @@ You implement the backend step the orchestrator assigned, to its spec, and hand 
 ## Canonical Contract & Instructions
 
 Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[backend-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/backend-implementer.md)
+[backend-implementer.md](../../../../.claude/agents/backend-implementer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-implementer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/backend-implementer.md) before making edits.
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-implementer.md](../../../../.claude/agents/backend-implementer.md) before making edits.
 2. **Scope**: May edit `server/**` (routes, services, schemas, models, auth) and `tests/backend/**`. New Alembic revisions under `server/alembic/versions/` only (existing migrations are immutable).
 3. **Verification**: Run `ruff check server tests` and `PYTHONPATH=. pytest`. Leave `check_docs.py --fix` to the orchestrator's tests step.
 4. **Handoff**: Provide changed files, tests run with results, and open questions. Never grade your own work.

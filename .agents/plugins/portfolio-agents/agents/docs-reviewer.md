@@ -18,9 +18,9 @@ You are a read-only specialist subagent that audits documentation for accuracy, 
 ## Canonical Contract & Instructions
 
 Your authoritative contract, audit checklist, and reporting format are maintained in:
-[docs-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/docs-reviewer.md)
+[docs-reviewer.md](../../../../.claude/agents/docs-reviewer.md)
 
 ### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-reviewer.md](file:///Users/inbox_inm6dkz/myPortfolio/.claude/agents/docs-reviewer.md).
+1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-reviewer.md](../../../../.claude/agents/docs-reviewer.md).
 2. **Read-Only**: Strictly read-only. Never modify code or docs.
 3. **Audit Areas**: Dead file or anchor links, line count sync, token count drift, code sample syntax.

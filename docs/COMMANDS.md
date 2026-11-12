@@ -30,6 +30,15 @@ supabase status
 > - Supabase Studio: [http://127.0.0.1:54323](http://127.0.0.1:54323)
 > - Supabase API Gateway: [http://127.0.0.1:54321](http://127.0.0.1:54321)
 > - Direct PostgreSQL DB: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`
+> - MCP server: `http://localhost:54321/mcp`
+
+The local stack serves MCP itself, and that endpoint is what Antigravity's
+committed `.agents/plugins/portfolio-agents/mcp_config.json` (`supabase-local`)
+points at, so no launcher or credential is involved. A hosted Supabase project
+belongs in the owner's user-level Antigravity configuration as
+`https://mcp.supabase.com/mcp?project_ref=<ref>&read_only=true` and is never
+committed: `scripts/check_agent_config.py` fails on any committed MCP server that
+is not a loopback URL (see `docs/SECURITY.md`, "Agent guardrails").
 
 ---
 
@@ -40,6 +49,9 @@ cd server
 PYTHONPATH=.. ../server/.venv/bin/alembic upgrade head
 cd ..
 ```
+Run by a coding agent, `alembic upgrade`, `downgrade` and `stamp` migrate
+whichever database `DATABASE_URL` names, so Claude Code asks you to confirm each
+one and Antigravity's guard refuses it; the offline `--sql` form needs neither.
 
 ---
 

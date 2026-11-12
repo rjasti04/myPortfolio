@@ -8,6 +8,12 @@ Antigravity PreToolUse hook enforcing repository safety guards:
 3. Template immutability (.claude/templates/*)
 4. Package lockfile protection (package-lock.json, server/requirements.txt)
 5. SPA external asset egress validation (ADR-016 allowlist)
+6. Credential-shaped content (the patterns in .claude/hooks/_secret_patterns.py)
+7. Live database migrations (alembic upgrade / downgrade / stamp)
+8. Secret files read through the shell (.env, .env.*)
+
+Rules 6-8 on the shell path come from .claude/hooks/_shell_rules.py, the module
+Claude Code's own guard imports, so the two tools give one answer.
 """
 
 from __future__ import annotations
@@ -36,6 +42,44 @@ def get_allowed_egress(root: Path) -> set[str]:
         return set(data.get("allowed_origins", []))
     except Exception:
         return set()
+
+
+def load_shared(root: Path, name: str):
+    """A module from .claude/hooks/, where the Claude Code guards keep their rules.
+
+    Returns None when it cannot be imported, and the caller skips the check, as
+    the egress check is skipped when its policy file is missing.
+    scripts/check_agent_config.py fails CI if the modules are gone, which is
+    where that belongs.
+    """
+    hooks_dir = str(root / ".claude" / "hooks")
+    if hooks_dir not in sys.path:
+        sys.path.insert(0, hooks_dir)
+    try:
+        return __import__(name)
+    except Exception:
+        return None
+
+
+def load_secret_patterns(root: Path):
+    """The pattern module the Claude Code guards read, so the two cannot drift."""
+    return load_shared(root, "_secret_patterns")
+
+
+def new_content(args: dict) -> str:
+    """Every piece of text a file-edit call would put on disk."""
+    pieces = [
+        args.get("Content") or "",
+        args.get("Replacement") or "",
+        args.get("CodeContent") or "",
+        args.get("ReplacementContent") or "",
+    ]
+    chunks = args.get("ReplacementChunks") or []
+    if isinstance(chunks, list):
+        for c in chunks:
+            if isinstance(c, dict):
+                pieces.append(c.get("ReplacementContent") or "")
+    return "\n".join(p for p in pieces if isinstance(p, str))
 
 
 def check_spa_egress(content: str, rel_path: str, allowed: set[str]) -> str | None:
@@ -70,9 +114,12 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
     if not target_raw:
         return {"decision": "allow"}
 
+    # Resolved whether or not it arrived absolute. An absolute
+    # `<root>/tests/../server/x.py` otherwise kept its `tests/` prefix and read as
+    # a fixture, and a workspace reached through a symlink failed relative_to()
+    # and was allowed past every rule below.
     target = Path(target_raw)
-    if not target.is_absolute():
-        target = (root / target).resolve()
+    target = (target if target.is_absolute() else root / target).resolve()
 
     try:
         rel = target.relative_to(root).as_posix()
@@ -110,6 +157,23 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
             "reason": f"Direct file modification of '{rel}' is prohibited. Update source dependencies in package.json or server/requirements.in.",
         }
 
+    # 6. Credential-shaped content. Before the egress check so a key in an SPA
+    # file is reported as a key. The reason names the rule, never the value.
+    full_content = new_content(args)
+    patterns = load_secret_patterns(root)
+    if patterns is not None and not patterns.is_exempt_path(rel):
+        hits = patterns.scan(full_content)
+        if hits:
+            rule, line, masked = hits[0]
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"{rule} in {rel} (line {line} of the new text): {masked}. "
+                    "A credential-shaped value must not be written to a tracked file. "
+                    "Read it from the environment instead; a deliberate fake belongs under tests/."
+                ),
+            }
+
     # 5. SPA External Egress Protection
     is_spa_guarded = (
         rel.startswith("frontend/")
@@ -118,18 +182,6 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
         and not rel.startswith("frontend/tests/")
     )
     if is_spa_guarded:
-        content_pieces = [
-            args.get("Content") or "",
-            args.get("Replacement") or "",
-            args.get("CodeContent") or "",
-            args.get("ReplacementContent") or "",
-        ]
-        chunks = args.get("ReplacementChunks") or []
-        if isinstance(chunks, list):
-            for c in chunks:
-                if isinstance(c, dict):
-                    content_pieces.append(c.get("ReplacementContent") or "")
-        full_content = "\n".join(content_pieces)
         egress_error = check_spa_egress(full_content, rel, allowed_egress)
         if egress_error:
             return {"decision": "deny", "reason": egress_error}
@@ -137,9 +189,88 @@ def check_file_edit(name: str, args: dict, root: Path, allowed_egress: set[str])
     return {"decision": "allow"}
 
 
-def check_shell_command(cmd: str) -> dict:
+MIGRATION_REASON = (
+    "`alembic {sub}` changes the schema of whichever database DATABASE_URL names "
+    "(the repo-root .env by default), so an agent does not run it. Ask the owner to "
+    "run it in a terminal after confirming the database is local. The offline "
+    "`--sql` form prints the SQL and is allowed."
+)
+
+
+def deny(reason: str) -> dict:
+    return {"decision": "deny", "reason": reason}
+
+
+def shared_shell_rules(rules, cmd: str, root: Path) -> dict | None:
+    """What .claude/hooks/_shell_rules.py says about a command, as a decision.
+
+    Antigravity documents no "ask" decision for a hook, so a live migration is
+    refused here where protect-bash-writes.py asks. An error inside the shared
+    parser refuses too: a command that could not be read is not a command that
+    was checked.
+    """
+    try:
+        written, mentioned = rules.paths(cmd, root)
+        for rel in sorted(mentioned):
+            if rules.is_secret(rel):
+                return deny(
+                    f"{rel} holds live credentials. Reading or writing it through the "
+                    "shell is the same disclosure as opening it. Use docs/CONFIGURATION.md "
+                    "for what a variable means, or ask the owner."
+                )
+        migration = rules.live_migration(cmd)
+        if migration:
+            return deny(MIGRATION_REASON.format(sub=migration))
+        exposure = rules.secret_exposure(cmd, written)
+        if exposure:
+            rule, masked, where = exposure
+            return deny(
+                f"{rule} in {where}: {masked}. A credential-shaped value must not be "
+                "written to a tracked file or published. Read it from the environment "
+                "instead; a deliberate fake belongs under tests/."
+            )
+    except Exception as exc:
+        return deny(
+            f"The guard could not read this command ({type(exc).__name__}: {exc}); "
+            "refusing it rather than running it unchecked."
+        )
+    return None
+
+
+# Subcommands that change a live database's schema or its version table.
+MIGRATION_WRITERS = {"upgrade", "downgrade", "stamp"}
+
+
+def fallback_migration(tokens: list[str]) -> str | None:
+    """The alembic subcommand these tokens run, when the shared rules are missing.
+
+    A first-word reading, kept so a workspace that has lost .claude/hooks/ still
+    refuses the plain forms. shared_shell_rules() is the real check: it follows
+    wrappers, runners and `bash -c`, which this does not.
+    """
+    name = Path(tokens[0]).name
+    args = tokens[1:]
+    if re.fullmatch(r"python[0-9.]*", name) and args[:2] == ["-m", "alembic"]:
+        name, args = "alembic", args[2:]
+    if name != "alembic":
+        return None
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ("-c", "--config", "-n", "--name", "-x") else 1
+    if i < len(args) and args[i] in MIGRATION_WRITERS and "--sql" not in args[i + 1:]:
+        return args[i]
+    return None
+
+
+def check_shell_command(cmd: str, root: Path) -> dict:
     if not cmd:
         return {"decision": "allow"}
+
+    rules = load_shared(root, "_shell_rules")
+    if rules is not None:
+        verdict = shared_shell_rules(rules, cmd, root)
+        if verdict:
+            return verdict
 
     # Block direct redirection or deletion of lockfiles and migrations
     for target in ("package-lock.json", "server/requirements.txt"):
@@ -155,7 +286,9 @@ def check_shell_command(cmd: str) -> dict:
         return {"decision": "deny", "reason": "Direct shell writes to .env secret files are prohibited."}
 
     # Parse subcommands
-    subcommands = re.split(r"&&|\|\||;|\|", cmd)
+    # A line break ends a command as `;` does; without it every later line
+    # merged into the first line's tokens and was never judged.
+    subcommands = re.split(r"&&|\|\||;|\||\n", cmd)
     for sub in subcommands:
         sub_str = sub.strip()
         if not sub_str:
@@ -164,8 +297,15 @@ def check_shell_command(cmd: str) -> dict:
             tokens = shlex.split(sub_str)
         except ValueError:
             tokens = sub_str.split()
+        # `PYTHONPATH=.. alembic upgrade head`: the utility follows the assignments.
+        while tokens and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokens[0]):
+            tokens = tokens[1:]
         if not tokens:
             continue
+
+        migration = fallback_migration(tokens) if rules is None else None
+        if migration:
+            return deny(MIGRATION_REASON.format(sub=migration))
 
         prog = tokens[0].lower()
         if prog.endswith("npm"):
@@ -224,7 +364,7 @@ def main() -> None:
 
     if name == "run_command":
         cmd = args.get("CommandLine") or ""
-        res = check_shell_command(cmd)
+        res = check_shell_command(cmd, root)
         print(json.dumps(res))
         return
 
@@ -232,4 +372,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        # A traceback prints no decision at all, and what Antigravity does with
+        # that is undocumented. A guard that could not check refuses instead.
+        print(json.dumps(deny(
+            f"pre_tool_guard.py failed ({type(exc).__name__}: {exc}); refusing this "
+            "call rather than passing it unchecked."
+        )))

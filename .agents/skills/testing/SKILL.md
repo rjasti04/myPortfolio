@@ -35,7 +35,8 @@ Run the full suite before submitting PRs or completing significant features:
 3. **Database Migration Full Verification (CI Equivalent)**:
    Main session or CI only: `upgrade` and `downgrade` migrate whatever database
    the repo-root `.env` names, so `readonly-bash.py` refuses them to read-only
-   agents except in their offline `--sql` form.
+   agents except in their offline `--sql` form. Elsewhere `protect-bash-writes.py`
+   holds each one for the owner's confirmation; expect the prompt.
    ```bash
    cd server
    PYTHONPATH=.. alembic upgrade head
