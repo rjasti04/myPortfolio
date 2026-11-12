@@ -2472,7 +2472,6 @@ main {
 .hero-word {
   display: inline-block;
   white-space: nowrap;
-  transform-style: preserve-3d;
   overflow: visible;
 }
 
@@ -2510,7 +2509,23 @@ main {
   display: inline-block;
   position: relative;
   text-align: center;
-  transform-style: preserve-3d;
+
+  /* ── Flat layers, not a 3D rendering context ──
+     The name, its words and these spans used to chain `perspective` and
+     `transform-style: preserve-3d` into one shared 3D context. On WebKit -
+     every iPad browser, Chrome included - that context inside the glass frame
+     (`.home-hero` above 900px: -webkit-backdrop-filter, isolation, and a 1.2s
+     `hero-card-entrance` that animates a 3D transform and opacity) was
+     composited at the wrong offset for as long as the frame was animating:
+     the letters rolled up over the portrait, then snapped under the greeting
+     when the frame settled. The name appeared twice. The flat 2D siblings in
+     the same frame were never affected.
+
+     Each letter's 3D look never needed the shared context. The roll-up
+     keyframes and the hover tilt in js/hero-title.js both carry their own
+     `perspective()` inside `transform`, so a flat inline-block renders the same
+     rotation as its own projected layer. Do not put `preserve-3d` or
+     `perspective` back on `.home-name`, `.hero-word` or this rule. */
   transform-origin: 50% 90%;
   padding: 0.12em 0.08em;
   margin: -0.12em -0.08em;
@@ -2538,7 +2553,6 @@ main {
      document.fonts.ready at 300ms, well inside this, so the animated path
      wins whenever the module is alive at all. */
   opacity: 0;
-  will-change: transform, filter, opacity;
   animation: hero-char-failsafe 0s linear 1.5s forwards;
 }
 
@@ -2548,7 +2562,11 @@ main {
   }
 }
 
+/* Promoted only while rolling in. On the base rule this held a composited
+   layer per letter from first paint - inside the frame's backdrop filter and
+   entrance animation, before anything had started to move. */
 .hero-char.kinetic-entering {
+  will-change: transform, filter, opacity;
   animation: kinetic-optical-rollup 0.78s var(--ease-rollup) both;
   animation-delay: var(--stagger-delay, 0ms);
 }
@@ -2559,7 +2577,10 @@ main {
    is pointer-driven and rare; it does not need a standing layer. */
 .hero-char.kinetic-settled {
   opacity: 1;
-  transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+
+  /* `none`, not an identity translate3d: that kept a standing 3D layer per
+     letter after the entrance. The hover tilt interpolates from `none`. */
+  transform: none;
   filter: drop-shadow(0 0 18px var(--accent-soft));
   will-change: auto;
 }
@@ -3824,9 +3845,11 @@ body.dark-theme .home-portrait picture {
 /* The kinetic 3D title treatment that used to open #about, now the landing
    view's own. js/hero-title.js tokenises this element into `.hero-word` and
    `.hero-char` spans; their rules and keyframes stay in the HERO & TERMINAL
-   PANEL region, and `perspective`/`preserve-3d` have to sit on the element
-   that contains them. The block padding is the room the characters roll up
-   through - without it the entrance is clipped at the cap line.
+   PANEL region. No `perspective`/`preserve-3d` here: each letter carries its
+   own `perspective()`, and a shared 3D context is what WebKit mispositioned
+   inside the animating glass frame - see the note on `.hero-char`. The block
+   padding is the room the characters roll up through - without it the
+   entrance is clipped at the cap line.
 
    No negative inline margin, unlike the `.hero-title` box this replaces: that
    one sat in a left-aligned column with room to bleed into. This column is
@@ -3862,8 +3885,6 @@ body.dark-theme .home-portrait picture {
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-normal);
   color: var(--text);
-  perspective: 1000px;
-  transform-style: preserve-3d;
   overflow: visible;
 
   /* Only reachable before hero-title.js tokenises the name, or when reduced
