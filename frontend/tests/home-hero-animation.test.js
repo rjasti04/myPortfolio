@@ -69,6 +69,21 @@ describe('Home Hero Cinematic Entrance Animation', () => {
     assert.strictEqual((js.match(/classList\.add\("is-split"\)/g) || []).length, 3);
   });
 
+  it('keeps the kinetic title out of a shared 3D context (WebKit mispositions it in the glass frame)', () => {
+    for (const selector of ['\\.home-name', '\\.hero-word', '\\.hero-char']) {
+      const rule = css.match(new RegExp(`\\n${selector} \\{([^}]*)\\}`));
+      assert.ok(rule, `expected a base rule for ${selector}`);
+      const body = rule[1].replace(/\/\*[\s\S]*?\*\//g, '');
+      assert.doesNotMatch(body, /preserve-3d/, `${selector} must not declare preserve-3d`);
+      assert.doesNotMatch(body, /(^|[^-])perspective\s*:/, `${selector} must not declare perspective`);
+      assert.doesNotMatch(body, /will-change/, `${selector} must not promote layers at rest`);
+    }
+    assert.match(css, /\.hero-char\.kinetic-entering\s*\{[^}]*will-change:\s*transform/);
+    assert.match(css, /\.hero-char\.kinetic-settled\s*\{[^}]*transform:\s*none/);
+    // Each letter's 3D look comes from the perspective() inside its own transform.
+    assert.match(css, /@keyframes kinetic-optical-rollup[\s\S]*?perspective\(800px\)/);
+  });
+
   it('binds hero animation colors to theme custom properties rather than hardcoded hex/rgba', () => {
     assert.match(css, /\.home-hero-ambient\s*\{[^}]*var\(--accent-fill\)[^}]*var\(--secondary-fill\)/s);
     assert.match(css, /\.home-hero-beam::after\s*\{[^}]*var\(--secondary-fill\)[^}]*var\(--accent-fill\)/s);
