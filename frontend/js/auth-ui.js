@@ -1,7 +1,7 @@
 import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
 import { API_BASE } from './analytics.js';
 import { closeAllDropdowns } from './navigation.js';
-import { closeModal, openModal } from './modal.js';
+import { bindBackdropDismiss, closeModal, openModal } from './modal.js';
 import { confirmAction } from './confirm-dialog.js';
 import { escapeHTML, showToast } from './utils.js';
 
@@ -55,6 +55,29 @@ function blockedBeforeSubmit(btn, errorEl, focusTarget) {
     if (errorEl) errorEl.textContent = btn.dataset.blockedReason || 'Fill in every field.';
     if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
     return true;
+}
+
+// Fields that carry no visitor input: tokens the module fills itself, and buttons.
+const NON_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
+
+/**
+ * True when a field the visitor can see holds something they typed or toggled.
+ *
+ * "Visible" is structural, not layout: only the active tab panel shows, and a
+ * `[hidden]` / `.hidden` ancestor takes a field out too. Layout APIs would
+ * work in a browser but report nothing in jsdom. Defaults compare against the
+ * markup, so a field cleared by `form.reset()` counts as clean again.
+ */
+function authFormIsDirty(modal) {
+    if (!modal) return false;
+    return Array.from(modal.querySelectorAll('input, textarea')).some((field) => {
+        if (NON_INPUT_TYPES.has(field.type)) return false;
+        if (field.closest('[hidden], .hidden, .auth-tab-content:not(.active)')) return false;
+        if (field.type === 'checkbox' || field.type === 'radio') {
+            return field.checked !== field.defaultChecked;
+        }
+        return field.value !== field.defaultValue;
+    });
 }
 
 export async function initAuthUI() {
@@ -269,18 +292,18 @@ export async function initAuthUI() {
         });
     }
 
-    // Close on click outside or on delegated close button
+    // Close on the delegated close button, or on the backdrop. A backdrop
+    // click is the cheapest way to lose a half-typed form, so it is ignored
+    // while one holds input; Escape and the close button are deliberate and
+    // still close regardless.
     if (modal) {
         modal.addEventListener('click', (e) => {
             if (e.target.closest('#auth-modal-close, .auth-modal-close')) {
                 e.preventDefault();
                 closeAuthModal();
-                return;
-            }
-            if (e.target === modal) {
-                closeAuthModal();
             }
         });
+        bindBackdropDismiss(modal, closeAuthModal, { shouldDismiss: () => !authFormIsDirty(modal) });
     }
 
     // Tab switching

@@ -25,7 +25,7 @@ proposals: never `@import` it.
 | Surface & card fill | `var(--glass-sheen), var(--card-bg)` (`--surface`), `--surface-soft` (inputs), `var(--glass-sheen), var(--glass-dense)` (floating glass menus), `--glass-solid` (opaque dropdowns / reduced transparency) | non-existent `--bg-card` or `--surface-overlay` |
 | Interactive hover / raise | `linear-gradient(var(--sheen-wash) 0 0), var(--card-bg)` on cards; `var(--wash-raise)` on list items, calendar cells & option rows | non-existent `--surface-hover` or `--bg-elevated`; replacing `--card-bg` with a low-alpha wash (`A3`) |
 | Border & glass rim | `--border` (cards/surfaces), `--sheen-edge-strong` (floating glass menus), `--control-border` (form inputs), `--control-accent-border` (outline controls); `box-shadow: var(--glass-rim), var(--elev-N)` | non-existent `--border-soft` or `--border-hover`; `inset 0 0 0 1px var(--glass-rim)` (invalid CSS); `--glass-sheen` in `box-shadow` (invalid CSS) |
-| Space, radius | `--space-3xs`..`--space-2xl`; `--radius` (`--radius-xl`, 20px) for cards/modals, `--radius-lg` (16px), `--radius-md` (12px), `--radius-sm` (8px), `--radius-pill` (`9999px`) | non-existent `--space-4`/`--space-6` or `--radius-full`; new px literals, `999px` |
+| Space, radius | `--space-3xs`..`--space-2xl`; `--radius` (`--radius-xl`, 20px) for cards/modals, `--radius-lg` (16px), `--radius-md` (12px), `--radius-sm` (8px), `--radius-full` (`999px`) | non-existent `--space-4`/`--space-6` or `--radius-pill`; new px literals, `999px` |
 | Height vs accent | `--elev-1`..`--elev-4`; `--glow-*`, `--focus-ring` | literal shadows; `--shadow-sm/md/xl` |
 | Type | `--text-*`, `--weight-regular`/`--weight-semibold`/`--weight-bold`/`--weight-extrabold`, `--leading-tight`/`--leading-snug`/`--leading-relaxed`/`--leading-loose`, `--tracking-*` | non-existent `--weight-normal` or `--leading-normal`; literal weights; 500 does not ship |
 | Motion | `--motion-fast`/`--motion-medium`/`--motion-slow` + `--ease-standard`/`--ease-spring`/`--ease-enter`/`--ease-out-smooth`; JS uses `motionMs()` | non-existent `--trans-fast`; `ease`, raw ms |
@@ -62,7 +62,7 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
   - `border: 1px solid var(--sheen-edge-strong)` and `box-shadow: var(--glass-rim), var(--elev-3)` (or `--elev-4`).
   - **Exception, Hunter (2026-10-27, owner's request):** every Hunter dropdown, listbox and popover container (`.hunter-select-menu`, `.hunter-multi-menu`, `.hunter-section-menu`) is **opaque** — `background: var(--glass-solid)` with a `body.dark-theme` value, and no `backdrop-filter`.
 - **Single-Line Pills & Capsules (`A5`)**:
-  - Use `border-radius: var(--radius-pill)` (`9999px`) and `box-shadow: var(--glass-rim)`.
+  - Use `border-radius: var(--radius-full)` (`999px`) and `box-shadow: var(--glass-rim)`.
   - **Never put `--glass-sheen` on a single-line pill** (at `<=44px` height, a `38%` gradient stop reads as a horizontal split line through the label).
 - **Always-Dark Surfaces (`A2` — `.glass-dark`, `.terminal-panel`, `.cmd-palette-box`, `.terminal-chip`)**:
   - Must use `--glass-rim-dark`, `--glass-sheen-dark`, `--glass-dark-bg`, and `--terminal-*` ink tokens — never light-theme `--glass-rim`, `--glass-sheen`, or `--text`.

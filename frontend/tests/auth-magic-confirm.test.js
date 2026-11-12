@@ -224,3 +224,77 @@ describe('Magic-link sign-in confirmation', () => {
     assert.equal(localStorage.getItem('rj_access_token'), null, 'no session until the code is checked');
   });
 });
+
+/* A dirty auth form survives a stray backdrop click (spec
+   2026-11-11-ux-micro-features, R6). Losing a half-typed sign-in to a click on
+   the scrim was the costliest way to dismiss the modal, so the backdrop path
+   is vetoed while a visible field holds input. Escape and the close button
+   are deliberate and still close it. Same real index.html as above, on a
+   fresh document and a fresh auth-ui.js instance. */
+describe('Auth modal backdrop dismissal', () => {
+  let dom;
+
+  const authModal = () => document.getElementById('auth-modal');
+  const isOpen = () => authModal().classList.contains('active') && !authModal().classList.contains('hidden');
+  const open = () => {
+    window.dispatchEvent(new window.Event('request-login-modal'));
+    assert.ok(isOpen(), 'the auth modal should be up');
+  };
+  const backdropClick = () => {
+    authModal().dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+    authModal().dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  };
+  const type = (id, value) => { document.getElementById(id).value = value; };
+
+  before(async () => {
+    dom = installDom(
+      fs.readFileSync(path.join(repoRoot, 'frontend', 'index.html'), 'utf8'),
+      'https://rjasti.com/',
+    );
+    global.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+    await import('../js/auth-ui.js?backdrop');
+    await flush();
+  });
+
+  after(async () => {
+    await flush();
+    delete global.fetch;
+    teardownDom(dom);
+  });
+
+  beforeEach(() => {
+    for (const form of document.querySelectorAll('#auth-modal form')) form.reset();
+  });
+
+  it('closes on a backdrop click when nothing is typed, or only in a hidden panel', () => {
+    open();
+    // The register panel is not the one showing, so its field does not count.
+    type('register-email', 'someone@example.com');
+    backdropClick();
+    assert.equal(isOpen(), false);
+  });
+
+  it('stays open on a backdrop click while a visible field holds input', () => {
+    open();
+    type('login-email', 'rajeev@example.com');
+    backdropClick();
+    assert.equal(isOpen(), true, 'a stray click must not throw the typed form away');
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+
+  it('still closes on Escape with a dirty form', () => {
+    open();
+    type('login-password', 'half-typed');
+    document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(isOpen(), false);
+  });
+
+  it('still closes on the close button with a dirty form', () => {
+    open();
+    type('login-email', 'rajeev@example.com');
+    document.getElementById('auth-modal-close').dispatchEvent(
+      new window.MouseEvent('click', { bubbles: true, cancelable: true }),
+    );
+    assert.equal(isOpen(), false);
+  });
+});

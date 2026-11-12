@@ -259,6 +259,22 @@ export const commands = [
       ),
   },
   {
+    name: "shortcuts",
+    summary: "Show keyboard shortcuts",
+    usage: "shortcuts",
+    // Opens a site-wide overlay rather than writing terminal output, so the
+    // palette must not first route to About: that route change would dismiss
+    // the overlay it is about to open.
+    navigates: true,
+    run() {
+      // An event rather than a ctx hook: navigation.js owns the overlay and
+      // its one open path, the same one `?` takes. This is also the way back
+      // in once single-key shortcuts are switched off.
+      document.dispatchEvent(new CustomEvent("rj:open-shortcuts"));
+      return out.text("Opening keyboard shortcuts...");
+    },
+  },
+  {
     name: "theme",
     summary: "Toggle dark/light theme",
     usage: "theme",

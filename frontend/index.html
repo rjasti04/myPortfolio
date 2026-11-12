@@ -849,17 +849,22 @@
               <span>Cloud</span>
             </div>
 
-            <!-- About is the filled primary: two outline pills of identical
-                 width and weight named the routes without saying which one the
-                 view wants taken, and this view is the door - About is what is
-                 behind it. Experience stays the outline secondary. -->
+            <!-- The résumé is what a recruiter came for, so it is the filled
+                 primary and About is outlined. One split pill, two links: the
+                 word "Résumé" routes to the Experience section (clicking a
+                 label shows the thing), and the ↓ half downloads the PDF. -->
             <div class="home-actions">
-              <a href="#about" data-target="about" class="nav-cta home-btn home-btn--solid" data-spring-hover>
+              <a href="#about" data-target="about" class="nav-cta home-btn home-btn--outline" data-spring-hover>
                 About me
               </a>
-              <a href="#resume" data-target="resume" class="nav-cta home-btn home-btn--outline" data-spring-hover>
-                See my experience
-              </a>
+              <span class="home-resume">
+                <a href="#resume" data-target="resume" id="home-resume-section"
+                  class="nav-cta home-resume-view">Résumé</a>
+                <a href="rjasti_resume.pdf" download="Rajeev_Jasti_Resume.pdf" id="home-resume-download"
+                  class="home-resume-download" aria-label="Download résumé (PDF)" title="Download résumé (PDF)">
+                  <i class="fas fa-arrow-down" aria-hidden="true"></i>
+                </a>
+              </span>
             </div>
 
             <!-- Grouped by destination, not by icon: the two in-site routes
@@ -2716,6 +2721,11 @@
           <span class="shortcut-key">Esc</span>
         </li>
       </ul>
+      <!-- Off silences the digits and ? (WCAG 2.1.4); the `shortcuts`
+           command reopens this overlay. State text is drawn by CSS. -->
+      <button type="button" role="switch" aria-checked="true" id="shortcut-keys-switch" class="shortcut-switch">
+        Single-key shortcuts<span class="shortcut-switch-state" aria-hidden="true"></span>
+      </button>
     </div>
   </div>
 

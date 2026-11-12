@@ -221,6 +221,42 @@ export function restoreFocus(opener) {
   }
 }
 
+/**
+ * Dismiss on a click on the backdrop itself - and only one that started there.
+ *
+ * Each dialog used to test `event.target === backdrop` on `click` alone. A
+ * press inside the panel that is released over the scrim - selecting text in a
+ * field and overshooting, dragging the résumé viewer's scrollbar - fires its
+ * `click` on the common ancestor, the backdrop, and closed the dialog. So the
+ * `pointerdown` target is remembered and both have to be the backdrop.
+ *
+ * `shouldDismiss` lets a dialog veto the backdrop path alone (the auth modal
+ * does while a form holds typed input); Escape and close buttons are not
+ * routed through here. Returns a function that removes both listeners.
+ */
+export function bindBackdropDismiss(backdrop, onDismiss, { shouldDismiss } = {}) {
+  if (!backdrop || typeof onDismiss !== "function") return () => {};
+  let downTarget = null;
+  const onPointerDown = (event) => {
+    downTarget = event.target;
+  };
+  const onClick = (event) => {
+    const startedOnBackdrop = downTarget === backdrop;
+    // Reset per click: a stale target must not license the next one, e.g. a
+    // keyboard-activated click that has no pointerdown of its own.
+    downTarget = null;
+    if (!startedOnBackdrop || event.target !== backdrop) return;
+    if (shouldDismiss?.() === false) return;
+    onDismiss(event);
+  };
+  backdrop.addEventListener("pointerdown", onPointerDown);
+  backdrop.addEventListener("click", onClick);
+  return () => {
+    backdrop.removeEventListener("pointerdown", onPointerDown);
+    backdrop.removeEventListener("click", onClick);
+  };
+}
+
 export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
   if (!modal) return;
   // Idempotent: the scroll lock is reference counted, so opening the same modal

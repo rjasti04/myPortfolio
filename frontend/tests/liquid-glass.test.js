@@ -322,7 +322,7 @@ const PILLS = {
 };
 
 test("A5: no glint under a single-line label", () => {
-  for (const sel of [...Object.keys(PILLS), ".admin-badge", ".ai-jump-btn", ".admin-trend-tip"]) {
+  for (const sel of [...Object.keys(PILLS), ".admin-badge", ".ai-jump-btn", ".admin-trend-tip", ".shortcut-switch"]) {
     assert.doesNotMatch(value(sel, "background") ?? "", /--glass-sheen/, `${sel} carries the glint`);
   }
 });

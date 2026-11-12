@@ -1,4 +1,4 @@
-import { closeModal, openModal } from "./modal.js";
+import { bindBackdropDismiss, closeModal, openModal } from "./modal.js";
 
 /**
  * The site's one confirmation dialog.
@@ -60,9 +60,7 @@ function build() {
   confirmBtn.addEventListener("click", () => finish(true));
   cancelBtn.addEventListener("click", () => finish(false));
   // The backdrop is a dismissal, same as Escape.
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) finish(false);
-  });
+  bindBackdropDismiss(dialog, () => finish(false));
 }
 
 function finish(confirmed) {

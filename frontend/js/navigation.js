@@ -1,5 +1,6 @@
 import { compactViewport, mobileDevice, prefersReducedMotion, supportsHover } from "./config.js";
 import {
+  bindBackdropDismiss,
   dismissLayersOnNavigate,
   handleFocusTrap,
   hasOpenLayer,
@@ -13,6 +14,36 @@ import { onOnline, onOffline, isNetworkOnline } from "./utils.js";
 import { SwipeHandler } from "./swipe-handler.js";
 
 let hamburger, navMenu, navLinks, sections;
+
+/**
+ * The single-key shortcuts (1-8 and ?) can be switched off from the overlay.
+ * A visitor on a screen reader or a speech tool can fire a bare digit by
+ * accident (WCAG 2.1.4), so the keys need an off switch. Ctrl/Cmd+K and Esc
+ * are not single keys and stay on; the `shortcuts` command is the way back.
+ */
+const SHORTCUT_KEYS_STORAGE = "rj-shortcut-keys"; // "on" | "off"
+let shortcutKeysOn = true;
+
+/** Blocked storage (Safari "Block All Cookies") throws; the default stands. */
+function readShortcutPref() {
+  try {
+    return window.localStorage.getItem(SHORTCUT_KEYS_STORAGE) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function applyShortcutPref(on, { persist = false } = {}) {
+  shortcutKeysOn = on;
+  document.body.classList.toggle("shortcut-keys-off", !on);
+  document.getElementById("shortcut-keys-switch")?.setAttribute("aria-checked", String(on));
+  if (!persist) return;
+  try {
+    window.localStorage.setItem(SHORTCUT_KEYS_STORAGE, on ? "on" : "off");
+  } catch {
+    // Blocked storage: the switch still holds for this page.
+  }
+}
 
 /**
  * True while any dialog is on screen: the layer stack in modal.js is not empty.
@@ -639,8 +670,11 @@ export function initNavigation() {
     });
   }
 
+  applyShortcutPref(readShortcutPref());
+
   // Number key navigation
   document.addEventListener("keydown", (event) => {
+    if (!shortcutKeysOn) return;
     // A number pressed over an open dialog used to change the section behind
     // it: the modal stayed up, the body stayed scroll-locked, and closing it
     // later restored a scroll offset from a section the user had left.
@@ -662,44 +696,50 @@ export function initNavigation() {
 
   if (overlay && closeBtn) {
     let lastFocusedElement = null;
+    const isOpen = () => overlay.classList.contains("active");
 
-    const toggleOverlay = () => {
-      const isActive = overlay.classList.contains("active");
-      if (isActive) {
-        overlay.classList.remove("active");
-        overlay.setAttribute("aria-hidden", "true");
-        unlockBodyScroll();
-        // Before the focus restore: the trigger has to be reachable again.
-        removeLayer(overlay);
-        restoreFocus(lastFocusedElement);
-      } else {
-        lastFocusedElement = document.activeElement;
-        overlay.classList.add("active");
-        overlay.setAttribute("aria-hidden", "false");
-        lockBodyScroll();
-        // The stack owns Escape and the Tab trap. The overlay's own trap had
-        // its arguments swapped - handleFocusTrap(overlay, e) - so it never
-        // trapped anything.
-        pushLayer(overlay, { onEscape: toggleOverlay });
-        closeBtn.focus();
-      }
+    const closeOverlay = () => {
+      if (!isOpen()) return;
+      overlay.classList.remove("active");
+      overlay.setAttribute("aria-hidden", "true");
+      unlockBodyScroll();
+      // Before the focus restore: the trigger has to be reachable again.
+      removeLayer(overlay);
+      restoreFocus(lastFocusedElement);
+    };
+
+    // One open path for `?` and the `shortcuts` command (rj:open-shortcuts).
+    const openOverlay = () => {
+      // Opening the shortcut overlay on top of a dialog stacks two things
+      // competing for Escape.
+      if (isOpen() || isModalOpen()) return;
+      lastFocusedElement = document.activeElement;
+      overlay.classList.add("active");
+      overlay.setAttribute("aria-hidden", "false");
+      lockBodyScroll();
+      // The stack owns Escape and the Tab trap. The overlay's own trap had
+      // its arguments swapped - handleFocusTrap(overlay, e) - so it never
+      // trapped anything.
+      pushLayer(overlay, { onEscape: closeOverlay });
+      closeBtn.focus();
     };
 
     document.addEventListener("keydown", (event) => {
+      if (event.key !== "?" || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTypingTarget(document.activeElement)) return;
-      // Opening the shortcut overlay on top of a dialog stacks two things
-      // competing for Escape.
-      if (isModalOpen() && !overlay.classList.contains("active")) return;
-
-      if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        event.preventDefault();
-        toggleOverlay();
-      }
+      // Off means it no longer opens; a press while open still closes it.
+      if (!isOpen() && !shortcutKeysOn) return;
+      if (isModalOpen() && !isOpen()) return;
+      event.preventDefault();
+      if (isOpen()) closeOverlay();
+      else openOverlay();
     });
 
-    closeBtn.addEventListener("click", toggleOverlay);
-    overlay.addEventListener("click", (e) => {
-      if (e.target === overlay) toggleOverlay();
+    document.addEventListener("rj:open-shortcuts", openOverlay);
+    closeBtn.addEventListener("click", closeOverlay);
+    bindBackdropDismiss(overlay, closeOverlay);
+    document.getElementById("shortcut-keys-switch")?.addEventListener("click", () => {
+      applyShortcutPref(!shortcutKeysOn, { persist: true });
     });
   }
 }
