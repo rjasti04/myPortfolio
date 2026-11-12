@@ -59,6 +59,16 @@ describe('Home Hero Cinematic Entrance Animation', () => {
     assert.match(css, /\.home-hero-ambient,\s*\.home-hero-beam,\s*\.home-hero-shimmer\s*\{[^}]*display:\s*none !important/);
   });
 
+  it('holds the plain home name until hero-title.js has split it, with a CSS deadline', () => {
+    assert.match(
+      css,
+      /\.js-enabled \.home-name:not\(\.is-split\)\s*\{[^}]*opacity:\s*0[^}]*animation:\s*hero-char-failsafe/s
+    );
+    const js = readFileSync(join(ROOT, 'frontend', 'js', 'hero-title.js'), 'utf8');
+    // Three exits (empty text, reduced motion, tokenised) must all lift the hold.
+    assert.strictEqual((js.match(/classList\.add\("is-split"\)/g) || []).length, 3);
+  });
+
   it('binds hero animation colors to theme custom properties rather than hardcoded hex/rgba', () => {
     assert.match(css, /\.home-hero-ambient\s*\{[^}]*var\(--accent-fill\)[^}]*var\(--secondary-fill\)/s);
     assert.match(css, /\.home-hero-beam::after\s*\{[^}]*var\(--secondary-fill\)[^}]*var\(--accent-fill\)/s);

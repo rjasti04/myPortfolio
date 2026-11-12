@@ -1376,7 +1376,7 @@ it (ADR-025). The two constants that remain (`REVEAL_STAGGER_MS` and
 `STAT_COUNT_DURATION_MS`) have no counterpart in the stylesheet, so they stay
 constants.
 
-### `hero-title.js` (193 lines)
+### `hero-title.js` (202 lines)
 
 `initHeroTitle()` — tokenises the hero title into words and characters
 (preserving wrapping), plays a staggered 3D roll-up entrance, and adds a
