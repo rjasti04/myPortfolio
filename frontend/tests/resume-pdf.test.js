@@ -121,6 +121,16 @@ test("resume pdf viewer", async (t) => {
     );
     assert.equal(modal().classList.contains("active"), true, "the panel is not a backdrop");
 
+    // A press inside the panel released over the scrim targets the backdrop
+    // with its click, and must not close it either (bindBackdropDismiss).
+    document.querySelector(".pdf-modal-panel").dispatchEvent(
+      new window.Event("pointerdown", { bubbles: true })
+    );
+    modal().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    assert.equal(modal().classList.contains("active"), true, "a drag out of the panel is not a backdrop click");
+
+    // A real click on the scrim is a pointerdown and a click, both on it.
+    modal().dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
     modal().dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
     assert.equal(modal().classList.contains("active"), false);
   });

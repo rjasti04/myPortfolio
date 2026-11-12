@@ -1,5 +1,5 @@
 import { supportsHover } from "./config.js";
-import { closeModal, openModal } from "./modal.js";
+import { bindBackdropDismiss, closeModal, openModal } from "./modal.js";
 import { getResumeUrl, showToast } from "./utils.js";
 
 /**
@@ -43,8 +43,12 @@ export function initResumePdf() {
   // observe, so a click that saves the file looks identical to one that did
   // nothing. This is the only acknowledgement the visitor gets, and it must
   // not depend on the preview modal being present.
-  document.getElementById("resume-pdf-download")?.addEventListener("click", () => {
-    showToast("Downloading the resume\u2026", "success");
+  // The landing view's Résumé pill is the same download, so it gets the same
+  // acknowledgement.
+  document.querySelectorAll("#resume-pdf-download, #home-resume-download").forEach((link) => {
+    link.addEventListener("click", () => {
+      showToast("Downloading the resume\u2026", "success");
+    });
   });
 
   const trigger = document.getElementById("resume-pdf-view");
@@ -158,9 +162,8 @@ export function initResumePdf() {
   });
 
   closeButton?.addEventListener("click", () => closeModal(modal));
-  modal.addEventListener("click", (event) => {
-    // Backdrop only. A click inside the panel - including anywhere on the
-    // iframe - must not dismiss it.
-    if (event.target === modal) closeModal(modal);
-  });
+  // Backdrop only. A click inside the panel - including anywhere on the
+  // iframe, or a drag that starts there and ends on the scrim - must not
+  // dismiss it.
+  bindBackdropDismiss(modal, () => closeModal(modal));
 }

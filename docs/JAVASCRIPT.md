@@ -94,7 +94,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,861 lines)
+### `auth-ui.js` (1,884 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -134,6 +134,14 @@ included. This closes login CSRF through a link minted for someone else's
 account (`docs/SECURITY.md`, "A magic link asks before it signs in").
 `confirmAction` sets the text with `textContent`, so the hint cannot inject
 markup.
+
+The modal closes on its close button, Escape, or a backdrop press through
+`bindBackdropDismiss`. The backdrop path alone is vetoed while
+`authFormIsDirty(modal)` holds: a visible `input` or `textarea` — not hidden,
+not in an inactive tab panel, not a button or hidden-type field — whose value
+differs from its markup default (`checked` against `defaultChecked` for a
+checkbox or radio). A backdrop click is the cheapest way to lose a half-typed
+form; Escape and the close button are deliberate and still close.
 
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
@@ -738,7 +746,7 @@ used to detach "0 / 1200" permanently on the first error. Blur reports an
 every inline error and focuses the first bad one, rather than handing off to
 `reportValidity()` and its native bubble that no live region mirrors.
 
-### `resume-pdf.js` (166 lines)
+### `resume-pdf.js` (169 lines)
 
 `export function initResumePdf()` — the in-page preview for the resume PDF,
 opened from the Experience section.
@@ -754,7 +762,15 @@ viewport. iPadOS reports itself as `MacIntel` with touch points, so
 user agent too. On close the iframe element is dropped rather than pointed at
 `about:blank`, which would leave the plugin's rendering surface alive behind
 the closed dialog. The `src` comes from the trigger's `href`, because the build
-content-hashes the PDF. Covered by `frontend/tests/resume-pdf.test.js`.
+content-hashes the PDF. The backdrop closes it through `bindBackdropDismiss`, so
+a drag that starts inside the panel or on the iframe and ends on the scrim does
+not. Covered by `frontend/tests/resume-pdf.test.js`.
+
+A download gives the page no event to observe, so the "Downloading the resume…"
+toast is the visitor's only acknowledgement. It is bound to both download links
+— the Experience section's `#resume-pdf-download` and the landing view's
+split pill's `↓` half `#home-resume-download` — and does not depend on the preview modal
+being present (`frontend/tests/home-resume-actions.test.js`).
 
 ### `analytics`-adjacent: `syntax-highlighter.js` (71 lines)
 
@@ -771,7 +787,7 @@ highlighting library. Masked tokens are restored with a replacement
 `frontend/js/terminal/` — the interactive prompt in the About section, plus the
 `Ctrl+K` command palette. Seven modules.
 
-### `registry.js` (302 lines)
+### `registry.js` (318 lines)
 
 **Commands are data, not behaviour bolted onto a DOM closure.** Each descriptor
 carries everything three surfaces need — the terminal, the mobile chip row and
@@ -793,8 +809,11 @@ goes through the injected `ctx`, so a nav or theme refactor cannot silently
 break a command the way a hardcoded `querySelector` once did.
 
 Commands: `help`, `whoami`, `skills`, `stats`, `ls`, `cd`, `ask`, `ai`, `wget`,
-`calc`, `echo`, `cowsay`, `fortune`, `history`, `matrix`, `theme`, `date`,
-`clear`, `sudo`. `export const commands` is the list; `createRegistry(list)`
+`calc`, `echo`, `cowsay`, `fortune`, `history`, `matrix`, `shortcuts`, `theme`,
+`date`, `clear`, `sudo`. `shortcuts` dispatches `rj:open-shortcuts` on
+`document` rather than writing to a `ctx` hook, so `navigation.js` keeps the
+overlay's one open path; it is marked `navigates: true` so the palette does not
+first route to About, a route change that would dismiss the overlay it opens. `export const commands` is the list; `createRegistry(list)`
 builds the lookup/completion surface.
 
 ### `math.js` (74 lines)
@@ -883,7 +902,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (837 lines)
+### `navigation.js` (877 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
 `navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
@@ -908,13 +927,27 @@ same synchronous step — including when `startViewTransition` defers the swap
 callback. Back and forward reach it through `syncSectionWithHash()`, so they
 are covered too.
 
-The keyboard shortcuts overlay (`#keyboard-overlay`, toggled by `?`) is a
-layer: `toggleOverlay` pushes it with `onEscape: toggleOverlay` on open and
-removes it on close, keeping its own scroll lock and restoring focus through
-`restoreFocus` from `modal.js`. Escape and
-the Tab wrap come from the stack, which replaced the overlay's own Escape branch
-and a `Tab` listener whose `handleFocusTrap` arguments were swapped and so never
-trapped. `?` still toggles it, and is ignored while another layer is open.
+The keyboard shortcuts overlay (`#keyboard-overlay`) is a layer with one open
+path, `openOverlay`, which pushes it with `onEscape: closeOverlay`, takes its
+own scroll lock and focuses the close button; `closeOverlay` removes it and
+restores focus through `restoreFocus` from `modal.js`. Two things reach that
+open path: `?`, which toggles the overlay, and a `rj:open-shortcuts` event on
+`document`, which the terminal's `shortcuts` command dispatches. Both are
+ignored while another layer is open. Escape and the Tab wrap come from the
+stack, which replaced the overlay's own Escape branch and a `Tab` listener whose
+`handleFocusTrap` arguments were swapped and so never trapped. The close button
+and a backdrop press (`bindBackdropDismiss`) close it.
+
+**Single-key shortcuts can be switched off** (WCAG 2.1.4: a bare digit fired by
+a speech tool or screen reader must not navigate). The preference lives in
+`localStorage["rj-shortcut-keys"]` as `"on"` or `"off"`, defaults on, and is
+read and written inside `try/catch` so blocked storage leaves the default
+standing — the switch still holds for the page. `#shortcut-keys-switch`, a
+`role="switch"` button inside the overlay, flips and persists it and keeps
+`aria-checked` in step. While off, the digits and `?` do nothing (a `?` pressed
+while the overlay is already open still closes it), and `body.shortcut-keys-off`
+hides the `.nav-shortcut` hints. Ctrl/⌘+K and Escape are not single keys and
+stay on, so the palette's `shortcuts` command is the way back in.
 
 `setMobileMenuState()` owns the panel's focus and scroll behaviour. It moves
 focus to `#nav-menu-close` on open, traps Tab via `handleFocusTrap`, returns
@@ -954,11 +987,12 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (272 lines)
+### `modal.js` (308 lines)
 
 `openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
 `restoreFocus(opener)`, `getFocusableElements(container)`,
-`handleFocusTrap(event, modal)`, and the layer stack:
+`handleFocusTrap(event, modal)`,
+`bindBackdropDismiss(backdrop, onDismiss, {shouldDismiss})`, and the layer stack:
 `pushLayer(el, {trap = el, onEscape, onNavigate})`, `removeLayer(el)`,
 `hasOpenLayer()`, `isTopLayer(el)`, `dismissLayersOnNavigate()`.
 
@@ -1007,13 +1041,25 @@ closes it, then does initial focus and swipe dismiss as before; `closeModal`
 removes the layer before restoring focus, unlocking and calling `onClose`.
 There is no per-modal keydown listener any more.
 
+**`bindBackdropDismiss`** is the one backdrop-click rule. It calls `onDismiss`
+only when the `pointerdown` *and* the following `click` both target the
+backdrop itself, so a press inside the panel released over the scrim — an
+overshooting text selection, a dragged scrollbar — no longer closes the
+dialog; testing `event.target` on `click` alone did, because that `click`
+lands on the common ancestor. The remembered target is reset on every click,
+so a stale one cannot license the next. `shouldDismiss`, when it returns
+`false`, vetoes the backdrop path alone; Escape and close buttons do not run
+through it. It returns a function that removes both listeners. Used by
+`resume-pdf.js`, `confirm-dialog.js`, `auth-ui.js` and the keyboard overlay in
+`navigation.js`.
+
 `lockBodyScroll` / `unlockBodyScroll` are exported for the mobile nav in
 `navigation.js`, which is not a `.active`-toggled dialog but needs the same
 lock — it used to write `document.body.style.overflow` directly, which neither
 preserves the scroll offset nor applies the `position: fixed` that is what
 actually stops iOS scroll-chaining.
 
-### `confirm-dialog.js` (114 lines)
+### `confirm-dialog.js` (112 lines)
 
 `confirmAction({title, body, confirmLabel, cancelLabel, destructive})`, which
 resolves to a boolean.
@@ -1021,8 +1067,8 @@ resolves to a boolean.
 The site's one confirmation dialog, built on `modal.js` so it inherits the
 focus trap, the reference-counted scroll lock, Escape and focus restore.
 Cancel takes initial focus, so a stray Enter is never the destructive answer,
-and dismissing by Escape or backdrop resolves `false` through the `onClose`
-hook rather than leaving the promise pending.
+and dismissing by Escape or backdrop (`bindBackdropDismiss`) resolves `false`
+rather than leaving the promise pending.
 
 It exists because destructive actions used to disagree about what
 confirmation meant: clearing all chat history called the browser's blocking

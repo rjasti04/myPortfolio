@@ -323,7 +323,16 @@ const SKIP_DIRS = new Set(["tests"]);
    (load on /admin and nowhere else). Measured 478.5 KiB JS. Same rule:
    484. The same spec's layout polish (R1-R8) and preset styles stay inside
    356 KiB CSS (measured 353.6). */
-const BUDGETS_KIB = { js: 484, css: 356 };
+/* CSS raised 356 -> 364 for the UX micro-features (2026-11-11, spec
+   2026-11-11-ux-micro-features). Unlike the raises above, this one is
+   visitor-facing: the shortcut-keys switch in the keyboard overlay (WCAG
+   2.1.4) with its forced-colors ring, the hero's split Resume pill (view |
+   download), and the overlay's `visibility 0s` open transition. Measured
+   358.4 KiB CSS. Same rule (round up to the next 2 KiB, plus 4 KiB): 364.
+   JS stays inside 484 (measured 483.6): bindBackdropDismiss replaced four
+   copies of a backdrop handler, which roughly paid for the shortcut
+   preference. */
+const BUDGETS_KIB = { js: 484, css: 364 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

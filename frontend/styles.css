@@ -4106,6 +4106,94 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
   outline-offset: 3px;
 }
 
+/* ── Résumé split pill ──
+   One filled pill, two links: "Résumé" routes to Experience, the ↓ half
+   downloads the PDF. The pill keeps .home-btn's matched-width floor (168 /
+   140 / natural below 380px). No border: a border sits outside the links, so
+   each half would be 40px tall and a tap on the rim would hit neither - the
+   links themselves carry the 44px floor instead (forced colors gets an
+   outline, below). That floor is a literal 44px, matching .home-btn, not
+   var(--min-touch-target): the token rises to 48px at <=640px, which made
+   the pill - and, through the row's stretch, About - 4px taller on the
+   phones with no height to spare. The label half takes the slack so the ↓
+   half stays a 44px square. Below 380px it is ~126px (82 + 44), so About
+   (126) + 12 + the pill = 264px fits the 274px column at 320. */
+.home-resume {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 168px;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+  box-shadow: var(--elev-1);
+  transition: box-shadow var(--motion-base) var(--ease-standard);
+}
+
+.home-resume:hover {
+  box-shadow: var(--glow-md);
+}
+
+.home-resume > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  color: var(--on-accent);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+  transition: background-color var(--motion-base) var(--ease-standard);
+}
+
+.home-resume > a:hover {
+  background: color-mix(in srgb, var(--on-accent) 10%, transparent);
+}
+
+.home-resume > a:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.home-resume-view {
+  flex: 1 1 auto;
+  padding: 0 var(--space-md) 0 var(--space-xl);
+  border-radius: var(--radius-full) 0 0 var(--radius-full);
+}
+
+.home-resume-download {
+  flex: 0 0 auto;
+  min-width: 44px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+}
+
+@media (width <=560px) {
+  .home-resume {
+    min-width: 140px;
+  }
+}
+
+@media (width <=380px) {
+  .home-resume {
+    min-width: 0;
+  }
+
+  .home-resume-view {
+    padding: 0 var(--space-sm) 0 var(--space-md);
+  }
+}
+
+/* Forced colors drops the fill, so the pill would vanish: outline it (an
+   outline takes no layout, unlike the border it replaces). */
+@media (forced-colors: active) {
+  .home-resume {
+    outline: 2px solid ButtonText;
+  }
+
+  .home-resume > :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
 /* ── Social links ── */
 .home-socials {
   display: flex;
@@ -10143,6 +10231,12 @@ nav a:focus-visible .nav-shortcut {
   display: inline-block;
 }
 
+/* The overlay's switch turned single-key shortcuts off: no hint for a key
+   that does nothing. Same specificity as the rule above, so it comes after. */
+body.shortcut-keys-off nav .nav-shortcut {
+  display: none;
+}
+
 /* #endregion */
 
 /* #region ACTIVITY SECTION --------------------------------------------*/
@@ -14065,6 +14159,15 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
 .keyboard-overlay.active {
   opacity: 1;
   visibility: visible;
+
+  /* Same fix as .header-dropdown-menu: visibility is discrete, so the base
+     rule's timed transition kept the overlay `hidden` for part of the open, and
+     openOverlay()'s closeBtn.focus() fell through to <body> - from `?` and
+     from the palette's `shortcuts` command alike. 0s on the way in makes it
+     focusable at once; the base rule still animates it out. */
+  transition:
+    opacity var(--motion-medium) var(--ease-standard),
+    visibility 0s;
 }
 
 .keyboard-overlay-content {
@@ -14126,6 +14229,71 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
   position: absolute;
   top: 16px;
   right: 16px;
+}
+
+/* A single-line pill (A5): no glint. State reads from the thumb's side and
+   the On/Off word, not from colour alone. */
+.shortcut-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  inline-size: 100%;
+  min-block-size: var(--min-touch-target);
+  margin-block-start: var(--space-xl);
+  padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface-soft);
+  box-shadow: var(--glass-rim);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body-sm);
+  cursor: pointer;
+}
+
+.shortcut-switch:hover {
+  background: linear-gradient(var(--wash-raise) 0 0), var(--surface-soft);
+}
+
+.shortcut-switch-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: var(--weight-bold);
+}
+
+.shortcut-switch-state::before {
+  content: "Off";
+}
+
+.shortcut-switch-state::after {
+  content: "";
+  inline-size: 2.75rem;
+  block-size: 1.5rem;
+  border: 2px solid var(--control-accent-border);
+  border-radius: var(--radius-full);
+  background: radial-gradient(closest-side, var(--accent-text) 70%, transparent 76%) 0 50% / 1.25rem 1.25rem no-repeat;
+}
+
+.shortcut-switch[aria-checked="true"] .shortcut-switch-state::before {
+  content: "On";
+}
+
+.shortcut-switch[aria-checked="true"] .shortcut-switch-state::after {
+  border-color: var(--accent-fill);
+  background: radial-gradient(closest-side, var(--on-accent) 70%, transparent 76%) 100% 50% / 1.25rem 1.25rem no-repeat, var(--accent-fill);
+}
+
+.shortcut-switch:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .shortcut-switch:focus-visible {
+    outline-color: Highlight;
+  }
 }
 
 /* Ripple Effect */

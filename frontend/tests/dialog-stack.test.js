@@ -316,6 +316,73 @@ describe('the layer stack (modal.js)', () => {
   });
 });
 
+/* Backdrop dismissal (spec 2026-11-11-ux-micro-features, R4). A click event
+   alone cannot tell a click on the scrim from a press inside the panel that
+   was released over it - both target the backdrop - so the helper also wants
+   the pointerdown there. jsdom may lack PointerEvent; a plain Event named
+   "pointerdown" is all the helper reads. */
+describe('bindBackdropDismiss (modal.js)', () => {
+  let dismissed;
+  let unbind;
+  const backdrop = () => $('scrim');
+  const panel = () => $('scrim-panel');
+  const down = (target) => target.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+
+  beforeEach(() => {
+    mount('<div id="scrim"><div id="scrim-panel"><input id="scrim-field"></div></div>');
+    dismissed = 0;
+  });
+  afterEach(() => {
+    unbind?.();
+    unbind = null;
+    unmount();
+  });
+
+  it('R4: a press and a click both on the backdrop dismiss', () => {
+    unbind = modal.bindBackdropDismiss(backdrop(), () => { dismissed += 1; });
+    down(backdrop());
+    click(backdrop());
+    assert.strictEqual(dismissed, 1);
+  });
+
+  it('R4: a press inside the panel released on the backdrop does not dismiss', () => {
+    unbind = modal.bindBackdropDismiss(backdrop(), () => { dismissed += 1; });
+    down($('scrim-field'));
+    click(backdrop());
+    assert.strictEqual(dismissed, 0, 'the drag-out that used to close the dialog');
+  });
+
+  it('R4: a press on the backdrop released inside the panel does not dismiss', () => {
+    unbind = modal.bindBackdropDismiss(backdrop(), () => { dismissed += 1; });
+    down(backdrop());
+    click(panel());
+    assert.strictEqual(dismissed, 0);
+    // And the stale press does not license a later click with no press of its own.
+    click(backdrop());
+    assert.strictEqual(dismissed, 0, 'the tracked press is reset after every click');
+  });
+
+  it('R4: shouldDismiss returning false vetoes the dismiss', () => {
+    let allow = false;
+    unbind = modal.bindBackdropDismiss(backdrop(), () => { dismissed += 1; }, { shouldDismiss: () => allow });
+    down(backdrop());
+    click(backdrop());
+    assert.strictEqual(dismissed, 0);
+    allow = true;
+    down(backdrop());
+    click(backdrop());
+    assert.strictEqual(dismissed, 1, 'the veto is asked per click');
+  });
+
+  it('R4: after unbind nothing dismisses', () => {
+    const off = modal.bindBackdropDismiss(backdrop(), () => { dismissed += 1; });
+    off();
+    down(backdrop());
+    click(backdrop());
+    assert.strictEqual(dismissed, 0);
+  });
+});
+
 /* The SPA's own surfaces. A cut-down index.html: the same tree shape the stack
    walks (header, main and the chat widget inside .layout; the dialogs and the
    overlay as <body> children), with only the ids the modules look up. */

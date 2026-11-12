@@ -44,7 +44,7 @@ shown and hidden by class rather than fetched:
 
 | Section id | Content |
 | :--- | :--- |
-| `home` | The landing view — identity treatment, the disciplines line (shared verbatim with the `#about` hero), two calls to action (About filled as the primary, Resume outlined), and an icon row grouped by destination: the in-site shortcuts to `#contact` and `#ai` (the latter labelled "Ask AI"), a hairline, then the two outbound profiles (LinkedIn, GitHub). The stack has almost no vertical slack — see the height-budget notes on `.home-portrait` and `.hero-kicker.home-kicker` in the HOME HERO region before adding to it |
+| `home` | The landing view — identity treatment, the disciplines line (shared verbatim with the `#about` hero), an actions row (About outlined, then the filled primary: a split Résumé pill whose word routes to `#resume` and whose 44px `↓` half downloads the PDF), and an icon row grouped by destination: the in-site shortcuts to `#contact` and `#ai` (the latter labelled "Ask AI"), a hairline, then the two outbound profiles (LinkedIn, GitHub). The stack has almost no vertical slack — see the height-budget notes on `.home-portrait` and `.hero-kicker.home-kicker` in the HOME HERO region before adding to it |
 | `about` | Hero, profile, stat counters, skills carousel, the interactive command prompt |
 | `resume` | Experience timeline, downloadable résumé |
 | `hobbies` | Personal interests |
