@@ -371,6 +371,7 @@ on `body` permanently.
 
 ## Enforced by
 
-`scripts/build.mjs` fails the build past `BUDGETS_KIB` — 484 KiB of JS and
-356 KiB of CSS, minified, with sourcemaps and images excluded. `npm run lint:css`
+`scripts/build.mjs` fails the build past `BUDGETS_KIB` — 496 KiB of JS and
+370 KiB of CSS, minified, with sourcemaps and images excluded (measured
+491.5 KiB JS, 365.4 KiB CSS). `npm run lint:css`
 runs Stylelint. Neither checks *taste*: rules 1–4 above are reviewed, not linted.

@@ -81,7 +81,7 @@ resolved 2026-10-28).
 | `getDerivedPalette` `js/theme-customizer.js:173` | **Writes** 13 tokens onto `body.style` for a custom palette: `--accent-fill`, `--accent-text`, `--accent-hover`, `--accent-soft`, `--accent-mild`, `--on-accent`, `--on-accent-hover`, `--secondary-fill`, `--secondary-text`, `--data-fill`, `--data-text`, `--bg-gradient`, `--skill-bg` |
 | `clearCustomPalette` `js/theme-customizer.js:286` | **Removes** 18: the 13 above plus `--text`, `--bg`, `--surface`, `--card-bg`, `--border`, which an older palette format wrote |
 | `motionMs(name, fallbackMs)` `js/config.js:34` | Reads `--motion-*` from the root element, cached for the life of the page; one caller, `motionMs("base", 180)` in `js/animations.js:17` |
-| `js/navigation.js:610` | Reads `--mobile-bottom-nav` (the switch is `0`, so the bar is never built) |
+| `js/navigation.js:838` | Reads `--mobile-bottom-nav` (set to `0`, so nothing is built; at `1` it builds `.mobile-bottom-nav` and pairs it with the dismissible `.mobile-wayfinding-hint` stored under `rj-mobile-hint-seen`) |
 | `setProperty` in JS | Nine component properties are only ever set at runtime: `--chip-a`, `--chip-b`, `--chip-c`, `--color-popover-top` (`js/theme-customizer.js:551`, `:845-847`), `--stagger-delay` (`js/hero-title.js:64`), `--i`, `--h` (`js/chat.js:166-167`), `--ptr-travel`, `--ptr-progress` (`js/swipe-handler.js:331-332`) |
 
 ### Two theme switches
@@ -92,10 +92,10 @@ resolved 2026-10-28).
 | crypto, json, diff, cron | `[data-theme="dark"]` on `<html>` | `js/app-shared/theme-prepaint.js:32` | dark (the HTML ships `data-theme="dark"`) |
 | arcade | always | - (`color-scheme: dark`, `arcade.css:64`) | dark |
 
-All pages share the `localStorage` key `theme`. With no saved choice, the SPA
-follows `prefers-color-scheme: dark` and the apps follow
-`prefers-color-scheme: light` (`js/app-shared/theme-prepaint.js:30`), so a
-visitor who has expressed no preference sees a light SPA and dark apps.
+All pages share the `localStorage` key `theme`. With no saved choice, both the
+SPA and the apps query `(prefers-color-scheme: dark)` (`js/app-shared/theme-prepaint.js:30`),
+so a visitor who has expressed no preference sees a light page on both (**fixed
+2026-11-12**, `APP-7`).
 
 ### Dead, alias and component-scoped tokens
 
@@ -407,7 +407,7 @@ There is no `<select>`, checkbox, radio or `<fieldset>` in `index.html`.
 | Dropdowns | `.header-dropdown-container` `styles.css:1467`, `.nav-user-dropdown` `auth-modal.css:267`, `.session-dropdown-menu` `styles.css:11666` | three implementations (NAV-1) |
 | Command palette | `.cmd-palette` `styles.css:13858` | Ctrl/Cmd+K, always dark, 14px radius |
 | Skip link | `.skip-link` `styles.css:864` | z 100000; on `index.html`, `admin.html`, `privacy.html` only |
-| Mobile bottom nav | `.mobile-bottom-nav` `styles.css:13567` | fully styled, switched off by `--mobile-bottom-nav: 0` - dormant by design |
+| Mobile bottom nav | `.mobile-bottom-nav` `styles.css:14739` | switched off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px` at `width <= 1150px`); when on, icon-only links (`aria-label`/`title`, no text label), paired with dismissible `.mobile-wayfinding-hint` |
 
 ### Modals, dialogs and overlays
 
@@ -480,10 +480,12 @@ for the auth, PDF and confirm dialogs. The chat window, command palette, nav
 menu, header dropdowns, the app `?` sheet and the arcade overlays each carry
 their own trap; the SPA's `?` overlay has none (MOD-1).
 
-**Contrast and forced colours.** `prefers-contrast` appears only in
-`styles.css` (`styles.css:1520`, `styles.css:7716`), written `(more), (high)`.
-`forced-colors` appears only at `styles.css:7684-7713` and covers the three
-gradient-text rules.
+**Contrast and forced colours.** `prefers-contrast` appears in CSS in
+`styles.css` (`styles.css:1520`, `styles.css:7716`), written `(more), (high)`,
+and in JS in `js/theme-bootstrap.js` and `js/theme-customizer.js`, which omit
+or remove inline `--accent-text` when high contrast matches so CSS's darker
+high-contrast ink wins (`A11Y-6`, **fixed 2026-11-12**). `forced-colors` appears
+only at `styles.css:7684-7713` and covers the three gradient-text rules.
 
 **Touch.** `--min-touch-target` (44px, 48px at `width <=640px`) has 64 uses in
 the SPA stylesheets; the app stylesheets do not have the token and write 44px.
@@ -530,8 +532,10 @@ crypto, json and cron; `.dir-btn` and `.btn-sm` share names but differ in
 design between crypto, json and diff.
 
 **Motion.** No keyframes. Transitions are literal (`0.15s`, `0.16s`, `0.18s`,
-`0.2s`) with `ease`, and 16 are `transition: all`. crypto, json, diff,
-app-chrome and app-shared have no `prefers-reduced-motion` rule.
+`0.2s`) with `ease`, and 16 are `transition: all`. `cron.css` already carried a
+reduced-motion rule, and `app-shared.css` now carries the single consolidated
+blanket `@media (prefers-reduced-motion: reduce)` guard shared across `/cron`,
+`/crypto`, `/json`, `/diff`, and `/arcade` (`APP-2`, **fixed 2026-11-12**).
 
 ---
 
@@ -561,7 +565,7 @@ nothing here is implemented.
 | A11Y-2 | Med | V | A11y | Two inputs remove the outline and draw nothing instead | `.terminal-input` `styles.css:2876` (`outline: none`, `box-shadow: none !important`); `.cmd-palette-input` `styles.css:13928` | No visible focus indicator beyond the caret (SC 2.4.7) | Use the shared ring |
 | A11Y-3 | Med | V | A11y | Three focus indicators are `box-shadow` only, and forced-colors mode removes box shadows | `.act-search input:focus-visible` `styles.css:10439`; `.ai-input-form:focus-within` `styles.css:12540` with `outline: none` at `styles.css:12556`; `.auth-form .floating-label-group input:focus` `auth-modal.css:368` | No focus indicator in Windows High Contrast | Add a transparent outline that forced colors can paint - **done 2026-10-28**: `outline: 2px solid transparent` on all three |
 | MOD-1 | Med | V | Modals | The keyboard-shortcuts overlay is not a dialog | `.keyboard-overlay` `index.html:2613` has no `role="dialog"`; `js/navigation.js:563-596` toggles a class; `isModalOpen()` `js/navigation.js:15` checks only the PDF and auth modals | Focus stays behind an overlay that covers the page | Route it through `js/modal.js` |
-| APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` `app-chrome.css:193`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css:7585` does |
+| APP-2 | Med | V | Apps | crypto, json, diff and app-chrome ignore reduced motion | no `prefers-reduced-motion` query in `crypto.css`, `json.css`, `diff.css`, `app-chrome.css`; 16 `transition: all` across the app stylesheets (`.action-btn` `app-chrome.css:193`) | Hover lifts and slides run regardless | One blanket rule per app, as `styles.css:7585` does - **done 2026-11-12**: consolidated blanket `@media (prefers-reduced-motion: reduce)` rule added in `app-shared.css` (loaded by every app alongside `cron.css`'s targeted override) |
 | APP-3 | Med | V | Apps | Same token names, different values | the table under [App vocabularies](#app-vocabularies); `--radius-md: 10px` `cron.css:67` | Copying a rule between the SPA and an app silently changes its look | Prefix app tokens, or move both onto one scale |
 | TOK-2 | Low | V | Tokens | The light `--backdrop-tint` ignores a custom palette | `--backdrop-tint` `styles.css:87` resolves `--accent-text` on `:root` | The backdrop keeps the default amber cast in the light theme | Declare it on `body` - **done 2026-10-28** |
 | TOK-3 | Low | V | Tokens | `--header-height: 52px` never applies | `styles.css:466` is overridden by `--header-height: 56px` `styles.css:6969` | Dead declaration; phones get 56px | Delete one, decide which height phones get - **done 2026-10-28**: moved into `@media (width <=640px)` after the `<=1150px` block |
@@ -586,16 +590,16 @@ nothing here is implemented.
 | LDG-2 | Low | V | Loading | Busy and pending states are styled ad hoc | `aria-busy` styled only on `.act-stats` `styles.css:10368`; `.skeleton` `styles.css:833` restyled by `styles.css:10379` | Inconsistent waiting states | A shared pending style |
 | A11Y-4 | Low | V | A11y | 18 focus recipes across the stylesheets | the table under [Accessibility patterns](#accessibility-patterns); apps use `2px solid var(--primary)` (`app-chrome.css:202`) | Rings differ between neighbouring controls | `--focus-outline` |
 | A11Y-5 | Low | V | A11y | Five visually-hidden definitions, two bodies, two class names | `.sr-only` `styles.css:1034` vs `.sr-only` `diff.css:151` | Maintenance | One utility |
-| A11Y-6 | Low | P | A11y | A saved custom palette defeats the high-contrast `--accent-text` | the customiser writes `--accent-text` inline on `body` (`js/theme-customizer.js:280`), which beats `styles.css:7718` and `styles.css:7724` | `prefers-contrast` users with a palette lose the darker accent ink | Skip the inline write under `prefers-contrast` |
-| A11Y-7 | Low | V | A11y | ARIA widget roles without their keyboard model | `dropdown.setAttribute('role', 'menu')` `js/chat.js:830` (added by `docs/review/uiux.md`), no arrow keys; `dot.setAttribute("role", "tab")` `js/skills-carousel.js:45`, no roving tabindex | Screen readers announce a menu or tabs that do not behave like one | Arrow keys, or plain buttons |
+| A11Y-6 | Low | P | A11y | A saved custom palette defeats the high-contrast `--accent-text` | the customiser writes `--accent-text` inline on `body` (`js/theme-customizer.js:280`), which beats `styles.css:7718` and `styles.css:7724` | `prefers-contrast` users with a palette lose the darker accent ink | Skip the inline write under `prefers-contrast` - **done 2026-11-12**: `theme-customizer.js` and `theme-bootstrap.js` query `(prefers-contrast: more), (prefers-contrast: high)` and omit/remove inline `--accent-text` while keeping `--accent-fill` |
+| A11Y-7 | Low | V | A11y | ARIA widget roles without their keyboard model | `dropdown.setAttribute('role', 'menu')` `js/chat.js:830` (added by `docs/review/uiux.md`), no arrow keys; `dot.setAttribute("role", "tab")` `js/skills-carousel.js:45`, no roving tabindex | Screen readers announce a menu or tabs that do not behave like one | Arrow keys, or plain buttons - **partly done 2026-11-12**: `.session-dropdown-menu` in `js/chat.js` adds `ArrowDown`/`ArrowUp`/`Home`/`End`/`Escape` roving focus; `.skills-carousel-dot` tabs in `js/skills-carousel.js` remain open |
 | A11Y-8 | Low | V | A11y | Seven spellings of "open", four of "hidden" | `.hidden` `styles.css:802`, `[hidden]` `styles.css:809` | Maintenance | One convention |
 | BTN-4 | Low | V | Buttons | Duplicated button rules | nine close-button recipes (`.dropdown-panel-close` `styles.css:1364`, `.pdf-modal-close` `styles.css:6820`); `.code-copy-btn` `styles.css:1613` and `styles.css:13465`; `.hamburger-btn` declared at `styles.css:1210`, `7078`, `7090`, `7505`, `8827` | Hard to tell which rule wins | One rule per component |
 | CRD-2 | Low | V | Cards | `.terminal-panel` repeats `.glass-dark` on the same element | `.terminal-panel` `styles.css:2602`, `.glass-dark` `styles.css:822`, both on `index.html:944` | Duplicate | Drop one - **done 2026-10-02**: `.terminal-panel` keeps its layout and takes its surface from `.glass-dark` |
 | FRM-2 | Low | V | Forms | Floating labels implemented twice; contact rules split across regions | `.floating-label-group` `styles.css:5564` vs `auth-modal.css:374` (floats to `--text-2xs` vs `11px`); `.form-label` `styles.css:8766` in SECTION ROUTER | Maintenance | One pattern |
 | APP-4 | Low | V | Apps | Chrome rules copied byte for byte | `json.css:851-932` and `diff.css:681-762` = `app-chrome.css:332-413` | Three copies to keep in step | Stop re-declaring `.header-container` in the apps |
-| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` `cron.css:455`; `var(--diff-insert-bg, ...)` `json.css:1118`, `var(--diff-delete-bg, ...)` `json.css:1123` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names |
+| APP-5 | Low | V | Apps | Tokens referenced but never defined | `var(--accent-soft-border, var(--border))` `cron.css:455`; `var(--diff-insert-bg, ...)` `json.css:1118`, `var(--diff-delete-bg, ...)` `json.css:1123` (diff names them `--diff-ins-bg`, `--diff-del-bg`) | The light-only fallback always paints | Define, or use the existing names - **done 2026-11-12**: `--accent-soft-border` defined in `cron.css` (and scoped on `#panel-regex`), `--diff-insert-bg` and `--diff-delete-bg` defined for light/dark in `json.css`, and `--on-success` defined across `cron.css`, `crypto.css`, `diff.css`, and `json.css` |
 | APP-6 | Low | V | Apps | Dead chrome overrides | `--header-h: 88px` `app-chrome.css:329` loses to each app's later `--header-h: 57px` (`crypto.css:34`); `--chrome-max-width` `app-chrome.css:40` is never set by an app | None (each app restates it) | Delete |
-| APP-7 | Low | V | Apps | Different no-preference defaults | `prefers-color-scheme: light` `js/app-shared/theme-prepaint.js:30` vs the SPA's dark query (`js/config.js:7`) | Light SPA, dark apps for the same visitor | Pick one |
+| APP-7 | Low | V | Apps | Different no-preference defaults | `prefers-color-scheme: light` `js/app-shared/theme-prepaint.js:30` vs the SPA's dark query (`js/config.js:7`) | Light SPA, dark apps for the same visitor | Pick one - **done 2026-11-12**: `theme-prepaint.js` now queries `(prefers-color-scheme: dark)` so no-preference resolves to `"light"` matching the SPA |
 | APP-8 | Low | V | Apps | Light-palette colours in the dark theme | `.badge-sha256` `crypto.css:787`; `.jwt-notice` `crypto.css:1396` | Pale washes on a dark ground | Tokenise with dark values |
 
 ---
@@ -615,7 +619,7 @@ it. Each row is a sentence in a doc that the code no longer matches.
 | `docs/DESIGN.md:190-192` | controls are sized from the token under `(pointer: coarse)` "rather than at a width breakpoint" | The 48px value is set at a width breakpoint (`styles.css:464-468`) and most of the 64 uses apply at every width |
 | `docs/DESIGN.md:207` | "Ten JS modules gate on the same query through `config.js`" | 9 import it from `js/config.js:6`; 6 query it themselves |
 | `docs/DESIGN.md:222-223` | budgets of "300 KiB of JS and 240 KiB of CSS" | `BUDGETS_KIB = { js: 424, css: 324 }` `scripts/build.mjs:263`. Fixed 2026-10-27: DESIGN.md now states the live figures |
-| `docs/FRONTEND.md:217-221` | `styles.css` "~8,850 lines", `auth-modal.css` "~615", `fonts.css` "~410"; "24 `#region` blocks" | 14,106, 860 and 454 lines; 27 regions |
+| `docs/FRONTEND.md:217-221` | `styles.css` "~8,850 lines", `auth-modal.css` "~615", `fonts.css` "~410"; "24 `#region` blocks" | 15,163, 989 and 454 lines; 27 regions. Fixed 2026-11-12: `FRONTEND.md` now states the live figures |
 | `docs/FRONTEND.md:609-610` | the chrome rules name "**only**" the seven `--chrome-*` tokens | `app-chrome.css` also reads 15 other app tokens |
 | `docs/FRONTEND.md:634-635` | "`/diff` widens it to 1480px" (`--chrome-max-width`) | No app sets it; `diff.css` hard-codes `max-width: 1480px` |
 | `docs/FRONTEND.md:994` | "Focus trapping and focus restoration for every dialog (`js/modal.js`)" | `js/modal.js` serves three dialogs; the `?` overlay has none |

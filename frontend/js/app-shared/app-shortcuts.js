@@ -71,6 +71,56 @@ function isTypingContext(event) {
   return Boolean(el?.isContentEditable);
 }
 
+const instancesByDoc = new WeakMap();
+const boundTriggers = new WeakSet();
+
+function findTriggerContainer(doc) {
+  const headerActions = doc.querySelector(".header-actions");
+  if (headerActions) return { container: headerActions, isMasthead: false };
+  const mastheadActions = doc.querySelector("#masthead-actions");
+  if (mastheadActions) return { container: mastheadActions, isMasthead: true };
+  return null;
+}
+
+function injectTriggerButton(doc) {
+  const existing = doc.getElementById("shortcuts-trigger-btn");
+  if (existing) return existing;
+
+  const target = findTriggerContainer(doc);
+  if (!target) return null;
+
+  const { container, isMasthead } = target;
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.id = "shortcuts-trigger-btn";
+  button.className = isMasthead
+    ? "btn btn--icon shortcuts-trigger"
+    : "action-btn action-btn-icon shortcuts-trigger";
+  button.setAttribute("aria-label", "Keyboard shortcuts (?)");
+  button.setAttribute("aria-keyshortcuts", "?");
+  button.setAttribute("title", "Keyboard shortcuts (?)");
+
+  const keycap = doc.createElement("kbd");
+  keycap.className = "kbd";
+  keycap.setAttribute("aria-hidden", "true");
+  keycap.textContent = "?";
+  button.appendChild(keycap);
+
+  const themeToggle = container.querySelector("#theme-toggle-btn");
+  if (themeToggle) {
+    container.insertBefore(button, themeToggle);
+  } else if (isMasthead) {
+    // Keep /arcade's .app-switcher / .back-btn at the trailing edge so its
+    // right-aligned popover stays anchored next to the viewport edge.
+    const trailingAction = container.querySelector(".app-switcher, .back-btn");
+    container.insertBefore(button, trailingAction || null);
+  } else {
+    container.appendChild(button);
+  }
+
+  return button;
+}
+
 /**
  * Bind the shortcuts and build the sheet.
  *
@@ -96,23 +146,55 @@ export function initAppShortcuts({
   suppress,
   doc = document,
 } = {}) {
+  const cached = instancesByDoc.get(doc);
+  if (cached && doc.getElementById("shortcuts-sheet")?.isConnected) {
+    cached.ensureTrigger();
+    return cached.api;
+  }
+
   const shortcuts = [...baseShortcuts({ focusPrimary, tabs }), ...extra];
 
   const sheet = buildSheet(doc, shortcuts);
   doc.body.appendChild(sheet.root);
 
+  function syncTriggerExpanded(expanded) {
+    const trigger = doc.getElementById("shortcuts-trigger-btn");
+    if (trigger) trigger.setAttribute("aria-expanded", String(expanded));
+  }
+
   function close() {
     if (sheet.root.hidden) return;
     sheet.root.hidden = true;
+    syncTriggerExpanded(false);
     sheet.lastFocus?.focus?.();
   }
 
-  function open() {
+  function open(returnFocus = doc.activeElement) {
     if (!sheet.root.hidden) return;
-    sheet.lastFocus = doc.activeElement;
+    sheet.lastFocus = returnFocus;
     sheet.root.hidden = false;
+    syncTriggerExpanded(true);
     sheet.closeButton.focus();
   }
+
+  sheet.onClose = close;
+
+  function ensureTrigger() {
+    const trigger = injectTriggerButton(doc);
+    if (!trigger) return;
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-controls", "shortcuts-sheet");
+    trigger.setAttribute("aria-expanded", String(!sheet.root.hidden));
+    if (boundTriggers.has(trigger)) return;
+    boundTriggers.add(trigger);
+    trigger.addEventListener("click", () => {
+      if (typeof suppress === "function" && suppress()) return;
+      if (sheet.root.hidden) open(trigger);
+      else close();
+    });
+  }
+
+  ensureTrigger();
 
   doc.addEventListener("keydown", (event) => {
     if (typeof suppress === "function" && suppress()) {
@@ -165,7 +247,9 @@ export function initAppShortcuts({
     }
   });
 
-  return { open, close, shortcuts };
+  const api = { open: () => open(), close, shortcuts };
+  instancesByDoc.set(doc, { api, ensureTrigger });
+  return api;
 }
 
 function buildSheet(doc, shortcuts) {
@@ -217,16 +301,14 @@ function buildSheet(doc, shortcuts) {
   panel.append(heading, list, closeButton);
   root.appendChild(panel);
 
-  const sheet = { root, closeButton, lastFocus: null };
+  const sheet = { root, closeButton, lastFocus: null, onClose: null };
   closeButton.addEventListener("click", () => {
-    root.hidden = true;
-    sheet.lastFocus?.focus?.();
+    sheet.onClose?.();
   });
   // Clicking the backdrop dismisses, the same as Escape.
   root.addEventListener("click", (event) => {
     if (event.target !== root) return;
-    root.hidden = true;
-    sheet.lastFocus?.focus?.();
+    sheet.onClose?.();
   });
 
   return sheet;

@@ -45,7 +45,7 @@
         <div class="nav-menu-header dropdown-panel-header">
           <div class="nav-menu-header-text dropdown-panel-header-text">
             <h3 class="nav-menu-title dropdown-panel-title">Navigation</h3>
-            <p class="nav-menu-subtitle dropdown-panel-subtitle">Explore portfolio sections</p>
+            <p class="nav-menu-subtitle dropdown-panel-subtitle">Staff navigation</p>
           </div>
           <button type="button" class="nav-menu-close dropdown-panel-close" id="nav-menu-close"
             aria-label="Close navigation menu">
@@ -94,6 +94,7 @@
                 <div class="dropdown-panel-header-text">
                   <h3 class="customizer-title dropdown-panel-title">Customize theme</h3>
                   <p class="customizer-description dropdown-panel-subtitle">Pick three colors. We'll make readable light and dark versions.</p>
+                  <p class="customizer-preview-badge" id="theme-preview-badge" role="status" hidden>Previewing — click Apply to keep</p>
                 </div>
                 <button type="button" class="dropdown-panel-close" id="theme-customizer-close"
                   aria-label="Close theme customizer">
@@ -207,10 +208,16 @@
                   <input type="text" class="color-popover-hex" id="color-popover-hex" inputmode="text" maxlength="7"
                     spellcheck="false" autocomplete="off" />
                 </div>
+                <p class="color-contrast-status" id="color-contrast-status" role="status" aria-live="polite"></p>
                 <div class="color-popover-swatches" id="color-popover-swatches" aria-label="Preset colors"></div>
               </div>
 
               <div class="customizer-actions">
+                <button type="button" class="btn btn-outline customizer-undo" id="theme-customizer-undo" disabled
+                  aria-label="Undo last color change" title="Undo last change">
+                  <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                  <span>Undo</span>
+                </button>
                 <button type="button" class="btn btn-outline" id="theme-customizer-reset"
                   data-spring-hover>Reset</button>
                 <button type="button" class="btn" id="theme-customizer-apply" data-spring-hover>Apply</button>

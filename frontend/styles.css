@@ -466,12 +466,10 @@
   --min-touch-target: 44px;
 
   /* ---- Mobile bottom navigation: OFF ------------------------------------
-     The bar is fully styled in the MOBILE BOTTOM NAV region and navigation on
-     a phone runs through the centred hamburger instead. This flag is the
-     single switch: js/navigation.js reads it and skips building the bar, so
-     the stylesheet and the DOM cannot disagree about whether it exists.
-     Turning it back on is this flag, `display: flex` in that region, and
-     --mobile-bottom-nav-height back to 56px in the RESPONSIVE region. */
+     Built by js/navigation.js only when this flag is 1. While it is 0 the
+     RESPONSIVE region sets --mobile-bottom-nav-height to 0px so nothing
+     reserves space for the bar, and the "use the bar below" wayfinding hint
+     stays hidden. To restore: flag 1, height 56px, hint display: flex. */
   --mobile-bottom-nav: 0;
 
   /* ---- Bottom-left rail -------------------------------------------------
@@ -1112,9 +1110,19 @@ body.modal-scroll-locked {
 /* #region HEADER & NAVIGATION -----------------------------------------*/
 /* Dim & hide bottom navigation during open modal to avoid dual-navigation confusion */
 body.nav-open .mobile-bottom-nav,
-body.dropdown-open .mobile-bottom-nav {
+body.dropdown-open .mobile-bottom-nav,
+body.cmd-palette-open .mobile-bottom-nav {
   transform: translateY(100%);
   opacity: 0;
+  pointer-events: none;
+}
+
+body.nav-open .mobile-wayfinding-hint,
+body.dropdown-open .mobile-wayfinding-hint,
+body.chat-open .mobile-wayfinding-hint,
+body.cmd-palette-open .mobile-wayfinding-hint {
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -1434,6 +1442,26 @@ body.dark-theme header.scrolled {
   line-height: var(--leading-snug);
 }
 
+.customizer-preview-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-3xs) var(--space-sm);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--accent-mild);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.customizer-preview-badge[hidden] {
+  display: none;
+}
+
 .dropdown-panel-close,
 .nav-menu-close,
 .auth-modal-close {
@@ -1614,7 +1642,10 @@ body.dark-theme header.scrolled {
   .ai-close-btn:focus-visible,
   .btn-clear:focus-visible,
   .close-overlay-btn:focus-visible,
-  .code-copy-btn:focus-visible {
+  .code-copy-btn:focus-visible,
+  .chat-widget-starter-chip:focus-visible,
+  .mobile-wayfinding-hint-dismiss:focus-visible,
+  .section-next-bridge-link:focus-visible {
     outline-color: currentColor;
     outline-width: 4px;
   }
@@ -2292,6 +2323,32 @@ body:not(.dark-theme) .token-number {
   border-color: var(--color-error-fill);
 }
 
+.color-contrast-status {
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--wash-raise);
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.color-contrast-status:empty {
+  display: none;
+}
+
+.color-contrast-status[data-contrast="pass"] {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.color-contrast-status[data-contrast="warn"] {
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}
+
 .color-popover-swatches {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -2326,18 +2383,30 @@ body:not(.dark-theme) .token-number {
 .customizer-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 16px;
-  padding-top: 14px;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
   border-top: 1px solid var(--border);
 }
 
+.customizer-undo {
+  margin-right: auto;
+  min-width: var(--min-touch-target);
+  min-height: var(--min-touch-target);
+}
+
 .customizer-actions .btn {
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
+  min-height: var(--min-touch-target);
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-full);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
+}
+
+.customizer-actions .customizer-undo {
+  gap: var(--space-xs);
+  padding: 0 var(--space-md);
 }
 
 /* #endregion */
@@ -7571,10 +7640,9 @@ header.scrolled .logo-text:hover {
     --page-pad-block-start: 48px;
     --page-pad-inline: 14px;
     scroll-padding-top: calc(var(--header-height) + 28px);
-    /* 0 while the bar is hidden - see MOBILE BOTTOM NAV. Every consumer of
-       this token (main's bottom padding, #home's block padding,
-       .scroll-to-top's offset) reserves space for a bar that never paints
-       otherwise. Restore to 56px together with the bar itself. */
+    /* Space reserved at <=1150px for the fixed .mobile-bottom-nav bar across
+       main's bottom padding, #home's block padding, and .scroll-to-top's rail.
+       0px while the bar is off (--mobile-bottom-nav: 0); 56px when it is on. */
     --mobile-bottom-nav-height: 0px;
 
     /* Bottom-left rail on a phone: a smaller button pulled in tighter, held
@@ -7963,7 +8031,7 @@ header.scrolled .logo-text:hover {
   }
 
   .toast-container {
-    bottom: 80px;
+    bottom: calc(24px + var(--mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom, 0px));
     right: 12px;
     left: 12px;
     align-items: flex-end;
@@ -8078,8 +8146,18 @@ header.scrolled .logo-text:hover {
   }
 
   .customizer-actions {
-    margin-top: 16px;
-    padding-top: 14px;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    margin-top: var(--space-lg);
+    padding-top: var(--space-md);
+  }
+
+  .customizer-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .customizer-actions .customizer-undo {
+    flex: 0 0 auto;
   }
 }
 
@@ -8227,7 +8305,7 @@ header.scrolled .logo-text:hover {
      so `!important` beats every hover transform but still loses to the
      phone skills carousel's own `!important` translateX, which is layout,
      not feedback. */
-  :where(.item, .stat-card, .skill-group, .hobby-card, .app-tile, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top, .terminal-chip, .contact-prompt, .theme-save-confirm, .theme-save-cancel):is(:hover, :active, :focus-visible) {
+  :where(.item, .stat-card, .skill-group, .hobby-card, .app-tile, .header-icon-btn, #nav-menu a, .home-btn, .home-social, .btn, .chat-toggle-btn, .scroll-to-top, .terminal-chip, .contact-prompt, .theme-save-confirm, .theme-save-cancel, .section-next-bridge-link, .mobile-wayfinding-hint-dismiss):is(:hover, :active, :focus-visible) {
     transform: none !important;
   }
 
@@ -8281,7 +8359,9 @@ header.scrolled .logo-text:hover {
   .auth-modal-close,
   .theme-save-cancel,
   .color-popover-close,
-  .pdf-modal-close {
+  .pdf-modal-close,
+  .chat-close-btn,
+  .chat-header-btn {
     min-width: var(--min-touch-target);
     min-height: var(--min-touch-target);
   }
@@ -9774,6 +9854,7 @@ section:focus {
 
 .chat-messages {
   flex: 1;
+  min-height: 0;
   padding: 15px;
   overflow-y: auto;
   display: flex;
@@ -9863,6 +9944,7 @@ section:focus {
 
 .msg-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: 8px;
@@ -10000,6 +10082,17 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
   color: var(--color-warning);
 }
 
+.msg-feedback-note {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  margin-left: var(--space-xs);
+  white-space: nowrap;
+}
+
+.msg-feedback-note[hidden] {
+  display: none;
+}
+
 /* Regenerate replaces the most recent reply, so it is only offered there.
    On any earlier message the button was still clickable and silently rewrote
    a different bubble further down the transcript. A bot message stops being
@@ -10039,6 +10132,50 @@ body.dark-theme .chat-message.bot .msg-action-btn:focus-visible {
 
 .msg-copy-btn.copied {
   color: var(--color-success) !important;
+}
+
+.chat-widget-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 0 15px 12px;
+  flex-shrink: 0;
+}
+
+.chat-widget-starters[hidden] {
+  display: none;
+}
+
+.chat-widget-starter-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-touch-target);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--wash-raise);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-base) var(--ease-standard),
+    border-color var(--motion-base) var(--ease-standard),
+    color var(--motion-base) var(--ease-standard);
+}
+
+.chat-widget-starter-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+  color: var(--accent-text);
+}
+
+.chat-widget-starter-chip:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .chat-input-area {
@@ -12646,6 +12783,19 @@ body:not(.dark-theme) #activity:not(:has(#act-live[data-status="error"], [data-s
   font-variant-numeric: tabular-nums;
 }
 
+.ai-topbar-status {
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-topbar-status[data-state='online'] {
+  color: var(--color-success);
+}
+
 .ai-topbar-model {
   display: inline-flex;
   align-items: center;
@@ -13940,8 +14090,12 @@ body.dark-theme .chat-message.bot tr:nth-child(even) {
     min-width: 0;
   }
 
-  .ai-topbar-model {
+  .ai-topbar-status {
     margin-left: auto;
+  }
+
+  .ai-topbar-model {
+    margin-left: 0;
   }
 
   /* Label beside value here as well, never stacked over it. What gives instead
@@ -14453,15 +14607,115 @@ body.dark-theme .mobile-bottom-nav {
   box-shadow: 0 -8px 32px 0 rgba(0, 0, 0, 0.4);
 }
 
-/* ── Currently hidden ──
-   The bar is still built on every load by initMobileBottomNav() in
-   js/navigation.js, and every rule in this region is intact: navigation on a
-   phone runs through the centred hamburger instead. Turning it back on is two
-   declarations - `display: flex` here, and --mobile-bottom-nav-height back to
-   56px in the RESPONSIVE region so the reserved space returns with it. */
+.mobile-wayfinding-hint {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--mobile-bottom-nav-height, 56px) + 12px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1005;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: min(calc(100vw - 24px), 420px);
+  width: max-content;
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-md);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  border: 1px solid var(--sheen-edge-strong);
+  box-shadow: var(--glass-rim), var(--elev-3);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    visibility var(--motion-base) var(--ease-standard);
+}
+
+.mobile-wayfinding-hint-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: var(--min-touch-target);
+  min-height: var(--min-touch-target);
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--skill-bg);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.mobile-wayfinding-hint-dismiss:hover,
+.mobile-wayfinding-hint-dismiss:focus-visible {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent-mild);
+}
+
+.mobile-wayfinding-hint-dismiss:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.section-next-bridge {
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.section-next-bridge-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-lg);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--skill-bg);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard);
+}
+
+.section-next-bridge-link:hover,
+.section-next-bridge-link:focus-visible {
+  border-color: var(--accent-mild);
+  background: var(--accent-soft);
+  transform: translateX(2px);
+}
+
+.section-next-bridge-link:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.act-panel-intro {
+  margin: 0 0 var(--space-lg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+/* Painted at <=1150px once js/navigation.js builds it (--mobile-bottom-nav: 1).
+   The wayfinding hint points at the bar, so it stays hidden while the bar is off. */
 @media (width <=1150px) {
   .mobile-bottom-nav {
-    display: none;
+    display: flex;
     justify-content: space-around;
     align-items: center;
   }
@@ -14513,31 +14767,6 @@ body.dark-theme .mobile-bottom-nav {
 
 .mobile-bottom-nav a:active {
   transform: scale(0.9);
-}
-
-.mobile-bottom-nav-label {
-  font-size: 0.625rem;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--tracking-wide);
-}
-
-/* Eight entries divide a 320px bar into 40px columns, or 36px of content box
-   once padding is taken - under the ~46px "Activity" needs even at the 10px
-   baseline above, so it wrapped and pushed the icons off-centre. Two steps
-   down, dropping the tracking, and trimming the inline padding to a hairline
-   fits the longest label at ~34px. The row stays a 44px-high tap target; only
-   the type shrinks, and there is no room left for a ninth entry - that one
-   needs an overflow affordance. See the navItems comment in js/navigation.js. */
-@media (width <=380px) {
-  .mobile-bottom-nav a {
-    padding: 6px 1px;
-  }
-
-  .mobile-bottom-nav-label {
-    font-size: 0.5rem;
-    letter-spacing: normal;
-  }
 }
 
 /* ── Mobile View Fixes (≤768px) ── */

@@ -47,11 +47,17 @@
   }
 
   try {
+    var contrastMq = typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-contrast: more), (prefers-contrast: high)")
+      : null;
+    var highContrast = Boolean(contrastMq && contrastMq.matches);
+    if (highContrast && document.body) {
+      document.body.style.removeProperty("--accent-text");
+    }
     var savedPalette = localStorage.getItem("rj_theme_palette");
     var palette = savedPalette ? JSON.parse(savedPalette) : site && site.palette;
-    // The visitor's own palette is applied as it was saved; the site default
-    // came over the network, so each entry is checked before it is painted.
-    var checked = !savedPalette;
+    // Validate every palette entry (saved or site-default) before painting so
+    // an edited localStorage record cannot inject arbitrary CSS properties or url().
     if (palette) {
       var isDark = document.body.classList.contains("dark-theme");
       var modeColors = isDark ? palette.dark : palette.light;
@@ -59,7 +65,8 @@
         for (var key in modeColors) {
           if (Object.prototype.hasOwnProperty.call(modeColors, key)) {
             var value = modeColors[key];
-            if (checked && !(PALETTE_KEYS.hasOwnProperty(key) && safeValue(value))) continue;
+            if (highContrast && key === "--accent-text") continue;
+            if (!(Object.prototype.hasOwnProperty.call(PALETTE_KEYS, key) && safeValue(value))) continue;
             document.body.style.setProperty(key, value);
           }
         }
@@ -78,7 +85,7 @@
         // from here and does read the live one.
         var meta = document.querySelector('meta[name="theme-color"]');
         var accent = modeColors["--accent-fill"];
-        if (meta && accent && (!checked || (typeof accent === "string" && SAFE_VALUE.test(accent)))) {
+        if (meta && accent && safeValue(accent)) {
           meta.setAttribute("content", accent);
         }
       }

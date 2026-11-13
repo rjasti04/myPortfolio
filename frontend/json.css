@@ -29,11 +29,14 @@
   --accent-literal: #7c3aed;
 
   --color-success: #10b981;
+  --on-success: #0f172a;
   --color-warning: #d97706;
   --color-error: #ef4444;
   --error-bg: rgb(239 68 68 / 8%);
   --warn-bg: rgb(217 119 6 / 10%);
   --success-bg: rgb(16 185 129 / 10%);
+  --diff-insert-bg: rgb(16 185 129 / 11%);
+  --diff-delete-bg: rgb(239 68 68 / 9%);
 
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", menlo, monaco, consolas, monospace;
@@ -86,6 +89,8 @@
   --error-bg: rgb(248 113 113 / 14%);
   --warn-bg: rgb(251 191 36 / 14%);
   --success-bg: rgb(52 211 153 / 14%);
+  --diff-insert-bg: rgb(52 211 153 / 13%);
+  --diff-delete-bg: rgb(248 113 113 / 13%);
 
   /* Shared Chrome Token Contract (dark) */
   --chrome-bg: var(--surface);
@@ -1115,12 +1120,12 @@ body {
 }
 
 .compare-row--insert {
-  background: var(--diff-insert-bg, rgba(16, 185, 129, 0.14));
+  background: var(--diff-insert-bg);
   color: var(--text);
 }
 
 .compare-row--delete {
-  background: var(--diff-delete-bg, rgba(239, 68, 68, 0.14));
+  background: var(--diff-delete-bg);
   color: var(--text);
 }
 

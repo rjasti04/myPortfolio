@@ -150,10 +150,12 @@ function generateVariants(primaryHex, isDark) {
   // judged against the hover itself, the way onColor is against the fill.
   const hoverHex = hslToHex(h, s, hoverL);
   const onHoverColor = getContrast(hoverHex, '#ffffff') > getContrast(hoverHex, '#000000') ? '#ffffff' : '#000000';
+  const textHex = hslToHex(h, s, textL);
   
   return {
     fill: `hsl(${h}, ${s}%, ${fillL}%)`,
     text: `hsl(${h}, ${s}%, ${textL}%)`,
+    textHex,
     hover: `hsl(${h}, ${s}%, ${hoverL}%)`,
     soft: `hsla(${h}, ${s}%, ${fillL}%, 0.15)`,
     mild: `hsla(${h}, ${s}%, ${fillL}%, 0.58)`,
@@ -308,14 +310,72 @@ export function syncThemeColorMeta(isDark = document.body.classList.contains('da
   meta.setAttribute('content', accentColor || (isDark ? '#0a0a0b' : '#D88D31'));
 }
 
+let activeContrastUpdater = null;
+
+function prefersHighContrast() {
+  try {
+    return Boolean(
+      typeof window !== 'undefined'
+      && window.matchMedia?.('(prefers-contrast: more), (prefers-contrast: high)')?.matches
+    );
+  } catch (e) {
+    return false;
+  }
+}
+
+function cssColorToHex(value, fallback) {
+  const raw = String(value || '').trim();
+  if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(raw)) {
+    const clean = raw.slice(1);
+    const expanded = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean;
+    return `#${expanded.toUpperCase()}`;
+  }
+  const rgbMatch = raw.match(/^rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})/i);
+  if (rgbMatch) {
+    const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+    return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`.toUpperCase();
+  }
+  return fallback;
+}
+
+function resolveBackgroundHex(isDark) {
+  const fallback = isDark ? '#0a0e14' : '#f8fafb';
+  try {
+    const bgValue = typeof getComputedStyle === 'function'
+      ? getComputedStyle(document.body).getPropertyValue('--bg')
+      : '';
+    return cssColorToHex(bgValue, fallback);
+  } catch (e) {
+    return fallback;
+  }
+}
+
+const ALLOWED_PALETTE_KEYS = new Set([
+  '--accent-fill', '--accent-text', '--accent-hover', '--accent-mild', '--accent-soft',
+  '--bg-gradient', '--data-fill', '--data-text', '--on-accent', '--on-accent-hover',
+  '--secondary-fill', '--secondary-text', '--skill-bg',
+]);
+const SAFE_PALETTE_VALUE = /^[#a-zA-Z0-9%(),.\s-]+$/;
+const UNDO_STACK_LIMIT = 50;
+
+function isSafePaletteValue(value) {
+  if (typeof value !== 'string' || !SAFE_PALETTE_VALUE.test(value)) return false;
+  return !value.replace(/\b(?:hsla?|radial-gradient)\(/g, '').includes('(');
+}
+
 function applyPaletteVariables(palette, isDark) {
   if (!palette) return;
   const modeColors = isDark ? palette.dark : palette.light;
   if (!modeColors) return;
-  
+
+  const highContrast = prefersHighContrast();
   document.body.style.removeProperty('--text');
+  if (highContrast) {
+    document.body.style.removeProperty('--accent-text');
+  }
   for (const [key, value] of Object.entries(modeColors)) {
-    if (key === '--text') continue;
+    if (!ALLOWED_PALETTE_KEYS.has(key) || !isSafePaletteValue(value)) continue;
+    if (highContrast && key === '--accent-text') continue;
     document.body.style.setProperty(key, value);
   }
 
@@ -343,6 +403,7 @@ export function reapplyCustomTheme(isDark) {
   if (unsavedRawPalette) {
     const { primary, secondary, accent } = unsavedRawPalette;
     applyPaletteVariables(getDerivedPalette(primary, secondary, accent), isDark);
+    if (activeContrastUpdater) activeContrastUpdater(isDark);
     return;
   }
 
@@ -351,6 +412,7 @@ export function reapplyCustomTheme(isDark) {
   const palette = readActivePalette();
   if (palette) applyPaletteVariables(palette, isDark);
   else clearCustomPalette();
+  if (activeContrastUpdater) activeContrastUpdater(isDark);
 }
 
 /**
@@ -498,6 +560,9 @@ export function initThemeCustomizer() {
   const saveNameInput = document.getElementById('theme-save-name');
   const saveConfirmBtn = document.getElementById('theme-save-confirm');
   const saveCancelBtn = document.getElementById('theme-save-cancel');
+  const previewBadge = document.getElementById('theme-preview-badge');
+  const undoBtn = document.getElementById('theme-customizer-undo');
+  const contrastStatus = document.getElementById('color-contrast-status');
 
   if (!paletteBtn || !customizerDropdown) return;
 
@@ -534,6 +599,83 @@ export function initThemeCustomizer() {
   const colorPopoverClose = document.getElementById('color-popover-close');
   const colorPopoverSwatches = document.getElementById('color-popover-swatches');
   let activeColorKey = null;
+  let baselineRawPalette = null;
+  const undoStack = [];
+
+  function triplesEqual(a, b) {
+    return Boolean(a && b)
+      && a.primary === b.primary
+      && a.secondary === b.secondary
+      && a.accent === b.accent;
+  }
+
+  function syncUndoButton() {
+    if (!undoBtn) return;
+    undoBtn.disabled = undoStack.length === 0;
+  }
+
+  function syncPreviewBadge() {
+    if (!previewBadge) return;
+    if (!baselineRawPalette) {
+      previewBadge.hidden = true;
+      return;
+    }
+    const isDirty = !triplesEqual(currentRawTriple(), baselineRawPalette);
+    previewBadge.hidden = !isDirty;
+  }
+
+  function clearOpenSessionState() {
+    baselineRawPalette = null;
+    undoStack.length = 0;
+    syncUndoButton();
+    syncPreviewBadge();
+  }
+
+  function resetOpenSessionState() {
+    baselineRawPalette = currentRawTriple();
+    undoStack.length = 0;
+    syncUndoButton();
+    syncPreviewBadge();
+  }
+
+  function recordUndoSnapshot(beforeTriple) {
+    if (!beforeTriple) return;
+    const afterTriple = currentRawTriple();
+    if (triplesEqual(beforeTriple, afterTriple)) return;
+    const top = undoStack[undoStack.length - 1];
+    if (top && triplesEqual(top, beforeTriple)) return;
+    if (!baselineRawPalette) {
+      baselineRawPalette = { ...beforeTriple };
+    }
+    if (undoStack.length >= UNDO_STACK_LIMIT) undoStack.shift();
+    undoStack.push({ ...beforeTriple });
+    syncUndoButton();
+    syncPreviewBadge();
+  }
+
+  function updateContrastStatus(isDark = document.body.classList.contains('dark-theme')) {
+    if (!contrastStatus) return;
+    if (!activeColorKey) {
+      contrastStatus.textContent = '';
+      delete contrastStatus.dataset.contrast;
+      return;
+    }
+
+    const hex = getColorValue(activeColorKey);
+    const { textHex } = generateVariants(hex, isDark);
+    const bgHex = resolveBackgroundHex(isDark);
+    const ratio = getContrast(textHex, bgHex);
+    const passes = ratio >= 4.5;
+    const rounded = passes ? Number(ratio.toFixed(1)) : Math.min(4.4, Number(ratio.toFixed(1)));
+    const ratioText = `${rounded.toFixed(1)}:1`;
+
+    contrastStatus.dataset.contrast = passes ? 'pass' : 'warn';
+    contrastStatus.textContent = passes
+      ? `AA text ${ratioText} · Pass`
+      : `Low contrast ${ratioText} (< 4.5:1)`;
+  }
+
+  activeContrastUpdater = updateContrastStatus;
 
   function normalizeHex(value) {
     const raw = String(value || '').trim().replace(/^#/, '');
@@ -609,6 +751,7 @@ export function initThemeCustomizer() {
       colorPopover.hidden = true;
       colorPopover.style.visibility = '';
     }
+    updateContrastStatus();
 
     if (restoreFocus) activeControl?.focus();
   }
@@ -637,6 +780,7 @@ export function initThemeCustomizer() {
 
     colorPopover.hidden = false;
     colorPopover.style.visibility = 'hidden';
+    updateContrastStatus();
     positionColorPopover(control);
 
     // BUG FIX ROOT CAUSE: For keyboard accessibility, programmatically move focus to the text input
@@ -661,6 +805,7 @@ export function initThemeCustomizer() {
   }
 
   paletteBtn.addEventListener('click', () => {
+    if (wasOpen && !customizerDropdown.classList.contains('is-open')) return;
     loadDefaults();
     closeColorPopover();
     closeSaveForm();
@@ -674,6 +819,7 @@ export function initThemeCustomizer() {
     // Drop the last announcement so re-opening the panel cannot read out hex
     // codes, or a save confirmation, that no longer describe what is on screen.
     if (shuffleStatus) shuffleStatus.textContent = '';
+    resetOpenSessionState();
   });
 
   const closeModal = () => {
@@ -734,6 +880,10 @@ export function initThemeCustomizer() {
           // that adds `is-open`. Copied because it is a record of a past
           // moment, not a second name for the live palette.
           paletteOnOpen = unsavedRawPalette ? { ...unsavedRawPalette } : null;
+          if (!baselineRawPalette) {
+            loadDefaults();
+            resetOpenSessionState();
+          }
         } else if (wasOpen && !isOpen) {
           // Dropdown just closed (via click-outside, Escape, or Apply/Reset).
           // Roll back to whatever the panel opened showing, which discards
@@ -741,12 +891,33 @@ export function initThemeCustomizer() {
           // alone.
           closeColorPopover();
           restorePaletteOnOpen();
+          clearOpenSessionState();
         }
         wasOpen = isOpen;
       }
     });
   });
   observer.observe(customizerDropdown, { attributes: true });
+
+  if (contrastStatus && typeof MutationObserver === 'function') {
+    const bodyThemeObserver = new MutationObserver(() => {
+      if (activeColorKey && colorPopover && !colorPopover.hidden) {
+        updateContrastStatus();
+      }
+    });
+    bodyThemeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  try {
+    const contrastQuery = typeof window !== 'undefined'
+      ? window.matchMedia?.('(prefers-contrast: more), (prefers-contrast: high)')
+      : null;
+    contrastQuery?.addEventListener?.('change', () => {
+      reapplyCustomTheme(document.body.classList.contains('dark-theme'));
+    });
+  } catch (e) {
+    /* matchMedia unavailable */
+  }
 
   function previewPalette() {
     updateHexDisplays();
@@ -764,6 +935,10 @@ export function initThemeCustomizer() {
     // that can tell the loaded theme's chip it is now showing something the
     // saved theme does not hold.
     syncThemeChipState();
+    syncPreviewBadge();
+    if (activeColorKey && colorPopover && !colorPopover.hidden) {
+      updateContrastStatus();
+    }
   }
 
   function buildPresetSwatches() {
@@ -806,7 +981,9 @@ export function initThemeCustomizer() {
     const swatch = target?.closest('.color-swatch-option');
     if (!swatch || !activeColorKey) return;
 
+    const before = currentRawTriple();
     setColorValue(activeColorKey, swatch.dataset.color, { preview: true });
+    recordUndoSnapshot(before);
   });
 
   colorPopoverHex?.addEventListener('input', () => {
@@ -824,7 +1001,9 @@ export function initThemeCustomizer() {
     }
 
     colorPopoverHex.setAttribute('aria-invalid', 'false');
+    const before = currentRawTriple();
     setColorValue(activeColorKey, normalized, { preview: true });
+    recordUndoSnapshot(before);
   });
 
   colorPopoverHex?.addEventListener('blur', () => {
@@ -850,7 +1029,9 @@ export function initThemeCustomizer() {
       if (!normalized || !activeColorKey) return;
 
       event.preventDefault();
+      const before = currentRawTriple();
       setColorValue(activeColorKey, normalized, { preview: true });
+      recordUndoSnapshot(before);
       closeColorPopover({ restoreFocus: true });
     }
   });
@@ -1058,7 +1239,9 @@ export function initThemeCustomizer() {
       event.stopPropagation();
       const entry = readThemeLibrary().find((item) => item.id === saved.dataset.themeId);
       if (entry) {
+        const before = currentRawTriple();
         applyRawTriple(entry.raw);
+        recordUndoSnapshot(before);
         setActiveTheme(entry.id);
         announce(`${entry.name} loaded. Press Apply to keep it, or Save to update it after an edit.`);
       }
@@ -1068,7 +1251,9 @@ export function initThemeCustomizer() {
     const preset = target.closest('[data-preset]');
     if (preset) {
       event.stopPropagation();
+      const before = currentRawTriple();
       applyRawTriple(themePresets[preset.dataset.preset]);
+      recordUndoSnapshot(before);
       // A built-in is a different theme, not an edit of the loaded one, so the
       // panel stops pointing at it - Save must not silently overwrite a saved
       // theme with Dracula. Derived rather than nulled so a saved theme holding
@@ -1193,16 +1378,37 @@ export function initThemeCustomizer() {
   shuffleBtn?.addEventListener('click', (event) => {
     event.stopPropagation();
 
+    const before = currentRawTriple();
     const next = randomPalette(getColorValue('primary'));
     unsavedRawPalette = next;
     setColorValue('primary', next.primary, { preview: false, syncPopover: false });
     setColorValue('secondary', next.secondary, { preview: false, syncPopover: false });
     setColorValue('accent', next.accent, { preview: true, syncPopover: false });
+    recordUndoSnapshot(before);
     closeColorPopover();
     // A roll is a new palette, not an edit of the loaded theme - same reasoning
     // as the built-in presets above.
     setActiveTheme(themeIdMatchingControls());
     announce(`Random colors applied. Primary ${next.primary}, secondary ${next.secondary}, highlight ${next.accent}.`);
+  });
+
+  undoBtn?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!undoStack.length) return;
+
+    const previous = undoStack.pop();
+    setColorValue('primary', previous.primary, { preview: false, syncPopover: true });
+    setColorValue('secondary', previous.secondary, { preview: false, syncPopover: true });
+    setColorValue('accent', previous.accent, { preview: true, syncPopover: true });
+    if (colorPopoverHex) colorPopoverHex.setAttribute('aria-invalid', 'false');
+    if (!activeThemeId) {
+      setActiveTheme(themeIdMatchingControls());
+    } else {
+      syncThemeChipState();
+    }
+    syncUndoButton();
+    syncPreviewBadge();
+    announce(`Undid color change. Primary ${previous.primary}, secondary ${previous.secondary}, highlight ${previous.accent}.`);
   });
 
   applyBtn?.addEventListener('click', () => {
@@ -1211,12 +1417,17 @@ export function initThemeCustomizer() {
     const rawAccent = getColorValue('accent');
     
     const palette = getDerivedPalette(rawPrimary, rawSecondary, rawAccent);
-    localStorage.setItem('rj_theme_palette', JSON.stringify(palette));
+    try {
+      localStorage.setItem('rj_theme_palette', JSON.stringify(palette));
+    } catch {
+      // Blocked or full storage: still apply in memory for this session.
+    }
     // No longer unsaved - and clearing both of these before the close observer
     // runs is what stops that observer from reverting what was just saved, or
     // resurrecting the palette the panel happened to open on.
     unsavedRawPalette = null;
     paletteOnOpen = null;
+    clearOpenSessionState();
     // Repaints the palette, and `applyPaletteVariables` carries the meta tag
     // with it - Apply is no longer the only thing that moves the browser bar.
     applyPaletteVariables(palette, document.body.classList.contains('dark-theme'));
@@ -1225,13 +1436,18 @@ export function initThemeCustomizer() {
   });
 
   resetBtn?.addEventListener('click', () => {
-    localStorage.removeItem('rj_theme_palette');
+    try {
+      localStorage.removeItem('rj_theme_palette');
+    } catch {
+      // Blocked storage: still reset in memory.
+    }
     // Reset means the shipped defaults, so the snapshot goes with it - closing
     // the panel afterwards must not paint a roll back over them. The saved
     // themes survive it (Reset is not a delete), but none of them is loaded any
     // more.
     unsavedRawPalette = null;
     paletteOnOpen = null;
+    clearOpenSessionState();
     setActiveTheme(null);
     clearCustomPalette();
     // Reset removes the visitor's own palette, so the admin's site default -
@@ -1241,4 +1457,6 @@ export function initThemeCustomizer() {
     closeModal();
     showToast(fallback ? 'Colors reset to the site default.' : 'Colors reset.', 'info');
   });
+
+  clearOpenSessionState();
 }

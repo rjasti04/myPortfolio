@@ -548,6 +548,7 @@
                   <h3 class="customizer-title dropdown-panel-title">Customize theme</h3>
                   <p class="customizer-description dropdown-panel-subtitle">Pick three colors. We'll make readable light
                     and dark versions.</p>
+                  <p class="customizer-preview-badge" id="theme-preview-badge" role="status" hidden>Previewing — click Apply to keep</p>
                 </div>
                 <button type="button" class="dropdown-panel-close" id="theme-customizer-close"
                   aria-label="Close theme customizer">
@@ -658,10 +659,16 @@
                   <input type="text" class="color-popover-hex" id="color-popover-hex" inputmode="text" maxlength="7"
                     spellcheck="false" autocomplete="off" />
                 </div>
+                <p class="color-contrast-status" id="color-contrast-status" role="status" aria-live="polite"></p>
                 <div class="color-popover-swatches" id="color-popover-swatches" aria-label="Preset colors"></div>
               </div>
 
               <div class="customizer-actions">
+                <button type="button" class="btn btn-outline customizer-undo" id="theme-customizer-undo" disabled
+                  aria-label="Undo last color change" title="Undo last change">
+                  <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                  <span>Undo</span>
+                </button>
                 <button type="button" class="btn btn-outline" id="theme-customizer-reset"
                   data-spring-hover>Reset</button>
                 <button type="button" class="btn" id="theme-customizer-apply" data-spring-hover>Apply</button>
@@ -869,24 +876,17 @@
 
             <!-- Grouped by destination, not by icon: the two in-site routes
                  lead, then a hairline, then the two profiles that leave the
-                 site. Four identical circles gave a sighted pointer user no way
-                 to tell those apart, and no way to tell what the robot was -
-                 the aria-labels always did, which is why this row read as
-                 finished. `title` mirrors each label for the pointer, and the
-                 AI route carries a visible one: it is the site's own feature
-                 and the floating chat button is suppressed on this view
-                 (see the .chat-toggle-btn note in HERO & TERMINAL PANEL), so
-                 an unlabelled glyph was the whole of its signposting. The
-                 label collapses back to a circle under 380px. -->
+                 site. `title` mirrors each icon's accessible `aria-label`
+                 for pointer users, and both in-site shortcuts render as
+                 uniform circular icon buttons. -->
             <div class="home-socials">
               <a href="#contact" data-target="contact" class="home-social nav-cta" title="Contact"
                 aria-label="Go to the contact section">
                 <i class="fas fa-envelope" aria-hidden="true"></i>
               </a>
-              <a href="#ai" data-target="ai" class="home-social home-social--labeled nav-cta" title="Ask my AI"
+              <a href="#ai" data-target="ai" class="home-social nav-cta" title="Ask my AI"
                 aria-label="Ask my AI">
                 <i class="fas fa-robot" aria-hidden="true"></i>
-                <span class="home-social-label">Ask my AI</span>
               </a>
               <span class="home-socials-divider" aria-hidden="true"></span>
               <a href="https://www.linkedin.com/in/rajeevjasti" target="_blank" rel="noopener noreferrer"
@@ -1165,6 +1165,13 @@
           </div>
         </div>
 
+        <footer class="section-next-bridge">
+          <a href="#resume" class="section-next-bridge-link" data-target="resume">
+            <span>Continue to Experience</span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </a>
+        </footer>
+
       </section>
 
       <section id="resume" tabindex="-1">
@@ -1411,6 +1418,12 @@
           </dl>
           <!-- /GENERATED:resume-tags -->
         </div>
+        <footer class="section-next-bridge">
+          <a href="#hobbies" class="section-next-bridge-link" data-target="hobbies">
+            <span>Continue to Hobbies</span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </a>
+        </footer>
       </section>
 
       <section id="hobbies" tabindex="-1">
@@ -1466,6 +1479,12 @@
             <i class="fas fa-utensils hobby-watermark" aria-hidden="true"></i>
           </article>
         </div>
+        <footer class="section-next-bridge">
+          <a href="#apps" class="section-next-bridge-link" data-target="apps">
+            <span>Continue to Apps</span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </a>
+        </footer>
       </section>
 
       <!-- Apps: a launcher shelf for the standalone pages that live outside the
@@ -1671,6 +1690,12 @@
             </span>
           </a>
         </div>
+        <footer class="section-next-bridge">
+          <a href="#activity" class="section-next-bridge-link" data-target="activity">
+            <span>Continue to Activity</span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </a>
+        </footer>
       </section>
 
       <section id="activity" tabindex="-1">
@@ -1714,10 +1739,12 @@
 
         <!-- Holds no figures in its markup: app-activity.js fetches them on demand. -->
         <div class="act-panel admin-embed" id="act-panel-app" role="tabpanel" aria-labelledby="act-tab-app">
+          <p class="act-panel-intro">Aggregate site metrics, device mix, and assistant usage across recent visits.</p>
           <div class="admin-panel" id="app-act-overview"></div>
         </div>
 
         <div class="act-panel" id="act-panel-session" role="tabpanel" aria-labelledby="act-tab-session" hidden>
+          <p class="act-panel-intro">Live telemetry trace of your current visit: Browser → FastAPI → Kafka → PostgreSQL.</p>
           <!-- Zone 1: who you are to the site right now, and whether it is listening.
                The four pipeline stages are real (browser -> FastAPI -> Kafka -> Postgres)
                but they are context, not the answer, so they ride here as a chain of
@@ -1842,6 +1869,12 @@
             <p>JavaScript is required to view your session activity.</p>
           </div>
         </noscript>
+        <footer class="section-next-bridge">
+          <a href="#contact" class="section-next-bridge-link" data-target="contact">
+            <span>Continue to Contact</span>
+            <i class="fas fa-chevron-right" aria-hidden="true"></i>
+          </a>
+        </footer>
       </section>
 
       <section id="contact" tabindex="-1">
@@ -2050,6 +2083,7 @@
                     <dd class="ai-usage-value" id="ai-usage-latency">&mdash;</dd>
                   </div>
                 </dl>
+                <span class="ai-topbar-status" id="ai-topbar-status" data-state="online">Online</span>
                 <span class="ai-topbar-model" id="ai-topbar-model">AI assistant</span>
               </div>
             </div>
@@ -2167,6 +2201,10 @@
             </div>
           </div>
           <div class="chat-header-actions">
+            <button type="button" class="chat-header-btn" id="widget-expand-ai-btn"
+              title="Open full AI workspace" aria-label="Open full AI workspace">
+              <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            </button>
             <button type="button" class="chat-header-btn" id="widget-new-chat-btn" title="New chat"
               aria-label="New chat">
               <i class="fas fa-plus" aria-hidden="true"></i>
@@ -2178,6 +2216,14 @@
         </div>
         <div class="chat-messages" id="chat-messages" aria-live="polite">
           <!-- Messages will be injected here -->
+        </div>
+        <div class="chat-widget-starters" id="chat-widget-starters" role="group" aria-label="Suggested questions" hidden>
+          <button type="button" class="chat-widget-starter-chip"
+            data-prompt="What does Rajeev do as a Principal Data Engineer?">What does Rajeev do day to day?</button>
+          <button type="button" class="chat-widget-starter-chip"
+            data-prompt="What are Rajeev's technical skills across data engineering, cloud, and full-stack development?">Technical skills</button>
+          <button type="button" class="chat-widget-starter-chip"
+            data-prompt="Walk me through Rajeev's architecture for event streaming, AWS serverless APIs, and AI systems.">Architecture highlights</button>
         </div>
 
         <form class="chat-input-area" id="chat-form">

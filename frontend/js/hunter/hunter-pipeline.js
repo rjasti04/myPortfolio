@@ -170,6 +170,14 @@ function pendingOf(data) {
   return (data?.items || []).filter((item) => !item.status || item.status === "pending");
 }
 
+const kpiCleanups = new WeakMap();
+
+const KPI_QUICK_FILTERS = {
+  active: { key: "status", value: "group:progress", off: "" },
+  attention: { key: "attention", value: true, off: false },
+  interviews: { key: "status", value: "group:employer", off: "" },
+};
+
 /** `ctx`: { announce, onDenied, share, openTab, openApplication, setTabBadge, kpiSlot } */
 export function createPipeline(root, ctx = {}) {
   let seq = 0;
@@ -182,10 +190,13 @@ export function createPipeline(root, ctx = {}) {
   const boardHost = el("div", "hunter-board-host");
   const followupsHost = el("div", "hunter-followups-host");
   let built = false;
+  let buildController = null;
   let view = "list";
   let filters = emptyFilters();
   let moreOpen = false;
   let lastData = null;
+  let activeBoardBar = null;
+  let activeBoardResults = null;
   let suggestionNotice = null;
   const NEXT_STEPS_LIMIT = 10;
   const BOARD_LIST_LIMIT = 10;
@@ -244,6 +255,7 @@ export function createPipeline(root, ctx = {}) {
     // A filter's combobox or its open menu takes letters as its own.
     if (event.target?.closest?.('[role="combobox"], [role="listbox"]')) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key !== "j" && event.key !== "J" && event.key !== "k" && event.key !== "K") return;
 
     const cards = [...root.querySelectorAll(".hunter-tile-btn, .hunter-app-open, .hunter-next-step button")];
     if (!cards.length) return;
@@ -253,7 +265,7 @@ export function createPipeline(root, ctx = {}) {
       activeIndex = (activeIndex + 1) % cards.length;
       cards[activeIndex]?.focus();
       cards[activeIndex]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    } else if (event.key === "k" || event.key === "K") {
+    } else {
       event.preventDefault();
       activeIndex = (activeIndex - 1 + cards.length) % cards.length;
       cards[activeIndex]?.focus();
@@ -261,16 +273,70 @@ export function createPipeline(root, ctx = {}) {
     }
   }
 
+  function syncKpiButtons() {
+    const bar = kpiHost || document.getElementById("hunter-kpi-bar");
+    if (!bar) return;
+    for (const btn of bar.querySelectorAll(".hunter-kpi-tile[data-metric]")) {
+      const spec = KPI_QUICK_FILTERS[btn.dataset.metric];
+      const on = Boolean(spec && filters[spec.key] === spec.value);
+      btn.setAttribute("aria-pressed", String(on));
+      btn.classList.toggle("is-active", on);
+    }
+  }
+
+  function syncFilterBarControls(barNode) {
+    if (!barNode) return;
+    const statusWrap = barNode.querySelector('select[name="status"]')?.closest(".hunter-select-wrap");
+    if (statusWrap && statusWrap.value !== filters.status) {
+      statusWrap.value = filters.status;
+    }
+    const attentionChip = barNode.querySelector('.hunter-chip[data-filter="attention"]');
+    if (attentionChip) {
+      const on = Boolean(filters.attention);
+      attentionChip.setAttribute("aria-pressed", String(on));
+      attentionChip.classList.toggle("is-active", on);
+    }
+  }
+
+  function handleKpiClick(event) {
+    const btn = event.target.closest(".hunter-kpi-tile[data-metric]");
+    if (!btn || !kpiHost?.contains(btn) || !lastData) return;
+    const spec = KPI_QUICK_FILTERS[btn.dataset.metric];
+    if (!spec) return;
+    const nextVal = filters[spec.key] === spec.value ? spec.off : spec.value;
+    filters = { ...filters, [spec.key]: nextVal };
+    resetPages();
+
+    const items = lastData.items || [];
+    const statusSelect = activeBoardBar?.node?.querySelector('select[name="status"]');
+    const hasStatusChoice =
+      !filters.status || Boolean(statusSelect && [...statusSelect.options].some((opt) => opt.value === filters.status));
+
+    if (activeBoardBar && activeBoardResults?.isConnected && hasStatusChoice && items.length) {
+      syncFilterBarControls(activeBoardBar.node);
+      paintResults(activeBoardResults, lastData, activeBoardBar);
+    } else {
+      boardHost.replaceChildren(renderBoard(lastData));
+    }
+  }
+
   function build() {
     if (built) return;
     built = true;
+    buildController?.abort();
+    buildController = new AbortController();
     ctx.share?.renderIntake(intakeHost);
-    root.addEventListener("keydown", handleKeydown);
+    root.addEventListener("keydown", handleKeydown, { signal: buildController.signal });
     if (kpiHost) {
+      kpiCleanups.get(kpiHost)?.abort();
+      const kpiController = new AbortController();
+      kpiCleanups.set(kpiHost, kpiController);
+      kpiHost.addEventListener("click", handleKpiClick, { signal: kpiController.signal });
       root.replaceChildren(kpiHost, intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
     } else {
       root.replaceChildren(intakeHost, reviewHost, setupHost, inboxHost, followupsHost, boardHost);
     }
+    syncKpiButtons();
   }
 
   function openReview(id) {
@@ -908,6 +974,7 @@ export function createPipeline(root, ctx = {}) {
   function resetPages() {
     openOffset = 0;
     closedOffset = 0;
+    activeIndex = -1;
     resetColumnOffsets();
   }
 
@@ -917,7 +984,7 @@ export function createPipeline(root, ctx = {}) {
     node.id = "hunter-board";
     node.dataset.layout = view;
     const tools = el("div", "hunter-board-tools");
-    tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }));
+    tools.append(viewToggle(), exportRow({ onDenied: ctx.onDenied }), el("span", "hunter-kbd-hint", "j / k: move · Enter: open"));
     body.appendChild(tools);
     const results = el("div", "hunter-board-results");
     // No jobs and no filter: nothing to filter, so no bar.
@@ -950,6 +1017,8 @@ export function createPipeline(root, ctx = {}) {
       });
       body.appendChild(bar.node);
     }
+    activeBoardBar = bar;
+    activeBoardResults = results;
     body.append(undoSlot, results);
     paintResults(results, data, bar);
     return node;
@@ -959,6 +1028,7 @@ export function createPipeline(root, ctx = {}) {
    *  While a filter is on, every count is the filtered items', not the
    *  server's `counts`, which cover every application. */
   function paintResults(host, data, bar) {
+    syncKpiButtons();
     const all = data.items || [];
     const filtering = isFiltering(filters);
     // Skipped jobs stay off the board until asked for, counts included.
@@ -1080,8 +1150,11 @@ export function createPipeline(root, ctx = {}) {
     if (setup.ok && setup.data && setup.data.complete !== true) setupHost.replaceChildren(renderSetup(setup.data));
     else setupHost.replaceChildren();
     if (!applications.ok) {
+      activeBoardBar = null;
+      activeBoardResults = null;
       inboxHost.replaceChildren();
       boardHost.replaceChildren(failureCard("Status board", "table-list", () => load()));
+      syncKpiButtons();
       return false;
     }
     inboxHost.replaceChildren(...renderInbox(applications.data.items || [], suggestions));
@@ -1113,6 +1186,13 @@ export function createPipeline(root, ctx = {}) {
 
   function clear() {
     seq += 1;
+    buildController?.abort();
+    buildController = null;
+    kpiCleanups.get(kpiHost)?.abort();
+    kpiCleanups.delete(kpiHost);
+    activeBoardBar = null;
+    activeBoardResults = null;
+    activeIndex = -1;
     suggestionNotice = null;
     selectedIds.clear();
     nextStepsOffset = 0;
@@ -1131,6 +1211,7 @@ export function createPipeline(root, ctx = {}) {
     setupHost.replaceChildren();
     inboxHost.replaceChildren();
     boardHost.replaceChildren();
+    syncKpiButtons();
     if (kpiHost) root.replaceChildren(kpiHost);
     else root.replaceChildren();
     built = false;

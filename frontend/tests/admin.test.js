@@ -434,9 +434,14 @@ describe('Admin page', () => {
         assert.equal(squash(admin.getElementById(id)), squash(index.getElementById(id)), `#${id} drifted`);
       }
       assert.equal(
-        squash(admin.querySelector('.nav-menu-header')),
-        squash(index.querySelector('.nav-menu-header'))
+        squash(admin.querySelector('.nav-menu-title')),
+        squash(index.querySelector('.nav-menu-title'))
       );
+      assert.equal(
+        squash(admin.querySelector('.nav-menu-close')),
+        squash(index.querySelector('.nav-menu-close'))
+      );
+      assert.equal(admin.querySelector('.nav-menu-subtitle').textContent.trim(), 'Staff navigation');
       const shape = (doc) => [...doc.querySelector('#header').children].map((node) => `${node.tagName}#${node.id}.${node.className}`);
       assert.deepEqual(shape(admin), shape(index));
       const actions = (doc) => [...doc.querySelector('#header .header-actions').children].map((node) => node.id);

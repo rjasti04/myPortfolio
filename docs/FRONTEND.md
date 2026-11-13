@@ -44,14 +44,14 @@ shown and hidden by class rather than fetched:
 
 | Section id | Content |
 | :--- | :--- |
-| `home` | The landing view — identity treatment, the disciplines line (shared verbatim with the `#about` hero), an actions row (About outlined, then the filled primary: a split Résumé pill whose word routes to `#resume` and whose 44px `↓` half downloads the PDF), and an icon row grouped by destination: the in-site shortcuts to `#contact` and `#ai` (the latter labelled "Ask AI"), a hairline, then the two outbound profiles (LinkedIn, GitHub). The stack has almost no vertical slack — see the height-budget notes on `.home-portrait` and `.hero-kicker.home-kicker` in the HOME HERO region before adding to it |
-| `about` | Hero, profile, stat counters, skills carousel, the interactive command prompt |
-| `resume` | Experience timeline, downloadable résumé |
-| `hobbies` | Personal interests |
-| `apps` | Launcher shelf for the standalone side projects. Its tiles are ordinary anchors out to their own URLs (`/ucl` today) opened in a new tab — they carry no `data-target`, so the section router never sees them |
-| `activity` | The session activity dashboard (live stream, timeline strip, path funnel, pipeline DAG) |
+| `home` | The landing view — identity treatment, the disciplines line (shared verbatim with the `#about` hero), an actions row (About outlined, then the filled primary: a split Résumé pill whose word routes to `#resume` and whose 44px `↓` half downloads the PDF), and an icon row grouped by destination: the in-site shortcuts to `#contact` and `#ai`, a hairline, then the two outbound profiles (LinkedIn, GitHub). The stack has almost no vertical slack — see the height-budget notes on `.home-portrait` and `.hero-kicker.home-kicker` in the HOME HERO region before adding to it |
+| `about` | Hero, profile, stat counters, skills carousel, the interactive command prompt, and a `.section-next-bridge` footer link to `#resume` |
+| `resume` | Experience timeline, downloadable résumé, and a `.section-next-bridge` footer link to `#hobbies` |
+| `hobbies` | Personal interests and a `.section-next-bridge` footer link to `#apps` |
+| `apps` | Launcher shelf for the standalone side projects, plus a `.section-next-bridge` footer link to `#activity`. Its tiles are ordinary anchors out to their own URLs (`/ucl` today) opened in a new tab — they carry no `data-target`, so the section router never sees them |
+| `activity` | The session activity dashboard (live stream, timeline strip, path funnel, pipeline DAG) with `.act-panel-intro` onboarding copy on Overview and Trace tabs, plus a `.section-next-bridge` footer link to `#contact` |
 | `contact` | Contact form, prompt chips, copy-email control |
-| `ai` | Full-page AI chat with a conversation sidebar |
+| `ai` | Full-page AI chat with a conversation sidebar, `#ai-topbar-status`, keyboard-navigable `.session-dropdown-menu`, and local-only thumbs feedback under `.msg-actions` |
 
 `home` carries `class="active"` in the markup, which is the right first paint
 for the root URL and the wrong one for every deep link: the fragment never
@@ -99,7 +99,12 @@ The section list is duplicated in four places that have to move together: the
 `<section>` markup, the header nav rows above it (their order also sets the
 `1`–`8` keyboard shortcuts) — both in `index.html` — and, in
 `js/navigation.js`, the `navItems` array behind the mobile bottom bar and the
-`sectionOrder` array behind phone swipe navigation.
+`sectionOrder` array behind phone swipe navigation. The bottom bar is switched
+off (`--mobile-bottom-nav: 0`, `--mobile-bottom-nav-height: 0px`), so on
+viewports `<= 1150px` no `.mobile-bottom-nav` is built and the
+`.mobile-wayfinding-hint` stays hidden; setting the flag back to `1` restores
+icon-only links (`aria-label` and `title`, no text label). Sections `about` through `activity`
+end with `.section-next-bridge` links stepping linearly to the next section.
 
 **Head, in order:** meta CSP → viewport/robots/author/theme-color → Open Graph
 and Twitter cards → canonical → JSON-LD `Person` structured data → icons and
@@ -215,26 +220,28 @@ copy the `needs: 'sha256-…'` value it prints into `script-src`, re-run.
 
 | File | Size | Role |
 | :--- | ---: | :--- |
-| `styles.css` | ~8,850 lines | Everything except the account modal |
-| `auth-modal.css` | ~615 lines | Auth modal, profile dropdown, password meter, 2FA, sessions |
-| `fonts.css` | ~410 lines | **Generated** `@font-face` declarations |
+| `styles.css` | 15,163 lines | Everything except the account modal |
+| `auth-modal.css` | 989 lines | Auth modal, profile dropdown, password meter, 2FA, sessions |
+| `fonts.css` | 454 lines | **Generated** `@font-face` declarations |
 
-`styles.css` is organised into 24 `#region` blocks. **Never read it end to
-end** (~46k tokens). Get a map with live line numbers first:
+`styles.css` is organised into 27 `#region` blocks (`grep -n '#region'` outputs
+28 lines including a comment cross-reference inside `DESIGN TOKENS & THEMES`).
+**Never read it end to end** (~132k tokens). Get a map with live line numbers
+first:
 
 ```bash
 grep -n '#region' frontend/styles.css
 ```
 
-The regions, in file order: design tokens & themes · base/reset/utilities ·
+The regions, in file order: design tokens & themes · base, reset & utilities ·
 header & navigation · code blocks & syntax highlighting · layout & page shell ·
-hero & terminal panel · section titles & card primitives · experience ·
-contact & forms · header info & stat counters · buttons & logo · skills &
-skills carousel · modals & toasts · responsive global breakpoints ·
-accessibility & print · hobbies · apps · section router & view transitions · chat
-widget · activity section · AI page · overlays, ripple & scroll-to-top ·
-mobile bottom nav & mobile fixes · command palette (Ctrl+K) · backdrop-filter
-fallbacks.
+hero & terminal panel · home hero · section titles & card primitives ·
+experience · contact & forms · stat counters · buttons & logo · skills & skills
+carousel · modals & toasts · responsive - global breakpoints · accessibility &
+print preferences · hobbies · apps · section router & view transitions · chat
+widget · activity section · AI page · pull-to-refresh · overlays, ripple &
+scroll-to-top · mobile bottom nav & mobile fixes · command palette (Ctrl+K) ·
+backdrop-filter fallbacks.
 
 Stylelint runs `stylelint-config-standard` with the cosmetic rules disabled
 (`.stylelintrc.json`); what remains catches real defects such as invalid hex
@@ -313,13 +320,21 @@ both ends (7.0:1 and 8.9:1).
 The panel offers four ways in, all of which are **previews** until Apply — a
 MutationObserver rolls the palette back to whatever the panel opened showing if
 it closes without one, so cancelling undoes what was done *inside* the panel
-and nothing that came before it. Three
-built-in terminal presets, the visitor's own saved themes, a hex field per
-control, and a **Randomize** button that rolls all three at once. The
-randomiser is constrained rather than uniform: full-range random produces
-colours the variant generator cannot derive a usable light *and* dark set from,
-and three independent hues do not read as a palette. See the `randomPalette`
-entry in [JAVASCRIPT.md](JAVASCRIPT.md) for the bands and the harmonies.
+and nothing that came before it. While previewing unapplied edits,
+`#theme-preview-badge` surfaces a live `"Previewing — click Apply to keep"` banner,
+`#theme-customizer-undo` steps back through an in-session `undoStack` of
+uncommitted `{primary, secondary, accent}` triples, and `#color-contrast-status`
+inside `#theme-color-popover` checks live WCAG contrast of the derived accent
+ink against `--bg` (warning below `4.5:1`). When `(prefers-contrast: more)` or
+`(prefers-contrast: high)` is active, both `theme-bootstrap.js` and
+`theme-customizer.js` omit/remove inline `--accent-text` so the stylesheet's
+darker high-contrast ink wins (`A11Y-6`). Three built-in terminal presets, the
+visitor's own saved themes, a hex field per control, and a **Randomize** button
+that rolls all three at once. The randomiser is constrained rather than uniform:
+full-range random produces colours the variant generator cannot derive a usable
+light *and* dark set from, and three independent hues do not read as a palette.
+See the `randomPalette` entry in [JAVASCRIPT.md](JAVASCRIPT.md) for the bands
+and the harmonies.
 
 There is a **second shuffle** in the landing view's `.home-socials` row, past a
 hairline of its own. That row groups by destination — in-site routes, then
@@ -359,8 +374,10 @@ which is what makes this survive a reload.
 it stores `rj_theme_palette` and nothing else — and Save means "change what
 this theme is". Editing a loaded theme and pressing Apply therefore leaves the
 theme on its old colours, deliberately: a saved theme is the only copy of
-itself and there is no undo, so a visitor who loads one, plays with the hex
-fields and applies the result must not find it rewritten behind them. The chip
+itself and saved library writes have no undo once confirmed (the panel's Undo
+button reverts uncommitted colour changes before Save/Apply), so a visitor who
+loads one, plays with the hex fields and applies the result must not find it
+rewritten behind them. The chip
 marker and the prefilled name are what keep that boundary from reading as a
 save that did nothing.
 
@@ -569,10 +586,13 @@ None has an inline script, so each carries its own CSP with
 
 - **`/admin`** (`admin.html`, `admin.css`, the `js/admin*.js` entry) carries a
   copy of the SPA header - its nav lists the staff pages instead of the
-  portfolio's sections (Dashboard, current; Hunter; View site), and `js/admin.js`
-  renders the account menu - driven by the SPA's own theme, customiser and
-  `initHeaderControls()` modules. `frontend/tests/admin.test.js` fails if the
-  header's controls drift from `index.html`'s, so a header change is made in both.
+  portfolio's sections (Dashboard, current; Hunter; View site), with
+  `.nav-menu-subtitle` set to `"Staff navigation"`, and `js/admin.js`
+  renders the account menu - driven by the SPA's own theme, customiser
+  (including `#theme-preview-badge`, `#color-contrast-status`, and
+  `#theme-customizer-undo`) and `initHeaderControls()` modules.
+  `frontend/tests/admin.test.js` fails if the shared header controls drift from
+  `index.html`'s, so a header change is made in both.
   Its styles live in `admin.css`, never in the render-blocking `styles.css`
   (`scripts/tests/build.test.js` checks). `index.html` links `admin.css` too,
   `disabled` - so it is not fetched - until the Activity section's App activity
@@ -600,10 +620,14 @@ None has an inline script, so each carries its own CSP with
   `form-action 'none'`, `object-src 'none'`, no third-party origin (ADR-016;
   `scripts/tests/build.test.js` checks the shipped page). It is the manifest's
   `share_target`, and `scripts/check_csp_hashes.py` checks it alongside
-  `index.html`. Built as its own esbuild entry with its own budget line
-  (`HUNTER_BUDGETS_KIB`: 334 KiB of JS and 58 KiB of CSS, each the measured
-  size rounded up to the next 2 KiB plus 4 KiB of headroom), so it never spends
-  the SPA's headroom.
+  `index.html`. Its `#hunter-kpi-bar` holds three `<button type="button"
+  class="hunter-kpi-tile" data-metric="..." aria-pressed>` quick-filters (`active`,
+  `attention`, `interviews`) synced in-memory with the filter bar and
+  `pipeline.clear()`, while `.hunter-board-tools` surfaces a `.hunter-kbd-hint`
+  (`"j / k: move · Enter: open"`). Built as its own esbuild entry with its own
+  budget line (`HUNTER_BUDGETS_KIB`: **342 KiB of JS** and **60 KiB of CSS**;
+  measured **309.4 KiB JS, 59.6 KiB CSS**), so it never spends the SPA's
+  headroom.
   `noindex`, absent from the sitemap, and linked from the account menu for the
   two staff roles only.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
@@ -629,7 +653,13 @@ as a diff state rather than as chrome.
 `/json` and `/diff`**, before the app's own stylesheet so app rules still win.
 It is a separate `<link>` rather than an `@import` because esbuild inlines
 `@import` into every bundle, which would have kept all three copies and saved
-nothing. Extracting it reclaimed 3.0 KiB.
+nothing. Extracting it reclaimed 3.0 KiB. `frontend/app-shared.css` complements
+it with shared utility UI (including `.shortcuts-sheet`, `#shortcuts-trigger-btn`
+injected before `#theme-toggle-btn` by `js/app-shared/app-shortcuts.js` — or
+into `#masthead-actions` on `/arcade` — plus shared toast and the single
+consolidated blanket `@media (prefers-reduced-motion: reduce)` guard (`APP-2`),
+while `cron.css`/`json.css` define `--accent-soft-border`, `--on-success`,
+`--diff-insert-bg`, and `--diff-delete-bg` tokens).
 
 Two apps are deliberately outside it, and neither is an oversight:
 
@@ -706,8 +736,10 @@ Neither page is under the SPA's CSP, so those inline scripts need no hash;
 `scripts/check_csp_hashes.py` only covers `index.html`. The four Dev Tools
 pages *are* under a CSP (`script-src 'self'`), so they resolve the theme before
 first paint with a file instead, `js/app-shared/theme-prepaint.js`, loaded
-blocking ahead of their stylesheets - without it they painted dark and then
-switched to a saved light theme at `DOMContentLoaded`.
+blocking ahead of their stylesheets - querying `(prefers-color-scheme: dark)`
+so an unset OS preference resolves to `"light"` just like the SPA (`APP-7`),
+instead of painting dark and flashing light at `DOMContentLoaded`. `/admin` and
+`/hunter` load `theme-prepaint.js` ahead of `theme-bootstrap.js` as well.
 
 ---
 
@@ -1035,10 +1067,10 @@ file from an unchanged one.
 | `theme-bootstrap.js` | Built separately as an IIFE — it runs before first paint as a plain script |
 | `app-shared/theme-prepaint.js` | Built separately as an IIFE for the same reason, and loaded by the four Dev Tools pages only |
 | `js/arcade/shell.js` | Built separately as an ESM entry for `/arcade`. Kept out of the `splitting` group on purpose: it shares no module with the SPA, and the service worker's shell list is derived from the SPA's graph |
-| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
+| CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css`, `hunter.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
-| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` instead of the SPA's `BUDGETS_KIB`. The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
+| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **309.4 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**496 KiB JS / 370 KiB CSS**; measured **491.5 KiB JS / 365.4 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
 
 Two invariants the script protects:
@@ -1063,10 +1095,15 @@ touched).
   focus moved in on open and back to the button on Escape or on choosing an
   item. Every control meets the 44px touch floor (`--min-touch-target`),
   including the password visibility toggle inside the auth fields.
-- `aria-current="page"` on the active nav link; `role="status"` on toasts;
-  `role="alert"` on the update banner; chat announcements through the
-  permanent `#route-announcer`, with `aria-busy` on the message list while a
-  reply streams.
+- `aria-current="page"` on the active nav link; `role="status"` on toasts,
+  `#theme-preview-badge`, `#color-contrast-status`, and `.msg-feedback-note`
+  (thumbs feedback is local-only); `role="alert"` on the
+  update banner; chat announcements through the permanent `#route-announcer`,
+  with `aria-busy` on the message list while a reply streams.
+- Keyboard and contrast parity: `(prefers-contrast: more), (prefers-contrast:
+  high)` omits/removes inline `--accent-text` in `theme-bootstrap.js` and
+  `theme-customizer.js` (`A11Y-6`); `.session-dropdown-menu` handles `ArrowDown`,
+  `ArrowUp`, `Home`, `End`, and `Escape` (`A11Y-7`).
 - Every view goes h1 → h2 → h3 without skipping a level, and every decorative
   Font Awesome glyph carries `aria-hidden="true"` - `route-semantics.test.js`
   holds both. The Experience section's levels are set in
@@ -1074,14 +1111,20 @@ touched).
 - The activity timeline is built from real focusable elements rather than a
   canvas, precisely so each bar is a labelled filter control reachable by
   keyboard and assistive tech.
-- `prefers-reduced-motion` is honoured by every animated surface, and toggling it
-  mid-session tears down the running layer.
-- The command palette is a labelled `role="dialog"` with `aria-modal`.
+- `prefers-reduced-motion` is honoured by every animated surface (including
+  `app-shared.css`'s consolidated rule shared across standalone apps plus
+  `cron.css`'s targeted overrides, `APP-2`), and toggling it mid-session tears
+  down the running layer.
+- The command palette (`Ctrl+K`) is a labelled
+  `role="dialog"` with `aria-modal` that restores focus to its opener on close.
 - The standalone apps: every Dev Tools Tab stop draws a `:focus-visible` ring
   (`outline: 2px solid var(--primary)`), hidden file inputs are
   `aria-hidden` and out of the Tab order, the Apps switcher is a disclosure of
-  links rather than an ARIA menu, the `?` sheet traps Tab, and each app has
-  one `<h1>` (its brand) and one `<main>` - `app-shared.test.js` holds all of it.
+  links rather than an ARIA menu, `#shortcuts-trigger-btn` (`aria-haspopup="dialog"`,
+  `aria-controls="shortcuts-sheet"`, `aria-expanded`) opens the `?` sheet which
+  traps Tab and restores trigger focus on close (`1`–`9` switch app tabs), and
+  each app has one `<h1>` (its brand) and one `<main>` - `app-shared.test.js`
+  holds all of it.
 
 ---
 

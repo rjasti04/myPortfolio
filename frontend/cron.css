@@ -21,8 +21,10 @@
   --accent-cron-soft: rgba(5, 150, 105, 0.12);
   --accent-regex: #8b5cf6;
   --accent-regex-soft: rgba(139, 92, 246, 0.12);
+  --accent-soft-border: rgba(5, 150, 105, 0.3);
 
   --color-success: #10b981;
+  --on-success: #0f172a;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
   --error-bg: rgba(239, 68, 68, 0.08);
@@ -101,6 +103,7 @@
   --accent-cron-soft: rgba(52, 211, 153, 0.18);
   --accent-regex: #a78bfa;
   --accent-regex-soft: rgba(167, 139, 250, 0.18);
+  --accent-soft-border: rgba(52, 211, 153, 0.32);
 
   --color-success: #34d399;
   --color-warning: #fbbf24;
@@ -452,7 +455,7 @@ body {
 }
 
 .hero-card {
-  border-color: var(--accent-soft-border, var(--border));
+  border-color: var(--accent-soft-border);
   box-shadow: var(--shadow-md);
 }
 
@@ -491,6 +494,7 @@ body {
 #panel-regex {
   --panel-accent: var(--accent-regex);
   --panel-accent-soft: var(--accent-regex-soft);
+  --accent-soft-border: color-mix(in srgb, var(--accent-regex) 32%, var(--border));
 }
 
 /* Input Bar & Form Controls */
