@@ -42,9 +42,9 @@ document.addEventListener("DOMContentLoaded", () => {
   /* --- theme ----------------------------------------------------------- */
 
   function systemTheme() {
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
   }
 
   function syncThemeColor(theme) {

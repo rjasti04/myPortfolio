@@ -226,15 +226,17 @@ function applyRouteMeta(target) {
  * hash asked for, and stealing focus there would drop the visitor past the
  * skip link before they had a chance to use it.
  */
-function announceRoute(target) {
+function announceRoute(target, { focusSection = true } = {}) {
   if (!routeSyncedOnce) {
     routeSyncedOnce = true;
     return;
   }
 
-  const section = sections?.find((candidate) => candidate.id === target);
-  if (section && typeof section.focus === "function") {
-    section.focus({ preventScroll: true });
+  if (focusSection) {
+    const section = sections?.find((candidate) => candidate.id === target);
+    if (section && typeof section.focus === "function") {
+      section.focus({ preventScroll: true });
+    }
   }
 
   const announcer = document.getElementById("route-announcer");
@@ -252,7 +254,87 @@ const SECTION_ORDER = ["home", "about", "resume", "hobbies", "apps", "activity",
 /** Bumped per transition, so a superseded one does not clean up after its successor. */
 let routeTransitionId = 0;
 
-function renderSection(target, afterRender) {
+const MOBILE_HINT_STORAGE = "rj-mobile-hint-seen";
+let mobileHintEl = null;
+let mobileBottomNavEl = null;
+let hashSyncWindow = null;
+const onHashOrPopState = () => syncSectionWithHash();
+let mobileHintDismissed = false;
+
+function hasSeenMobileHint() {
+  try {
+    return window.localStorage.getItem(MOBILE_HINT_STORAGE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markMobileHintSeen() {
+  try {
+    window.localStorage.setItem(MOBILE_HINT_STORAGE, "1");
+  } catch {
+    // Blocked storage (Safari "Block All Cookies"): stays dismissed for this page.
+  }
+}
+
+function dismissMobileWayfindingHint({ persist = true } = {}) {
+  mobileHintDismissed = true;
+  if (mobileHintEl) {
+    mobileHintEl.remove();
+    mobileHintEl = null;
+  }
+  if (persist) markMobileHintSeen();
+}
+
+function renderMobileWayfindingHint() {
+  const isCompact = (window.matchMedia?.("(max-width: 1150px)").matches ?? compactViewport.matches) === true;
+  if (!isCompact || mobileHintDismissed || mobileHintEl || !document.body) return;
+
+  const hint = document.createElement("aside");
+  hint.className = "mobile-wayfinding-hint";
+  hint.setAttribute("aria-label", "Navigation tip");
+
+  const text = document.createElement("span");
+  text.className = "mobile-wayfinding-hint-text";
+  text.textContent = "Use the bar below or swipe to browse";
+
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "mobile-wayfinding-hint-dismiss";
+  dismissBtn.setAttribute("aria-label", "Dismiss navigation tip");
+
+  const icon = document.createElement("i");
+  icon.className = "fas fa-times";
+  icon.setAttribute("aria-hidden", "true");
+  dismissBtn.appendChild(icon);
+
+  dismissBtn.addEventListener("click", () => {
+    dismissMobileWayfindingHint();
+  });
+
+  hint.append(text, dismissBtn);
+  document.body.appendChild(hint);
+  mobileHintEl = hint;
+}
+
+function initMobileWayfindingHint() {
+  mobileHintEl = null;
+  mobileHintDismissed = hasSeenMobileHint();
+  renderMobileWayfindingHint();
+  if (typeof compactViewport.addEventListener === "function") {
+    compactViewport.addEventListener("change", (event) => {
+      if (event.matches) {
+        renderMobileWayfindingHint();
+      } else if (mobileHintEl) {
+        mobileHintEl.remove();
+        mobileHintEl = null;
+      }
+    });
+  }
+}
+
+function renderSection(target, afterRender, { focusSection = true } = {}) {
+  if (routeSyncedOnce && mobileHintEl) dismissMobileWayfindingHint();
   clearBootTarget();
   window.AppLogic.setActiveSection(target, sections, navLinks);
   updateMobileNavActive(target);
@@ -263,7 +345,7 @@ function renderSection(target, afterRender) {
   // and moves focus into the incoming section in one synchronous step - even
   // when startViewTransition defers the swap callback.
   dismissLayersOnNavigate();
-  announceRoute(target);
+  announceRoute(target, { focusSection });
   afterRender?.();
 }
 
@@ -281,14 +363,14 @@ function renderSection(target, afterRender) {
  * Returns false when it did not run, so the caller renders directly; the
  * `section-enter` keyframe is that path's animation, exactly as before.
  */
-function transitionToSection(target, afterRender) {
+function transitionToSection(target, afterRender, { focusSection = true } = {}) {
   // The boot sync renders the page as loaded; it is not a navigation.
-  if (!routeSyncedOnce || prefersReducedMotion.matches) return false;
-  if (typeof document.startViewTransition !== "function") return false;
+  if (!routeSyncedOnce || prefersReducedMotion.matches) return null;
+  if (typeof document.startViewTransition !== "function") return null;
 
   const outgoing = sections?.find((section) => section.classList.contains("active"));
   const incoming = sections?.find((section) => section.id === target);
-  if (!outgoing || !incoming || outgoing === incoming) return false;
+  if (!outgoing || !incoming || outgoing === incoming) return null;
 
   const root = document.documentElement;
   const id = ++routeTransitionId;
@@ -304,42 +386,52 @@ function transitionToSection(target, afterRender) {
     // changes `animation` back and replays the keyframe.
     incoming.classList.add("is-route-swap");
     incoming.style.viewTransitionName = "route-in";
-    renderSection(target, afterRender);
+    renderSection(target, afterRender, { focusSection });
   });
 
-  transition.finished.finally(() => {
+  const finished = transition?.finished ?? transition?.ready ?? Promise.resolve();
+  return finished.finally(() => {
     if (incoming.style.viewTransitionName === "route-in") incoming.style.viewTransitionName = "";
     if (id === routeTransitionId) delete root.dataset.routeDirection;
   });
-  return true;
 }
 
-export function setActiveSection(target, { afterRender } = {}) {
-  if (!target || !window.AppLogic?.setActiveSection) return;
+export function setActiveSection(target, { afterRender, focusSection = true } = {}) {
+  if (!target || !window.AppLogic?.setActiveSection) return Promise.resolve();
   // Only from the views being left: the one that stays (a re-clicked link,
   // the skip link) would otherwise replay `section-enter` on a page already
   // showing.
   sections?.forEach((section) => {
     if (section.id !== target) section.classList.remove("is-route-swap");
   });
-  if (transitionToSection(target, afterRender)) return;
-  renderSection(target, afterRender);
+  const pending = transitionToSection(target, afterRender, { focusSection });
+  if (pending) return pending;
+  renderSection(target, afterRender, { focusSection });
+  return Promise.resolve();
 }
 
-export function navigateToSection(target, { updateHash = true } = {}) {
-  if (!target) return;
+export function navigateToSection(target, { updateHash = true, onAfterRender = null, focusSection = !onAfterRender } = {}) {
+  if (!target) return Promise.resolve();
   closeTransientUi();
+  if (mobileHintEl) dismissMobileWayfindingHint();
 
   // Instant, and inside the render: the new view replaces the old one, so a
   // smooth scroll only animated the NEW section scrolling up from wherever
   // the old one had been read to. In a transition this runs after the old
   // snapshot is taken, so the outgoing view still leaves from where it was.
-  setActiveSection(target, { afterRender: () => window.scrollTo({ top: 0, behavior: "instant" }) });
+  const settled = setActiveSection(target, {
+    focusSection,
+    afterRender: () => {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      onAfterRender?.();
+    },
+  });
 
   if (updateHash) {
     const nextHash = `#${target}`;
     if (window.location.hash !== nextHash) history.pushState(null, "", nextHash);
   }
+  return settled;
 }
 
 /**
@@ -553,7 +645,7 @@ export function initNavigation() {
     });
   });
 
-  document.querySelectorAll("a.nav-cta[data-target]").forEach((link) => {
+  document.querySelectorAll("a.nav-cta[data-target], .section-next-bridge a[data-target]").forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
       navigateToSection(link.dataset.target);
@@ -567,8 +659,13 @@ export function initNavigation() {
     });
   });
 
-  window.addEventListener("hashchange", () => syncSectionWithHash());
-  window.addEventListener("popstate", () => syncSectionWithHash());
+  if (hashSyncWindow) {
+    hashSyncWindow.removeEventListener("hashchange", onHashOrPopState);
+    hashSyncWindow.removeEventListener("popstate", onHashOrPopState);
+  }
+  hashSyncWindow = window;
+  window.addEventListener("hashchange", onHashOrPopState);
+  window.addEventListener("popstate", onHashOrPopState);
 
   syncSectionWithHash();
 
@@ -579,8 +676,9 @@ export function initNavigation() {
   // next. See the SECTION ROUTER region for the pair of rules.
   document.documentElement.classList.add("nav-ready");
 
-  // Initialize mobile bottom navigation
+  // Initialize mobile bottom navigation and first-visit mobile wayfinding hint
   initMobileBottomNav();
+  initMobileWayfindingHint();
 
   // Swipe navigation, phones only.
   //
@@ -805,10 +903,13 @@ function initMobileBottomNav() {
     const link = document.createElement('a');
     link.href = `#${item.target}`;
     link.dataset.target = item.target;
-    link.innerHTML = `
-      <i class="fas ${item.icon}"></i>
-      <span class="mobile-bottom-nav-label">${item.label}</span>
-    `;
+    link.setAttribute('aria-label', item.label);
+    link.title = item.label;
+
+    const icon = document.createElement('i');
+    icon.className = `fas ${item.icon}`;
+    icon.setAttribute('aria-hidden', 'true');
+    link.appendChild(icon);
 
     link.addEventListener('click', (e) => {
       e.preventDefault();
@@ -820,6 +921,7 @@ function initMobileBottomNav() {
   });
 
   document.body.appendChild(mobileNav);
+  mobileBottomNavEl = mobileNav;
 
   // Set initial active state
   const currentSection = document.querySelector('main section.active')?.id || 'home';
@@ -827,8 +929,11 @@ function initMobileBottomNav() {
 }
 
 function updateMobileNavActive(target) {
-  const mobileNav = document.querySelector('.mobile-bottom-nav');
+  const mobileNav = mobileBottomNavEl?.isConnected
+    ? mobileBottomNavEl
+    : document.querySelector('.mobile-bottom-nav');
   if (!mobileNav) return;
+  mobileBottomNavEl = mobileNav;
 
   mobileNav.querySelectorAll('a').forEach(link => {
     const isActive = link.dataset.target === target;
@@ -856,6 +961,7 @@ function initSwipeGestures() {
   return new SwipeHandler({
     threshold: 75,
     onSwipeLeft: () => {
+      dismissMobileWayfindingHint();
       const currentSection = document.querySelector('main section.active')?.id;
       const currentIndex = sectionOrder.indexOf(currentSection);
       if (currentIndex !== -1 && currentIndex < sectionOrder.length - 1) {
@@ -865,6 +971,7 @@ function initSwipeGestures() {
       }
     },
     onSwipeRight: () => {
+      dismissMobileWayfindingHint();
       const currentSection = document.querySelector('main section.active')?.id;
       const currentIndex = sectionOrder.indexOf(currentSection);
       if (currentIndex > 0) {

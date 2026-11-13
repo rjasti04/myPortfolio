@@ -102,7 +102,7 @@
         <!-- server/auth/session_token.py (session_cookie_name),
              server/controllers/session_controller.py (HttpOnly, SameSite=Strict,
              24 h), js/auth.js, js/analytics.js, js/theme*.js, js/chat.js,
-             js/terminal/history.js -->
+             js/navigation.js, js/terminal/history.js -->
         <div class="privacy-card">
           <h2 id="browser">What your browser keeps</h2>
           <ul>
@@ -111,7 +111,8 @@
               <code>HttpOnly</code> and <code>SameSite=Strict</code>, and it lasts 24 hours from the tab's last
               activity.</li>
             <li>For the open tab only (<code>sessionStorage</code>): the session's id and token.</li>
-            <li>On this device (<code>localStorage</code>): your theme and color choices, events waiting to be sent,
+            <li>On this device (<code>localStorage</code>): your theme and color choices, UI navigation and shortcut
+              preferences (<code>rj-mobile-hint-seen</code>, <code>rj-shortcut-keys</code>), events waiting to be sent,
               your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in, your
               sign-in tokens. Chats that belong to an account are removed from the browser when you sign out.</li>
           </ul>

@@ -547,3 +547,193 @@ describe('Home on a phone (R19)', () => {
     assert.match(block, /\.hunter-kpi-bar \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
   });
 });
+
+describe('KPI quick-filters and board keyboard hint (R10)', () => {
+  const openIds = (root) =>
+    [...root.querySelectorAll('#hunter-board [data-group="open"] tbody [data-application-id]')].map(
+      (node) => node.dataset.applicationId
+    );
+
+  const kpiBtn = (metric) => document.querySelector(`#hunter-kpi-bar button.hunter-kpi-tile[data-metric="${metric}"]`);
+
+  it('renders #hunter-kpi-bar as a group of three toggle buttons without overriding aria-labels', () => {
+    const kpiBar = document.getElementById('hunter-kpi-bar');
+    assert.equal(kpiBar.getAttribute('role'), 'group');
+    assert.equal(kpiBar.getAttribute('aria-label'), 'Pipeline metrics summary');
+    const buttons = [...kpiBar.querySelectorAll('button.hunter-kpi-tile')];
+    assert.deepEqual(
+      buttons.map((b) => [b.type, b.dataset.metric, b.getAttribute('aria-pressed'), b.getAttribute('aria-label')]),
+      [
+        ['button', 'active', 'false', null],
+        ['button', 'attention', 'false', null],
+        ['button', 'interviews', 'false', null],
+      ]
+    );
+  });
+
+  it('toggles KPI quick-filters in memory, syncs filter bar controls and aria-pressed/.is-active, and keeps focus', async () => {
+    route(
+      'GET /api/hunter/applications',
+      ok({
+        items: [
+          app({ id: 'q1', status: 'queued', title: 'Queued role' }),
+          app({ id: 't1', status: 'tailoring', title: 'Tailoring role' }),
+          app({ id: 's1', status: 'submitted', title: 'Submitted role' }),
+          app({ id: 'i1', status: 'interviewing', title: 'Interview role' }),
+          app({ id: 'r1', status: 'rejected', title: 'Rejected role' }),
+        ],
+        counts: { queued: 1, tailoring: 1, submitted: 1, interviewing: 1, rejected: 1 },
+      })
+    );
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+
+    const kpiBar = document.getElementById('hunter-kpi-bar');
+    const { root, pipeline } = mountHome({ kpiSlot: kpiBar });
+    const stored = { local: localStorage.length, session: sessionStorage.length };
+
+    try {
+      await pipeline.load();
+
+      const activeBtn = kpiBtn('active');
+      const attentionBtn = kpiBtn('attention');
+      const employerBtn = kpiBtn('interviews');
+      const statusSelect = root.querySelector('#hunter-board select[name="status"]');
+      const statusTriggerLabel = statusSelect.closest('.hunter-select-wrap').querySelector('.hunter-select-label');
+      const attentionChip = root.querySelector('#hunter-board .hunter-chip[data-filter="attention"]');
+
+      assert.deepEqual(openIds(root), ['q1', 't1', 's1', 'i1']);
+
+      // 1. Click "Active Applications" -> group:progress
+      activeBtn.focus();
+      click(activeBtn);
+      assert.deepEqual(openIds(root), ['q1', 't1']);
+      assert.equal(activeBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(activeBtn.classList.contains('is-active'), true);
+      assert.equal(attentionBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(employerBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(statusSelect.value, 'group:progress');
+      assert.equal(statusTriggerLabel.textContent, 'All in progress');
+      assert.equal(document.activeElement, activeBtn, 'focus remains on clicked KPI button');
+
+      // Click again -> toggles back off
+      click(activeBtn);
+      assert.deepEqual(openIds(root), ['q1', 't1', 's1', 'i1']);
+      assert.equal(activeBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(activeBtn.classList.contains('is-active'), false);
+      assert.equal(statusSelect.value, '');
+      assert.equal(statusTriggerLabel.textContent, 'Any status');
+
+      // 2. Click "Needs Attention" -> attention: true
+      attentionBtn.focus();
+      click(attentionBtn);
+      assert.deepEqual(openIds(root), ['q1']);
+      assert.equal(attentionBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(attentionBtn.classList.contains('is-active'), true);
+      assert.equal(attentionChip.getAttribute('aria-pressed'), 'true');
+      assert.equal(attentionChip.classList.contains('is-active'), true);
+      assert.equal(document.activeElement, attentionBtn);
+
+      // Click again -> toggles back off
+      click(attentionBtn);
+      assert.deepEqual(openIds(root), ['q1', 't1', 's1', 'i1']);
+      assert.equal(attentionBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(attentionBtn.classList.contains('is-active'), false);
+      assert.equal(attentionChip.getAttribute('aria-pressed'), 'false');
+      assert.equal(attentionChip.classList.contains('is-active'), false);
+
+      // 3. Click "With Employers" -> group:employer
+      employerBtn.focus();
+      click(employerBtn);
+      assert.deepEqual(openIds(root), ['s1', 'i1']);
+      assert.equal(employerBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(employerBtn.classList.contains('is-active'), true);
+      assert.equal(statusSelect.value, 'group:employer');
+      assert.equal(statusTriggerLabel.textContent, 'All with employer');
+      assert.equal(document.activeElement, employerBtn);
+
+      // Switching directly from With Employers to Active Applications swaps active state
+      click(activeBtn);
+      assert.deepEqual(openIds(root), ['q1', 't1']);
+      assert.equal(employerBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(employerBtn.classList.contains('is-active'), false);
+      assert.equal(activeBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(activeBtn.classList.contains('is-active'), true);
+
+      // Zero web storage writes
+      assert.deepEqual({ local: localStorage.length, session: sessionStorage.length }, stored);
+    } finally {
+      pipeline.clear();
+    }
+  });
+
+  it('syncs KPI buttons from filter bar changes, Clear filters, and pipeline.clear()', async () => {
+    route(
+      'GET /api/hunter/applications',
+      ok({
+        items: [
+          app({ id: 'q1', status: 'queued' }),
+          app({ id: 's1', status: 'submitted' }),
+        ],
+        counts: { queued: 1, submitted: 1 },
+      })
+    );
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+
+    const kpiBar = document.getElementById('hunter-kpi-bar');
+    const { root, pipeline } = mountHome({ kpiSlot: kpiBar });
+    await pipeline.load();
+
+    // Filter bar -> KPI buttons
+    const statusWrap = root.querySelector('#hunter-board select[name="status"]').closest('.hunter-select-wrap');
+    click(statusWrap.querySelector('.hunter-select-trigger'));
+    click(statusWrap.querySelector('.hunter-select-item[data-value="group:employer"]'));
+    assert.equal(kpiBtn('interviews').getAttribute('aria-pressed'), 'true');
+    assert.equal(kpiBtn('interviews').classList.contains('is-active'), true);
+
+    click(root.querySelector('#hunter-board .hunter-chip[data-filter="attention"]'));
+    assert.equal(kpiBtn('attention').getAttribute('aria-pressed'), 'true');
+    assert.equal(kpiBtn('attention').classList.contains('is-active'), true);
+
+    // Clear filters -> resets KPI buttons
+    click(byText(root, '#hunter-board .hunter-board-filtered button', 'Clear filters'));
+    for (const metric of ['active', 'attention', 'interviews']) {
+      assert.equal(kpiBtn(metric).getAttribute('aria-pressed'), 'false');
+      assert.equal(kpiBtn(metric).classList.contains('is-active'), false);
+    }
+
+    // Re-activate via KPI click, then pipeline.clear() resets KPI buttons without touching storage
+    click(kpiBtn('active'));
+    assert.equal(kpiBtn('active').getAttribute('aria-pressed'), 'true');
+    const stored = { local: localStorage.length, session: sessionStorage.length };
+    pipeline.clear();
+    for (const metric of ['active', 'attention', 'interviews']) {
+      assert.equal(kpiBtn(metric).getAttribute('aria-pressed'), 'false');
+      assert.equal(kpiBtn(metric).classList.contains('is-active'), false);
+    }
+    assert.deepEqual({ local: localStorage.length, session: sessionStorage.length }, stored);
+  });
+
+  it('adds a subtle keyboard shortcuts hint to .hunter-board-tools and keeps interactive KPI CSS before R19', async () => {
+    route('GET /api/hunter/applications', ok({ items: [app({ id: 'q1', status: 'queued' })], counts: { queued: 1 } }));
+    route('GET /api/hunter/suggestions', ok({ items: [] }));
+
+    const { root, pipeline } = mountHome({ kpiSlot: document.getElementById('hunter-kpi-bar') });
+    try {
+      await pipeline.load();
+      const tools = root.querySelector('#hunter-board .hunter-board-tools');
+      assert.ok(tools, 'board tools rendered');
+      const hint = tools.querySelector('.hunter-kbd-hint');
+      assert.ok(hint, '.hunter-kbd-hint rendered inside .hunter-board-tools');
+      assert.equal(hint.textContent, 'j / k: move · Enter: open');
+    } finally {
+      pipeline.clear();
+    }
+
+    const css = readFileSync(new URL('../hunter.css', import.meta.url), 'utf8');
+    const r19Start = css.indexOf('/* R19:');
+    assert.ok(r19Start > 0);
+    const beforeR19 = css.slice(0, r19Start);
+    assert.match(beforeR19, /\.hunter-kpi-tile\[aria-pressed="true"\],\s*\.hunter-kpi-tile\.is-active/);
+    assert.match(beforeR19, /\.hunter-kbd-hint/);
+  });
+});

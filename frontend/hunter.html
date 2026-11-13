@@ -46,7 +46,7 @@
         <div class="nav-menu-header dropdown-panel-header">
           <div class="nav-menu-header-text dropdown-panel-header-text">
             <h3 class="nav-menu-title dropdown-panel-title">Navigation</h3>
-            <p class="nav-menu-subtitle dropdown-panel-subtitle">Explore portfolio sections</p>
+            <p class="nav-menu-subtitle dropdown-panel-subtitle">Staff navigation</p>
           </div>
           <button type="button" class="nav-menu-close dropdown-panel-close" id="nav-menu-close"
             aria-label="Close navigation menu">
@@ -93,6 +93,7 @@
                   <h3 class="customizer-title dropdown-panel-title">Customize theme</h3>
                   <p class="customizer-description dropdown-panel-subtitle">Pick three colors. We'll make readable light
                     and dark versions.</p>
+                  <p class="customizer-preview-badge" id="theme-preview-badge" role="status" hidden>Previewing — click Apply to keep</p>
                 </div>
                 <button type="button" class="dropdown-panel-close" id="theme-customizer-close"
                   aria-label="Close theme customizer">
@@ -203,10 +204,16 @@
                   <input type="text" class="color-popover-hex" id="color-popover-hex" inputmode="text" maxlength="7"
                     spellcheck="false" autocomplete="off" />
                 </div>
+                <p class="color-contrast-status" id="color-contrast-status" role="status" aria-live="polite"></p>
                 <div class="color-popover-swatches" id="color-popover-swatches" aria-label="Preset colors"></div>
               </div>
 
               <div class="customizer-actions">
+                <button type="button" class="btn btn-outline customizer-undo" id="theme-customizer-undo" disabled
+                  aria-label="Undo last color change" title="Undo last change">
+                  <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                  <span>Undo</span>
+                </button>
                 <button type="button" class="btn btn-outline" id="theme-customizer-reset"
                   data-spring-hover>Reset</button>
                 <button type="button" class="btn" id="theme-customizer-apply" data-spring-hover>Apply</button>
@@ -427,19 +434,19 @@
 
         <div class="admin-panel hunter-panel" id="hunter-panel-pipeline" role="tabpanel"
           aria-labelledby="hunter-tab-pipeline" tabindex="0">
-          <div class="hunter-kpi-bar js-only" id="hunter-kpi-bar" aria-label="Pipeline metrics summary">
-            <div class="hunter-kpi-tile" data-metric="active">
+          <div class="hunter-kpi-bar js-only" id="hunter-kpi-bar" role="group" aria-label="Pipeline metrics summary">
+            <button type="button" class="hunter-kpi-tile" data-metric="active" aria-pressed="false">
               <span class="hunter-kpi-label">Active Applications</span>
               <span class="hunter-kpi-value" id="kpi-active">—</span>
-            </div>
-            <div class="hunter-kpi-tile" data-metric="attention">
+            </button>
+            <button type="button" class="hunter-kpi-tile" data-metric="attention" aria-pressed="false">
               <span class="hunter-kpi-label">Needs Attention</span>
               <span class="hunter-kpi-value" id="kpi-attention">—</span>
-            </div>
-            <div class="hunter-kpi-tile" data-metric="interviews">
+            </button>
+            <button type="button" class="hunter-kpi-tile" data-metric="interviews" aria-pressed="false">
               <span class="hunter-kpi-label">With Employers</span>
               <span class="hunter-kpi-value" id="kpi-interviews">—</span>
-            </div>
+            </button>
           </div>
         </div>
         <div class="admin-panel hunter-panel" id="hunter-panel-dashboard" role="tabpanel"

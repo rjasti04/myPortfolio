@@ -332,7 +332,15 @@ const SKIP_DIRS = new Set(["tests"]);
    JS stays inside 484 (measured 483.6): bindBackdropDismiss replaced four
    copies of a backdrop handler, which roughly paid for the shortcut
    preference. */
-const BUDGETS_KIB = { js: 484, css: 364 };
+/* UI/UX intuitiveness pass (2026-11-12, .claude/specs/2026-11-12-uiux-intuitiveness-pass.md;
+   Phase 1 R1-R2 and Phase 2 R4-R5 reverted, keeping icon-only mobile bottom
+   nav + section bridges, #activity onboarding clarity, AI chat starter
+   chips / topbar status / expand button / local feedback, theme customizer
+   live contrast + undo + high-contrast accent guard, and shared Dev Tools
+   keyboard shortcuts) took SPA bundles to 491.5 KiB JS and 365.4 KiB CSS.
+   Same rule (round up to the next 2 KiB, plus 4 KiB): 496 KiB JS, 370 KiB CSS.
+   Hunter (309.4 KiB JS, 59.6 KiB CSS) stays inside { js: 342, css: 60 }. */
+const BUDGETS_KIB = { js: 496, css: 370 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

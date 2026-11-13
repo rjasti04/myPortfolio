@@ -50,9 +50,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const htmlEl = document.documentElement;
 
   function getSystemTheme() {
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "dark";
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
   }
 
   function syncThemeColorMeta(theme) {

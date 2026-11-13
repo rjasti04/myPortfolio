@@ -513,11 +513,11 @@ test("/arcade gets the Apps switcher, styled in its own vocabulary", () => {
   assert.match(read("arcade.css"), /\.app-switcher-trigger\s*\{/);
 });
 
-// U12: the four Dev Tools pages flashed dark before applying a saved light
-// theme.
+// U12 / APP-7: the four Dev Tools pages flashed dark before applying a saved
+// light theme, and system default falls back to light unless dark is matched.
 test("the pre-paint script applies the saved theme, or the system's", () => {
   const source = read("js/app-shared/theme-prepaint.js");
-  const run = ({ stored, systemLight, blocked = false }) => {
+  const run = ({ stored, systemDark, blocked = false, noMatchMedia = false }) => {
     const dom = new JSDOM('<!doctype html><html data-theme="dark"><head></head></html>', {
       runScripts: "outside-only", url: "https://rjasti.com/cron",
     });
@@ -526,14 +526,19 @@ test("the pre-paint script applies the saved theme, or the system's", () => {
     } else if (stored) {
       dom.window.localStorage.setItem("theme", stored);
     }
-    dom.window.matchMedia = () => ({ matches: systemLight });
+    dom.window.matchMedia = noMatchMedia
+      ? undefined
+      : (query) => ({ matches: query === "(prefers-color-scheme: dark)" && Boolean(systemDark) });
     dom.window.eval(source);
     return dom.window.document.documentElement.getAttribute("data-theme");
   };
-  assert.equal(run({ stored: "light", systemLight: false }), "light");
-  assert.equal(run({ stored: "bogus", systemLight: true }), "light");
-  assert.equal(run({ blocked: true, systemLight: true }), "light");
-  assert.equal(run({ blocked: true, systemLight: false }), "dark");
+  assert.equal(run({ stored: "light", systemDark: true }), "light");
+  assert.equal(run({ stored: "dark", systemDark: false }), "dark");
+  assert.equal(run({ stored: "bogus", systemDark: false }), "light");
+  assert.equal(run({ stored: "bogus", systemDark: true }), "dark");
+  assert.equal(run({ blocked: true, systemDark: false }), "light");
+  assert.equal(run({ blocked: true, systemDark: true }), "dark");
+  assert.equal(run({ blocked: true, noMatchMedia: true }), "light");
   for (const app of DEV_TOOLS) {
     assert.match(read(`${app}.html`), /<script src="js\/app-shared\/theme-prepaint\.js"><\/script>/, app);
   }
@@ -549,4 +554,126 @@ test("the Dev Tools two-press confirms match each other", () => {
     assert.match(code, /press again to confirm/, `${file} does not announce the armed state`);
     assert.doesNotMatch(code, /\}, 3000\);/, `${file} still stands down after 3s`);
   }
+});
+
+// R9: visible ? shortcuts trigger injected once before #theme-toggle-btn in
+// .header-actions and #masthead-actions, toggling the sheet and restoring focus.
+test("#shortcuts-trigger-btn injects before #theme-toggle-btn and restores focus cleanly", () => {
+  for (const app of DEV_TOOLS) {
+    const dom = mount(`${app}.html`, `https://rjasti.com/${app}`);
+    const d = dom.window.document;
+    initAppShortcuts({ doc: d });
+    // Second call must not duplicate trigger or sheet.
+    initAppShortcuts({ doc: d });
+
+    assert.equal(d.querySelectorAll("#shortcuts-trigger-btn").length, 1, app);
+    assert.equal(d.querySelectorAll("#shortcuts-sheet").length, 1, app);
+
+    const trigger = d.getElementById("shortcuts-trigger-btn");
+    const actions = d.querySelector(".header-actions");
+    assert.equal(trigger.parentElement, actions, app);
+    assert.equal(trigger.nextElementSibling?.id, "theme-toggle-btn", app);
+    assert.equal(trigger.type, "button", app);
+    assert.equal(trigger.textContent.trim(), "?", app);
+    assert.equal(trigger.getAttribute("aria-label"), "Keyboard shortcuts (?)", app);
+    assert.equal(trigger.getAttribute("aria-keyshortcuts"), "?", app);
+    assert.equal(trigger.getAttribute("title"), "Keyboard shortcuts (?)", app);
+    assert.equal(trigger.getAttribute("aria-haspopup"), "dialog", app);
+    assert.equal(trigger.getAttribute("aria-expanded"), "false", app);
+    assert.equal(trigger.getAttribute("aria-controls"), "shortcuts-sheet", app);
+    assert.equal(trigger.querySelector("[class*='fa-']"), null, app);
+    assert.equal(
+      Array.from(trigger.classList).some((cls) => cls.startsWith("fa-")),
+      false,
+      app,
+    );
+  }
+
+  // Real /arcade masthead (without theme toggle) places trigger before .back-btn.
+  const arcadeDom = mount("arcade.html", "https://rjasti.com/arcade");
+  const arcadeDoc = arcadeDom.window.document;
+  initAppShortcuts({ doc: arcadeDoc });
+  const arcadeTrigger = arcadeDoc.getElementById("shortcuts-trigger-btn");
+  assert.equal(arcadeTrigger.parentElement?.id, "masthead-actions");
+  assert.equal(arcadeTrigger.nextElementSibling?.classList.contains("back-btn"), true);
+
+  // When #masthead-actions also has #theme-toggle-btn, insert directly before it.
+  const customArcade = new JSDOM(
+    '<!doctype html><html><body><div id="masthead-actions">'
+      + '<button id="mute" class="btn btn--icon" type="button">M</button>'
+      + '<button id="theme-toggle-btn" class="btn btn--icon" type="button">T</button>'
+      + '<a class="btn back-btn" href="/">Back</a>'
+      + "</div></body></html>",
+    { url: "https://rjasti.com/arcade" },
+  );
+  const customDoc = customArcade.window.document;
+  initAppShortcuts({ doc: customDoc });
+  const customTrigger = customDoc.getElementById("shortcuts-trigger-btn");
+  assert.equal(customTrigger.parentElement?.id, "masthead-actions");
+  assert.equal(customTrigger.nextElementSibling?.id, "theme-toggle-btn");
+
+  // Trigger click toggles sheet and Escape / Close / backdrop return focus to trigger,
+  // while ? key returns focus to whichever control was previously focused.
+  const dom = mount("diff.html", "https://rjasti.com/diff");
+  const d = dom.window.document;
+  initAppShortcuts({ focusPrimary: "#input-left", doc: d });
+  const trigger = d.getElementById("shortcuts-trigger-btn");
+  const themeBtn = d.getElementById("theme-toggle-btn");
+  const sheet = d.getElementById("shortcuts-sheet");
+
+  themeBtn.focus();
+  trigger.click();
+  assert.equal(sheet.hidden, false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(d.activeElement?.classList.contains("shortcuts-close"), true);
+
+  key(dom, { key: "Escape" });
+  assert.equal(sheet.hidden, true);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(d.activeElement, trigger);
+
+  trigger.click();
+  sheet.querySelector(".shortcuts-close").click();
+  assert.equal(sheet.hidden, true);
+  assert.equal(d.activeElement, trigger);
+
+  trigger.click();
+  sheet.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(sheet.hidden, true);
+  assert.equal(d.activeElement, trigger);
+
+  themeBtn.focus();
+  key(dom, { key: "?" });
+  assert.equal(sheet.hidden, false);
+  key(dom, { key: "Escape" });
+  assert.equal(sheet.hidden, true);
+  assert.equal(d.activeElement, themeBtn);
+});
+
+// R9 (APP-2, APP-5): standalone stylesheets inherit shared reduced-motion rules and define tokens.
+test("standalone app CSS includes reduced-motion rules, theme-prepaint parity, and resolves missing tokens", () => {
+  // Universal reduced-motion rule lives once in app-shared.css (loaded by every standalone app);
+  // cron.css adds targeted transform overrides for its interactive timeline segments.
+  for (const sheet of ["app-shared.css", "cron.css"]) {
+    assert.match(read(sheet), /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)/, sheet);
+  }
+  for (const app of DEV_TOOLS) {
+    assert.match(read(`${app}.html`), /<link rel="stylesheet" href="app-shared\.css"\s*\/?>/, app);
+  }
+
+  for (const entry of ["js/cron/cron-main.js", "js/crypto/crypto-main.js", "js/diff/diff-main.js", "js/json/json-main.js"]) {
+    const code = read(entry);
+    assert.match(code, /prefers-color-scheme:\s*dark/, `${entry} must check dark query to match theme-prepaint.js`);
+    assert.doesNotMatch(code, /prefers-color-scheme:\s*light/, `${entry} still flips unspecified theme to dark`);
+  }
+
+  const cron = read("cron.css");
+  assert.match(cron, /--accent-soft-border:/);
+  assert.match(cron, /\.hero-card\s*\{[^}]*var\(--accent-soft-border\)/);
+
+  const json = read("json.css");
+  assert.match(json, /--diff-insert-bg:\s*rgb\(16 185 129 \/ 11%\)/);
+  assert.match(json, /--diff-delete-bg:\s*rgb\(239 68 68 \/ 9%\)/);
+  assert.match(json, /--diff-insert-bg:\s*rgb\(52 211 153 \/ 13%\)/);
+  assert.match(json, /--diff-delete-bg:\s*rgb\(248 113 113 \/ 13%\)/);
 });

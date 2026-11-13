@@ -397,7 +397,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (89 lines)
+### `theme-bootstrap.js` (96 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
@@ -407,7 +407,9 @@ the modules run, and seeds the `theme-color` meta from that palette's
 shipped amber browser bar until `applyTheme()` runs at DOMContentLoaded, which
 is most visible in the installed PWA. It takes the value from the palette
 rather than a computed style: this runs before first paint, so there may be
-nothing resolved to read.
+nothing resolved to read. Under `(prefers-contrast: more)` or
+`(prefers-contrast: high)`, it calls `document.body.style.removeProperty("--accent-text")`
+and skips setting inline `--accent-text` so the stylesheet's high-contrast ink wins (`A11Y-6`).
 
 It also applies the site default theme (ADR-033) cached by `site-theme.js` in
 `localStorage.rj_theme_default`, **under** the visitor's own choices. When no
@@ -415,10 +417,10 @@ It also applies the site default theme (ADR-033) cached by `site-theme.js` in
 `documentElement.style.colorScheme`, and - on the admin and Hunter pages, which
 carry `theme-prepaint.js`'s root attribute - `<html data-theme>`. When no
 `rj_theme_palette` exists, the cached palette for the active mode is painted
-instead. The cache came over the network, so the three raw colours must match
-`^#[0-9a-fA-F]{6}$` and each palette entry is pattern-checked (`--[a-z-]+` keys,
-values without `:` or `/`, so no `url()`) before it is set; the visitor's own
-palette is replayed as saved. A first visit has no cache and shows the built-in
+instead. Both `rj_theme_default` and `rj_theme_palette` are validated before
+any CSS property or meta tag is written — raw colours must match `^#[0-9a-fA-F]{6}$`,
+every key must belong to `PALETTE_KEYS`, and every value/accent must pass
+`safeValue()` (rejecting `:`, `/`, newlines, and unescaped functions). A first visit has no cache and shows the built-in
 theme.
 
 ---
@@ -598,10 +600,12 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,778 lines, lazy)
+### `chat.js` (2,871 lines, lazy)
 
-`export function initChat()` — one large initialiser driving **two surfaces**
-from the same state: the floating chat widget and the full-page `#ai` section.
+`export function initChat({ apiConfigured = isApiConfigured } = {})` — one
+large initialiser driving **two surfaces** from the same state: the floating
+chat widget and the full-page `#ai` section (importing `navigateToSection` from
+`./navigation.js` for `#widget-expand-ai-btn`).
 
 Constants: `MAX_SESSIONS = 50`, `TOKEN_LIMIT = 2000` (warn at 1500, error at
 1950), `SUMMARIZE_TOKEN_THRESHOLD = 6000`, `MARKDOWN_PARSE_THROTTLE_MS = 100`,
@@ -612,7 +616,7 @@ Internals worth knowing:
 | Area | Behaviour |
 | :--- | :--- |
 | Rendering | `renderBotHTML` (exported for its test) = `finishCodeBlocks(sanitizeReply(marked.parse(text)))`, where `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`: `FORBID_TAGS` is `img`, `image`, `form`, `input`, `button`, `textarea`, `select`, `option` and `style`, and `FORBID_ATTR` is `style`, `hidden` and `id`. A marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL, nor draw a working form or a styled overlay (a prompt-injected fake sign-in form). `marked` emits none of them, so normal markdown is unaffected. A DOMPurify `uponSanitizeAttribute` hook, added and removed around this one call (other `DOMPurify.sanitize` callers are untouched), keeps `class` only when every token matches `^(language-\|hljs)`, so a reply cannot borrow the site's own classes to draw a convincing panel. Degrades to escaped text with `<br>` if either global is missing |
-| Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns |
+| Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns. Thumbs-up / thumbs-down feedback on bot turns is **local-only for the current session**: toggling a thumb updates `active`, `aria-pressed`, `fas`/`far` icon state, an inline `span.msg-feedback-note[role="status"]` (`"Feedback noted for this session."`), and `#route-announcer` without sending a backend request |
 | Code blocks | The custom `marked` renderer emits a bare `<pre><code>`; `renderBotHTML` adds each block's copy button **after** sanitizing, so the sanitizer can forbid `button` outright and no reply can forge one. Only a `<pre>` whose sole element child is one `<code>` gets a button, so a `<pre>` hiding an extra `<code>` cannot make the copy differ from the text on screen. A delegated document listener copies that `pre > code`'s `textContent`. It and the retry listener match only `button.code-copy-btn` / `button.retry-btn`, real buttons the module built, so a reply's `<span class="code-copy-btn">` or `<span class="retry-btn" data-retry-text>` does nothing. Each decorated block's `<code>` is first flattened to its own `textContent`, so a reply's raw block cannot keep elements the browser hides by default (`<rp>`, a closed `<details>`) and make Copy put unseen text on the clipboard. **Highlighting also runs after sanitizing** (`finishCodeBlocks`): the renderer emits `<code class="language-<lang>">` with escaped text, and each block's `<code>` is rebuilt from `highlightCode(code.textContent, lang)`, so the `highlighted-code`, `lang-*` and `token-*` classes only ever come from the module. `lang` is read only from a `language-` class and must match `^[a-z0-9+#-]{0,20}$` - `highlightCode` interpolates it unescaped - or the block stays plain. The catch-path error card (`.chat-error-boundary` with its `button.retry-btn`) is module-built, not a reply, so it goes through `appendMessage(…, { trusted: true })`, which skips `renderBotHTML`; its two interpolations stay `escapeHTML`'d, and it is the only `trusted` caller |
 | Highlighting | `syntax-highlighter.js`, not a library |
 | Sessions | Up to 50 conversations in `localStorage` (`rj_chat_sessions`, `rj_chat_active_session`), with a sidebar for rename/delete/switch. Each carries `createdAt`/`updatedAt`; rows stored before those shipped fall back to `Number(session.id)`, which is the creation timestamp, so there is no migration |
@@ -637,7 +641,7 @@ Internals worth knowing:
 | Busy composer | `setInputState()` sets `readOnly`, not `disabled`, and puts `aria-busy` on the two message lists - the live regions the reply is being re-rendered into - rather than on the field. Both send buttons swap their `aria-label` along with their `title` ("Stop generating" / "Send message"), because the markup's static label outranks a title. The visitor is almost always focused in the composer when they press Enter, and disabling the focused element drops focus to `<body>`; both submit handlers already guard on `isGenerating`, so Enter cannot re-send. The refocus after a turn is gated on `#ai` still being the active section |
 | Modality | The widget is a `modal.js` layer. `setChatOpen()`, the single writer of the open state, calls `pushLayer(widget, {trap: dialog, onEscape, onNavigate})` on open — `.chat-widget` is the layer and `#chat-dialog` the Tab trap — and `removeLayer(widget)` on close, and sets `aria-modal` itself. While it is open the stack makes `#main-content` and the site header `inert` while `#chat-toggle-btn` stays reachable; Escape (from the stack, top layer only) closes the chat and focuses the toggle; a route change, back and forward included, closes it through `onNavigate` without moving focus into it. The chat's own document `keydown` handler for Escape and Tab is gone. `body.chat-open` paints a scrim that takes pointer events; before the trap a mouse already found it modal while Tab walked out into a page the visitor could no longer click. Click-outside closes it only when the click is outside the widget, is not inside another `[role="dialog"]` / `[role="alertdialog"]`, and the chat is the top layer (`isTopLayer`) — so a click in the auth modal or a confirm opened over the chat no longer closes the chat beneath it, and one Escape there closes only that dialog. The `#ai` sidebar's Escape handler stands down when the event is `defaultPrevented` or any layer is open (`hasOpenLayer()`), so Escape in a confirm over the drawer closes only the confirm. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
-| Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. The widget header's status reads Online, Offline or Unavailable from `navigator.onLine` and `isApiConfigured()`, updated on `online`/`offline`. The conversation row menu carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open and Escape returning it |
+| Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. `syncChatStatus()` keeps both `#chat-status` and `#ai-topbar-status` synced to `Online`, `Offline` or `Unavailable` (`data-state` + label) from `navigator.onLine` and the injected `apiConfigured()`, updated on `online`/`offline`. `syncWidgetStarters(hasMessages)` shows the widget's three `#chat-widget-starters` `.chat-widget-starter-chip` buttons (`data-prompt`) only when the thread is empty (clicking one submits via the widget composer), while `#widget-expand-ai-btn` closes the widget, calls `navigateToSection('ai')`, and focuses `#ai-page-input`. The conversation row `.session-dropdown-menu` carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open, `ArrowDown`/`ArrowUp`/`Home`/`End` roving focus across `[role="menuitem"]` children (`A11Y-7`), and `Escape` returning focus |
 
 ### `activity.js` (1,568 lines, lazy)
 
@@ -902,16 +906,20 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (877 lines)
+### `navigation.js` (984 lines)
 
-`initNavigation()`, `initHeaderControls()`, `setActiveSection(target)`,
-`navigateToSection(target, {updateHash})`, `syncSectionWithHash(hash)`,
-`closeAllDropdowns()`.
+`initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
+`navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
+`closeAllDropdowns()`. (`setActiveSection` and `navigateToSection` return the
+transition settlement Promise so post-render callbacks such as
+`#widget-expand-ai-btn` focus handoff run after async View Transitions complete.)
 
 `initHeaderControls()` is the header on its own - hamburger panel, header
 dropdowns, Escape and the Tab trap, the compact header on scroll - and
-`initNavigation()` calls it first. It is split out so `/admin`, which carries a
-copy of the header but none of the sections, can drive it without the router.
+`initNavigation()` calls it first (also binding `.section-next-bridge a[data-target]`
+alongside `a.nav-cta[data-target]` for linear next-section links). It is split
+out so `/admin` and `/hunter`, which carry a copy of the header but none of
+the sections, can drive it without the router.
 
 Hash-based section routing, header state on scroll, the hamburger menu, dropdown
 menus, the image modal, keyboard shortcuts, the mobile bottom nav, swipe
@@ -956,12 +964,19 @@ reference-counted `lockBodyScroll` from `modal.js` rather than writing
 `body.style.overflow`. On a phone this panel *is* the navigation, and it was
 the only scrim-backed surface on the site with none of that.
 
-The **mobile bottom bar is switched off.** It is fully styled and fully built,
-but `--mobile-bottom-nav` in the design tokens is `0`, `bottomNavEnabled()`
-reads that flag and `initMobileBottomNav()` returns early — so the stylesheet
-and the DOM cannot disagree about whether a whole navigation surface exists.
-Turning it on is that flag, `display: flex` in the MOBILE BOTTOM NAV region,
-and `--mobile-bottom-nav-height` back to 56px in RESPONSIVE.
+The **mobile bottom bar is switched off.** `--mobile-bottom-nav` in the design
+tokens is `0`, so `bottomNavEnabled()` returns false and `initMobileBottomNav()`
+builds nothing, and `--mobile-bottom-nav-height` is `0px` at `width <= 1150px`.
+With the flag at `1` it builds icon-only `.mobile-bottom-nav` links (`aria-label`
+and `title` on each anchor, `<i aria-hidden="true">` inside with no
+`.mobile-bottom-nav-label`). CSS keeps the hint below hidden while the bar is off.
+`initMobileWayfindingHint()` pairs it on compact viewports (`<= 1150px`) with a
+dismissible `<aside class="mobile-wayfinding-hint" aria-label="Navigation tip">`
+(`"Use the bar below or swipe to browse"` + `.mobile-wayfinding-hint-dismiss`)
+for first-time visitors; `dismissMobileWayfindingHint()` dismisses it on button
+click, swipe, or real section navigation and persists
+`localStorage["rj-mobile-hint-seen"] = "1"` inside `try/catch` (tolerating
+blocked storage in memory).
 
 This module is not the *first* thing to route: it arrives through `main.js` and
 does not run until `DOMContentLoaded`, so the inline pre-boot router in
@@ -1242,7 +1257,7 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,244 lines)
+### `theme-customizer.js` (1,462 lines)
 
 `initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
 `syncThemeColorMeta(isDark)`.
@@ -1250,6 +1265,19 @@ Derives a full palette from one hex accent (`hexToHsl`, `generateVariants`),
 checks contrast (`getLuminance`, `getContrast`) before applying, writes CSS
 custom properties onto `document.body`, and persists to
 `localStorage.rj_theme_palette`. `clearCustomPalette()` restores the defaults.
+When `prefersHighContrast()` matches `(prefers-contrast: more),
+(prefers-contrast: high)`, `applyPaletteVariables()` skips setting inline
+`--accent-text` and calls `removeProperty("--accent-text")` so stylesheet
+high-contrast ink rules prevail while keeping `--accent-fill` (`A11Y-6`), and
+validates property names and values through `ALLOWED_PALETTE_KEYS` and
+`isSafePaletteValue()`. Inside the panel, `#theme-preview-badge` (`syncPreviewBadge()` against
+`baselineRawPalette`) flags unapplied previews, `#theme-customizer-undo` steps
+back through an `undoStack` (`recordUndoSnapshot(beforeTriple)`, capped at
+`UNDO_STACK_LIMIT = 50`, `syncUndoButton()`, cleared on Apply/Reset/open), Apply/Reset
+storage mutations are `try/catch`-guarded, and `#color-contrast-status`
+(`updateContrastStatus()`, synced on light/dark toggles via
+`activeContrastUpdater`) evaluates live WCAG contrast (`data-contrast="pass"|"warn"`
+at the `4.5:1` threshold against resolved `--bg`).
 
 The site default theme (ADR-033) hangs off this module's exports:
 `getDerivedPalette(primary, secondary, accent)` and `DEFAULT_COLORS` are now
@@ -1441,20 +1469,26 @@ clicking outside dismisses. The `APPS` array is the single list of what the
 shelf holds, and `app-shared.test.js` asserts it against `index.html` so the
 two cannot drift.
 
-### `app-shortcuts.js` (233 lines)
+### `app-shortcuts.js` (315 lines)
 
 Binds `?` (the sheet), `/` (focus the primary input) and `1`-`9` (switch tab),
-and builds the sheet **from the same table that does the binding** - a
-hand-written sheet is a second source of truth that starts lying the first time
-a shortcut is renamed. Per-app extras register through the same table, which is
-how `/diff`'s `j`/`k` appear in its sheet and nowhere else. An entry with no
-`run` is documentation only, for a key the app itself owns. `suppress` hands
-the keyboard back entirely: `/arcade` passes one for the time a game is on
-screen, because `Escape` belongs to the shell then. The "not while you are
-typing" guard (text fields, `contenteditable`, any modifier) lives here once
-rather than in each app. While the sheet is open, Tab and Shift+Tab stay inside
-it, which is what its `aria-modal="true"` promises; the trap is local rather
-than `modal.js`'s, because that module belongs to the SPA's build group.
+injects a visible `#shortcuts-trigger-btn` (`<kbd class="kbd">?</kbd>`,
+`aria-haspopup="dialog"`, `aria-controls="shortcuts-sheet"`, `aria-expanded`)
+into `.header-actions` ahead of `#theme-toggle-btn` (or into `/arcade`'s
+`#masthead-actions` ahead of `#theme-toggle-btn`/`.app-switcher`/`.back-btn`,
+deduplicated per `document` via `WeakMap`), and builds the sheet **from the
+same table that does the binding** - a hand-written sheet is a second source of
+truth that starts lying the first time a shortcut is renamed. Per-app extras
+register through the same table, which is how `/diff`'s `j`/`k` appear in its
+sheet and nowhere else. An entry with no `run` is documentation only, for a key
+the app itself owns. `suppress` hands the keyboard back entirely: `/arcade`
+passes one for the time a game is on screen, because `Escape` belongs to the
+shell then. The "not while you are typing" guard (text fields,
+`contenteditable`, any modifier) lives here once rather than in each app. While
+the sheet is open, Tab and Shift+Tab stay inside it, which is what its
+`aria-modal="true"` promises (closing restores focus to `#shortcuts-trigger-btn`
+when opened from the button); the trap is local rather than `modal.js`'s,
+because that module belongs to the SPA's build group.
 
 ### `predictor-chrome.js` (25 lines)
 
@@ -1468,18 +1502,21 @@ per-page parameter, so both pages load byte-identical script.
 A **classic script**, not a module, loaded blocking in the `<head>` of `/cron`,
 `/crypto`, `/json` and `/diff` ahead of their stylesheets. It sets
 `data-theme` on `<html>` from the shared `theme` key - `"light"` or `"dark"`,
-anything else falls to `prefers-color-scheme` - with the storage read guarded.
-The Dev Tools pages use the root attribute; when `/admin` or `/privacy` loads
-it after the body opens, it also applies `body.dark-theme`, the root
-`color-scheme` and the `js-enabled` class index.html's inline pre-boot script
-sets, so the copied header's `.js-only` controls paint with the page. The
-Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used to
-apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is a
-file rather than an inline script because their CSP is
-`script-src 'self'`; `scripts/build.mjs` builds it as its own IIFE entry, the
-same way as `theme-bootstrap.js`. Each app's module still runs its own theme
-code afterwards, which syncs the toggle's icon and label and the
-`theme-color` meta.
+anything else queries `(prefers-color-scheme: dark)` so no-preference resolves
+to `"light"` matching the SPA (`APP-7`) - with the storage read guarded.
+The Dev Tools pages use the root attribute; when `/admin`, `/hunter` or
+`/privacy` loads it after the body opens, it also applies `body.dark-theme`, the
+root `color-scheme` and the `js-enabled` class index.html's inline pre-boot
+script sets, so the copied header's `.js-only` controls paint with the page.
+The Dev Tools pages hard-code `data-theme="dark"` as the no-JS default and used
+to apply a saved light theme at `DOMContentLoaded`, a visible dark flash. It is
+a file rather than an inline script because their CSP is `script-src 'self'`;
+`scripts/build.mjs` builds it as its own IIFE entry, the same way as
+`theme-bootstrap.js`. Each app's module still runs its own theme code afterwards,
+which syncs the toggle's icon and label and the `theme-color` meta; all four
+Dev Tools entry modules (`cron-main.js`, `crypto-main.js`, `diff-main.js`, and
+`json-main.js`) query `(prefers-color-scheme: dark)` so System mode matches
+`theme-prepaint.js` (`"dark"` vs `"light"`).
 
 ---
 
@@ -1938,9 +1975,11 @@ then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
 Vault - each loading when first opened and again on the refresh button.
 `hunter.html` marks Resumes `data-group-start="setup"`, where `hunter.css` draws
 a divider and a "Setup" label. The header nav is the staff pages' own -
-Dashboard (`/admin`), Hunter (`aria-current="page"`) and View site. The
-`#hunter-kpi-bar` figures describe Home, so the bar is hidden on every other
-tab. At `(width <= 768px), (orientation: portrait)` a labelled `<select>`, outside the
+Dashboard (`/admin`), Hunter (`aria-current="page"`) and View site, under
+`.nav-menu-subtitle` `"Staff navigation"`. The `#hunter-kpi-bar` figures
+describe Home and act as Home quick-filters, so the bar is hidden on every
+other tab. At `(width <= 768px), (orientation: portrait)` a labelled `<select>`,
+outside the
 tab strip and the header, replaces the strip, its options in a "Daily" and a
 "Setup" `<optgroup>`; `hunter.css` also swaps it in at
 `(width <= 1180px)`, because ten tabs need about 1,100px.
@@ -2152,7 +2191,7 @@ Covered through the tabs that use it: `frontend/tests/hunter-home.test.js`,
   `<details>` and focuses its first field (else its summary). Searches,
   Network and Vault use it.
 
-### `hunter-pipeline.js` (1,146 lines)
+### `hunter-pipeline.js` (1,227 lines)
 
 `createPipeline(root, ctx)` - the Home tab, drawn top to bottom as the add-a-job
 intake (one compact row - link field, Paste, Add - with the "Add from your phone
@@ -2161,13 +2200,19 @@ inboxes, "Follow-ups due" and the status board. Its opening requests
 (applications, suggestions, `GET /hunter/setup` and the follow-ups card's own
 load) go out in one `Promise.all`; a denial from any of the first three clears
 the tab, and the follow-ups card handles its own. "Needs attention" - the
-`#kpi-attention` tile and the Home tab badge - is the waiting applications plus
-pending suggestions plus due follow-ups; the follow-ups card reports its count
-through `onDue`, so the total moves again after a Mark as sent or Dismiss. The
-KPI bar has three tiles.
+`#kpi-attention` value inside its tile and the Home tab badge - is the waiting
+applications plus pending suggestions plus due follow-ups; the follow-ups card
+reports its count through `onDue`, so the total moves again after a Mark as sent
+or Dismiss. The KPI bar (`#hunter-kpi-bar`) holds three `<button type="button"
+class="hunter-kpi-tile" data-metric="..." aria-pressed>` quick-filters
+(`KPI_QUICK_FILTERS`: `active` -> `status: "group:progress"`, `attention` ->
+`attention: true`, `interviews` -> `status: "group:employer"`). Clicking a tile
+toggles its preset in memory (`syncKpiButtons`, `syncFilterBarControls` keeping
+filter-bar controls, Clear filters, and `clear()` in sync without touching web
+storage).
 The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
 `openNetwork`/`openPrep`, for the Phase-3 links. Covered by
-`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home"),
+`frontend/tests/hunter-home.test.js` ("Phase 2 states on Home" and R10 KPI quick-filters),
 `hunter-board.test.js`, `hunter-filters.test.js`, `hunter-quick-skip.test.js` and `hunter-bulk-skip.test.js`.
 
 - **"Get set up"** (`#hunter-setup`) shows five items from `SetupOut`: resume, profile
@@ -2189,8 +2234,9 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   `suggestion_decided` is shown inline after a reload.
 - **"Follow-ups due"** (`#hunter-followups`) is `hunter-followups.js`, mounted after
   the inboxes and hidden when nothing is due.
-- **The status board** (`#hunter-board`) opens with a toolbar: a List / Board toggle
-  and the CSV and XLSX downloads (`exportRow()`). The toggle is a labelled
+- **The status board** (`#hunter-board`) opens with a toolbar: a List / Board toggle,
+  the CSV and XLSX downloads (`exportRow()`), and `span.hunter-kbd-hint`
+  (`"j / k: move · Enter: open"`, R10). The toggle is a labelled
   `role="group"` ("Show the jobs as") of two buttons carrying `aria-pressed`; List is
   the default, the choice lives in this module only (`clear()` resets it), a switch
   redraws the card from the last response without a request, and focus stays on the
@@ -2223,9 +2269,9 @@ The review card it builds gets `ctx.openNetwork` and `ctx.openPrep` as its
   one that leaves only closed jobs opens the Closed `<details>`. The filters and
   the "More filters" open state live in this module only (they survive a reload
   and a view switch; `clear()` resets them). "Clear filters" redraws the board,
-  focuses the search box and announces "Filters cleared.". The `j`/`k` shortcut
-  ignores `[role="combobox"]` and `[role="listbox"]`, and `load()`'s attention count
-  uses `ATTENTION_STATUSES`.
+  focuses the search box and announces "Filters cleared.". `resetPages()` also resets
+  `activeIndex = -1`, the `j`/`k` shortcut ignores `[role="combobox"]` and
+  `[role="listbox"]`, and `load()`'s attention count uses `ATTENTION_STATUSES`.
 - **Skipped jobs and Quick Skip / Reopen** (spec 2026-10-29-hunter-quick-skip):
   `paintResults` first applies `visibleItems()`/`visibleCounts()`, so skipped jobs
   and the server's `skipped` count are off both views until "Show skipped" is on or
@@ -3147,6 +3193,8 @@ as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
 | `rj_chat_sessions` | localStorage | `chat.js` | Up to 50 conversations |
 | `rj_chat_active_session` | localStorage | `chat.js` | Active conversation id |
 | `rj_sidebar_hidden` | localStorage | `chat.js` | AI page sidebar state |
+| `rj-shortcut-keys` | localStorage | `navigation.js` | `"on"` / `"off"` single-key shortcut (`1`–`8`, `?`) preference (WCAG 2.1.4) |
+| `rj-mobile-hint-seen` | localStorage | `navigation.js` | `"1"` once the compact-viewport `.mobile-wayfinding-hint` tip has been dismissed |
 | `rj_terminal_history_v2` | localStorage | `terminal/history.js` | Last 100 commands |
 | `rj_terminal_history` | localStorage | *(v1, read-only)* | Superseded by the `_v2` key. `history.js` migrates it once on load and never writes it again |
 | `rj_terminal_matrix` | localStorage | `terminal/index.js` | Matrix effect toggle |
@@ -3161,6 +3209,7 @@ as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
 | `rj-json:preferences` | localStorage | `json/json-main.js` | Active tab, indent, path dialect, convert format. The **document itself** is written here only while "Remember my document" is on, which defaults to off — people paste tokens into JSON tools |
 | `rj-diff:preferences` | localStorage | `diff/diff-ui.js`, `diff/diff-main.js` | Active tab, split/unified view, the four normalisation toggles, wrap and context |
 | `rj-diff:left`, `rj-diff:right` | localStorage | `diff/diff-ui.js` | The two panes, written **only** while "Remember my panes" is on. It defaults to off, and switching it off deletes both keys rather than just stopping the writes |
+| `hunter.notes.dismissed` | localStorage | `hunter/hunter-ui.js` | JSON array of dismissed Hunter explanatory note keys (never job or secret data) |
 | `rj_session_token_<session_id>` | **cookie** | the API | Same token, `HttpOnly; SameSite=Strict` — what `EventSource` sends. One per session, so tabs do not overwrite each other's |
 
 A session stored before capability tokens existed is discarded on load, so a

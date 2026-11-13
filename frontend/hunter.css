@@ -121,17 +121,36 @@
   margin-bottom: 0;
 }
 
-/* Static readouts: compact inline chips (R1) */
+/* Interactive quick-filter KPI buttons (R10): compact inline chips */
 .hunter-kpi-tile {
   display: inline-flex;
   flex-direction: row;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-2xs);
+  min-height: var(--min-touch-target);
   padding: var(--space-2xs) var(--space-sm);
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   box-shadow: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.hunter-kpi-tile:hover {
+  border-color: var(--control-accent-border);
+  background: var(--wash-raise);
+}
+
+.hunter-kpi-tile[aria-pressed="true"],
+.hunter-kpi-tile.is-active {
+  background: var(--wash-raise);
+  border-color: var(--accent-fill);
 }
 
 .hunter-kpi-label {
@@ -1029,6 +1048,14 @@ select.hunter-input option {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+}
+
+.hunter-kbd-hint {
+  align-self: center;
+  max-width: 100%;
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  color: var(--muted);
 }
 
 /* Board filters (spec 2026-10-29): the search, Status and the two toggles in
@@ -3047,9 +3074,18 @@ a.hunter-mailto {
     flex: 1 1 0;
     text-align: center;
   }
+
+  .hunter-board-tools {
+    gap: var(--space-xs) var(--space-sm);
+  }
+
+  .hunter-kbd-hint {
+    flex-basis: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hunter-kpi-tile,
   .hunter-mode,
   .hunter-provider,
   .hunter-tailored-item,
@@ -3070,7 +3106,9 @@ a.hunter-mailto {
     border: 1px solid CanvasText;
   }
 
-  .hunter-shell .admin-tab[aria-selected="true"] {
+  .hunter-shell .admin-tab[aria-selected="true"],
+  .hunter-kpi-tile[aria-pressed="true"],
+  .hunter-kpi-tile.is-active {
     border: 1px solid Highlight;
   }
 }

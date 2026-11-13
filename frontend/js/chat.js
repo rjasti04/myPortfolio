@@ -5,6 +5,7 @@ import { authenticatedFetch, getAuthToken, getTokenSubject } from "./auth.js";
 import { highlightCode } from "./syntax-highlighter.js";
 import { hasOpenLayer, isTopLayer, pushLayer, removeLayer } from "./modal.js";
 import { confirmAction } from "./confirm-dialog.js";
+import { navigateToSection } from "./navigation.js";
 
 // Constants
 const MAX_SESSIONS = 50;
@@ -161,7 +162,10 @@ if (typeof marked !== 'undefined') {
     }
   });
 }
-export function initChat() {
+let chatStatusWindow = null;
+let chatStatusSyncHandler = null;
+
+export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const widget = document.querySelector('.chat-widget');
   const toggleBtn = document.getElementById('chat-toggle-btn');
   const dialog = document.getElementById('chat-dialog');
@@ -187,20 +191,40 @@ export function initChat() {
   const aiModelEl = document.getElementById('ai-topbar-model');
   const aiQuotaEl = document.getElementById('ai-quota');
   const chatStatusEl = document.getElementById('chat-status');
+  const aiTopbarStatusEl = document.getElementById('ai-topbar-status');
+  const widgetStartersEl = document.getElementById('chat-widget-starters');
 
   // The widget header said "Online", in green, whatever was true - with no
   // API configured for this host, and with the device offline.
   function syncChatStatus() {
-    if (!chatStatusEl) return;
+    if (!chatStatusEl && !aiTopbarStatusEl) return;
     let state = 'online';
-    if (!isApiConfigured()) state = 'unavailable';
+    if (!apiConfigured()) state = 'unavailable';
     else if (navigator.onLine === false) state = 'offline';
-    chatStatusEl.dataset.state = state;
-    chatStatusEl.textContent = { online: 'Online', offline: 'Offline', unavailable: 'Unavailable' }[state];
+    const label = { online: 'Online', offline: 'Offline', unavailable: 'Unavailable' }[state];
+    if (chatStatusEl) {
+      chatStatusEl.dataset.state = state;
+      chatStatusEl.textContent = label;
+    }
+    if (aiTopbarStatusEl) {
+      aiTopbarStatusEl.dataset.state = state;
+      aiTopbarStatusEl.textContent = label;
+    }
   }
-  syncChatStatus();
+  if (chatStatusWindow && chatStatusSyncHandler) {
+    chatStatusWindow.removeEventListener('online', chatStatusSyncHandler);
+    chatStatusWindow.removeEventListener('offline', chatStatusSyncHandler);
+  }
+  chatStatusWindow = window;
+  chatStatusSyncHandler = syncChatStatus;
   window.addEventListener('online', syncChatStatus);
   window.addEventListener('offline', syncChatStatus);
+  syncChatStatus();
+
+  function syncWidgetStarters(hasMessages) {
+    if (!widgetStartersEl) return;
+    widgetStartersEl.hidden = Boolean(hasMessages);
+  }
 
   // Voice input support for mobile & desktop.
   //
@@ -1028,12 +1052,30 @@ export function initChat() {
       // Nothing dismissed this by keyboard, and focus was neither moved into
       // the menu nor returned when it closed.
       dropdown.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        e.stopPropagation();
-        dropdown.classList.add('hidden');
-        menuBtn.classList.remove('active');
-        menuBtn.setAttribute('aria-expanded', 'false');
-        menuBtn.focus();
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          dropdown.classList.add('hidden');
+          menuBtn.classList.remove('active');
+          menuBtn.setAttribute('aria-expanded', 'false');
+          menuBtn.focus();
+          return;
+        }
+        const items = [...dropdown.querySelectorAll('[role="menuitem"]')];
+        if (items.length === 0) return;
+        const idx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          items[idx < 0 ? 0 : (idx + 1) % items.length].focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          items[idx <= 0 ? items.length - 1 : idx - 1].focus();
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          items[0].focus();
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          items[items.length - 1].focus();
+        }
       });
 
       renameItem.addEventListener('click', (e) => {
@@ -1394,6 +1436,39 @@ export function initChat() {
   });
 
 
+  // Widget starter prompt chips
+  if (widgetStartersEl) {
+    widgetStartersEl.querySelectorAll('.chat-widget-starter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (isGenerating) return;
+        const prompt = chip.getAttribute('data-prompt')?.trim();
+        if (!prompt) return;
+        if (chatInput && chatForm) {
+          chatInput.value = prompt;
+          chatInput.dispatchEvent(new Event('input'));
+          if (typeof chatForm.requestSubmit === 'function') {
+            chatForm.requestSubmit();
+          } else {
+            chatForm.dispatchEvent(new Event('submit', { cancelable: true }));
+          }
+        } else {
+          handleChatSubmit(prompt);
+        }
+      });
+    });
+  }
+
+  // Widget Header Expand to #ai Workspace Action
+  const widgetExpandBtn = document.getElementById('widget-expand-ai-btn');
+  if (widgetExpandBtn) {
+    widgetExpandBtn.addEventListener('click', () => {
+      setChatOpen(false);
+      navigateToSection('ai', {
+        onAfterRender: () => aiPageInput?.focus({ preventScroll: true }),
+      });
+    });
+  }
+
   // Widget Header New Chat Action
   const widgetNewChatBtn = document.getElementById('widget-new-chat-btn');
   if (widgetNewChatBtn) {
@@ -1547,6 +1622,7 @@ export function initChat() {
       container.appendChild(note);
     }
 
+    let feedbackNote = null;
     if (isBot) {
       const thumbUpBtn = createActionButton('msg-thumb-up', 'Good response', 'far fa-thumbs-up');
       const thumbDownBtn = createActionButton('msg-thumb-down', 'Bad response', 'far fa-thumbs-down');
@@ -1557,15 +1633,24 @@ export function initChat() {
       thumbUpBtn.setAttribute('aria-pressed', 'false');
       thumbDownBtn.setAttribute('aria-pressed', 'false');
 
+      feedbackNote = document.createElement('span');
+      feedbackNote.className = 'msg-feedback-note';
+      feedbackNote.setAttribute('role', 'status');
+      feedbackNote.hidden = true;
+
       const setFeedback = (choice) => {
         const isUp = choice === 'up';
         const isDown = choice === 'down';
+        const active = isUp || isDown;
         thumbUpBtn.classList.toggle('active', isUp);
         thumbDownBtn.classList.toggle('active', isDown);
         thumbUpBtn.setAttribute('aria-pressed', String(isUp));
         thumbDownBtn.setAttribute('aria-pressed', String(isDown));
         setActionIcon(thumbUpBtn, isUp ? 'fas fa-thumbs-up' : 'far fa-thumbs-up');
         setActionIcon(thumbDownBtn, isDown ? 'fas fa-thumbs-down' : 'far fa-thumbs-down');
+        feedbackNote.textContent = active ? 'Feedback noted for this session.' : '';
+        feedbackNote.hidden = !active;
+        announceToScreenReader(active ? 'Feedback noted for this session.' : 'Feedback cleared.');
       };
 
       thumbUpBtn.addEventListener('click', (e) => {
@@ -1635,6 +1720,7 @@ export function initChat() {
       }
     });
     container.appendChild(copyBtn);
+    if (feedbackNote) container.appendChild(feedbackNote);
 
     return container;
   }
@@ -1702,6 +1788,9 @@ export function initChat() {
       session.updatedAt = Date.now();
       saveSessions();
     }
+    if (save || (renderWidget && target !== 'widget')) {
+      syncWidgetStarters(true);
+    }
     return { showCopy };
   }
 
@@ -1755,6 +1844,7 @@ export function initChat() {
        audited for: a failure reported as emptiness. */
     if (session.hydrating || (session.remote && !session.hydrated && !session.loadError)) {
       if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      syncWidgetStarters(true);
       renderTranscriptNotice({
         text: 'Loading this chat…',
         className: 'chat-transcript-loading',
@@ -1769,6 +1859,7 @@ export function initChat() {
 
     if (session.loadError) {
       if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      syncWidgetStarters(true);
       renderTranscriptNotice({
         text: session.loadError,
         className: 'chat-transcript-error',
@@ -1784,8 +1875,10 @@ export function initChat() {
     if (session.messages.length === 0) {
       if (aiPageContainer) aiPageContainer.classList.add('empty-state');
       appendMessage("Ask about Rajeev's work, or anything else.", 'bot', { save: false, showCopy: false, target: 'widget' });
+      syncWidgetStarters(false);
     } else {
       if (aiPageContainer) aiPageContainer.classList.remove('empty-state');
+      syncWidgetStarters(true);
       // Temporarily disable auto-scroll to avoid jumping while rendering
       session.messages.forEach(msg => appendMessage(msg.text, msg.sender, { save: false, showCopy: true }));
     }
