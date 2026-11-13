@@ -654,9 +654,8 @@ as a diff state rather than as chrome.
 It is a separate `<link>` rather than an `@import` because esbuild inlines
 `@import` into every bundle, which would have kept all three copies and saved
 nothing. Extracting it reclaimed 3.0 KiB. `frontend/app-shared.css` complements
-it with shared utility UI (including `.shortcuts-sheet`, `#shortcuts-trigger-btn`
-injected before `#theme-toggle-btn` by `js/app-shared/app-shortcuts.js` — or
-into `#masthead-actions` on `/arcade` — plus shared toast and the single
+it with shared utility UI (including `.shortcuts-sheet`, built by `js/app-shared/app-shortcuts.js`
+and opened with the `?` key, plus shared toast and the single
 consolidated blanket `@media (prefers-reduced-motion: reduce)` guard (`APP-2`),
 while `cron.css`/`json.css` define `--accent-soft-border`, `--on-success`,
 `--diff-insert-bg`, and `--diff-delete-bg` tokens).
@@ -1120,9 +1119,8 @@ touched).
 - The standalone apps: every Dev Tools Tab stop draws a `:focus-visible` ring
   (`outline: 2px solid var(--primary)`), hidden file inputs are
   `aria-hidden` and out of the Tab order, the Apps switcher is a disclosure of
-  links rather than an ARIA menu, `#shortcuts-trigger-btn` (`aria-haspopup="dialog"`,
-  `aria-controls="shortcuts-sheet"`, `aria-expanded`) opens the `?` sheet which
-  traps Tab and restores trigger focus on close (`1`–`9` switch app tabs), and
+  links rather than an ARIA menu, the `?` key opens the shortcuts sheet, which
+  traps Tab and restores focus on close (`1`–`9` switch app tabs), and
   each app has one `<h1>` (its brand) and one `<main>` - `app-shared.test.js`
   holds all of it.
 

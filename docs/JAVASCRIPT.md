@@ -1469,14 +1469,10 @@ clicking outside dismisses. The `APPS` array is the single list of what the
 shelf holds, and `app-shared.test.js` asserts it against `index.html` so the
 two cannot drift.
 
-### `app-shortcuts.js` (315 lines)
+### `app-shortcuts.js` (241 lines)
 
 Binds `?` (the sheet), `/` (focus the primary input) and `1`-`9` (switch tab),
-injects a visible `#shortcuts-trigger-btn` (`<kbd class="kbd">?</kbd>`,
-`aria-haspopup="dialog"`, `aria-controls="shortcuts-sheet"`, `aria-expanded`)
-into `.header-actions` ahead of `#theme-toggle-btn` (or into `/arcade`'s
-`#masthead-actions` ahead of `#theme-toggle-btn`/`.app-switcher`/`.back-btn`,
-deduplicated per `document` via `WeakMap`), and builds the sheet **from the
+deduplicated per `document` via `WeakMap`, and builds the sheet **from the
 same table that does the binding** - a hand-written sheet is a second source of
 truth that starts lying the first time a shortcut is renamed. Per-app extras
 register through the same table, which is how `/diff`'s `j`/`k` appear in its
@@ -1486,8 +1482,8 @@ passes one for the time a game is on screen, because `Escape` belongs to the
 shell then. The "not while you are typing" guard (text fields,
 `contenteditable`, any modifier) lives here once rather than in each app. While
 the sheet is open, Tab and Shift+Tab stay inside it, which is what its
-`aria-modal="true"` promises (closing restores focus to `#shortcuts-trigger-btn`
-when opened from the button); the trap is local rather than `modal.js`'s,
+`aria-modal="true"` promises (closing restores focus to whatever held it when
+`?` was pressed); the trap is local rather than `modal.js`'s,
 because that module belongs to the SPA's build group.
 
 ### `predictor-chrome.js` (25 lines)
