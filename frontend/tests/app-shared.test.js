@@ -556,95 +556,33 @@ test("the Dev Tools two-press confirms match each other", () => {
   }
 });
 
-// R9: visible ? shortcuts trigger injected once before #theme-toggle-btn in
-// .header-actions and #masthead-actions, toggling the sheet and restoring focus.
-test("#shortcuts-trigger-btn injects before #theme-toggle-btn and restores focus cleanly", () => {
+// No visible ? button in any app header: the sheet is reached by the `?` key
+// alone, built once per document, and restores focus on close.
+test("apps inject no shortcuts header button; ? still opens the sheet once", () => {
   for (const app of DEV_TOOLS) {
     const dom = mount(`${app}.html`, `https://rjasti.com/${app}`);
     const d = dom.window.document;
     initAppShortcuts({ doc: d });
-    // Second call must not duplicate trigger or sheet.
     initAppShortcuts({ doc: d });
-
-    assert.equal(d.querySelectorAll("#shortcuts-trigger-btn").length, 1, app);
+    assert.equal(d.querySelector("#shortcuts-trigger-btn, .shortcuts-trigger"), null, app);
     assert.equal(d.querySelectorAll("#shortcuts-sheet").length, 1, app);
-
-    const trigger = d.getElementById("shortcuts-trigger-btn");
-    const actions = d.querySelector(".header-actions");
-    assert.equal(trigger.parentElement, actions, app);
-    assert.equal(trigger.nextElementSibling?.id, "theme-toggle-btn", app);
-    assert.equal(trigger.type, "button", app);
-    assert.equal(trigger.textContent.trim(), "?", app);
-    assert.equal(trigger.getAttribute("aria-label"), "Keyboard shortcuts (?)", app);
-    assert.equal(trigger.getAttribute("aria-keyshortcuts"), "?", app);
-    assert.equal(trigger.getAttribute("title"), "Keyboard shortcuts (?)", app);
-    assert.equal(trigger.getAttribute("aria-haspopup"), "dialog", app);
-    assert.equal(trigger.getAttribute("aria-expanded"), "false", app);
-    assert.equal(trigger.getAttribute("aria-controls"), "shortcuts-sheet", app);
-    assert.equal(trigger.querySelector("[class*='fa-']"), null, app);
-    assert.equal(
-      Array.from(trigger.classList).some((cls) => cls.startsWith("fa-")),
-      false,
-      app,
-    );
   }
 
-  // Real /arcade masthead (without theme toggle) places trigger before .back-btn.
   const arcadeDom = mount("arcade.html", "https://rjasti.com/arcade");
   const arcadeDoc = arcadeDom.window.document;
   initAppShortcuts({ doc: arcadeDoc });
-  const arcadeTrigger = arcadeDoc.getElementById("shortcuts-trigger-btn");
-  assert.equal(arcadeTrigger.parentElement?.id, "masthead-actions");
-  assert.equal(arcadeTrigger.nextElementSibling?.classList.contains("back-btn"), true);
+  assert.equal(arcadeDoc.querySelector("#shortcuts-trigger-btn, .shortcuts-trigger"), null);
 
-  // When #masthead-actions also has #theme-toggle-btn, insert directly before it.
-  const customArcade = new JSDOM(
-    '<!doctype html><html><body><div id="masthead-actions">'
-      + '<button id="mute" class="btn btn--icon" type="button">M</button>'
-      + '<button id="theme-toggle-btn" class="btn btn--icon" type="button">T</button>'
-      + '<a class="btn back-btn" href="/">Back</a>'
-      + "</div></body></html>",
-    { url: "https://rjasti.com/arcade" },
-  );
-  const customDoc = customArcade.window.document;
-  initAppShortcuts({ doc: customDoc });
-  const customTrigger = customDoc.getElementById("shortcuts-trigger-btn");
-  assert.equal(customTrigger.parentElement?.id, "masthead-actions");
-  assert.equal(customTrigger.nextElementSibling?.id, "theme-toggle-btn");
-
-  // Trigger click toggles sheet and Escape / Close / backdrop return focus to trigger,
-  // while ? key returns focus to whichever control was previously focused.
   const dom = mount("diff.html", "https://rjasti.com/diff");
   const d = dom.window.document;
   initAppShortcuts({ focusPrimary: "#input-left", doc: d });
-  const trigger = d.getElementById("shortcuts-trigger-btn");
   const themeBtn = d.getElementById("theme-toggle-btn");
   const sheet = d.getElementById("shortcuts-sheet");
 
   themeBtn.focus();
-  trigger.click();
-  assert.equal(sheet.hidden, false);
-  assert.equal(trigger.getAttribute("aria-expanded"), "true");
-  assert.equal(d.activeElement?.classList.contains("shortcuts-close"), true);
-
-  key(dom, { key: "Escape" });
-  assert.equal(sheet.hidden, true);
-  assert.equal(trigger.getAttribute("aria-expanded"), "false");
-  assert.equal(d.activeElement, trigger);
-
-  trigger.click();
-  sheet.querySelector(".shortcuts-close").click();
-  assert.equal(sheet.hidden, true);
-  assert.equal(d.activeElement, trigger);
-
-  trigger.click();
-  sheet.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  assert.equal(sheet.hidden, true);
-  assert.equal(d.activeElement, trigger);
-
-  themeBtn.focus();
   key(dom, { key: "?" });
   assert.equal(sheet.hidden, false);
+  assert.equal(d.activeElement?.classList.contains("shortcuts-close"), true);
   key(dom, { key: "Escape" });
   assert.equal(sheet.hidden, true);
   assert.equal(d.activeElement, themeBtn);
