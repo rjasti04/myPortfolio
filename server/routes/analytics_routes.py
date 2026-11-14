@@ -4,7 +4,7 @@ Every read the Activity dashboard performs is scoped to one `session_id`, and
 every route serving it is shaped `/sessions/{session_id}/...`. Meanwhile
 `user_activity_events` has been accumulating nine event types with no way to
 ask a question across sessions: how many people reached Contact this month,
-which terminal commands anyone actually runs, what the chat has cost.
+where the site's visitors are, what the chat has cost.
 
 The per-session funnel algorithm below is the one from `event_controller`
 with the session filter removed and a date window in its place - the same
@@ -16,14 +16,16 @@ The visitor-facing Session activity tab is deliberately untouched. It is a
 live demo of the ingest pipeline, not a report, and the two audiences want
 different things from the same table.
 
-The four aggregate reports - overview, funnel, commands, llm - are served twice.
+The four aggregate reports - overview, funnel, locations, llm - are served twice.
 Under `/admin/analytics` they take `require_superuser`, as the admin page always
 has. Under `/analytics/app` they are served without authentication, for the SPA's
 App activity tab: the same function and the same payload, so the two can never
 drift. Only the gate differs: the admin route requires superuser while the app
 route is public - and, being public, answers from a one-minute cache (see
-APP_CACHE_TTL_SECONDS). `ip-activity` takes `require_superuser` too, but has no
-such twin: IP addresses stay on the admin page.
+APP_CACHE_TTL_SECONDS). Two twins are narrower than their report: overview's
+never compares, and locations' refuses a window shorter than a week. `ip-activity` takes `require_superuser` too, but has no
+such twin: IP addresses stay on the admin page. `locations` is the one report
+built from them, and it returns places and counts, never an address.
 """
 
 import asyncio
@@ -41,8 +43,9 @@ from server.auth.dependencies import require_superuser
 from server.db.database import get_db
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
+from server.models.ip_location import IpLocation as IpLocationRecord
 from server.models.session import UserSession
-from server.schemas.admin import IpActivityItem, IpActivityResponse
+from server.schemas.admin import IpActivityItem, IpActivityResponse, VisitorLocationsResponse
 from server.services import geoip_service
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
@@ -69,6 +72,11 @@ LIVE_WINDOW_SECONDS = 180
 # window, if the window is shorter. Measured against the window alone, a
 # 30-day view called a 26-day-old visitor new.
 NEW_IP_DAYS = 7
+
+# The shortest window the public city report answers for (see `app_locations`).
+# `MIN_PLACE_WINDOW_DAYS` in `frontend/js/admin-overview.js` restates it for
+# the card's note.
+APP_LOCATIONS_MIN_DAYS = 7
 
 
 def _resolve_window(
@@ -409,68 +417,137 @@ async def funnel(
     }
 
 
-@router.get("/commands", summary="Which terminal commands visitors actually run", dependencies=STAFF)
-@_public(app_router.get("/commands", summary="Which terminal commands visitors actually run"))
-async def commands(
+@router.get(
+    "/locations",
+    summary="How many visitors each city accounts for",
+    response_model=VisitorLocationsResponse,
+    dependencies=STAFF,
+)
+async def locations(
     days: int = Depends(_window),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """The answer decides which commands are worth keeping.
+    """Distinct visitor addresses per stored place, and never the addresses.
 
-    `ix_events_created_type` narrows the scan to the window's terminal
-    commands. The grouping key, `event_data->>'command'`, is read from each of
-    those rows: `->>` extraction is not something GIN's `jsonb_ops` indexes,
-    which is why the GIN index this docstring used to cite was dropped.
-    SQLAlchemy renders the same access as `json_extract` under SQLite, which
-    is what the test harness runs on.
+    Reads `ip_locations` as it stands and asks GeoJS nothing: a location exists
+    only for an address a member of staff has already seen on the Visitors tab
+    (`ip_activity` below), so `located_visitors` can be well short of
+    `total_visitors`, and the payload carries both so the report can say so.
+    Anonymous sessions only, as on that tab (ADR-015): an account is never
+    joined to a place, and no other session's address is ever looked up.
+
+    A place is the whole `(city, region, country, country_code)`: two cities
+    share a name across regions, and GeoJS often answers with a region and no
+    city. A stored row with no country is GeoJS saying it has no location, and
+    counts as not located. `ix_user_sessions_started_at` narrows the sessions
+    to the window and `ip_locations` is joined by its primary key.
     """
     since, until, span_days = _resolve_window(days, start_date, end_date)
-    name = UserActivityEvent.event_data["command"].as_string()
+    in_window = (
+        UserSession.user_id.is_(None),
+        UserSession.started_at >= since,
+        UserSession.started_at <= until,
+    )
+    visitors = func.count(func.distinct(UserSession.ip_address))
+    place = (
+        IpLocationRecord.city,
+        IpLocationRecord.region,
+        IpLocationRecord.country,
+        IpLocationRecord.country_code,
+    )
 
     rows = (
         await db.execute(
             select(
-                name.label("command"),
-                func.count().label("runs"),
-                func.count(func.distinct(UserActivityEvent.session_id)).label("sessions"),
-                func.sum(
-                    case(
-                        (UserActivityEvent.event_data["ok"].as_boolean().is_(True), 1),
-                        else_=0,
-                    )
-                ).label("recognised"),
+                *place,
+                visitors.label("visitors"),
+                func.count(UserSession.session_id).label("sessions"),
             )
-            .where(
-                UserActivityEvent.event_type == "terminal_command",
-                UserActivityEvent.created_at >= since,
-                UserActivityEvent.created_at <= until,
-                name.isnot(None),
+            .join(IpLocationRecord, IpLocationRecord.ip_address == UserSession.ip_address)
+            .where(*in_window, IpLocationRecord.country.isnot(None))
+            .group_by(*place)
+            # The place breaks a tie, so the rows a `limit` keeps do not change
+            # from one request to the next.
+            .order_by(
+                desc("visitors"),
+                desc("sessions"),
+                IpLocationRecord.country,
+                IpLocationRecord.region,
+                IpLocationRecord.city,
             )
-            .group_by(name)
-            .order_by(desc("runs"))
             .limit(limit)
         )
     ).all()
+    # Over every address in the window, not just the `limit` rows returned.
+    totals = (
+        await db.execute(
+            select(
+                visitors.label("total"),
+                func.count(
+                    func.distinct(
+                        case((IpLocationRecord.country.isnot(None), UserSession.ip_address))
+                    )
+                ).label("located"),
+            )
+            .select_from(UserSession)
+            .outerjoin(IpLocationRecord, IpLocationRecord.ip_address == UserSession.ip_address)
+            .where(*in_window)
+        )
+    ).one()
 
     return {
         "window_days": span_days,
         "start_date": start_date.isoformat() if start_date else None,
         "end_date": end_date.isoformat() if end_date else None,
-        "commands": [
+        "total_visitors": totals.total or 0,
+        "located_visitors": totals.located or 0,
+        "locations": [
             {
-                "command": row.command,
-                "runs": row.runs,
+                "city": row.city,
+                "region": row.region,
+                "country": row.country,
+                "country_code": row.country_code,
+                "visitors": row.visitors,
                 "sessions": row.sessions,
-                # A command typed but not recognised is a feature request in
-                # disguise: someone expected it to exist.
-                "recognised": int(row.recognised or 0),
             }
             for row in rows
         ],
     }
+
+
+@app_router.get(
+    "/locations",
+    summary="How many visitors each city accounts for",
+    response_model=VisitorLocationsResponse,
+)
+@_cached_for_app
+async def app_locations(
+    days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    """The anonymous twin of `locations`, for a window of a week or more.
+
+    Over one quiet day a place with a single visitor is that visitor's visit:
+    their city, the date and how many sessions they opened. The other public
+    reports carry no location, so only this one refuses a short window; staff
+    keep every window on the /admin route. The refusal is raised before the
+    report runs and, being an error, is never cached.
+    """
+    _, _, span_days = _resolve_window(days, start_date, end_date)
+    if span_days < APP_LOCATIONS_MIN_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"City counts need a window of at least {APP_LOCATIONS_MIN_DAYS} days",
+        )
+    return await locations(
+        days=days, start_date=start_date, end_date=end_date, limit=limit, db=db
+    )
 
 
 @router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)

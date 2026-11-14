@@ -214,12 +214,22 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (680 lines)
+### `admin-overview.js` (734 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
-paths, terminal commands and AI usage from the four `/admin/analytics/*` routes,
-open to both staff roles. `panels` swaps the four URLs: `app-activity.js` draws
+paths, visitors by city and AI usage from the four `/admin/analytics/*` routes,
+open to both staff roles. The Visitors by city card (`visitorsByCityCard`) ranks
+places by distinct visitors: `placeParts` names a row by its city, else region,
+else country, and puts the rest of the place and the session count in the detail;
+the header reads "X of Y located", and an `.admin-note` says how many visitors
+have no stored location, since only addresses already seen on the Visitors tab
+have one. Place names are GeoJS text and go in through `textContent`. The
+public twin refuses a window under 7 days with 422; when it does and
+`windowDays(window)` (a rolling window's days, or a custom range counted
+inclusively) is under `MIN_PLACE_WINDOW_DAYS` (7), the card shows the empty state
+"City counts are shown for windows of 7 days or more." rather than a failure
+card with Retry. A 422 over a longer window is still a failure. `panels` swaps the four URLs: `app-activity.js` draws
 the same report in the SPA from their `/analytics/app/*` twins. `eventSeries(rows, days, now)` turns the overview's
 `daily_events` into one point per day, zero-filling the days the API omits, and
 past 90 days sums them into weeks counted back from today so a short week is

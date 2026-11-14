@@ -25,7 +25,7 @@ PASSWORD = "Str0ngPassw0rd!"
 SUPERUSER_ROUTES = {
     "/api/admin/analytics/overview",
     "/api/admin/analytics/funnel",
-    "/api/admin/analytics/commands",
+    "/api/admin/analytics/locations",
     "/api/admin/analytics/llm",
     "/api/admin/analytics/ip-activity",
 }

@@ -225,7 +225,7 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `AIConversation` | `ai_conversations` | zlib-compressed transcript in `LargeBinary` |
 | `OneTimeToken` | `one_time_tokens` | Single-use tokens with a `purpose` discriminator |
 | `AuditEvent` | `audit_events` | Append-only sign-in and admin-action ledger |
-| `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache |
+| `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache, also read (never written) by the `locations` report |
 | `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
 | `SiteThemePreset` | `site_theme_preset` | The admin's saved themes (ADR-033, amended): UUID `id`, `name` (`PRESET_NAME_MAX` 40) and its lower-cased `name_key` (unique, `uq_site_theme_preset_name_key`), `mode`, three colours, `created_at`/`updated_at`, `created_by` `ON DELETE SET NULL`. `PRESET_LIMIT` (24) is enforced by the route. Never read by `GET /theme` |
 

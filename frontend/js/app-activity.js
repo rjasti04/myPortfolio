@@ -24,7 +24,7 @@ import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js"
 const PANELS = [
   { key: "overview", url: (query) => `${API_BASE}/analytics/app/overview?${toWindowQuery(query)}` },
   { key: "funnel", url: (query) => `${API_BASE}/analytics/app/funnel?${toWindowQuery(query)}` },
-  { key: "commands", url: (query) => `${API_BASE}/analytics/app/commands?${toWindowQuery(query)}` },
+  { key: "locations", url: (query) => `${API_BASE}/analytics/app/locations?${toWindowQuery(query)}` },
   { key: "llm", url: (query) => `${API_BASE}/analytics/app/llm?${toWindowQuery(query)}` },
 ];
 

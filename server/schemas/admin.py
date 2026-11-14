@@ -96,3 +96,29 @@ class IpActivityResponse(BaseModel):
     limit: int
     sort: Literal["last_seen", "first_seen", "sessions", "events"]
     items: list[IpActivityItem]
+
+
+class LocationCount(BaseModel):
+    """One place and how many visitors it accounts for. Served without
+    authentication, so it is an allowlist: a place and two counts, never an
+    address."""
+
+    city: str | None
+    region: str | None
+    country: str
+    country_code: str | None
+    # Distinct addresses, which is a floor on people, not a count of them.
+    visitors: int
+    sessions: int
+
+
+class VisitorLocationsResponse(BaseModel):
+    window_days: int
+    start_date: str | None
+    end_date: str | None
+    # Distinct addresses of anonymous sessions in the window, and how many of
+    # them have a stored location. The difference is addresses nobody has
+    # looked up yet, or that GeoJS had no answer for.
+    total_visitors: int
+    located_visitors: int
+    locations: list[LocationCount]
