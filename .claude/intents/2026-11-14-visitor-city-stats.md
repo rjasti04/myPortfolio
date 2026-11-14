@@ -21,6 +21,7 @@ chosen window, read from the `ip_locations` rows the Visitors tab has already st
 ## Scope
 - **In**: a `locations` aggregate route with its public twin; the card in the shared report;
   removal of the `commands` route, its twin and the card; privacy-page and doc updates.
+- **In, CI follow-up**: the `dnspython` pin, raised to 2.9.2. Unrelated to the feature: an advisory published against 2.9.0 fails CI's dependency audit on every branch until the lock moves, so this branch carries the bump.
 - **Out**: see Non-Goals.
 
 ## Decisions

@@ -27,6 +27,7 @@ Status: Approved 2026-11-14 — in implementation
 | R15 | `/privacy` says the App activity tab is open to anyone and shows approximate visitor and visit counts per place over a week or longer, never an address | `grep -n "city" frontend/privacy.html` hits inside `#access` and `#third-parties`; `test_privacy_note.py` stays green |
 | R16 | Docs match: `API.md`, `SECURITY.md`, `JAVASCRIPT.md`, `TESTING.md`, `DATABASE.md`, `BACKEND.md` | `python3 scripts/check_docs.py` passes; verifier greps each for `locations` and for a stale `commands` route |
 | R17 | The anonymous twin answers only for a window of 7 days or more (`APP_LOCATIONS_MIN_DAYS`): a shorter rolling or custom window → 422, uncached, with no place in the body; the admin route takes any window | `test_the_public_city_report_needs_a_week` |
+| R19 | CI's "Audit Python Dependencies" step passes on this branch: `dnspython` is pinned at 2.9.2 or later (CVE-2026-128089, published against 2.9.0 after the branch was cut) in `server/requirements.in` and both locks, and no other pin moves | `pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off` exits 0; `git diff HEAD -- server/requirements*.txt` shows only the `dnspython` block; `test_dependency_locks.py` passes |
 | R18 | When the twin refuses a short window the card says "City counts are shown for windows of 7 days or more." as an empty state, not a `role="alert"` failure with Retry; a 422 over a window of 7 days or more is still a failure card | `admin-overview.test.js`: "explains a window too short for the public city report instead of failing it" |
 
 ---
@@ -86,6 +87,7 @@ None. Reads `user_sessions` joined to `ip_locations` on `ip_address` (its primar
 | R14 | `frontend/tests/app-activity.test.js` |
 | R15 | grep of `frontend/privacy.html`; `tests/backend/unit/test_privacy_note.py` |
 | R16 | `python3 scripts/check_docs.py`; verifier greps |
+| R19 | `pip-audit` as CI runs it; `tests/backend/unit/test_dependency_locks.py` |
 
 ```bash
 ruff check server tests && PYTHONPATH=. pytest
@@ -102,3 +104,4 @@ python3 scripts/check_docs.py --fix --show-tokens
 2. **orchestrator** — `frontend/js/admin-overview.js`, `frontend/js/app-activity.js`, `frontend/tests/admin-overview.test.js`, `frontend/tests/app-activity.test.js`, `frontend/privacy.html`. Closes R10-R15, R18.
 3. **docs-implementer** — `docs/API.md`, `docs/SECURITY.md`, `docs/JAVASCRIPT.md`, `docs/TESTING.md`, `docs/DATABASE.md`, `docs/BACKEND.md`. Closes R16.
 4. **orchestrator** — amendment line in `.claude/intents/2026-10-21-visitor-ip-location.md`; gates; `check_docs.py --fix --show-tokens`; `security-reviewer`; `verify` until PASS.
+5. **orchestrator** (CI follow-up) — `server/requirements.in`, then both locks regenerated with the documented `uv pip compile` commands (`docs/OPERATIONS.md`, "Add or upgrade a Python dependency"). Closes R19.
