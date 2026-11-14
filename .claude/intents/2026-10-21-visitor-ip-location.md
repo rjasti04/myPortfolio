@@ -50,6 +50,9 @@ so the same address is never looked up twice.
   - No map, no lat/long, ASN or organisation stored or shown.
   - No filtering or sorting by location.
   - No location anywhere outside the admin Visitors tab (not on the Overview, not on `/analytics/app`).
+    *Amended 2026-11-14, at the owner's request (`.claude/intents/2026-11-14-visitor-city-stats.md`):
+    stored locations are now counted per city on the Overview and at `/analytics/app/locations`.
+    Counts only; the address, and the lookup, stay on the Visitors tab.*
 
 ## 3. Impacted Layer Matrix & Quality Gates
 - [x] **Frontend**: `npm run lint` && `npm test`

@@ -12,7 +12,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const REPORTS = {
   overview: { sessions: 5, distinct_ips: 4, active_sessions: 1, event_types: [], devices: [], daily_events: [] },
   funnel: { total_hits: 0, steps: [], transitions: [] },
-  commands: { commands: [] },
+  locations: { total_visitors: 0, located_visitors: 0, locations: [] },
   llm: { turns: 0, input_tokens: 0, output_tokens: 0, cache_hit_rate: 0, mean_latency_ms: null, by_model: [] },
 };
 
@@ -104,7 +104,7 @@ describe('Activity tabs', () => {
     assert.equal(visible('app-act-controls'), true);
     assert.deepEqual(
       appCalls().map((url) => `${url.pathname.split('/').at(-1)}?${url.searchParams}`).sort(),
-      ['commands?days=30', 'funnel?days=30', 'llm?days=30', 'overview?days=30']
+      ['funnel?days=30', 'llm?days=30', 'locations?days=30', 'overview?days=30']
     );
     assert.equal(calls.some((url) => url.pathname.includes('/admin/')), false);
     assert.match($('app-act-overview').textContent, /Distinct IPs/);

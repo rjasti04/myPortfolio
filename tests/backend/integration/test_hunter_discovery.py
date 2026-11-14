@@ -952,10 +952,16 @@ async def test_lease_pool_excludes_unwatched_boards(async_client):
 
 
 @pytest.mark.asyncio
-async def test_pass_polls_concurrently_with_bound(async_client):
-    """R25: the pass polls boards at once, never more than POLL_CONCURRENCY."""
+async def test_pass_polls_concurrently_with_bound(async_client, monkeypatch, serial_discovery_polls):
+    """R25: the pass polls boards at once, never more than POLL_CONCURRENCY.
+
+    conftest serialises polls on the shared SQLite connection, so this test
+    puts the real bound back. It reads only the tally and the requests, never
+    a row a concurrent session could have rolled back."""
     import asyncio
 
+    monkeypatch.setattr(discovery, "POLL_CONCURRENCY", serial_discovery_polls)
+    assert discovery.POLL_CONCURRENCY >= 2
     account, _ = await staff_with_search(async_client, "disc-concurrent", boards=[])
     tokens = [token() for _ in range(9)]
     for tok in tokens:
@@ -976,6 +982,40 @@ async def test_pass_polls_concurrently_with_bound(async_client):
     assert tally.get("polled") == len(tokens)
     assert sorted(state["paths"]) == sorted(f"/v1/boards/{tok}/jobs" for tok in tokens)
     assert 2 <= state["peak"] <= discovery.POLL_CONCURRENCY
+
+
+@pytest.mark.asyncio
+async def test_polls_run_one_at_a_time_on_the_shared_sqlite_connection(async_client):
+    """The harness's own guard. Every session here shares one connection, so
+    two polls in flight share a transaction and one's session close can roll
+    back the other's board update (conftest's `serial_discovery_polls`). With
+    that fixture gone this peak is POLL_CONCURRENCY, and the sweep tests fail
+    now and then in CI."""
+    import asyncio
+
+    async with db_session() as db:
+        if db.get_bind().dialect.name != "sqlite":
+            pytest.skip("PostgreSQL gives each session its own connection")
+    account, _ = await staff_with_search(async_client, "disc-serial", boards=[])
+    tokens = [token() for _ in range(3)]
+    for tok in tokens:
+        await follow_board(account.user_id, f"https://boards.greenhouse.io/{tok}")
+    state = {"now": 0, "peak": 0}
+
+    async def handler(_request):
+        state["now"] += 1
+        state["peak"] = max(state["peak"], state["now"])
+        await asyncio.sleep(0.02)
+        state["now"] -= 1
+        return httpx.Response(200, json={"jobs": []})
+
+    now = utcnow()
+    tally = await discovery.run_pass(db_session, now=now, transport=httpx.MockTransport(handler), resolver=resolver)
+
+    assert tally.get("polled") == len(tokens)
+    assert state["peak"] == 1
+    for tok in tokens:
+        assert (await board_row("greenhouse", tok)).last_polled_at is not None
 
 
 # Workday: `{tenant}.wd5.myworkdayjobs.com/External/...`; the site is kept lower-cased.

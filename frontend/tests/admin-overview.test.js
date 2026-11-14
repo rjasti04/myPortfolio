@@ -36,11 +36,13 @@ describe('Admin overview tab', () => {
       steps: [{ path: '/#resume', hits: 25, sessions: 8, share: 0.62 }],
       transitions: [{ from: '/#resume', to: '/#contact', weight: 6 }],
     },
-    commands: {
-      window_days: 30,
-      commands: [
-        { command: 'skills', runs: 9, sessions: 5, recognised: 9 },
-        { command: '<b>sudo</b>', runs: 3, sessions: 3, recognised: 0 },
+    locations: {
+      window_days: 30, total_visitors: 9, located_visitors: 7,
+      locations: [
+        { city: 'Charlotte', region: 'North Carolina', country: 'United States', country_code: 'US', visitors: 4, sessions: 6 },
+        { city: null, region: 'Virginia', country: 'United States', country_code: 'US', visitors: 2, sessions: 2 },
+        // GeoJS's answer is third-party text.
+        { city: '<b>Paris</b>', region: 'Ile-de-France', country: 'France', country_code: 'FR', visitors: 1, sessions: 1 },
       ],
     },
     llm: {
@@ -91,7 +93,7 @@ describe('Admin overview tab', () => {
     await overview.load(30);
 
     const titles = [...root.querySelectorAll('.admin-card-title')].map((n) => n.textContent);
-    assert.deepEqual(titles, ['Traffic', 'Devices', 'Event mix', 'Where visitors go', 'Terminal commands', 'AI usage']);
+    assert.deepEqual(titles, ['Traffic', 'Devices', 'Event mix', 'Where visitors go', 'Visitors by city', 'AI usage']);
     const kpis = Object.fromEntries(
       [...root.querySelectorAll('.admin-kpis .admin-kpi')].map((tile) => [
         tile.querySelector('.admin-kpi-label').textContent,
@@ -274,18 +276,90 @@ describe('Admin overview tab', () => {
     assert.ok(root.querySelector('.admin-kpi--quiet'));
   });
 
-  it('renders visitor-typed text as text', async () => {
+  it('renders a place name from GeoJS as text', async () => {
     respond = serveAll();
     await overview.load(30);
     assert.equal(root.querySelector('b'), null);
-    assert.match(root.textContent, /<b>sudo<\/b>/);
+    assert.match(root.textContent, /<b>Paris<\/b>/);
   });
 
-  it('flags commands that were typed but not recognised', async () => {
+  const cityCard = () =>
+    [...root.querySelectorAll('.admin-card')].find(
+      (node) => node.querySelector('.admin-card-title')?.textContent === 'Visitors by city'
+    );
+  const serveLocations = (body) => (url) =>
+    url.includes('/analytics/locations') ? ok({ window_days: 30, ...body }) : serveAll()(url);
+
+  it('counts visitors per place, naming a row by its city or else its region', async () => {
     respond = serveAll();
     await overview.load(30);
-    // A command typed but not recognised is a feature request in disguise.
-    assert.match(root.textContent, /1 command was typed but not recognised/);
+
+    const rows = [...cityCard().querySelectorAll('.admin-bar')].map((row) => [
+      row.querySelector('.admin-bar-label').textContent,
+      row.querySelector('.admin-bar-value').textContent,
+      row.querySelector('.admin-bar-detail').textContent,
+    ]);
+    assert.deepEqual(rows, [
+      ['Charlotte', '4', 'North Carolina, United States · 6 sessions'],
+      // No city from GeoJS: the region is the place.
+      ['Virginia', '2', 'United States · 2 sessions'],
+      ['<b>Paris</b>', '1', 'Ile-de-France, France · 1 session'],
+    ]);
+    assert.equal(
+      cityCard().querySelector('.admin-bar-label').title,
+      'Charlotte, North Carolina, United States'
+    );
+  });
+
+  it('says how many of the window\'s visitors the places cover', async () => {
+    respond = serveAll();
+    await overview.load(30);
+    // Only an address already seen on the Visitors tab has a stored location.
+    assert.match(cityCard().textContent, /7 of 9 located/);
+    assert.match(cityCard().querySelector('.admin-note').textContent, /2 visitors have no stored location yet/);
+
+    respond = serveLocations({ ...FIXTURES.locations, located_visitors: 9 });
+    await overview.load(30);
+    assert.equal(cityCard().querySelector('.admin-note'), null, 'nothing is missing, so nothing to say');
+  });
+
+  it('shows an empty state rather than bars when no visitor has a place', async () => {
+    respond = serveLocations({ total_visitors: 5, located_visitors: 0, locations: [] });
+    await overview.load(30);
+    assert.equal(cityCard().querySelector('.admin-bar'), null);
+    assert.match(cityCard().textContent, /None of this window's visitors has a stored location yet/);
+    assert.match(cityCard().textContent, /0 of 5 located/);
+
+    respond = serveLocations({ total_visitors: 0, located_visitors: 0, locations: [] });
+    await overview.load(30);
+    assert.match(cityCard().textContent, /No visitors in this window/);
+    assert.doesNotMatch(cityCard().textContent, /located/);
+  });
+
+  it('explains a window too short for the public city report instead of failing it', async () => {
+    // The anonymous twin refuses under a week, so one quiet day is never one
+    // visitor's visit. That is a refusal with nothing to retry.
+    respond = (url) => (url.includes('/analytics/locations') ? status(422) : serveAll()(url));
+    await overview.load({ startDate: '2026-09-01', endDate: '2026-09-03' });
+    assert.equal(root.querySelector('.admin-card--error'), null);
+    assert.match(cityCard().textContent, /City counts are shown for windows of 7 days or more/);
+    assert.equal(cityCard().querySelector('button'), null);
+
+    // The same status over a window long enough is a real failure.
+    await overview.load(30);
+    assert.equal(
+      root.querySelector('.admin-card--error .admin-card-title').textContent,
+      'Visitors by city'
+    );
+  });
+
+  it('reports a failed places panel under its own title', async () => {
+    respond = (url) => (url.includes('/analytics/locations') ? status(500) : serveAll()(url));
+    await overview.load(30);
+    const failed = root.querySelector('.admin-card--error');
+    assert.equal(failed.querySelector('.admin-card-title').textContent, 'Visitors by city');
+    assert.ok(failed.querySelector('[role="alert"]'));
+    assert.equal(calls.some((url) => url.includes('/analytics/commands')), false);
   });
 
   it('reports a failed panel instead of painting zeroes, and can retry it', async () => {

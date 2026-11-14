@@ -32,8 +32,8 @@ python-dotenv>=1.0.0
 pydantic>=2.5.0
 python-multipart>=0.0.6
 email-validator>=2.1.0
-# dnspython 2.9.0+ resolves CVE-2026-114605.
-dnspython>=2.9.0
+# dnspython 2.9.2+ resolves CVE-2026-128089 (2.9.0 resolved CVE-2026-114605).
+dnspython>=2.9.2
 
 # --- AWS Bedrock ---
 boto3>=1.34.0

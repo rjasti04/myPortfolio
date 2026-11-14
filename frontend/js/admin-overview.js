@@ -3,7 +3,8 @@
  * visitor session. Open to the admin and to superusers.
  *
  * Reads top to bottom as a report: five headline figures, then events over
- * time beside the device split, then what visitors did, then what the AI cost.
+ * time beside the device split, then what visitors did and where they are,
+ * then what the AI cost.
  * The two charts are DOM, not canvas or a library, for the reason
  * activity-charts.js gives: a few positioned elements, readable by assistive
  * tech, coloured from tokens so every theme and custom palette carries through.
@@ -60,7 +61,7 @@ const PANELS = [
   // twin in app-activity.js never asks, and its tiles show no delta.
   { key: "overview", url: (query) => `${API_BASE}/admin/analytics/overview?${toWindowQuery(query)}&compare=true` },
   { key: "funnel", url: (query) => `${API_BASE}/admin/analytics/funnel?${toWindowQuery(query)}` },
-  { key: "commands", url: (query) => `${API_BASE}/admin/analytics/commands?${toWindowQuery(query)}` },
+  { key: "locations", url: (query) => `${API_BASE}/admin/analytics/locations?${toWindowQuery(query)}` },
   { key: "llm", url: (query) => `${API_BASE}/admin/analytics/llm?${toWindowQuery(query)}` },
 ];
 
@@ -394,6 +395,77 @@ function devicesCard(rows) {
   return node;
 }
 
+// The public city report (`/analytics/app/locations`) answers only for a week
+// or more, so one quiet day cannot be read as one visitor's visit: it is
+// `APP_LOCATIONS_MIN_DAYS` in server/routes/analytics_routes.py. The admin
+// route takes any window and never sends the 422 this explains.
+const MIN_PLACE_WINDOW_DAYS = 7;
+
+/** A window's length in days: a rolling "last N days", or a custom range counted inclusively. */
+function windowDays(windowParam) {
+  if (isCustomWindow(windowParam)) {
+    const start = Date.parse(`${windowParam.start_date || windowParam.startDate}T00:00:00Z`);
+    const end = Date.parse(`${windowParam.end_date || windowParam.endDate}T00:00:00Z`);
+    return Math.round((end - start) / DAY_MS) + 1;
+  }
+  return typeof windowParam === "number" ? windowParam : Number(windowParam?.days ?? windowParam) || 30;
+}
+
+/**
+ * A place as the Visitors by city card names it: the most specific part
+ * GeoJS gave as the name, the rest as the detail. GeoJS often answers with a
+ * region and no city, which is why "Virginia" can sit beside "Charlotte".
+ */
+function placeParts(row) {
+  const parts = [row.city, row.region, row.country].filter(Boolean);
+  // "Osaka, Osaka, Japan" is one city in a region of the same name.
+  const unique = parts.filter((part, index) => part !== parts[index - 1]);
+  return { name: unique[0] || "Unknown", rest: unique.slice(1).join(", ") };
+}
+
+function visitorsByCityCard(data) {
+  const rows = data.locations || [];
+  const total = Number(data.total_visitors) || 0;
+  const located = Number(data.located_visitors) || 0;
+  const { node, body } = card({
+    title: "Visitors by city",
+    iconName: "location-dot",
+    meta: total ? `${formatNumber(located)} of ${formatNumber(total)} located` : null,
+  });
+  // A location exists only for an address already seen on the admin Visitors
+  // tab, so the card says how much of the window its bars cover.
+  let note = null;
+  const missing = total - located;
+  if (rows.length && missing > 0) {
+    note = el("p", "admin-note");
+    note.append(
+      icon("circle-info"),
+      el(
+        "span",
+        "",
+        `Approximate, from IP address. ${formatNumber(missing)} visitor${missing === 1 ? " has" : "s have"} no stored location yet.`
+      )
+    );
+  }
+  renderPaginatedBars(body, rows, {
+    label: (row) => placeParts(row).name,
+    title: (row) => [row.city, row.region, row.country].filter(Boolean).join(", "),
+    value: (row) => row.visitors,
+    detail: (row) => {
+      const sessions = Number(row.sessions) || 0;
+      const count = `${formatNumber(sessions)} session${sessions === 1 ? "" : "s"}`;
+      const { rest } = placeParts(row);
+      return rest ? `${rest} · ${count}` : count;
+    },
+    emptyText: total
+      ? "None of this window's visitors has a stored location yet."
+      : "No visitors in this window.",
+    noun: "places",
+    extra: note,
+  });
+  return node;
+}
+
 /** "us.anthropic.claude-haiku-4-5-20251001-v1:0" -> "claude-haiku-4-5-20251001". */
 function modelName(id) {
   return String(id || "unknown")
@@ -499,7 +571,7 @@ export function createOverview(
 
   const retry = () => load(requested);
 
-  function paint({ overview, funnel, commands, llm }) {
+  function paint({ overview, funnel, locations, llm }) {
     root.replaceChildren();
 
     // --- Headline figures --------------------------------------------------
@@ -603,35 +675,17 @@ export function createOverview(
       behaviour.appendChild(failureCard("Where visitors go", "compass", retry));
     }
 
-    if (commands?.data) {
-      const rows = commands.data.commands || [];
-      const unrecognised = rows.filter((row) => row.recognised < row.runs);
-      const { node, body } = card({ title: "Terminal commands", iconName: "code" });
-      let note = null;
-      if (unrecognised.length) {
-        // A command typed but not recognised is a feature request in disguise.
-        note = el("p", "admin-note");
-        note.append(
-          icon("circle-info"),
-          el(
-            "span",
-            "",
-            `${unrecognised.length} command${unrecognised.length === 1 ? " was" : "s were"} typed but not recognised.`
-          )
-        );
-      }
-      renderPaginatedBars(body, rows, {
-        label: (row) => row.command,
-        value: (row) => row.runs,
-        detail: (row) => (row.recognised < row.runs ? "not recognised" : null),
-        emptyText: "Nobody has run a command in this window.",
-        noun: "commands",
-        extra: note,
-        mono: true,
-      });
+    if (locations?.data) {
+      behaviour.appendChild(visitorsByCityCard(locations.data));
+    } else if (locations?.error === 422 && windowDays(requested) < MIN_PLACE_WINDOW_DAYS) {
+      // A refusal, not a failure: there is nothing to retry until the window grows.
+      const { node, body } = card({ title: "Visitors by city", iconName: "location-dot" });
+      body.appendChild(
+        emptyState(`City counts are shown for windows of ${MIN_PLACE_WINDOW_DAYS} days or more.`)
+      );
       behaviour.appendChild(node);
     } else {
-      behaviour.appendChild(failureCard("Terminal commands", "code", retry));
+      behaviour.appendChild(failureCard("Visitors by city", "location-dot", retry));
     }
     root.appendChild(behaviour);
 

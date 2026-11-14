@@ -235,7 +235,11 @@ the address text and joined to `user_sessions.ip_address` (and `audit_events`)
 by value, with no FK. `server/services/geoip_service.py` writes a row the first
 time an address appears on a Visitors page, from one batch GeoJS lookup; a row
 whose four location fields are all `NULL` means GeoJS had no location, and the
-address is not queried again.
+address is not queried again. `GET /admin/analytics/locations` and its public twin
+`/analytics/app/locations` read these rows as they stand, joined to anonymous
+sessions by address, and never look one up: an address has a place there only
+once it has appeared on a Visitors page, and a row with no `country` counts as
+not located.
 
 | Column | Type | Null | Notes |
 | :--- | :--- | :--- | :--- |
@@ -508,9 +512,9 @@ It exits non-zero with one line per difference.
 | :--- | :--- | :--- | :--- |
 | `ix_users_email` | `users` | `(email)` unique | Login lookup |
 | `ix_user_sessions_user_id` | `user_sessions` | `(user_id)` | `GET /auth/sessions` |
-| `ix_user_sessions_started_at` | `user_sessions` | `(started_at)` | The owner dashboard's date window (`/admin/analytics/overview`) |
+| `ix_user_sessions_started_at` | `user_sessions` | `(started_at)` | The owner dashboard's date window (`/admin/analytics/overview`, and `/locations`, which narrows its anonymous sessions to the window before joining `ip_locations`) |
 | `ix_events_session_created` | `user_activity_events` | `(session_id, created_at DESC, event_id DESC)` | Mirrors the list endpoint's `ORDER BY` exactly, so pagination is an index scan rather than a sort over the session's whole event set. Leading with `session_id`, it also serves the FK cascade, the summary and the per-session funnel |
-| `ix_events_created_type` | `user_activity_events` | `(created_at, event_type)` | Every `/admin/analytics` date window. The window leads because `/overview` and `/funnel` filter on it alone; the type then narrows `/commands` and `/llm` inside the index, and `/overview`'s per-type and per-day counts are index-only |
+| `ix_events_created_type` | `user_activity_events` | `(created_at, event_type)` | Every `/admin/analytics` date window over events. The window leads because `/overview` and `/funnel` filter on it alone; the type then narrows `/llm` inside the index, and `/overview`'s per-type and per-day counts are index-only |
 | `ux_events_session_client_id` | `user_activity_events` | `(session_id, client_event_id)` unique | The target of the ingest endpoints' `ON CONFLICT DO NOTHING`: a batch sent again after its response was lost is a no-op. `NULL` keys never collide |
 | `ix_refresh_tokens_user_id` | `refresh_tokens` | `(user_id)` | Bulk revocation |
 | `ix_refresh_tokens_token_jti` | `refresh_tokens` | `(token_jti)` unique | Refresh validation |

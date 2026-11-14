@@ -103,3 +103,30 @@ def capture_verification_email(monkeypatch):
         auth_service, "send_email_verification_email", helpers.capture_verification_email
     )
     yield helpers.SENT_VERIFICATION_TOKENS
+
+
+# --- discovery polls on the shared SQLite connection -------------------------
+
+
+@pytest.fixture(autouse=True)
+def serial_discovery_polls(monkeypatch):
+    """One discovery poll at a time under SQLite. Returns the real bound.
+
+    The in-memory database is a single connection (`StaticPool`, above) that
+    every session shares, so sessions in tasks running at once share one
+    transaction: a task closing its session issues a ROLLBACK between another
+    task's flushed UPDATE and its COMMIT, and that COMMIT then commits nothing.
+    `discovery.run_pass` is the one place the services run sessions at once
+    (`POLL_CONCURRENCY`), and a board whose `last_polled_at` was lost that way
+    is polled again by the next pass - how
+    `test_directory_sweep_rate_and_promotion` failed in CI and never locally.
+    PostgreSQL gives each session its own connection, so production and a
+    `TEST_DATABASE_URL` run keep the real bound.
+    `test_pass_polls_concurrently_with_bound` puts it back for itself.
+    """
+    from server.services.hunter import discovery
+
+    bound = discovery.POLL_CONCURRENCY
+    if IS_SQLITE:
+        monkeypatch.setattr(discovery, "POLL_CONCURRENCY", 1)
+    return bound

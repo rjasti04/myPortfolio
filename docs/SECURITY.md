@@ -692,7 +692,7 @@ The `robots.txt` disallows `/api/`.
 ---
 
 ## Owner analytics
-`/admin/analytics/{overview,funnel,commands,llm}` reads across every visitor's
+`/admin/analytics/{overview,funnel,locations,llm}` reads across every visitor's
 session and takes `require_superuser`. The configured admin and explicitly
 delegated superusers may see these aggregates. Role resolution reads the live
 user row on each request; it is never trusted from a JWT claim, so a revoke
@@ -700,10 +700,19 @@ takes effect on the target's next request.
 
 The same four aggregates are also served at `/analytics/app/*` without
 authentication (no login required), for the SPA's App activity tab. That
-is a deliberate widening: totals, device split, section paths, terminal command
-names (`__unknown__` for anything unrecognised - never typed text) and AI usage,
-but no IP address, account or per-session row. The routes are the same handlers
-with a different gate, and they sit outside `/admin`, so the generated matrix
+is a deliberate widening: totals, device split, section paths, AI usage and
+approximate visitor and session counts per city (or region or country, where
+GeoJS gives no city) from stored `ip_locations` rows, but no IP
+address, account or per-session row. A city with a single visitor is still
+listed: the owner declined merging small counts, so a lone visitor's
+approximate city is public, though never their address. The public
+`locations` twin therefore refuses a window under 7 days with 422
+(`APP_LOCATIONS_MIN_DAYS`; the owner's decision of 2026-11-14, after the
+security review): over one quiet day a place with a single visitor is that
+visitor's visit record - city, date and session count. Staff keep every window
+on `/admin`. What a week-long window still lets an observer infer is listed
+under "Known limitations". The routes run the same handlers
+behind a different gate (overview's and locations' through a thin wrapper), and they sit outside `/admin`, so the generated matrix
 still holds every `/admin` route to a staff role and the `ADMIN_EMAIL` kill
 switch, which is about roles, does not reach them. `page_path` is
 visitor-supplied (≤ 256 characters) and the report sets it with `textContent`,
@@ -750,7 +759,9 @@ letters, and the admin page renders the result as text. A failure is logged
 without the addresses and leaves `location` `null`; it never changes the
 status code. `/privacy` names GeoJS among the recipients, and
 `IP_GEOLOCATION_ENABLED=false` stops every request while stored locations
-still show.
+still show. The `locations` report and its public twin read stored rows only
+and send nothing to GeoJS, so the Visitors tab stays the one place an address
+leaves the server; its place names are rendered as text.
 
 `GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
 `require_admin`. The list serializes an explicit allowlist; password hashes,
@@ -1452,6 +1463,7 @@ says the same.
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
 | Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
+| The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum; (b) and (c) are left as they are. Snapping the public window to whole days and dropping `sessions` from the twin would close all three |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
 | Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |

@@ -886,17 +886,20 @@ query that eventually times out.
 | :--- | :--- |
 | `GET /admin/analytics/overview` | Session and distinct-IP counts, `active_sessions` (live now), device split, event mix, a daily event series. Optional `compare` (bool, default `false`; the `/admin` dashboard sends `true`) adds `previous: {sessions, distinct_ips, events}` over the window of equal length that ends where this one starts (half-open, so a row at the boundary counts once, in the current window); without it the payload has no `previous` key. The public twin `/analytics/app/overview` ignores `compare` and never returns `previous` |
 | `GET /admin/analytics/funnel` | Cross-session path funnel and transition edges (`limit` 1–25, default 10) |
-| `GET /admin/analytics/commands` | `terminal_command` counts by name, with recognised vs. mistyped (`limit` 1–100, default 25) |
+| `GET /admin/analytics/locations` | Visitors by stored place: `total_visitors` (distinct addresses of anonymous sessions in the window), `located_visitors` (those with a stored country) and `locations`, one `{city, region, country, country_code, visitors, sessions}` row per place ordered by `visitors` (distinct addresses) descending (`limit` 1–100, default 25; it cuts rows, never the two totals). Reads `ip_locations` joined to `user_sessions` on `ip_address` and makes no GeoJS request: only an address already looked up for `ip-activity` has a location, and a stored row with no country counts as not located. Anonymous sessions only (ADR-015); the payload never carries an address. The public twin `/analytics/app/locations` refuses a window under 7 days (`APP_LOCATIONS_MIN_DAYS`, rolling or custom, counted inclusively) with 422; this route takes any window |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
 | `GET /admin/analytics/ip-activity` | One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`, `location` (`{city, region, country, country_code}`, each a string or `null`, or `null` when there is none: looked up server-side from GeoJS for the page's public addresses not yet stored in `ip_locations`, in one batch request with a 3 s timeout; private, loopback and unparseable addresses always get `null`, and a failed lookup gives `null`, never an error). Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
 
-The four aggregates - overview, funnel, commands and llm - are also served at
-`GET /analytics/app/{overview,funnel,commands,llm}` **without authentication**
-(no login required) for the SPA's Activity → App activity tab. Funnel, commands
-and llm are the same handler registered on both routers with a different gate,
-so their parameters and payload are identical and cannot drift. Overview's twin
-is a thin wrapper (`app_overview`) that calls the same handler with `compare`
-forced off, so it never returns `previous`. They sit outside `/admin` on purpose:
+The four aggregates - overview, funnel, locations and llm - are also served at
+`GET /analytics/app/{overview,funnel,locations,llm}` **without authentication**
+(no login required) for the SPA's Activity → App activity tab. Funnel and llm
+are the same handler registered on both routers with a different gate, so their
+parameters and payload are identical and cannot drift. Overview's and locations'
+twins are thin wrappers that call the same handler: `app_overview` forces
+`compare` off, so it never returns `previous`; `app_locations` answers 422
+("City counts need a window of at least 7 days") for a window under
+`APP_LOCATIONS_MIN_DAYS` (7), before the report runs, and otherwise returns the
+same payload. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
 has no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window
@@ -1539,7 +1542,7 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,commands,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
+| `GET /admin/analytics/{overview,funnel,locations,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |

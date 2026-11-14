@@ -6,17 +6,25 @@ ai_llm_telemetry rows in particular are a complete Bedrock cost record that
 nothing had ever read.
 """
 
+import ipaddress
+import itertools
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dt_time, timedelta, timezone
 
+import httpx
 import pytest
+from sqlalchemy import select
 
 from server.auth import dependencies as auth_dependencies
+from server.config import settings
 from server.db.database import get_db
 from server.main import app
 from server.models.event import UserActivityEvent
+from server.models.ip_location import IpLocation
 from server.models.session import UserSession
+from server.models.user import User
 from server.routes.analytics_routes import clear_app_cache
+from server.services import geoip_service
 from tests.backend.helpers import register_verified_account
 
 OWNER_EMAIL = "owner-analytics@example.com"
@@ -136,7 +144,7 @@ async def _seed(session_count=2):
     return model_id
 
 
-PATHS = ["/overview", "/funnel", "/commands", "/llm"]
+PATHS = ["/overview", "/funnel", "/locations", "/llm"]
 
 
 @pytest.mark.parametrize("path", PATHS)
@@ -181,6 +189,12 @@ async def test_app_activity_is_public(async_client, path):
 async def test_app_activity_serves_what_the_admin_sees(async_client, owner_configured, path):
     """One handler behind two routes, so the payloads cannot drift apart."""
     await _seed()
+    # A located visitor too, so the /locations payloads compared are not two
+    # empty lists.
+    now = datetime.now(timezone.utc)
+    (address,) = _addresses(1)
+    await _add_sessions([(address, now, now, False)])
+    await _add_places([(address, f"Twin-{uuid.uuid4().hex[:8]}", "Region", "Country", "ZZ")])
     owner = await _headers(async_client, OWNER_EMAIL)
 
     shared = await async_client.get(f"/api/analytics/app{path}{WINDOW}")
@@ -188,6 +202,8 @@ async def test_app_activity_serves_what_the_admin_sees(async_client, owner_confi
 
     assert shared.status_code == 200, shared.text
     assert shared.json() == staff.json()
+    if path == "/locations":
+        assert shared.json()["locations"]
 
 
 @pytest.mark.asyncio
@@ -317,21 +333,6 @@ async def test_the_funnel_never_invents_a_cross_session_transition(async_client,
 
 
 @pytest.mark.asyncio
-async def test_command_usage_separates_recognised_from_mistyped(async_client, owner_configured):
-    await _seed()
-    headers = await _headers(async_client, OWNER_EMAIL)
-    body = (
-        await async_client.get(f"/api/admin/analytics/commands{WINDOW}", headers=headers)
-    ).json()
-
-    by_name = {row["command"]: row for row in body["commands"]}
-    assert by_name["skills"]["runs"] >= 2
-    assert by_name["skills"]["recognised"] == by_name["skills"]["runs"]
-    # A command typed but not recognised is a feature request in disguise.
-    assert by_name["__unknown__"]["recognised"] == 0
-
-
-@pytest.mark.asyncio
 async def test_llm_usage_totals_the_telemetry_nothing_had_read(async_client, owner_configured):
     model_id = await _seed()
     headers = await _headers(async_client, OWNER_EMAIL)
@@ -369,47 +370,24 @@ async def test_the_window_is_bounded(async_client, owner_configured):
 
 
 @pytest.mark.asyncio
-async def test_a_narrow_window_excludes_older_events(async_client, owner_configured):
+async def test_a_narrow_window_excludes_older_sessions(async_client, owner_configured):
     """Proves the date filter is applied rather than decorative."""
-    gen = app.dependency_overrides[get_db]()
-    db = await gen.__anext__()
-    session_id = uuid.uuid4()
     old = datetime.now(timezone.utc) - timedelta(days=200)
-    try:
-        db.add(
-            UserSession(
-                session_id=session_id,
-                ip_address="198.51.100.7",
-                device_type="desktop",
-                started_at=old,
-                last_active_at=old,
-                is_active=False,
-            )
-        )
-        await db.flush()
-        db.add(
-            UserActivityEvent(
-                session_id=session_id,
-                event_type="terminal_command",
-                page_path="/#about",
-                event_data={"command": "ancient", "argc": 0, "ok": True},
-                created_at=old,
-            )
-        )
-        await db.commit()
-    finally:
-        await gen.aclose()
+    city = f"Ancient-{uuid.uuid4().hex[:8]}"
+    (address,) = _addresses(1)
+    await _add_sessions([(address, old, old, False)])
+    await _add_places([(address, city, "Lazio", "Italy", "IT")])
 
     headers = await _headers(async_client, OWNER_EMAIL)
     recent = (
-        await async_client.get("/api/admin/analytics/commands?days=7", headers=headers)
+        await async_client.get("/api/admin/analytics/locations?days=7&limit=100", headers=headers)
     ).json()
-    assert "ancient" not in {row["command"] for row in recent["commands"]}
+    assert city not in {row["city"] for row in recent["locations"]}
 
     wide = (
-        await async_client.get("/api/admin/analytics/commands?days=365", headers=headers)
+        await async_client.get("/api/admin/analytics/locations?days=365&limit=100", headers=headers)
     ).json()
-    assert "ancient" in {row["command"] for row in wide["commands"]}
+    assert city in {row["city"] for row in wide["locations"]}
 
 
 async def _seed_two_visits(first, second):
@@ -700,3 +678,316 @@ async def test_ip_activity_live_and_new_are_strict(async_client, owner_configure
     assert rows[fresh]["live"] is True
     assert rows[old]["is_new"] is False
     assert rows[recent]["is_new"] is True
+
+
+# Visitors by city: the Visitors tab's stored locations, rolled up. The
+# database outlives each test, so every test below reads a day of its own.
+
+_OWN_DAYS = itertools.count(1000, 30)
+
+
+def _own_day():
+    """A day no other test's sessions start on: nothing else seeds this far
+    back, and the counter hands days out a month apart, so the week ending on
+    one (`_week_query`) holds no other test's day either."""
+    return (datetime.now(timezone.utc) - timedelta(days=next(_OWN_DAYS))).date()
+
+
+def _week_query(day):
+    """The seven days ending on `day`: the shortest window the public twin
+    answers for."""
+    start = day - timedelta(days=6)
+    return f"?start_date={start.isoformat()}&end_date={day.isoformat()}"
+
+
+def _noon(day):
+    return datetime.combine(day, dt_time(12), tzinfo=timezone.utc)
+
+
+def _addresses(count):
+    """Public addresses no other test uses: 2a00:1450::/32 with 32 random bits,
+    since `ip_locations` rows persist for the worker's whole run."""
+    block = (0x2A001450 << 96) | (uuid.uuid4().int >> 96 << 64)
+    return [str(ipaddress.IPv6Address(block | n)) for n in range(1, count + 1)]
+
+
+async def _add_places(rows):
+    """Writes `(ip, city, region, country, country_code)` to `ip_locations`."""
+    gen = app.dependency_overrides[get_db]()
+    db = await gen.__anext__()
+    try:
+        for ip, city, region, country, code in rows:
+            db.add(
+                IpLocation(
+                    ip_address=ip, city=city, region=region, country=country, country_code=code
+                )
+            )
+        await db.commit()
+    finally:
+        await gen.aclose()
+
+
+async def _locations(async_client, day, extra=""):
+    headers = await _headers(async_client, OWNER_EMAIL)
+    response = await async_client.get(
+        f"/api/admin/analytics/locations{_day_query(day)}{extra}", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_locations_count_distinct_addresses_per_place(async_client, owner_configured):
+    """R2: a visitor is an address, however many sessions it opened; the place
+    with the most visitors comes first."""
+    day = _own_day()
+    when = _noon(day)
+    first, second, third = _addresses(3)
+    await _add_sessions(
+        [
+            (first, when, when, False),
+            (first, when + timedelta(hours=1), when + timedelta(hours=1), False),
+            (second, when, when, False),
+            (third, when, when, False),
+        ]
+    )
+    await _add_places(
+        [
+            (first, "Charlotte", "North Carolina", "United States", "US"),
+            (second, "Charlotte", "North Carolina", "United States", "US"),
+            (third, "Milton Keynes", "England", "United Kingdom", "GB"),
+        ]
+    )
+
+    body = await _locations(async_client, day)
+
+    assert body["locations"] == [
+        {
+            "city": "Charlotte",
+            "region": "North Carolina",
+            "country": "United States",
+            "country_code": "US",
+            "visitors": 2,
+            "sessions": 3,
+        },
+        {
+            "city": "Milton Keynes",
+            "region": "England",
+            "country": "United Kingdom",
+            "country_code": "GB",
+            "visitors": 1,
+            "sessions": 1,
+        },
+    ]
+    assert (body["total_visitors"], body["located_visitors"]) == (3, 3)
+    assert body["window_days"] == 1
+
+
+@pytest.mark.asyncio
+async def test_locations_ignore_signed_in_sessions(async_client, owner_configured):
+    """R3: anonymous sessions only (ADR-015), so an account is never joined to
+    a place."""
+    day = _own_day()
+    when = _noon(day)
+    anonymous, signed_in = _addresses(2)
+    await _add_sessions([(anonymous, when, when, False)])
+    await _add_places(
+        [
+            (anonymous, "Lyon", "Auvergne-Rhone-Alpes", "France", "FR"),
+            (signed_in, "Turin", "Piedmont", "Italy", "IT"),
+        ]
+    )
+    await _headers(async_client, OWNER_EMAIL)  # the account must exist first
+    gen = app.dependency_overrides[get_db]()
+    db = await gen.__anext__()
+    try:
+        owner_id = await db.scalar(select(User.id).where(User.email == OWNER_EMAIL))
+        # One address seen only signed in, and a signed-in session from the
+        # anonymous visitor's address: neither may count.
+        for ip in (signed_in, anonymous):
+            db.add(
+                UserSession(
+                    session_id=uuid.uuid4(),
+                    user_id=owner_id,
+                    ip_address=ip,
+                    started_at=when,
+                    last_active_at=when,
+                    is_active=False,
+                )
+            )
+        await db.commit()
+    finally:
+        await gen.aclose()
+
+    body = await _locations(async_client, day)
+
+    assert [(row["city"], row["visitors"], row["sessions"]) for row in body["locations"]] == [
+        ("Lyon", 1, 1)
+    ]
+    assert (body["total_visitors"], body["located_visitors"]) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_locations_report_how_many_visitors_are_located(async_client, owner_configured):
+    """R4: an address nobody has looked up, and one GeoJS had no answer for
+    (a stored row with every field null), are visitors without a place."""
+    day = _own_day()
+    when = _noon(day)
+    located, unseen, unanswered = _addresses(3)
+    await _add_sessions([(ip, when, when, False) for ip in (located, unseen, unanswered)])
+    await _add_places(
+        [
+            (located, "Osaka", "Osaka", "Japan", "JP"),
+            (unanswered, None, None, None, None),
+        ]
+    )
+
+    body = await _locations(async_client, day)
+
+    assert [row["city"] for row in body["locations"]] == ["Osaka"]
+    assert (body["total_visitors"], body["located_visitors"]) == (3, 1)
+
+
+@pytest.mark.asyncio
+async def test_locations_group_a_cityless_row_by_region(async_client, owner_configured):
+    """R5: GeoJS often names a region and no city. That is a place of its own,
+    not part of a city in the same region."""
+    day = _own_day()
+    when = _noon(day)
+    cityless, also_cityless, in_a_city = _addresses(3)
+    await _add_sessions([(ip, when, when, False) for ip in (cityless, also_cityless, in_a_city)])
+    await _add_places(
+        [
+            (cityless, None, "Virginia", "United States", "US"),
+            (also_cityless, None, "Virginia", "United States", "US"),
+            (in_a_city, "Ashburn", "Virginia", "United States", "US"),
+        ]
+    )
+
+    body = await _locations(async_client, day)
+
+    assert [(row["city"], row["region"], row["visitors"]) for row in body["locations"]] == [
+        (None, "Virginia", 2),
+        ("Ashburn", "Virginia", 1),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_locations_limit_cuts_rows_not_totals(async_client, owner_configured):
+    """R6: the totals are over every address in the window, so "X of Y located"
+    stays true however few rows were asked for."""
+    day = _own_day()
+    when = _noon(day)
+    addresses = _addresses(3)
+    await _add_sessions([(ip, when, when, False) for ip in addresses])
+    await _add_places(
+        [(ip, f"City {index}", "Region", "Country", "ZZ") for index, ip in enumerate(addresses)]
+    )
+
+    body = await _locations(async_client, day, "&limit=2")
+
+    assert len(body["locations"]) == 2
+    assert (body["total_visitors"], body["located_visitors"]) == (3, 3)
+    headers = await _headers(async_client, OWNER_EMAIL)
+    for bad in (0, 101):
+        response = await async_client.get(
+            f"/api/admin/analytics/locations{_day_query(day)}&limit={bad}", headers=headers
+        )
+        assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_locations_carry_no_address(async_client):
+    """R7: the public twin returns places and counts. The address a place was
+    looked up from stays on the admin Visitors tab."""
+    day = _own_day()
+    when = _noon(day)
+    located, unlocated = _addresses(2)
+    await _add_sessions([(located, when, when, False), (unlocated, when, when, False)])
+    await _add_places([(located, "Porto", "Porto", "Portugal", "PT")])
+
+    response = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+
+    assert response.status_code == 200, response.text
+    assert located not in response.text
+    assert unlocated not in response.text
+    assert set(response.json()) == {
+        "window_days",
+        "start_date",
+        "end_date",
+        "total_visitors",
+        "located_visitors",
+        "locations",
+    }
+    (row,) = response.json()["locations"]
+    assert set(row) == {"city", "region", "country", "country_code", "visitors", "sessions"}
+
+
+@pytest.mark.asyncio
+async def test_locations_never_ask_geojs(async_client, owner_configured, monkeypatch):
+    """R8: the report reads what is stored. With lookups switched on and a
+    public address nobody has located, neither route sends anything."""
+    requests = []
+
+    def record(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    monkeypatch.setattr(settings, "IP_GEOLOCATION_ENABLED", True)
+    monkeypatch.setattr(geoip_service, "transport", httpx.MockTransport(record))
+    day = _own_day()
+    when = _noon(day)
+    (unlocated,) = _addresses(1)
+    await _add_sessions([(unlocated, when, when, False)])
+    # The trap is live: the Visitors tab, over the same day, does ask.
+    headers = await _headers(async_client, OWNER_EMAIL)
+    visitors_tab = await async_client.get(
+        f"/api/admin/analytics/ip-activity{_day_query(day)}", headers=headers
+    )
+    assert visitors_tab.status_code == 200, visitors_tab.text
+    assert len(requests) == 1
+    requests.clear()
+
+    body = await _locations(async_client, day)
+    public = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+
+    assert public.status_code == 200, public.text
+    assert requests == []
+    assert (body["total_visitors"], body["located_visitors"]) == (1, 0)
+    assert body["locations"] == []
+
+
+@pytest.mark.asyncio
+async def test_the_public_city_report_needs_a_week(async_client, owner_configured):
+    """R17: over one quiet day a place with one visitor is that visitor's
+    visit, so the anonymous twin answers only for seven days or more. Staff
+    keep every window."""
+    day = _own_day()
+    when = _noon(day)
+    (address,) = _addresses(1)
+    await _add_sessions([(address, when, when, False)])
+    await _add_places([(address, "Bergen", "Vestland", "Norway", "NO")])
+    six_days = f"?start_date={(day - timedelta(days=5)).isoformat()}&end_date={day.isoformat()}"
+
+    for short in ("?days=1", "?days=6", _day_query(day), six_days):
+        response = await async_client.get(f"/api/analytics/app/locations{short}")
+        assert response.status_code == 422, short
+        assert "Bergen" not in response.text
+    # A refusal is not cached: the same caller is answered once the window fits.
+    week = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+    assert week.status_code == 200, week.text
+    assert [row["city"] for row in week.json()["locations"]] == ["Bergen"]
+    assert (await async_client.get("/api/analytics/app/locations?days=7")).status_code == 200
+
+    staff = await _locations(async_client, day)
+    assert [row["city"] for row in staff["locations"]] == ["Bergen"]
+
+
+@pytest.mark.asyncio
+async def test_the_commands_report_is_gone(async_client, owner_configured):
+    """R9: nothing draws it any more, and an anonymous aggregate with no reader
+    is only something to scan."""
+    headers = await _headers(async_client, OWNER_EMAIL)
+    staff = await async_client.get(f"/api/admin/analytics/commands{WINDOW}", headers=headers)
+    assert staff.status_code == 404
+    assert (await async_client.get(f"/api/analytics/app/commands{WINDOW}")).status_code == 404

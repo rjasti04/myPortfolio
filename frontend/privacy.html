@@ -220,7 +220,8 @@
         </div>
 
         <!-- server/services/bedrock_service.py, hibp_service.py (range API,
-             first 5 characters), geoip_service.py (GeoJS, Visitors tab only),
+             first 5 characters), geoip_service.py (GeoJS, asked from the
+             Visitors tab only; analytics_routes.py `locations` counts what is stored),
              notification_service.py (SMTP), js/form.js (FormSubmit fallback) -->
         <div class="privacy-card">
           <h2 id="third-parties">Who else receives anything</h2>
@@ -233,7 +234,7 @@
             <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner or a
               superuser sees that address on the admin page, to look up its approximate city, region and country. Once
               a location is stored with the address it is not sent again. Private and proxy addresses are never
-              sent.</li>
+              sent. The stored city is also counted, without the address, in the App activity tab's totals.</li>
           </ul>
           <p>That is the whole list for visitors and account holders; Hunter's own is in the section above. Fonts, icons
             and scripts are served by this site itself, and no other service is contacted while you browse.</p>
@@ -249,10 +250,12 @@
               its visits and the list of accounts.</li>
             <li><strong>People the owner makes superusers</strong> can see, on the admin page, the visit totals and
               each IP address with its visits, but not the list of accounts.</li>
-            <li><strong>Anyone signed in to an account</strong> can see totals only, on the Activity page's App
-              activity tab: how many sessions and events, which sections and terminal commands, which devices, and how
-              much the AI chat was used. Nobody but the owner and superusers can see IP addresses, and nobody but the
-              owner can see accounts.</li>
+            <li><strong>Anyone who visits</strong>, signed in or not, can see totals only, on the Activity page's App
+              activity tab: how many sessions and events, which sections, which devices, and how much the AI chat was
+              used, plus roughly how many visitors and visits came from each city, region or country over any period
+              of a week or longer. A place is shown with counts, never with an address, though a place with a single
+              visitor is still listed, and visits made while signed in are left out of those counts. Nobody but the
+              owner and superusers can see IP addresses, and nobody but the owner can see accounts.</li>
           </ul>
         </div>
 
