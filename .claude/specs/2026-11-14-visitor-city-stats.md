@@ -28,6 +28,7 @@ Status: Approved 2026-11-14 — in implementation
 | R16 | Docs match: `API.md`, `SECURITY.md`, `JAVASCRIPT.md`, `TESTING.md`, `DATABASE.md`, `BACKEND.md` | `python3 scripts/check_docs.py` passes; verifier greps each for `locations` and for a stale `commands` route |
 | R17 | The anonymous twin answers only for a window of 7 days or more (`APP_LOCATIONS_MIN_DAYS`): a shorter rolling or custom window → 422, uncached, with no place in the body; the admin route takes any window | `test_the_public_city_report_needs_a_week` |
 | R19 | CI's "Audit Python Dependencies" step passes on this branch: `dnspython` is pinned at 2.9.2 or later (CVE-2026-128089, published against 2.9.0 after the branch was cut) in `server/requirements.in` and both locks, and no other pin moves | `pip-audit -r server/requirements.txt --require-hashes --disable-pip --progress-spinner off` exits 0; `git diff HEAD -- server/requirements*.txt` shows only the `dnspython` block; `test_dependency_locks.py` passes |
+| R20 | Discovery passes are deterministic on the SQLite test harness: under SQLite `discovery.run_pass` polls one board at a time, so no session's flushed write is rolled back by another task's session close on the shared `StaticPool` connection (CI run 43548104622: `test_directory_sweep_rate_and_promotion`, `{'directory_polled': 1} == {}`). `POLL_CONCURRENCY` is unchanged in production and on a PostgreSQL test run, and R25's concurrency test still runs at the real bound | `test_polls_run_one_at_a_time_on_the_shared_sqlite_connection` (peak in-flight polls is 1); `test_pass_polls_concurrently_with_bound` (peak ≥ 2 at the restored bound); `git diff HEAD -- server` is empty |
 | R18 | When the twin refuses a short window the card says "City counts are shown for windows of 7 days or more." as an empty state, not a `role="alert"` failure with Retry; a 422 over a window of 7 days or more is still a failure card | `admin-overview.test.js`: "explains a window too short for the public city report instead of failing it" |
 
 ---
@@ -88,6 +89,7 @@ None. Reads `user_sessions` joined to `ip_locations` on `ip_address` (its primar
 | R15 | grep of `frontend/privacy.html`; `tests/backend/unit/test_privacy_note.py` |
 | R16 | `python3 scripts/check_docs.py`; verifier greps |
 | R19 | `pip-audit` as CI runs it; `tests/backend/unit/test_dependency_locks.py` |
+| R20 | `tests/backend/integration/test_hunter_discovery.py` |
 
 ```bash
 ruff check server tests && PYTHONPATH=. pytest
@@ -104,4 +106,5 @@ python3 scripts/check_docs.py --fix --show-tokens
 2. **orchestrator** — `frontend/js/admin-overview.js`, `frontend/js/app-activity.js`, `frontend/tests/admin-overview.test.js`, `frontend/tests/app-activity.test.js`, `frontend/privacy.html`. Closes R10-R15, R18.
 3. **docs-implementer** — `docs/API.md`, `docs/SECURITY.md`, `docs/JAVASCRIPT.md`, `docs/TESTING.md`, `docs/DATABASE.md`, `docs/BACKEND.md`. Closes R16.
 4. **orchestrator** — amendment line in `.claude/intents/2026-10-21-visitor-ip-location.md`; gates; `check_docs.py --fix --show-tokens`; `security-reviewer`; `verify` until PASS.
+6. **orchestrator** (CI follow-up) — `tests/backend/conftest.py` (autouse `serial_discovery_polls`), `tests/backend/integration/test_hunter_discovery.py`; **docs-implementer** — `docs/TESTING.md`. Closes R20.
 5. **orchestrator** (CI follow-up) — `server/requirements.in`, then both locks regenerated with the documented `uv pip compile` commands (`docs/OPERATIONS.md`, "Add or upgrade a Python dependency"). Closes R19.

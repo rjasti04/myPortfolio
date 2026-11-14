@@ -22,6 +22,7 @@ chosen window, read from the `ip_locations` rows the Visitors tab has already st
 - **In**: a `locations` aggregate route with its public twin; the card in the shared report;
   removal of the `commands` route, its twin and the card; privacy-page and doc updates.
 - **In, CI follow-up**: the `dnspython` pin, raised to 2.9.2. Unrelated to the feature: an advisory published against 2.9.0 fails CI's dependency audit on every branch until the lock moves, so this branch carries the bump.
+- **In, CI follow-up**: one poll at a time in `discovery.run_pass` under the SQLite test harness. Unrelated to the feature: the harness shares one connection between concurrent sessions, so a concurrent poll could lose a board update and fail a Hunter sweep test in CI. Tests only; production concurrency is untouched.
 - **Out**: see Non-Goals.
 
 ## Decisions
