@@ -15160,3 +15160,12 @@ body.cmd-palette-open {
 }
 
 /* #endregion */
+
+/* Voice-input waveform: an inline SVG in place of the old fa-microphone
+   glyph (Font Awesome Free has no waveform, and the font is a subset). It is
+   sized at 1em so the .ai-mic-btn / .chat-mic-btn font-size arithmetic still
+   sets its height, and strokes in currentColor so hover/disabled carry over. */
+.voice-wave-icon {
+  display: block;
+  flex-shrink: 0;
+}
