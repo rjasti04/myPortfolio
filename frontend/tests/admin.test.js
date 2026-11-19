@@ -124,7 +124,7 @@ describe('Admin page', () => {
 
     assert.equal(visible('admin-state-content'), true);
     assert.equal(visible('admin-tabs'), true);
-    for (const tab of ['overview', 'visitors', 'users', 'theme', 'logs']) {
+    for (const tab of ['overview', 'visitors', 'users', 'inbox', 'theme', 'logs']) {
       assert.equal(visible(`admin-tab-${tab}`), true, tab);
     }
     assert.match($('admin-role-badge').textContent, /Admin/);
@@ -200,6 +200,7 @@ describe('Admin page', () => {
     assert.equal(visible('admin-tab-users'), false);
     assert.equal(visible('admin-tab-theme'), false, 'the Theme tab is admin-only (R10)');
     assert.equal(visible('admin-tab-logs'), false, 'the Logs tab is admin-only');
+    assert.equal(visible('admin-tab-inbox'), false, 'the Inbox tab is admin-only (R16)');
     assert.equal(visible('admin-panel-overview'), true, 'an admin-only hash falls back to the overview');
     assert.match($('admin-role-badge').textContent, /Superuser/);
     assert.equal(paths().some((path) => path.endsWith('/ip-activity')), false, 'visitors loads only when opened');
@@ -222,6 +223,36 @@ describe('Admin page', () => {
     assert.equal(visible('admin-panel-theme'), false);
     assert.equal(visible('admin-panel-overview'), true);
     assert.equal(paths().some((path) => path.endsWith('/theme')), false);
+  });
+
+  it('keeps the Inbox from a superuser, even by address, and asks for no contact route (R16)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser');
+    dom.window.history.replaceState(null, '', '/admin#inbox');
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-tab-inbox'), false);
+    assert.equal(visible('admin-panel-inbox'), false);
+    assert.equal(visible('admin-panel-overview'), true);
+    assert.equal(paths().some((path) => path.includes('/admin/contact')), false);
+  });
+
+  it('opens the Inbox for the admin, with no reporting window (R16)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin', { '/api/admin/contact': () => ok({ total: 0, items: [] }) });
+    dom.window.history.replaceState(null, '', '/admin#inbox');
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-tab-inbox'), true);
+    assert.equal(visible('admin-panel-inbox'), true);
+    const call = calls.find((url) => url.pathname.endsWith('/admin/contact'));
+    assert.equal(call.searchParams.get('include_archived'), 'false');
+    assert.equal($('admin-window').classList.contains('admin-window--concealed'), true);
+    assert.match($('admin-panel-inbox').textContent, /No messages in the inbox/);
   });
 
   it('opens the Theme tab for the admin, with no reporting window (R10)', async () => {

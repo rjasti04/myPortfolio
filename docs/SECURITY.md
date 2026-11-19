@@ -684,6 +684,7 @@ Structured JSON via structlog, with `request_id` on every line.
 | Bedrock invocation logs get the analytics session id only — never its token, a user id or an IP | `bedrock_service.stream_chat_response` (`requestMetadata`) |
 | Analytics click tracking records shape, not content | tag name, whether an id exists, link origin — not text or href |
 | A deleted account is deleted | `auth_service.run_account_purger` — 30 days after deletion the row and everything cascading from it goes. "Scheduled for deletion" used to delete nothing |
+| Contact-form messages are stored, with nothing about the sender beyond what they typed | `contact_messages` (`POST /contact`) keeps the name, address and message only - no IP, user agent, session or user link. Rows are deleted 365 days after they arrived (`contact_service.run_contact_retention`), and no contact log line - route, service or `send_contact_email` - carries the name, address or message: they log ids, statuses, exception types, the SMTP host and code, never an exception's text (a driver or SMTP error can echo bound parameters or the address). Storage is capped at `CONTACT_STORE_DAILY_CAP` (200) rows per rolling 24 hours, beyond which nothing is stored (`contact_store_capped`, email still sent), and the count and insert are bounded by `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0) - the global guard on what an anonymous writer can store, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`. A honeypot hit stores nothing. Disclosed on `/privacy` ("If you use the contact form") |
 | An account's chat history leaves the browser at sign-out | `chat.js` `dropForeignSessions()` — rows are tagged with the owning account; anonymous conversations stay |
 | Log lines shown in the admin Logs tab are redacted server-side, before serialization | `log_service.sanitize_text` / `sanitize_data`: whole `Authorization`/`Cookie` values, bearer tokens, bare JWTs, AWS key ids, and password/token/secret/api-key values and keys, applied to the message, host and `raw` alike. It is pattern redaction, so a secret in an unrecognised shape can still show. The API's own lines also pass `redact_registered_secrets` before they are written; the Hunter worker's (`hunter-worker.service`, shipped by Vector since 2026-11-03) and httpd's do not, so the patterns are their only filter. Admin-only (`require_admin`) |
 
@@ -785,6 +786,21 @@ reactivation never restores a privilege. Frontend hiding is only
 presentation; these route dependencies are the security boundary, and
 `test_admin_management.py` generates its auth matrix from every `/admin` route
 so an ungated one fails CI.
+
+The contact inbox - `GET /admin/contact`, `PATCH` and `DELETE
+/admin/contact/{message_id}` - is also `require_admin`, deliberately not
+`require_superuser`: its rows are third parties' names, addresses and free
+text, and a superuser grant is for the aggregates above, not for strangers'
+messages. The Inbox tab (`admin-inbox.js`) renders every field through
+`textContent`, and its Reply link is a fixed `mailto:` scheme with the address
+and subject percent-encoded, so stored input can neither inject markup nor
+change the link's scheme or add a header. Archiving, unarchiving and deleting
+each write an `audit_events` row in the same commit
+(`admin_contact_archived` / `admin_contact_unarchived` /
+`admin_contact_deleted`) with the admin as actor, IP and user agent, and
+`details` holding the `contact_id` alone - never the message's fields, which
+the audit log would otherwise keep past the row's deletion or retention. An
+unknown id (404) writes none.
 
 What the site records, who sees it and for how long is published at
 [`/privacy`](../frontend/privacy.html). `tests/backend/unit/test_privacy_note.py`
@@ -1472,7 +1488,7 @@ says the same.
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
-| Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
+| Account audit log covers sign-ins and admin actions only | `audit_events` records each completed sign-in, each superuser grant or revoke, the admin's site-theme changes and each contact-inbox archive, unarchive or delete; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum; (b) and (c) are left as they are. Snapping the public window to whole days and dropping `sessions` from the twin would close all three |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |

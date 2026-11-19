@@ -294,16 +294,21 @@ async def send_contact_email(name: str, email: str, message: str) -> bool:
     msg.set_content(plain)
     msg.add_alternative(rendered, subtype="html")
 
+    # Never log the name, the address or the message - nor an exception's
+    # text: an SMTP error (a refused recipient, a rejected envelope) can echo
+    # the Reply-To address back. The type and the numeric SMTP code are enough
+    # to diagnose a relay failure.
     try:
         await aiosmtplib.send(msg, **_smtp_kwargs())
-        logger.info("contact_message_sent", sender_email=email)
+        logger.info("contact_message_sent")
         return True
     except Exception as e:
+        code = getattr(e, "code", None)
         logger.error(
             "contact_message_send_failed",
-            sender_email=email,
             smtp_host=SMTP_HOST,
-            error=str(e),
+            error=type(e).__name__,
+            smtp_code=code if isinstance(code, int) else None,
         )
         return False
 

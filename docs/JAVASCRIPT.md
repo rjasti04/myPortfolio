@@ -158,7 +158,7 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (525 lines)
+### `admin.js` (529 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -182,11 +182,11 @@ keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
 the admin page wears the site default theme like the SPA.
 
-Five ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
+Six ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
 reporting-window control and a refresh button: Overview and Visitors for both
-roles, Users, Theme and Logs for the admin alone (`ADMIN_ONLY_TABS`); a superuser
+roles, Users, Inbox, Theme and Logs for the admin alone (`ADMIN_ONLY_TABS`); a superuser
 never sees those tabs or their panels. Only `WINDOWED_TABS` are passed the
-reporting window - Users, Theme and Logs load without one. Each tab loads when
+reporting window - Users, Inbox, Theme and Logs load without one. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
 painted is shown beside that button. Logs' live tail repaints outside
@@ -195,7 +195,7 @@ in the hash with `replaceState`. `tabFromHash()` reads the tab name before any
 `?`, so `#logs?service=httpd` opens Logs, and `selectTab()` appends the tab's own
 `hashSuffix()` (Logs keeps its filters there) and compares whole hashes, so
 switching tabs and back keeps the filters. The API enforces the same boundary on
-every route. On a tab that is not windowed (Users, Theme, Logs) the window control is concealed, not removed:
+every route. On a tab that is not windowed (Users, Inbox, Theme, Logs) the window control is concealed, not removed:
 `admin-window--concealed` (`visibility: hidden`) plus `inert`, so the row keeps
 its width and the tab strip does not jump. The Overview gets
 `canOpenVisitors`/`onOpenVisitors`, so its Distinct IPs tile can switch to
@@ -300,6 +300,32 @@ consequence, then a toast, a reload and focus back on the row's button. Rows the
 server would refuse (the configured admin; unverified, inactive or deleted
 accounts) show why instead of a button, and a refused change toasts the
 server's own reason.
+
+### `admin-inbox.js` (320 lines)
+
+`createInbox(root, {onDenied})` - the admin-only Inbox tab over
+`GET /admin/contact`: what visitors sent through the contact form, newest
+first, 50 to a page (`PAGE_SIZE`) with the compact `pager` once there are more.
+Returns `{load, clear}`. Each message is a list item: the sender's name (or "No
+name given") and address, the received time, a status badge for the
+notification email (`sent` "Emailed", `pending` "Sending", `failed` "Email
+failed" - the message is stored whichever it is), an "Archived" badge when
+archived, and the text in a `<details>` whose summary previews the first 90
+characters; which messages are open survives a repaint. Every visitor-typed
+field reaches the page through `textContent` only. Actions per row:
+
+- **Reply** - a link built by the exported `replyHref(email)`: a fixed
+  `mailto:` scheme with the address and the subject "Re: your message on
+  rjasti.com" percent-encoded, so no value can change the scheme or add a
+  header.
+- **Archive / Unarchive** - `PATCH /admin/contact/{id}` `{archived}`.
+- **Delete…** - `confirmAction()` naming the sender, then `DELETE`.
+
+A toolbar's "Show archived" toggle (`aria-pressed`) adds archived rows. After a
+change the page reloads, focus returns to the row's control (or the panel when
+the row is gone), and an emptied later page steps back to the last real one. A
+404 on a change means the row was already gone (another tab, or the retention
+purge), so the list repaints instead of erroring; a 401/403 calls `onDenied`.
 
 ### `admin-theme.js` (546 lines)
 

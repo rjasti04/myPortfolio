@@ -54,8 +54,8 @@
               used.</li>
             <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
             <li>IP addresses are kept in full and do not expire.</li>
-            <li>Only the site owner and the superusers he appoints see addresses, and only the owner sees accounts.
-              Other signed-in people may see totals, never individual visits.</li>
+            <li>Only the site owner and the superusers he appoints see addresses, and only the owner sees accounts and
+              contact form messages. Other signed-in people may see totals, never individual visits.</li>
           </ul>
         </div>
 
@@ -87,8 +87,8 @@
             <dt><code>contact_prompt</code></dt>
             <dd>Which suggested topic you loaded into the contact form.</dd>
             <dt><code>contact_submission</code></dt>
-            <dd>That the contact form was sent or failed, and by which route. Your message itself is emailed, not
-              stored here.</dd>
+            <dd>That the contact form was sent or failed, and by which route. Not the message itself, which is kept
+              separately, as set out <a href="#contact-form">below</a>.</dd>
             <dt><code>ai_llm_telemetry</code></dt>
             <dd>For each reply from the AI chat: the model, how many tokens it used, and how long it took. Not the
               words of the conversation.</dd>
@@ -116,6 +116,19 @@
               your terminal history, chats you started here, the Dev Tools' own settings, and, when you sign in, your
               sign-in tokens. Chats that belong to an account are removed from the browser when you sign out.</li>
           </ul>
+        </div>
+
+        <!-- server/models/contact_message.py, server/routes/contact_routes.py,
+             server/routes/admin_contact_routes.py (require_admin),
+             server/services/contact_service.py, CONTACT_RETENTION_DAYS -->
+        <div class="privacy-card">
+          <h2 id="contact-form">If you use the contact form</h2>
+          <p>When you send the contact form, your name, your email address and your message are stored on this site's
+            server as well as emailed to me, so a message is not lost if the email goes astray. Only the
+            site owner can read these messages; superusers cannot. No IP address is stored with a message, and it is
+            not stored with your visit record or with an account.</p>
+          <p>The stored copy is deleted 365 days after it was sent, or sooner if the owner deletes it. The copy
+            emailed to me stays in my mailbox.</p>
         </div>
 
         <!-- server/models/user.py, token.py, password_history.py,
@@ -230,7 +243,7 @@
             <li><strong>Have I Been Pwned</strong> is asked whether a new password has appeared in a breach. It
               receives only the first five characters of the password's SHA-1 hash, never the password.</li>
             <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
-              reached. Otherwise the site's server emails your message straight to me.</li>
+              reached or cannot send the email. Otherwise the site's server emails your message straight to me.</li>
             <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner or a
               superuser sees that address on the admin page, to look up its approximate city, region and country. Once
               a location is stored with the address it is not sent again. Private and proxy addresses are never
@@ -247,9 +260,9 @@
           <h2 id="access">Who can see it</h2>
           <ul>
             <li><strong>The site owner</strong> can see everything described here, including each IP address with
-              its visits and the list of accounts.</li>
+              its visits, the list of accounts and the messages sent through the contact form.</li>
             <li><strong>People the owner makes superusers</strong> can see, on the admin page, the visit totals and
-              each IP address with its visits, but not the list of accounts.</li>
+              each IP address with its visits, but not the list of accounts or contact form messages.</li>
             <li><strong>Anyone who visits</strong>, signed in or not, can see totals only, on the Activity page's App
               activity tab: how many sessions and events, which sections, which devices, and how much the AI chat was
               used, plus roughly how many visitors and visits came from each city, region or country over any period
@@ -265,6 +278,8 @@
         <div class="privacy-card">
           <h2 id="retention">How long it is kept</h2>
           <p>IP addresses are stored in full, and visit records do not expire.</p>
+          <p>Contact form messages are deleted 365 days after they were sent, or sooner if the owner deletes
+            them.</p>
           <p>If you delete your account, you have 30 days to change your mind: signing in again restores it. After
             that the account is deleted, together with its sign-in history, devices, password history, saved
             conversations and any Hunter records. Deleting the account also stops Hunter at once, takes anything it

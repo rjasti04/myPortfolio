@@ -46,6 +46,7 @@ Two independently deployable tiers, plus three external dependencies.
        │    batch-flusher           │
        │    pg-fanout               │
        │    account-purger          │
+       │    contact-retention       │
        │    hunter-mail-sync        │
        │    hunter-retention        │
        │    hunter-discovery        │
@@ -117,6 +118,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `batch-flusher` | `kafka_stream.periodic_flusher` | Drain the write buffer on a timer and prune expired SSE replay rings |
 | `pg-fanout` | `kafka_stream.run_pg_fanout` | Hold a `LISTEN` connection for cross-instance SSE relay (no-op unless `ENABLE_PG_FANOUT=true`) |
 | `account-purger` | `auth_service.run_account_purger` | Delete accounts soft-deleted more than 30 days ago, at start and every 24 hours |
+| `contact-retention` | `contact_service.run_contact_retention` | Delete stored contact messages (`contact_messages`) 365 days after they arrived, at start and every 24 hours |
 | `hunter-mail-sync` | `mail_sync.run_mail_sync` | Poll connected mailboxes (Gmail, IMAP, Microsoft Graph) and the SES queue every `HUNTER_MAIL_SYNC_INTERVAL_SECONDS` (300) |
 | `hunter-retention` | `retention.run_retention` | Null mail excerpts and delete spent codes and retired secrets every `HUNTER_RETENTION_INTERVAL_SECONDS` (3600) |
 | `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300), then run the paid keyword search (JSearch, off unless `HUNTER_JOB_SEARCH_API_KEY` and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` are set), the employer match (behind `HUNTER_EMPLOYER_MATCH_ENABLED`) and the LinkedIn enrichment sweep in the same pass; has no switch of its own |
@@ -417,10 +419,18 @@ token would sign the user out mid-session.
 
 ### 6. Contact form
 
-`js/form.js` posts to `https://formsubmit.co/ajax/<CONTACT_EMAIL>` — the only
-third-party endpoint the page actually calls. It carries a honeypot field, a
-10-second timeout, an offline guard, and falls back to a native form POST if the
-AJAX path is unavailable. No backend involvement.
+`js/form.js` posts first to the first-party `POST /contact`
+(`server/routes/contact_routes.py`). The API writes the message to
+`contact_messages` as `pending` and commits it **before** the SMTP send, then
+marks it `sent` or `failed`; the answer (200 or 502) is the send's alone, and a
+database failure is logged without blocking the email. The owner reads, archives
+and deletes the stored messages in the admin-only Inbox tab
+(`/admin/contact`), and `contact-retention` deletes them after 365 days. Only
+when the API is unreachable or answers 502 does the form fall back to
+`https://formsubmit.co/ajax/<CONTACT_EMAIL>` — the only third-party endpoint the
+page calls. It carries a honeypot field (a filled one is answered as success,
+with nothing sent or stored), a 10-second timeout and an offline guard. Without
+JavaScript the form's native POST still goes to FormSubmit.
 
 ### 7. Hunter: scheduled submission and discovery
 

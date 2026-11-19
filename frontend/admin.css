@@ -1330,6 +1330,177 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   border-radius: var(--radius-sm);
 }
 
+/* --- Inbox ------------------------------------------------------------------ */
+
+/* Contact messages: one row per message, separated by hairlines inside the
+   card. Every line wraps, so a long address or a message with no spaces never
+   pushes the page sideways at 320px. */
+.admin-inbox-toolbar {
+  justify-content: flex-end;
+  margin-bottom: var(--space-lg);
+}
+
+.admin-inbox-archived[aria-pressed="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent-mild);
+  background: var(--accent-soft);
+}
+
+.admin-inbox-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-inbox-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--border);
+}
+
+.admin-inbox-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.admin-inbox-item:last-child {
+  padding-bottom: 0;
+}
+
+.admin-inbox-item.is-archived .admin-inbox-name {
+  color: var(--muted);
+}
+
+.admin-inbox-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  min-width: 0;
+}
+
+.admin-inbox-sender {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.admin-inbox-name {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.admin-inbox-email {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.admin-inbox-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.admin-inbox-details {
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.admin-inbox-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  min-height: var(--admin-compact-target);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-inbox-summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-inbox-summary .fas {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.admin-inbox-details[open] .admin-inbox-summary .fas {
+  transform: rotate(90deg);
+}
+
+.admin-inbox-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-inbox-summary-label {
+  flex-shrink: 0;
+}
+
+/* The first line of the message, while it is closed. */
+.admin-inbox-preview {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.admin-inbox-details[open] .admin-inbox-preview {
+  display: none;
+}
+
+.admin-inbox-message {
+  max-width: 72ch;
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-md) var(--space-lg);
+  color: var(--text);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.admin-inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+/* The reply is a link wearing the button: no underline on it. */
+a.admin-btn {
+  text-decoration: none;
+}
+
+.admin-card--inbox .admin-pager--compact {
+  margin-top: var(--space-lg);
+  border-top: 1px solid var(--border);
+}
+
 /* --- Messages --------------------------------------------------------------- */
 
 .admin-empty,

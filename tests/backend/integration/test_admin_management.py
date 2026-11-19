@@ -158,11 +158,19 @@ async def test_an_empty_admin_email_switches_superusers_off_too(async_client, mo
     email = _unique("switched-off")
     headers = await _login(async_client, email)
     await _grant_role(email)
+    # The configured admin's own token, issued while it was the admin.
+    monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", ADMIN_EMAIL)
+    owner = await _admin_headers(async_client)
+    assert (await async_client.get("/api/admin/contact", headers=owner)).status_code == 200
     monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", "")
 
     assert (await async_client.get("/api/auth/me", headers=headers)).json()["role"] == "user"
     assert (await async_client.get("/api/admin/analytics/overview", headers=headers)).status_code == 403
     assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 403
+    # The contact inbox (third parties' messages) fails closed for both: with
+    # no admin configured, not even the former admin's token opens it.
+    assert (await async_client.get("/api/admin/contact", headers=headers)).status_code == 403
+    assert (await async_client.get("/api/admin/contact", headers=owner)).status_code == 403
 
 
 # ---------------------------------------------------------------------------

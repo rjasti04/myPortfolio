@@ -1055,6 +1055,31 @@ the route's dedicated budget of 120 requests per minute per IP
 prefix and outside the general bucket): live tail polls every 3 s and each
 request may scan 5,000 entries.
 
+## Admin contact inbox 🔒
+
+The admin page's Inbox tab (`frontend/js/admin-inbox.js`) reads what visitors
+sent through [`POST /contact`](#post-contact--post-contact--200).
+`server/routes/admin_contact_routes.py` → `server/services/contact_service.py`.
+Every route is tier 1, `require_admin`: the configured admin only, so a
+delegated superuser gets 403 - the rows are third parties' names, addresses and
+messages. A malformed `message_id` is FastAPI's 422; an unknown one is 404
+`{"detail": "Message not found."}`. Each `PATCH` and `DELETE` that finds its
+row writes an [`audit_events`](DATABASE.md#audit_events) row in the same commit
+- `admin_contact_archived`, `admin_contact_unarchived` or
+`admin_contact_deleted` - naming the admin as actor, with IP address, user
+agent and `details = {"contact_id": "<uuid>"}` only (never the name, address or
+message, which the audit log would otherwise outlive). A 404 writes none;
+re-archiving an archived row still writes one.
+
+| Route | Request / response |
+| :--- | :--- |
+| `GET /admin/contact?include_archived=false&limit=50&offset=0` | `include_archived` (default `false`) adds archived rows; `limit` 1–100 (default 50); `offset` ≥ 0. 200 `{total, items: [ContactMessageOut]}`, newest first (`created_at`, then `id`), `total` counting the same filter. `ContactMessageOut` is `{id, name, email, message, status, created_at, delivered_at, archived_at}`, `status` one of `pending`, `sent`, `failed` |
+| `PATCH /admin/contact/{message_id}` | `{archived: bool}` - any other key is 422 (`extra: forbid`). Archiving sets `archived_at` (archiving an archived row keeps its first time); `false` clears it. 200 with the item |
+| `DELETE /admin/contact/{message_id}` | Deletes the row for good. 204; 404 for an unknown id |
+
+Rows are also deleted 365 days after `created_at` by the `contact-retention`
+lifespan task, archived or not.
+
 ## Site theme
 
 The site default theme (ADR-033): the admin's palette and light/dark mode, worn
@@ -1476,7 +1501,7 @@ own failure reasons, `confirmation_missing` among them; the page's label map is
 
 ### `POST /contact` · `POST /contact/` → 200
 
-Delivers one contact-form message to `CONTACT_EMAIL`. Anonymous by necessity —
+Stores one contact-form message and delivers it to `CONTACT_EMAIL`. Anonymous by necessity —
 a stranger reaching out is the point — so the guards are the schema's length
 bounds, the honeypot, and an **hourly** per-IP budget
 (`CONTACT_RATE_LIMIT_PER_HOUR`, default 5), not a login.
@@ -1499,14 +1524,35 @@ bounds, the honeypot, and an **hourly** per-IP budget
 
 A filled honeypot returns the **same 200 and the same body** as a success. A
 bot that is told which field gave it away only learns to leave that field
-alone.
+alone. Nothing is sent and nothing is stored.
+
+Every other submission is written to [`contact_messages`](DATABASE.md#contact_messages)
+as `pending` and **committed before the SMTP send**, so a message the relay
+drops is still in the owner's [inbox](#admin-contact-inbox-). After the send the
+row is marked `sent` (with `delivered_at`) or `failed`. Storage is best-effort
+and never decides the answer:
+
+- If the insert fails, the request rolls back, logs `contact_persist_failed`
+  (the exception's type only - never the name, address or message) and still
+  attempts the email. The cap check and the insert share one bounded wait,
+  `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0 s); a timeout is handled the same way.
+- Storage is capped globally at `CONTACT_STORE_DAILY_CAP` (200) rows created in
+  the last 24 hours. At or above it nothing is stored, `contact_store_capped` is
+  logged (the cap only, nothing personal), the email is still sent and the
+  response is unchanged. This bounds what the anonymous route can write; the
+  per-IP `CONTACT_RATE_LIMIT_PER_HOUR` bounds a single sender.
+- If the status update after the send fails, the row stays `pending` and
+  `contact_status_update_failed` is logged with the row id, `delivered` and the
+  exception type.
+
+No IP address, user agent or session is stored with the message.
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | Delivered — or silently dropped as a honeypot hit |
+| `200` | Delivered (and stored, when the database write succeeded) — or silently dropped as a honeypot hit |
 | `422` | Failed a schema bound |
 | `429` | Hourly budget spent |
-| `502` | SMTP itself failed; **nothing was sent** |
+| `502` | SMTP itself failed; **nothing was sent**. The message is still stored, as `failed`, when the database write succeeded |
 
 `502` is load-bearing: it is the one status `form.js` treats as permission to
 retry against FormSubmit, because it is the only response that proves the
@@ -1565,6 +1611,7 @@ endpoint in the left column exists on the backend.
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
+| `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
 | `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |

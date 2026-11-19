@@ -59,15 +59,16 @@ Two conventions are worth internalising:
 
 ## `main.py`
 
-168 lines. Constructs the app, the middleware stack and the lifespan.
+202 lines. Constructs the app, the middleware stack and the lifespan.
 
-**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules seven
+**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules eight
 background tasks and up to three more:
 
 | Task | Function | Starts |
 | :--- | :--- | :--- |
 | `kafka-consumer`, `batch-flusher`, `pg-fanout` | `kafka_stream` | Always |
 | `account-purger` | `auth_service.run_account_purger` | Always |
+| `contact-retention` | `contact_service.run_contact_retention` | Always: deletes stored contact messages 365 days after they arrived, at start and every 24 hours |
 | `hunter-mail-sync` | `mail_sync.run_mail_sync` | Always |
 | `hunter-retention` | `retention.run_retention` | Always |
 | `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
@@ -210,7 +211,7 @@ matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
 
 ## `models/`
 
-Ten models plus `Base`. `models/__init__.py` importing every one of them is
+Twelve models plus `Base`. `models/__init__.py` importing every one of them is
 **load-bearing, not tidiness**: `alembic/env.py` reads `Base.metadata`, which is
 only populated for models that have been imported. Dropping one as an "unused
 import" makes autogenerate stop seeing that table — and propose dropping it.
@@ -228,6 +229,7 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache, also read (never written) by the `locations` report |
 | `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
 | `SiteThemePreset` | `site_theme_preset` | The admin's saved themes (ADR-033, amended): UUID `id`, `name` (`PRESET_NAME_MAX` 40) and its lower-cased `name_key` (unique, `uq_site_theme_preset_name_key`), `mode`, three colours, `created_at`/`updated_at`, `created_by` `ON DELETE SET NULL`. `PRESET_LIMIT` (24) is enforced by the route. Never read by `GET /theme` |
+| `ContactMessage` | `contact_messages` | The durable contact inbox: UUID `id`, `name`, `email`, `message`, `status` (`CONTACT_STATUSES`: `pending`/`sent`/`failed`), `created_at` (indexed), `delivered_at`, `archived_at`. No IP, user agent, session or user link. Admin-only to read; purged after 365 days |
 
 Hunter's 29 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
@@ -300,6 +302,14 @@ private-use - bidi overrides and zero-width joiners included). `PresetOut` adds
 `id`, `created_at` and `updated_at`, and leaves `created_by` out; `PresetList` is
 `{items, limit}`.
 
+### `contact.py`
+
+`ContactRequest` is `POST /contact`'s body: `name` 1-100 with no CR/LF (it
+reaches the `Subject`), `EmailStr` `email`, `message` 1-5,000, and the `_honey`
+honeypot. The admin inbox adds `ContactMessageOut` (`status` a
+`Literal["pending", "sent", "failed"]`), `ContactMessageList` (`{total, items}`)
+and `ContactArchiveRequest` (`{archived: bool}`, `extra: forbid`).
+
 ### `admin_logs.py`
 
 The Logs tab's response (`docs/API.md` "Admin logs"). `LogItem` (id, timestamp,
@@ -352,6 +362,8 @@ Routers only — no logic, no dependencies beyond wiring.
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
 | `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert. `admin_router` also holds the saved-theme library, `GET`/`POST /admin/theme/presets` and `PUT`/`DELETE /admin/theme/presets/{preset_id}`, each `require_admin`: a case-insensitive name clash or the 24-preset cap is a `409` with `code` `preset_exists` (plus `preset_id`) or `preset_limit`, a duplicate that races past the pre-check is caught at `uq_site_theme_preset_name_key` and answered the same way, writes audit `admin_theme_preset_created` / `_updated` / `_deleted`, and `DELETE` is an idempotent 204. None touches the `site_theme` row |
 | `admin_log_routes.py` | `/admin/logs` | `Admin log monitoring` | `GET /admin/logs`, `require_admin`. Validates the query against fixed patterns for the cursor (`before`) and entry id (`after`), refuses both together (422), and hands the rest to `log_service.get_admin_logs` |
+| `admin_contact_routes.py` | `/admin/contact` | `Admin contact inbox` | `GET /admin/contact` (`include_archived`, `limit` 1-100, `offset`), `PATCH` and `DELETE /admin/contact/{message_id}`, each `require_admin` - a delegated superuser gets 403. Unknown id 404, malformed 422. A `PATCH` or `DELETE` that finds its row writes an `audit_events` row in the same commit (`admin_contact_archived` / `admin_contact_unarchived` / `admin_contact_deleted`, admin as actor, IP and user agent, `details` the `contact_id` only); a 404 writes none. Logic in `contact_service` |
+| `contact_routes.py` | — | `Contact` | `POST /contact` (and `/contact/`), anonymous: honeypot → 200 with nothing sent or stored; otherwise `contact_service.record_pending` (committed before the send), `send_contact_email`, then `record_outcome`. The cap check and insert run under `asyncio.timeout(CONTACT_PERSIST_TIMEOUT_SECONDS)`; a persistence failure or timeout is logged by type (`contact_persist_failed`, `contact_status_update_failed`) and never changes the answer, which the send alone decides (200 or 502) |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 39 paths: `router` (37) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 12 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation` and `PUT /portal-automation/autonomous`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 4 paths, all `require_superuser`: `GET /discovery/status`, `POST /searches/{search_id}/poll-now` (202), and the boards a user follows, `POST /boards` (`board_registry.add_board`) and `PATCH /boards/{board_id}` (`board_registry.set_muted`) |
@@ -368,9 +380,10 @@ declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
 not captured as a UUID; `/sessions/{id}/events/summary` and `/funnel` are
 registered before the paginated `/events` list for the same reason.
 
-`chat_routes.py` and `theme_routes.py` are the routers that also hold handler
+`chat_routes.py`, `theme_routes.py` and `contact_routes.py` are the routers that also hold handler
 bodies — chat's streaming generator, telemetry write and transcript
-persistence; the theme's single-row read, upsert, delete and audit write, and the saved-theme library's CRUD.
+persistence; the theme's single-row read, upsert, delete and audit write, and the saved-theme library's CRUD;
+and the contact form's store-then-send sequence.
 
 ---
 
@@ -518,6 +531,28 @@ returned as `False` rather than raised.
 `WHERE` clause, so another user's conversation is indistinguishable from a
 missing one.
 
+### `contact_service.py` (172 lines)
+
+The durable contact inbox. `record_pending` inserts and commits a `pending`
+row before the send and raises on failure (the route decides that a failed
+write must not stop the email, and bounds the count and insert together with
+`CONTACT_PERSIST_TIMEOUT_SECONDS`, 2.0). It returns `None` and stores nothing
+once `CONTACT_STORE_DAILY_CAP` (200) rows have arrived in the last 24 hours,
+logging `contact_store_capped` with the cap only - a global bound on what the
+anonymous route can write, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`;
+the email still goes. `record_outcome` marks it `sent` with
+`delivered_at`, or `failed`. `list_messages` (newest first, `id` as the
+tiebreak so offset paging never skips or repeats a row, `total` over the same
+filter), `set_archived` (archiving an archived row keeps its first time) and
+`delete_message` back the admin routes; both take an optional `audit` row,
+committed with the change and not written when the id is unknown.
+`purge_old_contact_messages(db, now)`
+deletes rows older than `CONTACT_RETENTION_DAYS` (365), and
+`run_contact_retention` runs it at start and every 24 hours as the
+`contact-retention` lifespan task, logging a failed run by type and retrying
+on the next interval while re-raising cancellation. Nothing here logs a name,
+address or message - only ids, statuses and exception types.
+
 ### `kafka_stream.py` (853 lines)
 
 The ingest pipeline, the SSE registry, and the metrics behind
@@ -606,6 +641,15 @@ own copy), all built on a shared `_send`.
 - `_send` returns `False` rather than raising: the recovery endpoints answer
   identically whether or not an address exists, and surfacing "your mail server
   is down" through that channel would leak which addresses are real.
+
+`send_contact_email` is the exception: it delivers a `POST /contact` message to
+`CONTACT_EMAIL` with the visitor's address as `Reply-To`, escapes the HTML part
+(its body is a stranger's), and its `False` is surfaced as the route's 502. The
+message is stored by `contact_service` before this is called. Its logs carry
+nothing personal: `contact_message_sent` on success; on failure
+`contact_message_send_failed` with `smtp_host`, `error` (the exception type)
+and `smtp_code` (an int or null) - never the sender's address or the
+exception's text.
 
 ### `hunter/` (package)
 

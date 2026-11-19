@@ -340,7 +340,14 @@ const SKIP_DIRS = new Set(["tests"]);
    keyboard shortcuts) took SPA bundles to 491.5 KiB JS and 365.4 KiB CSS.
    Same rule (round up to the next 2 KiB, plus 4 KiB): 496 KiB JS, 370 KiB CSS.
    Hunter (309.4 KiB JS, 59.6 KiB CSS) stays inside { js: 342, css: 60 }. */
-const BUDGETS_KIB = { js: 496, css: 370 };
+/* JS raised 496 -> 506 for the admin contact Inbox tab (2026-11-19,
+   .claude/specs/2026-11-19-review-followups.md R16): admin-inbox.js is ~5.6
+   KiB minified, and the theme-editor split (R6) cost ~1.4 KiB of module
+   overhead in the total. Measured 500.1 KiB. Same rule (round up to the next
+   2 KiB, plus 4 KiB): 506. None of it is on the critical path - the Inbox ships
+   in the staff-only /admin entry - so CRITICAL_BUDGETS_KIB is unchanged. CSS
+   stays inside 370 (measured 368.8). */
+const BUDGETS_KIB = { js: 506, css: 370 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
