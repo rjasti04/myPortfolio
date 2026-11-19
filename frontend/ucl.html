@@ -2756,7 +2756,10 @@
     // STAGE 3 — KNOCKOUT BRACKET
     // ---------------------------------------------------------------------
     function advanceWinner(matchId, team) {
-      if (state.bracketWinner[matchId] === team.name) return;
+      if (state.bracketWinner[matchId] === team.name) {
+        if (matchId === "final") triggerChampionCelebration();
+        return;
+      }
       state.bracketWinner[matchId] = team.name;
 
       validateTree();
@@ -3079,6 +3082,7 @@
     // Settles every remaining tie using weighted randomized simulation.
     function autoFillBracket() {
       const before = decidedCount();
+      const beforeFinalDecided = Boolean(state.bracketWinner.final);
 
       PLAYOFF_TIES.forEach(tie => {
         if (state.playoffWinner[tie.id]) return;
@@ -3097,6 +3101,12 @@
 
       saveStateToLocalStorage();
       renderAllViews();
+
+      // Trigger celebration if the final was decided during this run.
+      if (!beforeFinalDecided && state.bracketWinner.final) {
+        const champ = resolveWinner(calculateMatchesData().final, state.bracketWinner.final);
+        if (champ) triggerChampionCelebration();
+      }
 
       const added = decidedCount() - before;
       if (added > 0) {
@@ -3311,16 +3321,23 @@
     // ---------------------------------------------------------------------
     // CELEBRATION
     // ---------------------------------------------------------------------
+    let celebrationFrameId = null;
+
     function triggerChampionCelebration() {
       const canvas = document.getElementById("celebration-canvas");
       const reduceMotion = typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       showToast("Champion of Europe crowned!", "success");
-      if (reduceMotion) return;
+      if (!canvas || reduceMotion) return;
 
       const ctx = canvas.getContext && canvas.getContext("2d");
       if (!ctx) return;
+
+      if (celebrationFrameId !== null) {
+        cancelAnimationFrame(celebrationFrameId);
+        celebrationFrameId = null;
+      }
 
       canvas.style.display = "block";
       canvas.width = window.innerWidth;
@@ -3345,6 +3362,7 @@
       let framesLeft = 130;
       function frame() {
         if (framesLeft <= 0) {
+          celebrationFrameId = null;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           canvas.style.display = "none";
           return;
@@ -3365,7 +3383,7 @@
           ctx.restore();
         });
 
-        requestAnimationFrame(frame);
+        celebrationFrameId = requestAnimationFrame(frame);
       }
       frame();
     }

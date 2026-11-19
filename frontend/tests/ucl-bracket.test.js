@@ -858,3 +858,172 @@ test("each reorder arrow has its own hit area", () => {
   assert.match(html, /\.reorder-up::after\s*\{\s*inset:\s*-10px -6px -2px/);
   assert.match(html, /\.reorder-down::after\s*\{\s*inset:\s*-2px -6px -10px/);
 });
+
+function stubConfettiEnv(win, { reduceMotion = false } = {}) {
+  let fillRectCalls = 0;
+  let nextRafId = 1;
+  const queued = new Map();
+  const cancelled = [];
+
+  const ctx = {
+    clearRect() {},
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    fillRect() {
+      fillRectCalls++;
+    },
+  };
+
+  Object.defineProperty(win.HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value(type) {
+      return type === "2d" ? ctx : null;
+    },
+  });
+
+  win.matchMedia = (query) => ({
+    matches: reduceMotion && query.includes("prefers-reduced-motion: reduce"),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  });
+
+  win.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    queued.set(id, cb);
+    return id;
+  };
+  win.cancelAnimationFrame = (id) => {
+    cancelled.push(id);
+    queued.delete(id);
+  };
+
+  return {
+    get fillRectCalls() {
+      return fillRectCalls;
+    },
+    get scheduledCount() {
+      return nextRafId - 1;
+    },
+    get cancelled() {
+      return cancelled;
+    },
+    drainFrames(limit = 200) {
+      let steps = 0;
+      while (queued.size > 0 && steps < limit) {
+        const [[id, cb]] = queued.entries();
+        queued.delete(id);
+        cb();
+        steps++;
+      }
+      return steps;
+    },
+  };
+}
+
+test("random fill launches confetti when crowning the champion, and does not repeat when complete", async () => {
+  let confetti;
+  const { window } = await boot("", {
+    beforeParse(win) {
+      confetti = stubConfettiEnv(win);
+    },
+  });
+  const doc = window.document;
+  const click = (el) =>
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  click(doc.getElementById("autofill-btn"));
+
+  const canvas = doc.getElementById("celebration-canvas");
+  assert.equal(canvas.style.display, "block", "confetti canvas became visible");
+  assert.ok(confetti.fillRectCalls > 0, "confetti particles were rendered");
+  assert.equal(confetti.scheduledCount, 1, "animation loop started");
+
+  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) =>
+    t.textContent.trim(),
+  );
+  assert.ok(
+    toasts.some((t) => t.includes("Champion of Europe crowned!")),
+    "champion toast shown on random fill",
+  );
+
+  // Clicking Random Fill again on an already-complete bracket should not fire a second burst.
+  const callsAfterFirst = confetti.fillRectCalls;
+  const rafsAfterFirst = confetti.scheduledCount;
+  click(doc.getElementById("autofill-btn"));
+  assert.equal(confetti.fillRectCalls, callsAfterFirst);
+  assert.equal(confetti.scheduledCount, rafsAfterFirst);
+
+  confetti.drainFrames();
+  assert.equal(canvas.style.display, "none", "canvas hidden once burst finishes");
+});
+
+test("selecting or re-selecting the final winner launches confetti and cancels prior bursts", async () => {
+  let confetti;
+  const { window } = await boot("", {
+    beforeParse(win) {
+      confetti = stubConfettiEnv(win);
+    },
+  });
+  const doc = window.document;
+  const click = (el) =>
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  // Fill up to the semi-finals manually so the final has both clubs.
+  doc
+    .querySelectorAll("#playoff-container .match-card")
+    .forEach((c) => click(c.querySelector(".match-team")));
+  for (const [round, count] of [
+    ["r16", 8],
+    ["qf", 4],
+    ["sf", 2],
+  ]) {
+    for (let i = 1; i <= count; i++) {
+      click(doc.querySelector(`#d-${round}-${i} .match-team`));
+    }
+  }
+
+  const canvas = doc.getElementById("celebration-canvas");
+  assert.equal(confetti.fillRectCalls, 0, "no confetti before the final is picked");
+
+  // First final pick starts burst #1.
+  click(doc.querySelectorAll("#d-final .match-team")[0]);
+  assert.equal(canvas.style.display, "block");
+  assert.equal(confetti.scheduledCount, 1);
+
+  // Re-clicking the already-selected winner restarts confetti cleanly.
+  click(doc.querySelectorAll("#d-final .match-team")[0]);
+  assert.deepEqual(confetti.cancelled, [1]);
+  assert.equal(confetti.scheduledCount, 2);
+
+  // Switching to the other finalist cancels burst #2 and starts burst #3.
+  click(doc.querySelectorAll("#d-final .match-team")[1]);
+  assert.deepEqual(confetti.cancelled, [1, 2]);
+  assert.equal(confetti.scheduledCount, 3);
+
+  confetti.drainFrames();
+  assert.equal(canvas.style.display, "none");
+});
+
+test("reduced motion suppresses UCL confetti while still announcing the champion", async () => {
+  let confetti;
+  const { window } = await boot("", {
+    beforeParse(win) {
+      confetti = stubConfettiEnv(win, { reduceMotion: true });
+    },
+  });
+  const doc = window.document;
+  doc
+    .getElementById("autofill-btn")
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  const canvas = doc.getElementById("celebration-canvas");
+  assert.notEqual(canvas.style.display, "block");
+  assert.equal(confetti.fillRectCalls, 0);
+  const toasts = [...doc.querySelectorAll("#toast-container .toast")].map((t) =>
+    t.textContent.trim(),
+  );
+  assert.ok(toasts.some((t) => t.includes("Champion of Europe crowned!")));
+});

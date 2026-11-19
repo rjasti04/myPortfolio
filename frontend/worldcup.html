@@ -848,13 +848,68 @@
       background-attachment: local, local, scroll, scroll;
     }
 
+    .bracket-stage {
+      position: relative;
+      min-width: 1400px;
+    }
+
     .bracket-layout {
       display: grid;
       grid-template-columns: repeat(9, minmax(0, 1fr));
       gap: 16px;
       align-items: center;
       width: 100%;
-      min-width: 1400px;
+    }
+
+    /* Connector lines are drawn from the cards' measured positions rather than
+       guessed at in CSS, so they stay true at any column width. */
+    .bracket-lines {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+      overflow: visible;
+    }
+
+    .bracket-lines path {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: stroke 0.3s ease;
+    }
+
+    .bracket-lines path.live {
+      stroke: var(--primary);
+      opacity: 0.85;
+    }
+
+    .bracket-lines path.consolation {
+      stroke-dasharray: 4 4;
+      opacity: 0.45;
+    }
+
+    .bracket-lines path.route {
+      stroke: var(--secondary);
+      stroke-width: 3.5;
+      opacity: 1;
+    }
+
+    /* Everything off the hovered route steps back so the path stands out. */
+    .bracket-stage.routing .bracket-lines path:not(.route) {
+      opacity: 0.3;
+    }
+
+    .bracket-stage.routing .match-card {
+      opacity: 0.55;
+      transition: opacity 0.2s ease;
+    }
+
+    .bracket-stage.routing .match-card.on-route {
+      opacity: 1;
     }
 
     .bracket-column {
@@ -885,6 +940,10 @@
       border-color: var(--text-muted);
       box-shadow: var(--shadow-md);
       transform: scale(1.02);
+    }
+
+    .match-card.decided {
+      border-color: rgba(var(--primary-rgb), 0.5);
     }
 
     .match-info-label {
@@ -924,6 +983,11 @@
       background-color: rgba(var(--primary-rgb), 0.08);
       color: var(--text);
       font-weight: 700;
+    }
+
+    .match-team.route {
+      box-shadow: inset 0 0 0 2px var(--secondary);
+      background-color: rgba(var(--primary-rgb), 0.1);
     }
 
     .match-team.winner::after {
@@ -986,9 +1050,6 @@
       text-overflow: ellipsis;
       max-width: 140px;
     }
-
-    /* PATH CONNECTOR LINES (SVG Overlay or CSS border logic)
-       We will use CSS border spacing connectors for simple alignment. */
 
     /* ROUND TABS FOR MOBILE BRACKET */
     .mobile-bracket-tabs {
@@ -1347,6 +1408,7 @@
     }
 
     @media (max-width: 1200px) {
+      .bracket-stage,
       .bracket-layout {
         display: none;
         /* Hide desktop layout on medium/small screens and show mobile round navigation */
@@ -1698,7 +1760,9 @@
 
         <!-- Desktop Double-Sided tree view -->
         <div class="bracket-container" id="desktop-bracket-container">
-          <div class="bracket-layout" id="desktop-bracket-layout">
+          <div class="bracket-stage" id="desktop-bracket-stage">
+            <svg class="bracket-lines" id="bracket-lines" aria-hidden="true" focusable="false"></svg>
+            <div class="bracket-layout" id="desktop-bracket-layout">
 
             <!-- Left R32 (Matches 1-8) -->
             <div class="bracket-column">
@@ -1786,6 +1850,7 @@
               <div id="d-r32-16"></div>
             </div>
 
+            </div>
           </div>
         </div>
       </section>
@@ -2002,6 +2067,7 @@
       // 3. Setup UI Interaction Listeners
       setupThemeToggle();
       setupTabs();
+      setupRouteHighlighting();
       setupUtilityButtons();
       setupDragDropListeners();
       setupSharedBanner();
@@ -2009,6 +2075,12 @@
       // 4. Trigger Layout Renders
       renderAllViews();
       renderSharedBanner();
+
+      let redrawTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(redrawTimer);
+        redrawTimer = setTimeout(() => drawBracketConnectors(), 120);
+      });
     }
 
     function resetToDefaults(showFeedback = true) {
@@ -2532,6 +2604,40 @@
       keepFocus(renderKnockoutBracket);
     }
 
+    // Winner routing through the knockout bracket.
+    const MATCH_FLOW = {
+      "r32-1": { parent: "r16-1", slot: "team1" },
+      "r32-2": { parent: "r16-1", slot: "team2" },
+      "r32-3": { parent: "r16-2", slot: "team1" },
+      "r32-4": { parent: "r16-2", slot: "team2" },
+      "r32-5": { parent: "r16-3", slot: "team1" },
+      "r32-6": { parent: "r16-3", slot: "team2" },
+      "r32-7": { parent: "r16-4", slot: "team1" },
+      "r32-8": { parent: "r16-4", slot: "team2" },
+      "r32-9": { parent: "r16-5", slot: "team1" },
+      "r32-10": { parent: "r16-5", slot: "team2" },
+      "r32-11": { parent: "r16-6", slot: "team1" },
+      "r32-12": { parent: "r16-6", slot: "team2" },
+      "r32-13": { parent: "r16-7", slot: "team1" },
+      "r32-14": { parent: "r16-7", slot: "team2" },
+      "r32-15": { parent: "r16-8", slot: "team1" },
+      "r32-16": { parent: "r16-8", slot: "team2" },
+      "r16-1": { parent: "qf-1", slot: "team1" },
+      "r16-2": { parent: "qf-1", slot: "team2" },
+      "r16-3": { parent: "qf-2", slot: "team1" },
+      "r16-4": { parent: "qf-2", slot: "team2" },
+      "r16-5": { parent: "qf-3", slot: "team1" },
+      "r16-6": { parent: "qf-3", slot: "team2" },
+      "r16-7": { parent: "qf-4", slot: "team1" },
+      "r16-8": { parent: "qf-4", slot: "team2" },
+      "qf-1": { parent: "sf-1", slot: "team1" },
+      "qf-2": { parent: "sf-1", slot: "team2" },
+      "qf-3": { parent: "sf-2", slot: "team1" },
+      "qf-4": { parent: "sf-2", slot: "team2" },
+      "sf-1": { parent: "final", slot: "team1" },
+      "sf-2": { parent: "final", slot: "team2" }
+    };
+
     // RENDERING THE BRACKET VIEWS
     function renderKnockoutBracket() {
       const matches = calculateMatchesData();
@@ -2542,6 +2648,143 @@
 
       // 2. Render Mobile View
       renderMobileBracketView(matches);
+
+      // 3. Draw Connector Lines & Re-apply Route Highlight
+      drawBracketConnectors(matches);
+    }
+
+    // Each feeder card is joined to the tie it unlocks with an elbow: out of
+    // the card's inner edge, across to the halfway point, up or down, and in.
+    // Lines whose feeder already has a winner are drawn in the accent colour,
+    // so a filled path reads as a route rather than isolated cards.
+    function drawBracketConnectors(matches = calculateMatchesData()) {
+      const svg = document.getElementById("bracket-lines");
+      const stage = document.getElementById("desktop-bracket-stage");
+      if (!svg || !stage) return;
+
+      const stageBox = stage.getBoundingClientRect();
+      // The panel is display:none until its tab is open, and hidden elements
+      // measure zero — there is nothing to draw against yet.
+      if (stageBox.width === 0 || stageBox.height === 0) {
+        svg.innerHTML = "";
+        applyRouteHighlight();
+        return;
+      }
+
+      svg.setAttribute("viewBox", `0 0 ${stageBox.width} ${stageBox.height}`);
+
+      const box = id => {
+        const card = document.querySelector(`#d-${id} .match-card`);
+        if (!card) return null;
+        const r = card.getBoundingClientRect();
+        return {
+          left: r.left - stageBox.left,
+          right: r.right - stageBox.left,
+          mid: r.top - stageBox.top + r.height / 2
+        };
+      };
+
+      const leftHalf = new Set([
+        "r32-1", "r32-2", "r32-3", "r32-4", "r32-5", "r32-6", "r32-7", "r32-8",
+        "r16-1", "r16-2", "r16-3", "r16-4",
+        "qf-1", "qf-2",
+        "sf-1"
+      ]);
+      const paths = [];
+
+      Object.keys(MATCH_FLOW).forEach(feederId => {
+        const parentId = MATCH_FLOW[feederId].parent;
+        const from = box(feederId);
+        const to = box(parentId);
+        if (!from || !to) return;
+
+        const goingRight = leftHalf.has(feederId);
+        const startX = goingRight ? from.right : from.left;
+        const endX = goingRight ? to.left : to.right;
+        const midX = (startX + endX) / 2;
+        const winner = getMatchWinner(matches, feederId);
+
+        paths.push(
+          `<path d="M ${startX} ${from.mid} H ${midX} V ${to.mid} H ${endX}"` +
+          `${winner ? ` class="live" data-team="${escapeHtml(winner.name)}"` : ""} />`
+        );
+      });
+
+      // Semi-final losers feed the third-place match with a dashed connector so
+      // hovering a third-place contender still traces its full run.
+      ["sf-1", "sf-2"].forEach(sfId => {
+        const from = box(sfId);
+        const to = box("third-place");
+        if (!from || !to) return;
+
+        const goingRight = leftHalf.has(sfId);
+        const startX = goingRight ? from.right : from.left;
+        const endX = goingRight ? to.left : to.right;
+        const midX = (startX + endX) / 2;
+        const loser = getMatchLoser(matches, sfId);
+        const classes = loser ? "consolation live" : "consolation";
+
+        paths.push(
+          `<path d="M ${startX} ${from.mid} H ${midX} V ${to.mid} H ${endX}"` +
+          ` class="${classes}"${loser ? ` data-team="${escapeHtml(loser.name)}"` : ""} />`
+        );
+      });
+
+      svg.innerHTML = paths.join("");
+      applyRouteHighlight();
+    }
+
+    // Hovering a team lights up the ties it appears in and the edges it won to
+    // get there, so a run through the bracket reads as one path instead of
+    // unrelated cards.
+    let hoveredTeam = null;
+
+    function applyRouteHighlight() {
+      document.querySelectorAll(".match-team.route, .bracket-lines path.route")
+        .forEach(el => el.classList.remove("route"));
+      document.querySelectorAll(".match-card.on-route")
+        .forEach(el => el.classList.remove("on-route"));
+
+      const stage = document.getElementById("desktop-bracket-stage");
+      if (stage) stage.classList.toggle("routing", Boolean(hoveredTeam));
+      if (!hoveredTeam) return;
+
+      document.querySelectorAll(".match-team").forEach(el => {
+        if (el.dataset.team !== hoveredTeam) return;
+        el.classList.add("route");
+        const card = el.closest(".match-card");
+        if (card) card.classList.add("on-route");
+      });
+      document.querySelectorAll(".bracket-lines path").forEach(el => {
+        if (el.dataset.team === hoveredTeam) el.classList.add("route");
+      });
+    }
+
+    function setRouteHighlight(team) {
+      if (hoveredTeam === team) return;
+      hoveredTeam = team;
+      applyRouteHighlight();
+    }
+
+    function setupRouteHighlighting() {
+      const panel = document.getElementById("knockout-tab");
+      if (!panel) return;
+
+      const enter = e => {
+        const row = e.target && e.target.closest ? e.target.closest(".match-team[data-team]") : null;
+        if (row) setRouteHighlight(row.dataset.team);
+      };
+      const leave = e => {
+        const row = e.target && e.target.closest ? e.target.closest(".match-team[data-team]") : null;
+        // Ignore moves that stay inside the same row.
+        if (row && !row.contains(e.relatedTarget)) setRouteHighlight(null);
+      };
+
+      panel.addEventListener("mouseover", enter);
+      panel.addEventListener("mouseout", leave);
+      // Keyboard users get the same view when a row takes focus.
+      panel.addEventListener("focusin", enter);
+      panel.addEventListener("focusout", leave);
     }
 
     // Render individual Match Cards inside their designated Desktop grid slots
@@ -2559,6 +2802,7 @@
     function createMatchCardHtml(matchId, matchData) {
       const card = document.createElement("div");
       card.className = "match-card";
+      if (state.bracketWinner[matchId]) card.classList.add("decided");
 
       const label = matchId.toUpperCase().replace("-", " ");
       const matchLabelText = getFriendlyMatchLabel(matchId);
@@ -2578,18 +2822,19 @@
         }
 
         const isWinner = state.bracketWinner[matchId] === team.name;
-        row.className = `match-team ${isWinner ? "winner" : ""}`;
+        row.className = `match-team${isWinner ? " winner" : ""}`;
         row.setAttribute("tabindex", "0");
         // The pick was shown by a CSS class alone (WCAG 4.1.2); the same
         // role and state /ucl's rows carry.
         row.setAttribute("role", "button");
         row.setAttribute("aria-pressed", String(isWinner));
+        row.dataset.team = team.name;
         row.dataset.focusKey = `pick:${matchId}:${team.code}`;
         row.setAttribute("aria-label", `Match ${label}: pick ${team.name} to go through`);
 
         row.innerHTML = `
           <img class="match-team-flag" src="${getFlagUrl(team.code)}" alt="" onerror="this.style.display='none'">
-          <span class="match-team-name">${team.name}</span>
+          <span class="match-team-name" title="${escapeHtml(team.name)}">${escapeHtml(team.name)}</span>
         `;
 
         row.addEventListener("click", () => advanceWinner(matchId, team));
@@ -3255,6 +3500,8 @@
         markSelected(tabBtns, btn);
         panels.forEach(p => p.classList.remove("active"));
         document.getElementById(btn.getAttribute("data-tab")).classList.add("active");
+        // The bracket panel had no dimensions while it was hidden.
+        if (btn.getAttribute("data-tab") === "knockout-tab") drawBracketConnectors();
       }
 
       tabBtns.forEach(btn => btn.addEventListener("click", () => activateStage(btn)));

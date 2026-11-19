@@ -470,3 +470,175 @@ test("each reorder arrow has its own hit area", () => {
   assert.match(html, /\.reorder-up::after\s*\{[^}]*bottom:\s*-3px/);
   assert.match(html, /\.reorder-down::after\s*\{[^}]*top:\s*-3px/);
 });
+
+test("hovering or focusing a team lights its route across the bracket and clears on leave", async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const click = (el) =>
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  click(doc.getElementById("autofill-btn"));
+
+  const champion = doc
+    .querySelector("#d-podium .podium-item.gold .podium-team-name")
+    .textContent.trim();
+
+  const row = [...doc.querySelectorAll('[id^="d-r32-"] .match-team')].find(
+    (el) => el.dataset.team === champion,
+  );
+  assert.ok(row, "the champion appears in its round-of-32 tie with data-team");
+
+  row.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+
+  const lit = [...doc.querySelectorAll("#desktop-bracket-stage .match-team.route")].map(
+    (el) => el.dataset.team,
+  );
+  assert.equal(new Set(lit).size, 1, "only the hovered team is lit");
+  assert.equal(lit[0], champion);
+  assert.equal(
+    lit.length,
+    5,
+    "expected R32, R16, QF, SF and Final rows on desktop to light up",
+  );
+  assert.equal(
+    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
+    true,
+  );
+  assert.equal(
+    doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length,
+    5,
+  );
+
+  row.dispatchEvent(
+    new window.MouseEvent("mouseout", {
+      bubbles: true,
+      relatedTarget: doc.body,
+    }),
+  );
+  assert.equal(doc.querySelectorAll(".match-team.route").length, 0, "route cleared");
+  assert.equal(doc.querySelectorAll(".match-card.on-route").length, 0);
+  assert.equal(
+    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
+    false,
+  );
+
+  // Keyboard focus gets the same route highlight.
+  row.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true }));
+  assert.equal(
+    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
+    true,
+  );
+  assert.equal(
+    doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length,
+    5,
+  );
+
+  row.dispatchEvent(
+    new window.FocusEvent("focusout", {
+      bubbles: true,
+      relatedTarget: doc.body,
+    }),
+  );
+  assert.equal(
+    doc.getElementById("desktop-bracket-stage").classList.contains("routing"),
+    false,
+  );
+});
+
+test("knockout connector lines draw all 32 edges and light both finalist and third-place routes", async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const click = (el) =>
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  click(doc.getElementById("autofill-btn"));
+
+  const stage = doc.getElementById("desktop-bracket-stage");
+  stage.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    right: 1400,
+    bottom: 960,
+    width: 1400,
+    height: 960,
+  });
+
+  // Give every desktop match card non-zero geometry so connector paths draw.
+  const columns = [...doc.querySelectorAll("#desktop-bracket-layout .bracket-column")];
+  columns.forEach((col, colIdx) => {
+    const cards = [...col.querySelectorAll(".match-card")];
+    cards.forEach((card, rowIdx) => {
+      const left = colIdx * 150 + 10;
+      const top = rowIdx * 110 + 20;
+      card.getBoundingClientRect = () => ({
+        left,
+        right: left + 130,
+        top,
+        bottom: top + 80,
+        width: 130,
+        height: 80,
+      });
+    });
+  });
+
+  // Opening the knockout tab triggers drawBracketConnectors().
+  click(doc.querySelector('.tab-btn[data-tab="knockout-tab"]'));
+
+  const allPaths = [...doc.querySelectorAll("#bracket-lines path")];
+  assert.equal(allPaths.length, 32, "30 winner edges + 2 third-place consolation edges");
+  assert.equal(
+    allPaths.filter((p) => p.classList.contains("consolation")).length,
+    2,
+  );
+  assert.equal(
+    allPaths.every((p) => p.classList.contains("live") && p.dataset.team),
+    true,
+    "all 32 edges are live and tagged after a full fill",
+  );
+
+  // Hovering the champion lights its 4 winner edges (R32 -> R16 -> QF -> SF -> Final).
+  const champion = doc
+    .querySelector("#d-podium .podium-item.gold .podium-team-name")
+    .textContent.trim();
+  const finalChampRow = [...doc.querySelectorAll("#d-final .match-team")].find(
+    (el) => el.dataset.team === champion,
+  );
+  finalChampRow.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+
+  const champEdges = [...doc.querySelectorAll("#bracket-lines path.route")];
+  assert.equal(champEdges.length, 4, "champion path spans 4 connector edges");
+  assert.equal(
+    champEdges.every((p) => p.dataset.team === champion && !p.classList.contains("consolation")),
+    true,
+  );
+
+  finalChampRow.dispatchEvent(
+    new window.MouseEvent("mouseout", { bubbles: true, relatedTarget: doc.body }),
+  );
+
+  // Hovering the third-place winner lights its 3 winner edges plus its SF -> 3rd-place consolation edge.
+  const bronze = doc
+    .querySelector("#d-podium .podium-item.bronze .podium-team-name")
+    .textContent.trim();
+  const bronzeRow = [...doc.querySelectorAll("#d-third-place .match-team")].find(
+    (el) => el.dataset.team === bronze,
+  );
+  bronzeRow.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+
+  const bronzeEdges = [...doc.querySelectorAll("#bracket-lines path.route")];
+  assert.equal(bronzeEdges.length, 4, "third-place path spans 4 connector edges");
+  assert.equal(
+    bronzeEdges.every((p) => p.dataset.team === bronze),
+    true,
+  );
+  assert.equal(
+    bronzeEdges.filter((p) => p.classList.contains("consolation")).length,
+    1,
+    "includes the dashed SF -> 3rd-place edge",
+  );
+  assert.equal(
+    doc.querySelectorAll("#desktop-bracket-stage .match-card.on-route").length,
+    5,
+    "R32, R16, QF, SF and Third Place cards stay full opacity",
+  );
+});
