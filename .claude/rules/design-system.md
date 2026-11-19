@@ -114,7 +114,7 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
   consoles (`admin.css`, `hunter.css`) switch dark mode via `body.dark-theme`,
   **never** `[data-theme="dark"]`.
 - Renaming a colour token also edits `clearCustomPalette` in
-  `js/theme-customizer.js`.
+  `js/theme-palette.js`.
 - Changing a token: edit `styles.css`, then Part 1 of `tokens.css` in the same
   change. Adopting a Part 2 proposal: declare it in `styles.css`, replace the
   literals it cites, delete it from Part 2, update the inventory.

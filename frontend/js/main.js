@@ -43,7 +43,7 @@ import { initAppsFilter } from "./apps-filter.js";
 import { initExperienceGroups } from "./experience-groups.js";
 import { initRipple } from "./ripple.js";
 import { initScrollToTop } from "./scroll-to-top.js";
-import { initThemeCustomizer, initHomeThemeShuffle } from "./theme-customizer.js";
+import { initHomeThemeShuffle, watchContrastPreference } from "./theme-palette.js";
 import { loadSiteTheme } from "./site-theme.js";
 import { initHomePortrait } from "./home-portrait.js";
 import { PullToRefresh } from "./swipe-handler.js";
@@ -107,6 +107,25 @@ function loadActivityModule() {
   return activityModulePromise;
 }
 
+// Lazy-load the header palette panel. Only the import is memoised here, so a
+// hover or focus can prefetch it without starting it; the first click is what
+// initialises it (see the #palette-toggle wiring below). The palette engine it
+// sits on - theme-palette.js - stays eager, because first paint needs it.
+let themeCustomizerLoaded = false;
+let themeCustomizerPromise = null;
+
+function loadThemeCustomizer() {
+  if (themeCustomizerLoaded) return themeCustomizerPromise;
+  themeCustomizerLoaded = true;
+  themeCustomizerPromise = loadLazyModule(() => import("./theme-customizer.js"), () => {}).catch(err => {
+    themeCustomizerLoaded = false;
+    themeCustomizerPromise = null;
+    console.warn('Theme customizer failed to load:', err);
+    return null;
+  });
+  return themeCustomizerPromise;
+}
+
 /**
  * Runs one initialiser, reporting rather than propagating a failure.
  *
@@ -141,10 +160,49 @@ document.addEventListener("DOMContentLoaded", () => {
   boot("experienceGroups", initExperienceGroups);
   boot("ripple", initRipple);
   boot("scrollToTop", initScrollToTop);
-  boot("themeCustomizer", initThemeCustomizer);
+  // The palette panel loads on first use. navigation.js opens the dropdown on
+  // the click itself, synchronously; `openNow` then fills it once the module
+  // has landed. Initialised at most once - a prefetch only imports.
+  const paletteToggle = document.getElementById('palette-toggle');
+  if (paletteToggle) {
+    const prefetchThemeCustomizer = () => { void loadThemeCustomizer(); };
+    paletteToggle.addEventListener('pointerenter', prefetchThemeCustomizer, { once: true });
+    paletteToggle.addEventListener('focus', prefetchThemeCustomizer, { once: true });
+
+    let themeCustomizerStarted = false;
+    paletteToggle.addEventListener('click', () => {
+      if (themeCustomizerStarted) return;
+      themeCustomizerStarted = true;
+      // navigation.js has already opened the panel. If it cannot be wired up,
+      // close it rather than leave controls on screen that do nothing.
+      const closeUnwiredPanel = () => {
+        themeCustomizerStarted = false;
+        document.getElementById('theme-customizer-dropdown')?.classList.remove('is-open');
+        paletteToggle.setAttribute('aria-expanded', 'false');
+      };
+      void loadThemeCustomizer().then((module) => {
+        // A failed load clears the latch, so the next click retries it.
+        if (!module) {
+          closeUnwiredPanel();
+          return;
+        }
+        boot("themeCustomizer", () => {
+          try {
+            module.initThemeCustomizer({ openNow: true });
+          } catch (error) {
+            closeUnwiredPanel();
+            throw error;
+          }
+        });
+      });
+    });
+  }
   // The admin's site default theme: fetched after paint, never awaited.
   boot("siteTheme", loadSiteTheme);
   boot("homeThemeShuffle", initHomeThemeShuffle);
+  // Eager, unlike the panel: a saved palette must follow a contrast change
+  // made mid-visit even if the panel is never opened.
+  boot("contrastWatch", watchContrastPreference);
   boot("homePortrait", initHomePortrait);
 
   // Pull-to-refresh, one implementation for the whole site.

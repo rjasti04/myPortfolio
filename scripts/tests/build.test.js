@@ -466,6 +466,54 @@ describe("build: size budget", () => {
       writeFileSync(source, original);
     }
   });
+
+  // The critical path is the precache shell - what every first load fetches.
+  // The totals above cannot see a lazy module turning eager; this line can.
+  const criticalKib = (extension) =>
+    readSw()
+      .precache.filter((url) => url.endsWith(extension))
+      .reduce((total, url) => total + statSync(join(DIST, url.slice(1))).size, 0) / 1024;
+
+  it("holds the critical path to its own budget line", () => {
+    const budgets = parseBudgets("CRITICAL_BUDGETS_KIB");
+    assert.deepEqual(Object.keys(budgets).sort(), ["css", "js"]);
+    for (const [kind, ceiling] of Object.entries(budgets)) {
+      const used = criticalKib(`.${kind}`);
+      assert.ok(used > 0, `no critical-path .${kind} in the precache shell`);
+      assert.ok(used <= ceiling, `critical ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+    }
+  });
+
+  it("fails the build when the critical-path budget is breached, even with the totals intact", () => {
+    const source = join(ROOT, "scripts", "build.mjs");
+    const original = readFileSync(source, "utf8");
+    try {
+      writeFileSync(source, original.replace(/const CRITICAL_BUDGETS_KIB = \{[^}]*\};/, "const CRITICAL_BUDGETS_KIB = { js: 1, css: 1 };"));
+      assert.throws(build, (error) => /Size budget exceeded/.test(String(error.stderr)) && /critical js/.test(String(error.stderr)));
+    } finally {
+      writeFileSync(source, original);
+    }
+  });
+
+  // The palette editor is ~58 KB that most visitors never open. main.js loads
+  // it on the first click of #palette-toggle, so its markup ids must ship in a
+  // lazy chunk and in nothing the first load fetches.
+  it("keeps the theme editor out of the critical path", () => {
+    build();
+    const marker = "theme-customizer-apply";
+    const shellJs = readSw().precache.filter((url) => url.endsWith(".js"));
+    for (const url of shellJs) {
+      assert.ok(
+        !readFileSync(join(DIST, url.slice(1)), "utf8").includes(marker),
+        `${url} is on the critical path and carries the theme editor`,
+      );
+    }
+    const lazy = walk(join(DIST, "assets")).filter(
+      (rel) => rel.endsWith(".js") && !shellJs.includes(`/assets/${rel}`)
+        && readFileSync(join(DIST, "assets", rel), "utf8").includes(marker),
+    );
+    assert.ok(lazy.length > 0, "the theme editor is not in any lazy chunk");
+  });
 });
 
 /* The shipped copies of DOMPurify and marked are copied out of node_modules by

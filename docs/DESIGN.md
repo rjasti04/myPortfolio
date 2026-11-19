@@ -310,7 +310,7 @@ palette takes the wash with it. See
 
 ### Renaming a colour token is a two-file change
 
-`clearCustomPalette()` in `js/theme-customizer.js` holds a literal list of the
+`clearCustomPalette()` in `js/theme-palette.js` holds a literal list of the
 tokens it removes from `body.style`. Rename a token in the stylesheet without
 moving it there and a custom palette will fail to clear — the old property stays
 on `body` permanently.

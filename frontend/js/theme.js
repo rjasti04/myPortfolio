@@ -1,5 +1,5 @@
 import { trackEvent } from "./analytics.js";
-import { readSiteDefault, reapplyCustomTheme, syncThemeColorMeta } from "./theme-customizer.js";
+import { readSiteDefault, reapplyCustomTheme, syncThemeColorMeta } from "./theme-palette.js";
 
 let themeBtn, themeIcon;
 

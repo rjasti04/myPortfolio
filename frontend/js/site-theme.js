@@ -7,7 +7,7 @@
  * outranks this feature. The answer is cached in `localStorage`
  * (`rj_theme_default`), and theme-bootstrap.js paints that cache before first
  * paint on the next visit. Precedence lives in the readers - theme.js for the
- * mode, theme-customizer.js for the palette: the visitor's own `theme` and
+ * mode, theme-palette.js for the palette: the visitor's own `theme` and
  * `rj_theme_palette` win, then this default, then the OS preference and the
  * shipped colours.
  *
@@ -17,7 +17,7 @@
  */
 
 import { API_BASE, isApiConfigured } from "./analytics.js";
-import { SITE_THEME_KEY, getDerivedPalette, isHexColor } from "./theme-customizer.js";
+import { SITE_THEME_KEY, getDerivedPalette, isHexColor } from "./theme-palette.js";
 import { reapplyStoredTheme } from "./theme.js";
 
 const MODES = new Set(["light", "dark"]);

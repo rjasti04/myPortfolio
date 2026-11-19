@@ -81,7 +81,7 @@
         //
         // Taken from the palette rather than from a computed style: this runs
         // before first paint, deliberately, so there may be no resolved value
-        // to read yet. `syncThemeColorMeta()` in theme-customizer.js takes over
+        // to read yet. `syncThemeColorMeta()` in theme-palette.js takes over
         // from here and does read the live one.
         var meta = document.querySelector('meta[name="theme-color"]');
         var accent = modeColors["--accent-fill"];

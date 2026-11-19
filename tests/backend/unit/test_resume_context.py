@@ -75,3 +75,14 @@ def test_no_frontend_framework_is_listed_as_a_stack_entry():
     for line in DEFAULT_SYSTEM_PROMPT.splitlines():
         if line.startswith("- Frontend"):
             assert "Three.js" not in line
+
+
+def test_about_this_site_lists_the_dev_tools_and_public_activity():
+    """The prompt tells the model to deny anything ABOUT_THIS_SITE does not
+    list, so a page missing from it is one the assistant says does not exist.
+    The four Dev Tools and the public App activity report were missing."""
+    from server.config.resume_context import ABOUT_THIS_SITE
+
+    for path in ("/cron", "/crypto", "/json", "/diff"):
+        assert path in ABOUT_THIS_SITE, path
+    assert "visitors by city" in ABOUT_THIS_SITE

@@ -676,3 +676,22 @@ def test_secrets_cannot_be_committed_by_accident(path, ignored):
         ["git", "check-ignore", "--quiet", "--no-index", path], cwd=root, check=False
     )
     assert (result.returncode == 0) is ignored, f"{path}: expected ignored={ignored}"
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_deletes_expired_username_check_buckets(monkeypatch):
+    """20261109-PF2. The anonymous username check keys a bucket per client
+    address; the periodic sweep must delete it once its window has passed,
+    or every address that ever asked stays in memory for the process's life."""
+    from server.middlewares import rate_limit
+
+    limiter = RateLimitMiddleware(app=_downstream, max_requests=1000)
+    assert await _send(limiter, "203.0.113.7", "/auth/username-available") == 200
+    assert "203.0.113.7" in limiter._username_hits
+
+    # Age the bucket past its 60-second window, then force the 1% sweep.
+    limiter._username_hits["203.0.113.7"] = [time.time() - 61]
+    monkeypatch.setattr(rate_limit.random, "random", lambda: 0.0)
+    assert await _send(limiter, "198.51.100.4") == 200
+
+    assert "203.0.113.7" not in limiter._username_hits

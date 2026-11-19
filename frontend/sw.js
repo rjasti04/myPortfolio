@@ -49,6 +49,7 @@ const PRECACHE_URLS = [
   '/js/swipe-handler.js',
   '/js/ripple.js',
   '/js/scroll-to-top.js',
+  '/js/theme-palette.js',
   '/js/theme-customizer.js'
 ];
 

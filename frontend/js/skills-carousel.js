@@ -44,12 +44,32 @@ function initCarouselLogic(carousel, track, slides) {
     dot.className = "skills-carousel-dot";
     dot.setAttribute("role", "tab");
     dot.setAttribute("aria-label", `Show skill group ${i + 1} of ${slides.length}`);
+    // Roving tabindex: the tablist is one Tab stop, and the arrow keys below
+    // move within it. Set here as well as in render() because render() only
+    // runs on the phone layout.
+    dot.tabIndex = i === activeIdx ? 0 : -1;
     dot.addEventListener("click", () => {
       goTo(i);
       restartAutoplay();
     });
     dotsContainer.appendChild(dot);
     return dot;
+  });
+
+  // The tablist keyboard pattern: Left/Right step and wrap, Home/End jump. Each
+  // selects like a click does (restarting autoplay) and focuses the new tab.
+  dotsContainer.addEventListener("keydown", (e) => {
+    const n = slides.length;
+    let target;
+    if (e.key === "ArrowRight") target = activeIdx + 1;
+    else if (e.key === "ArrowLeft") target = activeIdx - 1;
+    else if (e.key === "Home") target = 0;
+    else if (e.key === "End") target = n - 1;
+    else return;
+    e.preventDefault();
+    goTo(target);
+    restartAutoplay();
+    dots[activeIdx].focus();
   });
 
   function render() {
@@ -71,6 +91,7 @@ function initCarouselLogic(carousel, track, slides) {
       const active = i === activeIdx;
       d.classList.toggle("is-active", active);
       d.setAttribute("aria-selected", active ? "true" : "false");
+      d.tabIndex = active ? 0 : -1;
     });
   }
 

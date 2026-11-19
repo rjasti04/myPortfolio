@@ -421,6 +421,14 @@ const BUDGETS_KIB = { js: 496, css: 370 };
    application notes, LinkedIn DM, and cold email review UI took Hunter JS to 338.0 KiB.
    Same rule (round up to next 2 KiB + 4 KiB): 342 KiB JS; CSS stays inside 60. */
 const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
+/* Critical-path ceilings (2026-11-19, .claude/specs/2026-11-19-review-followups.md
+   R9): what every visitor's first load fetches - the precache shell's scripts
+   and stylesheets - measured apart from the SPA+apps totals above. Those
+   totals cannot see a lazy module turning eager, since the bytes only move
+   between chunks; these can. Set at the measurement after the theme editor
+   moved out of the entry (220.2 KiB JS, 226.3 KiB CSS), plus under 2%
+   headroom. */
+const CRITICAL_BUDGETS_KIB = { js: 224, css: 230 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>
@@ -908,10 +916,30 @@ async function main() {
       if (used > ceiling) overspent.push(`${group}${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
     }
   }
+  // The critical path is the precache shell: exactly what every visitor's
+  // first load fetches, derived above from the static-import graph, so the two
+  // cannot drift. The totals above cannot see a lazy module turning eager -
+  // the bytes only move between chunks - and this can.
+  const criticalKiB = async (extension) => {
+    let total = 0;
+    for (const url of shell) {
+      if (url.endsWith(extension)) total += (await stat(join(OUT, url.slice(1)))).size;
+    }
+    return total / 1024;
+  };
+  for (const [kind, ceiling] of Object.entries(CRITICAL_BUDGETS_KIB)) {
+    const used = await criticalKiB(`.${kind}`);
+    const share = ((used / ceiling) * 100).toFixed(0);
+    console.log(
+      `  ${`critical ${kind}`.toUpperCase().padEnd(12)} ${used.toFixed(1).padStart(7)} KiB` +
+      ` of ${ceiling} KiB budget (${share}%)`
+    );
+    if (used > ceiling) overspent.push(`critical ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+  }
   if (overspent.length > 0) {
     throw new Error(
       `Size budget exceeded:\n  ${overspent.join("\n  ")}\n` +
-      "Trim the bundle, or raise BUDGETS_KIB in scripts/build.mjs and say why in the commit."
+      "Trim the bundle, or raise BUDGETS_KIB / CRITICAL_BUDGETS_KIB in scripts/build.mjs and say why in the commit."
     );
   }
 }

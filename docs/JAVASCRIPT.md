@@ -31,11 +31,12 @@ syntax; `frontend/` runs directly in a browser.
      └── js/main.js      ── module entry ──► navigation, theme, form, animations,
                                              hero-title, tilt, terminal/, analytics,
                                              skills-carousel, ripple, scroll-to-top,
-                                             theme-customizer, site-theme, error-handler,
+                                             theme-palette, site-theme, error-handler,
                                              resume-pdf
                                                │
                                                ├─ dynamic ─► chat.js       (first AI interaction)
-                                               └─ dynamic ─► activity.js   (first Activity interaction)
+                                               ├─ dynamic ─► activity.js   (first Activity interaction)
+                                               └─ dynamic ─► theme-customizer.js (first #palette-toggle click)
 ```
 
 `analytics.js` is the hub: it owns `API_BASE`, `apiFetch`, the session and its
@@ -45,7 +46,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (378 lines)
+### `main.js` (436 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -60,8 +61,8 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   `.reveal` element at `opacity: 0` — the contact form, both Apps tiles and the
   About cards as blank space. Failures report through `reportClientError`.
   In order: theme, navigation, contact form, hero title, animations, tilt,
-  terminal, analytics, skills carousel, ripple, scroll-to-top, theme customizer,
-  and both `PullToRefresh` instances — `#ai .ai-content-area` first (it marks
+  terminal, analytics, skills carousel, ripple, scroll-to-top, site theme, home
+  theme shuffle, and both `PullToRefresh` instances — `#ai .ai-content-area` first (it marks
   itself `[data-ptr-scroller]`, which the second one reads), then
   `document.scrollingElement`. Eager because `chat.js` is lazy and a visitor
   landing on `/#ai` can pull before it has loaded.
@@ -76,6 +77,17 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   **import** (not a throwing `init`, and not while `navigator.onLine` is false)
   fires `rj:stale-build`, which shows the update banner; `activity.js` fires the
   same event for the owner panel's chunk.
+- The header palette panel is lazy too. `theme-customizer.js` (~58 KB of panel
+  UI most visitors never open) is no longer imported statically; the palette
+  engine first paint needs stays eager in `theme-palette.js`. The memoised
+  `loadThemeCustomizer()` goes through `loadLazyModule`, so a stale chunk raises
+  `rj:stale-build` like the others, and a failed load clears the memo so the
+  next attempt retries. `pointerenter` or `focus` on `#palette-toggle` prefetches
+  it (import only); the first click loads it and initialises it once, through
+  `boot`, with `initThemeCustomizer({ openNow: true })`, because
+  `navigation.js` has already opened the dropdown on that click. Covered by
+  `theme-customizer-lazy.test.js`; `build.test.js` checks the editor ships in a
+  lazy chunk and in nothing the service worker precaches.
 - Background layer selection: **gone.** `main.js` no longer mounts an animated
   background on any device, so there is no capability gate, no viewport gate and
   no route listener for it, and the two canvas modules that painted it have been
@@ -342,7 +354,7 @@ a cleared tab. A 401 or 403 on any call calls `onDenied`. Nothing from the serve
 reaches markup: names go through `textContent` and `aria-label`, and a colour
 reaches `style` only after `isHexColor` (a preset that fails it is dropped by
 `parsePreset`). Imports `analytics.js`, `auth.js`, `confirm-dialog.js`,
-`utils.js`, `theme-customizer.js` and `admin-ui.js`. Covered by
+`utils.js`, `theme-palette.js` and `admin-ui.js`. Covered by
 `frontend/tests/admin-theme.test.js`.
 
 ### `admin-logs.js` (843 lines)
@@ -1188,7 +1200,7 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
 
 This is also why the anchor id sits on the `<details>` rather than the `<h4>`.
 
-### `skills-carousel.js` (286 lines)
+### `skills-carousel.js` (307 lines)
 
 `initSkillsCarousel()` — a carousel below 640 px and a static grid above.
 Autoplay at 4.5 s, 40 px swipe threshold, dot navigation, paused under
@@ -1201,6 +1213,13 @@ where there is no hover to give — so a reader had no way to stop the slide
 moving under them. `.skills-carousel-pause` sits in a controls row *outside*
 the `role="tablist"` (a pause button is not a tab) and is revealed only where
 autoplay can actually run.
+
+The dots are a proper tablist for the keyboard: a roving tabindex makes the
+selected dot the one Tab stop (`tabIndex` 0, the rest -1, kept in sync by
+`render()` and set at creation because `render()` only runs on the phone
+layout), and a `keydown` listener on the dots container handles ArrowLeft /
+ArrowRight (wrapping) and Home / End, each selecting like a click (restarting
+autoplay) and focusing the new dot. Covered by `skills-carousel.test.js`.
 
 ### `ripple.js` (31 lines)
 
@@ -1249,7 +1268,7 @@ so callers (the command prompt) need not synthesise a click on `#theme-toggle`.
 
 `readThemeMode()` (and `readStoredTheme()` for `isDark`) resolve in this order:
 the saved `theme` key, then the site default's mode from `readSiteDefault()`
-(`theme-customizer.js`), then the OS `prefers-color-scheme`. A visitor's own
+(`theme-palette.js`), then the OS `prefers-color-scheme`. A visitor's own
 choice always wins; the default applies only while no `theme` key exists.
 `reapplyStoredTheme()` re-runs that resolution and repaints, for
 `site-theme.js` to call when the cached default changes.
@@ -1258,7 +1277,7 @@ Both `localStorage` reads guard against storage access errors, defaulting to
 `"light"` (or `false` for `isDark`) when nothing is stored or storage throws.
 Reading storage *throws* where it is blocked, and `initTheme` is the first call in
 `main.js` — an uncaught throw here used to unwind the whole `DOMContentLoaded` handler.
-Calls `syncThemeColorMeta()` from `theme-customizer.js` after
+Calls `syncThemeColorMeta()` from `theme-palette.js` after
 `reapplyCustomTheme`, which covers the plain light/dark flip on the shipped
 colours — the palette paths sync the tag themselves.
 
@@ -1267,43 +1286,49 @@ between `"light"` and `"dark"`, keeping light as the default theme.
 The glyph names the mode in effect (`fas fa-sun` for light, `fas fa-moon` for dark),
 and the button's accessible name and tooltip indicate the current mode and next state.
 
-### `theme-customizer.js` (1,462 lines)
+### `theme-palette.js` (591 lines)
 
-`initThemeCustomizer()`, `reapplyCustomTheme(isDark)`, `randomPalette(hex)`,
-`syncThemeColorMeta(isDark)`.
+The palette engine, loaded eagerly: everything here runs on first paint
+(`theme.js` re-applies the palette, `site-theme.js` derives the admin default,
+the landing view's shuffle rolls one). It was split out of `theme-customizer.js`
+so the ~58 KB panel UI could leave the critical path — esbuild splits by module,
+so a lazy panel needed its own file. Imported by `theme.js`, `site-theme.js`,
+`admin-theme.js`, `admin-theme-library.js`, `main.js` (for
+`initHomeThemeShuffle`) and `theme-customizer.js`.
+
+Exports `DEFAULT_COLORS`, `randomPalette(hex)`, `getDerivedPalette`,
+`generateVariants`, `getContrast`, `SITE_THEME_KEY`, `isHexColor`,
+`readSiteDefault()`, `readSavedPalette()`, `readActivePalette()`,
+`resolveBackgroundHex(isDark)`, `applyPaletteVariables(palette, isDark)`,
+`syncThemeColorMeta(isDark)`, `reapplyCustomTheme(isDark)`,
+`applyRandomTheme()`, `clearCustomPalette()`, the theme library
+(`readThemeLibrary`, `saveTheme`, `deleteTheme`, `THEME_LIBRARY_LIMIT`,
+`THEME_NAME_MAX`), `initHomeThemeShuffle()`, `watchContrastPreference()` (the
+idempotent `prefers-contrast` listener that re-applies a saved palette;
+`main.js` boots it eagerly because the panel is lazy), and the shared-state accessors the
+panel uses: `getUnsavedRawPalette` / `setUnsavedRawPalette` and
+`setActiveContrastUpdater` (so a light/dark flip can refresh an open panel's
+contrast readout without importing the panel).
+
 Derives a full palette from one hex accent (`hexToHsl`, `generateVariants`),
-checks contrast (`getLuminance`, `getContrast`) before applying, writes CSS
-custom properties onto `document.body`, and persists to
-`localStorage.rj_theme_palette`. `clearCustomPalette()` restores the defaults.
+checks contrast (`getLuminance`, `getContrast`), writes CSS custom properties
+onto `document.body`, and reads `localStorage.rj_theme_palette`.
+`clearCustomPalette()` restores the defaults.
 When `prefersHighContrast()` matches `(prefers-contrast: more),
 (prefers-contrast: high)`, `applyPaletteVariables()` skips setting inline
 `--accent-text` and calls `removeProperty("--accent-text")` so stylesheet
 high-contrast ink rules prevail while keeping `--accent-fill` (`A11Y-6`), and
 validates property names and values through `ALLOWED_PALETTE_KEYS` and
-`isSafePaletteValue()`. Inside the panel, `#theme-preview-badge` (`syncPreviewBadge()` against
-`baselineRawPalette`) flags unapplied previews, `#theme-customizer-undo` steps
-back through an `undoStack` (`recordUndoSnapshot(beforeTriple)`, capped at
-`UNDO_STACK_LIMIT = 50`, `syncUndoButton()`, cleared on Apply/Reset/open), Apply/Reset
-storage mutations are `try/catch`-guarded, and `#color-contrast-status`
-(`updateContrastStatus()`, synced on light/dark toggles via
-`activeContrastUpdater`) evaluates live WCAG contrast (`data-contrast="pass"|"warn"`
-at the `4.5:1` threshold against resolved `--bg`).
+`isSafePaletteValue()`.
 
 The site default theme (ADR-033) hangs off this module's exports:
-`getDerivedPalette(primary, secondary, accent)` and `DEFAULT_COLORS` are now
-exported, with `SITE_THEME_KEY` (`"rj_theme_default"`), `isHexColor(value)` (the
-one `^#[0-9a-fA-F]{6}$` check shared with the server) and `readSiteDefault()`,
+`getDerivedPalette(primary, secondary, accent)` and `DEFAULT_COLORS`, with
+`SITE_THEME_KEY` (`"rj_theme_default"`), `isHexColor(value)` (the one `^#[0-9a-fA-F]{6}$` check shared with the server) and `readSiteDefault()`,
 which reads the cache, re-derives the palette from the validated hex and returns
 `{mode, raw, palette}` or null. Every palette read goes through
 `readActivePalette()`: the visitor's `rj_theme_palette`, else the site default,
 else nothing. `reapplyCustomTheme` clears the custom colours when neither
-exists, so removing the default takes effect without a reload. Reset removes the
-visitor's own palette and paints the site default when there is one, with the
-toast "Colors reset to the site default." (else "Colors reset.").
-Every theme chip, built-in or saved, carries a swatch: `paintChip()` writes the
-triple it applies as `--chip-a/b/c`, which the `.preset-btn::before` bar in
-`styles.css` reads. Those are CSSOM writes, which `style-src 'self'` allows
-where a `style` attribute would not be.
+exists, so removing the default takes effect without a reload.
 
 `initHomeThemeShuffle()` wires the wand in the landing view's `.home-socials`
 row. It calls `applyRandomTheme()`, which rolls, derives and paints **without
@@ -1325,23 +1350,13 @@ declared on `body.dark-theme`. The manifest `theme_color` is not a fallback for
 any of this: it is static, read at install time, and only reaches the launch
 splash and the task switcher.
 
-The unsaved roll lives in one module-level `unsavedRawPalette`, and three
-things have to agree about it. The home button sets it. `loadDefaults()` reads
-it *before* localStorage, so opening the panel after a roll shows the roll —
+The unsaved roll lives in one module-level `unsavedRawPalette` here, read and
+written through `getUnsavedRawPalette()` / `setUnsavedRawPalette()`, and three
+things have to agree about it. The home button sets it. The panel's `loadDefaults()`
+reads it *before* localStorage, so opening the panel after a roll shows the roll —
 otherwise Apply would save colours the visitor never saw. And
 `reapplyCustomTheme` prefers it, so flipping light/dark re-derives the roll
 instead of destroying it.
-
-Apply and Reset clear it outright. Closing the panel without applying rolls it
-back to `paletteOnOpen` — a copy taken when the panel opened — rather than to
-the saved palette, and the difference is the whole point: everything done
-*inside* the panel is a preview, so cancel discards it, but a roll made on the
-landing view before the panel was ever opened is not the panel's to throw away.
-Opening the panel to look at a randomised theme and closing it untouched
-therefore leaves the screen exactly as it was. Covered by
-`theme-panel-cancel.test.js`, which drives the real panel because the rollback
-hangs off a MutationObserver watching `is-open` and cannot be reached any other
-way.
 
 `readThemeLibrary()`, `saveTheme(name, raw)`, `deleteTheme(id)` and the
 `THEME_LIBRARY_LIMIT` / `THEME_NAME_MAX` bounds are the saved-theme library,
@@ -1353,17 +1368,6 @@ empty list rather than take the customiser down. Saving under an existing name
 overwrites it rather than adding a second chip, keeping the original id, and
 `saveTheme` returns that id because the panel has to keep pointing at what it
 just wrote. Covered by `theme-library.test.js`.
-
-The panel tracks the saved theme those colours came from (`activeThemeId`, set
-by a chip click and derived from the controls on every open so it survives a
-reload). An edit KEEPS it — that is the point: the chip stays `aria-pressed`,
-gains an `is-edited` dot while the controls hold something the theme does not,
-and the Save field opens prefilled with the name so Enter updates it in place.
-A preset, a roll or a delete drops it, so none of them can overwrite a theme by
-accident, and Apply deliberately writes only `rj_theme_palette` — see the
-saved-themes section of [FRONTEND.md](FRONTEND.md) for why that boundary is
-where it is. Covered by `theme-library-update.test.js`, which drives the real
-panel.
 
 `randomPalette(currentPrimaryHex)` backs both shuffles and is
 exported because it is the one piece here worth testing on its own
@@ -1378,6 +1382,62 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 `hexToHsl`. Like a preset click, a roll made inside the panel is a **preview**:
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
+
+### `theme-customizer.js` (981 lines)
+
+The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
+The palette engine it sits on is `theme-palette.js`; this module re-exports
+that module's 15 public names (`DEFAULT_COLORS`, `randomPalette`,
+`getDerivedPalette`, `SITE_THEME_KEY`, `isHexColor`, `readSiteDefault`,
+`syncThemeColorMeta`, `reapplyCustomTheme`, `applyRandomTheme`, the library
+trio and its two bounds, `initHomeThemeShuffle`) so existing importers keep
+working. `admin.js` and `hunter/hunter.js` still import `initThemeCustomizer`
+statically; `main.js` loads it lazily on the first click of `#palette-toggle`
+and calls it with `{ openNow: true }`. `navigation.js` has already opened the
+dropdown by then, before the panel's MutationObserver was watching, so
+`openNow` takes the open-time snapshot itself (`paletteOnOpen`, so Cancel still
+rolls back to what the panel opened showing) and populates the panel. A click
+that opened and closed it again before the import landed leaves nothing to
+fill. Covered by `theme-customizer-lazy.test.js`.
+
+Apply persists to `localStorage.rj_theme_palette`; Apply/Reset storage
+mutations are `try/catch`-guarded. Inside the panel, `#theme-preview-badge`
+(`syncPreviewBadge()` against `baselineRawPalette`) flags unapplied previews,
+`#theme-customizer-undo` steps back through an `undoStack`
+(`recordUndoSnapshot(beforeTriple)`, capped at `UNDO_STACK_LIMIT = 50`,
+`syncUndoButton()`, cleared on Apply/Reset/open), and `#color-contrast-status`
+(`updateContrastStatus()`, registered through `setActiveContrastUpdater` so
+light/dark toggles resync it) evaluates live WCAG contrast
+(`data-contrast="pass"|"warn"` at the `4.5:1` threshold against resolved `--bg`).
+
+Reset removes the visitor's own palette and paints the site default when there
+is one, with the toast "Colors reset to the site default." (else "Colors reset.").
+Every theme chip, built-in or saved, carries a swatch: `paintChip()` writes the
+triple it applies as `--chip-a/b/c`, which the `.preset-btn::before` bar in
+`styles.css` reads. Those are CSSOM writes, which `style-src 'self'` allows
+where a `style` attribute would not be.
+
+Apply and Reset clear the unsaved roll (`theme-palette.js`) outright. Closing
+the panel without applying rolls it back to `paletteOnOpen` — a copy taken when the panel opened — rather than to
+the saved palette, and the difference is the whole point: everything done
+*inside* the panel is a preview, so cancel discards it, but a roll made on the
+landing view before the panel was ever opened is not the panel's to throw away.
+Opening the panel to look at a randomised theme and closing it untouched
+therefore leaves the screen exactly as it was. Covered by
+`theme-panel-cancel.test.js`, which drives the real panel because the rollback
+hangs off a MutationObserver watching `is-open` and cannot be reached any other
+way.
+
+The panel tracks the saved theme those colours came from (`activeThemeId`, set
+by a chip click and derived from the controls on every open so it survives a
+reload). An edit KEEPS it — that is the point: the chip stays `aria-pressed`,
+gains an `is-edited` dot while the controls hold something the theme does not,
+and the Save field opens prefilled with the name so Enter updates it in place.
+A preset, a roll or a delete drops it, so none of them can overwrite a theme by
+accident, and Apply deliberately writes only `rj_theme_palette` — see the
+saved-themes section of [FRONTEND.md](FRONTEND.md) for why that boundary is
+where it is. Covered by `theme-library-update.test.js`, which drives the real
+panel.
 
 ### `site-theme.js` (106 lines)
 
@@ -3192,8 +3252,8 @@ as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
 | Key | Store | Written by | Holds |
 | :--- | :--- | :--- | :--- |
 | `theme` | localStorage | `theme.js`, inline bootstrap | `"dark"` / `"light"` |
-| `rj_theme_palette` | localStorage | `theme-customizer.js` | Custom accent palette |
-| `rj_theme_default` | localStorage | `site-theme.js` (read by `theme-bootstrap.js`, `theme.js`, `theme-customizer.js`) | The admin's site default theme: `{mode, raw, palette, updated_at}`, ranked below `theme` and `rj_theme_palette` (ADR-033) |
+| `rj_theme_palette` | localStorage | `theme-customizer.js` (read by `theme-palette.js`) | Custom accent palette |
+| `rj_theme_default` | localStorage | `site-theme.js` (read by `theme-bootstrap.js`, `theme.js`, `theme-palette.js`) | The admin's site default theme: `{mode, raw, palette, updated_at}`, ranked below `theme` and `rj_theme_palette` (ADR-033) |
 | `rj_access_token` | localStorage | `auth.js` | JWT access token |
 | `rj_refresh_token` | localStorage | `auth.js` | JWT refresh token |
 | `rj_chat_sessions` | localStorage | `chat.js` | Up to 50 conversations |

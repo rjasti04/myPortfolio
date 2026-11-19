@@ -30,7 +30,7 @@
     <priority>0.6</priority>
     <image:image>
       <image:loc>https://rjasti.com/arcade-preview.png</image:loc>
-      <image:title>Arcade | Four games in vanilla JavaScript</image:title>
+      <image:title>Arcade | Six games in vanilla JavaScript</image:title>
       <image:caption>Preview card for the arcade games page</image:caption>
     </image:image>
   </url>
