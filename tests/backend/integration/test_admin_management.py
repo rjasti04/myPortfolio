@@ -28,6 +28,7 @@ SUPERUSER_ROUTES = {
     "/api/admin/analytics/locations",
     "/api/admin/analytics/llm",
     "/api/admin/analytics/ip-activity",
+    "/api/admin/analytics/errors",
 }
 
 

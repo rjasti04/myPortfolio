@@ -889,6 +889,7 @@ query that eventually times out.
 | `GET /admin/analytics/locations` | Visitors by stored place: `total_visitors` (distinct addresses of anonymous sessions in the window), `located_visitors` (those with a stored country) and `locations`, one `{city, region, country, country_code, visitors, sessions}` row per place ordered by `visitors` (distinct addresses) descending (`limit` 1–100, default 25; it cuts rows, never the two totals). Reads `ip_locations` joined to `user_sessions` on `ip_address` and makes no GeoJS request: only an address already looked up for `ip-activity` has a location, and a stored row with no country counts as not located. Anonymous sessions only (ADR-015); the payload never carries an address. The public twin `/analytics/app/locations` refuses a window under 7 days (`APP_LOCATIONS_MIN_DAYS`, rolling or custom, counted inclusively) with 422; this route takes any window |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
 | `GET /admin/analytics/ip-activity` | One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`, `location` (`{city, region, country, country_code}`, each a string or `null`, or `null` when there is none: looked up server-side from GeoJS for the page's public addresses not yet stored in `ip_locations`, in one batch request with a 3 s timeout; private, loopback and unparseable addresses always get `null`, and a failed lookup gives `null`, never an error). Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `GET /admin/analytics/errors` | Client errors grouped: `total` (every `client_error` event in the window, including those in groups past the cap) and `groups`, at most 50 `{name, message, path, count, sessions, last_seen, stack_head}` rows, one per distinct (`name`, `message`, `path`), ordered by `count` descending then `last_seen` descending. `sessions` is distinct sessions that reported it; `stack_head` comes from the group's newest report. Window parameters only (`days` or `start_date`/`end_date`, as above); no `limit`. No public twin: `/analytics/app/errors` does not exist (404) |
 
 The four aggregates - overview, funnel, locations and llm - are also served at
 `GET /analytics/app/{overview,funnel,locations,llm}` **without authentication**
@@ -901,7 +902,7 @@ twins are thin wrappers that call the same handler: `app_overview` forces
 `APP_LOCATIONS_MIN_DAYS` (7), before the report runs, and otherwise returns the
 same payload. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
-has no such twin. Being public, the twins answer from an in-process cache: each
+and `errors` have no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window
 and `limit` - (at most 64
 answers held), so their figures can be up to 60 s old; errors are never cached.
@@ -941,6 +942,22 @@ total branches all read.
 `chat_routes` has written those rows after every completed stream since the
 telemetry landed, and the chat UI reports per-conversation totals from its own
 metrics frames, so the monthly figure existed only in the table.
+
+`GET /admin/analytics/errors` reads the `client_error` rows of
+`user_activity_events` (written by `error-handler.js` through the ordinary event
+routes) and groups them in one windowed statement served by
+`ix_events_created_type`. Each `event_data` field is visitor-supplied text, so the
+server cuts it **before** grouping - `name` to 100 characters, `message` to 300,
+`path` to 256, `stack_head` to 1000 (`CLIENT_ERROR_CAPS`) - and two reports that
+differ only past a cap are one group; a missing field reads as `""`. Ties after
+`count` and `last_seen` break on name, message and path, so the order is stable.
+An empty window answers `{total: 0, groups: []}`. Errors: 401 without a token,
+403 for a signed-in user who is neither the configured admin nor a superuser
+(and for every caller when `ADMIN_EMAIL` is empty), 422 for an invalid window
+(`days` outside 1–365, a half-given, reversed, future or over-365-day custom
+range). Stack traces and paths are owner diagnostics, not an aggregate, which is
+why the route has no `/analytics/app` twin and the App activity tab neither asks
+for nor draws it.
 
 ## Admin user management 🔒
 
@@ -1542,7 +1559,7 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,locations,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
+| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |

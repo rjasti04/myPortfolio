@@ -380,7 +380,7 @@ Patterns, not a component model: ADR-001 keeps the frontend vanilla, so a
 | Activity | `.act-card, .act-bar` `styles.css:9534` | `--card-bg` | `--radius-lg` - the one content card not on `--radius` | - |
 | Floating panels | `.chat-dialog` `styles.css:8895`, `.ai-container` `styles.css:11306` | `--card-bg` + `--glass-filter`; the chat dialog adds `--glass-sheen` and `--glass-rim`. Since 2026-10-03 `.ai-container` takes no blur ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-3` |
 | Landing frame | `.home-hero` `styles.css:4042` | `--hero-frame-*` | `--radius-2xl` | `--hero-frame-glow` |
-| Admin and privacy | `.admin-card` `admin.css:326`, `.privacy-card` `privacy.css:50` | `--card-bg`; no blur since 2026-10-03 ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-1` |
+| Admin and privacy | `.admin-card` `admin.css:604`, `.privacy-card` `privacy.css:50` | `--card-bg`; no blur since 2026-10-03 ([DESIGN.md](DESIGN.md#liquid-glass)) | - | `--elev-1` |
 
 ### Forms
 

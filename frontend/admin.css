@@ -584,7 +584,8 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
 .admin-combo-item:focus-visible,
 .admin-theme-hex:focus-visible,
 .admin-theme-picker:focus-visible,
-.admin-caveats summary:focus-visible {
+.admin-caveats summary:focus-visible,
+.admin-error-stack summary:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -1215,6 +1216,118 @@ body:not(.dark-theme) .admin-window-btn[aria-pressed="true"] {
   min-width: 0;
   padding-left: var(--space-2xl);
   border-left: 1px solid var(--border);
+}
+
+/* --- Client errors ---------------------------------------------------------- */
+
+/* Every string here is whatever a page POSTed, so any of it can be one
+   unbroken token: each line wraps anywhere, and the stack scrolls inside its
+   own box rather than widening the card past a 320px viewport. */
+.admin-errors {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0 0 var(--space-lg);
+  padding: 0;
+  list-style: none;
+}
+
+.admin-errors:last-child {
+  margin-bottom: 0;
+}
+
+.admin-error {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-error:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.admin-error-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.admin-error-message {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.admin-error-count {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-error-where {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--admin-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.admin-error-facts {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.admin-error-stack {
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+
+.admin-error-stack summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--admin-compact-target);
+  color: var(--accent-text);
+  gap: var(--space-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-error-stack summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-error-stack summary .fas {
+  font-size: var(--text-xs);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.admin-error-stack[open] summary .fas {
+  transform: rotate(90deg);
+}
+
+.admin-error-pre {
+  max-width: 100%;
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-sm) var(--space-md);
+  overflow: auto;
+  color: var(--text);
+  font-family: var(--admin-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
 /* --- Messages --------------------------------------------------------------- */

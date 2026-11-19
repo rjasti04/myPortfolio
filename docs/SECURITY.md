@@ -734,6 +734,16 @@ grants kept but ignored until it is set again.
 The analytics window is capped at 365 days. The date columns are indexed, but
 a year-long window is still a year-long scan of a table that never shrinks.
 
+`GET /admin/analytics/errors` groups visitors' `client_error` events by name,
+message and path, with counts, distinct sessions, last seen and the newest stack
+head. It takes `require_superuser` and has no `/analytics/app` twin: stack traces
+and paths are owner diagnostics, so the App activity tab never fetches or draws
+them. Every field is whatever a page POSTed as an event, so the server caps each
+one (name 100, message 300, path 256, stack head 1000 characters) before
+grouping and returns at most 50 groups, and `admin-overview.js` renders all of
+it through `textContent` - a crafted report can put words on the admin page,
+never markup.
+
 `GET /admin/analytics/ip-activity` is more sensitive than those aggregates. It
 takes `require_superuser` as well, so granting superuser grants sight of every
 visitor's full address, and `/privacy` says so; unlike the aggregates it has no

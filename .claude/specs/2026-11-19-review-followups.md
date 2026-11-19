@@ -2,7 +2,7 @@
 
 **Related Intent**: `.claude/intents/2026-11-19-review-followups.md`
 **Target Audience**: Visitor / Work Sample / Owner (per phase, see intent)
-Status: Approved 2026-11-19 — Phase 1 in progress
+Status: Approved 2026-11-19 — Phase 1 committed (64dd8ba); Phase 2 in progress
 
 Each phase is a separate verification unit. The verifier checks the current phase's
 R-IDs, plus every earlier phase's §6 gates, which must stay green.
@@ -27,8 +27,8 @@ R-IDs, plus every earlier phase's §6 gates, which must stay green.
 ### Phase 2 — Client-error triage
 | ID | Requirement | Deterministic check |
 | :--- | :--- | :--- |
-| R10 | `GET /admin/analytics/errors?days=7\|30\|90` (reusing `_window`), guard `STAFF` (`require_superuser`). It groups `event_type='client_error'` rows in the window by (`name`, `message`, `path`) from `event_data` and returns ≤50 groups sorted by count desc, then `last_seen` desc: `{name, message, path, count, sessions (distinct session_id), last_seen, stack_head (from the newest row)}` plus `total`. Server-side caps: name 100, message 300, path 256, stack_head 1000 chars | pytest: anon → 401; plain user → 403; superuser → 200 with the correct grouping, counts, distinct sessions, ordering and window exclusion; non-error events excluded; over-long fields truncated |
-| R11 | `/admin` Overview shows a "Client errors" card: the top groups as rows (message, name · path, count, sessions, relative last-seen) with a `<details>` revealing `stack_head` in `<pre>`, an empty state, and an error state, following the other Overview cards' idiom. All strings go through `textContent` | `frontend/tests/admin-overview.test.js` new cases: renders groups; a `<img onerror>` payload in `message` stays text (no element created); empty state |
+| R10 | `GET /admin/analytics/errors` with the `/overview` window parameters (`_window` / `_resolve_window`), guard `STAFF` (`require_superuser`). It groups `event_type='client_error'` rows in the window by (`name`, `message`, `path`) from `event_data` and returns ≤50 groups sorted by count desc, then `last_seen` desc: `{name, message, path, count, sessions (distinct session_id), last_seen, stack_head (from the newest row)}` plus `total`. Server-side caps: name 100, message 300, path 256, stack_head 1000 chars | pytest: anon → 401; plain user → 403; superuser → 200 with the correct grouping, counts, distinct sessions, ordering and window exclusion; non-error events excluded; over-long fields truncated |
+| R11 | `/admin` Overview shows a "Client errors" card: the top groups as rows (message, name · path, count, sessions, relative last-seen) with a `<details>` revealing `stack_head` in `<pre>`, an empty state, and an error state, following the other Overview cards' idiom. All strings go through `textContent`. **Staff only:** `admin-overview.js` also renders the public App activity view (`app-activity.js` passes its own `panels`, the `/analytics/app` twins), so the card is driven by an `errors` entry added to the admin `PANELS` list only and renders only when that panel is present. No `/analytics/app/errors` twin exists, and the public view neither fetches nor draws it *(amended 2026-11-19 before Phase 2 dispatch)* | `frontend/tests/admin-overview.test.js` new cases: renders groups; an `<img onerror>` payload in `message` stays text (no element created); empty state; `createOverview` with the public panel list makes no `/errors` request and draws no card |
 
 ### Phase 3 — Durable contact inbox
 | ID | Requirement | Deterministic check |
@@ -66,7 +66,7 @@ R-IDs, plus every earlier phase's §6 gates, which must stay green.
 ## 2. API Contract & Schemas
 | Route | Guard | Request | Response | Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /admin/analytics/errors` | `require_superuser` (STAFF) | `days` ∈ {7,30,90} | `ClientErrorReport{total:int, groups: list[ClientErrorGroup{name,message,path,count,sessions,last_seen:datetime,stack_head}]}` | 401, 403, 422 |
+| `GET /admin/analytics/errors` | `require_superuser` (STAFF) | the `/overview` window: `days` via `_window`, or `start_date`/`end_date` via `_resolve_window` | `ClientErrorReport{total:int, groups: list[ClientErrorGroup{name,message,path,count,sessions,last_seen:datetime,stack_head}]}` | 401, 403, 422 |
 | `POST /contact` | anonymous (unchanged) | unchanged | unchanged | unchanged |
 | `GET /admin/contact` | `require_admin` | `include_archived:bool=False, limit:int[1..100]=50, offset:int≥0` | `ContactMessageList{total, items: list[ContactMessageOut{id,name,email,message,status,created_at,delivered_at,archived_at}]}` | 401, 403 |
 | `PATCH /admin/contact/{id}` | `require_admin` | `{archived: bool}` | `ContactMessageOut` | 401, 403, 404, 422 |

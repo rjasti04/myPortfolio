@@ -226,12 +226,12 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (734 lines)
+### `admin-overview.js` (824 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
-paths, visitors by city and AI usage from the four `/admin/analytics/*` routes,
-open to both staff roles. The Visitors by city card (`visitorsByCityCard`) ranks
+paths, visitors by city, client errors and AI usage from the five
+`/admin/analytics/*` routes, open to both staff roles. The Visitors by city card (`visitorsByCityCard`) ranks
 places by distinct visitors: `placeParts` names a row by its city, else region,
 else country, and puts the rest of the place and the session count in the detail;
 the header reads "X of Y located", and an `.admin-note` says how many visitors
@@ -241,8 +241,19 @@ public twin refuses a window under 7 days with 422; when it does and
 `windowDays(window)` (a rolling window's days, or a custom range counted
 inclusively) is under `MIN_PLACE_WINDOW_DAYS` (7), the card shows the empty state
 "City counts are shown for windows of 7 days or more." rather than a failure
-card with Retry. A 422 over a longer window is still a failure. `panels` swaps the four URLs: `app-activity.js` draws
-the same report in the SPA from their `/analytics/app/*` twins. `eventSeries(rows, days, now)` turns the overview's
+card with Retry. A 422 over a longer window is still a failure. The Client errors card
+(`errorsCard`, staff only) lists `GET /admin/analytics/errors`'s groups five to a
+page with `pager`: each row (`errorRow`) shows the message (or "(no message)"),
+its count, name and path, distinct sessions and last seen, and a `<details>`
+"Stack trace" disclosure with the stack head in a `<pre>` ("No stack was
+recorded." when empty); the meta line is the window's total. No groups gives the
+empty state "No client errors in this window."; a failed fetch gives the usual
+failure card with Retry. Every field is visitor-posted text and goes in through
+`textContent` only. The card is drawn - and its route fetched - only when the
+`panels` passed to `createOverview` carry an `errors` key, which only the admin
+`PANELS` do. `panels` swaps the URLs: `app-activity.js` draws
+the same report in the SPA from the four `/analytics/app/*` twins, with no
+`errors` panel, since that route has no twin. `eventSeries(rows, days, now)` turns the overview's
 `daily_events` into one point per day, zero-filling the days the API omits, and
 past 90 days sums them into weeks counted back from today so a short week is
 never the latest column. The chart is DOM, one tab stop: arrow keys move a

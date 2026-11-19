@@ -51,6 +51,20 @@ describe('Admin overview tab', () => {
       cache_hit_rate: 0.75, mean_latency_ms: 812.4,
       by_model: [{ model_id: 'test-model', turns: 20, input_tokens: 5000, output_tokens: 1800 }],
     },
+    errors: {
+      total: 9,
+      groups: [
+        {
+          name: 'TypeError', message: "Cannot read properties of null (reading 'x')", path: '/#resume',
+          count: 7, sessions: 3, last_seen: new Date(Date.now() - 5 * 60_000).toISOString(),
+          stack_head: 'TypeError: x\n    at render (main.js:1:2)',
+        },
+        {
+          name: 'Error', message: 'Load failed', path: '/', count: 2, sessions: 1,
+          last_seen: new Date().toISOString(), stack_head: '',
+        },
+      ],
+    },
   };
 
   const serveAll = () => (url) => {
@@ -93,7 +107,10 @@ describe('Admin overview tab', () => {
     await overview.load(30);
 
     const titles = [...root.querySelectorAll('.admin-card-title')].map((n) => n.textContent);
-    assert.deepEqual(titles, ['Traffic', 'Devices', 'Event mix', 'Where visitors go', 'Visitors by city', 'AI usage']);
+    assert.deepEqual(
+      titles,
+      ['Traffic', 'Devices', 'Event mix', 'Where visitors go', 'Visitors by city', 'Client errors', 'AI usage']
+    );
     const kpis = Object.fromEntries(
       [...root.querySelectorAll('.admin-kpis .admin-kpi')].map((tile) => [
         tile.querySelector('.admin-kpi-label').textContent,
@@ -127,7 +144,7 @@ describe('Admin overview tab', () => {
     const asked = new URL(calls.find((url) => url.includes('/analytics/overview')));
     assert.equal(asked.searchParams.get('compare'), 'true');
     assert.equal(asked.searchParams.get('days'), '30');
-    // Only the overview compares; the other three panels are unchanged.
+    // Only the overview compares; the other panels are unchanged.
     assert.equal(calls.filter((url) => url.includes('compare=')).length, 1);
   });
 
@@ -377,13 +394,13 @@ describe('Admin overview tab', () => {
     failed.querySelector('button').click();
     await tick();
     assert.equal(root.querySelector('.admin-card--error'), null);
-    assert.equal(calls.filter((url) => url.includes('days=30')).length, 4);
+    assert.equal(calls.filter((url) => url.includes('days=30')).length, 5);
   });
 
   it('asks every panel for the same window', async () => {
     respond = serveAll();
     await overview.load(90);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
     assert.ok(calls.every((url) => url.includes('days=90')));
   });
 
@@ -506,5 +523,118 @@ describe('Admin overview tab', () => {
     assert.equal(pagerPage1.querySelectorAll('button')[1].disabled, false);
     labels = [...eventCard.querySelectorAll('.admin-bar-label')].map((el) => el.textContent);
     assert.deepEqual(labels, ['event_1', 'event_2', 'event_3', 'event_4', 'event_5']);
+  });
+
+  const errorsCard = () =>
+    [...root.querySelectorAll('.admin-card')].find(
+      (node) => node.querySelector('.admin-card-title')?.textContent === 'Client errors'
+    );
+  const serveErrors = (body) => (url) =>
+    url.includes('/analytics/errors') ? ok(body) : serveAll()(url);
+
+  it('lists client error groups with counts, sessions and the window total (R11)', async () => {
+    respond = serveAll();
+    await overview.load(30);
+
+    const asked = calls.find((url) => url.includes('/admin/analytics/errors'));
+    assert.ok(asked, 'the staff mount asks the errors route');
+    assert.equal(new URL(asked).searchParams.get('days'), '30');
+
+    const errors = errorsCard();
+    assert.equal(errors.querySelector('.admin-card-meta').textContent, '9 errors');
+    const rows = [...errors.querySelectorAll('.admin-error')];
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].querySelector('.admin-error-message').textContent, "Cannot read properties of null (reading 'x')");
+    assert.equal(rows[0].querySelector('.admin-error-where').textContent, 'TypeError · /#resume');
+    assert.equal(rows[0].querySelector('.admin-error-count').textContent, '7 occurrences');
+    assert.match(rows[0].querySelector('.admin-error-facts').textContent, /^3 sessions · last seen 5 min ago$/);
+    assert.ok(rows[0].querySelector('.admin-error-facts time[datetime]'));
+    assert.match(rows[1].querySelector('.admin-error-facts').textContent, /^1 session · last seen just now$/);
+
+    const stack = rows[0].querySelector('details.admin-error-stack');
+    assert.equal(stack.open, false, 'the stack starts folded');
+    assert.equal(stack.querySelector('summary').textContent, 'Stack trace');
+    assert.equal(stack.querySelector('pre').textContent, 'TypeError: x\n    at render (main.js:1:2)');
+    assert.equal(rows[1].querySelector('pre'), null, 'no stack, no empty <pre>');
+    assert.match(rows[1].querySelector('details').textContent, /No stack was recorded/);
+  });
+
+  it('keeps an HTML payload in an error group as text (R11)', async () => {
+    const payload = '<img src=x onerror="window.__pwned=1">';
+    respond = serveErrors({
+      total: 1,
+      groups: [{
+        name: '<b>Boom</b>', message: payload, path: '/<script>', count: 1, sessions: 1,
+        last_seen: new Date().toISOString(), stack_head: payload,
+      }],
+    });
+    await overview.load(30);
+
+    const errors = errorsCard();
+    assert.equal(root.querySelector('img'), null, 'no element is created from the payload');
+    assert.equal(root.querySelector('.admin-error b'), null);
+    assert.equal(root.querySelector('.admin-error script'), null);
+    assert.equal(errors.querySelector('.admin-error-message').textContent, payload);
+    assert.equal(errors.querySelector('pre').textContent, payload);
+    assert.equal(errors.querySelector('.admin-error-where').textContent, '<b>Boom</b> · /<script>');
+    assert.equal(dom.window.__pwned, undefined);
+  });
+
+  it('shows an empty state when the window has no client errors (R11)', async () => {
+    respond = serveErrors({ total: 0, groups: [] });
+    await overview.load(30);
+    const errors = errorsCard();
+    assert.equal(errors.querySelector('.admin-error'), null);
+    assert.match(errors.querySelector('.admin-empty').textContent, /No client errors in this window/);
+    assert.equal(errors.querySelector('.admin-card-meta').textContent, '0 errors');
+  });
+
+  it('pages a long error list five groups at a time (R11)', async () => {
+    const groups = Array.from({ length: 12 }, (_, i) => ({
+      name: 'Error', message: `failure ${i + 1}`, path: '/', count: 12 - i, sessions: 1,
+      last_seen: new Date().toISOString(), stack_head: 'Error',
+    }));
+    respond = serveErrors({ total: 78, groups });
+    await overview.load(30);
+    const messages = () => [...errorsCard().querySelectorAll('.admin-error-message')].map((n) => n.textContent);
+    assert.deepEqual(messages(), ['failure 1', 'failure 2', 'failure 3', 'failure 4', 'failure 5']);
+    errorsCard().querySelectorAll('.admin-pager button')[1].click();
+    assert.equal(messages()[0], 'failure 6');
+  });
+
+  it('reports a failed errors panel under its own title, and a 403 hands back (R11)', async () => {
+    respond = (url) => (url.includes('/analytics/errors') ? status(500) : serveAll()(url));
+    await overview.load(30);
+    const failed = root.querySelector('.admin-card--error');
+    assert.equal(failed.querySelector('.admin-card-title').textContent, 'Client errors');
+    assert.ok(failed.querySelector('[role="alert"]'));
+    assert.match(root.textContent, /AI usage/, 'the other panels still paint');
+
+    respond = (url) => (url.includes('/analytics/errors') ? status(403) : serveAll()(url));
+    await overview.load(30);
+    assert.equal(root.textContent, '', 'a refused errors route clears the tab like any other');
+    assert.equal(denied, 1);
+  });
+
+  it('never asks for or draws client errors on the public App activity mount (R11)', async () => {
+    // The shape app-activity.js passes: the four anonymous `/analytics/app` twins.
+    const base = 'http://localhost:8000';
+    const publicPanels = ['overview', 'funnel', 'locations', 'llm'].map((key) => ({
+      key,
+      url: (query) => `${base}/analytics/app/${key}?days=${query}`,
+    }));
+    respond = (url) => {
+      const key = Object.keys(FIXTURES).find((k) => url.includes(`/analytics/app/${k}`));
+      return key ? ok(FIXTURES[key]) : status(404);
+    };
+    root.replaceChildren();
+    const app = createOverview(root, { panels: publicPanels });
+    assert.equal(await app.load(30), true);
+
+    assert.equal(calls.length, 4);
+    assert.equal(calls.some((url) => url.includes('/errors')), false, 'no request to the errors route');
+    assert.equal(errorsCard(), undefined, 'no Client errors card');
+    assert.equal(root.querySelector('.admin-error'), null);
+    assert.equal(root.querySelector('.admin-card--error'), null);
   });
 });

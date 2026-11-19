@@ -426,7 +426,7 @@ const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
    and stylesheets - measured apart from the SPA+apps totals above. Those
    totals cannot see a lazy module turning eager, since the bytes only move
    between chunks; these can. Set at the measurement after the theme editor
-   moved out of the entry (220.2 KiB JS, 226.3 KiB CSS), plus under 2%
+   moved out of the entry (220.7 KiB JS, 226.3 KiB CSS), plus under 2%
    headroom. */
 const CRITICAL_BUDGETS_KIB = { js: 224, css: 230 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);

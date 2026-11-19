@@ -1,6 +1,6 @@
 # Intent: Review Follow-ups — Quick Wins, Lazy Theme Editor, Error Triage, Contact Inbox, 2FA Recovery Codes
 
-Status: Approved 2026-11-19 — Phase 1 in progress
+Status: Approved 2026-11-19 — Phase 1 committed (64dd8ba); Phase 2 in progress
 
 ## Goal
 

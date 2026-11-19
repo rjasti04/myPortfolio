@@ -129,7 +129,7 @@ describe('Admin page', () => {
     }
     assert.match($('admin-role-badge').textContent, /Admin/);
     assert.equal(paths()[0].endsWith('/auth/me'), true);
-    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 4);
+    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 5);
     assert.equal(paths().some((path) => path.endsWith('/ip-activity') || path.endsWith('/admin/users')), false);
     assert.match($('admin-panel-overview').textContent, /Distinct IPs/);
 
@@ -305,7 +305,7 @@ describe('Admin page', () => {
     document.querySelector('.admin-window-btn[data-days="7"]').click();
     await settle();
 
-    assert.equal(calls.filter((url) => url.searchParams.get('days') === '7').length, 4);
+    assert.equal(calls.filter((url) => url.searchParams.get('days') === '7').length, 5);
     assert.equal(document.querySelector('.admin-window-btn[aria-pressed="true"]').dataset.days, '7');
 
     $('admin-tab-visitors').click();
@@ -324,7 +324,7 @@ describe('Admin page', () => {
     $('admin-refresh').click();
     await settle();
     // Only the open tab reloads, and it reloads although its window is unchanged.
-    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 4);
+    assert.equal(paths().filter((path) => path.includes('/admin/analytics/')).length, 5);
     assert.equal(paths().some((path) => path.endsWith('/ip-activity') || path.endsWith('/admin/users')), false);
     assert.equal($('admin-refresh').hasAttribute('aria-busy'), false);
 

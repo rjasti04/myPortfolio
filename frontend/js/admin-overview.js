@@ -4,12 +4,12 @@
  *
  * Reads top to bottom as a report: five headline figures, then events over
  * time beside the device split, then what visitors did and where they are,
- * then what the AI cost.
+ * then the client errors they hit (staff mount only), then what the AI cost.
  * The two charts are DOM, not canvas or a library, for the reason
  * activity-charts.js gives: a few positioned elements, readable by assistive
  * tech, coloured from tokens so every theme and custom palette carries through.
  *
- * The four endpoints keep their own server-side gate (`require_superuser`), so
+ * The admin endpoints keep their own server-side gate (`require_superuser`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
  * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
  * mounts the same report over `panels` of its own, the `/analytics/app` twins,
@@ -33,6 +33,7 @@ import {
   pager,
   skeleton,
   statTile,
+  timeCell,
 } from "./admin-ui.js";
 
 /* Each URL is written out in full rather than built from a variable segment.
@@ -63,6 +64,9 @@ const PANELS = [
   { key: "funnel", url: (query) => `${API_BASE}/admin/analytics/funnel?${toWindowQuery(query)}` },
   { key: "locations", url: (query) => `${API_BASE}/admin/analytics/locations?${toWindowQuery(query)}` },
   { key: "llm", url: (query) => `${API_BASE}/admin/analytics/llm?${toWindowQuery(query)}` },
+  // Staff only: no `/analytics/app` twin exists, and the card is drawn only
+  // when a mount's `panels` carry this key, so App activity never asks.
+  { key: "errors", url: (query) => `${API_BASE}/admin/analytics/errors?${toWindowQuery(query)}` },
 ];
 
 async function fetchPanel({ key, url }, windowParam) {
@@ -466,6 +470,83 @@ function visitorsByCityCard(data) {
   return node;
 }
 
+const plural = (count, noun) => `${formatNumber(count)} ${noun}${Number(count) === 1 ? "" : "s"}`;
+
+/** One error group: what broke, where, how often, and the head of its stack. */
+function errorRow(group) {
+  const row = el("li", "admin-error");
+  const head = el("div", "admin-error-head");
+  head.appendChild(el("p", "admin-error-message", group.message || "(no message)"));
+  const count = el("span", "admin-error-count", formatNumber(group.count));
+  count.appendChild(el("span", "sr-only", Number(group.count) === 1 ? " occurrence" : " occurrences"));
+  head.appendChild(count);
+  row.appendChild(head);
+
+  const where = [group.name, group.path].filter(Boolean).join(" · ");
+  if (where) row.appendChild(el("p", "admin-error-where", where));
+
+  const facts = el("p", "admin-error-facts");
+  facts.append(el("span", "", `${plural(group.sessions, "session")} · last seen `), timeCell(group.last_seen));
+  row.appendChild(facts);
+
+  const stack = el("details", "admin-error-stack");
+  // A flex summary loses the native disclosure marker, so the chevron is it.
+  const toggle = el("summary");
+  toggle.append(icon("chevron-right"), el("span", "", "Stack trace"));
+  stack.appendChild(toggle);
+  stack.appendChild(
+    group.stack_head
+      ? el("pre", "admin-error-pre", group.stack_head)
+      : el("p", "admin-error-facts", "No stack was recorded.")
+  );
+  row.appendChild(stack);
+  return row;
+}
+
+/**
+ * Client errors, grouped by the server (≤50, worst first). Every field is
+ * whatever a page POSTed as an event, so all of it is attacker-controllable
+ * text and reaches the DOM through `textContent` only.
+ */
+function errorsCard(data) {
+  const groups = data.groups || [];
+  const total = Number(data.total) || 0;
+  const { node, body } = card({
+    title: "Client errors",
+    iconName: "triangle-exclamation",
+    className: "admin-card--errors",
+    meta: plural(total, "error"),
+  });
+  if (!groups.length) {
+    body.appendChild(emptyState("No client errors in this window."));
+    return node;
+  }
+  let offset = 0;
+  function paintPage() {
+    body.replaceChildren();
+    const list = el("ol", "admin-errors");
+    groups.slice(offset, offset + CARD_PAGE_SIZE).forEach((group) => list.appendChild(errorRow(group)));
+    body.appendChild(list);
+    if (groups.length > CARD_PAGE_SIZE) {
+      body.appendChild(
+        pager({
+          offset,
+          limit: CARD_PAGE_SIZE,
+          total: groups.length,
+          noun: "errors",
+          compact: true,
+          onChange: (next) => {
+            offset = next;
+            paintPage();
+          },
+        })
+      );
+    }
+  }
+  paintPage();
+  return node;
+}
+
 /** "us.anthropic.claude-haiku-4-5-20251001-v1:0" -> "claude-haiku-4-5-20251001". */
 function modelName(id) {
   return String(id || "unknown")
@@ -570,8 +651,10 @@ export function createOverview(
   }
 
   const retry = () => load(requested);
+  // Asked once: the card exists only on a mount whose panels include it.
+  const showErrors = panels.some((panel) => panel.key === "errors");
 
-  function paint({ overview, funnel, locations, llm }) {
+  function paint({ overview, funnel, locations, llm, errors }) {
     root.replaceChildren();
 
     // --- Headline figures --------------------------------------------------
@@ -688,6 +771,13 @@ export function createOverview(
       behaviour.appendChild(failureCard("Visitors by city", "location-dot", retry));
     }
     root.appendChild(behaviour);
+
+    // --- What broke for them (staff only) ----------------------------------
+    if (showErrors) {
+      root.appendChild(
+        errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry)
+      );
+    }
 
     // --- AI ----------------------------------------------------------------
     if (llm?.data) {
