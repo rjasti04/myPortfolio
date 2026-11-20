@@ -1,9 +1,9 @@
-import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
+import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, regenerateRecoveryCodes, isTwoFactorCode, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
 import { API_BASE } from './analytics.js';
 import { closeAllDropdowns } from './navigation.js';
 import { bindBackdropDismiss, closeModal, openModal } from './modal.js';
 import { confirmAction } from './confirm-dialog.js';
-import { escapeHTML, showToast } from './utils.js';
+import { copyText, escapeHTML, showToast } from './utils.js';
 
 /* What a registration says, whether or not the address already had an
    account. The server gives both the same answer on purpose, so the page
@@ -11,6 +11,8 @@ import { escapeHTML, showToast } from './utils.js';
 export const REGISTER_SENT_MESSAGE =
     'Check your inbox. A new address gets a confirmation link; one that '
     + 'already has an account gets a sign-in reminder instead.';
+
+const TWO_FACTOR_CODE_HINT = 'Enter the 6-digit code from your authenticator, or a recovery code.';
 
 /* A mailed link's token, once. Links carry it in the URL fragment, which the
    inline pre-boot script in index.html lifts into `window.__rjAuthLink` before
@@ -192,6 +194,7 @@ export async function initAuthUI() {
             onClose: () => {
                 modal.classList.add('hidden');
                 resetPasswordVisibility();
+                clearRecoveryCodes();
                 // renderAuthUI rebuilds #nav-auth-container with innerHTML, so
                 // the button that opened the dialog may no longer be in the
                 // document. modal.js would then focus a detached node and
@@ -253,6 +256,69 @@ export async function initAuthUI() {
         if (secretText) secretText.textContent = '';
     }
 
+    /* Recovery codes are shown once: after 2FA is turned on, and after a
+       regenerate. `#2fa-codes` (index.html) is one box moved to whichever
+       panel asked. "I've saved these", closing the dialog and switching panels
+       all empty the live array and the list, so no path leaves the codes in
+       the DOM or in memory. textContent only. */
+    const codesBox = document.getElementById('2fa-codes');
+    const codesList = document.getElementById('2fa-codes-list');
+    const codesStatus = document.getElementById('2fa-codes-status');
+    let recoveryCodes = null;
+    let recoveryAnchor = null;
+    let recoveryDone = null;
+
+    function clearRecoveryCodes() {
+        if (recoveryCodes) recoveryCodes.length = 0;
+        recoveryCodes = recoveryDone = null;
+        if (codesBox) codesBox.hidden = true;
+        codesList?.replaceChildren();
+        if (codesStatus) codesStatus.textContent = '';
+        if (recoveryAnchor) recoveryAnchor.hidden = false;
+        recoveryAnchor = null;
+    }
+
+    /* Swaps `anchor` for the code list until dismissed, then calls `onDone`. */
+    function showRecoveryCodes(anchor, codes, onDone) {
+        clearRecoveryCodes();
+        for (const code of codes) {
+            const item = document.createElement('li');
+            item.append(document.createElement('code'));
+            item.firstChild.textContent = code;
+            codesList.append(item);
+        }
+        recoveryCodes = codes;
+        recoveryAnchor = anchor;
+        recoveryDone = onDone;
+        anchor.hidden = true;
+        anchor.after(codesBox);
+        codesBox.hidden = false;
+        document.getElementById('2fa-codes-title').focus();
+    }
+
+    const codesText = () => `rjasti.com recovery codes. Each works once.\n\n${recoveryCodes.join('\n')}\n`;
+    document.getElementById('2fa-codes-copy')?.addEventListener('click', () => {
+        Promise.resolve().then(() => copyText(codesText())).then(
+            () => { codesStatus.textContent = 'Copied.'; },
+            () => { codesStatus.textContent = 'Couldn\'t copy. Download them or write them down.'; },
+        );
+    });
+    document.getElementById('2fa-codes-download')?.addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([codesText()], { type: 'text/plain' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'rjasti-recovery-codes.txt';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
+    document.getElementById('2fa-codes-done')?.addEventListener('click', () => {
+        const done = recoveryDone;
+        clearRecoveryCodes();
+        done?.();
+    });
+
     window.addEventListener('request-2fa-setup-modal', async () => {
         clearTwoFactorEnrolment();
         openAuthModal('2fa-setup');
@@ -303,7 +369,7 @@ export async function initAuthUI() {
                 closeAuthModal();
             }
         });
-        bindBackdropDismiss(modal, closeAuthModal, { shouldDismiss: () => !authFormIsDirty(modal) });
+        bindBackdropDismiss(modal, closeAuthModal, { shouldDismiss: () => !recoveryCodes && !authFormIsDirty(modal) });
     }
 
     // Tab switching
@@ -348,7 +414,7 @@ export async function initAuthUI() {
             forgotSuccess.textContent = '';
             forgotSuccess.style.display = 'none';
         }
-        const fieldsToClear = ['change-pw-error', 'reset-pw-error', 'delete-account-error', 'magic-link-error', '2fa-verify-error', '2fa-enable-error', '2fa-disable-error', 'sessions-error'];
+        const fieldsToClear = ['change-pw-error', 'reset-pw-error', 'delete-account-error', 'magic-link-error', '2fa-verify-error', '2fa-enable-error', '2fa-disable-error', '2fa-regen-error', 'sessions-error'];
         fieldsToClear.forEach(id => {
             const el = document.getElementById(id);
             if (el) el.textContent = '';
@@ -357,6 +423,7 @@ export async function initAuthUI() {
         // Leaving the setup panel drops the secret with it. The enrolment
         // handler re-populates on its way in.
         if (tabId !== '2fa-setup') clearTwoFactorEnrolment();
+        clearRecoveryCodes();
         const successToHide = ['register-success', 'change-pw-success', 'reset-pw-success', 'delete-account-success', 'magic-link-success', '2fa-enable-success', '2fa-disable-success'];
         successToHide.forEach(id => {
             const el = document.getElementById(id);
@@ -688,10 +755,19 @@ export async function initAuthUI() {
         twoFactorVerifyForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const preAuthToken = document.getElementById('2fa-pre-auth-token-input').value;
-            const code = document.getElementById('2fa-verify-code').value;
+            const codeInput = document.getElementById('2fa-verify-code');
+            const code = codeInput.value.trim();
             const btn = twoFactorVerifyForm.querySelector('button[type="submit"]');
             const originalText = btn.innerHTML;
             const verifyError = document.getElementById('2fa-verify-error');
+            // Checked here, not by the server: a submit spends the pre-auth token.
+            const valid = isTwoFactorCode(code);
+            codeInput.setAttribute('aria-invalid', String(!valid));
+            if (!valid) {
+                if (verifyError) verifyError.textContent = TWO_FACTOR_CODE_HINT;
+                codeInput.focus();
+                return;
+            }
 
             try {
                 btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Verifying...';
@@ -744,7 +820,18 @@ export async function initAuthUI() {
                 if (enableError) enableError.textContent = '';
                 if (enableSuccess) { enableSuccess.textContent = ''; enableSuccess.style.display = 'none'; }
 
-                await enable2FA(currentPassword, code);
+                const result = await enable2FA(currentPassword, code);
+                const codes = result?.recovery_codes;
+                if (Array.isArray(codes) && codes.length) {
+                    // The secret is spent; the codes take its place, once.
+                    // Closing waits for "I've saved these", not a timer.
+                    twoFactorEnableForm.reset();
+                    clearTwoFactorEnrolment();
+                    showToast('Two-factor authentication is on.', 'success');
+                    window.dispatchEvent(new Event('auth-changed'));
+                    showRecoveryCodes(twoFactorEnableForm, codes, closeAuthModal);
+                    return;
+                }
 
                 if (enableSuccess) {
                     enableSuccess.textContent = 'Two-factor authentication is on.';
@@ -778,11 +865,11 @@ export async function initAuthUI() {
     function updateTwoFactorDisableValidation() {
         if (!twoFactorDisablePassword || !twoFactorDisableCode || !twoFactorDisableSubmitBtn) return;
         const hasPw = twoFactorDisablePassword.value.length > 0;
-        const codeReady = /^\d{6}$/.test(twoFactorDisableCode.value.trim());
+        const codeReady = isTwoFactorCode(twoFactorDisableCode.value);
         setSubmitReadiness(
             twoFactorDisableSubmitBtn,
             hasPw && codeReady,
-            !hasPw ? 'Enter your current password.' : 'Enter the 6-digit code from your authenticator.'
+            !hasPw ? 'Enter your current password.' : TWO_FACTOR_CODE_HINT
         );
     }
 
@@ -796,7 +883,9 @@ export async function initAuthUI() {
             const currentPassword = twoFactorDisablePassword.value;
             const code = twoFactorDisableCode.value.trim();
             const btn = twoFactorDisableForm.querySelector('button[type="submit"]');
-            if (blockedBeforeSubmit(btn, twoFactorDisableError, twoFactorDisablePassword)) return;
+            twoFactorDisableCode.setAttribute('aria-invalid', String(!isTwoFactorCode(code)));
+            if (blockedBeforeSubmit(btn, twoFactorDisableError,
+                currentPassword ? twoFactorDisableCode : twoFactorDisablePassword)) return;
             const originalText = btn.innerHTML;
 
             try {
@@ -821,6 +910,51 @@ export async function initAuthUI() {
                 }
             } finally {
                 btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        });
+    }
+
+    // Regenerate recovery codes (manage panel, so 2FA is on). Password plus a
+    // 6-digit authenticator code only: a recovery code cannot mint new ones.
+    const regenWrap = document.getElementById('2fa-regen');
+    const regenToggle = document.getElementById('2fa-regen-toggle');
+    const regenForm = document.getElementById('2fa-regen-form');
+    if (regenWrap && regenToggle && regenForm) {
+        regenToggle.addEventListener('click', () => {
+            const open = regenForm.hidden;
+            regenForm.hidden = !open;
+            regenToggle.setAttribute('aria-expanded', String(open));
+            if (open) document.getElementById('2fa-regen-password')?.focus();
+        });
+        regenForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const password = document.getElementById('2fa-regen-password');
+            const codeInput = document.getElementById('2fa-regen-code');
+            const regenError = document.getElementById('2fa-regen-error');
+            const code = codeInput.value.trim();
+            const bad = !password.value ? password : (/^\d{6}$/.test(code) ? null : codeInput);
+            codeInput.setAttribute('aria-invalid', String(bad === codeInput));
+            if (bad) {
+                regenError.textContent = bad === password
+                    ? 'Enter your current password.'
+                    : 'Enter the 6-digit code from your authenticator.';
+                bad.focus();
+                return;
+            }
+            const btn = regenForm.querySelector('button[type="submit"]');
+            btn.disabled = true;
+            regenError.textContent = '';
+            try {
+                const codes = (await regenerateRecoveryCodes(password.value, code))?.recovery_codes;
+                if (!Array.isArray(codes) || !codes.length) throw new Error('');
+                regenForm.reset();
+                regenForm.hidden = true;
+                regenToggle.setAttribute('aria-expanded', 'false');
+                showRecoveryCodes(regenWrap, codes, () => regenToggle.focus());
+            } catch (err) {
+                regenError.textContent = err.message || 'Couldn\'t make new recovery codes. Try again.';
+            } finally {
                 btn.disabled = false;
             }
         });

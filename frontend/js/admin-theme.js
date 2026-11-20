@@ -20,7 +20,7 @@ import { API_BASE } from "./analytics.js";
 import { authenticatedFetch } from "./auth.js";
 import { confirmAction } from "./confirm-dialog.js";
 import { showToast } from "./utils.js";
-import { DEFAULT_COLORS, getDerivedPalette, isHexColor, randomPalette } from "./theme-customizer.js";
+import { DEFAULT_COLORS, getDerivedPalette, isHexColor, randomPalette } from "./theme-palette.js";
 import { applySiteTheme, parseSiteTheme } from "./site-theme.js";
 import { card, el, failureCard, formatDate, icon, skeleton } from "./admin-ui.js";
 import { createThemeLibrary } from "./admin-theme-library.js";

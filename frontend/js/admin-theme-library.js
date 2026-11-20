@@ -14,7 +14,7 @@ import { API_BASE } from "./analytics.js";
 import { authenticatedFetch } from "./auth.js";
 import { confirmAction } from "./confirm-dialog.js";
 import { showToast } from "./utils.js";
-import { isHexColor } from "./theme-customizer.js";
+import { isHexColor } from "./theme-palette.js";
 import { badge, card, el, emptyState, failureCard, icon, skeleton } from "./admin-ui.js";
 
 const KEYS = ["primary", "secondary", "accent"];

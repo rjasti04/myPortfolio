@@ -1,3 +1,7 @@
+from datetime import datetime
+from typing import Literal, Optional
+from uuid import UUID
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 # Bounds, not ergonomics. POST /contact is unauthenticated by necessity - a
@@ -41,3 +45,32 @@ class ContactRequest(BaseModel):
         if "\n" in value or "\r" in value:
             raise ValueError("must not contain line breaks")
         return value
+
+
+# --- The admin's inbox (GET/PATCH/DELETE /admin/contact) ---------------------
+
+ContactStatus = Literal["pending", "sent", "failed"]
+
+
+class ContactMessageOut(BaseModel):
+    """One stored submission, as the admin's inbox reads it. Admin-only."""
+
+    id: UUID
+    name: str
+    email: str
+    message: str
+    status: ContactStatus
+    created_at: datetime
+    delivered_at: Optional[datetime]
+    archived_at: Optional[datetime]
+
+
+class ContactMessageList(BaseModel):
+    total: int
+    items: list[ContactMessageOut]
+
+
+class ContactArchiveRequest(BaseModel):
+    archived: bool
+
+    model_config = {"extra": "forbid"}

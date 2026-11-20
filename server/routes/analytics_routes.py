@@ -26,6 +26,8 @@ APP_CACHE_TTL_SECONDS). Two twins are narrower than their report: overview's
 never compares, and locations' refuses a window shorter than a week. `ip-activity` takes `require_superuser` too, but has no
 such twin: IP addresses stay on the admin page. `locations` is the one report
 built from them, and it returns places and counts, never an address.
+`errors` is admin-only as well: a visitor's stack traces and paths are
+diagnostics for the owner, not an aggregate for the App activity tab.
 """
 
 import asyncio
@@ -36,7 +38,19 @@ from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import BigInteger, case, cast, desc, func, literal_column, null, select, union_all
+from sqlalchemy import (
+    BigInteger,
+    String,
+    and_,
+    case,
+    cast,
+    desc,
+    func,
+    literal_column,
+    null,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.auth.dependencies import require_superuser
@@ -45,7 +59,13 @@ from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
 from server.models.ip_location import IpLocation as IpLocationRecord
 from server.models.session import UserSession
-from server.schemas.admin import IpActivityItem, IpActivityResponse, VisitorLocationsResponse
+from server.schemas.admin import (
+    ClientErrorGroup,
+    ClientErrorReport,
+    IpActivityItem,
+    IpActivityResponse,
+    VisitorLocationsResponse,
+)
 from server.services import geoip_service
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
@@ -831,6 +851,158 @@ async def ip_activity(
                 last_sign_in_at=sign_ins.get(row.ip_address, (0, None))[1],
                 is_loopback=_is_loopback(row.ip_address),
                 location=locations.get(row.ip_address),
+            )
+            for row in rows
+        ],
+    )
+
+
+# Each field of a client_error report is the visitor's own text. error-handler.js
+# already cuts name and message to these lengths, but nothing stops another
+# caller of POST /events sending more, so the server cuts again - before
+# grouping, so two reports that differ only past a cap are one group.
+CLIENT_ERROR_CAPS = {"name": 100, "message": 300, "path": 256, "stack_head": 1000}
+CLIENT_ERROR_MAX_GROUPS = 50
+
+
+def _error_field(key: str):
+    """`event_data[key]` as capped text, "" when absent. `as_string()` is
+    `->>` on PostgreSQL's JSONB and `JSON_EXTRACT` on the test harness's
+    SQLite, and `substr` and `coalesce` are common to both, so the grouping
+    runs in the database on either."""
+    return func.substr(
+        func.coalesce(UserActivityEvent.event_data[key].as_string(), ""),
+        1,
+        CLIENT_ERROR_CAPS[key],
+        type_=String,
+    )
+
+
+@router.get(
+    "/errors",
+    response_model=ClientErrorReport,
+    summary="Client errors grouped by name, message and path",
+    dependencies=STAFF,
+)
+async def client_errors(
+    days: int = Depends(_window),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+):
+    """The `client_error` events of the window, one group per distinct
+    (name, message, path): how often, from how many sessions, how recently,
+    and the head of the newest report's stack. The CLIENT_ERROR_MAX_GROUPS
+    most frequent, the most recent first among equals.
+
+    One statement, bounded by the window like every report here and served by
+    `ix_events_created_type`. A report writes at most a few rows per page
+    load (MAX_REPORTS_PER_PAGE in `error-handler.js`), and only the capped
+    groups leave the database. No public twin: stack traces and paths stay
+    on the admin page.
+    """
+    since, until, _ = _resolve_window(days, start_date, end_date)
+    in_window = (
+        UserActivityEvent.event_type == "client_error",
+        UserActivityEvent.created_at >= since,
+        UserActivityEvent.created_at <= until,
+    )
+
+    total = await db.scalar(select(func.count(UserActivityEvent.event_id)).where(*in_window)) or 0
+    if not total:
+        return ClientErrorReport(total=0, groups=[])
+
+    reports = (
+        select(
+            _error_field("name").label("name"),
+            _error_field("message").label("message"),
+            _error_field("path").label("path"),
+            _error_field("stack_head").label("stack_head"),
+            UserActivityEvent.session_id,
+            UserActivityEvent.created_at,
+            UserActivityEvent.event_id,
+        )
+        .where(*in_window)
+        .subquery("reports")
+    )
+    key = (reports.c.name, reports.c.message, reports.c.path)
+    groups = (
+        select(
+            *key,
+            func.count().label("hits"),
+            func.count(func.distinct(reports.c.session_id)).label("sessions"),
+            func.max(reports.c.created_at).label("last_seen"),
+        )
+        .group_by(*key)
+        .order_by(desc("hits"), desc("last_seen"), *key)
+        .limit(CLIENT_ERROR_MAX_GROUPS)
+        .subquery("error_groups")
+    )
+    # The newest report of each group, for its stack. Joined to the capped
+    # groups on `created_at == last_seen` first, so only each surviving
+    # group's newest rows are ranked - never every row in the window, which
+    # anyone can inflate through the anonymous event ingest. The ranking then
+    # only breaks a timestamp tie, keeping exactly one row per group.
+    newest = (
+        select(
+            *key,
+            reports.c.stack_head,
+            func.row_number()
+            .over(partition_by=key, order_by=reports.c.event_id.desc())
+            .label("recency"),
+        )
+        .join(
+            groups,
+            and_(
+                reports.c.name == groups.c.name,
+                reports.c.message == groups.c.message,
+                reports.c.path == groups.c.path,
+                reports.c.created_at == groups.c.last_seen,
+            ),
+        )
+        .subquery("newest")
+    )
+    rows = (
+        await db.execute(
+            select(
+                groups.c.name,
+                groups.c.message,
+                groups.c.path,
+                groups.c.hits,
+                groups.c.sessions,
+                groups.c.last_seen,
+                newest.c.stack_head,
+            )
+            .join(
+                newest,
+                and_(
+                    newest.c.name == groups.c.name,
+                    newest.c.message == groups.c.message,
+                    newest.c.path == groups.c.path,
+                    newest.c.recency == 1,
+                ),
+            )
+            .order_by(
+                groups.c.hits.desc(),
+                groups.c.last_seen.desc(),
+                groups.c.name,
+                groups.c.message,
+                groups.c.path,
+            )
+        )
+    ).all()
+
+    return ClientErrorReport(
+        total=total,
+        groups=[
+            ClientErrorGroup(
+                name=row.name,
+                message=row.message,
+                path=row.path,
+                count=row.hits,
+                sessions=row.sessions,
+                last_seen=_as_utc(row.last_seen),
+                stack_head=row.stack_head,
             )
             for row in rows
         ],

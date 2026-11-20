@@ -85,7 +85,7 @@ for the whole site rather than one per client.
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
 | Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **60/min**) | yes |
-| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
+| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/2fa/recovery-codes`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
 | Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
 | Admin logs | `/admin/logs`, `/admin/logs/` | **120/min** (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), outside the general bucket | no (hardcoded) |
@@ -195,9 +195,10 @@ access token.
 | GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) |
 | POST | `/auth/logout` | refresh token in body (🔒 fallback) | End this device's session |
 | POST | `/auth/2fa/setup` | 🔒 | Generate a TOTP secret + QR code |
-| POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required) |
-| POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** code required) |
-| POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in |
+| POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required); returns the recovery codes |
+| POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** a TOTP or recovery code required) |
+| POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in with a TOTP or a recovery code |
+| POST | `/auth/2fa/recovery-codes` | 🔒 | Replace the recovery-code set (password **and** TOTP required) |
 | POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link; a never-verified account gets an account-setup (reset) link instead |
 | POST | `/auth/magic-link/verify` | token in body | Redeem a magic link. **400** for a never-verified account, which it neither signs in nor confirms |
 | POST | `/auth/change-password` | 🔒 | Change password |
@@ -342,9 +343,9 @@ produce. Disable first. Deliberately *not* on the strict auth budget: it guesses
 nothing, and that budget is shared across every path on it, so spending it here
 would starve the `/2fa/enable` call moments later.
 
-### `POST /auth/2fa/enable` → 200
+### `POST /auth/2fa/enable` → 200 `Enable2FAResponse`
 
-`{"current_password": "…", "code": "123456"}`. Confirms the secret handed out by
+`{"current_password": "…", "code": "123456"}` - a TOTP only. Confirms the secret handed out by
 `/2fa/setup` and turns the second factor on. **Both** credentials are required:
 without the password an access token alone could bind an attacker's
 authenticator to an account that had none, locking the owner out rather than
@@ -355,15 +356,26 @@ answers 400 with "locked" in the detail. The code that enables 2FA is spent: it
 cannot sign in within its 30-second step. On success every *other* session is
 revoked and the account owner is emailed. On the strict 5/min auth budget.
 
+```json
+{ "message": "2FA successfully enabled", "recovery_codes": ["abcde-fghjk", "…"] }
+```
+
+`recovery_codes` is the set of ten single-use codes (`xxxxx-xxxxx`, Crockford
+base32), written in the same commit as the flag. This response is the only time
+they are sent; the server keeps an HMAC of each and nothing else
+(`docs/SECURITY.md`, "Recovery codes").
+
 ### `POST /auth/2fa/disable` → 200
 
-`{"current_password": "…", "code": "123456"}`. Clears `totp_secret` and
-`is_totp_enabled`, so the authenticator entry stops working and `/2fa/setup`
+`{"current_password": "…", "code": "123456"}`, where `code` is a six-digit TOTP
+**or** a recovery code (as `/2fa/verify` takes it). Clears `totp_secret` and
+`is_totp_enabled` and deletes the recovery-code set in the same commit, so the authenticator entry stops working and `/2fa/setup`
 becomes available again — this is the only supported way to move to a new
 authenticator. Same credential rules, lockout behaviour, session revocation,
 notification and rate budget as `/2fa/enable`. **400** with "2FA is not enabled"
 when it is already off; that state error does *not* count toward the lockout,
-since it refuses every caller equally.
+since it refuses every caller equally. Disabling with a recovery code also
+sends the used-code notification (0 remaining).
 
 ### `POST /auth/2fa/verify` → 200 `TokenResponseOr2FA`
 
@@ -378,6 +390,17 @@ its step: a replay is **400** `"Invalid 2FA code"` and counts as a wrong code.
 **400** — `"This sign-in attempt has expired. Please log in again."` on replay
 of the pre-auth token.
 
+`code` is a six-digit TOTP **or** a recovery code. Six digits are always
+checked as a TOTP; anything else must be at most 16 raw characters that
+normalise (whitespace and `-` dropped, lowercased, `o`→`0`, `i`/`l`→`1`) to ten
+Crockford base32 characters, else **422** - before the pre-auth token is spent
+or the code tally touched; the body is FastAPI's standard validation detail,
+echoing only the caller's own rejected input. A recovery code shares the code
+tally: a wrong or already-spent one is **400** `"Invalid 2FA code"` and counts,
+and a locked account refuses even a valid one. A code that passes is spent
+(single-use), the sign-in is audited as method `2fa_recovery_code`, and the
+owner is emailed how many codes remain.
+
 An account deleted within the 30-day reactivation window is accepted here
 only when the pre-auth token's `via` claim is `"password"`, and is reactivated
 only once the code passes (`deleted_at` cleared, `is_active` set); a wrong code
@@ -385,6 +408,24 @@ leaves it deleted. A pre-auth token from `POST /auth/magic-link/verify`
 (`via: "magic_link"`), or one with no `via`, cannot reactivate a deleted
 account: **400**, and it stays deleted. An inactive account that was never
 deleted is still refused with **400**. The response shape is unchanged.
+
+### `POST /auth/2fa/recovery-codes` → 200 `RecoveryCodesResponse`
+
+`{"current_password": "…", "code": "123456"}` - a TOTP only: a recovery code is
+**422**, so one leaked code cannot mint a set its holder knows. Deletes the
+account's recovery codes, used or not, and returns a fresh set of ten:
+
+```json
+{ "recovery_codes": ["abcde-fghjk", "…"] }
+```
+
+Same order and tallies as `/2fa/disable` - password (password tally), state,
+code (code tally), mutate, notify. **400** on a wrong password, a wrong code, a
+locked tally, or `"2FA is not enabled"` (which does not count). Every other session
+is revoked, as on enable and disable - a session minted with a leaked code must
+not outlive the set - while the caller's own stays. The response carries
+`Cache-Control: no-store` (so does `/2fa/enable`'s). The owner is emailed that the codes
+were regenerated; the mail carries no code. On the strict 5/min auth budget.
 
 ### `POST /auth/verify-email` → 200
 
@@ -474,8 +515,8 @@ answers **400** "Account is temporarily locked…" - and the route is on the
 strict 5/min auth budget. Neither was true before, so a stolen access token
 could guess at the password about a thousand times a minute.
 
-A wrong current password is a **400** on all four routes that re-check one
-(this, delete-account and 2FA enable/disable), never a 401. `authenticatedFetch`
+A wrong current password is a **400** on all five routes that re-check one
+(this, delete-account, 2FA enable/disable and recovery-code regeneration), never a 401. `authenticatedFetch`
 reads every 401 as an expired bearer, rotates the refresh token and re-sends the
 same body, so a 401 here spent a rotation per typo and, on the 2FA routes,
 counted each typo twice toward the lockout. 403 would be worse: the client
@@ -889,6 +930,7 @@ query that eventually times out.
 | `GET /admin/analytics/locations` | Visitors by stored place: `total_visitors` (distinct addresses of anonymous sessions in the window), `located_visitors` (those with a stored country) and `locations`, one `{city, region, country, country_code, visitors, sessions}` row per place ordered by `visitors` (distinct addresses) descending (`limit` 1–100, default 25; it cuts rows, never the two totals). Reads `ip_locations` joined to `user_sessions` on `ip_address` and makes no GeoJS request: only an address already looked up for `ip-activity` has a location, and a stored row with no country counts as not located. Anonymous sessions only (ADR-015); the payload never carries an address. The public twin `/analytics/app/locations` refuses a window under 7 days (`APP_LOCATIONS_MIN_DAYS`, rolling or custom, counted inclusively) with 422; this route takes any window |
 | `GET /admin/analytics/llm` | Bedrock tokens, cache-hit rate, mean latency, and a per-model breakdown |
 | `GET /admin/analytics/ip-activity` | One row per IP address that opened an anonymous session in the window: `first_seen_at` (all time), `last_seen_at`, `is_new`, `sessions`, `live`, `devices`, `events`, `share`, `sign_ins` (in the window), `last_sign_in_at`, `is_loopback`, `location` (`{city, region, country, country_code}`, each a string or `null`, or `null` when there is none: looked up server-side from GeoJS for the page's public addresses not yet stored in `ip_locations`, in one batch request with a 3 s timeout; private, loopback and unparseable addresses always get `null`, and a failed lookup gives `null`, never an error). Optional `q` (an IP prefix, `[0-9A-Fa-f:.]`, ≤ 64), `sort` (`last_seen` default, `first_seen`, `sessions`, `events`), `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `GET /admin/analytics/errors` | Client errors grouped: `total` (every `client_error` event in the window, including those in groups past the cap) and `groups`, at most 50 `{name, message, path, count, sessions, last_seen, stack_head}` rows, one per distinct (`name`, `message`, `path`), ordered by `count` descending then `last_seen` descending. `sessions` is distinct sessions that reported it; `stack_head` comes from the group's newest report. Window parameters only (`days` or `start_date`/`end_date`, as above); no `limit`. No public twin: `/analytics/app/errors` does not exist (404) |
 
 The four aggregates - overview, funnel, locations and llm - are also served at
 `GET /analytics/app/{overview,funnel,locations,llm}` **without authentication**
@@ -901,7 +943,7 @@ twins are thin wrappers that call the same handler: `app_overview` forces
 `APP_LOCATIONS_MIN_DAYS` (7), before the report runs, and otherwise returns the
 same payload. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
-has no such twin. Being public, the twins answer from an in-process cache: each
+and `errors` have no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window
 and `limit` - (at most 64
 answers held), so their figures can be up to 60 s old; errors are never cached.
@@ -941,6 +983,22 @@ total branches all read.
 `chat_routes` has written those rows after every completed stream since the
 telemetry landed, and the chat UI reports per-conversation totals from its own
 metrics frames, so the monthly figure existed only in the table.
+
+`GET /admin/analytics/errors` reads the `client_error` rows of
+`user_activity_events` (written by `error-handler.js` through the ordinary event
+routes) and groups them in one windowed statement served by
+`ix_events_created_type`. Each `event_data` field is visitor-supplied text, so the
+server cuts it **before** grouping - `name` to 100 characters, `message` to 300,
+`path` to 256, `stack_head` to 1000 (`CLIENT_ERROR_CAPS`) - and two reports that
+differ only past a cap are one group; a missing field reads as `""`. Ties after
+`count` and `last_seen` break on name, message and path, so the order is stable.
+An empty window answers `{total: 0, groups: []}`. Errors: 401 without a token,
+403 for a signed-in user who is neither the configured admin nor a superuser
+(and for every caller when `ADMIN_EMAIL` is empty), 422 for an invalid window
+(`days` outside 1–365, a half-given, reversed, future or over-365-day custom
+range). Stack traces and paths are owner diagnostics, not an aggregate, which is
+why the route has no `/analytics/app` twin and the App activity tab neither asks
+for nor draws it.
 
 ## Admin user management 🔒
 
@@ -1038,6 +1096,31 @@ the route's dedicated budget of 120 requests per minute per IP
 prefix and outside the general bucket): live tail polls every 3 s and each
 request may scan 5,000 entries.
 
+## Admin contact inbox 🔒
+
+The admin page's Inbox tab (`frontend/js/admin-inbox.js`) reads what visitors
+sent through [`POST /contact`](#post-contact--post-contact--200).
+`server/routes/admin_contact_routes.py` → `server/services/contact_service.py`.
+Every route is tier 1, `require_admin`: the configured admin only, so a
+delegated superuser gets 403 - the rows are third parties' names, addresses and
+messages. A malformed `message_id` is FastAPI's 422; an unknown one is 404
+`{"detail": "Message not found."}`. Each `PATCH` and `DELETE` that finds its
+row writes an [`audit_events`](DATABASE.md#audit_events) row in the same commit
+- `admin_contact_archived`, `admin_contact_unarchived` or
+`admin_contact_deleted` - naming the admin as actor, with IP address, user
+agent and `details = {"contact_id": "<uuid>"}` only (never the name, address or
+message, which the audit log would otherwise outlive). A 404 writes none;
+re-archiving an archived row still writes one.
+
+| Route | Request / response |
+| :--- | :--- |
+| `GET /admin/contact?include_archived=false&limit=50&offset=0` | `include_archived` (default `false`) adds archived rows; `limit` 1–100 (default 50); `offset` ≥ 0. 200 `{total, items: [ContactMessageOut]}`, newest first (`created_at`, then `id`), `total` counting the same filter. `ContactMessageOut` is `{id, name, email, message, status, created_at, delivered_at, archived_at}`, `status` one of `pending`, `sent`, `failed` |
+| `PATCH /admin/contact/{message_id}` | `{archived: bool}` - any other key is 422 (`extra: forbid`). Archiving sets `archived_at` (archiving an archived row keeps its first time); `false` clears it. 200 with the item |
+| `DELETE /admin/contact/{message_id}` | Deletes the row for good. 204; 404 for an unknown id |
+
+Rows are also deleted 365 days after `created_at` by the `contact-retention`
+lifespan task, archived or not.
+
 ## Site theme
 
 The site default theme (ADR-033): the admin's palette and light/dark mode, worn
@@ -1128,7 +1211,7 @@ branch on them; the automation ones are tabulated under
 
 | Route | Tier | Returns or changes |
 | :--- | :--- | :--- |
-| `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
+| `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on and is a six-digit TOTP only - a recovery code is 422. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
 | `GET /hunter/vault/accounts` | Staff | Portal accounts without any secret material, plus `operator_access_notice`. Each carries `state` (`pending_creation`, `awaiting_verification`, `active`, `needs_attention`, `locked_out`, `user_managed` or `deletion_requested`; a forgotten account is not listed), `bot_access_enabled`, `status_checks_enabled`, `last_status_check_at` and `next_status_check_at` |
 | `POST /hunter/vault/accounts` → 201 | Staff; **step-up** for `mode: "import"` | `mode: "import"` seals the password given; `"generate"` makes a 20-character one and returns it once as `generated_password`. LinkedIn and Indeed → 422 `unsupported_portal`; a duplicate → 409 `portal_account_exists`, both checked before the grant is spent; then the caller's own rjasti.com password → 422 `password_reuse_refused`. The step-up comes first so that refusal cannot be used to test guesses at the password. A breached import sets `rotation_recommended`. For an email-code vendor (`oracle`, `mygreenhouse`) an import may carry no password: it spends no step-up, seals nothing, and writes an `active` account with `auth_kind: "magic_link"` and bot access **off** - turning that on is the step-up |
 | `POST /hunter/vault/accounts/{id}/rotate` | Staff; **step-up** for `mode: "import"` | Seals a new version and retires the old one, which is purged after 30 days. Rotating to a typed password is held to the same rules as an import |
@@ -1459,7 +1542,7 @@ own failure reasons, `confirmation_missing` among them; the page's label map is
 
 ### `POST /contact` · `POST /contact/` → 200
 
-Delivers one contact-form message to `CONTACT_EMAIL`. Anonymous by necessity —
+Stores one contact-form message and delivers it to `CONTACT_EMAIL`. Anonymous by necessity —
 a stranger reaching out is the point — so the guards are the schema's length
 bounds, the honeypot, and an **hourly** per-IP budget
 (`CONTACT_RATE_LIMIT_PER_HOUR`, default 5), not a login.
@@ -1482,14 +1565,35 @@ bounds, the honeypot, and an **hourly** per-IP budget
 
 A filled honeypot returns the **same 200 and the same body** as a success. A
 bot that is told which field gave it away only learns to leave that field
-alone.
+alone. Nothing is sent and nothing is stored.
+
+Every other submission is written to [`contact_messages`](DATABASE.md#contact_messages)
+as `pending` and **committed before the SMTP send**, so a message the relay
+drops is still in the owner's [inbox](#admin-contact-inbox-). After the send the
+row is marked `sent` (with `delivered_at`) or `failed`. Storage is best-effort
+and never decides the answer:
+
+- If the insert fails, the request rolls back, logs `contact_persist_failed`
+  (the exception's type only - never the name, address or message) and still
+  attempts the email. The cap check and the insert share one bounded wait,
+  `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0 s); a timeout is handled the same way.
+- Storage is capped globally at `CONTACT_STORE_DAILY_CAP` (200) rows created in
+  the last 24 hours. At or above it nothing is stored, `contact_store_capped` is
+  logged (the cap only, nothing personal), the email is still sent and the
+  response is unchanged. This bounds what the anonymous route can write; the
+  per-IP `CONTACT_RATE_LIMIT_PER_HOUR` bounds a single sender.
+- If the status update after the send fails, the row stays `pending` and
+  `contact_status_update_failed` is logged with the row id, `delivered` and the
+  exception type.
+
+No IP address, user agent or session is stored with the message.
 
 | Status | Meaning |
 | :--- | :--- |
-| `200` | Delivered — or silently dropped as a honeypot hit |
+| `200` | Delivered (and stored, when the database write succeeded) — or silently dropped as a honeypot hit |
 | `422` | Failed a schema bound |
 | `429` | Hourly budget spent |
-| `502` | SMTP itself failed; **nothing was sent** |
+| `502` | SMTP itself failed; **nothing was sent**. The message is still stored, as `failed`, when the database write succeeded |
 
 `502` is load-bearing: it is the one status `form.js` treats as permission to
 retry against FormSubmit, because it is the only response that proves the
@@ -1542,12 +1646,13 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,locations,llm}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
+| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
+| `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
 | `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |

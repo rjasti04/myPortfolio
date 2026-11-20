@@ -193,8 +193,8 @@ Two tallies, each `LOCKOUT_THRESHOLD` (5) attempts before it locks for
 
 | Tally | Columns | Counts a wrong… | Cleared by |
 | :--- | :--- | :--- | :--- |
-| **Password** | `failed_login_attempts`, `locked_until` | password at login, and on every route that re-checks one: change-password, delete-account, 2FA enable, 2FA disable | any correct password; a password reset; a completed 2FA sign-in |
-| **Code** | `totp_failed_attempts`, `totp_locked_until` | TOTP code at `/2fa/verify`, 2FA enable and 2FA disable, including a replayed code | a correct, unreplayed code |
+| **Password** | `failed_login_attempts`, `locked_until` | password at login, and on every route that re-checks one: change-password, delete-account, 2FA enable, 2FA disable, recovery-code regeneration | any correct password; a password reset; a completed 2FA sign-in |
+| **Code** | `totp_failed_attempts`, `totp_locked_until` | TOTP code at `/2fa/verify`, 2FA enable, 2FA disable and recovery-code regeneration, including a replayed code; a wrong or already-spent **recovery code** at `/2fa/verify` or 2FA disable | a correct, unreplayed code (TOTP or recovery code) |
 
 **Reserve before verify.** `reserve_attempt` numbers the attempt with an atomic
 `UPDATE … RETURNING` and commits it *before* the credential is checked, and
@@ -277,7 +277,7 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
   it, but with 2FA on the password is only half of that: `authenticate_user`
   answers `requires_2fa` and leaves `deleted_at` and `is_active` as they are,
   and `verify_2fa_login` reactivates the account (`_reactivate`, logged as
-  `account_auto_reactivated`) only after `consume_totp` accepts a code. A wrong
+  `account_auto_reactivated`) only after a code passes (a TOTP or a recovery code). A wrong
   code leaves it deleted. The pre-auth token records where it came from in a
   `via` claim - `"password"` from `authenticate_user`, `"magic_link"` from
   `verify_magic_link` - and `verify_2fa_login` admits a deleted account only
@@ -294,8 +294,63 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
   `/auth/2fa/setup` is deliberately **not**: it guesses nothing, and the budget
   is shared across every path on it, so putting setup there would spend the
   allowance the enable step needs seconds later.
-- Every TOTP code field is bounded to exactly six digits at the schema, so a
-  malformed code is refused before it reaches `pyotp`.
+- Every TOTP-only code field (enable, recovery-code regeneration, Hunter
+  step-up) is bounded to exactly six digits at the schema, so a malformed code
+  is refused before it reaches `pyotp`. The sign-in and disable fields also take
+  a recovery code (below); anything that is neither is a 422 before it reaches
+  the lockout tally.
+
+### Recovery codes
+
+A lost authenticator no longer needs an operator: enabling 2FA returns a set of
+single-use recovery codes (`server/services/recovery_codes.py`, table
+`user_recovery_codes`, `docs/DATABASE.md`).
+
+- **The set.** Ten codes, each ten characters of Crockford base32 drawn with
+  `secrets` (50 bits), shown as `xxxxx-xxxxx`. The plaintext exists only in the
+  response body of `/auth/2fa/enable` and `/auth/2fa/recovery-codes`; it is
+  never stored or logged, and the SPA shows it once and drops it from the DOM
+  when the owner dismisses it or closes the dialog.
+- **Normalisation.** Whitespace and `-` are stripped, case folds, and `o`→`0`,
+  `i`/`l`→`1`, so a code copied off paper in any of the usual ways still
+  matches. Raw input over 16 characters, or anything that does not normalise to
+  ten alphabet characters, is a 422 at the schema.
+- **Hashing.** Only an HMAC-SHA256 of the normalised code is stored, keyed on
+  `HMAC(JWT_SECRET, "2fa-recovery-codes-v1")`. A 50-bit code under plain SHA-256
+  could be walked offline from a database dump; with a server-side key a dump
+  alone gives nothing. The cost: **rotating `JWT_SECRET` voids every account's
+  recovery codes.** The TOTP keeps working, and each owner regenerates
+  (`docs/CONFIGURATION.md`).
+- **Where a code is accepted.** `/auth/2fa/verify` and `/auth/2fa/disable`
+  only. Six digits are always a TOTP; anything else the schema let through is
+  checked as a recovery code (`consume_second_factor`). Enable, regeneration
+  and Hunter's `POST /hunter/step-up` take a TOTP only: a recovery code exists to
+  get the owner back in, not to re-authenticate a sensitive action, so one
+  leaked code cannot quietly mint a set its holder knows or unlock Hunter's
+  vault.
+- **Same lockout.** A recovery code is checked inside the existing code tally:
+  a wrong or spent code counts as a wrong code, a locked account refuses even a
+  valid one, and the detail stays `"Invalid 2FA code"` either way, so the
+  response never says which kind of code was tried.
+- **Single use, race-safe.** `consume_recovery_code` is one conditional
+  `UPDATE … SET used_at` on the unused row with a matching hash, succeeding only
+  when `rowcount == 1`, so two requests presenting the same code cannot both
+  win.
+- **Lifecycle.** The set is written in the same commit that turns 2FA on (so 2FA
+  is never on without one), deleted in the same commit that turns it off (a set
+  outliving its factor would be a second factor for an account that has none),
+  and replaced wholesale by `POST /auth/2fa/recovery-codes` - password **and** a
+  TOTP, on the strict auth budget, 400 if 2FA is off. Regeneration revokes
+  every other session, as enable and disable do, so a session minted with a
+  leaked code does not outlive the set; both code-bearing responses are
+  `Cache-Control: no-store`. `scripts/clear_2fa.py` deletes the
+  set too. The rows cascade with the user.
+- **Notifications.** A sign-in with a recovery code emails the owner how many
+  codes remain, and is audited as sign-in method `2fa_recovery_code`;
+  regeneration sends its own "recovery codes regenerated" mail; disabling with a
+  recovery code sends both the 2FA-disabled mail and the used-code mail (0
+  remaining). No mail ever carries a code, and these senders log the user id,
+  never the address, and only the exception type and SMTP code on failure.
 
 ---
 
@@ -684,6 +739,7 @@ Structured JSON via structlog, with `request_id` on every line.
 | Bedrock invocation logs get the analytics session id only — never its token, a user id or an IP | `bedrock_service.stream_chat_response` (`requestMetadata`) |
 | Analytics click tracking records shape, not content | tag name, whether an id exists, link origin — not text or href |
 | A deleted account is deleted | `auth_service.run_account_purger` — 30 days after deletion the row and everything cascading from it goes. "Scheduled for deletion" used to delete nothing |
+| Contact-form messages are stored, with nothing about the sender beyond what they typed | `contact_messages` (`POST /contact`) keeps the name, address and message only - no IP, user agent, session or user link. Rows are deleted 365 days after they arrived (`contact_service.run_contact_retention`), and no contact log line - route, service or `send_contact_email` - carries the name, address or message: they log ids, statuses, exception types, the SMTP host and code, never an exception's text (a driver or SMTP error can echo bound parameters or the address). Storage is capped at `CONTACT_STORE_DAILY_CAP` (200) rows per rolling 24 hours, beyond which nothing is stored (`contact_store_capped`, email still sent), and the count and insert are bounded by `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0) - the global guard on what an anonymous writer can store, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`. A honeypot hit stores nothing. Disclosed on `/privacy` ("If you use the contact form") |
 | An account's chat history leaves the browser at sign-out | `chat.js` `dropForeignSessions()` — rows are tagged with the owning account; anonymous conversations stay |
 | Log lines shown in the admin Logs tab are redacted server-side, before serialization | `log_service.sanitize_text` / `sanitize_data`: whole `Authorization`/`Cookie` values, bearer tokens, bare JWTs, AWS key ids, and password/token/secret/api-key values and keys, applied to the message, host and `raw` alike. It is pattern redaction, so a secret in an unrecognised shape can still show. The API's own lines also pass `redact_registered_secrets` before they are written; the Hunter worker's (`hunter-worker.service`, shipped by Vector since 2026-11-03) and httpd's do not, so the patterns are their only filter. Admin-only (`require_admin`) |
 
@@ -734,6 +790,16 @@ grants kept but ignored until it is set again.
 The analytics window is capped at 365 days. The date columns are indexed, but
 a year-long window is still a year-long scan of a table that never shrinks.
 
+`GET /admin/analytics/errors` groups visitors' `client_error` events by name,
+message and path, with counts, distinct sessions, last seen and the newest stack
+head. It takes `require_superuser` and has no `/analytics/app` twin: stack traces
+and paths are owner diagnostics, so the App activity tab never fetches or draws
+them. Every field is whatever a page POSTed as an event, so the server caps each
+one (name 100, message 300, path 256, stack head 1000 characters) before
+grouping and returns at most 50 groups, and `admin-overview.js` renders all of
+it through `textContent` - a crafted report can put words on the admin page,
+never markup.
+
 `GET /admin/analytics/ip-activity` is more sensitive than those aggregates. It
 takes `require_superuser` as well, so granting superuser grants sight of every
 visitor's full address, and `/privacy` says so; unlike the aggregates it has no
@@ -775,6 +841,21 @@ reactivation never restores a privilege. Frontend hiding is only
 presentation; these route dependencies are the security boundary, and
 `test_admin_management.py` generates its auth matrix from every `/admin` route
 so an ungated one fails CI.
+
+The contact inbox - `GET /admin/contact`, `PATCH` and `DELETE
+/admin/contact/{message_id}` - is also `require_admin`, deliberately not
+`require_superuser`: its rows are third parties' names, addresses and free
+text, and a superuser grant is for the aggregates above, not for strangers'
+messages. The Inbox tab (`admin-inbox.js`) renders every field through
+`textContent`, and its Reply link is a fixed `mailto:` scheme with the address
+and subject percent-encoded, so stored input can neither inject markup nor
+change the link's scheme or add a header. Archiving, unarchiving and deleting
+each write an `audit_events` row in the same commit
+(`admin_contact_archived` / `admin_contact_unarchived` /
+`admin_contact_deleted`) with the admin as actor, IP and user agent, and
+`details` holding the `contact_id` alone - never the message's fields, which
+the audit log would otherwise keep past the row's deletion or retention. An
+unknown id (404) writes none.
 
 What the site records, who sees it and for how long is published at
 [`/privacy`](../frontend/privacy.html). `tests/backend/unit/test_privacy_note.py`
@@ -822,7 +903,7 @@ construct unless `TESTING=true`.
 **Step-up.** A bearer token alone never reads a stored password, and never
 learns the account's. Reveal, export, forget and saving a password the user
 typed (an import, or a rotation to one) need `POST /hunter/step-up` first: the account password, and
-the TOTP code when 2FA is on, checked under the same lockout tallies as login
+the TOTP code when 2FA is on (never a recovery code - `StepUpIn` refuses one with 422), checked under the same lockout tallies as login
 and on the 5/min per-IP auth budget, so the step-up is no cheaper a place to
 guess either. The grant is written to the caller's own `refresh_tokens` row,
 found through the access token's `sid`, so it cannot travel to another device
@@ -1462,12 +1543,11 @@ says the same.
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
-| Account audit log covers sign-ins and role changes only | `audit_events` records each completed sign-in and each superuser grant or revoke; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
+| Account audit log covers sign-ins and admin actions only | `audit_events` records each completed sign-in, each superuser grant or revoke, the admin's site-theme changes and each contact-inbox archive, unarchive or delete; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum; (b) and (c) are left as they are. Snapping the public window to whole days and dropping `sessions` from the twin would close all three |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
 | Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |
-| No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | Anonymous chat ceilings are generous | Since the 2026-10-26 spec, one client IP may make 60 chat requests a minute, up to 8 streams run at once, and each reply (`/chat` and `/chat/summarize`) may run to 4,096 output tokens; the free-message cap (6), the stream cap and the conversation-size caps still apply | Accepted to keep the visitor demo unconstrained. Lower `CHAT_RATE_LIMIT_PER_MINUTE` or `max_tokens` in `routes/chat_routes.py` if Bedrock spend climbs |
 | Hunter's mail classification fallback is uncapped | Anyone who can email a connected Hunter inbox can cause one small Bedrock call (about 2,200 characters in, 300 tokens out) per job mail the rules cannot match, with no daily limit; credential-class and sensitive mail never reaches Bedrock | Accepted (owner decision, 2026-11-10); background calls still yield a Bedrock slot to visitor chat. Reinstate a per-connection daily cap if inbox spam drives cost |

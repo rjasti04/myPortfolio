@@ -111,6 +111,7 @@ export async function enable2FA(currentPassword, code) {
     const err = await res.json().catch(() => ({}));
     throw new Error(getErrorMessage(err, 'Couldn\'t turn on 2FA. Try again.'));
   }
+  // { message, recovery_codes }: the one time the codes are ever sent.
   return await res.json();
 }
 
@@ -125,6 +126,31 @@ export async function disable2FA(currentPassword, code) {
     throw new Error(getErrorMessage(err, 'Couldn\'t turn off 2FA. Try again.'));
   }
   return await res.json();
+}
+
+/* A fresh set of recovery codes for an enrolled account; the old set stops
+   working. Takes the 6-digit authenticator code only, never a recovery code. */
+export async function regenerateRecoveryCodes(currentPassword, code) {
+  const res = await authenticatedFetch(`${API_BASE}/auth/2fa/recovery-codes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password: currentPassword, code })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(getErrorMessage(err, 'Couldn\'t make new recovery codes. Try again.'));
+  }
+  return await res.json();
+}
+
+/* The server's rule for a sign-in or disable code (spec R19/R21): six digits,
+   or a recovery code - whitespace and `-` dropped, lowercased, o->0, i/l->1 -
+   of ten Crockford base32 characters. */
+export function isTwoFactorCode(value) {
+  const raw = String(value).trim();
+  if (/^\d{6}$/.test(raw)) return true;
+  const norm = raw.replace(/[\s-]/g, '').toLowerCase().replace(/o/g, '0').replace(/[il]/g, '1');
+  return raw.length <= 16 && /^[0-9a-hjkmnp-tv-z]{10}$/.test(norm);
 }
 
 export async function verify2FA(preAuthToken, code) {

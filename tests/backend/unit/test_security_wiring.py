@@ -187,11 +187,13 @@ def test_code_driven_login_surfaces_are_strict_limited():
 
 
 def test_second_factor_changes_are_strict_limited():
-    """Both check a password and six digits, so both are guessing surfaces even
-    behind `get_current_user` - an access token is not a password. Setup stays
+    """All three check a password and six digits, so all three are guessing
+    surfaces even behind `get_current_user` - an access token is not a
+    password. Recovery-code regeneration joined them in spec 2026-11-19 (R24). Setup stays
     off the list on purpose: it guesses nothing, and the budget is shared."""
     assert "/auth/2fa/enable" in AUTH_RATE_LIMITED_PATHS
     assert "/auth/2fa/disable" in AUTH_RATE_LIMITED_PATHS
+    assert "/auth/2fa/recovery-codes" in AUTH_RATE_LIMITED_PATHS
     assert "/auth/2fa/setup" not in AUTH_RATE_LIMITED_PATHS
 
 
@@ -676,3 +678,22 @@ def test_secrets_cannot_be_committed_by_accident(path, ignored):
         ["git", "check-ignore", "--quiet", "--no-index", path], cwd=root, check=False
     )
     assert (result.returncode == 0) is ignored, f"{path}: expected ignored={ignored}"
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_deletes_expired_username_check_buckets(monkeypatch):
+    """20261109-PF2. The anonymous username check keys a bucket per client
+    address; the periodic sweep must delete it once its window has passed,
+    or every address that ever asked stays in memory for the process's life."""
+    from server.middlewares import rate_limit
+
+    limiter = RateLimitMiddleware(app=_downstream, max_requests=1000)
+    assert await _send(limiter, "203.0.113.7", "/auth/username-available") == 200
+    assert "203.0.113.7" in limiter._username_hits
+
+    # Age the bucket past its 60-second window, then force the 1% sweep.
+    limiter._username_hits["203.0.113.7"] = [time.time() - 61]
+    monkeypatch.setattr(rate_limit.random, "random", lambda: 0.0)
+    assert await _send(limiter, "198.51.100.4") == 200
+
+    assert "203.0.113.7" not in limiter._username_hits

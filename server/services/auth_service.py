@@ -25,7 +25,8 @@ from server.schemas.auth import (
     ForgotPasswordRequest, ResetPasswordRequest, DeleteAccountRequest,
     Setup2FAResponse, Enable2FARequest, Disable2FARequest, Verify2FARequest,
     MagicLinkRequest, MagicLinkVerifyRequest, UserSessionResponse, TokenResponseOr2FA,
-    ResendVerificationRequest, UsernameChangeRequest, RESERVED_USERNAMES, USERNAME_REGEX
+    ResendVerificationRequest, UsernameChangeRequest, RecoveryCodesRequest,
+    RESERVED_USERNAMES, USERNAME_REGEX, is_totp_code,
 )
 from server.auth.security import (
     get_password_hash,
@@ -50,8 +51,10 @@ from server.services.hibp_service import check_password_breached
 from server.services.notification_service import (
     send_security_notification_email, send_password_reset_email, send_magic_link_email,
     send_email_verification_email, send_2fa_change_notification, send_existing_account_email,
-    send_account_setup_email,
+    send_account_setup_email, send_recovery_code_used_notification,
+    send_recovery_codes_regenerated_notification,
 )
+from server.services import recovery_codes
 from sqlalchemy.exc import IntegrityError
 import structlog
 from datetime import datetime, timezone, timedelta
@@ -337,6 +340,29 @@ async def consume_totp(db: AsyncSession, user: User, code: str) -> bool:
         return False
     set_committed_value(user, "totp_last_step", matched_step)
     return True
+
+
+TOTP_FACTOR = "totp"
+RECOVERY_CODE_FACTOR = "recovery_code"
+
+
+async def consume_second_factor(
+    db: AsyncSession, user: User, code: str, now: datetime
+) -> Optional[str]:
+    """Check a code that may be a TOTP or a recovery code; return which matched.
+
+    Six digits are a TOTP and nothing else; anything the schema let through
+    otherwise is a recovery code. None means neither matched, and the caller
+    counts it on `CODE_TALLY` exactly as it counts a wrong TOTP - one lockout
+    for every way of presenting a second factor. Only sign-in and disable call
+    this; every other code check takes `consume_totp` alone. The caller
+    commits.
+    """
+    if is_totp_code(code):
+        return TOTP_FACTOR if await consume_totp(db, user, code) else None
+    if await recovery_codes.consume_recovery_code(db, user, code, now):
+        return RECOVERY_CODE_FACTOR
+    return None
 
 
 def confirm_address_if_unverified(db: AsyncSession, user: User, now: datetime, via: str) -> None:
@@ -1364,6 +1390,8 @@ async def enable_2fa(
 
     user.is_totp_enabled = True
     clear_tally(db, user, CODE_TALLY)
+    # In the same commit as the flag, so 2FA is never on without a set.
+    codes = await recovery_codes.replace_set(db, user.id)
     await db.commit()
 
     # Anything else holding a live token predates the second factor and has not
@@ -1378,7 +1406,7 @@ async def enable_2fa(
         )
 
     logger.info("2fa_enabled_successfully", user_id=str(user.id))
-    return {"message": "2FA successfully enabled"}
+    return {"message": "2FA successfully enabled", "recovery_codes": codes}
 
 
 async def disable_2fa(
@@ -1396,7 +1424,8 @@ async def disable_2fa(
 
     if not await reserve_attempt(db, user, CODE_TALLY, now, "2fa_disable_rejected_code_locked"):
         raise HTTPException(status_code=400, detail=CODE_LOCKED_DETAIL)
-    if not await consume_totp(db, user, data.code):
+    factor = await consume_second_factor(db, user, data.code, now)
+    if factor is None:
         record_failure(db, user, CODE_TALLY, now, "account_locked_due_to_failed_2fa_disable")
         await db.commit()
         logger.warning("2fa_disable_invalid_code", user_id=str(user.id))
@@ -1406,6 +1435,9 @@ async def disable_2fa(
     user.totp_secret = None
     user.totp_last_step = None
     clear_tally(db, user, CODE_TALLY)
+    # A set outliving the factor it backs would be a second factor for an
+    # account that has none - and would still work if 2FA came back on.
+    await recovery_codes.delete_all(db, user.id)
     await db.commit()
 
     await revoke_all_other_sessions(db, user, current_jti)
@@ -1414,13 +1446,21 @@ async def disable_2fa(
         background_tasks.add_task(
             send_2fa_change_notification, user.email, str(user.id), False
         )
+        if factor == RECOVERY_CODE_FACTOR:
+            # The whole set went with the factor, so none remain.
+            background_tasks.add_task(
+                send_recovery_code_used_notification, user.email, str(user.id), 0
+            )
 
     logger.info("2fa_disabled_successfully", user_id=str(user.id))
     return {"message": "2FA successfully disabled"}
 
 
 async def verify_2fa_login(
-    db: AsyncSession, data: Verify2FARequest, request: Optional[Request] = None
+    db: AsyncSession,
+    data: Verify2FARequest,
+    request: Optional[Request] = None,
+    background_tasks: Optional[BackgroundTasks] = None,
 ) -> TokenResponseOr2FA:
     payload = verify_token(data.pre_auth_token, expected_type="2fa_pre_auth")
     user_id_str = payload.get("sub")
@@ -1479,11 +1519,17 @@ async def verify_2fa_login(
     # at the login form lock the owner out of the magic-link route as well.
     if not await reserve_attempt(db, user, CODE_TALLY, now, "2fa_verify_rejected_code_locked"):
         raise HTTPException(status_code=400, detail=CODE_LOCKED_DETAIL)
-    if not await consume_totp(db, user, data.code):
+    factor = await consume_second_factor(db, user, data.code, now)
+    if factor is None:
         record_failure(db, user, CODE_TALLY, now, "account_locked_due_to_failed_2fa")
         await db.commit()
         logger.warning("2fa_verify_failed", user_id=str(user.id))
         raise HTTPException(status_code=400, detail="Invalid 2FA code")
+    remaining = None
+    if factor == RECOVERY_CODE_FACTOR:
+        # Counted inside this transaction, so it already excludes the code
+        # just spent.
+        remaining = await recovery_codes.count_remaining(db, user.id)
 
     # Both factors are proven, so a deletion the password alone could not undo
     # is undone now - committed with the session below, never before the code.
@@ -1507,8 +1553,17 @@ async def verify_2fa_login(
         **_session_context(request),
     )
     db.add(db_token)
-    _write_sign_in_audit(db, user, "2fa", request)
+    _write_sign_in_audit(
+        db, user, "2fa_recovery_code" if factor == RECOVERY_CODE_FACTOR else "2fa", request
+    )
     await db.commit()
+
+    if remaining is not None:
+        logger.info("2fa_recovery_code_used", user_id=str(user.id), remaining=remaining)
+        if background_tasks:
+            background_tasks.add_task(
+                send_recovery_code_used_notification, user.email, str(user.id), remaining
+            )
 
     logger.info("2fa_login_completed", user_id=str(user.id))
     return TokenResponseOr2FA(
@@ -1517,6 +1572,53 @@ async def verify_2fa_login(
         refresh_token=create_refresh_token(subject=str(user.id), jti=jti),
         token_type="bearer"
     )
+
+
+async def regenerate_recovery_codes(
+    db: AsyncSession,
+    user: User,
+    data: RecoveryCodesRequest,
+    current_jti: Optional[str] = None,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> dict:
+    """Replace the recovery-code set, re-authenticated as disable is.
+
+    Same order as the two routes above - lockout, password, state, code,
+    mutate, notify - but the code is a TOTP only (the schema refuses a
+    recovery code). Recovery codes get an owner back in (sign-in, disable,
+    re-enrol); they do not re-authenticate anything else, so one leaked code
+    cannot quietly swap in a set its holder knows. Every other session is
+    revoked, as enable and disable do: the likely reason to regenerate is a
+    "recovery code used" mail the owner did not expect, and a session minted
+    with that leaked code must not outlive the set it came from.
+    """
+    now = datetime.now(timezone.utc)
+    await check_current_password(db, user, data.current_password, now, "2fa_recovery_codes")
+
+    if not user.totp_secret or not user.is_totp_enabled:
+        raise HTTPException(status_code=400, detail="2FA is not enabled")
+
+    if not await reserve_attempt(db, user, CODE_TALLY, now, "2fa_recovery_codes_rejected_code_locked"):
+        raise HTTPException(status_code=400, detail=CODE_LOCKED_DETAIL)
+    if not await consume_totp(db, user, data.code):
+        record_failure(db, user, CODE_TALLY, now, "account_locked_due_to_failed_2fa_recovery_codes")
+        await db.commit()
+        logger.warning("2fa_recovery_codes_invalid_code", user_id=str(user.id))
+        raise HTTPException(status_code=400, detail="Invalid 2FA code")
+
+    clear_tally(db, user, CODE_TALLY)
+    codes = await recovery_codes.replace_set(db, user.id)
+    await db.commit()
+
+    await revoke_all_other_sessions(db, user, current_jti)
+
+    if background_tasks:
+        background_tasks.add_task(
+            send_recovery_codes_regenerated_notification, user.email, str(user.id)
+        )
+
+    logger.info("2fa_recovery_codes_regenerated", user_id=str(user.id))
+    return {"recovery_codes": codes}
 
 
 def email_hint(email: str) -> str:

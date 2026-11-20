@@ -456,14 +456,18 @@ def test_the_theme_revision_is_in_the_single_chain():
     """The theme revision sits on the previous head, the employer match's
     revision A (spec 2026-10-28, R38) on it, revision B on that, revision C
     on B, revision D on C, and the saved-theme library's revision
-    (spec 2026-11-03, R9) on D, the single head."""
+    (spec 2026-11-03, R9) on D, and the contact inbox's revision
+    (spec 2026-11-19, R12) on that, and the recovery codes' revision
+    (spec 2026-11-19, R18) on that, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["e1f2a3b4c5d6"]
+    assert script.get_heads() == ["a3b4c5d6e7f8"]
+    assert script.get_revision("a3b4c5d6e7f8").down_revision == "f2a3b4c5d6e7"
+    assert script.get_revision("f2a3b4c5d6e7").down_revision == "e1f2a3b4c5d6"
     assert script.get_revision("e1f2a3b4c5d6").down_revision == "d0e1f2a3b4c5"
     assert script.get_revision("d0e1f2a3b4c5").down_revision == "c9d0e1f2a3b4"
     assert script.get_revision("c9d0e1f2a3b4").down_revision == "b8c9d0e1f2a3"

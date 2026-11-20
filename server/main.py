@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from server.routes import (
+    admin_contact_routes,
     admin_log_routes,
     admin_routes,
     analytics_routes,
@@ -37,6 +38,7 @@ from server.middlewares.request_id import RequestIDMiddleware
 from server.middlewares.server_timing import ServerTimingMiddleware
 from server.services import kafka_stream, log_service
 from server.services.auth_service import run_account_purger
+from server.services.contact_service import run_contact_retention
 from server.services.hunter import autopilot as hunter_autopilot
 from server.services.hunter import broker as hunter_broker
 from server.services.hunter import discovery as hunter_discovery
@@ -76,6 +78,8 @@ async def lifespan(app: FastAPI):
         # Soft-deleted accounts past their reactivation window. Nothing ran this
         # before, so "scheduled for deletion" deleted nothing.
         background.append(asyncio.create_task(run_account_purger(), name="account-purger"))
+        # Stored contact messages are deleted 365 days after they arrived.
+        background.append(asyncio.create_task(run_contact_retention(), name="contact-retention"))
         # Hunter (ADR-027): mailbox polling for connected staff users, and the
         # retention sweeps that null mail excerpts and delete spent codes.
         background.append(asyncio.create_task(hunter_mail_sync.run_mail_sync(), name="hunter-mail-sync"))
@@ -149,6 +153,8 @@ app.add_middleware(RequestIDMiddleware)
 routers = [
     admin_routes.router,
     admin_log_routes.router,
+    # The owner's contact inbox; admin-only on every route.
+    admin_contact_routes.router,
     analytics_routes.router,
     analytics_routes.app_router,
     chat_routes.router,

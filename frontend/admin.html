@@ -319,7 +319,7 @@
 
         <!-- One row above the content it scopes: the sections on the left,
              the reporting window and a refresh on the right. The window hides
-             on Users and Theme, which have none; the refresh stays for every tab. -->
+             on Users, Inbox, Theme and Logs, which have none; the refresh stays for every tab. -->
         <div class="admin-nav">
           <div class="admin-tabs" id="admin-tabs" role="tablist" aria-label="Admin sections">
             <button type="button" class="admin-tab" role="tab" id="admin-tab-overview" data-tab="overview"
@@ -333,6 +333,10 @@
             <button type="button" class="admin-tab" role="tab" id="admin-tab-users" data-tab="users"
               aria-controls="admin-panel-users" aria-selected="false" tabindex="-1" hidden>
               <i class="fas fa-user" aria-hidden="true"></i><span>Users</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="admin-tab-inbox" data-tab="inbox"
+              aria-controls="admin-panel-inbox" aria-selected="false" tabindex="-1" hidden>
+              <i class="fas fa-envelope" aria-hidden="true"></i><span>Inbox</span>
             </button>
             <button type="button" class="admin-tab" role="tab" id="admin-tab-theme" data-tab="theme"
               aria-controls="admin-panel-theme" aria-selected="false" tabindex="-1" hidden>
@@ -364,6 +368,8 @@
         <div class="admin-panel" id="admin-panel-visitors" role="tabpanel" aria-labelledby="admin-tab-visitors"
           tabindex="0" hidden></div>
         <div class="admin-panel" id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users"
+          tabindex="0" hidden></div>
+        <div class="admin-panel" id="admin-panel-inbox" role="tabpanel" aria-labelledby="admin-tab-inbox"
           tabindex="0" hidden></div>
         <div class="admin-panel" id="admin-panel-theme" role="tabpanel" aria-labelledby="admin-tab-theme"
           tabindex="0" hidden></div>

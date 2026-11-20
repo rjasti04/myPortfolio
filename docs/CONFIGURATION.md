@@ -63,7 +63,12 @@ with that value must be treated as forgeable), contains `replace-me`,
 `.env.example` leaves it **empty**, so a `.env` copied as-is refuses to start:
 its old placeholder was 35 characters and passed every check. **Rotating it invalidates every
 outstanding token, logs everyone out, and invalidates every live analytics
-session token.**
+session token.** It also voids every account's 2FA recovery codes: they are stored
+as an HMAC keyed on a value derived from `JWT_SECRET`
+(`server/services/recovery_codes.py`), so no stored code matches afterwards.
+TOTP keeps working; tell 2FA users to generate a new set (**Manage 2FA →
+Regenerate recovery codes**), and treat the rotation as a deliberate, announced event rather
+than a routine one.
 
 **A hosted Postgres for local development (Supabase).** Use the **Session
 pooler** connection string (Dashboard → Connect → Session pooler, port 5432).

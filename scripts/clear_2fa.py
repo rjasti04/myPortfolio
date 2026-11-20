@@ -49,7 +49,7 @@ sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 load_dotenv(ROOT / "server" / ".env")
 
-from sqlalchemy import func, select, update  # noqa: E402
+from sqlalchemy import delete, func, select, update  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 # `db.database` reads DATABASE_URL through `config/env.py` rather than
@@ -61,6 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 # back on a script that needs one variable.
 from server.db.database import AsyncSessionLocal, engine  # noqa: E402
 from server.models.one_time_token import OneTimeToken  # noqa: E402
+from server.models.recovery_code import UserRecoveryCode  # noqa: E402
 from server.models.token import RefreshToken  # noqa: E402
 from server.models.user import User  # noqa: E402
 
@@ -128,6 +129,9 @@ async def clear_second_factor(
     user.failed_login_attempts = 0
     user.locked_until = None
     session.add(user)
+    # `disable_2fa` deletes the recovery codes in the same commit; so does
+    # this, so an emergency unlock leaves no set behind either.
+    await session.execute(delete(UserRecoveryCode).where(UserRecoveryCode.user_id == user.id))
 
     sessions_revoked = 0
     links_voided = 0

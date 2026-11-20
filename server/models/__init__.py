@@ -18,6 +18,8 @@ from server.models.one_time_token import OneTimeToken
 from server.models.audit_event import AuditEvent
 from server.models.ip_location import IpLocation
 from server.models.site_theme import SiteTheme, SiteThemePreset
+from server.models.contact_message import ContactMessage
+from server.models.recovery_code import UserRecoveryCode
 from server.models.hunter import HUNTER_MODELS
 
 __all__ = [
@@ -33,5 +35,7 @@ __all__ = [
     "IpLocation",
     "SiteTheme",
     "SiteThemePreset",
+    "ContactMessage",
+    "UserRecoveryCode",
     "HUNTER_MODELS",
 ]

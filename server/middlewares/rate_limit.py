@@ -40,6 +40,8 @@ AUTH_RATE_LIMITED_PATHS = frozenset({
     # later.
     "/auth/2fa/enable",
     "/auth/2fa/disable",
+    # The same password-and-six-digits check, minting a new recovery-code set.
+    "/auth/2fa/recovery-codes",
     # Re-authentication. Each checks the current password, so a stolen access
     # token on the general budget could guess at about a thousand a minute.
     # `/auth/account` carries only DELETE, so matching the path alone is exact.

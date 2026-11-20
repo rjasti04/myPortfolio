@@ -122,3 +122,26 @@ class VisitorLocationsResponse(BaseModel):
     total_visitors: int
     located_visitors: int
     locations: list[LocationCount]
+
+
+class ClientErrorGroup(BaseModel):
+    """One distinct client error: the reports sharing a (name, message, path).
+    Each field is the visitor's own text, cut to its cap server-side
+    (CLIENT_ERROR_CAPS in analytics_routes) and "" when the report lacked it."""
+
+    name: str
+    message: str
+    path: str
+    count: int
+    # Distinct sessions that reported it: how many visitors it reached, as
+    # opposed to how many times it fired.
+    sessions: int
+    last_seen: datetime
+    # From the newest report of the group.
+    stack_head: str
+
+
+class ClientErrorReport(BaseModel):
+    # Every client_error row in the window, including those in groups past the cap.
+    total: int
+    groups: list[ClientErrorGroup]

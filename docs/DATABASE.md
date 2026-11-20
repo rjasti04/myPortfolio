@@ -55,6 +55,9 @@ streaming handlers depend on.
 └────────────────────────┘
 ```
 
+`user_recovery_codes` (below) is a sixth cascading child of `users`, left out
+of the diagram for width.
+
 `user_sessions.user_id` is **nullable** — that is the whole point of the
 analytics session: an anonymous visitor gets a session row and a capability
 token without an account. It is populated only when a session belongs to a
@@ -192,6 +195,25 @@ redemption is what stops a token minted for one flow being spent in another.
 Pruned to the most recent `PASSWORD_HISTORY_LIMIT` (5) rows after each change.
 A new password is checked against the current hash plus these five.
 
+### `user_recovery_codes`
+
+Single-use 2FA recovery codes, ten per set. A set is written in the same commit
+that turns 2FA on (`/auth/2fa/enable`) or replaces the old one
+(`/auth/2fa/recovery-codes`), and deleted in the commit that turns 2FA off - by
+`/auth/2fa/disable` or by `scripts/clear_2fa.py`. Only an HMAC of each
+normalised code is stored, never the code, under a key derived from
+`JWT_SECRET`, so rotating that secret leaves every stored set unmatchable
+(`docs/SECURITY.md`, "Recovery codes"). Model: `server/models/recovery_code.py`;
+service: `server/services/recovery_codes.py`.
+
+| Column | Type | Null | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | no | PK, `uuid4` default (set by the model) |
+| `user_id` | `UUID` | no | FK → `users.id`, `ON DELETE CASCADE`, indexed (`ix_user_recovery_codes_user_id`) |
+| `code_hash` | `VARCHAR(64)` | no | Hex HMAC-SHA256 of the normalised code |
+| `used_at` | `TIMESTAMPTZ` | yes | Set when the code is spent, by a conditional `UPDATE … WHERE used_at IS NULL` that must touch exactly one row, so two requests with the same code cannot both win |
+| `created_at` | `TIMESTAMPTZ` | no | `now()` |
+
 ### `ai_conversations`
 
 | Column | Type | Null | Notes |
@@ -216,7 +238,7 @@ Append-only: nothing updates or deletes a row except the cascade below.
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGINT` | no | PK (`INTEGER` under SQLite, as `user_activity_events`) |
 | `created_at` | `TIMESTAMPTZ` | no | `now()`, indexed |
-| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted`, `admin_superuser_revoked`, `admin_theme_updated`, `admin_theme_reset`, `admin_theme_preset_created`, `admin_theme_preset_updated` or `admin_theme_preset_deleted`; indexed |
+| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted`, `admin_superuser_revoked`, `admin_theme_updated`, `admin_theme_reset`, `admin_theme_preset_created`, `admin_theme_preset_updated`, `admin_theme_preset_deleted`, `admin_contact_archived`, `admin_contact_unarchived` or `admin_contact_deleted`; indexed |
 | `actor_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: an admin's action outlives the actor's account |
 | `subject_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE CASCADE`: a purged account takes its own history with it |
 | `ip_address` | `VARCHAR(64)` | yes | The request's client address, through the trusted-proxy reader |
@@ -289,6 +311,29 @@ route refuses a 25th row (`PRESET_LIMIT = 24`, a `409` with `code`
 | `created_at` | `TIMESTAMPTZ` | no | `now()`; the list's sort key (then `id`) |
 | `updated_at` | `TIMESTAMPTZ` | no | `now()`; set on every save or replace |
 | `created_by` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: a saved theme outlives the account that saved it. Never returned by the API |
+
+### `contact_messages`
+
+The owner's contact inbox: one row per `POST /contact` submission that passes
+the honeypot, written and committed as `pending` *before* the email is
+attempted, then marked `sent` (with `delivered_at`) or `failed`. A row left
+`pending` is one whose outcome could not be recorded after the send - the email
+may still have gone. Read, archived and deleted only by the admin
+(`/api/admin/contact`, `require_admin`; a superuser grant does not open it).
+It holds a stranger's name, address and message, so it holds nothing else: no
+IP, no user agent, no session and no FK to `users`. Model:
+`server/models/contact_message.py`; service: `server/services/contact_service.py`.
+
+| Column | Type | Null | Notes |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | no | PK, `uuid4` default (set by the model) |
+| `name` | `VARCHAR(100)` | no | As validated by `ContactRequest` |
+| `email` | `VARCHAR(320)` | no | The sender's address; the admin's Reply is a `mailto:` to it |
+| `message` | `TEXT` | no | As validated by `ContactRequest` |
+| `status` | `VARCHAR(16)` | no | `pending`, `sent` or `failed`; the set is enforced by the model and API schema, not a `CHECK` |
+| `created_at` | `TIMESTAMPTZ` | no | `now()`; indexed (`ix_contact_messages_created_at`): the list's sort key (then `id`) and the retention sweep's cut-off |
+| `delivered_at` | `TIMESTAMPTZ` | yes | Set when the send succeeded |
+| `archived_at` | `TIMESTAMPTZ` | yes | Set by archiving (the first time is kept), cleared by unarchiving; archived rows are hidden from the default list |
 
 ---
 
@@ -521,9 +566,11 @@ It exits non-zero with one line per difference.
 | `ix_one_time_tokens_jti` | `one_time_tokens` | `(jti)` unique | Redemption lookup |
 | `ix_one_time_tokens_user_purpose` | `one_time_tokens` | `(user_id, purpose)` | Per-purpose sweeps, and bulk voiding on password change or logout through its leading column |
 | `ix_password_history_user_created` | `password_history` | `(user_id, created_at DESC)` | Fetch and prune the most recent N |
+| `ix_user_recovery_codes_user_id` | `user_recovery_codes` | `(user_id)` | Spend, count, replace and delete a user's set |
 | `ix_ai_conversations_user_updated` | `ai_conversations` | `(user_id, updated_at DESC)` | The history list ordering |
 | `ix_user_sessions_ip_started` | `user_sessions` | `(ip_address, started_at)` | The Visitors tab's all-time first-seen per address (`/admin/analytics/ip-activity`) |
 | `ix_audit_events_*` | `audit_events` | `(created_at)`, `(event_type)`, `(actor_user_id)`, `(subject_user_id)` | Sign-in lookups by type and time, and the two FK cascades |
+| `ix_contact_messages_created_at` | `contact_messages` | `(created_at)` | The inbox's newest-first list and the 365-day retention sweep |
 
 The `event_id DESC` tiebreak in `ix_events_session_created` is not cosmetic:
 bulk inserts share a `created_at`, and without a stable secondary sort the same
@@ -539,7 +586,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Thirty-seven revisions, a single linear chain, one head (`e1f2a3b4c5d6`). CI asserts exactly one head,
+Thirty-nine revisions, a single linear chain, one head (`a3b4c5d6e7f8`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -582,7 +629,9 @@ head`).
 | 34 | `b8c9d0e1f2a3` | Hunter board directory (ADR-034, Phase C): [`hunter.board_imports`](#the-hunter-schema) (30 in `hunter`), one row per import run, with `ck_hunter_board_imports_source` and no unique key; the partial `ix_hunter_boards_directory` on `boards (last_polled_at) WHERE origin = 'directory' AND disabled_at IS NULL`. `boards.origin` has no `CHECK`, so its new value needs no column change. No grants (`board_imports` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the index and the table and leaves directory boards in place |
 | 35 | `c9d0e1f2a3b4` | Hunter paid keyword search (ADR-034, Phase D): [`hunter.search_api_usage`](#the-hunter-schema) (31 in `hunter`), `(provider, day)` primary key and a `calls` counter, global with no `user_id`. No grants (`search_api_usage` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the table |
 | 36 | `d0e1f2a3b4c5` | Hunter narrative anchors and outreach: nullable JSON `profiles.narrative_anchors` (existing profiles seeded with the four default pillars) and `applications.outreach_drafts`. Both nullable, so the previous release runs against it; the downgrade drops both columns |
-| 37 | `e1f2a3b4c5d6` | The [`site_theme_preset`](#site_theme_preset) table, the admin's saved themes, with `uq_site_theme_preset_name_key`, `ck_site_theme_preset_mode` and `created_by` FK → `users.id` `ON DELETE SET NULL`. Expand only - the previous release never reads it; the downgrade drops the table and the saved themes with it (head) |
+| 37 | `e1f2a3b4c5d6` | The [`site_theme_preset`](#site_theme_preset) table, the admin's saved themes, with `uq_site_theme_preset_name_key`, `ck_site_theme_preset_mode` and `created_by` FK → `users.id` `ON DELETE SET NULL`. Expand only - the previous release never reads it; the downgrade drops the table and the saved themes with it |
+| 38 | `f2a3b4c5d6e7` | The [`contact_messages`](#contact_messages) table, the durable contact inbox, with `ix_contact_messages_created_at`. No FK and no grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and the stored messages with them |
+| 39 | `a3b4c5d6e7f8` | The [`user_recovery_codes`](#user_recovery_codes) table, single-use 2FA recovery codes, with `ix_user_recovery_codes_user_id` and `user_id` FK → `users.id` `ON DELETE CASCADE`. No grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and every stored code set with them (head) |
 
 ---
 
@@ -664,7 +713,8 @@ PostgreSQL exists to close.
 ## Retention and lifecycle
 
 Scheduled jobs that touch the data: `account-purger`
-(`auth_service.run_account_purger`), at start and every 24 hours; and Hunter's
+(`auth_service.run_account_purger`) and `contact-retention`
+(`contact_service.run_contact_retention`), each at start and every 24 hours; and Hunter's
 `hunter-retention` (hourly), `hunter-mail-sync` and `hunter-discovery` (each every
 five minutes) and, with the worker switched on, `hunter-autopilot` (every 30
 seconds). Growth and lifecycle today:
@@ -676,10 +726,12 @@ seconds). Growth and lifecycle today:
 | `refresh_tokens` | Retained after revocation or expiry; validity is checked on use, not by deletion |
 | `one_time_tokens` | Retained after `used_at` is set, as an audit trail |
 | `password_history` | Pruned to the most recent 5 per user on every password change |
+| `user_recovery_codes` | A spent code keeps its row (`used_at` set) until the set is replaced; the whole set is deleted when 2FA is turned off (or cleared by `scripts/clear_2fa.py`) and replaced wholesale on regeneration; rows cascade with the account's purge |
 | `ai_conversations` | Retained until the owner deletes the conversation or the account |
 | `audit_events` | Retained; a purged account's rows as subject cascade with it, and its rows as actor keep a `NULL` actor |
+| `contact_messages` | Deleted 365 days after `created_at` (`CONTACT_RETENTION_DAYS`, `contact-retention`), whatever the status or archive state; the admin may delete one sooner. Archiving only hides it |
 | `ip_locations` | Never refreshed and never expires: a row, including an all-`NULL` one, stays until removed by hand. Nothing cascades into it, so deleting sessions or accounts leaves their addresses' rows behind |
-| Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, conversations. Before the purge existed they were kept for good unless the address registered again |
+| Soft-deleted users | Reactivated by signing in within 30 days (`ACCOUNT_REACTIVATION_WINDOW`); **purged** after it, with every row that cascades from `users` - refresh and one-time tokens, password history, recovery codes, conversations. Before the purge existed they were kept for good unless the address registered again |
 | `hunter.mail_messages` | Only messages that matched an application or portal account are stored at all; `excerpt_redacted` is nulled 30 days after `received_at` (`hunter-retention`) |
 | `hunter.mail_codes` | Deleted once consumed or 900 seconds after arrival |
 | `hunter.portal_secrets`, `hunter.mail_secrets` | A retired version is deleted 30 days after it was retired |

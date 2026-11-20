@@ -258,6 +258,7 @@
       "Auth: JWT (HS256) with refresh-token rotation, bcrypt, pyotp TOTP two-factor, magic links, and Have I Been Pwned range-API password screening.",
       "AI: this chat streams from Amazon Bedrock over server-sent events, with per-turn token and latency telemetry.",
       "Build and deploy: esbuild produces a bundled, minified, content-hashed dist/; GitHub Actions runs lint, tests and migration drift checks, then rsyncs to EC2 (Apache for the static tier, systemd + Uvicorn for the API) with automatic rollback.",
+      "Dev Tools on the same domain, each a standalone page that runs entirely in the browser with nothing sent to a server: /cron (cron schedule translator with a trigger timeline, plus a live regex matcher), /crypto (SHA hashing, Base64/Hex/URL encoding, UUID v7 generation and Unix timestamp inspection), /json (format, validate and repair JSON, query it with JSONPath, browse it as a tree, convert to YAML, CSV or TypeScript) and /diff (character-level file comparison and unified patches). The site's Activity section has two views: Session activity (your own visit, no account needed) and App activity, the site-wide report from the admin Overview - sessions, page funnel and visitors by city - open to every visitor.",
       "Side projects on the same domain: a Champions League bracket predictor at /ucl, a retired World Cup predictor at /worldcup, and an arcade at /arcade with 2048, Tetris, Flapper, Stack, Snake and Breaker — all written from scratch in vanilla JavaScript with no game engine."
     ]
   }

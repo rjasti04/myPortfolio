@@ -1,8 +1,10 @@
-from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator, model_validator
-from typing import Any, Optional
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, ConfigDict, field_validator, model_validator
+from typing import Annotated, Any, Optional
 import datetime
 import re
 from uuid import UUID
+
+from server.services import recovery_codes
 
 RESERVED_USERNAMES = frozenset({
     "admin", "root", "support", "rjasti", "api", "system",
@@ -112,13 +114,53 @@ class Enable2FARequest(BaseModel):
     current_password: str
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
 
+TOTP_CODE_REGEX = re.compile(r"^\d{6}$")
+
+
+def is_totp_code(code: str) -> bool:
+    return bool(TOTP_CODE_REGEX.fullmatch(code))
+
+
+def _totp_or_recovery_code(value: str) -> str:
+    """A six-digit TOTP, or a raw recovery code that normalises to a valid one.
+
+    The two never overlap: six digits are always a TOTP, and a recovery code
+    is ten characters once normalised. Anything else is a 422 before it reaches
+    the lockout tally.
+    """
+    if is_totp_code(value) or recovery_codes.normalise(value) is not None:
+        return value
+    raise ValueError("Enter a 6-digit code or a recovery code")
+
+
+# Sign-in and disable take either factor. Enable, regenerate and Hunter's
+# step-up take a TOTP only: a recovery code exists to get back into an
+# account, not to re-authenticate a sensitive action.
+TotpOrRecoveryCode = Annotated[
+    str,
+    Field(..., max_length=recovery_codes.MAX_RAW_LENGTH),
+    AfterValidator(_totp_or_recovery_code),
+]
+
+
 class Disable2FARequest(BaseModel):
     current_password: str
-    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    code: TotpOrRecoveryCode
 
 class Verify2FARequest(BaseModel):
     pre_auth_token: str = Field(..., max_length=2048)
+    code: TotpOrRecoveryCode
+
+class RecoveryCodesRequest(BaseModel):
+    current_password: str
     code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+class RecoveryCodesResponse(BaseModel):
+    recovery_codes: list[str]
+
+class Enable2FAResponse(BaseModel):
+    message: str
+    recovery_codes: list[str]
 
 class MagicLinkRequest(BaseModel):
     email: EmailStr

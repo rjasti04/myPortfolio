@@ -59,15 +59,16 @@ Two conventions are worth internalising:
 
 ## `main.py`
 
-168 lines. Constructs the app, the middleware stack and the lifespan.
+202 lines. Constructs the app, the middleware stack and the lifespan.
 
-**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules seven
+**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules eight
 background tasks and up to three more:
 
 | Task | Function | Starts |
 | :--- | :--- | :--- |
 | `kafka-consumer`, `batch-flusher`, `pg-fanout` | `kafka_stream` | Always |
 | `account-purger` | `auth_service.run_account_purger` | Always |
+| `contact-retention` | `contact_service.run_contact_retention` | Always: deletes stored contact messages 365 days after they arrived, at start and every 24 hours |
 | `hunter-mail-sync` | `mail_sync.run_mail_sync` | Always |
 | `hunter-retention` | `retention.run_retention` | Always |
 | `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
@@ -210,7 +211,7 @@ matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
 
 ## `models/`
 
-Ten models plus `Base`. `models/__init__.py` importing every one of them is
+Thirteen models plus `Base`. `models/__init__.py` importing every one of them is
 **load-bearing, not tidiness**: `alembic/env.py` reads `Base.metadata`, which is
 only populated for models that have been imported. Dropping one as an "unused
 import" makes autogenerate stop seeing that table — and propose dropping it.
@@ -228,6 +229,8 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache, also read (never written) by the `locations` report |
 | `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
 | `SiteThemePreset` | `site_theme_preset` | The admin's saved themes (ADR-033, amended): UUID `id`, `name` (`PRESET_NAME_MAX` 40) and its lower-cased `name_key` (unique, `uq_site_theme_preset_name_key`), `mode`, three colours, `created_at`/`updated_at`, `created_by` `ON DELETE SET NULL`. `PRESET_LIMIT` (24) is enforced by the route. Never read by `GET /theme` |
+| `ContactMessage` | `contact_messages` | The durable contact inbox: UUID `id`, `name`, `email`, `message`, `status` (`CONTACT_STATUSES`: `pending`/`sent`/`failed`), `created_at` (indexed), `delivered_at`, `archived_at`. No IP, user agent, session or user link. Admin-only to read; purged after 365 days |
+| `UserRecoveryCode` | `user_recovery_codes` | Single-use 2FA recovery codes: UUID `id`, `user_id` FK `ON DELETE CASCADE` (indexed), `code_hash` (hex HMAC-SHA256 of the normalised code, never the code), `used_at`, `created_at` |
 
 Hunter's 29 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
@@ -272,7 +275,12 @@ vocabulary is still enforced, in `create_events_bulk`, per row.
 
 ### `auth.py`
 
-Request/response models for all 19 auth routes. `TokenResponseOr2FA` is the
+Request/response models for the auth routes. `Verify2FARequest.code` and
+`Disable2FARequest.code` are `TotpOrRecoveryCode`: six digits, or at most 16
+raw characters that `recovery_codes.normalise` accepts, else 422 before the
+service runs; `Enable2FARequest`, `RecoveryCodesRequest` and Hunter's
+`StepUpIn` take six digits only. `Enable2FAResponse` (`message`,
+`recovery_codes`) and `RecoveryCodesResponse` carry the one-time plaintext set. `TokenResponseOr2FA` is the
 union shape `/auth/login`, `/auth/2fa/verify` and `/auth/magic-link/verify`
 return. `RegisterResponse` is a bare `message`: registration answers the same
 for an address that already has an account, so it cannot return the user it may
@@ -299,6 +307,14 @@ validator refuses if any character is Unicode category C (control, format,
 private-use - bidi overrides and zero-width joiners included). `PresetOut` adds
 `id`, `created_at` and `updated_at`, and leaves `created_by` out; `PresetList` is
 `{items, limit}`.
+
+### `contact.py`
+
+`ContactRequest` is `POST /contact`'s body: `name` 1-100 with no CR/LF (it
+reaches the `Subject`), `EmailStr` `email`, `message` 1-5,000, and the `_honey`
+honeypot. The admin inbox adds `ContactMessageOut` (`status` a
+`Literal["pending", "sent", "failed"]`), `ContactMessageList` (`{total, items}`)
+and `ContactArchiveRequest` (`{archived: bool}`, `extra: forbid`).
 
 ### `admin_logs.py`
 
@@ -345,13 +361,15 @@ Routers only — no logic, no dependencies beyond wiring.
 
 | Module | Prefix | Tags | Endpoints |
 | :--- | :--- | :--- | :--- |
-| `auth_routes.py` | `/auth` | `auth` | 19 decorator-declared routes |
+| `auth_routes.py` | `/auth` | `auth` | 24 decorator-declared routes, including `POST /2fa/recovery-codes` |
 | `chat_routes.py` | `/chat` | `Chat & AI` | Streaming, summarize, 3 history routes |
 | `session_routes.py` | `/sessions` | `Sessions` | 4, via `add_api_route` |
 | `event_routes.py` | — | `Events` | 6, via `add_api_route` |
 | `system_routes.py` | — | `System` | `/health`, `/system/pipeline` |
 | `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert. `admin_router` also holds the saved-theme library, `GET`/`POST /admin/theme/presets` and `PUT`/`DELETE /admin/theme/presets/{preset_id}`, each `require_admin`: a case-insensitive name clash or the 24-preset cap is a `409` with `code` `preset_exists` (plus `preset_id`) or `preset_limit`, a duplicate that races past the pre-check is caught at `uq_site_theme_preset_name_key` and answered the same way, writes audit `admin_theme_preset_created` / `_updated` / `_deleted`, and `DELETE` is an idempotent 204. None touches the `site_theme` row |
 | `admin_log_routes.py` | `/admin/logs` | `Admin log monitoring` | `GET /admin/logs`, `require_admin`. Validates the query against fixed patterns for the cursor (`before`) and entry id (`after`), refuses both together (422), and hands the rest to `log_service.get_admin_logs` |
+| `admin_contact_routes.py` | `/admin/contact` | `Admin contact inbox` | `GET /admin/contact` (`include_archived`, `limit` 1-100, `offset`), `PATCH` and `DELETE /admin/contact/{message_id}`, each `require_admin` - a delegated superuser gets 403. Unknown id 404, malformed 422. A `PATCH` or `DELETE` that finds its row writes an `audit_events` row in the same commit (`admin_contact_archived` / `admin_contact_unarchived` / `admin_contact_deleted`, admin as actor, IP and user agent, `details` the `contact_id` only); a 404 writes none. Logic in `contact_service` |
+| `contact_routes.py` | — | `Contact` | `POST /contact` (and `/contact/`), anonymous: honeypot → 200 with nothing sent or stored; otherwise `contact_service.record_pending` (committed before the send), `send_contact_email`, then `record_outcome`. The cap check and insert run under `asyncio.timeout(CONTACT_PERSIST_TIMEOUT_SECONDS)`; a persistence failure or timeout is logged by type (`contact_persist_failed`, `contact_status_update_failed`) and never changes the answer, which the send alone decides (200 or 502) |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 39 paths: `router` (37) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 12 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation` and `PUT /portal-automation/autonomous`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 4 paths, all `require_superuser`: `GET /discovery/status`, `POST /searches/{search_id}/poll-now` (202), and the boards a user follows, `POST /boards` (`board_registry.add_board`) and `PATCH /boards/{board_id}` (`board_registry.set_muted`) |
@@ -368,9 +386,10 @@ declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
 not captured as a UUID; `/sessions/{id}/events/summary` and `/funnel` are
 registered before the paginated `/events` list for the same reason.
 
-`chat_routes.py` and `theme_routes.py` are the routers that also hold handler
+`chat_routes.py`, `theme_routes.py` and `contact_routes.py` are the routers that also hold handler
 bodies — chat's streaming generator, telemetry write and transcript
-persistence; the theme's single-row read, upsert, delete and audit write, and the saved-theme library's CRUD.
+persistence; the theme's single-row read, upsert, delete and audit write, and the saved-theme library's CRUD;
+and the contact form's store-then-send sequence.
 
 ---
 
@@ -419,7 +438,7 @@ so a task whose result is discarded can be collected mid-await.
 
 ## `services/`
 
-### `auth_service.py` (1,441 lines)
+### `auth_service.py` (1,847 lines)
 
 The whole account domain. Constants: `PASSWORD_HISTORY_LIMIT = 5`,
 `LOCKOUT_THRESHOLD = 5` and `LOCKOUT_DURATION` (15 minutes), the refusal texts
@@ -432,9 +451,13 @@ one-time-token purposes (`password_reset`, `magic_link`, `2fa_pre_auth`,
 commits it *before* the credential is checked, returning False once the tally is
 locked or the number passes the threshold. `record_failure` locks at the
 threshold; `clear_tally` resets. `check_current_password` is the one
-re-authentication check the four routes that re-check a password share.
+re-authentication check the routes that re-check a password share.
 `consume_totp` checks a code and claims its 30-second step, so a code cannot be
 used twice; `_totp_time` is its clock, a seam the tests walk forward.
+`consume_second_factor` is what sign-in and disable call instead: six digits go
+to `consume_totp`, anything else to `recovery_codes.consume_recovery_code`, and
+it returns which factor matched (`TOTP_FACTOR` / `RECOVERY_CODE_FACTOR`) or
+None, which the caller counts on `CODE_TALLY` exactly as a wrong TOTP.
 
 | Function | Behaviour worth knowing |
 | :--- | :--- |
@@ -450,8 +473,9 @@ used twice; `_totp_time` is its clock, a seam the tests walk forward.
 | `delete_user_account` | Requires the literal phrase `DELETE` and the current password (`check_current_password`); soft delete with `ACCOUNT_REACTIVATION_WINDOW` (30 days) reactivation |
 | `purge_deleted_accounts` / `run_account_purger` | Deletes every account soft-deleted more than the window ago; `ON DELETE CASCADE` takes its tokens, history, conversations and session rows. The window is compared in Python, as token expiry is. The runner goes at start and every 24 hours, and logs a failed run rather than ending |
 | `setup_2fa` | **Refuses** if 2FA is already enabled — re-enrolling would overwrite the live secret and lock the account behind a factor nobody can produce |
-| `enable_2fa` / `disable_2fa` | Both require the current password **and** a valid code, and both run **password (password tally) → state → code (code tally) → mutate → revoke → notify**. A state error ("2FA is not enabled") counts toward neither. Each revokes every *other* session and emails the owner |
-| `verify_2fa_login` | Burns the pre-auth `jti` (otherwise a captured token bought unlimited code guesses), then checks the **code tally only** - a password lock must not close the emailed-link route - and clears both tallies on success. Accepts an account deleted within `ACCOUNT_REACTIVATION_WINDOW` (`_within_reactivation_window`) only when the pre-auth token's `via` claim is `"password"` - a `"magic_link"` token, or one with no `via`, cannot reactivate, which closes the delete-vs-redeem race - and calls `_reactivate` only after `consume_totp` succeeds, before minting tokens; any other inactive account is still a 400 |
+| `enable_2fa` / `disable_2fa` | Both require the current password **and** a valid code, and both run **password (password tally) → state → code (code tally) → mutate → revoke → notify**. A state error ("2FA is not enabled") counts toward neither. Each revokes every *other* session and emails the owner. `enable_2fa` writes a recovery-code set (`recovery_codes.replace_set`) in the commit that sets the flag and returns it; `disable_2fa` takes a TOTP or a recovery code (`consume_second_factor`), deletes the set in the commit that clears the secret, and when a recovery code was used also queues `send_recovery_code_used_notification` (0 remaining) |
+| `verify_2fa_login` | Burns the pre-auth `jti` (otherwise a captured token bought unlimited code guesses), then checks the **code tally only** - a password lock must not close the emailed-link route - and clears both tallies on success. Accepts an account deleted within `ACCOUNT_REACTIVATION_WINDOW` (`_within_reactivation_window`) only when the pre-auth token's `via` claim is `"password"` - a `"magic_link"` token, or one with no `via`, cannot reactivate, which closes the delete-vs-redeem race - and calls `_reactivate` only after the code passes, before minting tokens; any other inactive account is still a 400. Takes `BackgroundTasks`: the code goes through `consume_second_factor`, and a recovery code audits the sign-in as `2fa_recovery_code`, counts the codes left inside the same transaction, and queues `send_recovery_code_used_notification` |
+| `regenerate_recovery_codes` | `POST /auth/2fa/recovery-codes`. Password (password tally) → state (400 if 2FA is off, uncounted) → TOTP only (code tally) → `replace_set` → commit → `send_recovery_codes_regenerated_notification`. Then `revoke_all_other_sessions` (a session minted with a leaked code must not outlive the set); the route sets `Cache-Control: no-store`, as `/2fa/enable` does |
 | `verify_magic_link` | Redeems, then still routes through 2FA if enabled. Refuses a never-verified account with 400 (request a new sign-in link to finish setting up) and never confirms the address |
 | `get_user_sessions` / `revoke_all_other_sessions` / `revoke_specific_session` | Session management for the account UI |
 
@@ -517,6 +541,28 @@ returned as `False` rather than raised.
 `get_conversation_detail`, `delete_conversation`. Ownership is part of every
 `WHERE` clause, so another user's conversation is indistinguishable from a
 missing one.
+
+### `contact_service.py` (172 lines)
+
+The durable contact inbox. `record_pending` inserts and commits a `pending`
+row before the send and raises on failure (the route decides that a failed
+write must not stop the email, and bounds the count and insert together with
+`CONTACT_PERSIST_TIMEOUT_SECONDS`, 2.0). It returns `None` and stores nothing
+once `CONTACT_STORE_DAILY_CAP` (200) rows have arrived in the last 24 hours,
+logging `contact_store_capped` with the cap only - a global bound on what the
+anonymous route can write, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`;
+the email still goes. `record_outcome` marks it `sent` with
+`delivered_at`, or `failed`. `list_messages` (newest first, `id` as the
+tiebreak so offset paging never skips or repeats a row, `total` over the same
+filter), `set_archived` (archiving an archived row keeps its first time) and
+`delete_message` back the admin routes; both take an optional `audit` row,
+committed with the change and not written when the id is unknown.
+`purge_old_contact_messages(db, now)`
+deletes rows older than `CONTACT_RETENTION_DAYS` (365), and
+`run_contact_retention` runs it at start and every 24 hours as the
+`contact-retention` lifespan task, logging a failed run by type and retrying
+on the next interval while re-raising cancellation. Nothing here logs a name,
+address or message - only ids, statuses and exception types.
 
 ### `kafka_stream.py` (853 lines)
 
@@ -590,12 +636,17 @@ every `LOGS_TRIM_INTERVAL_SECONDS`, warning once per outage and once on
 recovery so its own warnings do not flood the buffer. Like the rate limiter it
 assumes one API instance (ADR-012).
 
-### `notification_service.py` (202 lines)
+### `notification_service.py` (797 lines)
 
 `send_security_notification_email`, `send_password_reset_email`,
 `send_magic_link_email`, `send_account_setup_email` (the "finish setting up"
 mail for a sign-in request from a never-verified account: the reset link, its
-own copy), all built on a shared `_send`.
+own copy), `send_2fa_change_notification`,
+`send_recovery_code_used_notification(email, user_id, remaining)` (a recovery
+code was spent; says how many remain) and
+`send_recovery_codes_regenerated_notification(email, user_id)` (the old set no
+longer works), all built on a shared `_send`. Neither recovery-code mail
+carries a code.
 
 - `_smtp_kwargs()` enables STARTTLS and certificate validation for anything that
   is not loopback. These messages carry live account-recovery credentials, so a
@@ -606,6 +657,38 @@ own copy), all built on a shared `_send`.
 - `_send` returns `False` rather than raising: the recovery endpoints answer
   identically whether or not an address exists, and surfacing "your mail server
   is down" through that channel would leak which addresses are real.
+
+`send_contact_email` is the exception: it delivers a `POST /contact` message to
+`CONTACT_EMAIL` with the visitor's address as `Reply-To`, escapes the HTML part
+(its body is a stranger's), and its `False` is surfaced as the route's 502. The
+message is stored by `contact_service` before this is called. Its logs carry
+nothing personal: `contact_message_sent` on success; on failure
+`contact_message_send_failed` with `smtp_host`, `error` (the exception type)
+and `smtp_code` (an int or null) - never the sender's address or the
+exception's text. `_send(..., user_id=...)` gives the two recovery-code senders
+the same no-PII logging: the user id instead of the address, and on failure
+only the exception type and `smtp_code`, since the exception text can echo the
+recipient back.
+
+### `recovery_codes.py` (116 lines)
+
+Single-use 2FA recovery codes (`user_recovery_codes`). `CODES_PER_SET = 10`,
+each `CODE_LENGTH = 10` characters of Crockford base32 (`ALPHABET`, 50 bits)
+from `secrets`, displayed `xxxxx-xxxxx`. `normalise` strips whitespace and `-`,
+lowercases and maps `o`→`0`, `i`/`l`→`1`, returning None for raw input over
+`MAX_RAW_LENGTH` (16) or anything not ten alphabet characters; the auth schemas
+call it, so a malformed code is a 422. `hash_code` is HMAC-SHA256 under a key
+derived once at import as `HMAC(JWT_SECRET, "2fa-recovery-codes-v1")`, so
+rotating `JWT_SECRET` voids every stored set.
+
+| Function | Behaviour worth knowing |
+| :--- | :--- |
+| `replace_set` | Deletes the user's codes and adds ten fresh ones; returns the plaintext for the one response that carries it. Caller commits |
+| `delete_all` | Caller commits, in the same transaction that clears the factor |
+| `consume_recovery_code` | One conditional `UPDATE … SET used_at` on an unused row with the matching hash; True only when `rowcount == 1`, so a code cannot be spent twice, even concurrently. Caller commits |
+| `count_remaining` | Unused codes, for the used-code mail |
+
+Nothing in the module logs a code or a hash.
 
 ### `hunter/` (package)
 
