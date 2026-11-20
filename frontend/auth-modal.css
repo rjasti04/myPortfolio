@@ -783,6 +783,41 @@
   font-size: var(--text-base);
 }
 
+/* --- 2FA recovery codes --------------------------------------------------- */
+.twofa-hint {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.twofa-regen {
+  margin-top: var(--space-lg);
+}
+
+.twofa-codes-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr));
+  gap: var(--space-xs) var(--space-lg);
+  margin: var(--space-md) 0;
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-2xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.twofa-codes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.twofa-codes-actions .btn {
+  flex: 1 1 8em;
+  justify-content: center;
+  min-height: var(--min-touch-target);
+  padding: var(--space-sm) var(--space-lg);
+}
+
 /* --- Sessions ----------------------------------------------------------- */
 .sessions-list {
   margin: 1rem 0;

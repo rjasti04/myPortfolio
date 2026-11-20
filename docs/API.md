@@ -85,7 +85,7 @@ for the whole site rather than one per client.
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
 | Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **60/min**) | yes |
-| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
+| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/2fa/recovery-codes`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
 | Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
 | Admin logs | `/admin/logs`, `/admin/logs/` | **120/min** (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), outside the general bucket | no (hardcoded) |
@@ -195,9 +195,10 @@ access token.
 | GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) |
 | POST | `/auth/logout` | refresh token in body (🔒 fallback) | End this device's session |
 | POST | `/auth/2fa/setup` | 🔒 | Generate a TOTP secret + QR code |
-| POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required) |
-| POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** code required) |
-| POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in |
+| POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required); returns the recovery codes |
+| POST | `/auth/2fa/disable` | 🔒 | Disable TOTP (password **and** a TOTP or recovery code required) |
+| POST | `/auth/2fa/verify` | pre-auth token in body | Complete a 2FA sign-in with a TOTP or a recovery code |
+| POST | `/auth/2fa/recovery-codes` | 🔒 | Replace the recovery-code set (password **and** TOTP required) |
 | POST | `/auth/magic-link/request` | — | Email a passwordless sign-in link; a never-verified account gets an account-setup (reset) link instead |
 | POST | `/auth/magic-link/verify` | token in body | Redeem a magic link. **400** for a never-verified account, which it neither signs in nor confirms |
 | POST | `/auth/change-password` | 🔒 | Change password |
@@ -342,9 +343,9 @@ produce. Disable first. Deliberately *not* on the strict auth budget: it guesses
 nothing, and that budget is shared across every path on it, so spending it here
 would starve the `/2fa/enable` call moments later.
 
-### `POST /auth/2fa/enable` → 200
+### `POST /auth/2fa/enable` → 200 `Enable2FAResponse`
 
-`{"current_password": "…", "code": "123456"}`. Confirms the secret handed out by
+`{"current_password": "…", "code": "123456"}` - a TOTP only. Confirms the secret handed out by
 `/2fa/setup` and turns the second factor on. **Both** credentials are required:
 without the password an access token alone could bind an attacker's
 authenticator to an account that had none, locking the owner out rather than
@@ -355,15 +356,26 @@ answers 400 with "locked" in the detail. The code that enables 2FA is spent: it
 cannot sign in within its 30-second step. On success every *other* session is
 revoked and the account owner is emailed. On the strict 5/min auth budget.
 
+```json
+{ "message": "2FA successfully enabled", "recovery_codes": ["abcde-fghjk", "…"] }
+```
+
+`recovery_codes` is the set of ten single-use codes (`xxxxx-xxxxx`, Crockford
+base32), written in the same commit as the flag. This response is the only time
+they are sent; the server keeps an HMAC of each and nothing else
+(`docs/SECURITY.md`, "Recovery codes").
+
 ### `POST /auth/2fa/disable` → 200
 
-`{"current_password": "…", "code": "123456"}`. Clears `totp_secret` and
-`is_totp_enabled`, so the authenticator entry stops working and `/2fa/setup`
+`{"current_password": "…", "code": "123456"}`, where `code` is a six-digit TOTP
+**or** a recovery code (as `/2fa/verify` takes it). Clears `totp_secret` and
+`is_totp_enabled` and deletes the recovery-code set in the same commit, so the authenticator entry stops working and `/2fa/setup`
 becomes available again — this is the only supported way to move to a new
 authenticator. Same credential rules, lockout behaviour, session revocation,
 notification and rate budget as `/2fa/enable`. **400** with "2FA is not enabled"
 when it is already off; that state error does *not* count toward the lockout,
-since it refuses every caller equally.
+since it refuses every caller equally. Disabling with a recovery code also
+sends the used-code notification (0 remaining).
 
 ### `POST /auth/2fa/verify` → 200 `TokenResponseOr2FA`
 
@@ -378,6 +390,17 @@ its step: a replay is **400** `"Invalid 2FA code"` and counts as a wrong code.
 **400** — `"This sign-in attempt has expired. Please log in again."` on replay
 of the pre-auth token.
 
+`code` is a six-digit TOTP **or** a recovery code. Six digits are always
+checked as a TOTP; anything else must be at most 16 raw characters that
+normalise (whitespace and `-` dropped, lowercased, `o`→`0`, `i`/`l`→`1`) to ten
+Crockford base32 characters, else **422** - before the pre-auth token is spent
+or the code tally touched; the body is FastAPI's standard validation detail,
+echoing only the caller's own rejected input. A recovery code shares the code
+tally: a wrong or already-spent one is **400** `"Invalid 2FA code"` and counts,
+and a locked account refuses even a valid one. A code that passes is spent
+(single-use), the sign-in is audited as method `2fa_recovery_code`, and the
+owner is emailed how many codes remain.
+
 An account deleted within the 30-day reactivation window is accepted here
 only when the pre-auth token's `via` claim is `"password"`, and is reactivated
 only once the code passes (`deleted_at` cleared, `is_active` set); a wrong code
@@ -385,6 +408,24 @@ leaves it deleted. A pre-auth token from `POST /auth/magic-link/verify`
 (`via: "magic_link"`), or one with no `via`, cannot reactivate a deleted
 account: **400**, and it stays deleted. An inactive account that was never
 deleted is still refused with **400**. The response shape is unchanged.
+
+### `POST /auth/2fa/recovery-codes` → 200 `RecoveryCodesResponse`
+
+`{"current_password": "…", "code": "123456"}` - a TOTP only: a recovery code is
+**422**, so one leaked code cannot mint a set its holder knows. Deletes the
+account's recovery codes, used or not, and returns a fresh set of ten:
+
+```json
+{ "recovery_codes": ["abcde-fghjk", "…"] }
+```
+
+Same order and tallies as `/2fa/disable` - password (password tally), state,
+code (code tally), mutate, notify. **400** on a wrong password, a wrong code, a
+locked tally, or `"2FA is not enabled"` (which does not count). Every other session
+is revoked, as on enable and disable - a session minted with a leaked code must
+not outlive the set - while the caller's own stays. The response carries
+`Cache-Control: no-store` (so does `/2fa/enable`'s). The owner is emailed that the codes
+were regenerated; the mail carries no code. On the strict 5/min auth budget.
 
 ### `POST /auth/verify-email` → 200
 
@@ -474,8 +515,8 @@ answers **400** "Account is temporarily locked…" - and the route is on the
 strict 5/min auth budget. Neither was true before, so a stolen access token
 could guess at the password about a thousand times a minute.
 
-A wrong current password is a **400** on all four routes that re-check one
-(this, delete-account and 2FA enable/disable), never a 401. `authenticatedFetch`
+A wrong current password is a **400** on all five routes that re-check one
+(this, delete-account, 2FA enable/disable and recovery-code regeneration), never a 401. `authenticatedFetch`
 reads every 401 as an expired bearer, rotates the refresh token and re-sends the
 same body, so a 401 here spent a rotation per typo and, on the 2FA routes,
 counted each typo twice toward the lockout. 403 would be worse: the client
@@ -1170,7 +1211,7 @@ branch on them; the automation ones are tabulated under
 
 | Route | Tier | Returns or changes |
 | :--- | :--- | :--- |
-| `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
+| `POST /hunter/step-up` | Staff · auth budget | `{password, code?}`, checked under the login lockout tallies; `code` is required when 2FA is on and is a six-digit TOTP only - a recovery code is 422. Marks the calling session (`refresh_tokens.step_up_at`) and returns `step_up_expires_at`. 400 for a wrong password or code; 403 `step_up_required` for a token without a `sid`, or a revoked or expired session |
 | `GET /hunter/vault/accounts` | Staff | Portal accounts without any secret material, plus `operator_access_notice`. Each carries `state` (`pending_creation`, `awaiting_verification`, `active`, `needs_attention`, `locked_out`, `user_managed` or `deletion_requested`; a forgotten account is not listed), `bot_access_enabled`, `status_checks_enabled`, `last_status_check_at` and `next_status_check_at` |
 | `POST /hunter/vault/accounts` → 201 | Staff; **step-up** for `mode: "import"` | `mode: "import"` seals the password given; `"generate"` makes a 20-character one and returns it once as `generated_password`. LinkedIn and Indeed → 422 `unsupported_portal`; a duplicate → 409 `portal_account_exists`, both checked before the grant is spent; then the caller's own rjasti.com password → 422 `password_reuse_refused`. The step-up comes first so that refusal cannot be used to test guesses at the password. A breached import sets `rotation_recommended`. For an email-code vendor (`oracle`, `mygreenhouse`) an import may carry no password: it spends no step-up, seals nothing, and writes an `active` account with `auth_kind: "magic_link"` and bot access **off** - turning that on is the step-up |
 | `POST /hunter/vault/accounts/{id}/rotate` | Staff; **step-up** for `mode: "import"` | Seals a new version and retires the old one, which is purged after 30 days. Rotating to a typed password is held to the same rules as an import |

@@ -106,7 +106,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (1,884 lines)
+### `auth-ui.js` (2,018 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -120,6 +120,12 @@ before tokens moved to the fragment.
 account surface: modal tabs (login / register / forgot), password strength
 meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA enrolment with the QR code and the manage panel that turns it back off,
+2FA recovery codes (`showRecoveryCodes` / `clearRecoveryCodes`: the set from
+enable or regenerate is shown once in `#2fa-codes` with Copy, a Download `.txt`
+built from a `Blob`, and "I've saved these", and is dropped from the DOM and
+memory on dismissal, modal close or tab switch; the verify and disable inputs
+take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and
+the Regenerate form in `#2fa-regen`, password plus TOTP),
 active-session list with per-session and
 "log out everywhere else" revocation, change password, delete account, magic-link
 and reset, verification and magic-link handling (from `takeAuthLinkTokens()`),
@@ -553,7 +559,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (579 lines)
+### `auth.js` (605 lines)
 
 Token storage and every authenticated call.
 
@@ -565,7 +571,9 @@ Token storage and every authenticated call.
 | `readTokenClaim(token, name)` | A string claim from any JWT's payload, or `null`. It uses the same decoder as `getTokenSubject` and does not verify the token. It is display-only and authorises nothing; `auth-ui.js` uses it to read a magic-link token's `hint` |
 | `getErrorMessage(errorData, fallback)` | Normalises FastAPI's string / array `detail` shapes |
 | `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation; it ends this device's session only |
-| `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password |
+| `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password. `enable2FA` resolves to `{message, recovery_codes}` - the only time the codes are sent; `disable2FA` and `verify2FA` accept a recovery code in place of the TOTP |
+| `regenerateRecoveryCodes(pw, code)` | `POST /auth/2fa/recovery-codes` with the password and a 6-digit TOTP (never a recovery code); resolves to `{recovery_codes}`, the new set. The old set stops working |
+| `isTwoFactorCode(value)` | The server's rule for a sign-in or disable code, client-side: six digits, or at most 16 characters that normalise (whitespace and `-` dropped, lowercased, `o`→`0`, `i`/`l`→`1`) to ten Crockford base32 characters. Lets the form refuse a malformed code before it spends the pre-auth token |
 | `requestMagicLink`, `verifyMagicLink` | Passwordless sign-in |
 | `requestPasswordReset`, `resetPassword`, `changePassword` | Password flows |
 | `deleteAccount` | Soft delete |

@@ -1,6 +1,6 @@
 # Intent: Review Follow-ups — Quick Wins, Lazy Theme Editor, Error Triage, Contact Inbox, 2FA Recovery Codes
 
-Status: Approved 2026-11-19 — P1 64dd8ba, P2 a68a9e7 committed; Phase 3 in progress
+Status: Approved 2026-11-19 — P1 64dd8ba, P2 a68a9e7, P3 ab7b430 committed; Phase 4 in progress
 
 ## Goal
 
@@ -67,6 +67,7 @@ Each phase is implemented, gated, verified to PASS and committed before the next
 | 10 recovery codes, `xxxxx-xxxxx` (Crockford base32, 50 bits each). Regenerate with password + TOTP. Each use sends an email (user choice) | No regeneration | Regenerating without a disable/enable cycle keeps the second factor in place |
 | Codes stored as **HMAC-SHA256 under a key derived from `JWT_SECRET`** | bcrypt/scrypt per code; plain SHA-256 | 50-bit codes under unsalted SHA-256 can be brute-forced offline from a DB dump; with a server-side key, a DB-only leak gives nothing. bcrypt across 10 hashes per attempt costs seconds. Cost: rotating `JWT_SECRET` voids every code set. That is documented, and the TOTP still works |
 | One code field accepts either a 6-digit TOTP or a recovery code, and both count toward the same `CODE_TALLY` | A separate `/2fa/recover` endpoint | Keeps a single lockout counter and a single UI path; no new anonymous surface |
+| Recovery codes are accepted at sign-in (`/auth/2fa/verify`) and `/auth/2fa/disable` only — not at Hunter's `POST /hunter/step-up` (`server/services/hunter/step_up.py:82`) or `/auth/2fa/recovery-codes` | Accept them wherever a TOTP is asked for | They exist to recover an account (sign in, disable, re-enrol), not to re-authenticate sensitive actions; accepting them at step-up would widen what one leaked code can do |
 | `_username_hits` "leak" closed with a test only | Code change | Re-checked: the 1% sweep at `rate_limit.py:279-282` already deletes its keys. The review's claim was stale |
 
 ## Assumptions

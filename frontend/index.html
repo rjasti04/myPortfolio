@@ -2566,11 +2566,13 @@
           <input type="hidden" id="2fa-pre-auth-token-input" value="" />
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="text" id="2fa-verify-code" name="code" placeholder=" " required maxlength="6"
-                pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" />
-              <label class="form-label" for="2fa-verify-code">6-digit code</label>
+              <input type="text" id="2fa-verify-code" name="code" placeholder=" " required maxlength="11"
+                inputmode="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"
+                aria-describedby="2fa-verify-hint" />
+              <label class="form-label" for="2fa-verify-code">6-digit code or recovery code</label>
               <i class="fas fa-shield-halved input-icon" aria-hidden="true"></i>
             </div>
+            <p class="twofa-hint" id="2fa-verify-hint">Lost your authenticator? Enter one of your recovery codes.</p>
           </div>
           <div class="auth-error" role="alert" id="2fa-verify-error"></div>
           <button type="submit" class="btn btn-accent auth-submit-btn">
@@ -2627,6 +2629,21 @@
             Turn on 2FA <i class="fas fa-shield-halved" aria-hidden="true"></i>
           </button>
         </form>
+        <!-- Recovery codes, shown once after enabling or regenerating. auth-ui.js
+             (showRecoveryCodes) fills the list with textContent and moves this
+             box to the panel that asked; dismissal empties it. -->
+        <section class="twofa-codes" id="2fa-codes" aria-labelledby="2fa-codes-title" hidden>
+          <h4 id="2fa-codes-title" tabindex="-1">Save your recovery codes</h4>
+          <p class="twofa-hint">Each code works once. If you lose your authenticator, one of these is your way
+            back in. Store them somewhere safe: they won't be shown again.</p>
+          <ol class="twofa-codes-list" id="2fa-codes-list"></ol>
+          <div class="twofa-codes-actions">
+            <button type="button" class="btn btn-outline" id="2fa-codes-copy">Copy</button>
+            <button type="button" class="btn btn-outline" id="2fa-codes-download">Download .txt</button>
+          </div>
+          <p class="twofa-hint" role="status" id="2fa-codes-status"></p>
+          <button type="button" class="btn btn-accent auth-submit-btn" id="2fa-codes-done">I've saved these</button>
+        </section>
       </div>
 
       <!-- 2FA Manage Tab - what an already-enrolled user sees -->
@@ -2657,9 +2674,9 @@
           </div>
           <div class="form-group floating-label-group">
             <div class="input-wrapper">
-              <input type="text" id="2fa-disable-code" name="code" placeholder=" " required maxlength="6"
-                pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" />
-              <label class="form-label" for="2fa-disable-code">6-digit code</label>
+              <input type="text" id="2fa-disable-code" name="code" placeholder=" " required maxlength="11"
+                inputmode="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" />
+              <label class="form-label" for="2fa-disable-code">6-digit code or recovery code</label>
               <i class="fas fa-key input-icon" aria-hidden="true"></i>
             </div>
           </div>
@@ -2670,6 +2687,33 @@
             Turn off 2FA <i class="fas fa-shield-halved" aria-hidden="true"></i>
           </button>
         </form>
+        <!-- Recovery codes: a new set replaces the old one and is shown in #2fa-codes. -->
+        <div class="twofa-regen" id="2fa-regen">
+          <button type="button" class="btn btn-outline auth-submit-btn" id="2fa-regen-toggle" aria-expanded="false"
+            aria-controls="2fa-regen-form">
+            Regenerate recovery codes <i class="fas fa-rotate-right" aria-hidden="true"></i>
+          </button>
+          <form class="auth-form" id="2fa-regen-form" hidden>
+            <p class="twofa-hint">Your old recovery codes stop working as soon as the new ones are made.</p>
+            <div class="form-group floating-label-group">
+              <div class="input-wrapper">
+                <input type="password" id="2fa-regen-password" name="current_password" placeholder=" " required
+                  autocomplete="current-password" />
+                <label class="form-label" for="2fa-regen-password">Current password</label>
+              </div>
+            </div>
+            <div class="form-group floating-label-group">
+              <div class="input-wrapper">
+                <input type="text" id="2fa-regen-code" name="code" placeholder=" " required maxlength="6"
+                  pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code" />
+                <label class="form-label" for="2fa-regen-code">6-digit authenticator code</label>
+                <i class="fas fa-key input-icon" aria-hidden="true"></i>
+              </div>
+            </div>
+            <div class="auth-error" role="alert" id="2fa-regen-error"></div>
+            <button type="submit" class="btn btn-accent auth-submit-btn">Make new codes</button>
+          </form>
+        </div>
       </div>
 
       <!-- Active Sessions Tab -->

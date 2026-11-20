@@ -1,12 +1,13 @@
 from typing import Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, Request, status, BackgroundTasks
+from fastapi import APIRouter, Depends, Request, Response, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from server.db.database import get_db
 from server.schemas.auth import (
     UserCreate, UserLogin, Token, UserResponse, RegisterResponse, RefreshTokenRequest, LogoutRequest, ChangePasswordRequest,
     ForgotPasswordRequest, ResetPasswordRequest, DeleteAccountRequest,
-    Setup2FAResponse, Enable2FARequest, Disable2FARequest, Verify2FARequest,
+    Setup2FAResponse, Enable2FARequest, Enable2FAResponse, Disable2FARequest, Verify2FARequest,
+    RecoveryCodesRequest, RecoveryCodesResponse,
     MagicLinkRequest, MagicLinkVerifyRequest, UserSessionResponse, TokenResponseOr2FA,
     VerifyEmailRequest, ResendVerificationRequest, UsernameAvailabilityResponse, UsernameChangeRequest
 )
@@ -104,14 +105,17 @@ async def change_username(
 async def setup_2fa(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await auth_service.setup_2fa(db, current_user)
 
-@router.post("/2fa/enable")
+@router.post("/2fa/enable", response_model=Enable2FAResponse)
 async def enable_2fa(
     data: Enable2FARequest,
     background_tasks: BackgroundTasks,
+    response: Response,
     current_user: User = Depends(get_current_user),
     current_jti: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
+    # The body carries the plaintext recovery codes, shown once.
+    response.headers["Cache-Control"] = "no-store"
     return await auth_service.enable_2fa(db, current_user, data, current_jti, background_tasks)
 
 @router.post("/2fa/disable")
@@ -125,8 +129,29 @@ async def disable_2fa(
     return await auth_service.disable_2fa(db, current_user, data, current_jti, background_tasks)
 
 @router.post("/2fa/verify", response_model=TokenResponseOr2FA)
-async def verify_2fa(data: Verify2FARequest, request: Request, db: AsyncSession = Depends(get_db)):
-    return await auth_service.verify_2fa_login(db, data, request)
+async def verify_2fa(
+    data: Verify2FARequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.verify_2fa_login(db, data, request, background_tasks)
+
+# A TOTP only, never a recovery code (schema), and on the strict auth budget
+# (AUTH_RATE_LIMITED_PATHS): it checks a password and six digits.
+@router.post("/2fa/recovery-codes", response_model=RecoveryCodesResponse)
+async def regenerate_recovery_codes(
+    data: RecoveryCodesRequest,
+    background_tasks: BackgroundTasks,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    current_jti: Optional[str] = Depends(get_current_session_jti),
+    db: AsyncSession = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await auth_service.regenerate_recovery_codes(
+        db, current_user, data, current_jti, background_tasks
+    )
 
 @router.post("/magic-link/request")
 async def request_magic_link(

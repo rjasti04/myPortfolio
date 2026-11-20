@@ -6,6 +6,7 @@ import aiosmtplib
 from email.message import EmailMessage
 from email.utils import formataddr
 from datetime import datetime, timezone
+from typing import Optional
 from urllib.parse import quote
 
 # Where the contact form delivers. Read through settings rather than os.getenv
@@ -61,13 +62,26 @@ def _smtp_kwargs() -> dict:
     return kwargs
 
 
-async def _send(subject: str, recipient: str, plain: str, html: str, log_event: str) -> bool:
+async def _send(
+    subject: str,
+    recipient: str,
+    plain: str,
+    html: str,
+    log_event: str,
+    *,
+    user_id: Optional[str] = None,
+) -> bool:
     """Builds and sends one message. Returns False on failure rather than raising.
 
     Callers deliberately do not surface the failure: the account-recovery
     endpoints answer identically whether or not an address exists, and leaking
     "your mail server is down" through that channel would also leak which
     addresses are real. The error is logged instead.
+
+    A caller that passes `user_id` gets the no-PII log lines
+    `send_contact_email` uses: the user id instead of the address, and the
+    exception's type and SMTP code instead of its text, which can echo the
+    recipient back.
     """
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -78,15 +92,28 @@ async def _send(subject: str, recipient: str, plain: str, html: str, log_event: 
 
     try:
         await aiosmtplib.send(msg, **_smtp_kwargs())
-        logger.info(f"{log_event}_sent_successfully", recipient_email=recipient)
+        if user_id is not None:
+            logger.info(f"{log_event}_sent_successfully", user_id=user_id)
+        else:
+            logger.info(f"{log_event}_sent_successfully", recipient_email=recipient)
         return True
     except Exception as e:
-        logger.error(
-            f"{log_event}_send_failed",
-            recipient_email=recipient,
-            smtp_host=SMTP_HOST,
-            error=str(e),
-        )
+        if user_id is not None:
+            code = getattr(e, "code", None)
+            logger.error(
+                f"{log_event}_send_failed",
+                user_id=user_id,
+                smtp_host=SMTP_HOST,
+                error=type(e).__name__,
+                smtp_code=code if isinstance(code, int) else None,
+            )
+        else:
+            logger.error(
+                f"{log_event}_send_failed",
+                recipient_email=recipient,
+                smtp_host=SMTP_HOST,
+                error=str(e),
+            )
         return False
 
 
@@ -451,6 +478,94 @@ async def send_2fa_change_notification(email: str, user_id: str, enabled: bool) 
         plain=plain,
         html=html,
         log_event="2fa_change_notification",
+    )
+
+
+_RECOVERY_ADVICE = (
+    "If this was not you, your password and a recovery code are in someone "
+    "else's hands: reset your password immediately at https://rjasti.com/, "
+    "review your active sessions, and generate a new set of recovery codes."
+)
+
+
+async def send_recovery_code_used_notification(email: str, user_id: str, remaining: int) -> None:
+    """Tells the account owner a 2FA recovery code was just spent.
+
+    A recovery code stands in for the authenticator, so a use the owner did not
+    make means both factors are compromised. The mail says how many codes are
+    left so a set running low gets regenerated before it runs out. It never
+    carries a code, and the log lines carry the user id, not the address.
+    """
+    logger.info("sending_recovery_code_used_notification", user_id=user_id, remaining=remaining)
+
+    left = f"{remaining} recovery code{'' if remaining == 1 else 's'} remain{'s' if remaining == 1 else ''}"
+    plain = (
+        "A two-factor recovery code was just used on your rjasti.com account.\n\n"
+        f"{left} unused. Each code works once; generate a new set from your "
+        "account's security settings at https://rjasti.com/ before you run out.\n\n"
+        f"{_RECOVERY_ADVICE}"
+    )
+    html = _wrap_html(
+        heading="A recovery code was used",
+        badge="SECURITY ALERT",
+        preview_text="A two-factor recovery code was just used on your rjasti.com account.",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a; font-weight:600;">A two-factor recovery code was just used on your rjasti.com account.</p>'
+            f'<p style="margin:0 0 20px; color:#475569;"><strong>{html_escape.escape(left)}</strong> unused. Each code works once; generate a new set from your account\'s security settings before you run out.</p>'
+            '<div style="background:#fef2f2; border:1px solid #fee2e2; border-left:4px solid #ef4444; border-radius:8px; padding:16px 20px; margin:20px 0; color:#991b1b; line-height:1.6;">'
+            '<strong style="display:block; font-size:14px; margin-bottom:6px; color:#7f1d1d;">Not you?</strong>'
+            f'{html_escape.escape(_RECOVERY_ADVICE)}'
+            '</div>'
+            '<p style="margin:24px 0 0;"><a href="https://rjasti.com/" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Account Settings &rarr;</a></p>'
+        ),
+    )
+    await _send(
+        subject="Security alert: a recovery code was used - rjasti.com",
+        recipient=email,
+        plain=plain,
+        html=html,
+        log_event="recovery_code_used_notification",
+        user_id=user_id,
+    )
+
+
+async def send_recovery_codes_regenerated_notification(email: str, user_id: str) -> None:
+    """Tells the account owner their recovery codes were just replaced.
+
+    Not `send_2fa_change_notification`: that one says 2FA was turned on or off,
+    and it was not. The old codes stopped working at the moment of the change,
+    which an owner who did not make it needs to know. No code is in the mail.
+    """
+    logger.info("sending_recovery_codes_regenerated_notification", user_id=user_id)
+
+    plain = (
+        "New two-factor recovery codes were just generated for your rjasti.com "
+        "account. Your previous recovery codes no longer work.\n\n"
+        "If this was you, no action is needed.\n\n"
+        "If it was not, your password and authenticator may be compromised: reset "
+        "your password immediately at https://rjasti.com/ and review your active sessions."
+    )
+    html = _wrap_html(
+        heading="Recovery codes regenerated",
+        badge="2FA UPDATE",
+        preview_text="New two-factor recovery codes were just generated for your rjasti.com account.",
+        body_html=(
+            '<p style="margin:0 0 16px; font-size:16px; color:#0f172a;">New two-factor recovery codes were just generated for your rjasti.com account. Your previous recovery codes <strong>no longer work</strong>.</p>'
+            '<p style="margin:0 0 20px; color:#475569;">If this was you, no action is needed.</p>'
+            '<div style="background:#fef2f2; border:1px solid #fee2e2; border-left:4px solid #ef4444; border-radius:8px; padding:16px 20px; margin:20px 0; color:#991b1b; line-height:1.6;">'
+            '<strong style="display:block; font-size:14px; margin-bottom:6px; color:#7f1d1d;">Not you?</strong>'
+            'Your password and authenticator may be compromised: reset your password immediately and review your active sessions.'
+            '</div>'
+            '<p style="margin:24px 0 0;"><a href="https://rjasti.com/" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Account Settings &rarr;</a></p>'
+        ),
+    )
+    await _send(
+        subject="Security alert: new recovery codes generated - rjasti.com",
+        recipient=email,
+        plain=plain,
+        html=html,
+        log_event="recovery_codes_regenerated_notification",
+        user_id=user_id,
     )
 
 

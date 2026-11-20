@@ -11,8 +11,8 @@ Two deployable tiers live in this repository:
   an AI chat widget (starter chips, expand-to-`#ai`, synced status and local
   feedback) and full-page view, a live theme customizer (preview pill, undo
   stack and live WCAG AA contrast check), standalone Dev Tools & arcade apps
-  (shared `?` shortcuts sheet), and a full account UI (register, login, 2FA,
-  magic links, password reset, session management).
+  (shared `?` shortcuts sheet), and a full account UI (register, login, 2FA
+  with single-use recovery codes, magic links, password reset, session management).
 - **`server/`** — an optional FastAPI service (`rjWebApp API`, v2.0.0) providing
   JWT authentication, anonymous activity ingest and streaming, and Amazon
   Bedrock–backed chat with conversation persistence.
@@ -132,7 +132,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
-│   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email, contact inbox; services/hunter/ for Hunter
+│   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email, contact inbox, 2FA recovery codes; services/hunter/ for Hunter
 │   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
@@ -140,7 +140,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (38 revisions, single head; head f2a3b4c5d6e7 adds contact_messages (admin contact inbox))
+│   ├── alembic/                 # Migrations (39 revisions, single head; head a3b4c5d6e7f8 adds user_recovery_codes (2FA recovery codes))
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration)
@@ -549,11 +549,11 @@ PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55
 ruff check server tests                     # Backend lint
 ```
 
-`npm test` executes 111 Node + jsdom test files (110 in `frontend/tests/`,
+`npm test` executes 112 Node + jsdom test files (111 in `frontend/tests/`,
 including `uiux-flows.test.js` covering icon-only mobile bottom nav, section
 bridges, `#activity` onboarding intros, AI chat, customizer contrast/undo, Dev
 Tools shortcuts and Hunter quick-filters, plus `scripts/tests/build.test.js` —
-1,681 tests across 242 suites).
+1,689 tests across 243 suites).
 
 `tests/backend/conftest.py` injects `TESTING=true` plus throwaway values for
 `DATABASE_URL` (in-memory SQLite), `AWS_REGION`, `DEFAULT_MODEL_ID` and
@@ -570,7 +570,7 @@ configuration checks. `PYTHONPATH` must include the repository root.
 generated service-worker precache list. `frontend/` remains the source of truth
 and stays runnable on its own; the build only ever reads from it.
 `scripts/build.mjs` enforces minified bundle budgets of **506 KiB JS / 370 KiB
-CSS** for the SPA and Dev Tools (`BUDGETS_KIB`; currently 500.1 / 368.8 KiB)
+CSS** for the SPA and Dev Tools (`BUDGETS_KIB`; currently 503.3 / 369.5 KiB)
 and **342 KiB JS / 60 KiB CSS** for Hunter's standalone bundle
 (`HUNTER_BUDGETS_KIB`; currently 309.8 / 59.6 KiB).
 

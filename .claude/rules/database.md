@@ -20,6 +20,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - `user_activity_events`: High-throughput visitor telemetry and analytics.
    - `ai_conversations`: Multi-turn chat session logs with Bedrock.
    - `audit_events`: Security and operational audit trail.
+   - `user_recovery_codes`: Single-use 2FA recovery codes, HMAC-SHA256 hashes only (key derived from `JWT_SECRET`), cascade-deleted with the user.
    - `contact_messages`: Contact-form submissions (third-party PII: no IP, no session or user link), read by the admin only, purged after 365 days by `contact-retention`.
 
 2. **Dedicated `hunter` Schema** (ADR-027):

@@ -2,7 +2,7 @@
 
 **Related Intent**: `.claude/intents/2026-11-19-review-followups.md`
 **Target Audience**: Visitor / Work Sample / Owner (per phase, see intent)
-Status: Approved 2026-11-19 — P1 64dd8ba, P2 a68a9e7 committed; Phase 3 in progress
+Status: Approved 2026-11-19 — P1 64dd8ba, P2 a68a9e7, P3 ab7b430 committed; Phase 4 in progress
 
 Each phase is a separate verification unit. The verifier checks the current phase's
 R-IDs, plus every earlier phase's §6 gates, which must stay green.

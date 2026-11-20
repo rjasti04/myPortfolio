@@ -193,8 +193,8 @@ Two tallies, each `LOCKOUT_THRESHOLD` (5) attempts before it locks for
 
 | Tally | Columns | Counts a wrong… | Cleared by |
 | :--- | :--- | :--- | :--- |
-| **Password** | `failed_login_attempts`, `locked_until` | password at login, and on every route that re-checks one: change-password, delete-account, 2FA enable, 2FA disable | any correct password; a password reset; a completed 2FA sign-in |
-| **Code** | `totp_failed_attempts`, `totp_locked_until` | TOTP code at `/2fa/verify`, 2FA enable and 2FA disable, including a replayed code | a correct, unreplayed code |
+| **Password** | `failed_login_attempts`, `locked_until` | password at login, and on every route that re-checks one: change-password, delete-account, 2FA enable, 2FA disable, recovery-code regeneration | any correct password; a password reset; a completed 2FA sign-in |
+| **Code** | `totp_failed_attempts`, `totp_locked_until` | TOTP code at `/2fa/verify`, 2FA enable, 2FA disable and recovery-code regeneration, including a replayed code; a wrong or already-spent **recovery code** at `/2fa/verify` or 2FA disable | a correct, unreplayed code (TOTP or recovery code) |
 
 **Reserve before verify.** `reserve_attempt` numbers the attempt with an atomic
 `UPDATE … RETURNING` and commits it *before* the credential is checked, and
@@ -277,7 +277,7 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
   it, but with 2FA on the password is only half of that: `authenticate_user`
   answers `requires_2fa` and leaves `deleted_at` and `is_active` as they are,
   and `verify_2fa_login` reactivates the account (`_reactivate`, logged as
-  `account_auto_reactivated`) only after `consume_totp` accepts a code. A wrong
+  `account_auto_reactivated`) only after a code passes (a TOTP or a recovery code). A wrong
   code leaves it deleted. The pre-auth token records where it came from in a
   `via` claim - `"password"` from `authenticate_user`, `"magic_link"` from
   `verify_magic_link` - and `verify_2fa_login` admits a deleted account only
@@ -294,8 +294,63 @@ TOTP via `pyotp`, enrolled with a QR code returned as a base64 data URI.
   `/auth/2fa/setup` is deliberately **not**: it guesses nothing, and the budget
   is shared across every path on it, so putting setup there would spend the
   allowance the enable step needs seconds later.
-- Every TOTP code field is bounded to exactly six digits at the schema, so a
-  malformed code is refused before it reaches `pyotp`.
+- Every TOTP-only code field (enable, recovery-code regeneration, Hunter
+  step-up) is bounded to exactly six digits at the schema, so a malformed code
+  is refused before it reaches `pyotp`. The sign-in and disable fields also take
+  a recovery code (below); anything that is neither is a 422 before it reaches
+  the lockout tally.
+
+### Recovery codes
+
+A lost authenticator no longer needs an operator: enabling 2FA returns a set of
+single-use recovery codes (`server/services/recovery_codes.py`, table
+`user_recovery_codes`, `docs/DATABASE.md`).
+
+- **The set.** Ten codes, each ten characters of Crockford base32 drawn with
+  `secrets` (50 bits), shown as `xxxxx-xxxxx`. The plaintext exists only in the
+  response body of `/auth/2fa/enable` and `/auth/2fa/recovery-codes`; it is
+  never stored or logged, and the SPA shows it once and drops it from the DOM
+  when the owner dismisses it or closes the dialog.
+- **Normalisation.** Whitespace and `-` are stripped, case folds, and `o`→`0`,
+  `i`/`l`→`1`, so a code copied off paper in any of the usual ways still
+  matches. Raw input over 16 characters, or anything that does not normalise to
+  ten alphabet characters, is a 422 at the schema.
+- **Hashing.** Only an HMAC-SHA256 of the normalised code is stored, keyed on
+  `HMAC(JWT_SECRET, "2fa-recovery-codes-v1")`. A 50-bit code under plain SHA-256
+  could be walked offline from a database dump; with a server-side key a dump
+  alone gives nothing. The cost: **rotating `JWT_SECRET` voids every account's
+  recovery codes.** The TOTP keeps working, and each owner regenerates
+  (`docs/CONFIGURATION.md`).
+- **Where a code is accepted.** `/auth/2fa/verify` and `/auth/2fa/disable`
+  only. Six digits are always a TOTP; anything else the schema let through is
+  checked as a recovery code (`consume_second_factor`). Enable, regeneration
+  and Hunter's `POST /hunter/step-up` take a TOTP only: a recovery code exists to
+  get the owner back in, not to re-authenticate a sensitive action, so one
+  leaked code cannot quietly mint a set its holder knows or unlock Hunter's
+  vault.
+- **Same lockout.** A recovery code is checked inside the existing code tally:
+  a wrong or spent code counts as a wrong code, a locked account refuses even a
+  valid one, and the detail stays `"Invalid 2FA code"` either way, so the
+  response never says which kind of code was tried.
+- **Single use, race-safe.** `consume_recovery_code` is one conditional
+  `UPDATE … SET used_at` on the unused row with a matching hash, succeeding only
+  when `rowcount == 1`, so two requests presenting the same code cannot both
+  win.
+- **Lifecycle.** The set is written in the same commit that turns 2FA on (so 2FA
+  is never on without one), deleted in the same commit that turns it off (a set
+  outliving its factor would be a second factor for an account that has none),
+  and replaced wholesale by `POST /auth/2fa/recovery-codes` - password **and** a
+  TOTP, on the strict auth budget, 400 if 2FA is off. Regeneration revokes
+  every other session, as enable and disable do, so a session minted with a
+  leaked code does not outlive the set; both code-bearing responses are
+  `Cache-Control: no-store`. `scripts/clear_2fa.py` deletes the
+  set too. The rows cascade with the user.
+- **Notifications.** A sign-in with a recovery code emails the owner how many
+  codes remain, and is audited as sign-in method `2fa_recovery_code`;
+  regeneration sends its own "recovery codes regenerated" mail; disabling with a
+  recovery code sends both the 2FA-disabled mail and the used-code mail (0
+  remaining). No mail ever carries a code, and these senders log the user id,
+  never the address, and only the exception type and SMTP code on failure.
 
 ---
 
@@ -848,7 +903,7 @@ construct unless `TESTING=true`.
 **Step-up.** A bearer token alone never reads a stored password, and never
 learns the account's. Reveal, export, forget and saving a password the user
 typed (an import, or a rotation to one) need `POST /hunter/step-up` first: the account password, and
-the TOTP code when 2FA is on, checked under the same lockout tallies as login
+the TOTP code when 2FA is on (never a recovery code - `StepUpIn` refuses one with 422), checked under the same lockout tallies as login
 and on the 5/min per-IP auth budget, so the step-up is no cheaper a place to
 guess either. The grant is written to the caller's own `refresh_tokens` row,
 found through the access token's `sid`, so it cannot travel to another device
@@ -1493,7 +1548,6 @@ says the same.
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
 | Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |
-| No 2FA recovery codes | A lost authenticator is unrecoverable *by the user*: disable needs a live code, password reset does not clear `is_totp_enabled`, and the magic-link path re-challenges. An operator with database access can clear the factor with `scripts/clear_2fa.py` (`docs/OPERATIONS.md`, "Clear a lost second factor") — which is a remedy, not a fix: it needs the host | Hashed single-use backup codes issued at enrolment, accepted at `/2fa/verify` and `/2fa/disable` — needs a migration (`docs/review/2fa.md`, finding 9) |
 | `totp_secret` stored in plaintext | A database read discloses every enrolled account's second factor | Encrypt at rest under a new required secret, with a migration to re-wrap existing rows (`docs/review/2fa.md`, finding 10) |
 | Anonymous chat ceilings are generous | Since the 2026-10-26 spec, one client IP may make 60 chat requests a minute, up to 8 streams run at once, and each reply (`/chat` and `/chat/summarize`) may run to 4,096 output tokens; the free-message cap (6), the stream cap and the conversation-size caps still apply | Accepted to keep the visitor demo unconstrained. Lower `CHAT_RATE_LIMIT_PER_MINUTE` or `max_tokens` in `routes/chat_routes.py` if Bedrock spend climbs |
 | Hunter's mail classification fallback is uncapped | Anyone who can email a connected Hunter inbox can cause one small Bedrock call (about 2,200 characters in, 300 tokens out) per job mail the rules cannot match, with no daily limit; credential-class and sensitive mail never reaches Bedrock | Accepted (owner decision, 2026-11-10); background calls still yield a Bedrock slot to visitor chat. Reinstate a per-connection daily cap if inbox spam drives cost |

@@ -903,11 +903,15 @@ headers, cache policy or redirects.
 
 ### Someone is locked out of their account by 2FA
 
-Their authenticator is gone and there is no way back in through the site: there
-are no recovery codes, `disable` demands a live TOTP code, `/2fa/setup` refuses
-to reissue a secret while one is enrolled, password reset does not touch the 2FA
-columns, and the magic-link path re-challenges. `docs/review/2fa.md` finding 9
-has the detail. Clear the factor for them — see
+First ask whether they saved their recovery codes: any unused one signs in at
+the 2FA prompt, and also works in **Manage 2FA → Disable** instead of the
+authenticator code, after which they can enrol a new authenticator themselves
+(`docs/SECURITY.md`, "Recovery codes"). If they have none left - or `JWT_SECRET`
+was rotated since they generated them, which voids every set - there is no way
+back in through the site: `disable` demands a live TOTP or recovery code,
+`/2fa/setup` refuses to reissue a secret while one is enrolled, password reset
+does not touch the 2FA columns, and the magic-link path re-challenges. Clear
+the factor for them — see
 [Clear a lost second factor](#clear-a-lost-second-factor) below.
 
 ---
@@ -994,9 +998,8 @@ session token is refused (browsers create fresh sessions automatically).
 
 ### Clear a lost second factor
 
-For an account whose authenticator is gone. Runs on the host, against the
-database — there is no self-service path (`docs/SECURITY.md`, "Known
-limitations").
+For an account whose authenticator is gone and which has no unused recovery
+code left. Runs on the host, against the database.
 
 ```bash
 cd ~/fastapi
@@ -1008,7 +1011,8 @@ to confirm, then clears `totp_secret`, `is_totp_enabled` and `totp_last_step` �
 and with them both lockout tallies: `totp_failed_attempts` / `totp_locked_until`,
 which the wrong codes that led here will normally have set, and
 `failed_login_attempts` / `locked_until`, since an owner in this position has
-usually been trying their password too. That is the state `disable_2fa` leaves
+usually been trying their password too. It also deletes the account's rows in
+`user_recovery_codes`, used or not. That is the state `disable_2fa` leaves
 behind, so nothing downstream can tell an emergency unlock from an ordinary one.
 
 | Flag | Effect |
@@ -1026,7 +1030,8 @@ account holder yourself. And it leaves **no audit trail** beyond the timestamped
 line it prints; there is no account-level audit log.
 
 Afterwards the account signs in with email and password alone, and **Manage 2FA**
-will hand out a fresh QR code and secret key for the new authenticator.
+will hand out a fresh QR code and secret key for the new authenticator; enabling
+it issues a new set of recovery codes.
 
 ### Set up Hunter
 
