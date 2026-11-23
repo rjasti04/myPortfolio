@@ -98,7 +98,10 @@ jobs:
   # The guards in .claude/hooks/ and .agents/hooks/ stop an agent writing a
   # credential-shaped value. This asks the same question of the whole tree,
   # whoever wrote it, with gitleaks' full rule set rather than the guards' six
-  # vendor prefixes. .gitleaks.toml holds the allowlist.
+  # vendor prefixes. .gitleaks.toml holds the allowlist. It scans the tree and
+  # every commit the pull request adds: a key committed and then removed later
+  # in the same PR passes a tree scan, yet stays in the public history
+  # (weekly audit 20261122-S2).
   #
   # Pull requests only. A scan after the merge cannot un-publish a credential,
   # and running it on deploy.yml's call would gate the deploy on a module proxy
@@ -113,11 +116,13 @@ jobs:
       cancel-in-progress: true
     steps:
       # persist-credentials: this job never pushes, so the token is not left in
-      # .git/config for a scanner to walk past.
+      # .git/config for a scanner to walk past. fetch-depth 0: the commit scan
+      # below needs the pull request's commits, not just the merge ref's tree.
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # Built from source at an exact version rather than downloaded: `go
       # install module@version` verifies every module against the Go checksum
@@ -140,6 +145,16 @@ jobs:
       - name: Scan the Tree
         run: |
           "$RUNNER_TEMP/bin/gitleaks" dir . --config .gitleaks.toml --no-banner --redact --ignore-gitleaks-allow
+
+      # Every commit between the base and the PR's head, so a credential that a
+      # later commit deleted is still found. The SHAs reach the shell through
+      # env, never interpolated into the script.
+      - name: Scan the Pull Request's Commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          "$RUNNER_TEMP/bin/gitleaks" git . --log-opts="${BASE_SHA}..${HEAD_SHA}" --config .gitleaks.toml --no-banner --redact --ignore-gitleaks-allow
 
   # ─── 1. FRONTEND QUALITY GATE ─────────────────────────────────────────
   frontend-check:

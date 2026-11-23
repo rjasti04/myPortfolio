@@ -122,6 +122,23 @@ def test_allowlist_exempts_nothing_else(path: str) -> None:
 # --- the job -------------------------------------------------------------------------
 
 
+def test_job_scans_the_pull_requests_commits_not_only_the_tree() -> None:
+    """Weekly audit 20261122-S2: a key added in one PR commit and deleted in a
+    later one passed `gitleaks dir`, yet stayed in the public history."""
+    job = job_block()
+    assert "fetch-depth: 0" in job
+    assert "gitleaks\" dir ." in job, "the tree scan stays"
+    commits = re.search(r"gitleaks\" git \. (.+)", job)
+    assert commits, "no commit-range scan"
+    flags = commits.group(1)
+    assert '--log-opts="${BASE_SHA}..${HEAD_SHA}"' in flags
+    for flag in ("--config .gitleaks.toml", "--redact", "--ignore-gitleaks-allow"):
+        assert flag in flags, flag
+    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in job
+    assert "HEAD_SHA: ${{ github.event.pull_request.head.sha }}" in job
+    assert "${{ github.event.pull_request" not in job.split("run: |")[-1], "SHAs go through env, not the script"
+
+
 def test_job_runs_on_pull_requests_only() -> None:
     """Not on deploy.yml's `workflow_call`: a scan after the merge cannot un-publish
     a credential, and the deploy would wait on a module proxy for nothing."""

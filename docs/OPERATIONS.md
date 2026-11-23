@@ -197,7 +197,11 @@ track the pin, so bump the version and checksum together.
 ### `secret-scan` (8 min, pull requests only)
 
 `gitleaks dir . --config .gitleaks.toml --no-banner --redact --ignore-gitleaks-allow`
-over the checked-out tree. The agent guards (see `docs/SECURITY.md`, "Agent guardrails") stop an agent
+over the checked-out tree, then `gitleaks git . --log-opts="$BASE_SHA..$HEAD_SHA"`
+with the same flags over every commit the pull request adds (the checkout uses
+`fetch-depth: 0` for it), so a credential committed and deleted again inside one
+pull request - gone from the tree, still in the public history - is found too
+(weekly audit 20261122-S2). The agent guards (see `docs/SECURITY.md`, "Agent guardrails") stop an agent
 writing six vendor-prefixed credential shapes; this asks the same question of the
 whole tree, whoever wrote it, with gitleaks' full default rule set. `--redact`
 keeps a finding's value out of the log, which on a public repository is public,
@@ -221,7 +225,8 @@ and the checkout sets `persist-credentials: false` so no token sits in
   exist only in a local checkout.
 - **Locally**: install the same version
   (`go install github.com/zricethezav/gitleaks/v8@v8.30.1`) and run the job's
-  command from the repository root.
+  two commands from the repository root, with `--log-opts="origin/main..HEAD"`
+  for the commit scan.
 
 A finding is a real credential until proven otherwise. **Rotate it first** - the
 pull request's branch is already public - then remove it from the tree and read
