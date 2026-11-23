@@ -1,4 +1,4 @@
-import { describe, it, before, beforeEach, afterEach } from 'node:test';
+import { describe, it, before, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 

@@ -520,7 +520,7 @@ The frontend needs no build-time configuration. `getApiBaseUrl()` in
 ```bash
 npm run build         # Build the optimised site into dist/ (what the deploy ships)
 npm run lint          # JavaScript + CSS linters
-npm run lint:js       # ESLint over frontend/*.js, frontend/js/**/*.js and extension/hunter/*.js
+npm run lint:js       # ESLint over frontend/*.js, frontend/js/**/*.js, extension/hunter/*.js, frontend/tests/ and scripts/ (*.mjs, tests/)
 npm run lint:css      # Stylelint over frontend/**/*.css
 npm run format        # Prettier write
 npm run format:check  # Prettier check
