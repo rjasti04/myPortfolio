@@ -76,6 +76,30 @@ describe('describeError() and a 422', () => {
     assert.equal(result.message, 'Check Phone: Value error, not a phone number.');
   });
 
+  // Weekly audit 20261122-U2: a 422 on a custom select focused its hidden
+  // native <select>, which a keyboard user cannot see or leave from.
+  it('focuses and marks a custom select\'s trigger, not its hidden native select', async () => {
+    const form = document.createElement('form');
+    const mode = api.select([['copilot', 'Co-pilot'], ['paused', 'Paused']], 'copilot', { name: 'apply_mode' });
+    const phone = api.input('tel', { name: 'phone_e164' });
+    form.append(api.field('Apply mode', mode), api.field('Phone', phone));
+    container().appendChild(form);
+    route('PUT /api/hunter/profile', fail(422, [
+      { loc: ['body', 'apply_mode'], msg: 'not allowed' },
+      { loc: ['body', 'phone_e164'], msg: 'bad' },
+    ]));
+
+    const result = await api.send('https://rjasti.com/api/hunter/profile', { method: 'PUT', json: {}, form });
+    await settle();
+
+    const trigger = mode.querySelector('.hunter-select-trigger');
+    assert.equal(document.activeElement, trigger, 'the visible trigger takes focus');
+    assert.equal(trigger.getAttribute('aria-invalid'), 'true');
+    assert.equal(result.message, 'Check Apply mode: not allowed.');
+    mode.focus();
+    assert.equal(document.activeElement, trigger, 'wrap.focus() lands on the trigger too');
+  });
+
   it('escapes a field name before using it as a selector', () => {
     const form = document.createElement('form');
     const odd = api.input('text', { name: 'a"b]' });
@@ -278,6 +302,19 @@ describe('select() and multiSelect() document listeners', () => {
     } finally {
       tracker.restore();
     }
+  });
+});
+
+describe('select() inside field() (weekly audit 20261122-U1)', () => {
+  it('names the trigger by the field\'s label, then its value - never the hidden select', () => {
+    const wrap = api.select([['a', 'Alpha'], ['b', 'Beta']], 'b', { name: 'pick' });
+    container().append(api.field('Favourite letter', wrap));
+    const trigger = wrap.querySelector('.hunter-select-trigger');
+    const native = wrap.querySelector('select');
+
+    const ids = trigger.getAttribute('aria-labelledby').split(' ');
+    assert.equal(ids.includes(native.id), false, 'the aria-hidden native select names nothing');
+    assert.deepEqual(ids.map((id) => document.getElementById(id)?.textContent.trim()), ['Favourite letter', 'Beta']);
   });
 });
 
