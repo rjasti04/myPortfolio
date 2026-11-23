@@ -234,7 +234,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (824 lines)
+### `admin-overview.js` (841 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -765,14 +765,17 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (175 lines, lazy)
+### `app-activity.js` (189 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
 accessible to all visitors without requiring authentication. The admin page's Visitors
 and Users tabs have no counterpart. It carries the admin page's reporting window
 (7, 30, 90 days or a year; figures on screen for the chosen window are not
-refetched) and a refresh with its "Updated" time. `admin.css` is linked from
+refetched) and a refresh with its "Updated" time. Its city panel asks for the
+nearest whole-week window (`placeWindow`: 30 days as 28, 90 as 91, a year as
+364), the only windows the public twin answers, and the card's meta names it;
+a custom range is sent as it is and the card explains the refusal. `admin.css` is linked from
 `index.html` `disabled`, so the browser does not fetch it until this module
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.

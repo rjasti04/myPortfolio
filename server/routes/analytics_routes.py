@@ -93,9 +93,10 @@ LIVE_WINDOW_SECONDS = 180
 # 30-day view called a 26-day-old visitor new.
 NEW_IP_DAYS = 7
 
-# The shortest window the public city report answers for (see `app_locations`).
-# `MIN_PLACE_WINDOW_DAYS` in `frontend/js/admin-overview.js` restates it for
-# the card's note.
+# The public city report's bucket: it answers only for rolling windows of whole
+# weeks, so no two of its windows differ by less than a week (see
+# `app_locations`). `MIN_PLACE_WINDOW_DAYS` in `frontend/js/admin-overview.js`
+# and `PLACE_WEEK_DAYS` in `frontend/js/app-activity.js` restate it.
 APP_LOCATIONS_MIN_DAYS = 7
 
 
@@ -545,29 +546,38 @@ async def locations(
 )
 @_cached_for_app
 async def app_locations(
-    days: int = Depends(_window),
+    # Whole weeks, so a bare request is answered: the shared default is 30.
+    days: int = Query(default=4 * APP_LOCATIONS_MIN_DAYS, ge=1, le=MAX_WINDOW_DAYS),
     start_date: date | None = Query(default=None),
     end_date: date | None = Query(default=None),
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """The anonymous twin of `locations`, for a window of a week or more.
+    """The anonymous twin of `locations`, for rolling windows of whole weeks.
 
     Over one quiet day a place with a single visitor is that visitor's visit:
-    their city, the date and how many sessions they opened. The other public
-    reports carry no location, so only this one refuses a short window; staff
-    keep every window on the /admin route. The refusal is raised before the
-    report runs and, being an error, is never cached.
+    their city, the date and how many sessions they opened. A floor of a week
+    was not enough on its own, because the counts are additive: `days=8` minus
+    `days=7`, or two custom ranges a day apart, rebuilt any single day (weekly
+    audit 20261122-S1). So this twin takes no custom range and only a `days`
+    that is a whole number of weeks: any two of its windows then differ by
+    whole weeks. Polling the same window over time is the separate, accepted
+    limitation in docs/SECURITY.md. The other public reports carry no location,
+    so only this one is restricted; staff keep every window on the /admin
+    route. The refusal is raised before the report runs and, being an error,
+    is never cached.
     """
-    _, _, span_days = _resolve_window(days, start_date, end_date)
-    if span_days < APP_LOCATIONS_MIN_DAYS:
+    if start_date is not None or end_date is not None:
         raise HTTPException(
             status_code=422,
-            detail=f"City counts need a window of at least {APP_LOCATIONS_MIN_DAYS} days",
+            detail="City counts are public only for rolling windows of whole weeks, not a custom date range",
         )
-    return await locations(
-        days=days, start_date=start_date, end_date=end_date, limit=limit, db=db
-    )
+    if days < APP_LOCATIONS_MIN_DAYS or days % APP_LOCATIONS_MIN_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"City counts need a window of whole weeks: a multiple of {APP_LOCATIONS_MIN_DAYS} days",
+        )
+    return await locations(days=days, start_date=None, end_date=None, limit=limit, db=db)
 
 
 @router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)

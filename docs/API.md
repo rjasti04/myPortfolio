@@ -938,10 +938,12 @@ The four aggregates - overview, funnel, locations and llm - are also served at
 are the same handler registered on both routers with a different gate, so their
 parameters and payload are identical and cannot drift. Overview's and locations'
 twins are thin wrappers that call the same handler: `app_overview` forces
-`compare` off, so it never returns `previous`; `app_locations` answers 422
-("City counts need a window of at least 7 days") for a window under
-`APP_LOCATIONS_MIN_DAYS` (7), before the report runs, and otherwise returns the
-same payload. They sit outside `/admin` on purpose:
+`compare` off, so it never returns `previous`; `app_locations` takes only a
+rolling `days` that is a whole number of weeks (a multiple of
+`APP_LOCATIONS_MIN_DAYS`, 7; default 28, where the other twins default to 30)
+and answers 422 for any other `days` and for any `start_date`/`end_date`,
+before the report runs, so no two public windows differ by less than a week
+(weekly audit 20261122-S1). Otherwise it returns the same payload. They sit outside `/admin` on purpose:
 the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
 and `errors` have no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window

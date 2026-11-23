@@ -399,10 +399,11 @@ function devicesCard(rows) {
   return node;
 }
 
-// The public city report (`/analytics/app/locations`) answers only for a week
-// or more, so one quiet day cannot be read as one visitor's visit: it is
-// `APP_LOCATIONS_MIN_DAYS` in server/routes/analytics_routes.py. The admin
-// route takes any window and never sends the 422 this explains.
+// The public city report (`/analytics/app/locations`) answers only rolling
+// windows of whole weeks and no custom range, so one quiet day cannot be read
+// as one visitor's visit: it is `APP_LOCATIONS_MIN_DAYS` in
+// server/routes/analytics_routes.py. The admin route takes any window and
+// never sends the 422 this explains.
 const MIN_PLACE_WINDOW_DAYS = 7;
 
 /** A window's length in days: a rolling "last N days", or a custom range counted inclusively. */
@@ -427,14 +428,22 @@ function placeParts(row) {
   return { name: unique[0] || "Unknown", rest: unique.slice(1).join(", ") };
 }
 
-function visitorsByCityCard(data) {
+function visitorsByCityCard(data, requested) {
   const rows = data.locations || [];
   const total = Number(data.total_visitors) || 0;
   const located = Number(data.located_visitors) || 0;
+  // The public twin answers whole weeks only (app-activity.js asks for the
+  // nearest), so say so when that is not the window the rest of the tab shows.
+  const shown = Number(data.window_days) || 0;
+  const weeksNote = !isCustomWindow(requested) && shown && shown !== windowDays(requested)
+    ? `last ${formatNumber(shown)} days`
+    : null;
   const { node, body } = card({
     title: "Visitors by city",
     iconName: "location-dot",
-    meta: total ? `${formatNumber(located)} of ${formatNumber(total)} located` : null,
+    meta: [total ? `${formatNumber(located)} of ${formatNumber(total)} located` : null, weeksNote]
+      .filter(Boolean)
+      .join(" · ") || null,
   });
   // A location exists only for an address already seen on the admin Visitors
   // tab, so the card says how much of the window its bars cover.
@@ -759,12 +768,20 @@ export function createOverview(
     }
 
     if (locations?.data) {
-      behaviour.appendChild(visitorsByCityCard(locations.data));
-    } else if (locations?.error === 422 && windowDays(requested) < MIN_PLACE_WINDOW_DAYS) {
-      // A refusal, not a failure: there is nothing to retry until the window grows.
+      behaviour.appendChild(visitorsByCityCard(locations.data, requested));
+    } else if (
+      locations?.error === 422 &&
+      (windowDays(requested) < MIN_PLACE_WINDOW_DAYS || isCustomWindow(requested))
+    ) {
+      // A refusal, not a failure: there is nothing to retry until the window
+      // changes. The public twin refuses a short window and any custom range.
       const { node, body } = card({ title: "Visitors by city", iconName: "location-dot" });
       body.appendChild(
-        emptyState(`City counts are shown for windows of ${MIN_PLACE_WINDOW_DAYS} days or more.`)
+        emptyState(
+          windowDays(requested) < MIN_PLACE_WINDOW_DAYS
+            ? `City counts are shown for windows of ${MIN_PLACE_WINDOW_DAYS} days or more.`
+            : "City counts are shown for the preset windows, not a custom range."
+        )
       );
       behaviour.appendChild(node);
     } else {

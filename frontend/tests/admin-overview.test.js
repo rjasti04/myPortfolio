@@ -353,6 +353,32 @@ describe('Admin overview tab', () => {
     assert.doesNotMatch(cityCard().textContent, /located/);
   });
 
+  // Weekly audit 20261122-S1: the public twin answers only rolling whole weeks.
+  it('names the whole-week window the city card shows when it differs from the tab\'s', async () => {
+    respond = serveLocations({ ...FIXTURES.locations, window_days: 28 });
+    await overview.load(30);
+    assert.match(cityCard().querySelector('.admin-card-meta').textContent, /7 of 9 located · last 28 days/);
+
+    respond = serveLocations({ ...FIXTURES.locations, window_days: 30 });
+    await overview.load(30);
+    assert.doesNotMatch(cityCard().textContent, /last 30 days/, 'the same window needs no note');
+  });
+
+  it('explains a refused custom range on the public city report', async () => {
+    respond = (url) => (url.includes('/analytics/locations') ? status(422) : serveAll()(url));
+    await overview.load({ startDate: '2026-09-01', endDate: '2026-09-14' });
+    assert.equal(root.querySelector('.admin-card--error'), null);
+    assert.match(cityCard().textContent, /City counts are shown for the preset windows, not a custom range/);
+    assert.equal(cityCard().querySelector('button'), null);
+  });
+
+  it('asks the public city report for the nearest whole-week window', async () => {
+    const { placeWindow } = await import('../js/app-activity.js');
+    assert.deepEqual([7, 30, 90, 365, 1, 8].map(placeWindow), [7, 28, 91, 364, 7, 7]);
+    const custom = { startDate: '2026-09-01', endDate: '2026-09-14' };
+    assert.equal(placeWindow(custom), custom, 'a custom range goes as it is');
+  });
+
   it('explains a window too short for the public city report instead of failing it', async () => {
     // The anonymous twin refuses under a week, so one quiet day is never one
     // visitor's visit. That is a refusal with nothing to retry.
