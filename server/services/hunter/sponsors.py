@@ -445,7 +445,12 @@ def _likely(key: str):
     extends: `acme` ~ `acme-payments`, and `acme-payments` ~ `acme`."""
     parts = key.split("-")
     shorter = ["-".join(parts[:n]) for n in range(1, len(parts))]
-    # The key holds only [a-z0-9-], so it carries no LIKE wildcard.
+    # The key holds only [a-z0-9-], so it carries no LIKE wildcard. The prefix
+    # LIKE can use `ix_hunter_sponsor_employers_name_key` only under the "C"
+    # collation; under a locale collation a plain btree cannot serve it and
+    # PostgreSQL scans the loaded years' rows instead (weekly audit
+    # 20261109-PF3). The fix, if EXPLAIN on the production collation shows that
+    # scan, is a `varchar_pattern_ops` index - a migration for a later week.
     clauses = [HunterSponsorEmployer.name_key.like(f"{key}-%")]
     if shorter:
         clauses.append(HunterSponsorEmployer.name_key.in_(shorter))

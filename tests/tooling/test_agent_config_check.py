@@ -657,10 +657,12 @@ def test_pre_compact_hook_executes_cleanly():
         check=False,
     )
     assert res.returncode == 0
-    data = json.loads(res.stdout)
-    hook_output = data.get("hookSpecificOutput", {})
-    assert hook_output.get("hookEventName") == "PreCompact"
-    assert "additionalContext" in hook_output
+    # Plain text, not a hookSpecificOutput wrapper PreCompact does not read
+    # (weekly audit 20261122-CS2), and capped.
+    assert res.stdout.startswith("pre-compact: Session snapshot saved to .claude/scratch/compact-state.md.")
+    assert "Branch: " in res.stdout and "Tier: " in res.stdout
+    assert "hookSpecificOutput" not in res.stdout
+    assert len(res.stdout) <= 10_000
 
 
 def test_antigravity_hooks_rejects_doubled_agents_prefix(checker, tmp_path):

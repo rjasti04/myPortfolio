@@ -62,6 +62,7 @@
   </head>
 
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="shell">
       <header class="masthead">
         <!-- One span per letter so each can take its own colour and tilt. The
@@ -108,7 +109,7 @@
 
       <!-- The page's one main landmark: arcade had none, so a screen reader's
            landmark list offered nothing between the header and the footer. -->
-      <main id="main-content" class="arcade-main">
+      <main id="main-content" class="arcade-main" tabindex="-1">
       <!-- Launcher and stage are siblings, toggled by the `hidden` attribute by the
            arcade shell. Only one is ever in the accessibility tree, so a
            screen reader never lands on a board that is not on screen. -->

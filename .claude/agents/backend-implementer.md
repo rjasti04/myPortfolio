@@ -13,8 +13,8 @@ effort: high
 maxTurns: 60
 # No `isolation`: the verifier and workflow-gate.py judge the primary working
 # tree, and edits left in a worktree would reach neither.
-# No Agent tool: a subagent cannot spawn another, and planning is the
-# orchestrator's job.
+# Agent is omitted so it cannot spawn another agent: planning and
+# delegation are the orchestrator's job.
 tools:
   - Read
   - Grep

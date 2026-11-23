@@ -167,6 +167,13 @@ function fieldFor(form, loc) {
   return null;
 }
 
+/** What a person sees for a control: a custom select's hidden native <select>
+ *  is the form control, but its trigger is what is named, marked and focused
+ *  (weekly audit 20261122-U2). */
+function visibleControl(control) {
+  return control.closest?.(".hunter-select-wrap")?.querySelector(".hunter-select-trigger") || control;
+}
+
 function labelOf(control) {
   const id = control.id;
   const text = id ? control.ownerDocument.querySelector(`label[for="${cssEscape(id)}"]`)?.textContent : null;
@@ -186,6 +193,7 @@ function validationMessage(detail, form = null) {
     const control = fieldFor(form, problem?.loc);
     if (!control) continue;
     control.setAttribute("aria-invalid", "true");
+    visibleControl(control).setAttribute("aria-invalid", "true");
     if (!first) {
       first = control;
       firstLabel = labelOf(control);
@@ -193,7 +201,7 @@ function validationMessage(detail, form = null) {
   }
   const what = typeof detail[0]?.msg === "string" ? detail[0].msg : "is not valid";
   if (first) {
-    first.focus();
+    visibleControl(first).focus();
     return firstLabel ? `Check ${firstLabel}: ${what}.` : `Check the highlighted field: ${what}.`;
   }
   const where = Array.isArray(detail[0]?.loc) ? detail[0].loc.filter((part) => part !== "body").join(".") : "";
@@ -489,6 +497,9 @@ export function field(labelText, control, { hint = null, className = "", action 
   const wrap = el("div", `hunter-field${className ? ` ${className}` : ""}`);
   const label = el("label", "hunter-label", labelText);
   label.htmlFor = control.id;
+  // A custom select's trigger names itself by this id (see select()), so a
+  // screen reader hears the label, not only the current value (20261122-U1).
+  label.id = `${control.id}-label`;
   if (action) {
     const row = el("div", "hunter-field-row");
     if (Array.isArray(action)) row.append(control, ...action);
@@ -773,14 +784,20 @@ export function select(options, value, { name = "" } = {}) {
     set(val) {
       nativeSelect.id = val;
       trigger.id = `${val}-trigger`;
-      trigger.setAttribute("aria-labelledby", `${val} ${val}-trigger`);
+      // The field's label (field() gives it `<id>-label`), then the trigger's
+      // own text, the current value. Never the native select's id: it is
+      // aria-hidden, and naming the trigger by it read out only the value
+      // (weekly audit 20261122-U1).
+      trigger.setAttribute("aria-labelledby", `${val}-label ${val}-trigger`);
     },
     configurable: true,
     enumerable: true,
   });
 
+  // The trigger, not the hidden native select: focus on an aria-hidden,
+  // tabindex=-1 control is lost to a keyboard user (weekly audit 20261122-U2).
   wrap.focus = function focus(opts) {
-    nativeSelect.focus(opts);
+    trigger.focus(opts);
   };
 
   // A listener on `wrap` is also forwarded to the native select, for the events

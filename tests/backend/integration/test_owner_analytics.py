@@ -23,6 +23,7 @@ from server.models.event import UserActivityEvent
 from server.models.ip_location import IpLocation
 from server.models.session import UserSession
 from server.models.user import User
+from server.routes import analytics_routes
 from server.routes.analytics_routes import clear_app_cache
 from server.services import geoip_service
 from tests.backend.helpers import register_verified_account
@@ -197,8 +198,10 @@ async def test_app_activity_serves_what_the_admin_sees(async_client, owner_confi
     await _add_places([(address, f"Twin-{uuid.uuid4().hex[:8]}", "Region", "Country", "ZZ")])
     owner = await _headers(async_client, OWNER_EMAIL)
 
-    shared = await async_client.get(f"/api/analytics/app{path}{WINDOW}")
-    staff = await async_client.get(f"/api/admin/analytics{path}{WINDOW}", headers=owner)
+    # The public city twin answers only whole weeks (20261122-S1).
+    window = "?days=28" if path == "/locations" else WINDOW
+    shared = await async_client.get(f"/api/analytics/app{path}{window}")
+    staff = await async_client.get(f"/api/admin/analytics{path}{window}", headers=owner)
 
     assert shared.status_code == 200, shared.text
     assert shared.json() == staff.json()
@@ -694,10 +697,23 @@ def _own_day():
 
 
 def _week_query(day):
-    """The seven days ending on `day`: the shortest window the public twin
-    answers for."""
+    """The seven days ending on `day`, as a custom range (staff routes)."""
     start = day - timedelta(days=6)
     return f"?start_date={start.isoformat()}&end_date={day.isoformat()}"
+
+
+def _end_rolling_windows_on(monkeypatch, day):
+    """The public city twin takes only a rolling `days` window (20261122-S1),
+    which ends now. Freezing now at `day`'s close keeps that window on the
+    test's own day, so no other test's sessions fall inside it."""
+    instant = datetime.combine(day, dt_time(23), tzinfo=timezone.utc)
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(analytics_routes, "datetime", Frozen)
 
 
 def _noon(day):
@@ -897,7 +913,7 @@ async def test_locations_limit_cuts_rows_not_totals(async_client, owner_configur
 
 
 @pytest.mark.asyncio
-async def test_locations_carry_no_address(async_client):
+async def test_locations_carry_no_address(async_client, monkeypatch):
     """R7: the public twin returns places and counts. The address a place was
     looked up from stays on the admin Visitors tab."""
     day = _own_day()
@@ -905,8 +921,9 @@ async def test_locations_carry_no_address(async_client):
     located, unlocated = _addresses(2)
     await _add_sessions([(located, when, when, False), (unlocated, when, when, False)])
     await _add_places([(located, "Porto", "Porto", "Portugal", "PT")])
+    _end_rolling_windows_on(monkeypatch, day)
 
-    response = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+    response = await async_client.get("/api/analytics/app/locations?days=7")
 
     assert response.status_code == 200, response.text
     assert located not in response.text
@@ -921,6 +938,37 @@ async def test_locations_carry_no_address(async_client):
     }
     (row,) = response.json()["locations"]
     assert set(row) == {"city", "region", "country", "country_code", "visitors", "sessions"}
+
+
+@pytest.mark.asyncio
+async def test_the_public_city_report_takes_only_whole_week_rolling_windows(async_client, owner_configured, monkeypatch):
+    """Weekly audit 20261122-S1: the counts are additive, so `days=8` minus
+    `days=7`, or two custom ranges a day apart, rebuilt one day's cities.
+    The anonymous twin answers only rolling windows of whole weeks; staff keep
+    every window."""
+    day = _own_day()
+    when = _noon(day)
+    (address,) = _addresses(1)
+    await _add_sessions([(address, when, when, False)])
+    await _add_places([(address, "Tromsø", "Troms", "Norway", "NO")])
+    _end_rolling_windows_on(monkeypatch, day)
+
+    for refused in ("?days=8", "?days=13", "?days=30", "?days=365", _week_query(day),
+                    f"?days=7&start_date={(day - timedelta(days=13)).isoformat()}&end_date={day.isoformat()}"):
+        response = await async_client.get(f"/api/analytics/app/locations{refused}")
+        assert response.status_code == 422, refused
+        assert "Tromsø" not in response.text
+    for allowed in (7, 14, 28, 364):
+        response = await async_client.get(f"/api/analytics/app/locations?days={allowed}")
+        assert response.status_code == 200, (allowed, response.text)
+        assert response.json()["window_days"] == allowed
+        # Other tests' days are a month apart, so only the short windows are
+        # this test's alone.
+        if allowed <= 28:
+            assert [row["city"] for row in response.json()["locations"]] == ["Tromsø"]
+
+    staff = await _locations(async_client, day)
+    assert [row["city"] for row in staff["locations"]] == ["Tromsø"]
 
 
 @pytest.mark.asyncio
@@ -949,7 +997,8 @@ async def test_locations_never_ask_geojs(async_client, owner_configured, monkeyp
     requests.clear()
 
     body = await _locations(async_client, day)
-    public = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+    _end_rolling_windows_on(monkeypatch, day)
+    public = await async_client.get("/api/analytics/app/locations?days=7")
 
     assert public.status_code == 200, public.text
     assert requests == []
@@ -958,7 +1007,7 @@ async def test_locations_never_ask_geojs(async_client, owner_configured, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_the_public_city_report_needs_a_week(async_client, owner_configured):
+async def test_the_public_city_report_needs_a_week(async_client, owner_configured, monkeypatch):
     """R17: over one quiet day a place with one visitor is that visitor's
     visit, so the anonymous twin answers only for seven days or more. Staff
     keep every window."""
@@ -974,10 +1023,10 @@ async def test_the_public_city_report_needs_a_week(async_client, owner_configure
         assert response.status_code == 422, short
         assert "Bergen" not in response.text
     # A refusal is not cached: the same caller is answered once the window fits.
-    week = await async_client.get(f"/api/analytics/app/locations{_week_query(day)}")
+    _end_rolling_windows_on(monkeypatch, day)
+    week = await async_client.get("/api/analytics/app/locations?days=7")
     assert week.status_code == 200, week.text
     assert [row["city"] for row in week.json()["locations"]] == ["Bergen"]
-    assert (await async_client.get("/api/analytics/app/locations?days=7")).status_code == 200
 
     staff = await _locations(async_client, day)
     assert [row["city"] for row in staff["locations"]] == ["Bergen"]

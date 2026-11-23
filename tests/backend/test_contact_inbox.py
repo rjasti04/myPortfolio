@@ -17,6 +17,7 @@ import aiosmtplib
 import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 
 from server.db.database import get_db
@@ -223,8 +224,9 @@ async def test_a_slow_insert_times_out_and_the_message_is_still_sent(async_clien
     async def hanging(*args, **kwargs):
         await asyncio.sleep(5)
 
+    # The cap COUNT is what hangs: the bounded wait is inside record_pending.
     monkeypatch.setattr(contact_service, "CONTACT_PERSIST_TIMEOUT_SECONDS", 0.05)
-    with patch.object(contact_service, "record_pending", hanging), _send(True) as send, capture_logs() as logs:
+    with patch.object(AsyncSession, "scalar", hanging), _send(True) as send, capture_logs() as logs:
         response = await async_client.post(URL, json=body)
 
     assert response.status_code == 200
@@ -233,6 +235,56 @@ async def test_a_slow_insert_times_out_and_the_message_is_still_sent(async_clien
     assert await _rows(body["email"]) == []
     [failed] = [e for e in logs if e["event"] == "contact_persist_failed"]
     assert failed["error"] == "TimeoutError"
+
+
+@pytest.mark.asyncio
+async def test_a_slow_commit_that_lands_still_records_the_outcome(async_client, monkeypatch):
+    """Weekly audit 20261122-C1: the wait bounds the statements, not the
+    COMMIT. A commit that takes longer than the wait but succeeds must not be
+    reported as a failure, or the row stays `pending` for good."""
+    body = _payload(name="Slow Commit")
+    original_commit = AsyncSession.commit
+
+    async def slow_commit(self):
+        await asyncio.sleep(0.15)
+        await original_commit(self)
+
+    monkeypatch.setattr(contact_service, "CONTACT_PERSIST_TIMEOUT_SECONDS", 0.05)
+    with patch.object(AsyncSession, "commit", slow_commit), _send(True), capture_logs() as logs:
+        response = await async_client.post(URL, json=body)
+
+    assert response.status_code == 200
+    assert not [e for e in logs if e["event"] == "contact_persist_failed"]
+    [row] = await _rows(body["email"])
+    assert row.status == "sent" and row.delivered_at is not None
+
+
+def test_the_route_does_not_wrap_the_commit_in_a_timeout():
+    import inspect
+
+    from server.routes import contact_routes
+
+    assert "asyncio.timeout" not in inspect.getsource(contact_routes)
+    source = inspect.getsource(contact_service.record_pending)
+    assert source.index("asyncio.timeout") < source.index("db.flush()") < source.index("db.commit()")
+
+
+def test_the_inbox_schema_accepts_exactly_the_models_statuses():
+    """20261122-D1: `ContactStatus` is built from `CONTACT_STATUSES`."""
+    from typing import get_args
+
+    from pydantic import ValidationError
+
+    from server.models.contact_message import CONTACT_STATUSES
+    from server.schemas.contact import ContactMessageOut, ContactStatus
+
+    assert get_args(ContactStatus) == CONTACT_STATUSES == ("pending", "sent", "failed")
+    row = {"id": uuid.uuid4(), "name": "n", "email": "e@example.com", "message": "m",
+           "created_at": datetime.now(timezone.utc), "delivered_at": None, "archived_at": None}
+    for status in CONTACT_STATUSES:
+        assert ContactMessageOut(**row, status=status).status == status
+    with pytest.raises(ValidationError):
+        ContactMessageOut(**row, status="archived")
 
 
 def test_the_persist_timeout_and_daily_cap_defaults():

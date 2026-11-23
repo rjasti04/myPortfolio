@@ -244,6 +244,57 @@ def test_search_exemption_does_not_reach_write_targets() -> None:
     assert run(GUARD, f"grep -rn 'x' docs/ | tee {SECRET}").returncode == 2
 
 
+# Weekly audit 20261122-S4: a glob named no path to the mention scan, and only
+# the root and server/ were checked, so these all read a secret unasked.
+@pytest.fixture
+def project_with_secrets(tmp_path: Path) -> Path:
+    for rel in (SECRET, f"server/hunter_worker/{SECRET}", f"server/hunter_worker/{SECRET}.example",
+                "docs/notes.md"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("X=1\n", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("command", [
+    "cat .e*v",
+    "cat ./.[e]nv",
+    "cat .?nv",
+    "head -n 3 server/*/.e*",
+    f"cat server/hunter_worker/{SECRET}",
+    f"grep -n KEY server/hunter_worker/{SECRET}",
+    "grep -n '.e*v' docs/notes.md && cat .e*v",
+    # The security review's bypasses: judged by name, not by the tree.
+    "grep -v .[a-e]* docs/notes.md",
+    "cd server/hunter_worker && cat .e*v",
+    "cat .e{n,}v",
+    "cat .{e,}nv",
+    'cat "$(echo .e*v)"',
+    "cat `ls .e*v`",
+    "cat ~/project/.e*v",
+], ids=["star", "bracket", "question", "nested-glob", "nested-literal", "nested-grep", "pattern-then-operand",
+        "unquoted-grep-pattern", "after-cd", "brace", "brace-2", "substitution", "backticks", "home"])
+def test_a_glob_or_nested_secret_read_is_blocked(project_with_secrets: Path, command: str) -> None:
+    result = run(GUARD, command, root=project_with_secrets)
+    assert result.returncode == 2, f"{command!r}: expected a block, got {result.returncode}"
+    assert "holds live credentials" in result.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "ls *",
+    "cat docs/*.md",
+    "grep -n '.e*v' docs/notes.md",
+    f"cat server/hunter_worker/{SECRET}.example",
+    "cat .x*",
+])
+def test_globs_that_cannot_reach_a_secret_are_allowed(project_with_secrets: Path, command: str) -> None:
+    """The shell's own rule: only a pattern whose last part starts with a dot
+    matches a dotfile, a search pattern is not a path, and the committed
+    template stays readable at any depth."""
+    result = run(GUARD, command, root=project_with_secrets)
+    assert result.returncode == 0, f"{command!r}: blocked, stderr={result.stderr.strip()}"
+
+
 def test_heredoc_body_is_not_read_as_operands() -> None:
     """Writing a file that merely mentions a guarded path must not be blocked."""
     body = f"cat > notes.md <<'EOF'\nwe never read {SECRET} from the shell\nEOF"

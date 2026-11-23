@@ -143,13 +143,14 @@ function initCarouselLogic(carousel, track, slides) {
   function syncPauseBtn() {
     if (!pauseBtn) return;
     pauseBtn.hidden = !isMobile || reduceMotion;
+    // A toggle button states its state once: the name stays "Pause the skill
+    // carousel" and aria-pressed says whether it is paused. Changing the name
+    // too made a screen reader announce "Resume ..., pressed" - the action
+    // and the state contradicting each other (weekly audit 20261122-U3).
+    // Only the glyph swaps, for sighted users.
     pauseBtn.setAttribute("aria-pressed", String(userPaused));
     const icon = pauseBtn.querySelector("i");
     if (icon) icon.className = userPaused ? "fas fa-play" : "fas fa-pause";
-    const label = pauseBtn.querySelector(".sr-only");
-    if (label) {
-      label.textContent = userPaused ? "Resume the skill carousel" : "Pause the skill carousel";
-    }
   }
 
   if (pauseBtn) {

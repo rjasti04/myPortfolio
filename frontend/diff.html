@@ -57,6 +57,7 @@
   </head>
 
   <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <header class="app-header">
       <div class="header-container">
         <!-- Tier 1: Primary App Bar -->
@@ -152,7 +153,7 @@
       </div>
     </header>
 
-    <main class="main-content diff-shell" data-view="split" data-tab="compare">
+    <main id="main-content" class="main-content diff-shell" tabindex="-1" data-view="split" data-tab="compare">
       <!-- Compare -->
       <section
         id="panel-compare"
@@ -218,7 +219,7 @@
           </div>
         </div>
 
-        <div class="card options-card">
+        <div class="card">
           <div class="options-row">
             <fieldset class="opt-group">
               <legend class="opt-legend">Compare</legend>
@@ -239,7 +240,7 @@
                 </button>
               </div>
               <label class="opt"><input type="checkbox" id="opt-wrap" checked />Wrap long lines</label>
-              <label class="opt opt-select"
+              <label class="opt"
                 >Context
                 <select id="opt-context">
                   <option value="0">0</option>

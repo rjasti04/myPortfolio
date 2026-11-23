@@ -74,6 +74,19 @@ describe('Skills carousel dots', () => {
     dots()[0].focus();
   });
 
+  // Weekly audit 20261122-U3: one state channel, not two.
+  it('the pause button keeps its name and toggles only aria-pressed', () => {
+    const button = document.getElementById('skills-carousel-pause');
+    const name = () => button.querySelector('.sr-only').textContent;
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    button.click();
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+    assert.equal(name(), 'Pause the skill carousel');
+    button.click();
+    assert.equal(button.getAttribute('aria-pressed'), 'false');
+    assert.equal(name(), 'Pause the skill carousel');
+  });
+
   it('is one Tab stop: only the selected dot is tabbable', () => {
     assert.equal(dots().length, 4);
     assertSelected(0);

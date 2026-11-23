@@ -80,7 +80,7 @@ describe('Theme init against blocked localStorage', () => {
     // The exact link that broke: initTheme calls applyTheme, applyTheme calls
     // reapplyCustomTheme, and reapplyCustomTheme calls readSavedPalette -
     // which used to guard only its JSON.parse, not the getItem that raises.
-    const { reapplyCustomTheme } = await import('../js/theme-customizer.js');
+    const { reapplyCustomTheme } = await import('../js/theme-palette.js');
     assert.doesNotThrow(() => reapplyCustomTheme(false));
     assert.doesNotThrow(() => reapplyCustomTheme(true));
   });

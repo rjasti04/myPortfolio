@@ -104,7 +104,9 @@ describe('Activity tabs', () => {
     assert.equal(visible('app-act-controls'), true);
     assert.deepEqual(
       appCalls().map((url) => `${url.pathname.split('/').at(-1)}?${url.searchParams}`).sort(),
-      ['funnel?days=30', 'llm?days=30', 'locations?days=30', 'overview?days=30']
+      // The city report answers whole weeks only, so it asks for the nearest
+      // one (weekly audit 20261122-S1).
+      ['funnel?days=30', 'llm?days=30', 'locations?days=28', 'overview?days=30']
     );
     assert.equal(calls.some((url) => url.pathname.includes('/admin/')), false);
     assert.match($('app-act-overview').textContent, /Distinct IPs/);
@@ -195,6 +197,8 @@ describe('Activity tabs', () => {
     assert.equal(customBtn.textContent.trim(), 'Custom');
     assert.equal($('app-act-window').querySelector('[data-days="30"]').getAttribute('aria-pressed'), 'true');
     assert.equal(appCalls().length, 4);
-    assert.ok(appCalls().every((url) => url.searchParams.get('days') === '30'));
+    const days = (key) => appCalls().find((url) => url.pathname.endsWith(`/${key}`)).searchParams.get('days');
+    assert.deepEqual(['overview', 'funnel', 'llm'].map(days), ['30', '30', '30']);
+    assert.equal(days('locations'), '28', 'the city report asks for whole weeks');
   });
 });

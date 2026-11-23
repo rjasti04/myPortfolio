@@ -29,10 +29,15 @@
     site = null;
   }
 
-  // The mode. Unset means no key at all - the same test the inline bootstrap
-  // in index.html and readStoredTheme() in theme.js apply to `theme`.
+  // The mode. Only "light" or "dark" counts as saved - anything else (no key,
+  // "", a stale "auto") is unset, exactly as readStoredTheme() in theme.js
+  // reads `theme`, so the site default lands here and not, with a flash, at
+  // DOMContentLoaded (weekly audit 20261109-C4). The inline bootstrap in
+  // index.html is not changed to match (its CSP hash would move): it can paint
+  // a stale value light, and this step then corrects it before first paint.
   try {
-    if (site && (site.mode === "light" || site.mode === "dark") && localStorage.getItem("theme") === null) {
+    var storedMode = localStorage.getItem("theme");
+    if (site && (site.mode === "light" || site.mode === "dark") && storedMode !== "light" && storedMode !== "dark") {
       document.body.classList.toggle("dark-theme", site.mode === "dark");
       document.documentElement.style.colorScheme = site.mode;
       var csMeta = document.querySelector('meta[name="color-scheme"]');

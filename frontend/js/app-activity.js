@@ -19,12 +19,26 @@ import { API_BASE } from "./analytics.js";
 import { createOverview, toWindowQuery } from "./admin-overview.js";
 import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
+// The public city report answers only rolling windows of whole weeks
+// (`APP_LOCATIONS_MIN_DAYS` in server/routes/analytics_routes.py; weekly audit
+// 20261122-S1), so its panel asks for the nearest one: 30 days reads as 28,
+// 90 as 91, a year as 364, and the card names the window it shows. A custom
+// range goes as it is, and the card explains the refusal.
+const PLACE_WEEK_DAYS = 7;
+
+export function placeWindow(query) {
+  if (query && typeof query === "object") return query;
+  const days = Number(query) || 30;
+  const weeks = Math.min(52, Math.max(1, Math.round(days / PLACE_WEEK_DAYS)));
+  return weeks * PLACE_WEEK_DAYS;
+}
+
 /* Each URL written out in full, for test_frontend_api_contract.py (see the
    same note in admin-overview.js). */
 const PANELS = [
   { key: "overview", url: (query) => `${API_BASE}/analytics/app/overview?${toWindowQuery(query)}` },
   { key: "funnel", url: (query) => `${API_BASE}/analytics/app/funnel?${toWindowQuery(query)}` },
-  { key: "locations", url: (query) => `${API_BASE}/analytics/app/locations?${toWindowQuery(query)}` },
+  { key: "locations", url: (query) => `${API_BASE}/analytics/app/locations?${toWindowQuery(placeWindow(query))}` },
   { key: "llm", url: (query) => `${API_BASE}/analytics/app/llm?${toWindowQuery(query)}` },
 ];
 

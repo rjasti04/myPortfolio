@@ -7,9 +7,11 @@ Captures:
 - Active intent and spec files (.claude/intents/ & .claude/specs/)
 - Current task tier (from transcript if available)
 
-Saves snapshot to .claude/scratch/compact-state.md and emits
-{"hookSpecificOutput": {"hookEventName": "PreCompact", "additionalContext": context}}
-on stdout so Claude retains full situational awareness after compaction.
+Saves snapshot to .claude/scratch/compact-state.md and prints a plain-text
+summary on stdout (at most MAX_OUTPUT_CHARS characters). PreCompact has no
+`hookSpecificOutput` / `additionalContext` field: a JSON wrapper printed here
+was read as opaque text at best (weekly audit 20261122-CS2), so the summary is
+the text itself.
 
 Fails open (exit 0) on any exception so compaction is never blocked.
 """
@@ -29,6 +31,8 @@ CLASSIFICATION = re.compile(
     re.MULTILINE | re.IGNORECASE | re.ASCII,
 )
 TIERS = {"TRIVIAL", "SMALL", "COMPLEX"}
+# Claude Code caps a hook's stdout; stay well under it rather than be cut off.
+MAX_OUTPUT_CHARS = 10_000
 NEEDLE = "task classification"
 
 
@@ -147,15 +151,7 @@ def main() -> int:
         f"Working tree status:\n{status_summary}"
     )
 
-    json.dump(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": "PreCompact",
-                "additionalContext": additional_context,
-            }
-        },
-        sys.stdout,
-    )
+    sys.stdout.write(additional_context[:MAX_OUTPUT_CHARS])
     return 0
 
 

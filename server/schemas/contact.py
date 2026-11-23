@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from server.models.contact_message import CONTACT_STATUSES
+
 # Bounds, not ergonomics. POST /contact is unauthenticated by necessity - a
 # stranger reaching out is the whole point - so whatever this schema accepts is
 # what an anonymous caller can put into an email and into the log stream.
@@ -49,7 +51,8 @@ class ContactRequest(BaseModel):
 
 # --- The admin's inbox (GET/PATCH/DELETE /admin/contact) ---------------------
 
-ContactStatus = Literal["pending", "sent", "failed"]
+# Derived from the model's tuple, so the two cannot drift (20261122-D1).
+ContactStatus = Literal[CONTACT_STATUSES]
 
 
 class ContactMessageOut(BaseModel):

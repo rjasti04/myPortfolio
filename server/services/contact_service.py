@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import structlog
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.audit_event import AuditEvent
@@ -30,12 +30,18 @@ CONTACT_RETENTION = timedelta(days=CONTACT_RETENTION_DAYS)
 CONTACT_RETENTION_INTERVAL_SECONDS = 24 * 60 * 60
 # How long POST /contact waits on the cap check and the insert together before
 # giving up on storing and sending anyway: a slow database must not hold the
-# visitor's request, nor the delivery path that worked without one.
+# visitor's request, nor the delivery path that worked without one. It bounds
+# the statements, never the COMMIT: cancelling a commit the server has already
+# applied would leave a stored row the caller believes failed, stuck `pending`
+# for good (weekly audit 20261122-C1). On PostgreSQL the same figure is also
+# the transaction's `statement_timeout`, so the COMMIT is bounded server-side.
 CONTACT_PERSIST_TIMEOUT_SECONDS = 2.0
 # A global ceiling on rows stored per rolling 24 hours. The per-IP hourly
 # budget bounds one sender; this bounds many, so a distributed flood cannot
 # grow the table without limit. Past it a message is still emailed - only the
-# durable copy is skipped.
+# durable copy is skipped. The cap is soft: it is a COUNT then an INSERT, so
+# concurrent posts can overshoot it, by at most what the per-IP contact limit
+# lets them send at once.
 CONTACT_STORE_DAILY_CAP = 200
 CONTACT_STORE_WINDOW = timedelta(hours=24)
 
@@ -45,21 +51,30 @@ async def record_pending(
 ) -> Optional[uuid.UUID]:
     """Writes and commits the `pending` row; returns its id, or None when
     CONTACT_STORE_DAILY_CAP rows already arrived in the last 24 hours (nothing
-    is stored then). Raises on any DB failure - the caller decides that a
-    failed write must not stop the send."""
-    recent = await db.scalar(
-        select(func.count())
-        .select_from(ContactMessage)
-        # created_at is indexed, so this is a range scan, not a table scan.
-        .where(ContactMessage.created_at >= now - CONTACT_STORE_WINDOW)
-    )
-    if int(recent or 0) >= CONTACT_STORE_DAILY_CAP:
-        logger.warning("contact_store_capped", cap=CONTACT_STORE_DAILY_CAP)
-        return None
-    message_id = uuid.uuid4()
-    db.add(ContactMessage(
-        id=message_id, name=name, email=email, message=message, status="pending", created_at=now,
-    ))
+    is stored then; the cap is soft, see above). Raises on any DB failure, and
+    TimeoutError when the cap check and the insert outlast
+    CONTACT_PERSIST_TIMEOUT_SECONDS - nothing is committed then. The commit runs
+    outside that wait, so a row that is committed always gets its id returned
+    and its outcome recorded. The caller decides that a failed write must not
+    stop the send."""
+    async with asyncio.timeout(CONTACT_PERSIST_TIMEOUT_SECONDS):
+        if db.get_bind().dialect.name == "postgresql":
+            # Milliseconds, as an integer literal: SET takes no bind parameter.
+            await db.execute(text(f"SET LOCAL statement_timeout = {int(CONTACT_PERSIST_TIMEOUT_SECONDS * 1000)}"))
+        recent = await db.scalar(
+            select(func.count())
+            .select_from(ContactMessage)
+            # created_at is indexed, so this is a range scan, not a table scan.
+            .where(ContactMessage.created_at >= now - CONTACT_STORE_WINDOW)
+        )
+        if int(recent or 0) >= CONTACT_STORE_DAILY_CAP:
+            logger.warning("contact_store_capped", cap=CONTACT_STORE_DAILY_CAP)
+            return None
+        message_id = uuid.uuid4()
+        db.add(ContactMessage(
+            id=message_id, name=name, email=email, message=message, status="pending", created_at=now,
+        ))
+        await db.flush()
     await db.commit()
     return message_id
 

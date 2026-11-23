@@ -55,6 +55,7 @@ describe('site default theme', () => {
   let siteTheme;
   let theme;
   let customizer;
+  let paletteModule;
   let respond;
   let calls;
   let osDark = false;
@@ -65,7 +66,7 @@ describe('site default theme', () => {
   const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   const cached = () => JSON.parse(localStorage.getItem(KEY));
   const cacheRecord = (record = RECORD) => {
-    const palette = customizer.getDerivedPalette(record.primary, record.secondary, record.accent);
+    const palette = paletteModule.getDerivedPalette(record.primary, record.secondary, record.accent);
     const raw = { primary: record.primary, secondary: record.secondary, accent: record.accent };
     localStorage.setItem(KEY, JSON.stringify({ mode: record.mode, raw, palette, updated_at: record.updated_at }));
     return palette;
@@ -91,6 +92,7 @@ describe('site default theme', () => {
       return respond(url, options);
     };
     customizer = await import('../js/theme-customizer.js');
+    paletteModule = await import('../js/theme-palette.js');
     theme = await import('../js/theme.js');
     siteTheme = await import('../js/site-theme.js');
     customizer.initThemeCustomizer();
@@ -126,7 +128,7 @@ describe('site default theme', () => {
       assert.equal(stored.mode, 'dark');
       assert.deepEqual(stored.raw, { primary: '#0ea5e9', secondary: '#a855f7', accent: '#f59e0b' });
       assert.equal(stored.updated_at, RECORD.updated_at);
-      assert.deepEqual(stored.palette, customizer.getDerivedPalette('#0ea5e9', '#a855f7', '#f59e0b'));
+      assert.deepEqual(stored.palette, paletteModule.getDerivedPalette('#0ea5e9', '#a855f7', '#f59e0b'));
     });
 
     it('accepts the system mode (null)', async () => {
@@ -188,7 +190,7 @@ describe('site default theme', () => {
       respond = () => ok(RECORD);
       await siteTheme.loadSiteTheme();
 
-      const palette = customizer.getDerivedPalette('#0ea5e9', '#a855f7', '#f59e0b');
+      const palette = paletteModule.getDerivedPalette('#0ea5e9', '#a855f7', '#f59e0b');
       assert.equal(document.body.classList.contains('dark-theme'), true, 'the default mode applies');
       assert.equal(accentFill(), palette.dark['--accent-fill']);
 
@@ -200,7 +202,7 @@ describe('site default theme', () => {
     });
 
     it('never repaints over the visitor\'s own mode and palette', async () => {
-      const own = customizer.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
+      const own = paletteModule.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
       localStorage.setItem('theme', 'light');
       localStorage.setItem('rj_theme_palette', JSON.stringify(own));
       respond = () => ok(RECORD);
@@ -225,6 +227,22 @@ describe('site default theme', () => {
       assert.equal(document.body.style.getPropertyValue('--secondary-fill'), palette.dark['--secondary-fill']);
       assert.equal(themeColor(), palette.dark['--accent-fill']);
     });
+
+    // Weekly audit 20261109-C4: theme.js reads an empty or stale stored mode
+    // as unset; the prepaint used to apply the default only to a missing key.
+    for (const stale of ['', 'auto']) {
+      it(`bootstrap treats a stored theme of ${JSON.stringify(stale)} as unset, as theme.js does`, async () => {
+        const palette = cacheRecord();
+        localStorage.setItem('theme', stale);
+
+        await runBootstrap();
+
+        assert.equal(document.body.classList.contains('dark-theme'), true, 'the site default mode applies');
+        assert.equal(document.documentElement.style.colorScheme, 'dark');
+        assert.equal(accentFill(), palette.dark['--accent-fill']);
+        assert.equal(theme.readThemeMode(), 'dark', 'theme.js agrees with the prepaint');
+      });
+    }
 
     it('bootstrap leaves the mode to the OS when the default mode is System', async () => {
       const palette = cacheRecord({ ...RECORD, mode: null });
@@ -336,22 +354,22 @@ describe('site default theme', () => {
 
     it('the customiser falls back to the default palette when the visitor has none', () => {
       const palette = cacheRecord({ ...RECORD, mode: null });
-      customizer.reapplyCustomTheme(false);
+      paletteModule.reapplyCustomTheme(false);
       assert.equal(accentFill(), palette.light['--accent-fill']);
     });
 
     it('re-derives the default palette rather than trusting the stored one', () => {
       const raw = { primary: '#0ea5e9', secondary: '#a855f7', accent: '#f59e0b' };
       localStorage.setItem(KEY, JSON.stringify({ mode: null, raw, palette: { light: { '--accent-fill': 'url(x)' } } }));
-      customizer.reapplyCustomTheme(false);
-      assert.equal(accentFill(), customizer.getDerivedPalette(raw.primary, raw.secondary, raw.accent).light['--accent-fill']);
+      paletteModule.reapplyCustomTheme(false);
+      assert.equal(accentFill(), paletteModule.getDerivedPalette(raw.primary, raw.secondary, raw.accent).light['--accent-fill']);
     });
 
     it('Reset removes the visitor\'s palette and falls back to the default', () => {
       const palette = cacheRecord({ ...RECORD, mode: null });
-      const own = customizer.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
+      const own = paletteModule.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
       localStorage.setItem('rj_theme_palette', JSON.stringify(own));
-      customizer.reapplyCustomTheme(false);
+      paletteModule.reapplyCustomTheme(false);
       assert.equal(accentFill(), own.light['--accent-fill']);
 
       document.getElementById('theme-customizer-reset').click();
@@ -361,9 +379,9 @@ describe('site default theme', () => {
     });
 
     it('Reset with no default goes back to the shipped colours', () => {
-      const own = customizer.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
+      const own = paletteModule.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
       localStorage.setItem('rj_theme_palette', JSON.stringify(own));
-      customizer.reapplyCustomTheme(false);
+      paletteModule.reapplyCustomTheme(false);
 
       document.getElementById('theme-customizer-reset').click();
 

@@ -435,7 +435,13 @@ const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
    between chunks; these can. Set at the measurement after the theme editor
    moved out of the entry (220.7 KiB JS, 226.3 KiB CSS), plus under 2%
    headroom. */
-const CRITICAL_BUDGETS_KIB = { js: 224, css: 230 };
+/* Weekly audit 20261122 fixes (2026-11-23): the base sat at 223.9 KiB; the
+   recovery-code close guard in auth-ui.js and modal.js (C2), the theme
+   prepaint's stale-value check (20261109-C4) and the wayfinding listener guard
+   (U6) took critical JS to 224.2 KiB. No module moved between chunks, so 1 KiB
+   more - not the 2% rule - keeps the ceiling tight enough to catch a lazy
+   module turning eager: 225 KiB JS; CSS stays inside 230. */
+const CRITICAL_BUDGETS_KIB = { js: 225, css: 230 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 
 const hash8 = (contents) =>

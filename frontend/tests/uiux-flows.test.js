@@ -224,6 +224,35 @@ describe('Phase 1 UI/UX flows (R3, R6)', () => {
     assert.equal(third.window.localStorage.getItem('rj-mobile-hint-seen'), '1');
   });
 
+  // Weekly audit 20261122-U6: the hint read its own copy of the breakpoint,
+  // and every navigation start stacked another anonymous change listener.
+  it('keeps one compact-viewport listener for the hint however often navigation starts', async () => {
+    const { window } = setupDom({ compact: true });
+    await import('../js/app-logic.js');
+    window.AppLogic = globalThis.AppLogic;
+    const { compactViewport } = await import('../js/config.js');
+    const live = [];
+    const add = compactViewport.addEventListener;
+    const remove = compactViewport.removeEventListener;
+    compactViewport.addEventListener = (type, fn) => { if (type === 'change') live.push(fn); };
+    compactViewport.removeEventListener = (type, fn) => {
+      const i = live.indexOf(fn);
+      if (type === 'change' && i !== -1) live.splice(i, 1);
+    };
+    try {
+      const nav = await import(`../js/navigation.js?case=${caseId++}`);
+      nav.initNavigation();
+      nav.initNavigation();
+      const hintListeners = live.filter((fn) => String(fn).includes('renderMobileWayfindingHint'));
+      assert.equal(hintListeners.length, 1);
+    } finally {
+      compactViewport.addEventListener = add;
+      compactViewport.removeEventListener = remove;
+    }
+    const source = (await import('node:fs')).readFileSync(new URL('../js/navigation.js', import.meta.url), 'utf8');
+    assert.equal(source.includes('"(max-width: 1150px)"'), false, 'the breakpoint lives in config.js only');
+  });
+
   it('handles blocked localStorage gracefully for the mobile wayfinding hint', async () => {
     const { window } = setupDom({ compact: true, blockStorage: true });
     const doc = window.document;
@@ -525,7 +554,9 @@ describe('Phase 3a Chat UI/UX flows (R7, A11Y-7)', () => {
     const announcer = doc.getElementById('route-announcer');
 
     assert.ok(thumbUp && thumbDown && feedbackNote, 'expected thumb buttons and .msg-feedback-note inside .msg-actions');
-    assert.equal(feedbackNote.getAttribute('role'), 'status');
+    // One announcement channel: the shared announcer, not a second live region (20261122-U5).
+    assert.equal(feedbackNote.hasAttribute('role'), false);
+    assert.equal(feedbackNote.hasAttribute('aria-live'), false);
     assert.equal(feedbackNote.hidden, true);
     assert.equal(thumbUp.getAttribute('aria-pressed'), 'false');
     assert.equal(thumbDown.getAttribute('aria-pressed'), 'false');
@@ -855,7 +886,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
 
   it('omits and removes inline --accent-text while keeping --accent-fill when prefers-contrast is high/more (A11Y-6)', async () => {
     setupCustomizerEnv({ highContrast: true });
-    const paletteMod = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
+    const paletteMod = await import('../js/theme-palette.js');
     const derivedPalette = paletteMod.getDerivedPalette('#1D4ED8', '#059669', '#7C3AED');
 
     // 1. theme-bootstrap.js with saved rj_theme_palette
@@ -891,7 +922,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
     customizerEnv.doc.body.style.setProperty('--accent-text', '#123456');
     const mod = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
     mod.initThemeCustomizer();
-    mod.reapplyCustomTheme(false);
+    (await import('../js/theme-palette.js')).reapplyCustomTheme(false);
     assert.equal(customizerEnv.doc.body.style.getPropertyValue('--accent-text'), '');
     assert.notEqual(customizerEnv.doc.body.style.getPropertyValue('--accent-fill'), '');
 
@@ -922,7 +953,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
     });
     const modStandard = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
     modStandard.initThemeCustomizer();
-    modStandard.reapplyCustomTheme(false);
+    (await import('../js/theme-palette.js')).reapplyCustomTheme(false);
     assert.notEqual(standardEnv.doc.body.style.getPropertyValue('--accent-text'), '');
   });
 });

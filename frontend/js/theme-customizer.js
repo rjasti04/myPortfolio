@@ -22,27 +22,6 @@ import {
   THEME_NAME_MAX,
 } from "./theme-palette.js";
 
-// The palette engine moved to theme-palette.js so first paint does not pay for
-// this panel. Its public names are re-exported here so every existing importer
-// of theme-customizer.js - tests, admin.js, hunter.js - keeps working.
-export {
-  DEFAULT_COLORS,
-  randomPalette,
-  getDerivedPalette,
-  SITE_THEME_KEY,
-  isHexColor,
-  readSiteDefault,
-  syncThemeColorMeta,
-  reapplyCustomTheme,
-  applyRandomTheme,
-  THEME_LIBRARY_LIMIT,
-  THEME_NAME_MAX,
-  readThemeLibrary,
-  saveTheme,
-  deleteTheme,
-  initHomeThemeShuffle,
-} from "./theme-palette.js";
-
 const UNDO_STACK_LIMIT = 50;
 
 /**

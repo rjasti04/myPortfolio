@@ -2,7 +2,6 @@
 paths:
   - server/hunter_worker/**
   - server/services/hunter/**
-  - deploy/**
 ---
 
 # Hunter Browser Worker & Unix Broker Invariants
@@ -23,5 +22,5 @@ Security protocols, broker constraints, and runtime expectations for Hunter's ba
    - The worker connects to PostgreSQL strictly as the dedicated least-privilege `hunter_worker` role (`server/db/worker_grants.py`), isolated from user authentication credentials and tokens in the `public` schema.
 
 4. **Runtime & Deploy**:
-   - Deployed via systemd `hunter-worker.service` or its container fallback (`deploy/hunter-worker.Containerfile`).
+   - Deployed via systemd `hunter-worker.service` or its container fallback (`server/hunter_worker/deploy/hunter-worker.Containerfile`).
    - `.containerignore` and `.dockerignore` strictly prevent `.env` files from entering the build context.

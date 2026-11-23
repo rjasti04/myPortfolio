@@ -1635,7 +1635,9 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
 
       feedbackNote = document.createElement('span');
       feedbackNote.className = 'msg-feedback-note';
-      feedbackNote.setAttribute('role', 'status');
+      // Visible text only, not a live region: announceToScreenReader below
+      // already says it (and "Feedback cleared"), and a role="status" here
+      // made a screen reader hear it twice (weekly audit 20261122-U5).
       feedbackNote.hidden = true;
 
       const setFeedback = (choice) => {

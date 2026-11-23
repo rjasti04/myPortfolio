@@ -217,7 +217,7 @@ describe('Admin inbox tab', () => {
   });
 
   it('pages when there are more messages than one page', async () => {
-    respond = (url) => ok({
+    respond = () => ok({
       total: 120,
       items: Array.from({ length: 50 }, (_, i) => message({ id: `m-${i}`, name: `Sender ${i}` })),
     });

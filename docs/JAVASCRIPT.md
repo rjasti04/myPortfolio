@@ -106,7 +106,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,018 lines)
+### `auth-ui.js` (2,037 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -123,7 +123,9 @@ meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA recovery codes (`showRecoveryCodes` / `clearRecoveryCodes`: the set from
 enable or regenerate is shown once in `#2fa-codes` with Copy, a Download `.txt`
 built from a `Blob`, and "I've saved these", and is dropped from the DOM and
-memory on dismissal, modal close or tab switch; the verify and disable inputs
+memory on dismissal, modal close or tab switch - while it is shown, Escape,
+swipe-dismiss and the close button ask through `confirmAction` first
+(`requestAuthClose`) and the backdrop does nothing; the verify and disable inputs
 take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and
 the Regenerate form in `#2fa-regen`, password plus TOTP),
 active-session list with per-session and
@@ -232,7 +234,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (824 lines)
+### `admin-overview.js` (841 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -462,7 +464,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (96 lines)
+### `theme-bootstrap.js` (101 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
@@ -667,7 +669,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,871 lines, lazy)
+### `chat.js` (2,873 lines, lazy)
 
 `export function initChat({ apiConfigured = isApiConfigured } = {})` — one
 large initialiser driving **two surfaces** from the same state: the floating
@@ -683,7 +685,7 @@ Internals worth knowing:
 | Area | Behaviour |
 | :--- | :--- |
 | Rendering | `renderBotHTML` (exported for its test) = `finishCodeBlocks(sanitizeReply(marked.parse(text)))`, where `sanitizeReply` runs `DOMPurify.sanitize(…, RENDER_SANITIZE_CONFIG)`: `FORBID_TAGS` is `img`, `image`, `form`, `input`, `button`, `textarea`, `select`, `option` and `style`, and `FORBID_ATTR` is `style`, `hidden` and `id`. A marked renderer turns a markdown image into a link - a reply must not make the page fetch an arbitrary URL, nor draw a working form or a styled overlay (a prompt-injected fake sign-in form). `marked` emits none of them, so normal markdown is unaffected. A DOMPurify `uponSanitizeAttribute` hook, added and removed around this one call (other `DOMPurify.sanitize` callers are untouched), keeps `class` only when every token matches `^(language-\|hljs)`, so a reply cannot borrow the site's own classes to draw a convincing panel. Degrades to escaped text with `<br>` if either global is missing |
-| Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns. Thumbs-up / thumbs-down feedback on bot turns is **local-only for the current session**: toggling a thumb updates `active`, `aria-pressed`, `fas`/`far` icon state, an inline `span.msg-feedback-note[role="status"]` (`"Feedback noted for this session."`), and `#route-announcer` without sending a backend request |
+| Message actions | `createMessageActions()` serves both surfaces, but the `#ai` page passes it only bot turns: a question there sits a scroll away from an always-visible composer, so Edit and Copy earned nothing beside it. The widget's bubbles still carry both on the visitor's own turns. Thumbs-up / thumbs-down feedback on bot turns is **local-only for the current session**: toggling a thumb updates `active`, `aria-pressed`, `fas`/`far` icon state, an inline `span.msg-feedback-note` (visible text only; the shared announcer speaks it, 20261122-U5) (`"Feedback noted for this session."`), and `#route-announcer` without sending a backend request |
 | Code blocks | The custom `marked` renderer emits a bare `<pre><code>`; `renderBotHTML` adds each block's copy button **after** sanitizing, so the sanitizer can forbid `button` outright and no reply can forge one. Only a `<pre>` whose sole element child is one `<code>` gets a button, so a `<pre>` hiding an extra `<code>` cannot make the copy differ from the text on screen. A delegated document listener copies that `pre > code`'s `textContent`. It and the retry listener match only `button.code-copy-btn` / `button.retry-btn`, real buttons the module built, so a reply's `<span class="code-copy-btn">` or `<span class="retry-btn" data-retry-text>` does nothing. Each decorated block's `<code>` is first flattened to its own `textContent`, so a reply's raw block cannot keep elements the browser hides by default (`<rp>`, a closed `<details>`) and make Copy put unseen text on the clipboard. **Highlighting also runs after sanitizing** (`finishCodeBlocks`): the renderer emits `<code class="language-<lang>">` with escaped text, and each block's `<code>` is rebuilt from `highlightCode(code.textContent, lang)`, so the `highlighted-code`, `lang-*` and `token-*` classes only ever come from the module. `lang` is read only from a `language-` class and must match `^[a-z0-9+#-]{0,20}$` - `highlightCode` interpolates it unescaped - or the block stays plain. The catch-path error card (`.chat-error-boundary` with its `button.retry-btn`) is module-built, not a reply, so it goes through `appendMessage(…, { trusted: true })`, which skips `renderBotHTML`; its two interpolations stay `escapeHTML`'d, and it is the only `trusted` caller |
 | Highlighting | `syntax-highlighter.js`, not a library |
 | Sessions | Up to 50 conversations in `localStorage` (`rj_chat_sessions`, `rj_chat_active_session`), with a sidebar for rename/delete/switch. Each carries `createdAt`/`updatedAt`; rows stored before those shipped fall back to `Number(session.id)`, which is the creation timestamp, so there is no migration |
@@ -763,14 +765,17 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (175 lines, lazy)
+### `app-activity.js` (189 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
 accessible to all visitors without requiring authentication. The admin page's Visitors
 and Users tabs have no counterpart. It carries the admin page's reporting window
 (7, 30, 90 days or a year; figures on screen for the chosen window are not
-refetched) and a refresh with its "Updated" time. `admin.css` is linked from
+refetched) and a refresh with its "Updated" time. Its city panel asks for the
+nearest whole-week window (`placeWindow`: 30 days as 28, 90 as 91, a year as
+364), the only windows the public twin answers, and the card's meta names it;
+a custom range is sent as it is and the card explains the refusal. `admin.css` is linked from
 `index.html` `disabled`, so the browser does not fetch it until this module
 removes the attribute before the first paint - a visitor who never opens the tab
 never downloads it.
@@ -973,7 +978,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (984 lines)
+### `navigation.js` (990 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
 `navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
@@ -1069,9 +1074,9 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (308 lines)
+### `modal.js` (322 lines)
 
-`openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
+`openModal(modal, {initialFocus, onClose, requestClose})` (`requestClose`, when given, answers Escape and swipe-dismiss instead of closing outright), `closeModal(modal, {restoreFocus})`,
 `restoreFocus(opener)`, `getFocusableElements(container)`,
 `handleFocusTrap(event, modal)`,
 `bindBackdropDismiss(backdrop, onDismiss, {shouldDismiss})`, and the layer stack:
@@ -1245,7 +1250,7 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
 
 This is also why the anchor id sits on the `<details>` rather than the `<h4>`.
 
-### `skills-carousel.js` (307 lines)
+### `skills-carousel.js` (308 lines)
 
 `initSkillsCarousel()` — a carousel below 640 px and a static grid above.
 Autoplay at 4.5 s, 40 px swipe threshold, dot navigation, paused under
@@ -1428,15 +1433,13 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
 
-### `theme-customizer.js` (981 lines)
+### `theme-customizer.js` (960 lines)
 
 The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
-The palette engine it sits on is `theme-palette.js`; this module re-exports
-that module's 15 public names (`DEFAULT_COLORS`, `randomPalette`,
-`getDerivedPalette`, `SITE_THEME_KEY`, `isHexColor`, `readSiteDefault`,
-`syncThemeColorMeta`, `reapplyCustomTheme`, `applyRandomTheme`, the library
-trio and its two bounds, `initHomeThemeShuffle`) so existing importers keep
-working. `admin.js` and `hunter/hunter.js` still import `initThemeCustomizer`
+The palette engine it sits on is `theme-palette.js`, which every caller of a
+palette function (tests included) imports directly; this module exports
+`initThemeCustomizer` only (its re-export of the engine's 15 names had no
+shipped importer and was removed, 20261122-D2). `admin.js` and `hunter/hunter.js` still import `initThemeCustomizer`
 statically; `main.js` loads it lazily on the first click of `#palette-toggle`
 and calls it with `{ openNow: true }`. `navigation.js` has already opened the
 dropdown by then, before the panel's MutationObserver was watching, so
@@ -1570,8 +1573,12 @@ The build treats the six standalone-app entries as one esbuild `splitting`
 group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
 rather than inlined into each app's bundle.
 
-### `app-switcher.js` (127 lines)
+### `app-switcher.js` (147 lines)
 
+`bindSkipLink(doc)`, which `initAppSwitcher` calls first, makes each app's
+"Skip to main content" link move focus to `<main id="main-content">` without
+following the fragment: every app routes on `location.hash`, so following it
+would switch the tab or close the arcade game (weekly audit 20261122-U4).
 Turns each app's Back control into a popover listing all seven apps plus
 Portfolio home and the shelf, with the current one marked `aria-current="page"`
 rather than removed - a list whose contents change per page has to be re-read
@@ -2177,7 +2184,7 @@ else the `POSTING_SOURCES` word for `source`, else ""), `provenanceLabel(item)`
 `admin-badge--*` modifier. `humanize()` is only the fallback for a code the
 file has not learnt yet.
 
-### `hunter-api.js` (1,261 lines)
+### `hunter-api.js` (1,278 lines)
 
 Shared plumbing, so the tab modules never import each other. `send(url,
 {json, as, form})` wraps `authenticatedFetch`, never throws (a network failure

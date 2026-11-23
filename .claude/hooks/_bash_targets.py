@@ -221,6 +221,39 @@ def _in_place(name: str, args: list[str]) -> bool:
     return False
 
 
+def _pattern_indexes(name: str, args: list[str]) -> set[int]:
+    """Positions in `args` that hold a search program, not a path."""
+    pattern_idx: set[int] = set()
+    if name in SEARCH_ONLY:
+        explicit = False
+        for i, arg in enumerate(args):
+            short = arg.startswith("-") and not arg.startswith("--")
+            if arg in PATTERN_FLAGS or arg.startswith("--regexp="):
+                explicit = True
+                if arg in PATTERN_FLAGS and i + 1 < len(args):
+                    pattern_idx.add(i + 1)
+                elif arg.startswith("--regexp="):
+                    pattern_idx.add(i)
+            elif arg in FILE_FLAGS or arg.startswith("--file="):
+                # -f names a pattern file: a real path, left in the mention
+                # set, but it still means there is no positional pattern.
+                explicit = True
+            elif short and ("e" in arg[1:] or "f" in arg[1:]):
+                # A short-flag cluster such as -ne or -nf takes the pattern
+                # (or pattern file) as its own argument, so again there is no
+                # positional one. Treating the cluster as opaque here is the
+                # conservative side: the pattern stays in the mention set.
+                explicit = True
+        # Otherwise grep's first operand is the pattern and every operand
+        # after it is a file to read.
+        if not explicit:
+            for i, arg in enumerate(args):
+                if _is_operand(arg):
+                    pattern_idx.add(i)
+                    break
+    return pattern_idx
+
+
 def _split_search_patterns(tokens: list[str]) -> tuple[set[str], set[str]]:
     """Return (paths named only inside a search pattern, paths named elsewhere).
 
@@ -236,34 +269,7 @@ def _split_search_patterns(tokens: list[str]) -> tuple[set[str], set[str]]:
         clean = [t for t in segment if t not in REDIRECTS]
         name, args = _utility(clean)
 
-        pattern_idx: set[int] = set()
-        if name in SEARCH_ONLY:
-            explicit = False
-            for i, arg in enumerate(args):
-                short = arg.startswith("-") and not arg.startswith("--")
-                if arg in PATTERN_FLAGS or arg.startswith("--regexp="):
-                    explicit = True
-                    if arg in PATTERN_FLAGS and i + 1 < len(args):
-                        pattern_idx.add(i + 1)
-                    elif arg.startswith("--regexp="):
-                        pattern_idx.add(i)
-                elif arg in FILE_FLAGS or arg.startswith("--file="):
-                    # -f names a pattern file: a real path, left in the mention
-                    # set, but it still means there is no positional pattern.
-                    explicit = True
-                elif short and ("e" in arg[1:] or "f" in arg[1:]):
-                    # A short-flag cluster such as -ne or -nf takes the pattern
-                    # (or pattern file) as its own argument, so again there is no
-                    # positional one. Treating the cluster as opaque here is the
-                    # conservative side: the pattern stays in the mention set.
-                    explicit = True
-            # Otherwise grep's first operand is the pattern and every operand
-            # after it is a file to read.
-            if not explicit:
-                for i, arg in enumerate(args):
-                    if _is_operand(arg):
-                        pattern_idx.add(i)
-                        break
+        pattern_idx = _pattern_indexes(name, args)
 
         # The utility token itself, and any wrapper stepped over to reach it.
         for tok in clean[: len(clean) - len(args)]:
@@ -275,6 +281,22 @@ def _split_search_patterns(tokens: list[str]) -> tuple[set[str], set[str]]:
                 elsewhere |= path_candidates(arg)
 
     return in_pattern, elsewhere
+
+
+def pattern_words(tokens: list[str]) -> set[str]:
+    """The raw words that appear only in a search-pattern position, as
+    `_split_search_patterns` places them - for a caller that needs the word
+    itself (a glob) rather than the path-shaped text inside it. A word that is
+    also an operand anywhere else in the command is not returned."""
+    in_pattern: set[str] = set()
+    elsewhere: set[str] = set()
+    for segment in segments(tokens):
+        clean = [t for t in segment if t not in REDIRECTS]
+        name, args = _utility(clean)
+        idx = _pattern_indexes(name, args)
+        for i, arg in enumerate(args):
+            (in_pattern if i in idx else elsewhere).add(arg)
+    return in_pattern - elsewhere
 
 
 def parse(command: str) -> tuple[set[str], set[str], bool]:

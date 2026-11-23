@@ -197,6 +197,38 @@ async def test_errors_are_grouped_counted_and_ordered(async_client):
 
 
 @pytest.mark.asyncio
+async def test_the_grouped_report_reads_the_events_table_once(async_client):
+    """Weekly audit 20261122-PF1: `reports` was an inlined subquery that
+    `error_groups` and `newest` each scanned. As a CTE it is read once (and
+    PostgreSQL materializes a CTE referenced twice). Same groups and totals:
+    `test_errors_are_grouped_counted_and_ordered` above."""
+    from sqlalchemy import event
+
+    gen, db = await _db()
+    engine = db.bind
+    await gen.aclose()
+
+    day = _own_day()
+    await _seed([(0, _at(day, 12, 0), "client_error", _error("Error", "once", "/"))])
+    headers = await _superuser(async_client)
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        response = await async_client.get(f"{URL}{_day_query(day)}", headers=headers)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", capture)
+
+    assert response.status_code == 200, response.text
+    [grouped] = [sql for sql in statements if "error_groups" in sql]
+    assert grouped.lstrip().upper().startswith("WITH REPORTS AS")
+    assert grouped.count("FROM user_activity_events") == 1
+
+
+@pytest.mark.asyncio
 async def test_fields_are_truncated_and_missing_ones_are_empty(async_client):
     day = _own_day()
     long_message = "m" * 400

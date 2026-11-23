@@ -19,11 +19,13 @@ virtualenv, under whichever tool invoked the guard.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
 
 from _bash_targets import (  # noqa: E402 - the hooks directory is put on sys.path by the caller
-    PREFIXES, REDIRECTS, expand, normalize, parse, segments, strip_heredocs, tokenize,
+    PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
+    strip_heredocs, tokenize,
 )
 from _secret_patterns import is_exempt_path, scan
 
@@ -36,12 +38,103 @@ SECRET_EXEMPT = {".env.example", ".env.sample", ".env.template"}
 
 
 def is_secret(rel: str) -> bool:
-    """Is this repo-relative path a file that holds live credentials?"""
+    """Is this repo-relative path a file that holds live credentials?
+
+    Any `.env*` file at any depth, as settings.json's `Read(**/.env)` deny
+    already reads it: the root and `server/` were the only places checked, so
+    `server/hunter_worker/.env` was readable from the shell (20261122-S4). The
+    committed templates in SECRET_EXEMPT stay readable.
+
+    This and `glob_mentions` are a tripwire for the agent, not a boundary: a
+    command that builds the name at run time (a variable, `printf`, `shopt -s
+    dotglob`) is not something a reading of its text can follow.
+    """
     name = Path(rel).name
-    parent = Path(rel).parent.as_posix()
     if name in SECRET_EXEMPT:
         return False
-    return name.startswith(".env") and parent in (".", "server")
+    return name.startswith(".env")
+
+
+GLOB_CHARS = "*?["
+
+
+def glob_mentions(command: str, root: Path) -> set[str]:
+    """Repo-relative paths that the command's glob words expand to.
+
+    The mention scan reads path-shaped text, and `*`, `?` and `[` are not path
+    characters, so `cat .e*v` and `cat ./.[e]nv` named no path at all and read
+    the secret unasked (20261122-S4). Each word with a glob character is
+    expanded against the tree instead - but only one whose last component
+    starts with a literal dot, because that is the only kind the shell lets
+    match a dotfile (`ls *` never lists `.env`), and a search pattern is left
+    alone as `parse` leaves it.
+    """
+    try:
+        tokens = tokenize(strip_heredocs(command))
+    except Exception:  # noqa: BLE001 - nothing to expand in what cannot be lexed
+        return set()
+    pattern_only = pattern_words(tokens)
+    words = sorted(
+        # `**` as bash reads it without globstar: one level, not a walk of
+        # server/.venv and node_modules per word.
+        word.replace("**", "*") for segment in segments(tokens) for word in segment
+        if any(c in word for c in GLOB_CHARS)
+        and word not in pattern_only
+        and word.rstrip("/").rsplit("/", 1)[-1].startswith(".")
+    )[:MAX_GLOB_WORDS]
+    return resolve_all(set(words), root)
+
+
+# More glob words than this in one command are not expanded against the tree;
+# `secret_glob` below still judges every one of them by name.
+MAX_GLOB_WORDS = 16
+
+# What a glob could stand for in a secret file's name. `.env` alone would miss
+# a pattern such as `.e*.local`.
+SECRET_NAMES = (".env", ".env.local", ".env.production", ".env.development", ".env.test")
+SINGLE_QUOTED = re.compile(r"'[^']*'")
+# Word-ish runs of the raw text, so a glob inside `$(...)`, backticks or a
+# double-quoted string is seen as well as a bare one.
+FRAGMENT = re.compile(r"[^\s'\"`;|&<>()$]+")
+BRACE = re.compile(r"\{([^{}]*)\}")
+
+
+def _brace_variants(word: str, limit: int = 64) -> list[str]:
+    """`word` with each `{a,b}` group expanded, as the shell would."""
+    out, todo = [], [word]
+    while todo and len(out) < limit:
+        current = todo.pop()
+        match = BRACE.search(current)
+        if not match or "," not in match.group(1):
+            out.append(current)
+            continue
+        for option in match.group(1).split(","):
+            todo.append(current[:match.start()] + option + current[match.end():])
+    return out
+
+
+def secret_glob(command: str) -> str | None:
+    """A glob or brace word that could name a `.env` file, judged by name.
+
+    `glob_mentions` expands against the project root, so it missed a glob run
+    after a `cd`, one inside `$(...)` or backticks, one under `~`, and a brace
+    such as `.e{n,}v` (no glob character at all) - and it leaves a search
+    pattern alone, though an unquoted one is expanded by the shell before grep
+    sees it (`grep -v .[a-e]*` reads `.env`). This needs no tree: any word
+    whose last component starts with a dot and could match a secret's name is
+    refused, wherever it sits, unless single quotes stop the shell expanding it.
+    """
+    text = SINGLE_QUOTED.sub(" ", strip_heredocs(command))
+    for fragment in FRAGMENT.findall(text):
+        last = fragment.rstrip("/").rsplit("/", 1)[-1]
+        if not last.startswith(".") or not any(c in last for c in "*?[{"):
+            continue
+        for variant in _brace_variants(last):
+            if variant in SECRET_EXEMPT:
+                continue
+            if is_secret(variant) or any(fnmatch.fnmatchcase(name, variant) for name in SECRET_NAMES):
+                return fragment
+    return None
 
 
 def resolve_all(tokens: set[str], root: Path) -> set[str]:
@@ -63,7 +156,7 @@ def paths(command: str, root: Path) -> tuple[set[str], set[str]]:
     protect-bash-writes.py has always used for migrations and templates.
     """
     targets, mentioned, opaque = parse(command)
-    mentioned_paths = resolve_all(mentioned, root)
+    mentioned_paths = resolve_all(mentioned, root) | glob_mentions(command, root)
     written = resolve_all(targets, root) | (mentioned_paths if opaque else set())
     return written, mentioned_paths
 

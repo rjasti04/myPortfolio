@@ -287,7 +287,8 @@ function dismissMobileWayfindingHint({ persist = true } = {}) {
 }
 
 function renderMobileWayfindingHint() {
-  const isCompact = (window.matchMedia?.("(max-width: 1150px)").matches ?? compactViewport.matches) === true;
+  // The breakpoint is config.js's, not restated here (weekly audit 20261122-U6).
+  const isCompact = compactViewport.matches === true;
   if (!isCompact || mobileHintDismissed || mobileHintEl || !document.body) return;
 
   const hint = document.createElement("aside");
@@ -317,19 +318,24 @@ function renderMobileWayfindingHint() {
   mobileHintEl = hint;
 }
 
+const onCompactHintChange = (event) => {
+  if (event.matches) {
+    renderMobileWayfindingHint();
+  } else if (mobileHintEl) {
+    mobileHintEl.remove();
+    mobileHintEl = null;
+  }
+};
+
 function initMobileWayfindingHint() {
   mobileHintEl = null;
   mobileHintDismissed = hasSeenMobileHint();
   renderMobileWayfindingHint();
+  // One named listener, removed before it is added, as onHashOrPopState is:
+  // a second init used to stack a second anonymous listener (20261122-U6).
   if (typeof compactViewport.addEventListener === "function") {
-    compactViewport.addEventListener("change", (event) => {
-      if (event.matches) {
-        renderMobileWayfindingHint();
-      } else if (mobileHintEl) {
-        mobileHintEl.remove();
-        mobileHintEl = null;
-      }
-    });
+    compactViewport.removeEventListener?.("change", onCompactHintChange);
+    compactViewport.addEventListener("change", onCompactHintChange);
   }
 }
 

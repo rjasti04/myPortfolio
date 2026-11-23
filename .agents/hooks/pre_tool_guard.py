@@ -218,6 +218,12 @@ def shared_shell_rules(rules, cmd: str, root: Path) -> dict | None:
                     "shell is the same disclosure as opening it. Use docs/CONFIGURATION.md "
                     "for what a variable means, or ask the owner."
                 )
+        found = rules.secret_glob(cmd)
+        if found:
+            return deny(
+                f"`{found}` can expand to a file that holds live credentials (.env*). "
+                "Name the file you mean, or single-quote a search pattern."
+            )
         migration = rules.live_migration(cmd)
         if migration:
             return deny(MIGRATION_REASON.format(sub=migration))

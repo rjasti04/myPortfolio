@@ -257,7 +257,19 @@ export function bindBackdropDismiss(backdrop, onDismiss, { shouldDismiss } = {})
   };
 }
 
-export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
+// A dialog that must not be dismissed without asking (the 2FA recovery codes,
+// weekly audit 20261122-C2) passes `requestClose`: Escape and swipe-dismiss
+// call it instead of closing outright, and it decides whether to closeModal.
+// Kept per modal so the swipe handler, built once, reads the current one.
+const modalRequestClose = new WeakMap();
+
+function requestDismiss(modal) {
+  const requestClose = modalRequestClose.get(modal);
+  if (requestClose) requestClose();
+  else closeModal(modal);
+}
+
+export function openModal(modal, { initialFocus = null, onClose = null, requestClose = null } = {}) {
   if (!modal) return;
   // Idempotent: the scroll lock is reference counted, so opening the same modal
   // twice used to take two locks and one close could never release it. Two
@@ -268,6 +280,8 @@ export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
     return;
   }
   if (onClose) modalOnClose.set(modal, onClose);
+  if (requestClose) modalRequestClose.set(modal, requestClose);
+  else modalRequestClose.delete(modal);
   const activeEl = typeof document !== "undefined" ? document.activeElement : null;
   const isElement = typeof HTMLElement !== "undefined"
     ? activeEl instanceof HTMLElement
@@ -276,10 +290,10 @@ export function openModal(modal, { initialFocus = null, onClose = null } = {}) {
   modal.classList.add("active");
   modal.setAttribute("aria-hidden", "false");
   lockBodyScroll();
-  pushLayer(modal, { onEscape: () => closeModal(modal) });
+  pushLayer(modal, { onEscape: () => requestDismiss(modal) });
 
   if (!modalSwipeHandlers.has(modal)) {
-    const swipeDismiss = new ModalSwipeDismiss(modal, () => closeModal(modal));
+    const swipeDismiss = new ModalSwipeDismiss(modal, () => requestDismiss(modal));
     modalSwipeHandlers.set(modal, swipeDismiss);
   }
 

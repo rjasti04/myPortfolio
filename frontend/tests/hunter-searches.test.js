@@ -308,7 +308,11 @@ describe('Searches: boards, filters, polling status (R77, R79, R87)', () => {
     const again = await openEdit(root);
     click(byText(again, 'button', 'Add a job board'));
     const added = [...again.querySelectorAll('.hunter-board-row')][2];
-    assert.equal(document.activeElement, added.querySelector('[name="board_ats"]'));
+    // The new row's visible select trigger, not its hidden native <select> (20261122-U2).
+    assert.equal(
+      document.activeElement,
+      added.querySelector('[name="board_ats"]').closest('.hunter-select-wrap').querySelector('.hunter-select-trigger')
+    );
     added.querySelector('[name="board_ats"]').value = 'lever';
     added.querySelector('[name="board_ats"]').dispatchEvent(new window.Event('change'));
     added.querySelector('[name="board_token"]').value = 'gamma';

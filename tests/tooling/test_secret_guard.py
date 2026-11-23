@@ -103,6 +103,72 @@ def test_every_edit_in_a_batch_is_checked() -> None:
     assert result.returncode == 2
 
 
+# Weekly audit 20261122-S3: an Edit's new_string was scanned alone, so a key
+# could be assembled from a prefix already in the file and a body added later.
+def _project_with(tmp_path: Path, rel: str, text: str) -> Path:
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
+def test_a_key_split_across_the_file_and_an_edit_is_refused(tmp_path: Path) -> None:
+    target = _project_with(tmp_path, "server/settings_extra.py", 'KEY = "AK' + 'IA"  # filled in later\n')
+    result = run({"file_path": str(target), "old_string": '"  # filled in later',
+                  "new_string": BODY + '"'}, root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+    assert "AWS access key id" in result.stderr
+    assert "of the file after this edit" in result.stderr
+    assert BODY not in result.stderr
+
+
+def test_a_deletion_that_joins_a_key_is_refused(tmp_path: Path) -> None:
+    target = _project_with(tmp_path, "docs/NOTES.md", "AK" + "IA" + "<gap>" + BODY + "\n")
+    result = run({"file_path": str(target), "old_string": "<gap>", "new_string": ""},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+
+
+def test_a_multiedit_that_assembles_a_key_is_refused(tmp_path: Path) -> None:
+    target = _project_with(tmp_path, "server/x.py", "A = 'one'\nB = 'two'\n")
+    result = run({"file_path": str(target), "edits": [
+        {"old_string": "'one'", "new_string": "'AK" + "IA"},
+        {"old_string": "\nB = 'two'", "new_string": BODY + "'"},
+    ]}, root=tmp_path, tool="MultiEdit")
+    assert result.returncode == 2, result.stderr
+
+
+def test_replacing_one_key_with_another_of_the_same_rule_is_refused(tmp_path: Path) -> None:
+    """Security review of S3: the masked value is only the vendor prefix, so
+    comparing by it let a swapped key of the same rule through."""
+    other = "AK" + "IA" + "ZZZZ" + BODY[4:]
+    target = _project_with(tmp_path, "docs/OLD.md", f"legacy {AWS}\\n")
+    result = run({"file_path": str(target), "old_string": AWS, "new_string": other},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+    assert other not in result.stderr
+
+
+def test_a_second_key_on_a_line_that_has_one_is_refused(tmp_path: Path) -> None:
+    other = "AK" + "IA" + "ZZZZ" + BODY[4:]
+    target = _project_with(tmp_path, "docs/OLD.md", f"legacy {AWS} AK" + "IA tail\\n")
+    result = run({"file_path": str(target), "old_string": " tail", "new_string": other[4:]},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+
+
+def test_an_unrelated_edit_to_a_file_already_holding_a_finding_passes(tmp_path: Path) -> None:
+    """Only what the edit adds counts; an existing finding is CI's to report,
+    or no edit to that file could ever land, including the one removing it."""
+    target = _project_with(tmp_path, "docs/OLD.md", f"legacy {AWS}\ntitle\n")
+    result = run({"file_path": str(target), "old_string": "title", "new_string": "Title"},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 0, result.stderr
+    removal = run({"file_path": str(target), "old_string": f"legacy {AWS}\n", "new_string": ""},
+                  root=tmp_path, tool="Edit")
+    assert removal.returncode == 0, removal.stderr
+
+
 def test_a_path_relative_to_the_project_is_resolved() -> None:
     assert write("server/config/example.py", f"KEY = '{AWS}'\n").returncode == 2
 

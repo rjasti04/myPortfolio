@@ -1709,7 +1709,7 @@
     <!-- SECTION 1: GROUP STAGE PREDICTOR -->
     <main id="main-content">
 
-      <section id="group-stage-tab" class="view-panel active" role="tabpanel" tabindex="0" data-tab-id="tab-group-stage" aria-labelledby="group-stage-title">
+      <section id="group-stage-tab" class="view-panel active" role="tabpanel" tabindex="0" aria-labelledby="group-stage-title">
         <h2 id="group-stage-title" class="sr-only">Group Stage Predictor</h2>
         <div class="groups-grid" id="groups-container">
           <!-- Rendered dynamically via JS -->
@@ -1717,7 +1717,7 @@
       </section>
 
       <!-- SECTION 2: WILDCARDS SELECTOR -->
-      <section id="wildcards-tab" class="view-panel" role="tabpanel" tabindex="0" data-tab-id="tab-wildcards" aria-labelledby="wildcards-title">
+      <section id="wildcards-tab" class="view-panel" role="tabpanel" tabindex="0" aria-labelledby="wildcards-title">
         <div class="wildcard-intro">
           <h2 id="wildcards-title">Third-Place Team Advancement</h2>
           <p>Under the 48-team format, the 12 third-place finishers are ranked. Choose exactly 8 teams from these 12
@@ -1731,7 +1731,7 @@
       </section>
 
       <!-- SECTION 3: KNOCKOUT STAGE BRACKET -->
-      <section id="knockout-tab" class="view-panel" role="tabpanel" tabindex="0" data-tab-id="tab-knockout" aria-labelledby="knockout-title">
+      <section id="knockout-tab" class="view-panel" role="tabpanel" tabindex="0" aria-labelledby="knockout-title">
         <h2 id="knockout-title" class="sr-only">Knockout Stage Progression</h2>
 
         <!-- Mobile Bracket Rounds selector -->
@@ -1766,7 +1766,7 @@
 
             <!-- Left R32 (Matches 1-8) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Round of 32 (Left)</div>
+              <div class="sr-only">Round of 32 (Left)</div>
               <div id="d-r32-1"></div>
               <div id="d-r32-2"></div>
               <div id="d-r32-3"></div>
@@ -1779,7 +1779,7 @@
 
             <!-- Left R16 (Matches 1-4) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Round of 16 (Left)</div>
+              <div class="sr-only">Round of 16 (Left)</div>
               <div id="d-r16-1"></div>
               <div id="d-r16-2"></div>
               <div id="d-r16-3"></div>
@@ -1788,20 +1788,20 @@
 
             <!-- Left QF (Matches 1-2) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Quarterfinals (Left)</div>
+              <div class="sr-only">Quarterfinals (Left)</div>
               <div id="d-qf-1"></div>
               <div id="d-qf-2"></div>
             </div>
 
             <!-- Left SF (Match 1) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Semifinals (Left)</div>
+              <div class="sr-only">Semifinals (Left)</div>
               <div id="d-sf-1"></div>
             </div>
 
             <!-- Center (Final, 3rd Place, Podium) -->
             <div class="bracket-column" style="justify-content: center; gap: 32px;">
-              <div class="bracket-column-title sr-only">Finals</div>
+              <div class="sr-only">Finals</div>
 
               <!-- Grand Final Match -->
               <div id="d-final"></div>
@@ -1817,20 +1817,20 @@
 
             <!-- Right SF (Match 2) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Semifinals (Right)</div>
+              <div class="sr-only">Semifinals (Right)</div>
               <div id="d-sf-2"></div>
             </div>
 
             <!-- Right QF (Matches 3-4) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Quarterfinals (Right)</div>
+              <div class="sr-only">Quarterfinals (Right)</div>
               <div id="d-qf-3"></div>
               <div id="d-qf-4"></div>
             </div>
 
             <!-- Right R16 (Matches 5-8) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Round of 16 (Right)</div>
+              <div class="sr-only">Round of 16 (Right)</div>
               <div id="d-r16-5"></div>
               <div id="d-r16-6"></div>
               <div id="d-r16-7"></div>
@@ -1839,7 +1839,7 @@
 
             <!-- Right R32 (Matches 9-16) -->
             <div class="bracket-column">
-              <div class="bracket-column-title sr-only">Round of 32 (Right)</div>
+              <div class="sr-only">Round of 32 (Right)</div>
               <div id="d-r32-9"></div>
               <div id="d-r32-10"></div>
               <div id="d-r32-11"></div>
@@ -2213,8 +2213,8 @@
 
           li.innerHTML = `
             <div class="reorder-controls">
-              <button class="reorder-btn reorder-up" data-dir="up" data-focus-key="up:${team.code}" aria-label="Move ${escapeHtml(team.name)} up" title="Move up"><i class="fas fa-chevron-up" aria-hidden="true"></i></button>
-              <button class="reorder-btn reorder-down" data-dir="down" data-focus-key="down:${team.code}" aria-label="Move ${escapeHtml(team.name)} down" title="Move down"><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
+              <button class="reorder-btn reorder-up" data-focus-key="up:${team.code}" aria-label="Move ${escapeHtml(team.name)} up" title="Move up"><i class="fas fa-chevron-up" aria-hidden="true"></i></button>
+              <button class="reorder-btn reorder-down" data-focus-key="down:${team.code}" aria-label="Move ${escapeHtml(team.name)} down" title="Move down"><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
             </div>
             <div class="rank-num">${rank}</div>
             <img class="team-flag" src="${getFlagUrl(team.code)}" alt="" onerror="this.style.display='none'">

@@ -586,7 +586,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Thirty-nine revisions, a single linear chain, one head (`a3b4c5d6e7f8`). CI asserts exactly one head,
+Forty revisions, a single linear chain, one head (`b4c5d6e7f8a9`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -628,10 +628,11 @@ head`).
 | 33 | `a7b8c9d0e1f2` | Hunter Workday boards (ADR-034, Phase B): `ck_hunter_boards_ats` admits `workday`; nullable `boards.host` (`VARCHAR(253)`) and `boards.site` (`VARCHAR(100)`); `uq_hunter_boards_ats_region_token` replaced by the partial unique indexes `uq_hunter_boards_ats_region_token_unsited` (`WHERE site IS NULL`) and `uq_hunter_boards_ats_token_site` (`WHERE site IS NOT NULL`). No grants (`boards` stays in `worker_grants.FORBIDDEN`). Both columns nullable, so the previous release runs against it. The downgrade deletes every Workday (or sited) board first - neither the old CHECK nor the old unique key could hold one; their postings keep their rows (`board_id` ON DELETE SET NULL) and their `user_boards` rows cascade |
 | 34 | `b8c9d0e1f2a3` | Hunter board directory (ADR-034, Phase C): [`hunter.board_imports`](#the-hunter-schema) (30 in `hunter`), one row per import run, with `ck_hunter_board_imports_source` and no unique key; the partial `ix_hunter_boards_directory` on `boards (last_polled_at) WHERE origin = 'directory' AND disabled_at IS NULL`. `boards.origin` has no `CHECK`, so its new value needs no column change. No grants (`board_imports` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the index and the table and leaves directory boards in place |
 | 35 | `c9d0e1f2a3b4` | Hunter paid keyword search (ADR-034, Phase D): [`hunter.search_api_usage`](#the-hunter-schema) (31 in `hunter`), `(provider, day)` primary key and a `calls` counter, global with no `user_id`. No grants (`search_api_usage` is in `worker_grants.FORBIDDEN`). Nothing existing changes shape, so the previous release runs against it; the downgrade drops the table |
-| 36 | `d0e1f2a3b4c5` | Hunter narrative anchors and outreach: nullable JSON `profiles.narrative_anchors` (existing profiles seeded with the four default pillars) and `applications.outreach_drafts`. Both nullable, so the previous release runs against it; the downgrade drops both columns |
+| 36 | `d0e1f2a3b4c5` | Hunter narrative anchors and outreach: nullable JSON `profiles.narrative_anchors` (existing profiles seeded with the owner's four pillars - copies on other profiles are cleared by revision 40) and `applications.outreach_drafts`. Both nullable, so the previous release runs against it; the downgrade drops both columns |
 | 37 | `e1f2a3b4c5d6` | The [`site_theme_preset`](#site_theme_preset) table, the admin's saved themes, with `uq_site_theme_preset_name_key`, `ck_site_theme_preset_mode` and `created_by` FK → `users.id` `ON DELETE SET NULL`. Expand only - the previous release never reads it; the downgrade drops the table and the saved themes with it |
 | 38 | `f2a3b4c5d6e7` | The [`contact_messages`](#contact_messages) table, the durable contact inbox, with `ix_contact_messages_created_at`. No FK and no grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and the stored messages with them |
-| 39 | `a3b4c5d6e7f8` | The [`user_recovery_codes`](#user_recovery_codes) table, single-use 2FA recovery codes, with `ix_user_recovery_codes_user_id` and `user_id` FK → `users.id` `ON DELETE CASCADE`. No grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and every stored code set with them (head) |
+| 39 | `a3b4c5d6e7f8` | The [`user_recovery_codes`](#user_recovery_codes) table, single-use 2FA recovery codes, with `ix_user_recovery_codes_user_id` and `user_id` FK → `users.id` `ON DELETE CASCADE`. No grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and every stored code set with them |
+| 40 | `b4c5d6e7f8a9` | Data only: clears `hunter.profiles.narrative_anchors` on every profile that is not the owner's (ADMIN_EMAIL / OWNER_EMAIL / default, verified) and still holds exactly the pillars `d0e1f2a3b4c5` seeded; anchors a user wrote stay. The column stays nullable, so the previous release runs against it; the downgrade restores nothing (head) |
 
 ---
 

@@ -39,7 +39,27 @@ export const APPS = [
  * @returns {{ open: () => void, close: () => void } | null} null when the page
  *   has no Back control, which is the no-op every app tolerates.
  */
+/**
+ * The apps' "Skip to main content" link (weekly audit 20261122-U4). Every app
+ * routes on `location.hash` - a tab, or the open arcade game - so following
+ * `#main-content` would switch the tab or close the game. With script running,
+ * the link moves focus to `<main>` instead and leaves the hash alone; without
+ * it, nothing routes and the plain fragment link does the job.
+ */
+export function bindSkipLink(doc = document) {
+  const link = doc.querySelector("a.skip-link");
+  const target = link ? doc.getElementById((link.getAttribute("href") || "").replace(/^#/, "")) : null;
+  if (!target) return;
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus();
+  });
+}
+
 export function initAppSwitcher({ current, doc = document } = {}) {
+  // Here because every app calls this once; it needs no Back control.
+  bindSkipLink(doc);
   const back = doc.querySelector(".back-btn");
   if (!back) return null;
 

@@ -37,7 +37,7 @@ try:
         strip_heredocs, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        is_secret, live_migration, resolve_all, secret_exposure,
+        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure, secret_glob,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -208,7 +208,7 @@ def check_venv_search(command: str, root: Path) -> None:
             if rel is not None and rel.rstrip("/") in VENV_REACHABLE:
                 die(
                     f"Error: `{name}` over `{candidate}` descends into server/.venv/ "
-                    "(~7,500 files, 136 MB) and takes minutes.",
+                    "(thousands of dependency files) and takes minutes.",
                     "Pass --exclude-dir=.venv (grep/du) or -not -path '*/.venv/*' (find),",
                     "or use the ripgrep-backed Grep/Glob tools, which skip it already.",
                     "See .claude/rules/navigation.md.",
@@ -251,14 +251,22 @@ def main() -> int:
     mentioned = resolve_all(mentioned_raw, root)
 
     # Secrets: reading one from the shell is as bad as writing it, and the
-    # permissions deny list in settings.json only covers Read/Edit/Write.
-    for rel in sorted(mentioned):
+    # permissions deny list in settings.json only covers Read/Edit/Write. A
+    # glob that names one counts too (`cat .e*v`; 20261122-S4).
+    for rel in sorted(mentioned | glob_mentions(command, root)):
         if is_secret(rel):
             die(
                 f"Error: {rel} holds live credentials and is denied to Read/Edit/Write.",
                 "Reading it through Bash is the same disclosure. Use "
                 "docs/CONFIGURATION.md for what a variable means, or ask the owner.",
             )
+    found = secret_glob(command)
+    if found:
+        die(
+            f"Error: `{found}` can expand to a file that holds live credentials (.env*).",
+            "Reading it through Bash is the same disclosure. Name the file you mean,",
+            "or single-quote a search pattern so the shell does not expand it.",
+        )
 
     # Tracked migrations are immutable (ADR-014). Untracked ones are new work.
     immutable = tracked(root, "server/alembic/versions")

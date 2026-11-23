@@ -304,6 +304,36 @@ test("each app has one top-level heading and a main landmark", () => {
   assert.equal(json.querySelector("h1").textContent.trim(), "JSON Workbench");
 });
 
+// Weekly audit 20261122-U4: the dev-tool apps had no way past the header.
+test("each app opens with a skip link to its main landmark", () => {
+  for (const app of [...DEV_TOOLS, "arcade"]) {
+    const d = new JSDOM(read(`${app}.html`)).window.document;
+    const first = d.body.querySelector("a[href], button, input, select, textarea, [tabindex]");
+    assert.equal(first?.className, "skip-link", `${app}.html: the skip link is the first Tab stop`);
+    assert.equal(first.getAttribute("href"), "#main-content");
+    assert.equal(first.textContent.trim(), "Skip to main content");
+    const main = d.getElementById("main-content");
+    assert.equal(main?.tagName, "MAIN", `${app}.html: #main-content is the main landmark`);
+    assert.equal(main.getAttribute("tabindex"), "-1", `${app}.html: main can take focus`);
+  }
+});
+
+test("the skip link moves focus to main and leaves the hash route alone", () => {
+  const dom = mount("crypto.html", "https://rjasti.com/crypto#jwt");
+  try {
+    let hashChanges = 0;
+    dom.window.addEventListener("hashchange", () => { hashChanges += 1; });
+    initAppSwitcher({ current: "crypto", doc: dom.window.document });
+    const link = dom.window.document.querySelector("a.skip-link");
+    link.click();
+    assert.equal(dom.window.document.activeElement.id, "main-content");
+    assert.equal(dom.window.location.hash, "#jwt", "the tab in the hash is untouched");
+    assert.equal(hashChanges, 0);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("a labelled control's name contains the words on it", () => {
   for (const app of [...DEV_TOOLS, "arcade"]) {
     const d = new JSDOM(read(`${app}.html`)).window.document;

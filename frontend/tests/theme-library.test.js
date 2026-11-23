@@ -16,7 +16,7 @@ describe('Theme library', () => {
     global.document = dom.window.document;
     global.window = dom.window;
     global.localStorage = dom.window.localStorage;
-    lib = await import('../js/theme-customizer.js');
+    lib = await import('../js/theme-palette.js');
   });
 
   after(() => {

@@ -191,6 +191,7 @@ export async function initAuthUI() {
         // lock but left the overlay on screen.
         openModal(modal, {
             initialFocus: firstFieldOf(tabId),
+            requestClose: requestAuthClose,
             onClose: () => {
                 modal.classList.add('hidden');
                 resetPasswordVisibility();
@@ -217,6 +218,23 @@ export async function initAuthUI() {
             modal.classList.remove('active');
             modal.setAttribute('aria-hidden', 'true');
         }
+    }
+
+    // Escape, swipe-dismiss and the close button. While a fresh set of
+    // recovery codes is on screen they ask first: the codes are shown once,
+    // and one stray Escape used to wipe them (weekly audit 20261122-C2).
+    // Cancel keeps the codes and returns focus to where it was.
+    async function requestAuthClose() {
+        if (recoveryCodes) {
+            const ok = await confirmAction({
+                title: 'Close without saving your codes?',
+                body: 'You haven\'t confirmed you saved these recovery codes. They are shown only once; after closing, a new set needs your password and an authenticator code.',
+                confirmLabel: 'Close anyway',
+                cancelLabel: 'Keep them open',
+            });
+            if (!ok) return;
+        }
+        closeAuthModal();
     }
 
     // Show modal via custom event
@@ -349,24 +367,25 @@ export async function initAuthUI() {
         await loadActiveSessionsUI();
     });
 
-    // Close modal
+    // Close modal (asks first over unsaved recovery codes)
     if (closeBtn) {
         closeBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            closeAuthModal();
+            requestAuthClose();
         });
     }
 
     // Close on the delegated close button, or on the backdrop. A backdrop
     // click is the cheapest way to lose a half-typed form, so it is ignored
     // while one holds input; Escape and the close button are deliberate and
-    // still close regardless.
+    // still close regardless - except over unsaved recovery codes, where they
+    // ask first (requestAuthClose) and the backdrop does nothing.
     if (modal) {
         modal.addEventListener('click', (e) => {
             if (e.target.closest('#auth-modal-close, .auth-modal-close')) {
                 e.preventDefault();
-                closeAuthModal();
+                requestAuthClose();
             }
         });
         bindBackdropDismiss(modal, closeAuthModal, { shouldDismiss: () => !recoveryCodes && !authFormIsDirty(modal) });
