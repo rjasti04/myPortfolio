@@ -97,6 +97,7 @@ const accentFill = () => document.body.style.getPropertyValue('--accent-fill');
 
 describe('theme-color meta tag', () => {
   let customizer;
+  let palette;
 
   const dropdown = () => document.getElementById('theme-customizer-dropdown');
 
@@ -115,7 +116,8 @@ describe('theme-color meta tag', () => {
     installDom();
     // A fresh module per test: the unsaved palette is module state by design.
     customizer = await import(`../js/theme-customizer.js?meta=${instance++}`);
-    customizer.initHomeThemeShuffle();
+    palette = await import('../js/theme-palette.js');
+    palette.initHomeThemeShuffle();
     customizer.initThemeCustomizer();
   });
 
@@ -182,9 +184,9 @@ describe('theme-color meta tag', () => {
     // colour rather than an empty attribute.
     document.querySelector('style').remove();
 
-    customizer.syncThemeColorMeta(true);
+    palette.syncThemeColorMeta(true);
     assert.strictEqual(themeColor(), '#0a0a0b');
-    customizer.syncThemeColorMeta(false);
+    palette.syncThemeColorMeta(false);
     assert.strictEqual(themeColor(), '#D88D31');
   });
 });

@@ -855,7 +855,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
 
   it('omits and removes inline --accent-text while keeping --accent-fill when prefers-contrast is high/more (A11Y-6)', async () => {
     setupCustomizerEnv({ highContrast: true });
-    const paletteMod = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
+    const paletteMod = await import('../js/theme-palette.js');
     const derivedPalette = paletteMod.getDerivedPalette('#1D4ED8', '#059669', '#7C3AED');
 
     // 1. theme-bootstrap.js with saved rj_theme_palette
@@ -891,7 +891,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
     customizerEnv.doc.body.style.setProperty('--accent-text', '#123456');
     const mod = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
     mod.initThemeCustomizer();
-    mod.reapplyCustomTheme(false);
+    (await import('../js/theme-palette.js')).reapplyCustomTheme(false);
     assert.equal(customizerEnv.doc.body.style.getPropertyValue('--accent-text'), '');
     assert.notEqual(customizerEnv.doc.body.style.getPropertyValue('--accent-fill'), '');
 
@@ -922,7 +922,7 @@ describe('Phase 3b Customizer & High Contrast (R8, A11Y-6)', () => {
     });
     const modStandard = await import(`../js/theme-customizer.js?phase3b=${++phase3bId}`);
     modStandard.initThemeCustomizer();
-    modStandard.reapplyCustomTheme(false);
+    (await import('../js/theme-palette.js')).reapplyCustomTheme(false);
     assert.notEqual(standardEnv.doc.body.style.getPropertyValue('--accent-text'), '');
   });
 });

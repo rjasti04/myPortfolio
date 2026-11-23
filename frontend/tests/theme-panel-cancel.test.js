@@ -62,6 +62,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('Theme panel cancel', () => {
   let dom;
   let customizer;
+  let palette;
   let instance = 0;
 
   const dropdown = () => document.getElementById('theme-customizer-dropdown');
@@ -95,7 +96,8 @@ describe('Theme panel cancel', () => {
     // A fresh module per test: the unsaved palette is module state by design,
     // and one test's roll must not be the next one's starting point.
     customizer = await import(`../js/theme-customizer.js?case=${instance++}`);
-    customizer.initHomeThemeShuffle();
+    palette = await import('../js/theme-palette.js');
+    palette.initHomeThemeShuffle();
     customizer.initThemeCustomizer();
   });
 

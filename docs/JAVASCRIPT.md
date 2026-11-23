@@ -1433,15 +1433,13 @@ saturation to 58-88% and lightness to 42-58%. `hslToHex` is its inverse of
 the panel's MutationObserver restores what the panel opened showing unless Apply
 is pressed.
 
-### `theme-customizer.js` (981 lines)
+### `theme-customizer.js` (960 lines)
 
 The header palette panel's UI only: `initThemeCustomizer({ openNow = false } = {})`.
-The palette engine it sits on is `theme-palette.js`; this module re-exports
-that module's 15 public names (`DEFAULT_COLORS`, `randomPalette`,
-`getDerivedPalette`, `SITE_THEME_KEY`, `isHexColor`, `readSiteDefault`,
-`syncThemeColorMeta`, `reapplyCustomTheme`, `applyRandomTheme`, the library
-trio and its two bounds, `initHomeThemeShuffle`) so existing importers keep
-working. `admin.js` and `hunter/hunter.js` still import `initThemeCustomizer`
+The palette engine it sits on is `theme-palette.js`, which every caller of a
+palette function (tests included) imports directly; this module exports
+`initThemeCustomizer` only (its re-export of the engine's 15 names had no
+shipped importer and was removed, 20261122-D2). `admin.js` and `hunter/hunter.js` still import `initThemeCustomizer`
 statically; `main.js` loads it lazily on the first click of `#palette-toggle`
 and calls it with `{ openNow: true }`. `navigation.js` has already opened the
 dropdown by then, before the panel's MutationObserver was watching, so

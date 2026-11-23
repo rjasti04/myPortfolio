@@ -51,7 +51,7 @@ describe('Theme randomizer', () => {
     global.document = dom.window.document;
     global.window = dom.window;
     global.localStorage = dom.window.localStorage;
-    ({ randomPalette } = await import('../js/theme-customizer.js'));
+    ({ randomPalette } = await import('../js/theme-palette.js'));
   });
 
   after(() => {
