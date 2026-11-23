@@ -525,7 +525,9 @@ describe('Phase 3a Chat UI/UX flows (R7, A11Y-7)', () => {
     const announcer = doc.getElementById('route-announcer');
 
     assert.ok(thumbUp && thumbDown && feedbackNote, 'expected thumb buttons and .msg-feedback-note inside .msg-actions');
-    assert.equal(feedbackNote.getAttribute('role'), 'status');
+    // One announcement channel: the shared announcer, not a second live region (20261122-U5).
+    assert.equal(feedbackNote.hasAttribute('role'), false);
+    assert.equal(feedbackNote.hasAttribute('aria-live'), false);
     assert.equal(feedbackNote.hidden, true);
     assert.equal(thumbUp.getAttribute('aria-pressed'), 'false');
     assert.equal(thumbDown.getAttribute('aria-pressed'), 'false');
