@@ -106,7 +106,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,018 lines)
+### `auth-ui.js` (2,037 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -123,7 +123,9 @@ meter and requirement checklist, confirm-password matching, visibility toggles,
 2FA recovery codes (`showRecoveryCodes` / `clearRecoveryCodes`: the set from
 enable or regenerate is shown once in `#2fa-codes` with Copy, a Download `.txt`
 built from a `Blob`, and "I've saved these", and is dropped from the DOM and
-memory on dismissal, modal close or tab switch; the verify and disable inputs
+memory on dismissal, modal close or tab switch - while it is shown, Escape,
+swipe-dismiss and the close button ask through `confirmAction` first
+(`requestAuthClose`) and the backdrop does nothing; the verify and disable inputs
 take a TOTP or a recovery code and check it with `isTwoFactorCode` first; and
 the Regenerate form in `#2fa-regen`, password plus TOTP),
 active-session list with per-session and
@@ -1069,9 +1071,9 @@ focus into `<main>` without navigating away from what the visitor was reading,
 and on the first sync the active section is already the one the pre-boot router
 chose — home included, since that is what the markup ships.
 
-### `modal.js` (308 lines)
+### `modal.js` (322 lines)
 
-`openModal(modal, {initialFocus, onClose})`, `closeModal(modal, {restoreFocus})`,
+`openModal(modal, {initialFocus, onClose, requestClose})` (`requestClose`, when given, answers Escape and swipe-dismiss instead of closing outright), `closeModal(modal, {restoreFocus})`,
 `restoreFocus(opener)`, `getFocusableElements(container)`,
 `handleFocusTrap(event, modal)`,
 `bindBackdropDismiss(backdrop, onDismiss, {shouldDismiss})`, and the layer stack:

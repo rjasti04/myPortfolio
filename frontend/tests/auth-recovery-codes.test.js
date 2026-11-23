@@ -260,6 +260,58 @@ describe('2FA recovery codes UI', () => {
     assert.equal(document.activeElement, toggle, 'focus returns to the control that started it');
   });
 
+  // Weekly audit 20261122-C2: Escape and the close button went straight
+  // through closeModal, whose onClose clears the one-time codes.
+  const confirmDialog = () => document.querySelector('.confirm-modal.active');
+  const confirmButton = (cls) => confirmDialog().querySelector(cls);
+  const pressEscape = () => document.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  );
+
+  it('asks before Escape closes over unsaved codes, and Cancel keeps them on screen', async () => {
+    await enable();
+    assert.ok(codesBox());
+
+    pressEscape();
+    assert.ok(confirmDialog(), 'Escape asks first');
+    assert.deepEqual(shownCodes(), CODES, 'the codes are still on screen while it asks');
+    assert.equal($('auth-modal').classList.contains('hidden'), false);
+
+    await settle(async () => { confirmButton('.confirm-modal-cancel').click(); });
+    assert.equal(confirmDialog(), null);
+    assert.deepEqual(shownCodes(), CODES, 'Cancel keeps the codes');
+    assert.equal($('auth-modal').classList.contains('active'), true);
+
+    // A second Escape on the question itself is a cancel, not a close.
+    pressEscape();
+    assert.ok(confirmDialog());
+    await settle(async () => { pressEscape(); });
+    assert.equal(confirmDialog(), null);
+    assert.deepEqual(shownCodes(), CODES);
+  });
+
+  it('asks before the close button closes over unsaved codes; "Close anyway" clears them', async () => {
+    assert.ok(codesBox(), 'the set from the previous case is still shown');
+    $('auth-modal-close').click();
+    assert.ok(confirmDialog(), 'the close button asks first');
+    assert.deepEqual(shownCodes(), CODES);
+
+    await settle(async () => { confirmButton('.confirm-modal-confirm').click(); });
+    assert.equal(codesBox(), null, 'confirmed: the codes are gone');
+    assert.equal(document.querySelectorAll('.twofa-codes-list code').length, 0);
+    assert.equal($('auth-modal').classList.contains('hidden'), true);
+  });
+
+  it('closes on Escape without asking when no codes are shown', async () => {
+    await settle(async () => {
+      window.dispatchEvent(new window.Event('request-login-modal'));
+    });
+    assert.equal($('auth-modal').classList.contains('active'), true);
+    pressEscape();
+    assert.equal(confirmDialog(), null);
+    assert.equal($('auth-modal').classList.contains('hidden'), true);
+  });
+
   it('drops a shown set when the dialog closes without dismissal', async () => {
     await enable();
     assert.ok(codesBox());
