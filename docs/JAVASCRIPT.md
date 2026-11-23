@@ -1573,8 +1573,12 @@ The build treats the six standalone-app entries as one esbuild `splitting`
 group, so `app-switcher.js` and `app-shortcuts.js` are emitted once and shared
 rather than inlined into each app's bundle.
 
-### `app-switcher.js` (127 lines)
+### `app-switcher.js` (147 lines)
 
+`bindSkipLink(doc)`, which `initAppSwitcher` calls first, makes each app's
+"Skip to main content" link move focus to `<main id="main-content">` without
+following the fragment: every app routes on `location.hash`, so following it
+would switch the tab or close the arcade game (weekly audit 20261122-U4).
 Turns each app's Back control into a popover listing all seven apps plus
 Portfolio home and the shelf, with the current one marked `aria-current="page"`
 rather than removed - a list whose contents change per page has to be re-read

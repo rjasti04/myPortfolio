@@ -223,3 +223,31 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Skip link (weekly audit 20261122-U4).
+ *
+ * The first focusable element on each app page, off-screen until it takes
+ * focus. Painted from the chrome contract like everything else here, so it
+ * reads on every app's palette, the always-dark arcade included. Its click is
+ * handled in js/app-shared/app-switcher.js (`bindSkipLink`): the apps route
+ * on the hash, so it moves focus rather than navigating. */
+.skip-link {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1000;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid var(--chrome-accent);
+  border-radius: 0.5rem;
+  background: var(--chrome-bg);
+  color: var(--chrome-text);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 1.5rem));
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 3px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
