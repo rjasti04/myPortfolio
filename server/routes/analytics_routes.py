@@ -905,11 +905,18 @@ async def client_errors(
     and the head of the newest report's stack. The CLIENT_ERROR_MAX_GROUPS
     most frequent, the most recent first among equals.
 
-    One statement, bounded by the window like every report here and served by
-    `ix_events_created_type`. A report writes at most a few rows per page
-    load (MAX_REPORTS_PER_PAGE in `error-handler.js`), and only the capped
-    groups leave the database. No public twin: stack traces and paths stay
-    on the admin page.
+    A count, then one statement, both bounded by the window like every report
+    here. `ix_events_created_type` leads with `created_at`, so it serves the
+    range and PostgreSQL filters `event_type = 'client_error'` from every event
+    in the window - not a seek on the type (weekly audit 20261122-PF1; an
+    `(event_type, created_at)` or partial index is a schema change for a later
+    week, once EXPLAIN on production-sized data shows it is worth it). So the
+    window's reports are a CTE: `error_groups` and `newest` both read it, and a
+    CTE referenced twice is materialized once rather than inlined as two
+    scans. A report writes at most a few rows per page load
+    (MAX_REPORTS_PER_PAGE in `error-handler.js`), and only the capped groups
+    leave the database. No public twin: stack traces and paths stay on the
+    admin page.
     """
     since, until, _ = _resolve_window(days, start_date, end_date)
     in_window = (
@@ -933,7 +940,7 @@ async def client_errors(
             UserActivityEvent.event_id,
         )
         .where(*in_window)
-        .subquery("reports")
+        .cte("reports")
     )
     key = (reports.c.name, reports.c.message, reports.c.path)
     groups = (
