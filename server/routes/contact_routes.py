@@ -1,4 +1,3 @@
-import asyncio
 from datetime import datetime, timezone
 
 import structlog
@@ -35,19 +34,20 @@ async def submit_contact(payload: ContactRequest, db: AsyncSession = Depends(get
     # Written, and committed, before the send: a message the SMTP relay drops
     # is still in the owner's inbox. A database failure must not take away the
     # delivery path that already worked without one, so it is logged and the
-    # email is attempted regardless. The same goes for a slow one: the cap
-    # check and the insert share one bounded wait (TimeoutError lands below).
+    # email is attempted regardless. The same goes for a slow one: inside
+    # record_pending the cap check and the insert share one bounded wait
+    # (TimeoutError lands below), and the commit runs outside it, so a row
+    # that lands is never mistaken for a failure (weekly audit 20261122-C1).
     # None back means the global daily cap was reached and nothing was stored.
     message_id = None
     try:
-        async with asyncio.timeout(contact_service.CONTACT_PERSIST_TIMEOUT_SECONDS):
-            message_id = await contact_service.record_pending(
-                db,
-                name=payload.name,
-                email=str(payload.email),
-                message=payload.message,
-                now=datetime.now(timezone.utc),
-            )
+        message_id = await contact_service.record_pending(
+            db,
+            name=payload.name,
+            email=str(payload.email),
+            message=payload.message,
+            now=datetime.now(timezone.utc),
+        )
     except Exception as exc:  # noqa: BLE001 - durability is best-effort here
         await _rollback_quietly(db)
         logger.error("contact_persist_failed", error=type(exc).__name__)

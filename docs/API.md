@@ -1577,8 +1577,11 @@ and never decides the answer:
   (the exception's type only - never the name, address or message) and still
   attempts the email. The cap check and the insert share one bounded wait,
   `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0 s); a timeout is handled the same way.
+  The COMMIT runs outside that wait (on PostgreSQL the same figure is its
+  `statement_timeout`), so a row that lands always gets its outcome recorded.
 - Storage is capped globally at `CONTACT_STORE_DAILY_CAP` (200) rows created in
-  the last 24 hours. At or above it nothing is stored, `contact_store_capped` is
+  the last 24 hours (a soft cap: concurrent posts can overshoot it, bounded by
+  the per-IP contact limit). At or above it nothing is stored, `contact_store_capped` is
   logged (the cap only, nothing personal), the email is still sent and the
   response is unchanged. This bounds what the anonymous route can write; the
   per-IP `CONTACT_RATE_LIMIT_PER_HOUR` bounds a single sender.

@@ -369,7 +369,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `theme_routes.py` | `/theme`, `/admin/theme` | `Site theme` | Two routers (ADR-033): `router` holds the deliberately anonymous `GET /theme` (`Cache-Control: public, max-age=300` on both answers), and `admin_router` holds `PUT` and `DELETE /admin/theme`, each `require_admin`, each writing an `audit_events` row (`admin_theme_updated` / `admin_theme_reset`). The upsert retries as an update if a concurrent save won the insert. `admin_router` also holds the saved-theme library, `GET`/`POST /admin/theme/presets` and `PUT`/`DELETE /admin/theme/presets/{preset_id}`, each `require_admin`: a case-insensitive name clash or the 24-preset cap is a `409` with `code` `preset_exists` (plus `preset_id`) or `preset_limit`, a duplicate that races past the pre-check is caught at `uq_site_theme_preset_name_key` and answered the same way, writes audit `admin_theme_preset_created` / `_updated` / `_deleted`, and `DELETE` is an idempotent 204. None touches the `site_theme` row |
 | `admin_log_routes.py` | `/admin/logs` | `Admin log monitoring` | `GET /admin/logs`, `require_admin`. Validates the query against fixed patterns for the cursor (`before`) and entry id (`after`), refuses both together (422), and hands the rest to `log_service.get_admin_logs` |
 | `admin_contact_routes.py` | `/admin/contact` | `Admin contact inbox` | `GET /admin/contact` (`include_archived`, `limit` 1-100, `offset`), `PATCH` and `DELETE /admin/contact/{message_id}`, each `require_admin` - a delegated superuser gets 403. Unknown id 404, malformed 422. A `PATCH` or `DELETE` that finds its row writes an `audit_events` row in the same commit (`admin_contact_archived` / `admin_contact_unarchived` / `admin_contact_deleted`, admin as actor, IP and user agent, `details` the `contact_id` only); a 404 writes none. Logic in `contact_service` |
-| `contact_routes.py` | — | `Contact` | `POST /contact` (and `/contact/`), anonymous: honeypot → 200 with nothing sent or stored; otherwise `contact_service.record_pending` (committed before the send), `send_contact_email`, then `record_outcome`. The cap check and insert run under `asyncio.timeout(CONTACT_PERSIST_TIMEOUT_SECONDS)`; a persistence failure or timeout is logged by type (`contact_persist_failed`, `contact_status_update_failed`) and never changes the answer, which the send alone decides (200 or 502) |
+| `contact_routes.py` | — | `Contact` | `POST /contact` (and `/contact/`), anonymous: honeypot → 200 with nothing sent or stored; otherwise `contact_service.record_pending` (committed before the send), `send_contact_email`, then `record_outcome`. Inside `record_pending` the cap check and insert run under `asyncio.timeout(CONTACT_PERSIST_TIMEOUT_SECONDS)` and the commit after it; a persistence failure or timeout is logged by type (`contact_persist_failed`, `contact_status_update_failed`) and never changes the answer, which the send alone decides (200 or 502) |
 | `hunter_routes.py` | `/hunter` | `Hunter` | 39 paths: `router` (37) carries `require_superuser`, and `callback_router` (2) holds the Gmail and Microsoft OAuth callbacks, which have no bearer token |
 | `hunter_automation_routes.py` | `/hunter` | `Hunter` | 12 paths, all `require_superuser`: automation status, confirm, pause and resume; `PUT /portal-automation` and `PUT /portal-automation/autonomous`; a portal account's `bot-access` and `status-checks`; and an application's `unschedule`, `resolve-uncertain`, `move` and `undo` |
 | `hunter_discovery_routes.py` | `/hunter` | `Hunter` | 4 paths, all `require_superuser`: `GET /discovery/status`, `POST /searches/{search_id}/poll-now` (202), and the boards a user follows, `POST /boards` (`board_registry.add_board`) and `PATCH /boards/{board_id}` (`board_registry.set_muted`) |
@@ -546,9 +546,13 @@ missing one.
 
 The durable contact inbox. `record_pending` inserts and commits a `pending`
 row before the send and raises on failure (the route decides that a failed
-write must not stop the email, and bounds the count and insert together with
-`CONTACT_PERSIST_TIMEOUT_SECONDS`, 2.0). It returns `None` and stores nothing
-once `CONTACT_STORE_DAILY_CAP` (200) rows have arrived in the last 24 hours,
+write must not stop the email). It bounds the count and a `flush()` of the
+insert together with `CONTACT_PERSIST_TIMEOUT_SECONDS` (2.0) and commits
+outside that wait, so a commit the server applied is never cancelled into a
+row stuck `pending`; on PostgreSQL the same figure is the transaction's
+`SET LOCAL statement_timeout`. It returns `None` and stores nothing
+once `CONTACT_STORE_DAILY_CAP` (200) rows have arrived in the last 24 hours (a
+soft cap: COUNT then INSERT, so concurrent posts can overshoot it),
 logging `contact_store_capped` with the cap only - a global bound on what the
 anonymous route can write, alongside the per-IP `CONTACT_RATE_LIMIT_PER_HOUR`;
 the email still goes. `record_outcome` marks it `sent` with
