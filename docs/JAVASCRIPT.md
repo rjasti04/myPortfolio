@@ -1250,7 +1250,7 @@ shipped `open`. The collapsing needs no JavaScript; this module adds only what
 
 This is also why the anchor id sits on the `<details>` rather than the `<h4>`.
 
-### `skills-carousel.js` (307 lines)
+### `skills-carousel.js` (308 lines)
 
 `initSkillsCarousel()` — a carousel below 640 px and a static grid above.
 Autoplay at 4.5 s, 40 px swipe threshold, dot navigation, paused under
