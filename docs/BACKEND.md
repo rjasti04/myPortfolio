@@ -229,7 +229,7 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 | `IpLocation` | `ip_locations` | The Visitors tab's GeoJS location cache, also read (never written) by the `locations` report |
 | `SiteTheme` | `site_theme` | The site default theme (ADR-033): one row, `id` fixed at 1 (`SITE_THEME_ID`), `mode` `light`/`dark`/NULL, three `#rrggbb` colours, `updated_by` `ON DELETE SET NULL` |
 | `SiteThemePreset` | `site_theme_preset` | The admin's saved themes (ADR-033, amended): UUID `id`, `name` (`PRESET_NAME_MAX` 40) and its lower-cased `name_key` (unique, `uq_site_theme_preset_name_key`), `mode`, three colours, `created_at`/`updated_at`, `created_by` `ON DELETE SET NULL`. `PRESET_LIMIT` (24) is enforced by the route. Never read by `GET /theme` |
-| `ContactMessage` | `contact_messages` | The durable contact inbox: UUID `id`, `name`, `email`, `message`, `status` (`CONTACT_STATUSES`: `pending`/`sent`/`failed`), `created_at` (indexed), `delivered_at`, `archived_at`. No IP, user agent, session or user link. Admin-only to read; purged after 365 days |
+| `ContactMessage` | `contact_messages` | The durable contact inbox: UUID `id`, `name`, `email`, `message`, `status` (`CONTACT_STATUSES`: `pending`/`sent`/`failed`; `schemas/contact.py` derives `ContactStatus` from it), `created_at` (indexed), `delivered_at`, `archived_at`. No IP, user agent, session or user link. Admin-only to read; purged after 365 days |
 | `UserRecoveryCode` | `user_recovery_codes` | Single-use 2FA recovery codes: UUID `id`, `user_id` FK `ON DELETE CASCADE` (indexed), `code_hash` (hex HMAC-SHA256 of the normalised code, never the code), `used_at`, `created_at` |
 
 Hunter's 29 models are a package of their own, `models/hunter/`, every table

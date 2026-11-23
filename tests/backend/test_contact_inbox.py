@@ -269,6 +269,24 @@ def test_the_route_does_not_wrap_the_commit_in_a_timeout():
     assert source.index("asyncio.timeout") < source.index("db.flush()") < source.index("db.commit()")
 
 
+def test_the_inbox_schema_accepts_exactly_the_models_statuses():
+    """20261122-D1: `ContactStatus` is built from `CONTACT_STATUSES`."""
+    from typing import get_args
+
+    from pydantic import ValidationError
+
+    from server.models.contact_message import CONTACT_STATUSES
+    from server.schemas.contact import ContactMessageOut, ContactStatus
+
+    assert get_args(ContactStatus) == CONTACT_STATUSES == ("pending", "sent", "failed")
+    row = {"id": uuid.uuid4(), "name": "n", "email": "e@example.com", "message": "m",
+           "created_at": datetime.now(timezone.utc), "delivered_at": None, "archived_at": None}
+    for status in CONTACT_STATUSES:
+        assert ContactMessageOut(**row, status=status).status == status
+    with pytest.raises(ValidationError):
+        ContactMessageOut(**row, status="archived")
+
+
 def test_the_persist_timeout_and_daily_cap_defaults():
     assert contact_service.CONTACT_PERSIST_TIMEOUT_SECONDS == 2.0
     assert contact_service.CONTACT_STORE_DAILY_CAP == 200

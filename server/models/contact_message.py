@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from server.db.database import Base
 
+# The one list of statuses; `server/schemas/contact.py` builds `ContactStatus` from it.
 CONTACT_STATUSES = ("pending", "sent", "failed")
 
 
