@@ -48,6 +48,10 @@ is the exact bug `require_session_access` was introduced to close.
   `/2fa/verify`, `/magic-link/request`, `/magic-link/verify`, `/forgot-password`,
   `/reset-password`.
 - `POST /contact`.
+- `GET /theme` (`server/routes/theme_routes.py`, ADR-033): the site's default
+  theme, read-only and non-sensitive, needed before a visitor could sign in. The
+  writes are `PUT`/`DELETE /admin/theme`, admin-only; a change that adds a write, or user data, to the `GET`
+  does not belong on an anonymous route.
 - `POST /chat/summarize` (`server/routes/chat_routes.py`) - **needs no auth, and
   takes no db and no session binding while calling Bedrock.** Like `POST /chat`,
   it refuses an anonymous request past `CHAT_FREE_MESSAGE_LIMIT` user turns
