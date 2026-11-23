@@ -208,7 +208,7 @@ def check_venv_search(command: str, root: Path) -> None:
             if rel is not None and rel.rstrip("/") in VENV_REACHABLE:
                 die(
                     f"Error: `{name}` over `{candidate}` descends into server/.venv/ "
-                    "(~7,500 files, 136 MB) and takes minutes.",
+                    "(thousands of dependency files) and takes minutes.",
                     "Pass --exclude-dir=.venv (grep/du) or -not -path '*/.venv/*' (find),",
                     "or use the ripgrep-backed Grep/Glob tools, which skip it already.",
                     "See .claude/rules/navigation.md.",

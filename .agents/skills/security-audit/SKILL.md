@@ -13,8 +13,8 @@ Before finalizing any changes touching authentication, session tokens, rate limi
 
 ### Find every endpoint first
 
-Routes are registered two ways, and grepping for only the first misses ten of
-them:
+Routes are registered two ways, and grepping for only the first misses every
+one registered the second way:
 
 ```bash
 grep -rn --exclude-dir=.venv -E '@router\.(get|post|put|patch|delete)' server/routes
