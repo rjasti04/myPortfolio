@@ -465,7 +465,8 @@ def test_the_theme_revision_is_in_the_single_chain():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["a3b4c5d6e7f8"]
+    assert script.get_heads() == ["b4c5d6e7f8a9"]
+    assert script.get_revision("b4c5d6e7f8a9").down_revision == "a3b4c5d6e7f8"
     assert script.get_revision("a3b4c5d6e7f8").down_revision == "f2a3b4c5d6e7"
     assert script.get_revision("f2a3b4c5d6e7").down_revision == "e1f2a3b4c5d6"
     assert script.get_revision("e1f2a3b4c5d6").down_revision == "d0e1f2a3b4c5"
