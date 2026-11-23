@@ -138,6 +138,25 @@ def test_a_multiedit_that_assembles_a_key_is_refused(tmp_path: Path) -> None:
     assert result.returncode == 2, result.stderr
 
 
+def test_replacing_one_key_with_another_of_the_same_rule_is_refused(tmp_path: Path) -> None:
+    """Security review of S3: the masked value is only the vendor prefix, so
+    comparing by it let a swapped key of the same rule through."""
+    other = "AK" + "IA" + "ZZZZ" + BODY[4:]
+    target = _project_with(tmp_path, "docs/OLD.md", f"legacy {AWS}\\n")
+    result = run({"file_path": str(target), "old_string": AWS, "new_string": other},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+    assert other not in result.stderr
+
+
+def test_a_second_key_on_a_line_that_has_one_is_refused(tmp_path: Path) -> None:
+    other = "AK" + "IA" + "ZZZZ" + BODY[4:]
+    target = _project_with(tmp_path, "docs/OLD.md", f"legacy {AWS} AK" + "IA tail\\n")
+    result = run({"file_path": str(target), "old_string": " tail", "new_string": other[4:]},
+                 root=tmp_path, tool="Edit")
+    assert result.returncode == 2, result.stderr
+
+
 def test_an_unrelated_edit_to_a_file_already_holding_a_finding_passes(tmp_path: Path) -> None:
     """Only what the edit adds counts; an existing finding is CI's to report,
     or no edit to that file could ever land, including the one removing it."""

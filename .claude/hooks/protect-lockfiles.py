@@ -51,7 +51,17 @@ except Exception as exc:  # noqa: BLE001
 LOCKFILES = ("package-lock.json", "server/requirements.txt", "server/requirements-dev.txt")
 REQUIREMENT_FILES = re.compile(r"(?:\./)?server/requirements(?:-dev)?\.txt")
 PIP = re.compile(r"pip[0-9.]*")
-NPM_INSTALLERS = {"install", "i", "add", "isntall", "in"}
+# Every spelling npm accepts for install, plus the subcommands that rewrite the
+# lock for the packages they name (security review of 20261122-CS1).
+NPM_INSTALLERS = {"install", "i", "add", "in", "ins", "inst", "insta", "instal", "isnt", "isnta",
+                  "isntal", "isntall", "it", "install-test", "uninstall", "un", "unlink", "remove",
+                  "rm", "r", "update", "up", "upgrade", "udpate", "dedupe", "ddp"}
+# npm and pip global options that take a value, stepped over to the subcommand.
+NPM_VALUE_OPTS = {"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cache", "--registry"}
+PIP_GLOBAL_VALUE_OPTS = {"--python", "--log", "--proxy", "--retries", "--timeout", "--exists-action",
+                         "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--use-feature",
+                         "--use-deprecated"}
+PYTHON_VALUE_OPTS = {"-X", "-W", "-c"}
 # pip install options that take a value; the value is not a package.
 PIP_VALUE_OPTS = {"-c", "--constraint", "-t", "--target", "--prefix", "--root", "-i",
                   "--index-url", "--extra-index-url", "-f", "--find-links", "--python-version",
@@ -86,6 +96,14 @@ def _pip_install(args: list[str]) -> str | None:
                 return f"'pip install -r {value}' installs outside the project's locked requirements. {PIP_ADVICE}"
             i += step
             continue
+        if arg in ("-e", "--editable"):
+            packages.append(args[i + 1] if i + 1 < len(args) else arg)
+            i += 2
+            continue
+        if arg.startswith("--editable=") or (arg.startswith("-e") and not arg.startswith("--") and len(arg) > 2):
+            packages.append(arg)
+            i += 1
+            continue
         if arg in PIP_VALUE_OPTS:
             i += 2
             continue
@@ -95,6 +113,14 @@ def _pip_install(args: list[str]) -> str | None:
     if packages:
         return f"Direct 'pip install {' '.join(packages)}' is prohibited. {PIP_ADVICE}"
     return None
+
+
+def _subcommand(args: list[str], value_opts: set[str]) -> tuple[str, list[str]]:
+    """The first operand past global options (`pip -q install`, `npm --prefix . i`)."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in value_opts else 1
+    return (args[i], args[i + 1:]) if i < len(args) else ("", [])
 
 
 def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
@@ -114,10 +140,11 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
         return unsafe_command(inner, depth + 1) if inner and depth < 3 else None
 
     if name in ("npm", "pnpm"):
-        if args and args[0] in NPM_INSTALLERS:
-            packages = [a for a in args[1:] if not a.startswith("-")]
+        sub, rest = _subcommand(args, NPM_VALUE_OPTS)
+        if sub in NPM_INSTALLERS:
+            packages = [a for a in rest if not a.startswith("-")]
             if packages:
-                return (f"Direct '{name} {args[0]} {' '.join(packages)}' is prohibited. "
+                return (f"Direct '{name} {sub} {' '.join(packages)}' is prohibited. "
                         "Edit package.json first, then run 'npm install' or 'npm ci'.")
         return None
     if name == "yarn":
@@ -126,27 +153,39 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
         return None
 
     if PYTHON.fullmatch(name):
-        j = 0
-        while j < len(args) and args[j].startswith("-") and args[j] != "-m":
-            j += 1
-        if args[j:j + 2] == ["-m", "pip"]:
-            name, args = "pip", args[j + 2:]
+        name, args = _python_module(args)
     elif name == "uv" and args[:1] == ["pip"]:
         name, args = "pip", args[1:]
-    if PIP.fullmatch(name) and args[:1] == ["install"]:
-        return _pip_install(args[1:])
+    if PIP.fullmatch(name):
+        sub, rest = _subcommand(args, PIP_GLOBAL_VALUE_OPTS)
+        if sub == "install":
+            return _pip_install(rest)
     return None
+
+
+def _python_module(args: list[str]) -> tuple[str, list[str]]:
+    """`python3 [-X v] [-W v] -m mod args` (or the glued `-mmod`) as (mod, args)."""
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        if args[j] == "-m":
+            return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
+        if args[j].startswith("-m") and len(args[j]) > 2:
+            return args[j][2:], args[j + 1:]
+        j += 2 if args[j] in PYTHON_VALUE_OPTS else 1
+    return "", []
 
 
 def _installs_only_requirements(words: list[str]) -> bool:
     """Is this segment a pip install of the project's requirement files only?"""
     name, args = command_words(words)
-    if PYTHON.fullmatch(name) and "-m" in args:
-        j = args.index("-m")
-        name, args = (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
+    if PYTHON.fullmatch(name):
+        name, args = _python_module(args)
     elif name == "uv" and args[:1] == ["pip"]:
         name, args = "pip", args[1:]
-    return bool(PIP.fullmatch(name) and args[:1] == ["install"] and _pip_install(args[1:]) is None)
+    if not PIP.fullmatch(name):
+        return False
+    sub, rest = _subcommand(args, PIP_GLOBAL_VALUE_OPTS)
+    return sub == "install" and _pip_install(rest) is None
 
 
 def lockfile_written(command: str, root: Path) -> str | None:

@@ -647,8 +647,10 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   `.env` and `.env.*` (bar `.env.example`), and `protect-bash-writes.py` refuses
   the same files from the shell, as Antigravity's guard does from its own: any
   `.env*` at any depth (bar the committed templates), named literally or by a
-  glob whose last part starts with a dot (`cat .e*v`; weekly audit
-  20261122-S4). It is a tripwire for the agent, not a boundary - a name built
+  glob or brace whose last part starts with a dot and could name one
+  (`cat .e*v`, `.e{n,}v`, inside `$(...)`, after a `cd`), judged by name, not
+  by the tree - unless single quotes stop the shell expanding it (weekly audit
+  20261122-S4 and its security review). It is a tripwire for the agent, not a boundary - a name built
   at run time is not something a reading of the command text can follow.
   `.antigravityignore` must ignore `.env*` and carve `!.env.example` back out.
 - **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds six
@@ -776,8 +778,10 @@ must be a multiple of 7 (`APP_LOCATIONS_MIN_DAYS`; default 28) and a custom
 with a single visitor is that visitor's visit record - city, date and session
 count. A 7-day floor alone (the owner's decision of 2026-11-14) did not stop
 that, because the counts are additive: `days=8` minus `days=7`, or two custom
-ranges a day apart, rebuilt any single day (weekly audit 20261122-S1). Any two
-whole-week windows differ by whole weeks. Staff keep every window on `/admin`. What a week-long window still lets an observer infer is listed
+ranges a day apart, rebuilt any single day (weekly audit 20261122-S1). Two
+windows requested at the same moment differ by whole weeks; the same window
+polled over time still shows arrivals and departures, at the cache's minute
+(Known limitations). Staff keep every window on `/admin`. What a week-long window still lets an observer infer is listed
 under "Known limitations". The routes run the same handlers
 behind a different gate (overview's and locations' through a thin wrapper), and they sit outside `/admin`, so the generated matrix
 still holds every `/admin` route to a staff role and the `ADMIN_EMAIL` kill
@@ -1555,7 +1559,7 @@ says the same.
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
 | Account audit log covers sign-ins and admin actions only | `audit_events` records each completed sign-in, each superuser grant or revoke, the admin's site-theme changes and each contact-inbox archive, unarchive or delete; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
-| The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum, which is now whole-week rolling windows only, so windows cannot be differenced below a week (20261122-S1); (b) and (c) are left as they are. Dropping `sessions` from the twin would narrow (a) further |
+| The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum, now whole-week rolling windows only: windows requested at the same moment cannot be differenced below a week (20261122-S1), but polling the same window over time still reveals arrivals and departures at cache-minute granularity; (b) and (c) are left as they are. Dropping `sessions` from the twin would narrow (a) further |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
 | Accounts confirmed by a magic link before the pre-hijacking fix keep their sign-up password | From #198 until the fix, redeeming a magic link confirmed a never-verified account and left its sign-up password valid. The fix stops new cases but does not repair existing ones: if an attacker chose that password, it still logs in, and nothing in the fix revokes their sessions | Accepted by the owner 2026-11-06. Remedy: a one-off operator script (like `scripts/clear_2fa.py`) that finds accounts whose first sign-in in `audit_events` was a magic link at about their `email_verified_at` and that have no `password_history` row, then revokes their tokens, makes the password unusable and mails a reset link |

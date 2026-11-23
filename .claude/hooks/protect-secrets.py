@@ -26,6 +26,7 @@ payload is read refuses.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -36,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # A missing pattern module must refuse, not crash: a traceback exits 1, which
 # Claude Code treats as non-blocking and lets the write through unchecked.
 try:
-    from _secret_patterns import is_exempt_path, scan  # noqa: E402
+    from _secret_patterns import PATTERNS, is_exempt_path, mask, scan  # noqa: E402
     IMPORT_ERROR = None
 except Exception as exc:  # noqa: BLE001
     IMPORT_ERROR = exc
@@ -77,8 +78,10 @@ def resulting_text(tool_input: dict, target: Path) -> tuple[str, str] | None:
     if not edits:
         return None
     try:
-        before = target.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        # surrogateescape: a byte that is not UTF-8 must not make the file
+        # unreadable here, or the after-edit scan would be skipped silently.
+        before = target.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
         return None
     after = before
     for old, new, replace_all in edits:
@@ -87,16 +90,33 @@ def resulting_text(tool_input: dict, target: Path) -> tuple[str, str] | None:
     return before, after
 
 
+def _matches(text: str):
+    """(rule, line, digest of the full match, masked match) for every match.
+
+    Every match on a line, not the first per rule as `scan()` reports, and
+    keyed by a digest of the whole value: the masked form keeps only the vendor
+    prefix, so comparing that counted keys per rule, and an edit that replaced
+    one key with another of the same rule read as adding nothing (security
+    review of 20261122-S3). The digest never leaves this process.
+    """
+    for number, line in enumerate(text.splitlines(), 1):
+        for rule, pattern in PATTERNS:
+            for match in pattern.finditer(line):
+                value = match.group(0)
+                digest = hashlib.sha256(value.encode("utf-8", "surrogateescape")).hexdigest()
+                yield rule, number, digest, mask(value)
+
+
 def added_hits(before: str, after: str) -> list[tuple[str, int, str]]:
-    """Findings in `after` beyond those `before` already had, by rule and
-    masked value - line numbers move under an edit, so they cannot match."""
+    """Findings in `after` that `before` did not already hold, matched by
+    rule and full value - line numbers move under an edit, so they cannot."""
     remaining: dict[tuple[str, str], int] = {}
-    for rule, _line, masked in scan(before):
-        remaining[(rule, masked)] = remaining.get((rule, masked), 0) + 1
+    for rule, _line, digest, _masked in _matches(before):
+        remaining[(rule, digest)] = remaining.get((rule, digest), 0) + 1
     added = []
-    for rule, line, masked in scan(after):
-        if remaining.get((rule, masked), 0):
-            remaining[(rule, masked)] -= 1
+    for rule, line, digest, masked in _matches(after):
+        if remaining.get((rule, digest), 0):
+            remaining[(rule, digest)] -= 1
         else:
             added.append((rule, line, masked))
     return added

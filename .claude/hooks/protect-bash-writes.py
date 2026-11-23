@@ -37,7 +37,7 @@ try:
         strip_heredocs, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure,
+        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure, secret_glob,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -260,6 +260,13 @@ def main() -> int:
                 "Reading it through Bash is the same disclosure. Use "
                 "docs/CONFIGURATION.md for what a variable means, or ask the owner.",
             )
+    found = secret_glob(command)
+    if found:
+        die(
+            f"Error: `{found}` can expand to a file that holds live credentials (.env*).",
+            "Reading it through Bash is the same disclosure. Name the file you mean,",
+            "or single-quote a search pattern so the shell does not expand it.",
+        )
 
     # Tracked migrations are immutable (ADR-014). Untracked ones are new work.
     immutable = tracked(root, "server/alembic/versions")

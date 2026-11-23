@@ -149,6 +149,15 @@ def test_secret_shaped_text_that_goes_nowhere_is_allowed(label: str, command: st
     assert shell(command) == {"decision": "allow"}, label
 
 
+# Weekly audit 20261122-S4 (and its security review): a glob or brace that can
+# name a secret file is judged by name, wherever the shell would run it.
+@pytest.mark.parametrize("command", ["cat .e*v", "cd server && cat .e{n,}v", 'cat "$(echo .e*v)"'])
+def test_a_glob_that_can_name_a_secret_file_is_denied(command: str) -> None:
+    result = shell(command)
+    assert result["decision"] == "deny", command
+    assert "live credentials" in result["reason"]
+
+
 SECRET_FILE = "." + "env"  # spelled out so this file is not itself a tripwire
 
 

@@ -264,7 +264,16 @@ def project_with_secrets(tmp_path: Path) -> Path:
     f"cat server/hunter_worker/{SECRET}",
     f"grep -n KEY server/hunter_worker/{SECRET}",
     "grep -n '.e*v' docs/notes.md && cat .e*v",
-], ids=["star", "bracket", "question", "nested-glob", "nested-literal", "nested-grep", "pattern-then-operand"])
+    # The security review's bypasses: judged by name, not by the tree.
+    "grep -v .[a-e]* docs/notes.md",
+    "cd server/hunter_worker && cat .e*v",
+    "cat .e{n,}v",
+    "cat .{e,}nv",
+    'cat "$(echo .e*v)"',
+    "cat `ls .e*v`",
+    "cat ~/project/.e*v",
+], ids=["star", "bracket", "question", "nested-glob", "nested-literal", "nested-grep", "pattern-then-operand",
+        "unquoted-grep-pattern", "after-cd", "brace", "brace-2", "substitution", "backticks", "home"])
 def test_a_glob_or_nested_secret_read_is_blocked(project_with_secrets: Path, command: str) -> None:
     result = run(GUARD, command, root=project_with_secrets)
     assert result.returncode == 2, f"{command!r}: expected a block, got {result.returncode}"

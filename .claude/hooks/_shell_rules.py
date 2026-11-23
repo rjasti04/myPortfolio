@@ -19,6 +19,7 @@ virtualenv, under whichever tool invoked the guard.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -73,13 +74,67 @@ def glob_mentions(command: str, root: Path) -> set[str]:
     except Exception:  # noqa: BLE001 - nothing to expand in what cannot be lexed
         return set()
     pattern_only = pattern_words(tokens)
-    words = {
-        word for segment in segments(tokens) for word in segment
+    words = sorted(
+        # `**` as bash reads it without globstar: one level, not a walk of
+        # server/.venv and node_modules per word.
+        word.replace("**", "*") for segment in segments(tokens) for word in segment
         if any(c in word for c in GLOB_CHARS)
         and word not in pattern_only
         and word.rstrip("/").rsplit("/", 1)[-1].startswith(".")
-    }
-    return resolve_all(words, root)
+    )[:MAX_GLOB_WORDS]
+    return resolve_all(set(words), root)
+
+
+# More glob words than this in one command are not expanded against the tree;
+# `secret_glob` below still judges every one of them by name.
+MAX_GLOB_WORDS = 16
+
+# What a glob could stand for in a secret file's name. `.env` alone would miss
+# a pattern such as `.e*.local`.
+SECRET_NAMES = (".env", ".env.local", ".env.production", ".env.development", ".env.test")
+SINGLE_QUOTED = re.compile(r"'[^']*'")
+# Word-ish runs of the raw text, so a glob inside `$(...)`, backticks or a
+# double-quoted string is seen as well as a bare one.
+FRAGMENT = re.compile(r"[^\s'\"`;|&<>()$]+")
+BRACE = re.compile(r"\{([^{}]*)\}")
+
+
+def _brace_variants(word: str, limit: int = 64) -> list[str]:
+    """`word` with each `{a,b}` group expanded, as the shell would."""
+    out, todo = [], [word]
+    while todo and len(out) < limit:
+        current = todo.pop()
+        match = BRACE.search(current)
+        if not match or "," not in match.group(1):
+            out.append(current)
+            continue
+        for option in match.group(1).split(","):
+            todo.append(current[:match.start()] + option + current[match.end():])
+    return out
+
+
+def secret_glob(command: str) -> str | None:
+    """A glob or brace word that could name a `.env` file, judged by name.
+
+    `glob_mentions` expands against the project root, so it missed a glob run
+    after a `cd`, one inside `$(...)` or backticks, one under `~`, and a brace
+    such as `.e{n,}v` (no glob character at all) - and it leaves a search
+    pattern alone, though an unquoted one is expanded by the shell before grep
+    sees it (`grep -v .[a-e]*` reads `.env`). This needs no tree: any word
+    whose last component starts with a dot and could match a secret's name is
+    refused, wherever it sits, unless single quotes stop the shell expanding it.
+    """
+    text = SINGLE_QUOTED.sub(" ", strip_heredocs(command))
+    for fragment in FRAGMENT.findall(text):
+        last = fragment.rstrip("/").rsplit("/", 1)[-1]
+        if not last.startswith(".") or not any(c in last for c in "*?[{"):
+            continue
+        for variant in _brace_variants(last):
+            if variant in SECRET_EXEMPT:
+                continue
+            if is_secret(variant) or any(fnmatch.fnmatchcase(name, variant) for name in SECRET_NAMES):
+                return fragment
+    return None
 
 
 def resolve_all(tokens: set[str], root: Path) -> set[str]:
