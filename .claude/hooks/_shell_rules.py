@@ -23,7 +23,8 @@ import re
 from pathlib import Path
 
 from _bash_targets import (  # noqa: E402 - the hooks directory is put on sys.path by the caller
-    PREFIXES, REDIRECTS, expand, normalize, parse, segments, strip_heredocs, tokenize,
+    PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
+    strip_heredocs, tokenize,
 )
 from _secret_patterns import is_exempt_path, scan
 
@@ -36,12 +37,49 @@ SECRET_EXEMPT = {".env.example", ".env.sample", ".env.template"}
 
 
 def is_secret(rel: str) -> bool:
-    """Is this repo-relative path a file that holds live credentials?"""
+    """Is this repo-relative path a file that holds live credentials?
+
+    Any `.env*` file at any depth, as settings.json's `Read(**/.env)` deny
+    already reads it: the root and `server/` were the only places checked, so
+    `server/hunter_worker/.env` was readable from the shell (20261122-S4). The
+    committed templates in SECRET_EXEMPT stay readable.
+
+    This and `glob_mentions` are a tripwire for the agent, not a boundary: a
+    command that builds the name at run time (a variable, `printf`, `shopt -s
+    dotglob`) is not something a reading of its text can follow.
+    """
     name = Path(rel).name
-    parent = Path(rel).parent.as_posix()
     if name in SECRET_EXEMPT:
         return False
-    return name.startswith(".env") and parent in (".", "server")
+    return name.startswith(".env")
+
+
+GLOB_CHARS = "*?["
+
+
+def glob_mentions(command: str, root: Path) -> set[str]:
+    """Repo-relative paths that the command's glob words expand to.
+
+    The mention scan reads path-shaped text, and `*`, `?` and `[` are not path
+    characters, so `cat .e*v` and `cat ./.[e]nv` named no path at all and read
+    the secret unasked (20261122-S4). Each word with a glob character is
+    expanded against the tree instead - but only one whose last component
+    starts with a literal dot, because that is the only kind the shell lets
+    match a dotfile (`ls *` never lists `.env`), and a search pattern is left
+    alone as `parse` leaves it.
+    """
+    try:
+        tokens = tokenize(strip_heredocs(command))
+    except Exception:  # noqa: BLE001 - nothing to expand in what cannot be lexed
+        return set()
+    pattern_only = pattern_words(tokens)
+    words = {
+        word for segment in segments(tokens) for word in segment
+        if any(c in word for c in GLOB_CHARS)
+        and word not in pattern_only
+        and word.rstrip("/").rsplit("/", 1)[-1].startswith(".")
+    }
+    return resolve_all(words, root)
 
 
 def resolve_all(tokens: set[str], root: Path) -> set[str]:
@@ -63,7 +101,7 @@ def paths(command: str, root: Path) -> tuple[set[str], set[str]]:
     protect-bash-writes.py has always used for migrations and templates.
     """
     targets, mentioned, opaque = parse(command)
-    mentioned_paths = resolve_all(mentioned, root)
+    mentioned_paths = resolve_all(mentioned, root) | glob_mentions(command, root)
     written = resolve_all(targets, root) | (mentioned_paths if opaque else set())
     return written, mentioned_paths
 

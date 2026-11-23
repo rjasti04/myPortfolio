@@ -645,7 +645,11 @@ with the repository's `.env` on disk. These hooks hold the line around it;
 
 - **Reading secrets.** `.claude/settings.json` denies `Read` and `Edit` on
   `.env` and `.env.*` (bar `.env.example`), and `protect-bash-writes.py` refuses
-  the same files from the shell, as Antigravity's guard does from its own.
+  the same files from the shell, as Antigravity's guard does from its own: any
+  `.env*` at any depth (bar the committed templates), named literally or by a
+  glob whose last part starts with a dot (`cat .e*v`; weekly audit
+  20261122-S4). It is a tripwire for the agent, not a boundary - a name built
+  at run time is not something a reading of the command text can follow.
   `.antigravityignore` must ignore `.env*` and carve `!.env.example` back out.
 - **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds six
   vendor-prefixed shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16

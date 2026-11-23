@@ -37,7 +37,7 @@ try:
         strip_heredocs, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        is_secret, live_migration, resolve_all, secret_exposure,
+        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -251,8 +251,9 @@ def main() -> int:
     mentioned = resolve_all(mentioned_raw, root)
 
     # Secrets: reading one from the shell is as bad as writing it, and the
-    # permissions deny list in settings.json only covers Read/Edit/Write.
-    for rel in sorted(mentioned):
+    # permissions deny list in settings.json only covers Read/Edit/Write. A
+    # glob that names one counts too (`cat .e*v`; 20261122-S4).
+    for rel in sorted(mentioned | glob_mentions(command, root)):
         if is_secret(rel):
             die(
                 f"Error: {rel} holds live credentials and is denied to Read/Edit/Write.",
