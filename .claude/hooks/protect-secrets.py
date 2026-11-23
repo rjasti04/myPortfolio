@@ -5,7 +5,11 @@
 Nothing stopped one *writing* a key it had been handed - pasted into a prompt,
 echoed by a tool, copied out of a log - into source, a fixture or a doc, where it
 is one `git push` from public. This checks the text about to be written against
-the shapes in `_secret_patterns.py`.
+the shapes in `_secret_patterns.py` - and, for Edit and MultiEdit, the file as it
+will read once the replacements are applied, so a key cannot be assembled from
+a prefix already on disk and a body added by an edit (weekly audit 20261122-S3).
+Only findings the edit *adds* count there; one already in the file is left to
+CI's gitleaks job rather than blocking every unrelated edit to that file.
 
 Files outside the repository pass (a scratch file is not tracked), and so do the
 test directories, which carry deliberate fakes. Nothing else is exempt, and no
@@ -54,6 +58,50 @@ def new_text(tool_input: dict) -> str:
     return "\n".join(p for p in pieces if isinstance(p, str) and p)
 
 
+def edits_of(tool_input: dict) -> list[tuple[str, str, bool]]:
+    """(old, new, replace_all) for an Edit or each edit of a MultiEdit."""
+    found = []
+    candidates = [tool_input, *(e for e in tool_input.get("edits") or [] if isinstance(e, dict))]
+    for edit in candidates:
+        old, new = edit.get("old_string"), edit.get("new_string")
+        if isinstance(old, str) and isinstance(new, str) and old:
+            found.append((old, new, bool(edit.get("replace_all"))))
+    return found
+
+
+def resulting_text(tool_input: dict, target: Path) -> tuple[str, str] | None:
+    """(the file now, the file after the edits), or None when there is no edit
+    to apply or the file cannot be read as text. An `old_string` that is not
+    in the file is skipped: the Edit tool refuses that call anyway."""
+    edits = edits_of(tool_input)
+    if not edits:
+        return None
+    try:
+        before = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    after = before
+    for old, new, replace_all in edits:
+        if old in after:
+            after = after.replace(old, new) if replace_all else after.replace(old, new, 1)
+    return before, after
+
+
+def added_hits(before: str, after: str) -> list[tuple[str, int, str]]:
+    """Findings in `after` beyond those `before` already had, by rule and
+    masked value - line numbers move under an edit, so they cannot match."""
+    remaining: dict[tuple[str, str], int] = {}
+    for rule, _line, masked in scan(before):
+        remaining[(rule, masked)] = remaining.get((rule, masked), 0) + 1
+    added = []
+    for rule, line, masked in scan(after):
+        if remaining.get((rule, masked), 0):
+            remaining[(rule, masked)] -= 1
+        else:
+            added.append((rule, line, masked))
+    return added
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
@@ -66,7 +114,9 @@ def main() -> int:
     raw_path = (tool_input.get("file_path") or tool_input.get("notebook_path")
                 or tool_input.get("path") or "")
     text = new_text(tool_input)
-    if not raw_path or not text:
+    # An edit with an empty replacement still counts: deleting what sits
+    # between two halves of a key joins them.
+    if not raw_path or not (text or edits_of(tool_input)):
         return 0
 
     if IMPORT_ERROR is not None:
@@ -86,12 +136,18 @@ def main() -> int:
         return 0
 
     hits = scan(text)
+    where = "of the new text"
+    if not hits:
+        texts = resulting_text(tool_input, target)
+        if texts is not None:
+            hits = added_hits(*texts)
+            where = "of the file after this edit"
     if not hits:
         return 0
     rule, line, masked = hits[0]
     more = f" (and {len(hits) - 1} more)" if len(hits) > 1 else ""
     die(
-        f"Error: {rule} in {rel} (line {line} of the new text): {masked}{more}",
+        f"Error: {rule} in {rel} (line {line} {where}): {masked}{more}",
         "A credential-shaped value must not be written to a tracked file.",
         "Read it from the environment instead (docs/CONFIGURATION.md). A deliberate",
         "fake belongs under tests/.",

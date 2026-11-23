@@ -654,7 +654,11 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   that one list: `protect-secrets.py` (Claude Code `PreToolUse` on `Write`,
   `Edit` and `NotebookEdit`), and, through `.claude/hooks/_shell_rules.py`,
   `protect-bash-writes.py` and `.agents/hooks/pre_tool_guard.py` for both tools'
-  shells; Antigravity's guard reads it for file edits too. On the shell path the
+  shells; Antigravity's guard reads it for file edits too. For `Edit` and
+  multi-edits `protect-secrets.py` also scans the file as it will read after the
+  replacements and refuses what the edit adds, so a key cannot be assembled from
+  a prefix already on disk (Antigravity's guard still scans the new text only).
+  On the shell path the
   rule covers a command that writes a tracked, non-test file and one that keeps
   or publishes its own text: `git commit -m`, `git notes`, `gh pr create --body`,
   a diff handed to `git apply` or `patch`. `tests/**`, `frontend/tests/**` and
