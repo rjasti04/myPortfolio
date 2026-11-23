@@ -280,7 +280,7 @@
                   aria-pressed="true"
                   title="Encode input into output"
                 >
-                  <i class="fas fa-chevron-right rail-arrow" aria-hidden="true"></i>
+                  <i class="fas fa-chevron-right" aria-hidden="true"></i>
                   <span>Encode</span>
                 </button>
                 <button
@@ -290,7 +290,7 @@
                   aria-pressed="false"
                   title="Decode input into output"
                 >
-                  <i class="fas fa-chevron-left rail-arrow" aria-hidden="true"></i>
+                  <i class="fas fa-chevron-left" aria-hidden="true"></i>
                   <span>Decode</span>
                 </button>
               </div>
@@ -399,7 +399,7 @@
             </div>
           </div>
 
-          <div class="input-block">
+          <div>
             <div class="io-header">
               <label for="hasher-input" class="io-label">Plaintext</label>
               <span id="hasher-metrics" class="io-stats">0 characters | 0 bytes</span>
@@ -501,7 +501,7 @@
                  fingerprint of this"; this one answers "was this written by
                  someone holding the key", which is what a webhook signature
                  actually asks. -->
-            <div class="hash-card hmac-card">
+            <div class="hash-card">
               <div class="hash-header">
                 <span class="hash-badge badge-hmac">HMAC</span>
                 <span class="hash-bits">Keyed digest</span>
@@ -877,7 +877,7 @@
             >
           </p>
 
-          <div class="io-block">
+          <div>
             <div class="io-header">
               <label class="io-label" for="jwt-input">Token</label>
               <button
@@ -891,7 +891,7 @@
             </div>
             <textarea
               id="jwt-input"
-              class="text-area jwt-input"
+              class="jwt-input"
               rows="4"
               spellcheck="false"
               autocomplete="off"
