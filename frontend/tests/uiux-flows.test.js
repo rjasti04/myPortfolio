@@ -224,6 +224,35 @@ describe('Phase 1 UI/UX flows (R3, R6)', () => {
     assert.equal(third.window.localStorage.getItem('rj-mobile-hint-seen'), '1');
   });
 
+  // Weekly audit 20261122-U6: the hint read its own copy of the breakpoint,
+  // and every navigation start stacked another anonymous change listener.
+  it('keeps one compact-viewport listener for the hint however often navigation starts', async () => {
+    const { window } = setupDom({ compact: true });
+    await import('../js/app-logic.js');
+    window.AppLogic = globalThis.AppLogic;
+    const { compactViewport } = await import('../js/config.js');
+    const live = [];
+    const add = compactViewport.addEventListener;
+    const remove = compactViewport.removeEventListener;
+    compactViewport.addEventListener = (type, fn) => { if (type === 'change') live.push(fn); };
+    compactViewport.removeEventListener = (type, fn) => {
+      const i = live.indexOf(fn);
+      if (type === 'change' && i !== -1) live.splice(i, 1);
+    };
+    try {
+      const nav = await import(`../js/navigation.js?case=${caseId++}`);
+      nav.initNavigation();
+      nav.initNavigation();
+      const hintListeners = live.filter((fn) => String(fn).includes('renderMobileWayfindingHint'));
+      assert.equal(hintListeners.length, 1);
+    } finally {
+      compactViewport.addEventListener = add;
+      compactViewport.removeEventListener = remove;
+    }
+    const source = (await import('node:fs')).readFileSync(new URL('../js/navigation.js', import.meta.url), 'utf8');
+    assert.equal(source.includes('"(max-width: 1150px)"'), false, 'the breakpoint lives in config.js only');
+  });
+
   it('handles blocked localStorage gracefully for the mobile wayfinding hint', async () => {
     const { window } = setupDom({ compact: true, blockStorage: true });
     const doc = window.document;

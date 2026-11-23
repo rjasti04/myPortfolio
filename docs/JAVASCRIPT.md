@@ -978,7 +978,7 @@ matrix toggle (`rj_terminal_matrix`), and the `ctx` object handed to commands
 
 ## UI and interaction
 
-### `navigation.js` (984 lines)
+### `navigation.js` (990 lines)
 
 `initNavigation()`, `initHeaderControls()`, `setActiveSection(target, options)`,
 `navigateToSection(target, {updateHash, onAfterRender, focusSection})`, `syncSectionWithHash(hash)`,
