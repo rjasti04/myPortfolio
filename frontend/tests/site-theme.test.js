@@ -226,6 +226,22 @@ describe('site default theme', () => {
       assert.equal(themeColor(), palette.dark['--accent-fill']);
     });
 
+    // Weekly audit 20261109-C4: theme.js reads an empty or stale stored mode
+    // as unset; the prepaint used to apply the default only to a missing key.
+    for (const stale of ['', 'auto']) {
+      it(`bootstrap treats a stored theme of ${JSON.stringify(stale)} as unset, as theme.js does`, async () => {
+        const palette = cacheRecord();
+        localStorage.setItem('theme', stale);
+
+        await runBootstrap();
+
+        assert.equal(document.body.classList.contains('dark-theme'), true, 'the site default mode applies');
+        assert.equal(document.documentElement.style.colorScheme, 'dark');
+        assert.equal(accentFill(), palette.dark['--accent-fill']);
+        assert.equal(theme.readThemeMode(), 'dark', 'theme.js agrees with the prepaint');
+      });
+    }
+
     it('bootstrap leaves the mode to the OS when the default mode is System', async () => {
       const palette = cacheRecord({ ...RECORD, mode: null });
 

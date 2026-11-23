@@ -464,7 +464,7 @@ via `module.exports` so the Node test runner can `require` it.
 | `setActiveSection(target, sections, navLinks)` | Toggle `.active` and manage `aria-current` |
 | `getValidHashTarget(hash, getElementById, fallback = "about")` | Resolve a hash to a real section id |
 
-### `theme-bootstrap.js` (96 lines)
+### `theme-bootstrap.js` (101 lines)
 
 Classic script, external so it needs no CSP hash (loaded by `index.html`,
 `admin.html`, `hunter.html` and `privacy.html`). Replays a saved custom palette from
