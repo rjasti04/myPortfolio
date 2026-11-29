@@ -14,15 +14,12 @@ import uuid
 
 import sqlalchemy as sa
 from sqlalchemy import Column, DateTime, ForeignKey, ForeignKeyConstraint, LargeBinary, String, func
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.types import JSON
 
 from server.db.schemas import HUNTER_SCHEMA
 
-# `none_as_null`: Python None is written as SQL NULL, not the JSON text `null`.
-# The answers CHECK constraint (normal => value_json NOT NULL) depends on that
-# distinction being real.
-JSONType = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+# Shared with the `quant` schema; re-exported so every `from
+# server.models.hunter._base import JSONType` keeps working.
+from server.db.types import JSONType  # noqa: F401
 
 
 def hunter_table(name: str) -> str:

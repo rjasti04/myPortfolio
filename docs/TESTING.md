@@ -208,7 +208,7 @@ run against a real build.
 
 ## Backend tests
 
-`tests/backend/` — 79 files, 954 test functions (318 unit, 636 integration).
+`tests/backend/` — 136 files, 1,973 test functions (653 unit, 1,134 integration, 85 in `quant/`, 101 top level).
 
 ### `unit/`
 
@@ -338,6 +338,20 @@ a "logged out" refresh token stayed valid for 30 days),
 `POST /auth/sessions/revoke-others` had no route despite the service function
 existing, and `POST /auth/delete-account` was only served as `DELETE
 /auth/account`.
+
+### `quant/`
+
+Quant's worker and schema (ADR-035). Everything runs on SQLite or with no
+database; what only PostgreSQL can show is CI's script ([below](#the-quant-workers-postgresql-proofs)).
+
+| File | Tests | Guards |
+| :--- | ---: | :--- |
+| `test_quant_models.py` | 10 | **R1: the 27 `quant` tables**, read from `Base.metadata`. Every model is in `quant`; no table name shared with `public` or `hunter`; every index and constraint name unique and `*_quant_*`-prefixed (they are global on SQLite); no serial key; every `CHECK` value list is its `_base.py` constant; `JOB_PRIORITIES` ranks trading cycle > ingest > monitoring > backtest > sensitivity grid; the columns later PRs build on exist; revision `c5d6e7f8a9b0` replayed against a recorder round-trips (upgrade then downgrade), is the single head, and its triggers bind whom they should (`quant_worker` for the deployment and controls guards, every role for the version guard) |
+| `test_quant_grants.py` | 13 | **R2: the `quant_worker` matrix is a decision for every table.** Every `quant` table is in `GRANTED` or `FORBIDDEN`; every named table and column exists; no `NEVER` privilege and every `UPDATE` column-limited; `updated_at` in every `UPDATE` list where the table has it; nothing outside `quant`; the matrix is R2's; the rendered statements are inside the role-exists block and reverse exactly; the `expected_*` helpers follow the matrix; the revision renders from the module; `ADVISORY_LOCK_KEY` is a fixed signed bigint; the module is standard library only; the CI script mirrors the model statuses |
+| `test_quant_worker_guard.py` | 19 | **R3-R5: isolation and one worker.** The worker exits 78 for each forbidden variable (parametrized, and every one has a case), for every subcommand, before touching the database; a clean environment is not refused; configuration is validated and never shows a secret, and a bad value exits 78 naming no value; a non-PostgreSQL URL is refused. Import isolation in subprocesses: every worker module, data layer included, loads none of `server.config.settings`, boto3 or botocore, and the API as the suite configures it loads neither Polars nor DuckDB; an AST scan finds no Polars, DuckDB or NumPy import outside `server/quant_worker/` (one offline image script exempt), the worker imports only what R4 allows, and reads only `config.READS`. A database role the guards do not bind is refused, and before the lock is taken; a second worker exits 75 and raises the P1 alert, and the worker raises alerts only under `worker:` keys; a lost lock exits 69 |
+| `test_quant_jobs.py` | 18 | **R6, R7 and R15's gate.** Claims by priority then age; the claim statement renders `FOR UPDATE SKIP LOCKED` and the order on PostgreSQL; `signals_blocked` (no snapshot, a failed latest one), and a blocked gate holds the trading cycle only; `preempt_requested`; `enqueue` stamps the priority and the active dedupe index refuses a duplicate; `finish` and `fail_orphans`; the heartbeat row and its task beating until stopped; the daily ingest is due on weekday evenings in New York, retried a bounded number of times, queued once per tick, and a racing duplicate is a no-op; the loop runs a scheduled ingest and leaves kinds without a handler queued; a failed job stores a redacted error, and `redact` scrubs configured secrets and query credentials |
+| `test_quant_ingest.py` | 23 | **R9-R15: the data layer.** Vendor traffic is an `httpx.MockTransport` serving zipped CSVs under the assumed Sharadar names; nothing leaves the process. Keys on `permaticker` (a recycled ticker stays two securities); the delisting-return rule (parametrized); `fundamentals_asof`'s lag and staleness; `universe_asof` (parametrized) and ETF eligibility; the T-bill splice with no jump; the snapshot diff, an order-independent checksum, a failed snapshot blocking signals, and a fetch failure still writing a `failed` row; egress: an unconfirmed export host and an off-allowlist redirect are refused and the key appears in no error; the validation rules; the CLI and job contracts (exit codes, payloads); the session calendar's offsets. Tests that write `data_snapshots` use their own in-memory database, because "the latest passed snapshot" is global |
+| `test_quant_factors.py` | 2 | **R16: in-house MKT, SMB, HML.** A hand-built ten-stock lake reproduces the Fama-French 2×3 construction (NYSE breakpoints, book equity known by formation, negative book equity left out of the value sort, a delisting inside the holding period), and a non-NYSE stock does not move the breakpoints |
 
 ### Top level
 
@@ -545,6 +559,30 @@ refusing a forged ledger event or portal suggestion; the four guard functions' p
 (not a superuser, and no `CREATEROLE`, `BYPASSRLS` or `REPLICATION`), no role memberships, no `CREATE` on
 `public`, `hunter` or the database, and each trigger's event, `BEFORE ... FOR EACH ROW`
 timing, function, pinned `search_path`, owners and enabled state.
+
+### The Quant worker's PostgreSQL proofs
+
+There is no optional PostgreSQL pytest file for Quant: everything SQLite cannot
+show runs in CI's `migration-check` job as
+`scripts/check_quant_worker_grants.py`, after `alembic upgrade head` and with
+the role created first. It reads the role's privileges back against
+`server/db/quant_worker_grants.py` in both directions (every table and column in
+`quant`, `public` and `hunter`; no sequence or default privileges; no `CREATE`;
+no superuser or membership; each trigger present, enabled, `BEFORE ... FOR EACH
+ROW`, not `SECURITY DEFINER`, `search_path` pinned, not owned by the role), then
+proves behaviour inside one transaction it always rolls back: under `SET LOCAL
+ROLE quant_worker`, each attempt in its own savepoint, the worker can pause a
+deployment and engage the kill switch, and is refused any other status, a
+release, a write to an owner-only table, an alert acknowledgement, a risk
+decision, a `DELETE` and a read of `public` or `hunter`; a pre-registration is
+write-once for the admin role too; and two connections racing for
+`pg_try_advisory_lock` on `ADVISORY_LOCK_KEY` produce exactly one winner. Run it
+locally against a migrated scratch database, as a role that may `SET ROLE
+quant_worker`, after a change to the matrix, the triggers or the revision:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://... python scripts/check_quant_worker_grants.py
+```
 
 ### The worker's isolation tests
 

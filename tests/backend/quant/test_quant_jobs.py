@@ -1,0 +1,430 @@
+"""R6, R7 and R15's gate: the job queue, the heartbeat, the scheduler and the loop around them."""
+
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
+
+from server.db import quant_worker_grants as qg
+from server.db.database import get_db
+from server.main import app
+from server.models.quant import QuantAlert, QuantDataSnapshot, QuantJob, QuantWorkerHeartbeat
+from server.quant_worker import VERSION, config, jobs, scheduler
+
+SQLITE = "sqlite+aiosqlite:///:memory:"
+# Monday 30 November 2026, 18:40 in New York (EST, UTC-5).
+MONDAY_EVENING = datetime(2026, 11, 30, 23, 40, tzinfo=timezone.utc)
+
+
+def _factory():
+    return asynccontextmanager(app.dependency_overrides[get_db])
+
+
+def _naive(moment: datetime) -> datetime:
+    """SQLite returns timestamps naive; compare in UTC."""
+    return moment.astimezone(timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
+
+
+async def _clean(factory):
+    async with factory() as session:
+        for model in (QuantWorkerHeartbeat, QuantJob, QuantDataSnapshot, QuantAlert):
+            await session.execute(delete(model))
+        await session.commit()
+
+
+@pytest_asyncio.fixture
+async def factory(setup_db):
+    made = _factory()
+    await _clean(made)
+    yield made
+    await _clean(made)
+
+
+async def _snapshot(factory, status, session_date=date(2026, 11, 27)):
+    async with factory() as session:
+        session.add(QuantDataSnapshot(kind="daily", session_date=session_date, status=status, checksum="0" * 64))
+        await session.commit()
+
+
+async def _enqueue(factory, *kinds, **kwargs):
+    async with factory() as session:
+        made = [await jobs.enqueue(session, kind, **kwargs) for kind in kinds]
+        await session.commit()
+    return made
+
+
+# --- R6 ---------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_claim_priority_order(factory):
+    await _snapshot(factory, "passed")
+    await _enqueue(factory, "sensitivity_grid", "backtest", "trading_cycle")
+    claimed = []
+    for _ in range(3):
+        async with factory() as session:
+            job = await jobs.claim_next(session, "w1")
+        claimed.append(job)
+    assert [job.kind for job in claimed] == ["trading_cycle", "backtest", "sensitivity_grid"]
+    assert [job.priority for job in claimed] == [100, 40, 20]
+    assert all(job.status == "running" and job.claimed_by == "w1" and job.attempts == 1 for job in claimed)
+    assert all(job.claimed_at is not None and job.started_at is not None for job in claimed)
+    async with factory() as session:
+        assert await jobs.claim_next(session, "w1") is None
+        assert set((await session.scalars(select(QuantJob.status))).all()) == {"running"}
+
+
+def test_claim_statement_locks_and_orders_on_postgresql():
+    sql = str(jobs.claim_statement(["ingest", "backtest"]).compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE SKIP LOCKED" in sql
+    assert "ORDER BY quant.jobs.priority DESC, quant.jobs.created_at ASC" in sql
+    assert "LIMIT" in sql and "quant.jobs.status = " in sql
+
+
+@pytest.mark.asyncio
+async def test_signals_blocked(factory):
+    async with factory() as session:
+        assert await jobs.signals_blocked(session) == "no data snapshot yet"
+    await _snapshot(factory, "passed", date(2026, 11, 26))
+    async with factory() as session:
+        assert await jobs.signals_blocked(session) is None
+    # The newest session decides, whatever came before it.
+    await _snapshot(factory, "failed", date(2026, 11, 27))
+    async with factory() as session:
+        reason = await jobs.signals_blocked(session)
+    assert reason is not None and "2026-11-27" in reason and "failed" in reason
+    await _snapshot(factory, "passed", date(2026, 11, 30))
+    async with factory() as session:
+        assert await jobs.signals_blocked(session) is None
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_gate_holds_the_trading_cycle_only(factory):
+    await _snapshot(factory, "failed")
+    await _enqueue(factory, "trading_cycle", "backtest")
+    async with factory() as session:
+        assert await jobs.claim_next(session, "w1", kinds=("trading_cycle",)) is None
+    async with factory() as session:
+        job = await jobs.claim_next(session, "w1")
+    assert job.kind == "backtest"
+    async with factory() as session:
+        assert await jobs.claim_next(session, "w1") is None
+        statuses = dict((await session.execute(select(QuantJob.kind, QuantJob.status))).all())
+    assert statuses == {"trading_cycle": "queued", "backtest": "running"}
+
+
+@pytest.mark.asyncio
+async def test_preempt_requested(factory):
+    await _snapshot(factory, "failed")
+    await _enqueue(factory, "trading_cycle", "sensitivity_grid")
+    async with factory() as session:
+        # A held trading cycle cannot be claimed, so it does not pre-empt a backtest.
+        assert await jobs.preempt_requested(session, 40) is False
+    await _enqueue(factory, "ingest")
+    async with factory() as session:
+        assert await jobs.preempt_requested(session, 40) is True
+        assert await jobs.preempt_requested(session, 80) is False
+        assert await jobs.preempt_requested(session, 40, kinds=("sensitivity_grid",)) is False
+
+
+@pytest.mark.asyncio
+async def test_enqueue_stamps_priority_and_dedupes_active_jobs(factory):
+    (job,) = await _enqueue(factory, "ingest", payload={"mode": "daily"}, dedupe_key="ingest:daily:2026-11-30")
+    assert (job.priority, job.status, job.payload) == (80, "queued", {"mode": "daily"})
+    async with factory() as session:
+        with pytest.raises(IntegrityError):
+            await jobs.enqueue(session, "ingest", dedupe_key="ingest:daily:2026-11-30")
+        await session.rollback()
+        with pytest.raises(ValueError):
+            await jobs.enqueue(session, "rebalance")
+
+
+@pytest.mark.asyncio
+async def test_finish_and_orphans(factory):
+    await _enqueue(factory, "ingest", "backtest", "monitoring")
+    claimed = []
+    for _ in range(3):
+        async with factory() as session:
+            claimed.append(await jobs.claim_next(session, "w1"))
+    ok, bad, orphan = claimed
+    async with factory() as session:
+        await jobs.finish(session, ok, result={"rows": 3})
+        await jobs.finish(session, bad, error="x" * 5000)
+        # Only a running job is finished: a second call changes nothing.
+        await jobs.finish(session, ok, error="late")
+    async with factory() as session:
+        assert await jobs.fail_orphans(session) == 1
+    async with factory() as session:
+        rows = {row.id: row for row in (await session.scalars(select(QuantJob))).all()}
+    assert (rows[ok.id].status, rows[ok.id].result, rows[ok.id].error) == ("succeeded", {"rows": 3}, None)
+    assert rows[bad.id].status == "failed" and len(rows[bad.id].error) == jobs.ERROR_MAX_CHARS
+    assert rows[orphan.id].status == "failed" and rows[orphan.id].error == jobs.ORPHAN_ERROR
+    assert all(row.finished_at is not None for row in rows.values())
+
+
+# --- R7 ---------------------------------------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self, start: datetime):
+        self.now = start
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def advance(self, **delta):
+        self.now += timedelta(**delta)
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_written(factory):
+    clock = Clock(MONDAY_EVENING)
+    started = clock()
+    status = jobs.WorkerStatus()
+    heartbeat = jobs.Heartbeat(factory, "hb-worker", started_at=started, status=status, clock=clock, pid=4242)
+    await heartbeat.beat()
+    (job,) = await _enqueue(factory, "ingest")
+    status.start(job)
+    clock.advance(seconds=60)
+    await heartbeat.beat()
+    async with factory() as session:
+        rows = (await session.scalars(select(QuantWorkerHeartbeat))).all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.worker_id == "hb-worker" and row.pid == 4242 and row.code_version == VERSION
+    assert _naive(row.beat_at) == _naive(started + timedelta(seconds=60))
+    assert _naive(row.started_at) == _naive(started)
+    assert row.current_job_id == job.id and row.state == {"phase": "running", "job_kind": "ingest"}
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_task_beats_until_stopped(factory):
+    clock = Clock(MONDAY_EVENING)
+    beats = []
+    two_beats = asyncio.Event()
+
+    class Counting(jobs.Heartbeat):
+        async def beat(self):
+            beats.append(self._clock())
+            clock.advance(seconds=1)
+            await super().beat()
+            if len(beats) >= 2:
+                two_beats.set()
+
+    stop = asyncio.Event()
+    heartbeat = Counting(factory, "task-worker", started_at=clock(), status=jobs.WorkerStatus(), clock=clock,
+                         interval=0.01)
+    task = asyncio.create_task(heartbeat.run(stop))
+    await asyncio.wait_for(two_beats.wait(), 5)
+    stop.set()
+    await asyncio.wait_for(task, 5)
+    async with factory() as session:
+        row = (await session.scalars(select(QuantWorkerHeartbeat))).one()
+    assert _naive(row.beat_at) >= _naive(MONDAY_EVENING + timedelta(seconds=1))
+
+
+# --- Scheduler ----------------------------------------------------------------------------------------------------
+
+
+def test_the_daily_ingest_is_due_on_weekday_evenings_in_new_york():
+    at = time(18, 30)
+    assert scheduler.daily_ingest_date(MONDAY_EVENING, at) == date(2026, 11, 30)
+    assert scheduler.daily_ingest_date(MONDAY_EVENING - timedelta(minutes=20), at) is None  # 18:20 ET
+    # Saturday and Sunday evenings: nothing.
+    assert scheduler.daily_ingest_date(MONDAY_EVENING - timedelta(days=2), at) is None
+    assert scheduler.daily_ingest_date(MONDAY_EVENING - timedelta(days=1), at) is None
+    # Summer time: 22:40 UTC is 18:40 EDT.
+    assert scheduler.daily_ingest_date(datetime(2026, 7, 1, 22, 40, tzinfo=timezone.utc), at) == date(2026, 7, 1)
+    # Past midnight UTC is still the New York evening.
+    assert scheduler.daily_ingest_date(datetime(2026, 12, 1, 2, 0, tzinfo=timezone.utc), at) == date(2026, 11, 30)
+    assert scheduler.daily_ingest_key(date(2026, 11, 30)) == "ingest:daily:2026-11-30"
+
+
+def test_a_failed_ingest_is_retried_a_bounded_number_of_times():
+    run = scheduler.PriorRun
+    now = MONDAY_EVENING
+    rules = {"attempts": 3, "retry_after": timedelta(minutes=30)}
+    assert scheduler.may_queue([], now, **rules)
+    assert not scheduler.may_queue([run("queued", None)], now, **rules)
+    assert not scheduler.may_queue([run("succeeded", now)], now, **rules)
+    assert not scheduler.may_queue([run("failed", now - timedelta(minutes=10))], now, **rules)
+    assert scheduler.may_queue([run("failed", now - timedelta(minutes=31))], now, **rules)
+    old = now - timedelta(hours=3)
+    assert not scheduler.may_queue([run("failed", old)] * 3, now, **rules)
+
+
+@pytest.mark.asyncio
+async def test_tick_queues_the_daily_ingest_once(factory):
+    async with factory() as session:
+        queued = await scheduler.tick(session, now=MONDAY_EVENING, ingest_at=time(18, 30))
+    assert [(job.kind, job.payload, job.dedupe_key) for job in queued] == [
+        ("ingest", {"mode": "daily"}, "ingest:daily:2026-11-30")
+    ]
+    async with factory() as session:
+        assert await scheduler.tick(session, now=MONDAY_EVENING + timedelta(minutes=5), ingest_at=time(18, 30)) == []
+        assert await scheduler.tick(session, now=MONDAY_EVENING - timedelta(days=2), ingest_at=time(18, 30)) == []
+        assert len((await session.scalars(select(QuantJob))).all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_tick_treats_a_racing_duplicate_as_a_no_op(factory, monkeypatch):
+    await _enqueue(factory, "ingest", dedupe_key="ingest:daily:2026-11-30")
+    # As if another writer queued it between the scheduler's read and its insert.
+    monkeypatch.setattr(scheduler, "may_queue", lambda *args, **kwargs: True)
+    async with factory() as session:
+        assert await scheduler.tick(session, now=MONDAY_EVENING, ingest_at=time(18, 30)) == []
+    async with factory() as session:
+        assert len((await session.scalars(select(QuantJob))).all()) == 1
+
+
+# --- The loop -----------------------------------------------------------------------------------------------------
+
+
+class FakeLock:
+    def __init__(self):
+        self.calls = []
+
+    async def acquire(self):
+        self.calls.append("acquire")
+        return True
+
+    async def alive(self):
+        self.calls.append("alive")
+        return True
+
+    async def release(self):
+        self.calls.append("release")
+
+
+def _config(**overrides):
+    values = {"database_url": SQLITE, "worker_id": "loop-worker", "poll_seconds": 0.01, "heartbeat_seconds": 3600}
+    return config.WorkerConfig(**{**values, **overrides})
+
+
+@pytest.mark.asyncio
+async def test_the_loop_runs_a_scheduled_ingest_and_leaves_kinds_without_a_handler(factory):
+    from server.quant_worker import __main__ as worker
+
+    (backtest,) = await _enqueue(factory, "backtest")
+    async with factory() as session:
+        # A job a dead worker left running is failed at start-up.
+        session.add(QuantJob(kind="monitoring", priority=60, status="running", attempts=1, claimed_by="old"))
+        await session.commit()
+    stop = asyncio.Event()
+    ran = []
+
+    async def ingest(job):
+        ran.append(job.payload)
+        stop.set()
+        return {"rows": 1}
+
+    lock = FakeLock()
+    code = await worker.run(_config(), factory, lock=lock, handlers={"ingest": ingest}, clock=lambda: MONDAY_EVENING,
+                            stop=stop)
+    assert code == 0 and ran == [{"mode": "daily"}]
+    assert lock.calls[0] == "acquire" and lock.calls[-1] == "release" and "alive" in lock.calls
+    async with factory() as session:
+        rows = {row.kind: row for row in (await session.scalars(select(QuantJob))).all()}
+        beat = (await session.scalars(select(QuantWorkerHeartbeat))).one()
+    assert (rows["ingest"].status, rows["ingest"].result) == ("succeeded", {"rows": 1})
+    assert rows["ingest"].dedupe_key == "ingest:daily:2026-11-30"
+    assert rows["backtest"].id == backtest.id and rows["backtest"].status == "queued"
+    assert rows["monitoring"].status == "failed" and rows["monitoring"].error == jobs.ORPHAN_ERROR
+    assert beat.worker_id == "loop-worker" and beat.state == {"phase": "idle", "job_kind": None}
+
+
+@pytest.mark.asyncio
+async def test_a_failed_job_stores_a_redacted_error(factory):
+    from server.quant_worker import __main__ as worker
+
+    (job,) = await _enqueue(factory, "ingest", payload={"mode": "daily"})
+    stop = asyncio.Event()
+
+    async def ingest(_job):
+        stop.set()
+        raise RuntimeError("GET https://data.nasdaq.com/api/v3/x?api_key=ndl-secret&qopts=1 -> 503 (key ndl-secret)")
+
+    cfg = _config(nasdaq_api_key="ndl-secret")
+    # A Saturday: the scheduler queues nothing, so only the queued job runs.
+    saturday = MONDAY_EVENING - timedelta(days=2)
+    assert await worker.run(cfg, factory, lock=FakeLock(), handlers={"ingest": ingest}, clock=lambda: saturday,
+                            stop=stop) == 0
+    async with factory() as session:
+        row = await session.get(QuantJob, job.id)
+    # The type and a fixed sentence: none of the exception's text reaches the row.
+    assert row.status == "failed" and row.error == f"RuntimeError: {worker.JOB_FAILED_DETAIL}"
+    assert "ndl-secret" not in row.error and "data.nasdaq.com" not in row.error
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_job_stores_its_fixed_reason(factory):
+    from server.quant_worker import __main__ as worker
+    from server.quant_worker.data import ingest
+
+    (job,) = await _enqueue(factory, "ingest", payload={"mode": "tbill", "path": "/etc/passwd"})
+    stop = asyncio.Event()
+
+    async def handler(claimed):
+        stop.set()
+        return await ingest.run_job(claimed.payload, data_dir=Path("/nonexistent"), api_key="k",
+                                    session_factory=factory, code_version="t")
+
+    saturday = MONDAY_EVENING - timedelta(days=2)
+    assert await worker.run(_config(), factory, lock=FakeLock(), handlers={"ingest": handler},
+                            clock=lambda: saturday, stop=stop) == 0
+    async with factory() as session:
+        row = await session.get(QuantJob, job.id)
+    assert row.status == "failed" and row.error.startswith("JobRejected: ") and "CLI-only" in row.error
+    assert "/etc/passwd" not in row.error
+
+
+@pytest.mark.asyncio
+async def test_enqueue_names_requested_by_only_when_given(factory):
+    """The worker's INSERT grant on `jobs` leaves out `requested_by`: its own
+    enqueues must not name the column at all, not even as NULL."""
+    from sqlalchemy import event
+
+    statements = []
+    async with factory() as session:
+        engine = session.get_bind()
+        sync_engine = getattr(engine, "sync_engine", engine)
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("INSERT INTO") and "jobs" in statement:
+                statements.append(statement)
+
+        event.listen(sync_engine, "before_cursor_execute", capture)
+        try:
+            job = await jobs.enqueue(session, "ingest", {"mode": "daily"}, dedupe_key="k1")
+            owner = uuid.uuid4()
+            asked = await jobs.enqueue(session, "backtest", requested_by=owner)
+            await session.commit()
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", capture)
+    def named(statement):
+        """The INSERT's target column list (RETURNING, which needs only SELECT, is not it)."""
+        return {c.strip().strip('"') for c in statement.split("(", 1)[1].split(")", 1)[0].split(",")}
+
+    assert len(statements) == 2
+    assert "requested_by" not in named(statements[0]) and "requested_by" in named(statements[1])
+    assert named(statements[0]) <= set(qg.JOB_INSERT_COLUMNS), named(statements[0]) - set(qg.JOB_INSERT_COLUMNS)
+    async with factory() as session:
+        stored = await session.get(QuantJob, job.id)
+        other = await session.get(QuantJob, asked.id)
+    assert (stored.kind, stored.status, stored.priority, stored.payload) == ("ingest", "queued", 80, {"mode": "daily"})
+    assert stored.requested_by is None and stored.created_at is not None and stored.attempts == 0
+    assert other.requested_by == owner
+
+
+def test_redact_scrubs_configured_secrets_and_query_credentials():
+    from server.quant_worker.__main__ import redact
+
+    text = redact("postgresql+asyncpg://quant_worker:pw@db/rj failed; token=abc&x=1", ("pw@db",))
+    assert "pw@db" not in text and "token=[redacted]" in text and "x=1" in text

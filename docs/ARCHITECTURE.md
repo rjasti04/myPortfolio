@@ -79,6 +79,21 @@ Off by default (`HUNTER_WORKER_ENABLED`); with it off, approving an application
 ends in `awaiting_submission` and the user submits. See
 [data flow 7](#7-hunter-scheduled-submission-and-discovery).
 
+**Quant's worker** — an optional third backend process,
+`quant-worker.service` (ADR-035), that owns Quant's numerics (Polars, DuckDB,
+NumPy), its market data and every vendor call; from PR 4 it also drives the
+Alpaca **paper** broker. It shares no code path with the API: it never imports
+`server.config.settings` or boto3, exits 78 if an API secret reaches its
+environment, and connects as its own least-privilege role (`quant_worker`),
+which holds `USAGE` on the `quant` schema alone. The API and the worker meet
+only in `quant`: the worker drains `quant.jobs` (claimed `FOR UPDATE SKIP
+LOCKED` by priority), writes `worker_heartbeats` and raises `alerts`, which the
+API emails. Market data is not in PostgreSQL: Sharadar's point-in-time datasets
+are a versioned Parquet lake under `QUANT_DATA_DIR` that only the worker reads,
+gated by one validated `data_snapshots` row per ingest. A PostgreSQL advisory
+lock keeps it to one instance. No Quant route or page exists yet; its only
+egress is `data.nasdaq.com`.
+
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
 works, and only the activity dashboard, chat and account UI go quiet.
@@ -95,6 +110,7 @@ works, and only the activity dashboard, chat and account UI go quiet.
 | Database | PostgreSQL | PostgreSQL (SQLite in tests only) |
 | Kafka | Optional; absent by default | Absent |
 | Hunter browser worker | Optional `hunter-worker.service` under `systemd`, its own user and database role | Absent by default |
+| Quant worker | Optional `quant-worker.service` under `systemd`, its own user, database role and data directory (`/var/lib/quant`) | Absent by default; `python -m server.quant_worker` with a `QUANT_DATABASE_URL` |
 
 ### Dual-prefix router mounting
 
@@ -128,7 +144,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 On shutdown all of them are cancelled, the remaining buffer is flushed, in-flight
 fire-and-forget tasks are awaited, and the SQLAlchemy engine is disposed. The
 browser worker is not one of these tasks: it is its own process, and the API
-never starts or stops it.
+never starts or stops it. Neither is the Quant worker.
 
 ---
 
@@ -166,8 +182,8 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | :--- | :--- |
 | `main.py` | App construction, middleware stack, lifespan, dual-prefix router mounting |
 | `config/` | `env.py` (side-effect-free readers), `settings.py` (validated configuration), `bedrock.py` (tuned boto3 clients + the concurrency semaphore) |
-| `db/` | `database.py` (async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency), `schemas.py` (the Postgres schemas Alembic compares) and `worker_grants.py` (the `hunter_worker` role's grant matrix, standard library only) |
-| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, and `hunter/`: Hunter's 17 models, every table in the `hunter` schema |
+| `db/` | `database.py` (async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency), `schemas.py` (the Postgres schemas Alembic compares), `types.py` (the shared `JSONType`), `worker_grants.py` and `quant_worker_grants.py` (the `hunter_worker` and `quant_worker` roles' grant matrices, standard library only) |
+| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, `hunter/`: Hunter's models, every table in the `hunter` schema, and `quant/`: Quant's 27, every table in the `quant` schema |
 | `schemas/` | Pydantic v2 request/response models with the size and vocabulary ceilings |
 | `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes` |
 | `controllers/` | `session_controller`, `event_controller` (including the SSE endpoint), `system_controller` |
@@ -177,6 +193,7 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |
 | `alembic/` | Eighteen migrations, single head; `env.py` loads `.env` and reads only `DATABASE_URL` |
 | `hunter_worker/` | Hunter's browser worker, a separate process rather than a layer of the API: the claim and lease loop, headless Chromium behind a request guard, one adapter per form vendor, and the broker client. It may import only the standard library, SQLAlchemy and asyncpg, Playwright, `db.database`, `models.hunter`, `config.env` and four standard-library-only `services/hunter` modules. `deploy/` holds its systemd unit and a Podman fallback |
+| `quant_worker/` | Quant's research and paper-trading worker, a separate process: the guard, its own configuration, the role check and advisory lock, the job queue and heartbeat, the scheduler, and `data/` (the Sharadar fetcher, the Parquet lake, point-in-time helpers, snapshot validation, in-house factors, the ingest CLI). The only importer of Polars, DuckDB and NumPy. `deploy/` holds its systemd unit |
 
 **→ Package-by-package detail: [`BACKEND.md`](BACKEND.md)**
 
@@ -551,4 +568,5 @@ output installed with `--require-hashes`. Edit the `.in` files.
 | `POST /sessions` is unauthenticated | Session tokens are free to obtain | `MAX_STREAMS_PER_SESSION` caps open streams; chat has its own rate budget and free-message cap |
 | Bedrock concurrency is per process | `CHAT_MAX_CONCURRENCY` is not a cluster-wide budget | Acceptable at current scale; revisit with more than one instance |
 | `alembic downgrade` is never run by the deploy | A rollback restores code but not schema | Migrations must stay backward-compatible with the previous release (expand now, contract later) |
+| One Quant worker | The worker takes a PostgreSQL advisory lock at start-up; a second instance exits 75 and raises a P1 alert | By design (ADR-012, ADR-035); a manual ingest takes the same lock, so stop the service first |
 | Hunter's broker is per process and per host | Its socket is local to the API's host, and the answers `resolve_fields` released under a lease (kept for the sealed snapshot) and the worker's liveness are held in the API process's memory | One API instance and one worker host, as for the rate limiter |

@@ -17,6 +17,7 @@ contract), [`DATABASE.md`](DATABASE.md) (the schema) and
 - [`middlewares/`](#middlewares)
 - [`utils/`](#utils)
 - [`hunter_worker/`](#hunter_worker)
+- [`quant_worker/`](#quant_worker)
 - [`alembic/`](#alembic)
 - [Dependencies](#dependencies)
 
@@ -194,9 +195,14 @@ No fallback DSN, and `DATABASE_URL` is read from `config.env` rather than
 `config.settings` so importing the ORM does not also demand Bedrock and JWT
 configuration.
 
-`schemas.py` names the Postgres schemas Alembic manages - the default one and
-`HUNTER_SCHEMA` (`hunter`) - and `include_name`, the filter `alembic/env.py`
-passes so autogenerate compares those two and ignores any other.
+`schemas.py` names the Postgres schemas Alembic manages - the default one,
+`HUNTER_SCHEMA` (`hunter`) and `QUANT_SCHEMA` (`quant`), together
+`MANAGED_SCHEMAS` - and `include_name`, the filter `alembic/env.py` passes so
+autogenerate compares those three and ignores any other.
+
+`types.py` holds `JSONType` (`JSON`, `JSONB` on PostgreSQL, `none_as_null=True`),
+shared by the `hunter` and `quant` models; `models/hunter/_base.py` re-exports
+it under the same name, so the move changed no DDL.
 
 `worker_grants.py` is the single source for what the `hunter_worker` database
 role may touch: the column-level grant matrix, the four guard triggers it is
@@ -206,6 +212,16 @@ INSERT` on `application_events` and `status_suggestions`; each function pins
 `REVOKE` statements.
 Standard library only, because revision `q0f1a2b3c4d5` imports it. **→ The
 matrix: [`DATABASE.md`](DATABASE.md#the-hunter_worker-role)**
+
+`quant_worker_grants.py` is the same for the `quant_worker` role (ADR-035):
+`QUANT_GRANTS` (table → privilege → whole table or a column list), `OWNER_ONLY`,
+`GRANTED` / `FORBIDDEN`, `DENIED_SCHEMAS` (`public`, `hunter`), `NEVER`, the
+guard and integrity triggers, `ADVISORY_LOCK_KEY`, the `grant_statements` /
+`revoke_statements` renderers and `guarded_block` (the role-exists `DO` block),
+and the `expected_*_privileges` helpers `scripts/check_quant_worker_grants.py`
+reads back against. Standard library only: revision `c5d6e7f8a9b0`, the worker
+and the CI script import it. **→ The matrix:
+[`DATABASE.md`](DATABASE.md#the-quant_worker-role)**
 
 ---
 
@@ -235,6 +251,17 @@ import" makes autogenerate stop seeing that table — and propose dropping it.
 Hunter's 29 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
 `models/__init__.py` imports `HUNTER_MODELS` for the same reason as the rest.
+
+Quant's 27 models (ADR-035) are `models/quant/`, every table in the `quant`
+schema: `_base.py` (the value lists every `CHECK` and the worker read -
+`DEPLOYMENT_STATUSES`, `JOB_KINDS`, `JOB_PRIORITIES`, `SNAPSHOT_KINDS`, ... -
+the `NUMERIC` money, quantity, price and fraction types, and the
+`uuid_pk` / `ref` / `deployment_ref` / `user_ref` column helpers),
+`deployment.py` (deployments, versions, limits, risk, budgets, the kill switch,
+capital movements), `research.py` (jobs, heartbeats, data snapshots, backtest
+and holdout runs, kill statistics, events) and `trading.py` (target portfolios,
+orders, fills, their allocations, virtual positions, stop state, risk events,
+alerts, daily NAVs). `models/__init__.py` imports `QUANT_MODELS`.
 
 **→ Columns, indexes and rationale: [`DATABASE.md`](DATABASE.md)**
 
@@ -1062,6 +1089,54 @@ query string, a lease token or an exception message.
 
 ---
 
+## `quant_worker/`
+
+Quant's research and paper-trading worker (ADR-035): `python -m
+server.quant_worker`, a separate process under its own systemd unit
+(`deploy/quant-worker.service`) and the `quant_worker` database role. It drains
+`quant.jobs` one job at a time, writes its heartbeat, and holds the numerics
+stack (Polars, DuckDB, NumPy) the API never loads. PR 1 runs one job kind,
+`ingest`; the others stay queued until their handlers land. The API side reads
+only two flags so far, `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` in
+`config/settings.py`, and nothing acts on either yet.
+
+What it may import is fixed: the standard library, SQLAlchemy, asyncpg, httpx,
+Polars, DuckDB, NumPy, `server.db.database`, `server.db.schemas`,
+`server.db.types`, `server.db.quant_worker_grants`, `server.models.quant`,
+`server.config.env` and itself - never `server.config.settings`, boto3,
+botocore or an API service (`tests/backend/quant/test_quant_worker_guard.py`).
+
+| Module | Holds |
+| :--- | :--- |
+| `__init__.py` | `VERSION` and the contract above, including the exit codes |
+| `guard.py` | `FORBIDDEN_VARIABLES` and `FORBIDDEN_PATTERN` (`HUNTER_*KMS_KEY_ID`), `forbidden_credentials()`, and the exit codes: 78 refused to start, 75 second instance, 69 lock lost. Standard library only |
+| `config.py` | `READS` (the worker's variables), `WorkerConfig` (secrets `repr=False`), `load()` (validates, raising with the name and never the value) and `bind_orm_database_url()`, which overwrites `DATABASE_URL` with `QUANT_DATABASE_URL` before any model is imported |
+| `db.py` | The worker's own engine (pool 3, pre-ping), `confinement_problem()` (the user must be `quant_worker`, a member of no role, with none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB`, `REPLICATION` and no `CREATE` on the database or on schema `quant` or `public`), `AdvisoryLock` (`pg_try_advisory_lock` on a dedicated connection, `alive()` polled before each claim), `raise_alert()` (an upsert on the open incident's `incident_key`) and the second-instance P1 |
+| `jobs.py` | `enqueue()` (priority stamped from `JOB_PRIORITIES`; Core `insert()` of the granted columns, as for `alerts` and `risk_events`, because the ORM's `session.add` lists every nullable no-default column and the role's `INSERT` is column-limited), `JobRejected` (a job refused for its payload, whose message is a fixed sentence), `claim_next()` (`priority DESC, created_at ASC`, `FOR UPDATE SKIP LOCKED`), `signals_blocked()` (the newest data snapshot must have passed, or no `trading_cycle` is claimed), `finish()`, `preempt_requested()` (for PR 2's long jobs), `fail_orphans()`, and the `Heartbeat` task upserting `worker_heartbeats` |
+| `scheduler.py` | `tick()`: the daily ingest on weekdays after `QUANT_INGEST_AT` New York time, deduped by `ingest:daily:<date>`, at most three attempts a day 30 minutes apart. The seam where PR 4's trading cycles and monitoring plug in |
+| `__main__.py` | The CLI: guard → `config.load()` → `bind_orm_database_url()` → `run` (the default: role check, lock, orphans, heartbeat, then tick-claim-run until SIGTERM) or `ingest --backfill / --daily / --tbill <CSV>` (one shot, same role check and lock). A failed job stores only `<ExceptionType>: the job failed; the worker log has the detail` in `jobs.error` (a `JobRejected` stores its fixed sentence); the full text goes to the worker log only, after `redact()` scrubs configured secrets and `api_key=`-style query values |
+
+The data layer, `data/`, loads lazily (only an `ingest` job or subcommand pulls
+in Polars). Every function is keyed on `permaticker`, never the ticker, and
+the synchronous ones run through `asyncio.to_thread`:
+
+| Module | Holds |
+| :--- | :--- |
+| `sharadar.py` | Every vendor assumption in one place, each marked "to confirm (§20)": the datatable codes `SHARADAR/{SEP,SFP,SF1,DAILY,TICKERS,ACTIONS}`, `lastupdated.gte` for the daily pull, `closeadj` / `closeunadj`, DAILY market cap assumed in $M and stored in $, the delisting-code classes, NYSE as `exchange == "NYSE"`, BIL looked up in SFP, `VENDOR_READY_TIME` 20:00 ET. Downstream code sees only the lake's own column names |
+| `fetch.py` | `NasdaqDataLinkClient`, the httpx bulk-export client: https only, hosts limited to `data.nasdaq.com` ∪ `BULK_EXPORT_HOSTS` (empty until the export host is confirmed, so every real download is refused), port 443 only, redirects followed by hand under the same rule, `Retry-After` clamped (a non-finite value falls back to the default backoff), a free-disk check (the expected size plus 1 GiB) before each download and extraction, the key only as the datatables `api_key` parameter and never in a log or `FetchError`, the `httpx` / `httpcore` loggers held at `WARNING`, timeouts and bounded retries |
+| `lake.py` | The Parquet lake under `<QUANT_DATA_DIR>/lake/`: `parts/<dataset>/<year or all>-<sha256[:20]>.parquet` (content-addressed), `manifests/<snapshot id>.json`, `CURRENT` (the newest passed version only), `tmp/`. Temp file + `os.replace` for every write; `prune` keeps the newest five manifests and `CURRENT`. Polars lazy scans to read, DuckDB for validation SQL |
+| `calendar.py` | Sessions: weekdays minus NYSE's regular holidays, Good Friday included; `expected_latest_session()` for the staleness check. Alpaca's calendar replaces it in PR 4 |
+| `pit.py` | `prices_asof`, `total_return_index`, `median_dollar_volume`, `fundamentals_asof` (ART/ARQ only, usable `lag` sessions after `datekey`, report period at most 15 months old), `universe_asof` (common stock, one class per issuer by the first six CUSIP characters, $5 price and $5M median dollar volume, top-N with an 1,100 buffer for holdings), `etf_eligible` (252 sessions, $5M) |
+| `delisting.py` | Delisting returns: −30% performance-related or unknown, 0% merger, −50% under stress |
+| `cash.py` | The cash index: the 3-month T-bill at ACT/360 spliced before BIL with no jump |
+| `factors.py` | In-house monthly MKT, SMB and HML: NYSE breakpoints, lagged point-in-time book equity, value-weighted legs |
+| `snapshots.py` | One `data_snapshots` row per ingest: checksum, row counts, issues and the diff against the previous passed snapshot. Blocking: duplicate keys, no price data, a stale session, a dataset under 95% of its previous count, over 2% of held symbols missing, any fetch, parse or build failure. Warnings only: gaps, unexplained >50% moves, unresolved tickers. An issue records `<ExceptionType>: <fixed sentence>`, never exception text |
+| `ingest.py` | The `ingest` subcommand and job: base snapshot → fetch or parse → build a lake version → validate → insert one row → move `CURRENT` only if it passed → prune. CLI exit 0 passed, 1 failed, 78 a backfill or daily without `NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). `run_job` accepts only `backfill` and `daily`: the T-bill load is CLI-only, and a queued `tbill` job is a `JobRejected` |
+
+**→ Setup and the runbook: [`OPERATIONS.md`](OPERATIONS.md#set-up-the-quant-worker)**
+
+---
+
 ## `alembic/`
 
 `env.py` puts the repository root on `sys.path`, loads `.env` and `server/.env`
@@ -1092,6 +1167,7 @@ Direct runtime dependencies (`server/requirements.in`):
 | Ingest | `aiokafka` |
 | Outbound | `httpx`, `aiosmtplib` |
 | Logging | `structlog` |
+| Quant | `polars`, `duckdb`, `numpy` - the Quant worker's numerics. Nothing outside `server/quant_worker/` imports them, and the API loads neither Polars nor DuckDB (NumPy may arrive through fpdf2, accepted by ADR-035); held by `test_quant_worker_guard.py` |
 | Hunter | `cryptography` (AES-GCM for the vault), `python-docx` (DOCX rendering; brings `lxml`), `tzdata` (pace time zones on any host), `playwright` (the worker's Python driver only; Chromium is installed by an operator step, never by pip) |
 
 Dev additions (`server/requirements-dev.in`): `pytest`, `pytest-asyncio`,

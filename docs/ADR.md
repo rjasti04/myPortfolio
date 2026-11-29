@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**035** — append the record at the end of the file and add its row above. The
+**036** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -52,6 +52,7 @@ superseded` section, and cut the body back to a summary.
 | 032 | Autonomous mode may auto-submit unverified L3 claims, logged | Accepted |
 | 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
 | 034 | Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS | Accepted |
+| 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Accepted |
 
 ---
 
@@ -1478,3 +1479,104 @@ and a keyword search across job sites is a paid service.
   environment (exit 78). The test fixture follows JSearch's documented response
   shape but was written, not recorded from a live call; the first live call is
   its real test.
+
+---
+
+## ADR-035: Quant, an admin-only research and paper-trading workspace in a separate numerics worker
+
+**Status**: Accepted (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. No route, page or broker client exists yet; `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` are off and read by nothing until PRs 3 and 4)
+
+### Context
+The owner wants to research, validate and paper-trade systematic trend-following
+and cross-sectional factor strategies from inside rjasti.com: several strategy
+templates at once against one broker account, each with its own tickers, dollar
+limits, risk budget and thresholds, and every result labelled by a validation
+protocol built to reject weak strategies. Two forces dominate. Backtests lie in
+well-known ways (survivorship, look-ahead, recycled tickers, delisting returns,
+restated fundamentals, data snooping, publication decay, optimistic paper
+fills), so the data layer and the protocol matter more than the web stack. And
+the numerics (Polars, DuckDB, NumPy over years of daily bars) and the broker and
+vendor keys must not live in the API process, which holds the JWT secret, the
+KMS roles and a full-privilege database user. The plan of record is
+`.claude/intents/2026-11-28-quant.md`; the requirements are
+`.claude/specs/2026-11-28-quant.md`.
+
+### Decision
+- **Paper trading is the v1 end state; real money is impossible by
+  construction.** The broker host is a code enum holding only
+  `paper-api.alpaca.markets`, a live key does not authenticate there, and the
+  first production cycle is `--dry-run`. Live trading needs a new intent and an
+  amendment to this record.
+- **Admin-only (ADR-026).** Every `/api/quant` route takes router-level
+  `require_admin` and returns 404 unless `QUANT_ENABLED`; superusers get nothing.
+  Anything that raises risk (activate, raise a limit, allocation or budget,
+  loosen a threshold, release the kill switch, liquidate now) needs step-up;
+  anything that lowers it never does. `/quant.html` is a standalone page with its
+  own CSP (`connect-src 'self'`), `noindex`, not in the public app switcher.
+- **A separate `quant-worker.service`, on ADR-028's pattern.** It owns the
+  numerics, the market data and every broker and vendor call; the API owns
+  configuration, approvals and alerts; they meet only in the `quant` schema. The
+  worker never imports `server.config.settings` or boto3, exits 78 if
+  `JWT_SECRET`, an AWS credential or a Hunter KMS key id reaches its
+  environment, takes a PostgreSQL advisory lock or exits (one worker, ADR-012),
+  claims jobs with `FOR UPDATE SKIP LOCKED` by priority (trading cycle >
+  backtest > sensitivity grid) and writes a heartbeat row every minute. It holds
+  no SMTP credential: an API-side watcher emails alerts.
+- **A dedicated `quant` schema (ADR-014, ADR-027's pattern)** created by one
+  Alembic revision, and a least-privilege `quant_worker` role enforced twice:
+  column-level grants with USAGE on `quant` only and nothing in `public` or
+  `hunter`, and `BEFORE UPDATE` triggers that bind that role, so it can pause a
+  deployment and engage the kill switch but never set any other status, release
+  the switch, or write limits, budgets, versions or pre-registrations.
+  Pre-registration is write-once for every role, the API included.
+- **Market data in a Parquet + DuckDB lake, not in PostgreSQL.** Sharadar's
+  point-in-time datasets (SEP, SFP, SF1 `ART`/`ARQ` only, DAILY, TICKERS,
+  ACTIONS) are stored by dataset and year under `QUANT_DATA_DIR` and keyed on
+  `permaticker`, never on the reusable ticker symbol. Delisting returns are −30%
+  for performance-related or unknown delistings and 0% for mergers (stressed at
+  −50%); fundamentals are usable `lag` sessions after their `datekey` (default 3)
+  and only while the report period is at most 15 months old; one share class per
+  company; an ETF is eligible 252 sessions after inception and at ≥ $5M median
+  dollar volume; the 3-month T-bill is spliced before BIL. Every ingest is
+  validated into a `data_snapshots` row, and a failed snapshot blocks signals
+  and trading. Fama-French MKT, SMB and HML are built in-house from the same
+  data, so there is no extra egress and no publication lag.
+- **`polars`, `duckdb` and `numpy` join the hash-pinned runtime lock
+  (ADR-021).** No separate quant lock: `protect-lockfiles.py` allows installs
+  from the runtime and dev locks only. The API never imports Polars or DuckDB,
+  and nothing outside `server/quant_worker/` imports any of the three (except
+  `scripts/generate_profile_cutout.py`, an offline image tool that predates
+  Quant and imports NumPy on a developer machine only); fpdf2
+  loads NumPy as an optional accelerator whenever it is installed, so NumPy in
+  the API process through fpdf2 is accepted. No SciPy, no Zipline-Reloaded, and
+  VectorBT only offline (its sweeps are declared as trials).
+- **Broker and vendor keys live only in the worker's 0600 `EnvironmentFile`**,
+  never in the API `.env` or the database. No KMS envelope for one owner's paper
+  key; that is revisited before any live phase.
+
+### Rationale
+Hunter already built every platform piece this needs — a standalone staff page
+with its own CSP and build budget, a dedicated schema, a separate
+least-privilege worker, `SKIP LOCKED` job claiming, step-up auth and dark-launch
+flags — so Quant reuses each instead of inventing a second pattern. *Speed vs.
+maintenance:* an in-house target-weight engine costs a PR of tests and removes a
+heavy event-driven simulator whose dependency tree fights the hash-pinned lock.
+Keeping years of daily bars in Parquet keeps PostgreSQL to app state and
+results, and the worker's `MemoryMax`/`CPUQuota`/`Nice` keep a backtest from
+starving the API on the one EC2 host.
+
+### Consequences
+- Three new runtime dependencies (~100 MB of wheels) on the API host's
+  virtualenv, though the API imports none of them; an AST scan and a subprocess
+  test hold that boundary.
+- A second worker unit to operate: its own system user, `EnvironmentFile`,
+  database role (created by a DBA, as `hunter_worker` is) and a data directory
+  that needs a few GB.
+- A paid data subscription; the break-even capital is shown on the Overview.
+- Vendor details not yet confirmed (Sharadar column names and sign conventions,
+  delisting codes, closed-ETF coverage, the exchange field behind NYSE
+  breakpoints; Alpaca's fractional time-in-force and `client_order_id` reuse)
+  sit behind adapters with fixture tests until keys exist.
+- Paper P&L is never treated as evidence of edge and paper fills never calibrate
+  the cost table: at Sharpe 0.3–0.6, telling a dead strategy from an unlucky one
+  takes about three years.

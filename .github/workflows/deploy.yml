@@ -179,9 +179,10 @@ jobs:
     # rollback. The job budget is the sum, plus the few seconds of checkout
     # and setup:
     #   tip 1 + download 3 + verify 2 + snapshot 5 + backend 3 + frontend 3
-    #   + install/migrate 8 + restart 3 + health 5 + smoke 3 = 36,
-    #   then rollback 8 + confirm 3 = 47.
-    # Health is 5 because its probe loop alone can run 12 x (10 s + 5 s) = 3 min.
+    #   + install/migrate 8 + restart 3 + health 6 + smoke 3 = 37,
+    #   then rollback 8 + confirm 3 = 48.
+    # Health is 6 because its probe loop alone can run 12 x (10 s + 5 s) = 3 min,
+    # after up to a minute each for the Hunter and Quant worker checks.
     timeout-minutes: 50
 
     # Serialises deploys. Two merges in quick succession previously ran two
@@ -430,6 +431,13 @@ jobs:
           if [ -n "$(systemctl list-unit-files hunter-worker.service --no-legend 2>/dev/null)" ]; then
             sudo systemctl restart hunter-worker.service
           fi
+          # Quant's worker (ADR-035) is optional the same way. --no-block: it
+          # stops between jobs, so a stop can wait out a running backfill for the
+          # unit's TimeoutStopSec, and the site's deploy must not wait on that; a
+          # job cut short is failed on the next start (orphaned jobs).
+          if [ -n "$(systemctl list-unit-files quant-worker.service --no-legend 2>/dev/null)" ]; then
+            sudo systemctl restart --no-block quant-worker.service
+          fi
           REMOTE
 
       # A restart that returns 0 only means systemd accepted the unit, not that
@@ -437,7 +445,7 @@ jobs:
       # exits after systemd has already reported success, which used to leave
       # the site down behind a green checkmark.
       - name: Verify Deployment Health
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
           ssh "$EC2_USER@$EC2_HOST" bash -se <<'REMOTE'
           set -euo pipefail
@@ -472,6 +480,29 @@ jobs:
             else
               echo "::warning::hunter-worker.service is not staying active after restart; the site is unaffected"
               journalctl -u hunter-worker.service -n 40 --no-pager || true
+            fi
+          fi
+
+          # Quant's worker: warn only, like Hunter's. Its restart was queued with
+          # --no-block, so one still stopping behind a long job shows here as a
+          # warning; it comes up on its own once that job ends or is killed.
+          if [ -n "$(systemctl list-unit-files quant-worker.service --no-legend 2>/dev/null)" ]; then
+            quant_up=0
+            for _ in $(seq 1 15); do
+              if systemctl is-active --quiet quant-worker.service; then
+                sleep 2
+                if systemctl is-active --quiet quant-worker.service; then
+                  quant_up=1
+                  break
+                fi
+              fi
+              sleep 2
+            done
+            if [ "$quant_up" -eq 1 ]; then
+              echo "quant-worker.service is active"
+            else
+              echo "::warning::quant-worker.service is not staying active after restart; the site is unaffected"
+              journalctl -u quant-worker.service -n 40 --no-pager || true
             fi
           fi
           REMOTE
@@ -609,6 +640,9 @@ jobs:
           sudo systemctl restart httpd
           if [ -n "$(systemctl list-unit-files hunter-worker.service --no-legend 2>/dev/null)" ]; then
             sudo systemctl restart hunter-worker.service
+          fi
+          if [ -n "$(systemctl list-unit-files quant-worker.service --no-legend 2>/dev/null)" ]; then
+            sudo systemctl restart --no-block quant-worker.service
           fi
 
           if [ -f "$SNAP/alembic-revision" ]; then

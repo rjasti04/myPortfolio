@@ -19,6 +19,7 @@ each one is defending against.
 - [Supply chain](#supply-chain)
 - [Logging and privacy](#logging-and-privacy)
 - [Hunter](#hunter)
+- [Quant](#quant)
 - [Known limitations](#known-limitations)
 - [Checklist for changes](#checklist-for-changes)
 
@@ -1548,6 +1549,130 @@ says the same.
 
 ---
 
+## Quant
+
+Quant ([ADR-035](ADR.md)) is an admin-only research and paper-trading
+workspace. What exists today is the database layer and the worker; **no
+`/api/quant` route, no page and no broker client exist yet**, and
+`QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` are off and read by nothing
+until those land. When they do, every route takes router-level `require_admin`
+and answers 404 while `QUANT_ENABLED` is off, and anything that raises risk
+needs step-up (ADR-035).
+
+**The worker is a separate process.** `server/quant_worker/`
+(`quant-worker.service`) owns the numerics, the market data and every vendor
+call, under its own system user and the least-privilege `quant_worker` role;
+the API and the worker meet only in the `quant` schema. It holds no SMTP
+credential (alerts are `quant.alerts` rows the API emails), no JWT secret, no
+AWS credential and no Hunter key:
+
+- **Exit 78 on the API's secrets.** `guard.forbidden_credentials` refuses to
+  start, for every subcommand and before anything that touches the database is
+  imported, while `JWT_SECRET`, `SMTP_PASSWORD`, `HUNTER_JOB_SEARCH_API_KEY`,
+  `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_SECRET`,
+  any AWS credential variable or any `HUNTER_*KMS_KEY_ID` is set
+  (`docs/CONFIGURATION.md#the-quant-workers-environment`). It names the
+  variables, never their values.
+- **Its own `DATABASE_URL`.** Models import `server/db/database.py`, which builds
+  an engine from `DATABASE_URL` at import; the worker overwrites that variable
+  with `QUANT_DATABASE_URL` first, so the API's full-privilege URL can never
+  reach its ORM even if the environment held it.
+- **It refuses the wrong role.** At start the worker checks `current_user` is
+  `quant_worker` and that the role is a member of no other role (a membership
+  would let it `SET ROLE` out of the guards), holds none of `SUPERUSER`,
+  `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` (each lifts it past
+  the grants or the triggers), and has no `CREATE` on the database or on
+  schema `quant` or `public` (where it could shadow what a guard calls);
+  otherwise it exits 78. A
+  non-PostgreSQL URL exits 78 too.
+- **Import isolation, both ways.** The worker imports only the standard
+  library, SQLAlchemy, asyncpg, httpx, Polars, DuckDB, NumPy and a fixed list
+  of `server.db.*`, `server.models.quant` and `server.config.env` - never
+  `server.config.settings`, boto3, botocore or any API service. Nothing outside
+  `server/quant_worker/` imports Polars, DuckDB or NumPy, and the API process
+  loads neither Polars nor DuckDB (NumPy may arrive through fpdf2, accepted by
+  ADR-035). `tests/backend/quant/test_quant_worker_guard.py` holds this with an
+  AST scan and subprocess imports, and holds the worker to the variables in
+  `config.READS`.
+- **Secrets stay out of output.** The database URL and the vendor and broker
+  keys are `repr=False`. `jobs.error` stores only `<ExceptionType>: the job
+  failed; the worker log has the detail` (a `JobRejected` stores its fixed
+  sentence), and a snapshot issue `<Type>: <fixed sentence>` - never exception
+  text. The full error goes to the worker log only, with every configured
+  secret and any `api_key=`-style query credential redacted.
+- **One worker.** It takes `pg_try_advisory_lock` on a dedicated connection and
+  exits 75 if another holds it, raising a P1 alert; it re-checks the lock
+  before every claim and exits 69 if the connection was lost. The key is not
+  secret: any role that can connect can hold it and keep the worker in an
+  exit-75 restart loop. Accepted for PR 1, because it fails safe - nothing
+  runs twice, nothing runs at all ([Known limitations](#known-limitations)).
+
+**Database role.** `quant_worker` holds `USAGE` on `quant` only, nothing in
+`public` or `hunter`, no `CREATE`, column-level grants, and never `DELETE`,
+`TRUNCATE`, `REFERENCES` or `TRIGGER` (`server/db/quant_worker_grants.py`;
+the matrix is in `docs/DATABASE.md#the-quant_worker-role`). The owner's
+limits, risk thresholds, budgets, capital movements and versions are read-only
+to it, and no column naming an account is writable by it (its `jobs`,
+`alerts` and `risk_events` `INSERT`s are column lists). Three triggers bind
+only `quant_worker`: two `BEFORE UPDATE` let it pause a `shadow` or `paper`
+deployment and engage the kill switch, but never set any other status, release
+the switch or rewrite an engagement; one `BEFORE INSERT OR UPDATE` on `alerts`
+lets it raise and bump only `source = 'worker'` alerts, and raise them only
+under an `incident_key` starting `worker:`, so it cannot open an incident ahead
+of a key the API's alert watcher (PR 4) will use and then rewrite its detail;
+the watcher's own keys must therefore never start with `worker:`. Two more bind every
+role, the API included: a deployment version is immutable (its
+`offline_trials` never falls, `hindsight_selected` is never cleared) and its
+pre-registration write-once, and a pre-registered version is never deleted,
+nor its deployment by cascade. The functions are `SECURITY INVOKER` with a
+pinned `search_path`, owned by the migration role. `migration-check` runs
+`scripts/check_quant_worker_grants.py`, which asserts the privileges in both
+directions and proves each refusal under `SET ROLE quant_worker` in a
+rolled-back transaction.
+
+**Egress (the worker only).** The API makes no Quant request. The worker's
+fetcher (`server/quant_worker/data/fetch.py`) is https-only and refuses any
+host outside `ALLOWED_HOSTS`, redirects included:
+
+| Host | Why | Status |
+| :--- | :--- | :--- |
+| `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
+| The vendor's bulk-export download host | The export link the datatables API returns | Not yet confirmed, so `BULK_EXPORT_HOSTS` is empty and every such link is refused |
+| `paper-api.alpaca.markets` | Alpaca **paper** trading | PR 4; the host will be a code enum holding only the paper endpoint |
+
+Redirects are followed by hand and each hop is held to the same allowlist.
+The key never reaches the download host, a log line or an exception:
+`FetchError` carries the dataset and a status only, and the `httpx` and
+`httpcore` loggers are held at `WARNING` because `httpx` logs full URLs. Every
+request has a timeout and bounded retries, only port 443 is accepted,
+`Retry-After` is clamped (a non-finite value falls back to the default
+backoff), and free disk is checked - the expected size plus 1 GiB - before each
+download and extraction. Until the export host is confirmed
+and added to `BULK_EXPORT_HOSTS`, every real backfill or daily download is
+refused and ends in a `failed` snapshot.
+
+systemd filters by IP, not name, so the host allowlist lives in code. The unit
+holds the floor: `IPAddressDeny` covers instance metadata (`169.254.0.0/16`),
+loopback and every private range, and `IPAddressAllow` for the database host
+and resolver goes in an operator drop-in, so a host without it fails closed.
+
+**systemd hardening** (`server/quant_worker/deploy/quant-worker.service`):
+its own user, `EnvironmentFile=/etc/quant-worker/worker.env` (root-owned
+`0600`), `NoNewPrivileges`, an empty capability set, `ProtectSystem=strict`
+with only `/var/lib/quant` writable (`StateDirectoryMode=0700`),
+`ProtectHome=tmpfs` with only the code and virtualenv bound back read-only and
+`server/.env` made inaccessible, `PrivateTmp`, `PrivateDevices`, the kernel and
+`/proc` protections, `RestrictNamespaces`, `SystemCallFilter=@system-service`,
+`UMask=0077`, and `MemoryMax=2G`, `CPUQuota=100%`, `Nice=10` so a backtest
+cannot starve the API. `MemoryDenyWriteExecute` is deliberately not set:
+Polars' import-time CPU check needs a writable-then-executable page.
+
+**Keys.** The Nasdaq Data Link key, and from PR 4 the Alpaca paper keys, live
+only in the worker's `EnvironmentFile`, never in the API `.env` or the
+database; there is no KMS envelope for them (ADR-035).
+
+---
+
 ## Known limitations
 
 | Limitation | Impact | Path forward |
@@ -1582,6 +1707,8 @@ says the same.
 | Workday data entered in the portal cannot be recalled | Each stage is saved to the tenant (Save and Continue) before the adapter's `pre_click` check, so a refusal there, or a failed submit, leaves what was typed on the employer's side | No application is submitted before the final click, which is journaled first; the values entered are those the user's profile and saved answers supply |
 | The worker is trusted to report click outcomes truthfully | The database limits which values the worker may write (the click journal is append-only, and `submitted` is never its to write), not whether a click happened or what the page showed, and `complete_submission` takes a live lease and a locked document on its word, so a compromised worker can report a submission that never went out | Bounded to approved, scheduled applications under a live lease; the proof it reports is a fixed key set cut to length, and an unconfirmed outcome ends `submit_uncertain` for the user to settle |
 | The worker's isolation is proven only on the host | The egress block, the sandboxed launch and the unit's namespaces cannot be tested where the code is written | `python -m server.hunter_worker.spike --probe-egress` on the host after install (`docs/OPERATIONS.md`) |
+| The Quant worker's network floor is proven only on the host | The unit's `IPAddressDeny` and the operator's `IPAddressAllow` drop-in cannot be tested where the code is written, and systemd cannot filter by host name, so the vendor allowlist is enforced only in the worker's fetcher | Fails closed without the drop-in; the fetcher's allowlist and redirect refusal are unit-tested (`test_quant_ingest.py`) |
+| Anyone who can connect can stall the Quant worker | `ADVISORY_LOCK_KEY` is a constant, and any role that can connect to the database can take `pg_advisory_lock` on it, so the worker exits 75 and systemd restarts it into the same refusal, each time raising the P1 alert | Accepted for PR 1: it fails safe (nothing runs twice; nothing runs), and the P1 alert says so. Revisit if the database gains roles outside the owner's |
 | The broker is host-local and single-instance | Its Unix socket serves one worker on the API's host; a second API instance or a worker on another host cannot use it | Single host only, like the in-memory limiter (ADR-012) |
 | Workday automation is experimental | It drives a portal whose terms restrict automated access, its selectors model the public candidate UI and were never run against a live tenant, and the consent-text allowlist ships empty | Off unless the operator, the user and the account each opt in; every failure, CAPTCHA or unknown consent text stops it and returns the application |
 | Microsoft cannot revoke Hunter's token | Disconnecting Outlook deletes the sealed refresh token but the grant stays in Microsoft until the user removes the app there | The status says so; Gmail is revoked at Google |
@@ -1705,5 +1832,18 @@ Before merging anything that touches these areas:
 - [ ] **New export column or format?** Every text cell goes through
       `vault.csv_safe`, and the column list stays free of answers, credentials,
       vault or portal data and mail.
+- [ ] **Touching `server/quant_worker/`?** It must still import neither
+      `server.config.settings`, boto3, botocore nor an API service, read only
+      the variables in `config.READS`, and refuse the API's secrets with exit
+      78; nothing outside it imports Polars, DuckDB or NumPy, and the API loads
+      neither Polars nor DuckDB. `test_quant_worker_guard.py` holds all of it.
+      A new vendor or broker credential is a worker variable only, never in the
+      API's `.env`; a new outbound host is added to the fetcher's
+      `ALLOWED_HOSTS` and to the egress table above.
+- [ ] **New `quant` table or worker-written column?** Put the table in
+      `QUANT_GRANTS` or `FORBIDDEN` in `server/db/quant_worker_grants.py` and
+      ship a revision that grants or revokes the difference; a new status move
+      for the worker goes in the guard trigger in the same revision.
+      `scripts/check_quant_worker_grants.py` runs in CI.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.

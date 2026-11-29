@@ -46,6 +46,10 @@ active one; the default is the System key — the instance role plus
 `HUNTER_MODEL_ID` (ADR-030). Personal keys stay off unless
 `HUNTER_MODEL_KMS_KEY_ID` is set.
 
+**Quant** (admin-only, ADR-035) is a research and paper-trading worker
+(`server/quant_worker/`) over its own `quant` schema; PR 1 of 4 ships it dark —
+no route, no page, and `QUANT_ENABLED` / `QUANT_PAPER_TRADING_ENABLED` off.
+
 ---
 
 ## Table of contents
@@ -72,7 +76,7 @@ active one; the default is the System key — the instance role plus
 | :--- | :--- |
 | Frontend | HTML5, vanilla CSS (no preprocessor/framework), ES modules, CSS-painted static backdrop (plus 2D-canvas arcade games), service worker, Web App Manifest, DOMPurify, marked, self-hosted fonts |
 | Build | esbuild (bundling, minification, content hashing) via `scripts/build.mjs` |
-| Backend | FastAPI, Pydantic v2, SQLAlchemy 2 (async) + asyncpg, Alembic, boto3/Amazon Bedrock, structlog, aiokafka, aiosmtplib, httpx |
+| Backend | FastAPI, Pydantic v2, SQLAlchemy 2 (async) + asyncpg, Alembic, boto3/Amazon Bedrock, structlog, aiokafka, aiosmtplib, httpx; Polars, DuckDB and NumPy in the Quant worker only |
 | Auth | PyJWT (HS256), bcrypt, pyotp (TOTP), qrcode, Have I Been Pwned range API |
 | Database | PostgreSQL (SQLite + aiosqlite in the test harness) |
 | Tooling | Node.js test runner + jsdom, ESLint, Stylelint, Prettier, pytest, pytest-asyncio, pytest-cov, ruff |
@@ -127,8 +131,8 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 ├── server/                      # FastAPI service — see docs/BACKEND.md
 │   ├── main.py                  # App factory, middleware stack, dual-prefix router mounting
 │   ├── config/                  # env readers, settings, Bedrock clients + concurrency slots
-│   ├── db/database.py           # Async engine, session factory, declarative Base
-│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 31 tables)
+│   ├── db/                      # database.py (async engine, session factory, declarative Base), types.py, and the hunter/quant worker grant matrices
+│   ├── models/                  # SQLAlchemy ORM models (models/hunter/: the `hunter` schema, 31 tables; models/quant/: the `quant` schema, 27 tables)
 │   ├── schemas/                 # Pydantic request/response models (hunter*.py per Hunter area)
 │   ├── routes/                  # APIRouter definitions (hunter_*_routes.py: automation, network, prep, insights, language, sponsors, ai, ...)
 │   ├── controllers/             # Session, event and system handlers
@@ -137,18 +141,21 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
+│   ├── quant_worker/            # Quant's admin-only numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler
+│   │   ├── data/                # Sharadar ingest, Parquet lake, point-in-time helpers, snapshots, in-house Fama-French factors
+│   │   └── deploy/              # quant-worker.service
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (40 revisions, single head; head b4c5d6e7f8a9 clears foreign seeded narrative anchors)
+│   ├── alembic/                 # Migrations (41 revisions, single head; head c5d6e7f8a9b0 adds the `quant` schema)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
-│   ├── backend/                 # pytest suites (unit + integration)
+│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest and factors)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
 │   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
-├── scripts/                     # build.mjs, CSP hash check, docs drift check, font vendoring, image helpers, broker labs & SQL queries
+├── scripts/                     # build.mjs, CSP hash check, docs drift check, worker-grant checks, font vendoring, image helpers, broker labs & SQL queries
 │   ├── sqls/                    # Standalone operator SQL queries (activity.sql)
 │   └── tests/                   # Node suite for build caching, size budgets, CSP and vendored libs
 ├── docs/                        # Documentation set (see index below)
@@ -581,7 +588,8 @@ and **342 KiB JS / 60 KiB CSS** for Hunter's standalone bundle
 - a gitleaks secret scan of the checked-out tree (pull requests only; gitleaks 8.30.1 built with `go install` at a pinned version, configured by `.gitleaks.toml`)
 - frontend lint, test, build, CSP and the shipped-package audit
 - backend lint, `pip-audit` and pytest, on Python 3.11
-- migrations and `alembic check` drift detection against a real PostgreSQL
+- migrations and `alembic check` drift detection against a real PostgreSQL,
+  plus the `quant` schema and `quant_worker` grant assertions
 
 On a push to `main`, `.github/workflows/deploy.yml` skips the checks when the
 merged pull request's run already passed on this exact tree, and otherwise runs
@@ -612,6 +620,7 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | `check_csp_hashes.py` | Verify inline `<script>` bodies against the CSP hashes | stdlib only |
 | `check_agent_config.py` | Verify agent models, tool permissions, and vendored ECC skill boundaries in CI | stdlib only |
 | `check_docs.py` | Verify line counts, grep yields, and token estimates across documentation (invoked by `npm run check:docs`) | stdlib only |
+| `check_quant_worker_grants.py` | Verify the `quant_worker` role holds exactly the matrix in `server/db/quant_worker_grants.py`, and prove the guard triggers and the single-worker lock (CI `migration-check`) | asyncpg, a migrated PostgreSQL with the `quant_worker` role |
 | `check_ui_standards.py` | Verify modern UI templates and CSS/JS adhere to design-system rules | stdlib only |
 | `check_backdrop_traces.py` | Verify SVG backdrop path traces against canvas boundaries (invoked by `npm run check:traces`) | stdlib only |
 | `vendor_fonts.py` | Re-subset and re-vendor Plus Jakarta Sans + Sniglet + Font Awesome | `fonttools[woff]`, network, `@fortawesome/fontawesome-free` |
@@ -673,6 +682,20 @@ Then set the Hunter address in the extension's **Options** (the default is
 `https://rjasti.com`).
 
 **→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) ("Load the Hunter extension", "Import sponsor data")**
+
+### Quant operator steps
+
+The Quant worker runs as `quant-worker.service` from its own environment file
+(`QUANT_DATABASE_URL`, `QUANT_DATA_DIR`, `NASDAQ_DATA_LINK_API_KEY`, …), never
+the API's `.env`. One-shot ingests take the worker's advisory lock, so stop the
+service first.
+
+```bash
+python -m server.quant_worker                                  # the worker loop
+python -m server.quant_worker ingest --backfill | --daily | --tbill CSV
+```
+
+**→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md#set-up-the-quant-worker) (setup, backfill, exit codes) and [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) (the Quant worker's variables)**
 
 ---
 

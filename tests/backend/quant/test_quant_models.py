@@ -1,0 +1,301 @@
+"""R1: the `quant` schema's 27 tables, held to the shape the spec fixes.
+
+Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
+schema in CI, so these guard the real tables without a database. The revision
+itself is replayed against a recorder: CI runs the real upgrade -> downgrade
+-> upgrade on PostgreSQL.
+"""
+
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+import sqlalchemy as sa
+
+from server.db import quant_worker_grants as qg
+from server.db.schemas import HUNTER_SCHEMA, MANAGED_SCHEMAS, QUANT_SCHEMA, include_name
+from server.models import QUANT_MODELS, Base
+from server.models.quant import _base as qb
+
+REPO = Path(__file__).resolve().parents[3]
+REVISION = REPO / "server/alembic/versions/c5d6e7f8a9b0_quant.py"
+
+# Intent §13, exactly.
+QUANT_TABLES = {
+    "deployments", "deployment_versions", "deployment_limits", "deployment_risk", "global_limits",
+    "portfolio_risk_limits", "risk_budgets", "controls", "jobs", "data_snapshots", "backtest_runs",
+    "holdout_runs", "target_portfolios", "orders", "order_allocations", "fills", "fill_allocations",
+    "virtual_positions", "position_risk_state", "capital_movements", "risk_events", "alerts",
+    "kill_stats", "deployment_nav_daily", "account_nav_daily", "worker_heartbeats", "events",
+}
+
+# (table, CHECK name, column, value list, nullable) - every value-list CHECK.
+VALUE_CHECKS = [
+    ("deployments", "ck_quant_deployments_template", "template", qb.TEMPLATES, False),
+    ("deployments", "ck_quant_deployments_status", "status", qb.DEPLOYMENT_STATUSES, False),
+    ("deployments", "ck_quant_deployments_mode", "mode", qb.DEPLOYMENT_MODES, False),
+    ("deployments", "ck_quant_deployments_universe_kind", "universe_kind", qb.UNIVERSE_KINDS, False),
+    ("deployments", "ck_quant_deployments_paused_by", "paused_by", qb.ACTORS, True),
+    ("deployments", "ck_quant_deployments_stop_mode", "stop_mode", qb.STOP_MODES, True),
+    ("deployment_risk", "ck_quant_deployment_risk_trailing_stop_kind", "trailing_stop_kind",
+     qb.TRAILING_STOP_KINDS, True),
+    ("deployment_risk", "ck_quant_deployment_risk_stop_check", "stop_check", qb.STOP_CHECKS, False),
+    ("portfolio_risk_limits", "ck_quant_portfolio_risk_limits_key", "limit_key", qb.PORTFOLIO_LIMIT_KEYS, False),
+    ("controls", "ck_quant_controls_engaged_by", "engaged_by", qb.ACTORS, True),
+    ("capital_movements", "ck_quant_capital_movements_kind", "kind", qb.CAPITAL_MOVEMENT_KINDS, False),
+    ("jobs", "ck_quant_jobs_kind", "kind", qb.JOB_KINDS, False),
+    ("jobs", "ck_quant_jobs_status", "status", qb.JOB_STATUSES, False),
+    ("data_snapshots", "ck_quant_data_snapshots_kind", "kind", qb.SNAPSHOT_KINDS, False),
+    ("data_snapshots", "ck_quant_data_snapshots_status", "status", qb.SNAPSHOT_STATUSES, False),
+    ("backtest_runs", "ck_quant_backtest_runs_status", "status", qb.RUN_STATUSES, False),
+    ("backtest_runs", "ck_quant_backtest_runs_verdict", "verdict", qb.VALIDATION_VERDICTS, True),
+    ("kill_stats", "ck_quant_kill_stats_tier", "tier", qb.KILL_TIERS, False),
+    ("kill_stats", "ck_quant_kill_stats_action", "action", qb.KILL_ACTIONS, False),
+    ("orders", "ck_quant_orders_side", "side", qb.ORDER_SIDES, False),
+    ("orders", "ck_quant_orders_order_type", "order_type", qb.ORDER_TYPES, False),
+    ("orders", "ck_quant_orders_time_in_force", "time_in_force", qb.TIME_IN_FORCE, False),
+    ("orders", "ck_quant_orders_intent", "intent", qb.ORDER_INTENTS, False),
+    ("orders", "ck_quant_orders_status", "status", qb.ORDER_STATUSES, False),
+    ("fills", "ck_quant_fills_source", "source", qb.FILL_SOURCES, False),
+    ("fills", "ck_quant_fills_side", "side", qb.ORDER_SIDES, False),
+    ("risk_events", "ck_quant_risk_events_scope", "scope", qb.RISK_SCOPES, False),
+    ("risk_events", "ck_quant_risk_events_decision", "decision", qb.RISK_DECISIONS, True),
+    ("alerts", "ck_quant_alerts_severity", "severity", qb.ALERT_SEVERITIES, False),
+    ("alerts", "ck_quant_alerts_source", "source", qb.ALERT_SOURCES, False),
+]
+
+
+def _tables(schema):
+    return {t.name: t for t in Base.metadata.tables.values() if t.schema == schema}
+
+
+def _checks(table):
+    return {
+        c.name: str(c.sqltext)
+        for c in _tables(QUANT_SCHEMA)[table].constraints
+        if isinstance(c, sa.CheckConstraint)
+    }
+
+
+def test_every_model_in_quant_schema():
+    tables = _tables(QUANT_SCHEMA)
+    assert set(tables) == QUANT_TABLES
+    assert len(tables) == 27
+    for name in QUANT_TABLES:
+        assert f"{QUANT_SCHEMA}.{name}" in Base.metadata.tables, name
+    assert {model.__table__.name for model in QUANT_MODELS} == QUANT_TABLES
+    assert all(model.__table__.schema == QUANT_SCHEMA for model in QUANT_MODELS)
+    assert QUANT_SCHEMA in MANAGED_SCHEMAS
+    assert include_name(QUANT_SCHEMA, "schema", {}) is True
+
+
+def test_no_name_collision_with_public_or_hunter():
+    """The SQLite suite maps `quant` onto the main database, so a shared name
+    would be one table there. PostgreSQL would accept it and hide the bug."""
+    quant = set(_tables(QUANT_SCHEMA))
+    assert quant.isdisjoint(_tables(None))
+    assert quant.isdisjoint(_tables(HUNTER_SCHEMA))
+
+
+def test_index_and_constraint_names_are_unique_and_prefixed():
+    """Index names are per-schema in PostgreSQL but global in SQLite."""
+    names = []
+    for table in Base.metadata.tables.values():
+        names += [index.name for index in table.indexes]
+        names += [
+            constraint.name
+            for constraint in table.constraints
+            if constraint.name and not isinstance(constraint, sa.PrimaryKeyConstraint)
+        ]
+    assert sorted({name for name in names if names.count(name) > 1}) == []
+    for table in _tables(QUANT_SCHEMA).values():
+        for index in table.indexes:
+            assert index.name.startswith(("ix_quant_", "uq_quant_")), index.name
+        for constraint in table.constraints:
+            if isinstance(constraint, sa.PrimaryKeyConstraint):
+                continue
+            assert constraint.name, f"{table.name}: unnamed {type(constraint).__name__}"
+            prefix = {
+                sa.CheckConstraint: "ck_quant_",
+                sa.UniqueConstraint: "uq_quant_",
+                sa.ForeignKeyConstraint: "fk_quant_",
+            }[type(constraint)]
+            assert constraint.name.startswith(f"{prefix}{table.name}_"), constraint.name
+
+
+def test_no_serial_keys():
+    """No sequence, so the worker needs no sequence grant (quant_worker_grants)."""
+    for name, table in _tables(QUANT_SCHEMA).items():
+        assert table.autoincrement_column is None, name
+        for column in table.primary_key.columns:
+            assert column.server_default is None, (name, column.name)
+
+
+def test_every_check_value_list_is_its_module_constant():
+    seen = set()
+    for table, name, column, values, nullable in VALUE_CHECKS:
+        expected = qb.in_list(column, values)
+        if nullable:
+            expected = f"{column} IS NULL OR {expected}"
+        assert _checks(table)[name] == expected, name
+        seen.add(name)
+    # Every CHECK that spells out a value list is in the table above.
+    for table in QUANT_TABLES:
+        for name, text in _checks(table).items():
+            if " IN (" in text:
+                assert name in seen, name
+
+
+def test_job_priorities_follow_r6():
+    assert set(qb.JOB_PRIORITIES) == set(qb.JOB_KINDS)
+    order = sorted(qb.JOB_PRIORITIES, key=qb.JOB_PRIORITIES.get, reverse=True)
+    assert order[0] == "trading_cycle"
+    assert order[-1] == "sensitivity_grid"
+    assert qb.JOB_PRIORITIES["trading_cycle"] > qb.JOB_PRIORITIES["backtest"] > qb.JOB_PRIORITIES["sensitivity_grid"]
+    jobs = _tables(QUANT_SCHEMA)["jobs"]
+    queue = next(index for index in jobs.indexes if index.name == "ix_quant_jobs_queue")
+    assert [str(key) for key in queue.expressions] == ["priority DESC", "jobs.created_at"]
+    assert str(queue.dialect_options["postgresql"]["where"]) == "status = 'queued'"
+    assert str(queue.dialect_options["sqlite"]["where"]) == "status = 'queued'"
+
+
+def test_the_columns_later_steps_build_on():
+    tables = _tables(QUANT_SCHEMA)
+    assert {
+        "id", "kind", "priority", "status", "payload", "result", "error", "claimed_by", "claimed_at",
+        "started_at", "finished_at", "progress", "requested_by", "created_at", "updated_at",
+    } <= set(tables["jobs"].c.keys())
+    assert set(tables["worker_heartbeats"].primary_key.columns.keys()) == {"worker_id"}
+    assert {"beat_at", "started_at", "pid", "code_version", "current_job_id", "state"} <= set(
+        tables["worker_heartbeats"].c.keys()
+    )
+    assert {
+        "id", "kind", "session_date", "status", "checksum", "row_counts", "issues", "diff",
+        "previous_snapshot_id", "code_version", "created_at",
+    } <= set(tables["data_snapshots"].c.keys())
+    assert {
+        "kill_switch_engaged", "engaged_at", "engaged_by", "engaged_reason", "released_at", "released_by",
+    } <= set(tables["controls"].c.keys())
+    assert _checks("controls")["ck_quant_controls_singleton"] == "id = 1"
+    assert {"offline_trials", "preregistration", "preregistered_at", "config_hash"} <= set(
+        tables["deployment_versions"].c.keys()
+    )
+    # The worker must need nothing on `public`: the only FKs into it are owner
+    # authorship columns, nulled with the account.
+    for table in tables.values():
+        for fk in table.foreign_keys:
+            if fk.column.table.schema is None:
+                assert fk.column.table.name == "users" and fk.ondelete == "SET NULL", fk.parent
+                assert fk.parent.nullable, fk.parent
+
+
+def _revision_module():
+    spec = importlib.util.spec_from_file_location("quant_revision", REVISION)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class _Recorder:
+    def __init__(self, calls):
+        self._calls = calls
+
+    def get_context(self):
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self._calls.append((name, args, kwargs))
+
+
+def test_the_revision_round_trips():
+    """Upgrade then downgrade, recorded: the schema first, every table in
+    `quant` with the models' columns, the cyclic FK after both ends exist, the
+    controls row, the triggers and the guarded grants; the downgrade is the
+    reverse and drops the schema last."""
+    module = _revision_module()
+    calls = []
+    module.op = _Recorder(calls)
+
+    module.upgrade()
+    assert calls[0] == ("execute", ("CREATE SCHEMA IF NOT EXISTS quant",), {})
+    created = [(args[0], kwargs.get("schema")) for name, args, kwargs in calls if name == "create_table"]
+    assert {table for table, _ in created} == QUANT_TABLES and len(created) == 27
+    assert {schema for _, schema in created} == {"quant"}
+    models = _tables(QUANT_SCHEMA)
+    for name, args, _ in calls:
+        if name == "create_table":
+            columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
+            assert columns == set(models[args[0]].c.keys()), args[0]
+    names = [name for name, _, _ in calls]
+    tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
+    fk = names.index("create_foreign_key")
+    assert calls[fk][1][:3] == ("fk_quant_deployments_active_version", "deployments", "deployment_versions")
+    assert fk > [i for i, (name, args, _) in enumerate(calls) if name == "create_table"][
+        tables_in_order.index("deployment_versions")
+    ]
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert "INSERT INTO quant.controls (id, kill_switch_engaged) VALUES (1, false)" in executes
+    for (table, trigger), (function, events) in {**qg.GUARD_TRIGGERS, **qg.INTEGRITY_TRIGGERS}.items():
+        assert (
+            f"CREATE TRIGGER {trigger} BEFORE {qg.trigger_events(events)} ON quant.{table} "
+            f"FOR EACH ROW EXECUTE FUNCTION quant.{function}()"
+        ) in executes
+        assert any(f"CREATE OR REPLACE FUNCTION quant.{function}()" in sql for sql in executes), function
+    assert executes[-1] == qg.guarded_block(qg.grant_statements())
+
+    calls.clear()
+    module.downgrade()
+    names = [name for name, _, _ in calls]
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert executes[0] == qg.guarded_block(qg.revoke_statements())
+    assert executes[-1] == "DROP SCHEMA IF EXISTS quant"
+    dropped = {args[0] for name, args, _ in calls if name == "drop_table"}
+    assert dropped == QUANT_TABLES
+    assert names.index("drop_constraint") < names.index("drop_table")
+    for (table, trigger), (function, _) in {**qg.GUARD_TRIGGERS, **qg.INTEGRITY_TRIGGERS}.items():
+        assert f"DROP TRIGGER IF EXISTS {trigger} ON quant.{table}" in executes
+        assert f"DROP FUNCTION IF EXISTS quant.{function}()" in executes
+
+
+def test_the_revision_is_the_single_head():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config()
+    config.set_main_option("script_location", str(REPO / "server/alembic"))
+    script = ScriptDirectory.from_config(config)
+    assert script.get_heads() == ["c5d6e7f8a9b0"]
+    assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"
+
+
+def test_the_triggers_bind_who_they_should():
+    """The worker guards bind `quant_worker` alone; the version guard binds
+    every role, so it must not carry the role test. None is SECURITY DEFINER,
+    and every function pins its search_path."""
+    module = _revision_module()
+    worker_guards = (module.DEPLOYMENT_GUARD, module.CONTROLS_GUARD, module.ALERT_GUARD)
+    integrity_guards = (module.VERSION_GUARD, module.VERSION_DELETE_GUARD)
+    for sql in worker_guards:
+        assert "current_user <> 'quant_worker'" in sql
+    for sql in integrity_guards:
+        assert "current_user" not in sql
+    for sql in worker_guards + integrity_guards:
+        assert "SET search_path = pg_catalog, pg_temp" in sql
+        assert "SECURITY DEFINER" not in sql.upper()
+        assert "ERRCODE = '42501'" in sql
+    assert len(module.TRIGGERS) == len(worker_guards + integrity_guards)
+    # Research integrity: trials never fall, hindsight never clears, a pre-registered version stays.
+    assert "NEW.offline_trials < OLD.offline_trials" in module.VERSION_GUARD
+    assert "OLD.hindsight_selected AND NOT NEW.hindsight_selected" in module.VERSION_GUARD
+    assert "OLD.preregistration IS NOT NULL" in module.VERSION_DELETE_GUARD
+    assert "RETURN OLD;" in module.VERSION_DELETE_GUARD
+    # Alerts: the worker raises its own and bumps only its own.
+    assert "NEW.source IS DISTINCT FROM 'worker'" in module.ALERT_GUARD
+    assert "OLD.source IS DISTINCT FROM 'worker' OR NEW.source IS DISTINCT FROM OLD.source" in module.ALERT_GUARD
+    # ...and only under its own key namespace, which the API's watcher never uses.
+    assert "NEW.incident_key NOT LIKE 'worker:%'" in module.ALERT_GUARD
+    source = REVISION.read_text(encoding="utf-8")
+    assert "CREATE ROLE" not in source
+    # The status guard names exactly the pause move the constants allow.
+    assert f"NEW.status <> '{qb.WORKER_PAUSE_STATUS}'" in module.DEPLOYMENT_GUARD
+    assert "OLD.status NOT IN (" + ", ".join(f"'{s}'" for s in qb.WORKER_PAUSABLE_STATUSES) + ")" in module.DEPLOYMENT_GUARD

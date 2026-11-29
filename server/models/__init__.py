@@ -21,6 +21,7 @@ from server.models.site_theme import SiteTheme, SiteThemePreset
 from server.models.contact_message import ContactMessage
 from server.models.recovery_code import UserRecoveryCode
 from server.models.hunter import HUNTER_MODELS
+from server.models.quant import QUANT_MODELS
 
 __all__ = [
     "Base",
@@ -38,4 +39,5 @@ __all__ = [
     "ContactMessage",
     "UserRecoveryCode",
     "HUNTER_MODELS",
+    "QUANT_MODELS",
 ]

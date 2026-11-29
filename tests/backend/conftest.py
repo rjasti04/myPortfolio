@@ -18,7 +18,7 @@ from server.main import app
 import os
 from server.auth import security
 from server.db.database import Base, get_db
-from server.db.schemas import HUNTER_SCHEMA
+from server.db.schemas import HUNTER_SCHEMA, QUANT_SCHEMA
 
 # bcrypt at cost 4 (its floor) for the test process only: at the production cost
 # of 12 every registration, login and reuse check burned ~250 ms of CPU, which is
@@ -32,16 +32,17 @@ DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:?cach
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 if IS_SQLITE:
-    # SQLite has no schemas, so Hunter's `hunter.*` tables are mapped onto the
-    # main database - DDL and queries alike. Table and index names are unique
-    # across both schemas for exactly this reason (test_hunter_schema.py). The
-    # PostgreSQL path below keeps the real schema.
+    # SQLite has no schemas, so Hunter's `hunter.*` and Quant's `quant.*`
+    # tables are mapped onto the main database - DDL and queries alike. Table
+    # and index names are unique across all three schemas for exactly this
+    # reason (test_hunter_schema.py, tests/backend/quant/test_quant_models.py).
+    # The PostgreSQL path below keeps the real schemas.
     engine = create_async_engine(
         DATABASE_URL,
         echo=False,
         connect_args={"check_same_thread": False},
         poolclass=StaticPool
-    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None})
+    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None, QUANT_SCHEMA: None})
 else:
     engine = create_async_engine(DATABASE_URL, echo=False, poolclass=NullPool)
 
@@ -67,6 +68,7 @@ async def setup_db():
     async with engine.begin() as conn:
         if not IS_SQLITE:
             await conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {HUNTER_SCHEMA}"))
+            await conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {QUANT_SCHEMA}"))
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
