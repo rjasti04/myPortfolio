@@ -1586,8 +1586,8 @@ AWS credential and no Hunter key:
   otherwise it exits 78. A
   non-PostgreSQL URL exits 78 too.
 - **Import isolation, both ways.** The worker imports only the standard
-  library, SQLAlchemy, asyncpg, httpx, Polars, DuckDB, NumPy and a fixed list
-  of `server.db.*`, `server.models.quant` and `server.config.env` - never
+  library, SQLAlchemy, asyncpg, httpx, Polars, DuckDB, NumPy, Pydantic (the
+  strategy templates' parameter schemas) and a fixed list of `server.db.*`, `server.models.quant` and `server.config.env` - never
   `server.config.settings`, boto3, botocore or any API service. Nothing outside
   `server/quant_worker/` imports Polars, DuckDB or NumPy, and the API process
   loads neither Polars nor DuckDB (NumPy may arrive through fpdf2, accepted by
@@ -1604,7 +1604,7 @@ AWS credential and no Hunter key:
   exits 75 if another holds it, raising a P1 alert; it re-checks the lock
   before every claim and exits 69 if the connection was lost. The key is not
   secret: any role that can connect can hold it and keep the worker in an
-  exit-75 restart loop. Accepted for PR 1, because it fails safe - nothing
+  exit-75 restart loop. Accepted, because it fails safe - nothing
   runs twice, nothing runs at all ([Known limitations](#known-limitations)).
 
 **Database role.** `quant_worker` holds `USAGE` on `quant` only, nothing in
@@ -1708,7 +1708,7 @@ database; there is no KMS envelope for them (ADR-035).
 | The worker is trusted to report click outcomes truthfully | The database limits which values the worker may write (the click journal is append-only, and `submitted` is never its to write), not whether a click happened or what the page showed, and `complete_submission` takes a live lease and a locked document on its word, so a compromised worker can report a submission that never went out | Bounded to approved, scheduled applications under a live lease; the proof it reports is a fixed key set cut to length, and an unconfirmed outcome ends `submit_uncertain` for the user to settle |
 | The worker's isolation is proven only on the host | The egress block, the sandboxed launch and the unit's namespaces cannot be tested where the code is written | `python -m server.hunter_worker.spike --probe-egress` on the host after install (`docs/OPERATIONS.md`) |
 | The Quant worker's network floor is proven only on the host | The unit's `IPAddressDeny` and the operator's `IPAddressAllow` drop-in cannot be tested where the code is written, and systemd cannot filter by host name, so the vendor allowlist is enforced only in the worker's fetcher | Fails closed without the drop-in; the fetcher's allowlist and redirect refusal are unit-tested (`test_quant_ingest.py`) |
-| Anyone who can connect can stall the Quant worker | `ADVISORY_LOCK_KEY` is a constant, and any role that can connect to the database can take `pg_advisory_lock` on it, so the worker exits 75 and systemd restarts it into the same refusal, each time raising the P1 alert | Accepted for PR 1: it fails safe (nothing runs twice; nothing runs), and the P1 alert says so. Revisit if the database gains roles outside the owner's |
+| Anyone who can connect can stall the Quant worker | `ADVISORY_LOCK_KEY` is a constant, and any role that can connect to the database can take `pg_advisory_lock` on it, so the worker exits 75 and systemd restarts it into the same refusal, each time raising the P1 alert | Accepted: it fails safe (nothing runs twice; nothing runs), and the P1 alert says so. Revisit if the database gains roles outside the owner's |
 | The broker is host-local and single-instance | Its Unix socket serves one worker on the API's host; a second API instance or a worker on another host cannot use it | Single host only, like the in-memory limiter (ADR-012) |
 | Workday automation is experimental | It drives a portal whose terms restrict automated access, its selectors model the public candidate UI and were never run against a live tenant, and the consent-text allowlist ships empty | Off unless the operator, the user and the account each opt in; every failure, CAPTCHA or unknown consent text stops it and returns the application |
 | Microsoft cannot revoke Hunter's token | Disconnecting Outlook deletes the sealed refresh token but the grant stays in Microsoft until the user removes the app there | The status says so; Gmail is revoked at Google |

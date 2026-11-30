@@ -8,8 +8,11 @@ before any model is imported.
 
 `run` (the default) is the worker loop: role check -> advisory lock ->
 heartbeat task -> per poll: scheduler tick, claim the next job among the kinds
-with a handler, run it, record it. Kinds without a handler stay queued. SIGTERM
-and SIGINT stop it between jobs. `ingest` is the operator's one-shot ingest
+with a handler, run it, record it. Kinds without a handler stay queued; a
+handler that has put its own job back in the queue (a pre-empted sensitivity
+grid, `engine/research.py`) returns `{"yielded": True, ...}` and nothing is
+recorded - the job resumes on its next claim. SIGTERM and SIGINT stop it
+between jobs. `ingest` is the operator's one-shot ingest
 (backfill, daily, T-bill CSV); it takes the same lock, so stop the service first.
 
 Exit codes are in `guard.py`.
@@ -35,6 +38,8 @@ _QUERY_SECRET = re.compile(r"(?i)\b(api_key|apikey|key_id|secret[a-z_]*|token|pa
 Handler = Callable[[object], Awaitable[Optional[dict]]]
 # What `jobs.error` says after the exception's type, for anything but a JobRejected.
 JOB_FAILED_DETAIL = "the job failed; the worker log has the detail"
+# A handler's result with this key set to True: the handler requeued its own job (pre-emption).
+YIELDED = "yielded"
 
 
 def _utcnow() -> datetime:
@@ -50,7 +55,8 @@ def redact(message: str, secrets: tuple[str, ...] = ()) -> str:
 
 
 def default_handlers(cfg: config.WorkerConfig, factory) -> dict[str, Handler]:
-    """The job kinds this build can run. PR 1: `ingest` only."""
+    """The job kinds this build can run: `ingest` (PR 1), `backtest` and `sensitivity_grid`
+    (PR 2). `trading_cycle` and `monitoring` have no handler until PR 4, so they stay queued."""
 
     async def ingest_job(job) -> Optional[dict]:
         # Lazy: the data layer (and Polars with it) loads only when a job needs it.
@@ -61,7 +67,22 @@ def default_handlers(cfg: config.WorkerConfig, factory) -> dict[str, Handler]:
             code_version=VERSION,
         )
 
-    return {"ingest": ingest_job}
+    async def backtest_job(job) -> Optional[dict]:
+        # Lazy, like the data layer: the engine loads only when a research job runs.
+        from server.quant_worker.engine import research
+
+        return await research.run_backtest_job(
+            job.payload or {}, data_dir=cfg.data_dir, session_factory=factory, code_version=VERSION, job_id=job.id,
+        )
+
+    async def sensitivity_job(job) -> Optional[dict]:
+        from server.quant_worker.engine import research
+
+        return await research.run_sensitivity_job(
+            job.payload or {}, data_dir=cfg.data_dir, session_factory=factory, job_id=job.id,
+        )
+
+    return {"ingest": ingest_job, "backtest": backtest_job, "sensitivity_grid": sensitivity_job}
 
 
 async def _sleep(stop: asyncio.Event, seconds: float) -> None:
@@ -90,6 +111,10 @@ async def _execute(cfg, factory, handler: Handler, job, status, clock) -> None:
         error = redact(f"{type(exc).__name__}: {detail}", cfg.secrets)
     finally:
         status.clear()
+    if error is None and isinstance(result, dict) and result.get(YIELDED) is True:
+        # The handler put the job back in the queue itself, finished work saved: nothing to record.
+        logger.info("quant_worker_job_yielded job=%s kind=%s", job.id, job.kind)
+        return
     try:
         async with factory() as session:
             await jobs.finish(session, job, result=result, error=error, now=clock())

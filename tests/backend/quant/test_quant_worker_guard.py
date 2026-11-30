@@ -25,7 +25,8 @@ NUMERICS = ("numpy", "polars", "duckdb")
 SQLITE = "sqlite+aiosqlite:///:memory:"
 
 # R4: what `server/quant_worker/**` may import, besides the standard library.
-ALLOWED_THIRD_PARTY = ("sqlalchemy", "asyncpg", "httpx", "polars", "duckdb", "numpy")
+# pydantic: the templates' parameter schemas (R17); it loads neither settings nor boto3.
+ALLOWED_THIRD_PARTY = ("sqlalchemy", "asyncpg", "httpx", "polars", "duckdb", "numpy", "pydantic")
 ALLOWED_SERVER_MODULES = (
     "server.db.database", "server.db.schemas", "server.db.types", "server.db.quant_worker_grants",
     "server.config.env",

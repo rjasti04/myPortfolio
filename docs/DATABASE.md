@@ -606,11 +606,11 @@ Shared shape:
 | `risk_budgets` | The owner's scale-down override of a deployment's risk budget | Read |
 | `controls` | The kill switch (one row): engage and release columns | Read; update the engage columns |
 | `capital_movements` | A signed capital move into or out of a deployment's sub-ledger | Read |
-| `jobs` | The worker queue: `kind`, `priority`, `status`, `payload`, `dedupe_key`, claim, progress, `result`, `error` | Append and advance |
+| `jobs` | The worker queue: `kind`, `priority`, `status`, `payload`, `dedupe_key`, claim, progress, `result`, `error`. A pre-empted `sensitivity_grid` sets its own row back to `queued` (clearing the claim, within `JOB_UPDATE_COLUMNS`) and keeps its `created_at` | Append and advance |
 | `worker_heartbeats` | One row per worker id, upserted every minute | Append and advance |
 | `data_snapshots` | One ingest's validation result (`passed`/`failed`); the latest gates signals | Append |
-| `backtest_runs` | One backtest of one version on one snapshot: metrics, weekly series, gates, verdict | Append and advance |
-| `holdout_runs` | A version's one run on the locked holdout | Append |
+| `backtest_runs` | One backtest of one version on one snapshot: metrics, weekly series, gates, verdict. The `backtest` job inserts it `running` (one per member version for a combined run) and fills metrics, the weekly series, diagnostics and provisional gates within `BACKTEST_UPDATE_COLUMNS`; its `sensitivity_grid` later adds the grid summary, final gates and the verdict | Append and advance |
+| `holdout_runs` | A version's one run on the locked holdout, inserted once by a `holdout` backtest job (a second is refused) | Append |
 | `kill_stats` | A monthly kill-criteria statistic for a version | Append |
 | `events` | The append-only operations log | Append |
 | `target_portfolios` | One deployment's target weights for one cycle | Append |

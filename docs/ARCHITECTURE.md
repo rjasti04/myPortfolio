@@ -90,9 +90,14 @@ only in `quant`: the worker drains `quant.jobs` (claimed `FOR UPDATE SKIP
 LOCKED` by priority), writes `worker_heartbeats` and raises `alerts`, which the
 API emails. Market data is not in PostgreSQL: Sharadar's point-in-time datasets
 are a versioned Parquet lake under `QUANT_DATA_DIR` that only the worker reads,
-gated by one validated `data_snapshots` row per ingest. A PostgreSQL advisory
-lock keeps it to one instance. No Quant route or page exists yet; its only
-egress is `data.nasdaq.com`.
+gated by one validated `data_snapshots` row per ingest. On that lake it runs
+the research jobs: a `backtest` (pinned to one passed snapshot, refused without
+a pre-registration, the last 756 sessions hidden until the version's one-time
+holdout) writes `backtest_runs` and `holdout_runs`, and the `sensitivity_grid`
+that follows every single run goes at the lowest priority and yields to any
+higher-priority job. A PostgreSQL advisory lock keeps it to one instance. No
+Quant route or page exists yet, so nothing queues a research job until PR 3's
+API; its only egress is `data.nasdaq.com`.
 
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
@@ -193,7 +198,7 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |
 | `alembic/` | Eighteen migrations, single head; `env.py` loads `.env` and reads only `DATABASE_URL` |
 | `hunter_worker/` | Hunter's browser worker, a separate process rather than a layer of the API: the claim and lease loop, headless Chromium behind a request guard, one adapter per form vendor, and the broker client. It may import only the standard library, SQLAlchemy and asyncpg, Playwright, `db.database`, `models.hunter`, `config.env` and four standard-library-only `services/hunter` modules. `deploy/` holds its systemd unit and a Podman fallback |
-| `quant_worker/` | Quant's research and paper-trading worker, a separate process: the guard, its own configuration, the role check and advisory lock, the job queue and heartbeat, the scheduler, and `data/` (the Sharadar fetcher, the Parquet lake, point-in-time helpers, snapshot validation, in-house factors, the ingest CLI). The only importer of Polars, DuckDB and NumPy. `deploy/` holds its systemd unit |
+| `quant_worker/` | Quant's research and paper-trading worker, a separate process: the guard, its own configuration, the role check and advisory lock, the job queue and heartbeat, the scheduler, and `data/` (the Sharadar fetcher, the Parquet lake, point-in-time helpers, snapshot validation, in-house factors, the ingest CLI), `catalog/` (the six strategy templates, their parameter schemas and the pre-registration), `engine/` (the panel builder, cost table, fills, simulator, B2 metrics, the `validation/` protocol and the `backtest` and `sensitivity_grid` jobs), `alloc/` (the dollar limits, §10 thresholds and risk budgets the simulator shares with PR 4's live cycle) and `monitor/` (A7's kill-criteria statistics). The only importer of Polars, DuckDB and NumPy. `deploy/` holds its systemd unit |
 
 **→ Package-by-package detail: [`BACKEND.md`](BACKEND.md)**
 

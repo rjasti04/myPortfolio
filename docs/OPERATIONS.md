@@ -1963,6 +1963,26 @@ the previous passed snapshot (`previous_snapshot_id`): row-count changes and
 the vendor's corrections per dataset. A failed snapshot's lake version is the
 base unchanged, so fix the cause and run the ingest again.
 
+**Research jobs.** The loop also runs `backtest` and `sensitivity_grid` jobs
+when they are queued; nothing queues them until PR 3's API, so on a host today
+they appear only if someone inserts one. A backtest is pinned to one passed
+snapshot (the one it names, else the latest) and reads that snapshot's lake
+version, so a backtest pinned to a snapshot whose version has been pruned (only
+the newest `KEEP_VERSIONS`, five, are kept) is refused with "the data
+snapshot's lake version has been pruned"; so is a version without a
+pre-registration or a max-drawdown limit, and a second holdout. Refusals land
+in `jobs.error` as a fixed sentence; everything else goes to the worker log.
+Every `single` backtest queues its own `sensitivity_grid`, the lowest-priority
+kind and the longest: before each grid point it checks for a higher-priority
+job and, if one is waiting, puts its own row back to `queued` and lets it run,
+then resumes where it stopped. Finished points are scratch files under
+`<QUANT_DATA_DIR>/research/grid/<run id>/` (one `.npy` of daily returns per
+configuration), removed when the grid completes. A grid
+cut short by a stop is failed at the next start like any orphan and leaves its
+directory behind; a grid queued again for the same run resumes from it, and
+otherwise it is safe to delete. Count these directories in the disk budget
+alongside the lake.
+
 **Exit codes.** `journalctl -u quant-worker.service -n 60` shows why it stopped;
 `systemctl show quant-worker -p ExecMainStatus` gives the code.
 

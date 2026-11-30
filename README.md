@@ -47,8 +47,9 @@ active one; the default is the System key — the instance role plus
 `HUNTER_MODEL_KMS_KEY_ID` is set.
 
 **Quant** (admin-only, ADR-035) is a research and paper-trading worker
-(`server/quant_worker/`) over its own `quant` schema; PR 1 of 4 ships it dark —
-no route, no page, and `QUANT_ENABLED` / `QUANT_PAPER_TRADING_ENABLED` off.
+(`server/quant_worker/`) over its own `quant` schema; PRs 1–2 of 4 (the data
+layer; the strategy catalog, backtest engine and validation protocol) ship it
+dark — no route, no page, and `QUANT_ENABLED` / `QUANT_PAPER_TRADING_ENABLED` off.
 
 ---
 
@@ -141,8 +142,13 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
-│   ├── quant_worker/            # Quant's admin-only numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler
+│   ├── quant_worker/            # Quant's admin-only numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler; runs ingest, backtest and sensitivity_grid jobs
 │   │   ├── data/                # Sharadar ingest, Parquet lake, point-in-time helpers, snapshots, in-house Fama-French factors
+│   │   ├── catalog/             # Six strategy templates, their Pydantic parameter schemas, write-once pre-registration, A0 primitives
+│   │   ├── engine/              # Panel builder, cost table, fills, simulator (incl. combined netted runs), B2 metrics, research.py (the backtest and sensitivity_grid jobs)
+│   │   │   └── validation/      # PBO, bootstrap, sensitivity grid, gates/verdict, placebos, robustness, benchmarks, walk-forward, protocol
+│   │   ├── alloc/               # Dollar limits, §10 thresholds, risk budgets (shared with PR 4's live cycle)
+│   │   ├── monitor/             # A7 kill-criteria statistics
 │   │   └── deploy/              # quant-worker.service
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
@@ -150,7 +156,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── alembic/                 # Migrations (41 revisions, single head; head c5d6e7f8a9b0 adds the `quant` schema)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
-│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest and factors)
+│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor and research)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
 │   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/

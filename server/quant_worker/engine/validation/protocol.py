@@ -1,0 +1,306 @@
+"""The validation protocol: one backtest through every B2 section, then the B3 grid (intent §7, B2, B3).
+
+Pure computation (no I/O); `engine/research.py` wraps it in jobs.
+
+**`run_backtest`** - the backtest job's half:
+
+1. the main simulation of the version on the visible window (the research job
+   builds the panel so the hidden holdout is not in it, R38);
+2. benchmarks (`benchmarks.py`, R39) - which also supply the equity, 60/40,
+   template and four-factor inputs - and `metrics.diagnostics(...)` with the
+   cash series, the panel's closes (signal diagnostics), the asset classes and
+   the trial family's N and trial-Sharpe variance (DSR, R29/R30);
+3. walk-forward (`walkforward.py`), robustness (`robustness.py`, R34) and
+   placebos (`placebos.py`, R33) - the last two skipped with `full=False`
+   (the `walk_forward` job mode);
+4. `gates.evaluate` with the thresholds of the version's pre-registration
+   (R37): the sensitivity and PBO gates fail here because their inputs do
+   not exist yet - the stored gate results are provisional and the verdict is
+   left for the grid.
+
+**The grid** - the sensitivity job's half, in resumable pieces: `grid_plan`
+(`sensitivity.build_grid` around the version's parameters), `run_point` (one
+distinct configuration's daily net returns), then `finish_sensitivity`: the
+plateau reading (`sensitivity.evaluate_plateau` with the pre-registered
+plateau thresholds) as `diagnostics["sensitivity"]`, PBO by CSCV over the
+grid's (T × configs) matrix of daily net excess returns as
+`diagnostics["pbo"]` (`PboResult.as_dict()`), the final `gates.evaluate` and
+`gates.verdict`. `run_sensitivity` runs the whole grid in one call.
+
+Work is shared where it can be: every point of a grid runs on the same `Panel`
+object, so the causal arrays the simulator and the templates memoise (marks,
+returns, σ*, rule raws, month ends) are computed once; points that land on the
+same parameters and settings share one `config_key` and run once
+(`SensitivityGrid.configs()`); the robustness and placebo runs reuse the main
+run wherever a stress equals it.
+
+Job-scale defaults are the intent's numbers (`JOB_SETTINGS`: 10,000 bootstrap
+paths, 1,000 random-signal portfolios, 200 subsamples, 200 joint draws);
+tests pass a smaller `ProtocolSettings`. Every diagnostics value is plain JSON
+(`metrics.jsonable`).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Optional
+
+import numpy as np
+
+from server.quant_worker.catalog import registry
+from server.quant_worker.catalog.context import Panel
+from server.quant_worker.catalog.preregistration import Preregistration
+from server.quant_worker.engine import metrics
+from server.quant_worker.engine.result import SimResult
+from server.quant_worker.engine.simulator import DeploymentConfig, simulate
+from server.quant_worker.engine.validation import benchmarks, gates, pbo, placebos, robustness, sensitivity, walkforward
+
+
+@dataclass(frozen=True)
+class ProtocolSettings:
+    bootstrap_paths: int = 10_000
+    mean_block: int = 20
+    random_portfolios: int = placebos.N_PORTFOLIOS
+    placebo_block: int = placebos.BLOCK
+    lags: tuple[int, ...] = robustness.LAGS
+    cost_multipliers: tuple[float, ...] = robustness.COST_MULTIPLIERS
+    fundamentals_lags: tuple[int, ...] = robustness.FUNDAMENTALS_LAGS
+    subsample_draws: int = robustness.SUBSAMPLE_DRAWS
+    subsample_fraction: float = robustness.SUBSAMPLE_FRACTION
+    walkforward_warmup: int = walkforward.WARMUP_SESSIONS
+    walkforward_test: int = walkforward.TEST_SESSIONS
+    n_joint: int = sensitivity.JOINT_DRAWS
+    pbo_blocks: int = pbo.DEFAULT_BLOCKS
+    seed: int = 0
+
+
+JOB_SETTINGS = ProtocolSettings()
+
+
+@dataclass(frozen=True)
+class FamilyTrials:
+    """The DSR inputs from the version's trial family (R30; `research.family_trials`)."""
+
+    n_trials: int = 1
+    trial_sharpe_variance: Optional[float] = None
+    family_key: Optional[str] = None
+    detail: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ProtocolResult:
+    result: SimResult
+    diagnostics: dict[str, Any]
+    metrics: dict[str, Any]
+    weekly_series: dict[str, Any]
+    gate_results: list[dict[str, Any]]
+    thresholds: gates.GateThresholds
+    family: str
+
+
+@dataclass
+class SensitivityOutcome:
+    sensitivity: dict[str, Any]  # evaluate_plateau's output (also diagnostics["sensitivity"])
+    pbo: dict[str, Any]
+    diagnostics: dict[str, Any]
+    gate_results: list[dict[str, Any]]
+    verdict: str
+    grid: dict[str, Any]  # what `backtest_runs.sensitivity` stores
+
+
+# --- inputs -----------------------------------------------------------------------------------
+
+
+def thresholds_from(preregistration: Any) -> gates.GateThresholds:
+    """Gate thresholds from a pre-registration (model or stored JSON), or the defaults."""
+    if preregistration is None:
+        return gates.GateThresholds()
+    if isinstance(preregistration, gates.GateThresholds):
+        return preregistration
+    if not isinstance(preregistration, Preregistration):
+        preregistration = Preregistration.model_validate(dict(preregistration))
+    return gates.GateThresholds.from_preregistration(preregistration.gate_values())
+
+
+def published_sharpe_from(preregistration: Any) -> Optional[float]:
+    """The literature Sharpe a pre-registration states (§7's prior: the PSR against 50% of it), or None."""
+    if preregistration is None or isinstance(preregistration, gates.GateThresholds):
+        return None
+    if isinstance(preregistration, Mapping):
+        value = preregistration.get("published_sharpe")
+    else:
+        value = getattr(preregistration, "published_sharpe", None)
+    return float(value) if value is not None else None
+
+
+def trading_start(panel: Panel, template: str, params: Optional[Mapping[str, Any]] = None) -> int:
+    """The first signal day at or after the template's warm-up (`TemplateSpec.warmup_sessions`):
+    the research runs start there, so the months before any position can exist do not
+    dilute the statistics. Raises ValueError when the panel is shorter than that."""
+    spec = registry.spec(template)
+    model = registry.validate_params(template, params)
+    days = np.asarray(registry.strategy(template).signal_days(panel, model), dtype=np.int64)
+    days = days[(days >= spec.warmup_sessions - 1) & (days < panel.n_sessions - 1)]
+    if days.size == 0:
+        raise ValueError("the panel is shorter than the template's warm-up")
+    return int(days[0])
+
+
+def window(panel: Panel, config: DeploymentConfig) -> tuple[int, int]:
+    return config.start, config.end if config.end is not None else panel.n_sessions - 1
+
+
+def weekly_series(result: SimResult) -> dict[str, Any]:
+    """NAV, frictionless NAV and drawdown at each week's last session (charts)."""
+    days = np.asarray(result.sessions).astype("datetime64[D]")
+    week = (days - np.datetime64("1970-01-05")).astype(np.int64) // 7  # Monday-based weeks
+    last = np.r_[np.nonzero(week[1:] != week[:-1])[0], days.size - 1] if days.size else np.array([], dtype=int)
+    nav = np.asarray(result.nav, dtype=float)
+    dd = metrics.drawdown_series(nav)
+    return metrics.jsonable({
+        "dates": [str(d) for d in days[last]], "nav": nav[last], "frictionless_nav": np.asarray(result.frictionless_nav)[last],
+        "drawdown": dd[last] if dd.size else [],
+    })
+
+
+def summary_metrics(result: SimResult, diagnostics: Mapping[str, Any], config_hash: Optional[str]) -> dict[str, Any]:
+    """The headline numbers `backtest_runs.metrics` stores (the full table is the diagnostics)."""
+    g = metrics.get_path
+    nav = np.asarray(result.nav, dtype=float)
+    return metrics.jsonable({
+        "config_hash": config_hash,
+        "start": g(diagnostics, "start"), "end": g(diagnostics, "end"), "n_sessions": g(diagnostics, "n_sessions"),
+        "sharpe": g(diagnostics, "return_risk.sharpe"), "cagr": g(diagnostics, "return_risk.cagr"),
+        "vol": g(diagnostics, "return_risk.vol"), "sortino": g(diagnostics, "return_risk.sortino"),
+        "calmar": g(diagnostics, "return_risk.calmar"), "max_dd": g(diagnostics, "drawdown.max_dd"),
+        "dsr": g(diagnostics, "significance.dsr"), "psr_zero": g(diagnostics, "significance.psr_zero"),
+        "n_trials": g(diagnostics, "significance.n_trials"),
+        "turnover_annual_one_way": g(diagnostics, "implementation.turnover_annual_one_way"),
+        "cost_drag_bp": g(diagnostics, "implementation.cost_drag_bp"),
+        "break_even_cost_multiple": g(diagnostics, "implementation.break_even_cost_multiple"),
+        "total_return": float(nav[-1] / nav[0] - 1.0) if nav.size and nav[0] > 0 else None,
+        "final_nav": float(nav[-1]) if nav.size else None,
+    })
+
+
+# --- the backtest -------------------------------------------------------------------------------
+
+
+def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[str] = None,
+                 family_trials: Optional[FamilyTrials] = None, preregistration: Any = None,
+                 settings: ProtocolSettings = JOB_SETTINGS, strategy=None, published_sharpe: Optional[float] = None,
+                 full: bool = True, config_hash: Optional[str] = None) -> ProtocolResult:
+    """The backtest half of the protocol (module docstring)."""
+    template = template or config.template
+    if template != config.template:
+        raise ValueError("template does not match the configuration")
+    family = registry.spec(template).family
+    thresholds = thresholds_from(preregistration)
+    if published_sharpe is None:
+        published_sharpe = published_sharpe_from(preregistration)
+    trials = family_trials or FamilyTrials()
+    params = registry.validate_params(template, config.params)
+
+    result = simulate(panel, config, strategy=strategy)
+    cash = benchmarks.cash_returns(panel, result.start, result.end)
+    bench_section, inputs = benchmarks.benchmarks(panel, result, template=template, params=params,
+                                                  members=config.members, cash=cash)
+    diag = metrics.diagnostics(
+        result, benchmark_returns=inputs["benchmark_returns"], sixty_forty_returns=inputs["sixty_forty_returns"],
+        template_benchmark_returns=inputs["template_benchmark_returns"], factor_returns=inputs["factor_returns"],
+        cash_returns=cash, prices=panel.close[:result.end + 1], asset_classes=panel.asset_class, template=template,
+        template_family=family, published_sharpe=published_sharpe, n_trials=max(1, int(trials.n_trials)),
+        trial_sharpe_variance=trials.trial_sharpe_variance, bootstrap_paths=settings.bootstrap_paths,
+        bootstrap_seed=settings.seed, mean_block=settings.mean_block,
+    )
+    diag["benchmarks"] = bench_section
+    diag["walkforward"] = walkforward.walk_forward(result, cash, warmup_sessions=settings.walkforward_warmup,
+                                                   test_sessions=settings.walkforward_test)
+    if full:
+        diag["robustness"] = robustness.robustness(
+            panel, config, result, strategy=strategy, seed=settings.seed, lags=settings.lags,
+            cost_multipliers=settings.cost_multipliers, fundamentals_lags=settings.fundamentals_lags,
+            subsample_draws=settings.subsample_draws, subsample_fraction=settings.subsample_fraction)
+        diag["placebos"] = placebos.placebos(panel, config, result, strategy=strategy, seed=settings.seed,
+                                             n_portfolios=settings.random_portfolios, block=settings.placebo_block)
+    diag["trials"] = {"family_key": trials.family_key, "n_trials": max(1, int(trials.n_trials)),
+                      "trial_sharpe_variance": trials.trial_sharpe_variance, **dict(trials.detail)}
+    diag["thresholds"] = dataclasses.asdict(thresholds)
+    diag["review"] = [g.as_dict() for g in gates.review_checks(diag, thresholds)]
+    diag = metrics.jsonable(diag)
+    gate_results = metrics.jsonable([g.as_dict() for g in gates.evaluate(diag, thresholds, family=family)])
+    hash_ = config_hash or result.config_hash
+    return ProtocolResult(result=result, diagnostics=diag, metrics=summary_metrics(result, diag, hash_),
+                          weekly_series=weekly_series(result), gate_results=gate_results, thresholds=thresholds,
+                          family=family)
+
+
+# --- the grid -------------------------------------------------------------------------------------
+
+
+def grid_plan(config: DeploymentConfig, settings: ProtocolSettings = JOB_SETTINGS) -> sensitivity.SensitivityGrid:
+    return sensitivity.build_grid(config.template, dict(config.params), seed=settings.seed, n_joint=settings.n_joint)
+
+
+def point_config(config: DeploymentConfig, entry: Mapping[str, Any]) -> DeploymentConfig:
+    """`config` at one grid configuration (`SensitivityGrid.configs()` value)."""
+    scale = float(entry["settings"].get("cost_multiplier", 1.0))
+    return dataclasses.replace(config, params=dict(entry["params"]), cost_multiplier=config.cost_multiplier * scale)
+
+
+def run_point(panel: Panel, config: DeploymentConfig, entry: Mapping[str, Any], *, strategy=None) -> np.ndarray:
+    """One grid configuration's daily net returns (row-aligned with the main run)."""
+    return np.asarray(simulate(panel, point_config(config, entry), strategy=strategy).returns, dtype=float)
+
+
+def point_metrics(returns: np.ndarray, cash: np.ndarray) -> dict[str, Optional[float]]:
+    r = np.asarray(returns, dtype=float)[1:]
+    return metrics.jsonable({"sharpe": metrics.sharpe(r - cash[1:]), "calmar": metrics.calmar(r),
+                             "max_dd": metrics.max_drawdown(metrics.wealth(r))})
+
+
+def finish_sensitivity(grid: sensitivity.SensitivityGrid, returns_by_key: Mapping[str, np.ndarray], *,
+                       cash: np.ndarray, diagnostics: Mapping[str, Any], thresholds: gates.GateThresholds,
+                       family: str, settings: ProtocolSettings = JOB_SETTINGS) -> SensitivityOutcome:
+    """Plateau, PBO, the final gates and the verdict from every grid point's returns."""
+    configs = grid.configs()
+    results = {key: point_metrics(returns_by_key[key], cash) for key in configs if key in returns_by_key}
+    plateau = metrics.jsonable(sensitivity.evaluate_plateau(grid, results, **thresholds.plateau_kwargs()))
+    keys = [key for key in configs if key in returns_by_key]
+    try:
+        matrix = np.column_stack([np.asarray(returns_by_key[k], dtype=float)[1:] - cash[1:] for k in keys])
+        pbo_section = metrics.jsonable(pbo.cscv(matrix, n_blocks=settings.pbo_blocks).as_dict())
+    except ValueError:
+        pbo_section = {"pbo": None, "n_configs": len(keys), "note": "PBO needs at least two configurations and "
+                       f"{2 * settings.pbo_blocks} sessions"}
+    diag = dict(diagnostics)
+    diag["sensitivity"] = plateau
+    diag["pbo"] = pbo_section
+    diag = metrics.jsonable(diag)
+    results_gates = gates.evaluate(diag, thresholds, family=family)
+    verdict = gates.verdict(results_gates, pbo_section.get("pbo"), pbo_reject_above=thresholds.pbo_reject_above)
+    grid_summary = metrics.jsonable({
+        "status": "complete", "template": grid.template, "seed": grid.seed, "n_points": len(grid.points),
+        "n_configs": len(configs), "n_run": len(results), "joint_params": list(grid.joint_params),
+        "default_key": grid.default_key, "results": results, "plateau": plateau,
+    })
+    return SensitivityOutcome(sensitivity=plateau, pbo=pbo_section, diagnostics=diag,
+                              gate_results=metrics.jsonable([g.as_dict() for g in results_gates]), verdict=verdict,
+                              grid=grid_summary)
+
+
+def run_sensitivity(panel: Panel, config: DeploymentConfig, *, diagnostics: Mapping[str, Any],
+                    preregistration: Any = None, settings: ProtocolSettings = JOB_SETTINGS, strategy=None,
+                    done: Optional[Mapping[str, np.ndarray]] = None) -> SensitivityOutcome:
+    """The whole grid in one call (the job runs `run_point` one at a time to yield between points)."""
+    family = registry.spec(config.template).family
+    grid = grid_plan(config, settings)
+    returns = dict(done or {})
+    for key, entry in grid.configs().items():
+        if key not in returns:
+            returns[key] = run_point(panel, config, entry, strategy=strategy)
+    start, end = window(panel, config)
+    cash = benchmarks.cash_returns(panel, start, end)
+    return finish_sensitivity(grid, returns, cash=cash, diagnostics=diagnostics,
+                              thresholds=thresholds_from(preregistration), family=family, settings=settings)
