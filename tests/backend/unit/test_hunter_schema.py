@@ -459,14 +459,15 @@ def test_the_theme_revision_is_in_the_single_chain():
     (spec 2026-11-03, R9) on D, and the contact inbox's revision
     (spec 2026-11-19, R12) on that, and the recovery codes' revision
     (spec 2026-11-19, R18) on that, and Quant's revision (spec 2026-11-28, R1)
-    on that, the single head."""
+    on that, and Quant's PR 3 revision (R80, R82) on that, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["c5d6e7f8a9b0"]
+    assert script.get_heads() == ["d6e7f8a9b0c1"]
+    assert script.get_revision("d6e7f8a9b0c1").down_revision == "c5d6e7f8a9b0"
     assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"
     assert script.get_revision("b4c5d6e7f8a9").down_revision == "a3b4c5d6e7f8"
     assert script.get_revision("a3b4c5d6e7f8").down_revision == "f2a3b4c5d6e7"

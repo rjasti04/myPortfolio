@@ -313,6 +313,13 @@
             <p class="admin-eyebrow">
               <span class="admin-badge" id="admin-role-badge"></span>
               <span class="admin-eyebrow-who" id="admin-who"></span>
+              <!-- The Quant research console (ADR-035, R55): the admin's alone,
+                   so js/admin.js reveals it for that role and no other. Not in
+                   the staff nav above, which a superuser shares; and never in
+                   the public app switcher. -->
+              <a href="/quant.html" class="admin-btn admin-btn--quiet" id="admin-quant-link" hidden>
+                <i class="fas fa-scale-balanced" aria-hidden="true"></i><span>Quant</span>
+              </a>
             </p>
           </div>
         </div>

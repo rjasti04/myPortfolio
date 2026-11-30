@@ -472,8 +472,8 @@ at import, both default off; neither is required to start.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `QUANT_ENABLED` | `false` | The admin research UI and API; while off, `/quant/*` answers 404. **No Quant route or page exists yet** (PR 3), so nothing reads it today |
-| `QUANT_PAPER_TRADING_ENABLED` | `false` | Paper-trading activation, separate from the above. Read by nothing in the API until PR 4. The worker reads its own copy from its environment file, never this module |
+| `QUANT_ENABLED` | `false` | The admin research API and page. While off, **every** `/api/quant` route answers 404 `not_found` - the router's first dependency, checked before auth - and `/quant.html` shows "Quant is not available". Read per request (`services/quant/common.quant_enabled()`), so a test or reload sees the current value. The worker never reads it |
+| `QUANT_PAPER_TRADING_ENABLED` | `false` | Paper-trading activation, separate from the above. While off, `POST /quant/deployments/{id}/activate` refuses with 409 `paper_trading_disabled` (a readiness code, listed in `readiness.activate`, so the page disables Activate); shadow deployments, backtests and everything else still work. The worker reads its own copy from its environment file, never this module, and acts on it from PR 4 |
 
 Flags take `1`, `true`, `yes` or `on` (case-insensitive); anything else is off.
 

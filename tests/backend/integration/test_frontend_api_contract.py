@@ -235,3 +235,154 @@ def test_every_hunter_path_the_frontend_calls_is_listed():
 @pytest.mark.parametrize("path", HUNTER_PATHS)
 def test_every_hunter_path_is_served(app, path):
     assert API_PREFIX + path in _backend_paths(app)
+
+
+# --- Quant (ADR-035, spec 2026-11-28 "PR 3 contract") ---------------------------------------
+#
+# `frontend/js/quant/` calls the API through one helper, `send(path, {method, json})` in
+# `api.js`, which prefixes `${API_BASE}/quant`. So the `${API_BASE}/...` scan above cannot see
+# these calls; this one reads every `send(...)` call's first argument and its `method:`.
+# Listed rather than derived, like HUNTER_PATHS: each (method, path) the page uses, with ids as
+# `{}` and the query string dropped. Three calls pass a variable rather than a literal - the
+# lifecycle buttons (`/deployments/${id}/${path}`), the limits tab's `save(path)` and the paper
+# tab's list of ledgers - so a listed path counts as called when a `send` pattern matches it and
+# its variable segment is a string literal in the page, or when the path itself is one.
+
+QUANT_JS = sorted((REPO / "frontend" / "js" / "quant").glob("*.js"))
+QUANT_CALLS = [
+    ("GET", "/catalog"),
+    ("GET", "/presets"),
+    ("GET", "/overview"),
+    ("GET", "/tickers/search"),
+    ("POST", "/tickers/validate"),
+    ("POST", "/step-up"),
+    ("GET", "/deployments"),
+    ("POST", "/deployments"),
+    ("GET", "/deployments/{}"),
+    ("PUT", "/deployments/{}/preregistration"),
+    ("PUT", "/deployments/{}/limits"),
+    ("PUT", "/deployments/{}/risk"),
+    ("POST", "/deployments/{}/shadow"),
+    ("POST", "/deployments/{}/activate"),
+    ("POST", "/deployments/{}/pause"),
+    ("POST", "/deployments/{}/stop"),
+    ("GET", "/limits"),
+    ("PUT", "/limits"),
+    ("GET", "/portfolio-limits"),
+    ("PUT", "/portfolio-limits"),
+    ("GET", "/budgets"),
+    ("PUT", "/budgets"),
+    ("POST", "/kill-switch"),
+    ("GET", "/backtests"),
+    ("POST", "/backtests"),
+    ("GET", "/backtests/{}"),
+    ("POST", "/backtests/{}/holdout"),
+    ("GET", "/jobs/{}"),
+    ("GET", "/nav"),
+    ("GET", "/exposure"),
+    ("GET", "/orders"),
+    ("GET", "/fills"),
+    ("GET", "/data/health"),
+    ("GET", "/alerts"),
+    ("POST", "/alerts/{}/ack"),
+]
+
+
+def _js_string(text: str, start: int) -> tuple[str, int]:
+    """The JS string literal opening at `text[start]`, `${...}` as `{}`; returns (value, end)."""
+    quote, out, i = text[start], [], start + 1
+    while i < len(text):
+        char = text[i]
+        if char == "\\":
+            out.append(text[i + 1])
+            i += 2
+        elif quote == "`" and text.startswith("${", i):
+            depth, i = 1, i + 2
+            while depth:
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+                i += 1
+            out.append("{}")
+        elif char == quote:
+            return "".join(out), i + 1
+        else:
+            out.append(char)
+            i += 1
+    raise ValueError("unterminated string literal")
+
+
+def _call_tail(text: str, start: int) -> str:
+    """The rest of a call, from `start` to its closing parenthesis (strings skipped)."""
+    depth, i = 1, start
+    while i < len(text) and depth:
+        char = text[i]
+        if char in "\"'`":
+            _, i = _js_string(text, i)
+            continue
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(char, 0)
+        i += 1
+    return text[start:i]
+
+
+def _quant_sends() -> dict[tuple[str, str], set[str]]:
+    """(method, path) of every `send(<literal>, ...)` in the Quant page, mapped to its files."""
+    found: dict[tuple[str, str], set[str]] = {}
+    for js in QUANT_JS:
+        text = js.read_text(encoding="utf-8")
+        for match in re.finditer(r"\bsend\(\s*", text):
+            if text[match.end()] not in "\"'`":
+                continue  # a variable: covered by the listed paths below
+            path, end = _js_string(text, match.end())
+            method = re.search(r"method:\s*\"([A-Z]+)\"", _call_tail(text, end))
+            found.setdefault((method.group(1) if method else "GET", _normalise(path)), set()).add(js.name)
+    return found
+
+
+def _segments_match(pattern: str, path: str) -> list[str] | None:
+    """The values `{}` in `pattern` take to spell `path`, or None when it cannot."""
+    regex = "^" + re.escape(pattern).replace(r"\{\}", "([^/]+)") + "$"
+    hit = re.match(regex, path)
+    return None if hit is None else list(hit.groups())
+
+
+def test_the_quant_page_builds_every_call_on_the_quant_prefix():
+    """`send` goes through `quantUrl`, which must stay `${API_BASE}/quant${path}`; and the scan
+    must keep finding calls, or every assertion below passes vacuously."""
+    api = (REPO / "frontend" / "js" / "quant" / "api.js").read_text(encoding="utf-8")
+    assert "`${API_BASE}/quant${path}`" in api
+    assert "authenticatedFetch(quantUrl(path), init)" in api
+    assert len(_quant_sends()) >= 25
+
+
+def test_every_quant_call_the_frontend_makes_is_listed():
+    listed = set(QUANT_CALLS)
+    unlisted = {
+        call: sorted(files)
+        for call, files in _quant_sends().items()
+        if not any(m == call[0] and _segments_match(call[1], p) is not None for m, p in listed)
+    }
+    assert unlisted == {}, f"Quant calls missing from QUANT_CALLS: {unlisted}"
+
+    source = "\n".join(js.read_text(encoding="utf-8") for js in QUANT_JS)
+    sends = list(_quant_sends())
+
+    def called(path: str) -> bool:
+        if f'"{path}"' in source:
+            return True  # passed to `send` through a variable (limits save, paper ledgers)
+        for _, pattern in sends:
+            values = _segments_match(pattern, path)
+            if values is not None and all(v == "{}" or f'"{v}"' in source for v in values):
+                return True
+        return False
+
+    stale = sorted(f"{m} {p}" for m, p in QUANT_CALLS if not called(p))
+    assert stale == [], f"listed in QUANT_CALLS but no longer called by the page: {stale}"
+
+
+@pytest.mark.parametrize("method,path", QUANT_CALLS, ids=[f"{m} {p}" for m, p in QUANT_CALLS])
+def test_every_quant_call_is_served(app, method, path):
+    """Each (method, path) the Quant page uses exists on the app, so a drifted path or verb
+    fails here rather than in the browser."""
+    operations = {re.sub(r"\{[^}]+\}", "{}", p): set(ops) for p, ops in app.openapi()["paths"].items()}
+    full = f"{API_PREFIX}/quant{path}"
+    assert full in operations, f"{full} is not served"
+    assert method.lower() in operations[full], f"{full} does not take {method}"

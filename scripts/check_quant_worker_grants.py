@@ -3,8 +3,9 @@
 the guard triggers and the single-worker lock behave (R2, R5).
 
 `server/db/quant_worker_grants.py` is the single source: revision
-`c5d6e7f8a9b0` renders its GRANTs from it, and this script reads a migrated
-PostgreSQL database back against it, positively and negatively:
+`c5d6e7f8a9b0` renders its GRANTs from it (and `d6e7f8a9b0c1` those on
+`instruments`), and this script reads a migrated PostgreSQL database back
+against it, positively and negatively:
 
 - `USAGE` on schema `quant`, none on `hunter`, and `CREATE` nowhere - not in
   `quant`, `public` or `hunter`, and not on the database;
@@ -14,6 +15,9 @@ PostgreSQL database back against it, positively and negatively:
   covers every column). `public` and `hunter` are held to "nothing at all";
 - no sequence privilege in any of the three schemas (no Quant key is serial);
 - no default privileges name the role, so a new table stays invisible;
+- the activation label and its run (`deployments.activation_label`,
+  `activation_backtest_run_id`, PR 3 contract A3) are not the worker's to
+  update;
 - the role is no superuser, has no memberships, and every guard and integrity
   trigger exists, is enabled, is BEFORE ... FOR EACH ROW on exactly its
   events, is not SECURITY DEFINER, pins `search_path = pg_catalog, pg_temp`
@@ -23,11 +27,12 @@ Then behaviour, inside one transaction that is always rolled back: as the
 connecting (admin) role it seeds a deployment, a version and the owner's rows,
 then - each attempt under its own SAVEPOINT, after `SET LOCAL ROLE
 quant_worker` - proves the worker can pause a deployment, engage the kill
-switch, raise and bump its own alerts and queue a job, and cannot set any
-other status, release the kill switch, write limits, budgets, versions or
-pre-registrations, acknowledge an alert, raise an alert as the API or bump
-one of the API's, queue a job naming `requested_by`, decide a risk event,
-DELETE anything, or read `public` or `hunter`. It also proves, for the admin
+switch, raise and bump its own alerts, queue a job and upsert an instrument
+(R80), and cannot set any other status, release the kill switch, write
+limits, budgets, versions or pre-registrations, acknowledge an alert, raise an
+alert as the API or bump one of the API's, queue a job naming `requested_by`,
+decide a risk event, set a deployment's activation label or run, re-key an
+instrument, DELETE anything, or read `public` or `hunter`. It also proves, for the admin
 role itself, that a pre-registration is write-once, a version's params never
 change, `offline_trials` never falls, `hindsight_selected` never clears, and a
 pre-registered version cannot be deleted, directly or by deleting its
@@ -72,6 +77,9 @@ OWNER_ONLY_COLUMNS = {
     "risk_budgets": "budget_vol",
     "capital_movements": "amount",
 }
+# The API's own columns on `deployments` (PR 3 contract A3): never in the
+# worker's UPDATE. Held to the matrix by tests/backend/quant/test_quant_grants.py.
+API_ONLY_DEPLOYMENT_COLUMNS = ("activation_label", "activation_backtest_run_id")
 DENIED = "42501"
 # The `pg_trigger.tgtype` event bits read back for each guard (4, 8, 16, 32).
 TRIGGER_EVENTS = ("INSERT", "DELETE", "UPDATE", "TRUNCATE")
@@ -178,6 +186,22 @@ async def check(conn, role: str = qg.ROLE) -> list[str]:
     if defaults:
         failures.append(f"default privileges name {role} ({defaults} entries); there must be none")
 
+    # Named explicitly, on top of the walk: PR 3's additions (R80, A3).
+    for column in API_ONLY_DEPLOYMENT_COLUMNS:
+        if await conn.fetchval(
+            "SELECT has_column_privilege($1, $2, $3, 'UPDATE')", role, f"{qg.SCHEMA}.deployments", column
+        ):
+            failures.append(f"{qg.SCHEMA}.deployments.{column}: the worker may UPDATE it; it is the API's")
+    instruments = f"{qg.SCHEMA}.instruments"
+    if (qg.SCHEMA, "instruments") in seen:
+        for privilege in ("SELECT", "INSERT"):
+            if not await conn.fetchval("SELECT has_table_privilege($1, $2, $3)", role, instruments, privilege):
+                failures.append(f"{instruments}: table {privilege} expected, not held")
+        if not await conn.fetchval(
+            "SELECT has_column_privilege($1, $2, 'ticker', 'UPDATE')", role, instruments
+        ):
+            failures.append(f"{instruments}.ticker: column UPDATE expected, not held (the refresh upsert)")
+
     failures.extend(await _check_triggers(conn, role))
     return failures
 
@@ -250,7 +274,7 @@ async def prove_behaviour(conn, role: str = qg.ROLE) -> list[str]:
     import asyncpg
 
     failures: list[str] = []
-    deployment, version = uuid.uuid4(), uuid.uuid4()
+    deployment, version, snapshot = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     outer = conn.transaction()
     await outer.start()
     try:
@@ -283,6 +307,11 @@ async def prove_behaviour(conn, role: str = qg.ROLE) -> list[str]:
         await conn.execute(
             "INSERT INTO quant.portfolio_risk_limits (limit_key, soft, hard) VALUES ('gross_exposure', 0.95, 1.0)"
             " ON CONFLICT (limit_key) DO NOTHING"
+        )
+        await conn.execute(
+            "INSERT INTO quant.data_snapshots (id, kind, session_date, status, checksum)"
+            " VALUES ($1, 'daily', current_date, 'passed', repeat('0', 64))",
+            snapshot,
         )
         await conn.execute(
             "INSERT INTO quant.controls (id, kill_switch_engaged) VALUES (1, false)"
@@ -469,6 +498,41 @@ async def prove_behaviour(conn, role: str = qg.ROLE) -> list[str]:
             "INSERT INTO quant.risk_events (id, scope, kind, decision, decided_at)"
             " VALUES (gen_random_uuid(), 'allocation', 'reallocation_proposed', 'applied', now())",
             allowed=False,
+        )
+        # The instrument reference (R80): the refresh upsert and PR 4's Alpaca
+        # check, never the key; the activation label is the API's (A3).
+        upsert = (
+            "INSERT INTO quant.instruments (permaticker, ticker, table_name, is_delisted, sessions, snapshot_id)"
+            " VALUES (-1, 'QWGRANTS', 'SEP', false, 0, $1) ON CONFLICT (permaticker) DO UPDATE SET"
+            " ticker = EXCLUDED.ticker, is_delisted = EXCLUDED.is_delisted, sessions = EXCLUDED.sessions,"
+            " snapshot_id = EXCLUDED.snapshot_id, updated_at = now()"
+        )
+        listed = (
+            "INSERT INTO quant.instruments (permaticker, ticker, table_name, snapshot_id)"
+            f" VALUES (-1, 'QWOLD', 'SEP', '{snapshot}')",
+        )
+        await attempt("worker inserts an instrument", upsert, snapshot, allowed=True, rows=1)
+        await attempt("worker refreshes an instrument", upsert, snapshot, allowed=True, rows=1, setup=listed)
+        await attempt(
+            "worker records an Alpaca check",
+            "UPDATE quant.instruments SET alpaca_tradable = true, alpaca_fractionable = false,"
+            " alpaca_checked_at = now(), updated_at = now() WHERE permaticker = -1",
+            allowed=True, rows=1, setup=listed,
+        )
+        await attempt(
+            "worker re-keys an instrument",
+            "UPDATE quant.instruments SET permaticker = -2 WHERE permaticker = -1",
+            allowed=False, setup=listed,
+        )
+        await attempt(
+            "worker sets a deployment's activation label",
+            f"UPDATE quant.deployments SET activation_label = 'validated' {by_id}",
+            deployment, allowed=False,
+        )
+        await attempt(
+            "worker sets a deployment's activation run",
+            f"UPDATE quant.deployments SET activation_backtest_run_id = NULL {by_id}",
+            deployment, allowed=False,
         )
         # DELETE nothing; read nothing outside `quant`.
         for row in await conn.fetch(

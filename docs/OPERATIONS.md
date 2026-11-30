@@ -334,7 +334,8 @@ against production. This job closes that gap:
    `public` table sharing a name with one. `alembic check` cannot see where a
    table landed: a model and a migration that both lost `schema="hunter"`
    would still agree
-6. **Assert the Quant schema** — exactly 27 tables in `quant`, and no `public`
+6. **Assert the Quant schema** — exactly 28 tables in `quant` since revision
+   `d6e7f8a9b0c1` (the workflow's `EXPECTED`), and no `public`
    or `hunter` table sharing a name with one, for the same reason
 7. **Assert the `hunter_worker` grants** —
    `python scripts/check_hunter_worker_grants.py` reads the migrated database
@@ -1819,8 +1820,9 @@ hash does not revive it.
 
 ### Set up the Quant worker
 
-Quant's worker ([ADR-035](ADR.md)) is optional and dark: no route, page or
-broker client uses it yet, and a deploy passes without it. It is its own
+Quant's worker ([ADR-035](ADR.md)) is optional and dark: the admin API and
+`/quant.html` (PR 3) queue its research jobs once `QUANT_ENABLED` is on, no
+broker client uses it yet (PR 4), and a deploy passes without it. It is its own
 process under its own system user, database role, environment file and data
 directory, and holds no AWS credential, no `JWT_SECRET`, no SMTP password and
 no Hunter key. The variables are in `docs/CONFIGURATION.md` ("The Quant
@@ -1963,9 +1965,31 @@ the previous passed snapshot (`previous_snapshot_id`): row-count changes and
 the vendor's corrections per dataset. A failed snapshot's lake version is the
 base unchanged, so fix the cause and run the ingest again.
 
+**The instrument reference.** After each **passed** snapshot, once `CURRENT`
+points at the new version, the ingest refreshes `quant.instruments` - the
+listings the API validates tickers against, since it cannot read the lake:
+one upsert per SEP or SFP `permaticker`, in batches of 1,000 in one
+transaction, never deleting a row and never touching the Alpaca columns. The
+log says `quant_instruments_refreshed: <count>`. A refresh that fails is
+logged as `quant_instruments_refresh_failed: <exception type>` and recorded as
+one `quant.events` row with `kind = 'instruments_refresh_failed'` (its
+`payload` holds the snapshot id and the exception type, never the text); it **never
+fails the snapshot** - the snapshot stays passed and `CURRENT` stays moved -
+but the API keeps validating against the previous listings until a later
+passed ingest refreshes them (the Data tab shows the reference's as-of date).
+If even the event cannot be written the log says
+`quant_instruments_refresh_failure_unrecorded`. A failed snapshot leaves the
+table alone.
+
+```sql
+SELECT occurred_at, code_version, payload FROM quant.events
+WHERE kind = 'instruments_refresh_failed' ORDER BY occurred_at DESC LIMIT 5;
+SELECT max(last_price_date), count(*) FROM quant.instruments;
+```
+
 **Research jobs.** The loop also runs `backtest` and `sensitivity_grid` jobs
-when they are queued; nothing queues them until PR 3's API, so on a host today
-they appear only if someone inserts one. A backtest is pinned to one passed
+when they are queued; the admin queues them from `/quant.html`
+(`POST /api/quant/backtests` and the holdout), one active job per dedupe key. A backtest is pinned to one passed
 snapshot (the one it names, else the latest) and reads that snapshot's lake
 version, so a backtest pinned to a snapshot whose version has been pruned (only
 the newest `KEEP_VERSIONS`, five, are kept) is refused with "the data

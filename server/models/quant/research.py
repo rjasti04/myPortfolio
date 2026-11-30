@@ -9,13 +9,14 @@ and a version; `events` is the append-only operations log.
 """
 
 import sqlalchemy as sa
-from sqlalchemy import CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text
 
 from server.db.database import Base
 from server.db.schemas import QUANT_SCHEMA
 from server.db.types import JSONType
 from server.models.quant._base import (
     ACTIVE_JOB_STATUSES,
+    INSTRUMENT_TABLES,
     JOB_KINDS,
     JOB_STATUSES,
     KILL_ACTIONS,
@@ -135,6 +136,45 @@ class QuantDataSnapshot(CreatedMixin, Base):
         CheckConstraint(in_list("kind", SNAPSHOT_KINDS), name="ck_quant_data_snapshots_kind"),
         CheckConstraint(in_list("status", SNAPSHOT_STATUSES), name="ck_quant_data_snapshots_status"),
         CheckConstraint("length(checksum) = 64", name="ck_quant_data_snapshots_checksum"),
+        {"schema": QUANT_SCHEMA},
+    )
+
+
+class QuantInstrument(TimestampMixin, Base):
+    """One listing the API validates tickers against (R46, R80; PR 3 contract A1).
+
+    The API cannot read the Parquet lake (R4), so the worker copies the facts
+    the §8 rules need out of each passed snapshot: upserted, never deleted, so
+    a delisted listing stays and reads as delisted. The Alpaca columns stay
+    NULL until PR 4's broker client checks them.
+    """
+
+    __tablename__ = "instruments"
+
+    permaticker = Column(BigInteger, primary_key=True, autoincrement=False)
+    ticker = Column(String(16), nullable=False)
+    table_name = Column(String(3), nullable=False)
+    category = Column(String(64), nullable=True)
+    exchange = Column(String(16), nullable=True)
+    sector = Column(String(64), nullable=True)
+    industry = Column(String(128), nullable=True)
+    is_delisted = Column(Boolean, nullable=False, default=False, server_default=sa.false())
+    first_price_date = Column(Date, nullable=True)
+    last_price_date = Column(Date, nullable=True)
+    # Calendar sessions from the first bar to the last (warm-up and ETF inception).
+    sessions = Column(Integer, nullable=False, default=0, server_default=sa.text("0"))
+    # 63-session median close x volume to the snapshot's last session.
+    median_dollar_volume = Column(Float, nullable=True)
+    snapshot_id = ref("instruments", "snapshot_id", "data_snapshots", nullable=False)
+    alpaca_tradable = Column(Boolean, nullable=True)
+    alpaca_fractionable = Column(Boolean, nullable=True)
+    alpaca_checked_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        # The ticker search: a symbol prefix, case-folded by the caller.
+        Index("ix_quant_instruments_ticker", "ticker"),
+        CheckConstraint(in_list("table_name", INSTRUMENT_TABLES), name="ck_quant_instruments_table_name"),
+        CheckConstraint("sessions >= 0", name="ck_quant_instruments_sessions"),
         {"schema": QUANT_SCHEMA},
     )
 

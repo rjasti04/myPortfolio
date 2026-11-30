@@ -28,7 +28,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - Authoritative reference is `docs/DATABASE.md` (wins if models and docs disagree).
 
 3. **Dedicated `quant` Schema** (ADR-035):
-   - 27 tables defined under `server/models/quant/`: deployments and their immutable versions, limits, risk budgets, the kill switch (`controls`), worker jobs and heartbeats, data snapshots, backtest results, orders, fills, sub-ledgers, NAVs and alerts. Admin-only; created by revision `c5d6e7f8a9b0`.
+   - 28 tables defined under `server/models/quant/`: deployments and their immutable versions, limits, risk budgets, the kill switch (`controls`), worker jobs and heartbeats, data snapshots, the `instruments` ticker reference, backtest results, orders, fills, sub-ledgers, NAVs and alerts. Admin-only; created by revision `c5d6e7f8a9b0`, plus `instruments` and the two `deployments` activation columns by `d6e7f8a9b0c1`. A table added in a later revision is granted to `quant_worker` by that revision (`GRANTED_LATER` in `server/db/quant_worker_grants.py`), never by re-rendering the first one.
 
 ## Migration Invariants (ADR-014)
 

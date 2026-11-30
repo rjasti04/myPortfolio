@@ -422,7 +422,7 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 
 | Control | Value | Guards |
 | :--- | :--- | :--- |
-| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
+| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable), and the Hunter and Quant step-ups (`/hunter/step-up`, `/quant/step-up`) |
 | Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
 | Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (60/min) | The only endpoint that spends money per call and takes no authentication |
 | Admin logs budget | 120/min per client (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`) | `GET /admin/logs` is admin-only, but each request may scan 5,000 buffered entries and live tail polls every 3 s; its own bucket keeps that out of, and bounded apart from, the general budget |
@@ -1552,12 +1552,77 @@ says the same.
 ## Quant
 
 Quant ([ADR-035](ADR.md)) is an admin-only research and paper-trading
-workspace. What exists today is the database layer and the worker; **no
-`/api/quant` route, no page and no broker client exist yet**, and
-`QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` are off and read by nothing
-until those land. When they do, every route takes router-level `require_admin`
-and answers 404 while `QUANT_ENABLED` is off, and anything that raises risk
-needs step-up (ADR-035).
+workspace. PRs 1-3 have shipped dark: the database layer, the worker, and the
+admin API (`/api/quant`) with its page (`/quant.html`); **no broker client
+exists yet** (PR 4), and `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED`
+default to off.
+
+**The admin API.** `server/routes/quant_routes.py` is one router with two
+router-level dependencies, in this order: `quant_enabled`, which answers 404
+`not_found` on every route while `QUANT_ENABLED` is off - before auth is
+consulted, so a disabled deployment does not even reveal that the routes need
+a login - and `require_admin`, so every route, including one added later, is
+the configured admin's alone: a delegated superuser, who may use Hunter, is
+403 here. The role is read from the live row on every request (ADR-026).
+`tests/backend/quant/test_quant_routes.py` builds its auth and 404 matrices
+from the OpenAPI schema, so a route without the gate fails CI. Every write
+commits an `audit_events` row (`quant.<action>`, ids only); no response
+carries a secret, and a 422 never echoes the request's input.
+
+**Step-up follows risk.** Anything that raises risk needs a fresh step-up;
+anything that reduces it never does, so a stale grant can never stand between
+the owner and pausing, stopping, engaging the kill switch or tightening a
+limit. Always: `/activate` (paper activation). Conditionally, decided by the
+service against the stored row (or the §10 defaults and the C2 table): raising
+a dollar limit (the first set is free), loosening a risk threshold or a
+portfolio limit (a move back toward C2 included), any budget change but
+lowering an existing `budget_vol`, releasing the kill switch, and liquidate-now
+on `/stop`. Never: everything else - create, edit, pre-register, backtest,
+shadow, pause, a plain stop, engaging the kill switch, acknowledging an alert,
+every read. A conditional grant is spent after validation and readiness and
+just before the write, so a refused request costs nothing; `/activate` takes
+the dependency form and spends its grant first, so the page enables Activate
+only when the readiness list is empty.
+
+- **The `gate` parameter.** `require_step_up(action, gate=require_superuser)`
+  (`server/services/hunter/step_up.py`) checks a role dependency before it
+  spends anything. Hunter keeps the default; Quant's `/activate` passes
+  `gate=require_admin`, so a superuser holding a grant (taken on
+  `/hunter.html`) still cannot spend it on an admin action - the router's
+  `require_admin` refuses too, but the dependency does not lean on that.
+- **One grant per session, shared.** `POST /quant/step-up` is Hunter's
+  `grant_step_up` with Quant's own audit event (`quant.step_up.granted`) and
+  lockout tag (`quant_step_up`): the same password and TOTP re-check under the
+  login lockout tallies, a TOTP only (no recovery code), and 403
+  `totp_required_for_step_up` without 2FA. The grant lives on the session row
+  (`refresh_tokens.step_up_at`), so one taken on either page is spendable on
+  either, within `HUNTER_STEP_UP_MAX_AGE_SECONDS`, and each spend consumes it.
+- **On the strict auth budget.** `/quant/step-up` is in
+  `AUTH_RATE_LIMITED_PATHS` (5/min per client, both mount prefixes), so it is
+  no cheaper a place to guess a password than the login form.
+
+**Ticker refusals are a curated floor.** The API validates tickers against
+`quant.instruments`, the worker's copy of the lake's listings, because it
+cannot read the lake (R4). The lake carries no fund *name*, so leveraged and
+inverse funds and cash-like funds are refused from curated lists in
+`server/services/quant/instruments_catalog.py`, and **those lists are not
+exhaustive**: a fund missing from them passes. The page says so; an addition
+is a reviewed code change. A curated cash-like fund stays refused for a trend
+template whatever asset class the owner claims for it.
+
+**The page.** `/quant.html` carries Hunter's CSP unchanged - `default-src
+'self'`, `script-src 'self'` with no inline hash (it has no inline script),
+`object-src 'none'`, `form-action 'none'`, `connect-src 'self'` plus the
+first-party API origins (the loopback pair is stripped from `dist/`) - and no
+third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
+copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
+the service worker's precache, and linked only from `/admin`, for the admin
+role. Its gate asks `/auth/me` and admits the admin alone; the server enforces
+the same rule regardless. Every owner- or server-supplied string - deployment
+names, hypotheses, pause reasons, alert titles and notes, diagnostics, run
+errors - is rendered as text: there is no `innerHTML` or other markup sink
+under `frontend/js/quant/` (`frontend/tests/quant-sanitize.test.js`), and
+nothing Quant shows is written to web storage.
 
 **The worker is a separate process.** `server/quant_worker/`
 (`quant-worker.service`) owns the numerics, the market data and every vendor
@@ -1707,6 +1772,7 @@ database; there is no KMS envelope for them (ADR-035).
 | Workday data entered in the portal cannot be recalled | Each stage is saved to the tenant (Save and Continue) before the adapter's `pre_click` check, so a refusal there, or a failed submit, leaves what was typed on the employer's side | No application is submitted before the final click, which is journaled first; the values entered are those the user's profile and saved answers supply |
 | The worker is trusted to report click outcomes truthfully | The database limits which values the worker may write (the click journal is append-only, and `submitted` is never its to write), not whether a click happened or what the page showed, and `complete_submission` takes a live lease and a locked document on its word, so a compromised worker can report a submission that never went out | Bounded to approved, scheduled applications under a live lease; the proof it reports is a fixed key set cut to length, and an unconfirmed outcome ends `submit_uncertain` for the user to settle |
 | The worker's isolation is proven only on the host | The egress block, the sandboxed launch and the unit's namespaces cannot be tested where the code is written | `python -m server.hunter_worker.spike --probe-egress` on the host after install (`docs/OPERATIONS.md`) |
+| Quant's leveraged, inverse and cash-like lists are curated | The lake has no fund name, so `instruments_catalog.py` lists them by ticker; an unlisted leveraged, inverse or cash-like fund passes ticker validation | Additions are reviewed code changes; the page states the lists are not exhaustive |
 | The Quant worker's network floor is proven only on the host | The unit's `IPAddressDeny` and the operator's `IPAddressAllow` drop-in cannot be tested where the code is written, and systemd cannot filter by host name, so the vendor allowlist is enforced only in the worker's fetcher | Fails closed without the drop-in; the fetcher's allowlist and redirect refusal are unit-tested (`test_quant_ingest.py`) |
 | Anyone who can connect can stall the Quant worker | `ADVISORY_LOCK_KEY` is a constant, and any role that can connect to the database can take `pg_advisory_lock` on it, so the worker exits 75 and systemd restarts it into the same refusal, each time raising the P1 alert | Accepted: it fails safe (nothing runs twice; nothing runs), and the P1 alert says so. Revisit if the database gains roles outside the owner's |
 | The broker is host-local and single-instance | Its Unix socket serves one worker on the API's host; a second API instance or a worker on another host cannot use it | Single host only, like the in-memory limiter (ADR-012) |
@@ -1840,6 +1906,13 @@ Before merging anything that touches these areas:
       A new vendor or broker credential is a worker variable only, never in the
       API's `.env`; a new outbound host is added to the fetcher's
       `ALLOWED_HOSTS` and to the egress table above.
+- [ ] **New or changed `/api/quant` route?** It inherits the router's
+      `quant_enabled` and `require_admin`; anything that raises risk spends a
+      step-up (after validation, before the write) and anything that lowers
+      it never does; a route that always needs one uses
+      `require_step_up(action, gate=require_admin)`. Write an `audit_events`
+      row with ids only, and render any new owner text on `/quant.html` with
+      `textContent`. `test_quant_routes.py`'s matrices must still pass.
 - [ ] **New `quant` table or worker-written column?** Put the table in
       `QUANT_GRANTS` or `FORBIDDEN` in `server/db/quant_worker_grants.py` and
       ship a revision that grants or revokes the difference; a new status move

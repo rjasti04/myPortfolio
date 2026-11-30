@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <!-- Hunter's policy, unchanged: `script-src 'self'` with no pinned hash
+       (this page has no inline script, so scripts/check_csp_hashes.py and
+       index.html are untouched), `object-src 'none'`, and a connect-src of
+       'self' plus the first-party API origins getApiBaseUrl() resolves to.
+       The loopback pair is local development only; scripts/build.mjs strips
+       it from dist/. No third-party origin anywhere (ADR-016). -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rjasti.com https://staging-api.rjasti.com http://localhost:8000 http://127.0.0.1:8000;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#D88D31" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Quant | Rajeev Jasti</title>
+  <link rel="shortcut icon" href="favicon.ico" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="auth-modal.css" />
+  <link rel="stylesheet" href="fonts.css" />
+  <link rel="stylesheet" href="admin.css" />
+  <link rel="stylesheet" href="quant.css" />
+</head>
+
+<body>
+  <!-- Both classic files, not inline scripts, exactly as on hunter.html. -->
+  <script src="js/app-shared/theme-prepaint.js"></script>
+  <script src="js/theme-bootstrap.js"></script>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <div class="site-backdrop" aria-hidden="true"></div>
+  <div class="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+  <div class="layout">
+    <!-- The staff header admin.html and hunter.html wear, with Quant added to
+         the staff nav as the current page. js/quant/main.js renders the
+         account menu. -->
+    <header id="header">
+      <div class="header-left">
+        <a href="/" class="logo-text" id="logo-home-link" aria-label="RJ - Rajeev Jasti, home">RJ</a>
+      </div>
+
+      <nav id="nav-menu" aria-label="Primary">
+        <div class="nav-menu-header dropdown-panel-header">
+          <div class="nav-menu-header-text dropdown-panel-header-text">
+            <h3 class="nav-menu-title dropdown-panel-title">Navigation</h3>
+            <p class="nav-menu-subtitle dropdown-panel-subtitle">Staff navigation</p>
+          </div>
+          <button type="button" class="nav-menu-close dropdown-panel-close" id="nav-menu-close"
+            aria-label="Close navigation menu">
+            <i class="fas fa-times" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="nav-menu-links">
+          <a href="/admin">
+            <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Dashboard</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/hunter">
+            <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Hunter</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/quant" class="active" aria-current="page">
+            <i class="fas fa-scale-balanced nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Quant</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/">
+            <i class="fas fa-home nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">View site</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+        </div>
+      </nav>
+
+      <!-- Outside .header-actions: on a phone this is the primary navigation
+           control and sits in its own centre slot, while the action icons stay
+           grouped on the right. See the HEADER & NAVIGATION region. -->
+      <button type="button" class="hamburger-btn" id="hamburger-toggle" aria-label="Menu" aria-controls="nav-menu"
+        aria-expanded="false">
+        <i class="fas fa-bars" aria-hidden="true"></i>
+      </button>
+
+      <div class="header-actions">
+        <div class="header-dropdown js-only" id="theme-customizer-dropdown">
+          <button type="button" class="header-icon-btn" id="palette-toggle" title="Customize theme"
+            aria-label="Customize theme" aria-controls="theme-customizer-menu" aria-expanded="false">
+            <i class="fas fa-palette" aria-hidden="true"></i>
+          </button>
+          <div class="header-dropdown-menu" id="theme-customizer-menu" aria-hidden="true">
+            <div class="header-dropdown-container customizer-content">
+              <div class="dropdown-panel-header">
+                <div class="dropdown-panel-header-text">
+                  <h3 class="customizer-title dropdown-panel-title">Customize theme</h3>
+                  <p class="customizer-description dropdown-panel-subtitle">Pick three colors. We'll make readable light
+                    and dark versions.</p>
+                  <p class="customizer-preview-badge" id="theme-preview-badge" role="status" hidden>Previewing — click Apply to keep</p>
+                </div>
+                <button type="button" class="dropdown-panel-close" id="theme-customizer-close"
+                  aria-label="Close theme customizer">
+                  <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+              </div>
+
+              <!-- One row for both kinds of theme: the three built-in terminal
+                   palettes and whatever the visitor has saved. Kept as one
+                   section rather than two so the panel does not grow a third
+                   block above the colour controls - the built-ins are
+                   permanent and unlabelled as such, the saved ones carry a
+                   delete. The heading was a `label` with nothing to label;
+                   it is a span naming a `role="group"` now. -->
+              <div class="customizer-presets">
+                <div class="customizer-presets-head">
+                  <span class="customizer-presets-label" id="customizer-themes-label">Themes</span>
+                  <button type="button" class="customizer-shuffle" id="theme-customizer-save"
+                    title="Save the current colors as a named theme">
+                    <i class="fas fa-plus" aria-hidden="true"></i>
+                    <span>Save</span>
+                  </button>
+                </div>
+
+                <!-- Revealed by Save. Inline rather than a prompt() so it can
+                     be styled, cancelled with Escape and read by a screen
+                     reader like the rest of the panel. -->
+                <div class="theme-save-form" id="theme-save-form" hidden>
+                  <input type="text" id="theme-save-name" class="theme-save-name" maxlength="24"
+                    placeholder="Name this theme" spellcheck="false" autocomplete="off" aria-label="Theme name" />
+                  <button type="button" class="theme-save-confirm" id="theme-save-confirm">Save</button>
+                  <button type="button" class="theme-save-cancel" id="theme-save-cancel"
+                    aria-label="Cancel saving theme">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                  </button>
+                </div>
+
+                <div class="preset-buttons" id="theme-chips" role="group" aria-labelledby="customizer-themes-label">
+                  <button type="button" class="preset-btn" data-preset="matrix">Matrix</button>
+                  <button type="button" class="preset-btn" data-preset="nord">Nord</button>
+                  <button type="button" class="preset-btn" data-preset="dracula">Dracula</button>
+                </div>
+              </div>
+
+              <!-- The three pickers had no group label while the presets above
+                   them did, so the shuffle needed a home and the group needed
+                   a heading; one row solves both. `role="group"` is what makes
+                   the new label mean something to a screen reader rather than
+                   just being text floating above three buttons. -->
+              <div class="customizer-form-header">
+                <span class="customizer-presets-label" id="customizer-colors-label">Your colors</span>
+                <button type="button" class="customizer-shuffle" id="theme-customizer-shuffle" title="Randomize colors"
+                  aria-label="Randomize colors">
+                  <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+                  <span>Randomize</span>
+                </button>
+              </div>
+
+              <!-- The shuffle rewrites all three hex codes at once, and the
+                   only visible feedback is colour, which is no feedback at all
+                   to a screen reader. This reads the new codes out; it is
+                   written to ONLY by the shuffle, so typing in the hex field
+                   does not chatter. -->
+              <p class="sr-only" role="status" id="theme-customizer-status"></p>
+
+              <div class="customizer-form" role="group" aria-labelledby="customizer-colors-label">
+                <div class="color-picker-group">
+                  <span class="color-picker-label">Primary</span>
+                  <button type="button" class="color-input-wrapper" id="color-primary"
+                    aria-label="Primary color" data-color-value="#D88D31" style="--selected-color: #D88D31;"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
+                    <span class="color-preview" aria-hidden="true"></span>
+                    <span class="color-hex-display" id="hex-primary">#D88D31</span>
+                  </button>
+                </div>
+                <div class="color-picker-group">
+                  <span class="color-picker-label">Secondary</span>
+                  <button type="button" class="color-input-wrapper" id="color-secondary"
+                    aria-label="Secondary color" data-color-value="#36C987" style="--selected-color: #36C987;"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
+                    <span class="color-preview" aria-hidden="true"></span>
+                    <span class="color-hex-display" id="hex-secondary">#36C987</span>
+                  </button>
+                </div>
+                <div class="color-picker-group">
+                  <span class="color-picker-label">Highlight</span>
+                  <button type="button" class="color-input-wrapper" id="color-accent"
+                    aria-label="Highlight color" data-color-value="#9442D7" style="--selected-color: #9442D7;"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-color-popover">
+                    <span class="color-preview" aria-hidden="true"></span>
+                    <span class="color-hex-display" id="hex-accent">#9442D7</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="custom-color-popover" id="theme-color-popover" role="dialog" aria-modal="false"
+                aria-labelledby="color-popover-title" hidden>
+                <div class="color-popover-header">
+                  <span class="color-popover-title" id="color-popover-title">Primary</span>
+                  <button type="button" class="color-popover-close" id="color-popover-close"
+                    aria-label="Close color editor">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <div class="color-popover-preview-row">
+                  <span class="color-popover-preview" id="color-popover-preview" aria-hidden="true"></span>
+                  <label class="color-popover-field" for="color-popover-hex">Hex</label>
+                  <input type="text" class="color-popover-hex" id="color-popover-hex" inputmode="text" maxlength="7"
+                    spellcheck="false" autocomplete="off" />
+                </div>
+                <p class="color-contrast-status" id="color-contrast-status" role="status" aria-live="polite"></p>
+                <div class="color-popover-swatches" id="color-popover-swatches" aria-label="Preset colors"></div>
+              </div>
+
+              <div class="customizer-actions">
+                <button type="button" class="btn btn-outline customizer-undo" id="theme-customizer-undo" disabled
+                  aria-label="Undo last color change" title="Undo last change">
+                  <i class="fas fa-rotate-left" aria-hidden="true"></i>
+                  <span>Undo</span>
+                </button>
+                <button type="button" class="btn btn-outline" id="theme-customizer-reset"
+                  data-spring-hover>Reset</button>
+                <button type="button" class="btn" id="theme-customizer-apply" data-spring-hover>Apply</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Two links, two glyphs. Both were `fa-futbol`: side by side in the
+             header they were pixel-identical, so a sighted pointer user could
+             not tell them apart without hovering for the tooltip. The
+             aria-labels always distinguished them, which is why the row read
+             as finished. Same failure the `.home-socials` note on the landing
+             view calls out and fixes.
+
+             The ball stays with the World Cup and the UCL takes the trophy.
+             Both glyphs are in the vendored Font Awesome subset - that is the
+             constraint on picking icons here. `scripts/vendor_fonts.py`
+             subsets to the glyphs actually used and the fonts are committed,
+             NOT rebuilt by `npm run build`, so reaching for one outside the
+             subset renders a blank box in production.
+
+             `rel="noopener"` because every other new-tab link in this file has
+             it - the app tiles and the profile links - and these two were the
+             only ones that did not. -->
+        <a href="/worldcup" target="_blank" rel="noopener" class="header-icon-btn" id="worldcup-link"
+          title="World Cup Predictor" aria-label="Open the 2026 World Cup Bracket Predictor in a new tab">
+          <i class="fas fa-futbol" aria-hidden="true"></i>
+        </a>
+
+        <a href="/ucl" target="_blank" rel="noopener" class="header-icon-btn" id="ucl-link"
+          title="Champions League Predictor"
+          aria-label="Open the 2026/27 Champions League Bracket Predictor in a new tab">
+          <i class="fas fa-trophy" aria-hidden="true"></i>
+        </a>
+
+        <!-- Toggles between light and dark theme, with light as default.
+             js/theme.js rewrites the label and icon on every press to name
+             the mode now in effect. The attributes here are what ships before
+             that runs. -->
+        <button type="button" class="header-icon-btn js-only" id="theme-toggle" title="Theme: light. Switch to dark."
+          aria-label="Theme: light. Switch to dark.">
+          <i class="fas fa-sun" id="theme-icon" aria-hidden="true"></i>
+        </button>
+
+        <div class="nav-auth-container" id="nav-auth-container"></div>
+
+      </div>
+    </header>
+
+
+    <main id="main-content" class="admin-main quant-main" tabindex="-1">
+      <div class="admin-state" id="quant-state-loading" role="status" aria-live="polite">
+        <div class="admin-state-card">
+          <span class="admin-spinner" aria-hidden="true"></span>
+          <p class="admin-state-text">Checking access&hellip;</p>
+        </div>
+      </div>
+
+      <div class="admin-state" id="quant-state-signin" hidden>
+        <div class="admin-state-card">
+          <span class="admin-state-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
+          <h1 class="admin-state-title">Sign in required</h1>
+          <p class="admin-state-text">Sign in on the portfolio with the admin account, then come back.</p>
+          <a href="/" class="btn">Go to the portfolio</a>
+        </div>
+      </div>
+
+      <!-- One state for a non-admin and for the feature switched off: the page
+           says nothing about which, and shows no data in either case. -->
+      <div class="admin-state" id="quant-state-unavailable" hidden>
+        <div class="admin-state-card">
+          <span class="admin-state-icon" aria-hidden="true"><i class="fas fa-shield-halved"></i></span>
+          <h1 class="admin-state-title">Quant is not available</h1>
+          <p class="admin-state-text">This research console is not available to this account.</p>
+          <a href="/" class="btn">Back to portfolio</a>
+        </div>
+      </div>
+
+      <div class="admin-state" id="quant-state-error" hidden>
+        <div class="admin-state-card">
+          <span class="admin-state-icon admin-state-icon--error" aria-hidden="true"><i
+              class="fas fa-triangle-exclamation"></i></span>
+          <h1 class="admin-state-title">Couldn't check access</h1>
+          <p class="admin-state-text">Couldn't reach the server. Try again in a moment.</p>
+          <a href="/quant.html" class="btn">Try again</a>
+        </div>
+      </div>
+
+      <!-- Holds no data in its markup: every panel is fetched after /auth/me
+           names the admin and /quant/overview answers, and is cleared again on
+           sign-out. -->
+      <div class="admin-shell quant-shell" id="quant-state-content" hidden>
+        <div class="admin-hero quant-topbar">
+          <div class="admin-hero-text">
+            <h1 class="section-title admin-title">Quant</h1>
+            <p class="admin-eyebrow">
+              <span class="admin-badge" id="quant-role-badge"></span>
+              <span class="admin-eyebrow-who" id="quant-who"></span>
+              <span class="admin-badge admin-badge--warn"><i class="fas fa-circle-info" aria-hidden="true"></i><span>Paper
+                  trading only</span></span>
+            </p>
+          </div>
+          <button type="button" class="admin-refresh" id="quant-refresh" title="Refresh this tab"
+            aria-label="Refresh this tab">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- Page announcements (saved, refused) are spoken here; job progress
+             has its own visible region below. -->
+        <p class="quant-status" id="quant-status" role="status" aria-live="polite"></p>
+        <div class="quant-jobs" id="quant-jobs" role="status" aria-live="polite" aria-label="Job progress"></div>
+
+        <div class="admin-nav">
+          <div class="admin-tabs" id="quant-tabs" role="tablist" aria-label="Quant sections">
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-overview" data-tab="overview"
+              aria-controls="quant-panel-overview" aria-selected="true">
+              <i class="fas fa-chart-line" aria-hidden="true"></i><span>Overview</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-new" data-tab="new"
+              aria-controls="quant-panel-new" aria-selected="false" tabindex="-1">
+              <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>New deployment</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-deployments" data-tab="deployments"
+              aria-controls="quant-panel-deployments" aria-selected="false" tabindex="-1">
+              <i class="fas fa-layer-group" aria-hidden="true"></i><span>Deployments</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-backtests" data-tab="backtests"
+              aria-controls="quant-panel-backtests" aria-selected="false" tabindex="-1">
+              <i class="fas fa-diagram-project" aria-hidden="true"></i><span>Backtests</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-validation" data-tab="validation"
+              aria-controls="quant-panel-validation" aria-selected="false" tabindex="-1">
+              <i class="fas fa-circle-check" aria-hidden="true"></i><span>Validation</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-paper" data-tab="paper"
+              aria-controls="quant-panel-paper" aria-selected="false" tabindex="-1">
+              <i class="fas fa-paper-plane" aria-hidden="true"></i><span>Paper</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-data" data-tab="data"
+              aria-controls="quant-panel-data" aria-selected="false" tabindex="-1">
+              <i class="fas fa-database" aria-hidden="true"></i><span>Data</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-limits" data-tab="limits"
+              aria-controls="quant-panel-limits" aria-selected="false" tabindex="-1">
+              <i class="fas fa-sliders" aria-hidden="true"></i><span>Limits</span>
+            </button>
+            <button type="button" class="admin-tab" role="tab" id="quant-tab-alerts" data-tab="alerts"
+              aria-controls="quant-panel-alerts" aria-selected="false" tabindex="-1">
+              <i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>Alerts</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="admin-panel quant-panel" id="quant-panel-overview" role="tabpanel"
+          aria-labelledby="quant-tab-overview" tabindex="0"></div>
+        <div class="admin-panel quant-panel" id="quant-panel-new" role="tabpanel" aria-labelledby="quant-tab-new"
+          tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-deployments" role="tabpanel"
+          aria-labelledby="quant-tab-deployments" tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-backtests" role="tabpanel"
+          aria-labelledby="quant-tab-backtests" tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-validation" role="tabpanel"
+          aria-labelledby="quant-tab-validation" tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-paper" role="tabpanel" aria-labelledby="quant-tab-paper"
+          tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-data" role="tabpanel" aria-labelledby="quant-tab-data"
+          tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-limits" role="tabpanel"
+          aria-labelledby="quant-tab-limits" tabindex="0" hidden></div>
+        <div class="admin-panel quant-panel" id="quant-panel-alerts" role="tabpanel"
+          aria-labelledby="quant-tab-alerts" tabindex="0" hidden></div>
+
+        <p class="admin-footnote">
+          <i class="fas fa-circle-info" aria-hidden="true"></i>
+          Research and paper trading only: no order here touches real money.
+        </p>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="js/quant/main.js"></script>
+</body>
+
+</html>

@@ -537,7 +537,7 @@ jobs:
           PY
 
       # Quant's tables live in their own schema too (ADR-035), for the same
-      # reasons: all 27 in `quant`, and none sharing a name with a `public` or
+      # reasons: all 28 in `quant`, and none sharing a name with a `public` or
       # `hunter` table, which would collide in the SQLite suite.
       - name: Assert the Quant Schema
         run: |
@@ -547,7 +547,7 @@ jobs:
 
           import asyncpg
 
-          EXPECTED = 27
+          EXPECTED = 28
 
 
           async def main() -> None:

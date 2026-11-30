@@ -55,7 +55,6 @@ applied here.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
@@ -66,6 +65,8 @@ from server.quant_worker.alloc import budgets, limits, thresholds
 from server.quant_worker.alloc.limits import DollarLimits
 from server.quant_worker.alloc.thresholds import Thresholds
 from server.quant_worker.catalog import primitives, registry
+# One `config_hash` (R81, A2): defined in the NumPy-free registry, re-exported here.
+from server.quant_worker.catalog.registry import _canonical, config_hash  # noqa: F401
 from server.quant_worker.catalog.context import OK, Panel, SignalContext
 from server.quant_worker.engine import fills
 from server.quant_worker.engine.costs import CostModel
@@ -78,27 +79,6 @@ TAXABLE = thresholds.TAXABLE
 
 
 # --- configuration ----------------------------------------------------------------------
-
-
-def _canonical(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-
-
-def config_hash(template: str, params: Optional[Mapping[str, Any]], tickers: Optional[Sequence[str]], universe: Any) -> str:
-    """sha256 hex of the canonical JSON of (template, params, tickers, universe) - the bytes
-    PR 3 stores in `deployment_versions.config_hash`.
-
-    Canonical: `params` validated with every default applied (so `{}` and the
-    published defaults hash alike), `tickers` sorted, keys sorted, no
-    whitespace, UTF-8, NaN refused."""
-    model = registry.validate_params(template, params)
-    payload = {
-        "template": template,
-        "params": model.model_dump(mode="json"),
-        "tickers": sorted(str(t) for t in (tickers or ())),
-        "universe": universe,
-    }
-    return hashlib.sha256(_canonical(payload)).hexdigest()
 
 
 @dataclass(frozen=True)

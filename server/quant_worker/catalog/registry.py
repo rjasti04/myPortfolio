@@ -6,8 +6,10 @@ Importable without NumPy: the specs and parameter models are plain data, and
 
 from __future__ import annotations
 
+import hashlib
 import importlib
-from typing import Any, Mapping, Sequence
+import json
+from typing import Any, Mapping, Optional, Sequence
 
 from server.quant_worker.catalog import params as P
 from server.quant_worker.catalog.base import OptionalRule, Strategy, TemplateSpec
@@ -145,6 +147,28 @@ def validate_params(key: str, values: Mapping[str, Any] | None):
 
     Raises `pydantic.ValidationError` on an unknown key or an out-of-bounds value."""
     return spec(key).params_model.model_validate(dict(values or {}))
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def config_hash(template: str, params: Optional[Mapping[str, Any]], tickers: Optional[Sequence[str]], universe: Any) -> str:
+    """sha256 hex of the canonical JSON of (template, params, tickers, universe) - the bytes the
+    API stores in `deployment_versions.config_hash` and the simulator stamps on a run (R81, A2:
+    one definition, here, so the two can never drift).
+
+    Canonical: `params` validated with every default applied (so `{}` and the
+    published defaults hash alike), `tickers` sorted, keys sorted, no
+    whitespace, UTF-8, NaN refused."""
+    model = validate_params(template, params)
+    payload = {
+        "template": template,
+        "params": model.model_dump(mode="json"),
+        "tickers": sorted(str(t) for t in (tickers or ())),
+        "universe": universe,
+    }
+    return hashlib.sha256(_canonical(payload)).hexdigest()
 
 
 def changed_from_default(key: str, values: Mapping[str, Any] | None) -> tuple[str, ...]:

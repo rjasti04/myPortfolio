@@ -1,4 +1,4 @@
-"""The `quant` schema's 27 tables (ADR-035, intent §13).
+"""The `quant` schema's 28 tables (ADR-035, intent §13).
 
 Imported by `server/models/__init__.py` for the same load-bearing reason every
 model is: alembic only sees tables whose modules have been imported.
@@ -20,6 +20,7 @@ from server.models.quant.research import (
     QuantDataSnapshot,
     QuantEvent,
     QuantHoldoutRun,
+    QuantInstrument,
     QuantJob,
     QuantKillStat,
     QuantWorkerHeartbeat,
@@ -49,6 +50,7 @@ QUANT_MODELS = (
     QuantControls,
     QuantJob,
     QuantDataSnapshot,
+    QuantInstrument,
     QuantBacktestRun,
     QuantHoldoutRun,
     QuantTargetPortfolio,

@@ -13,7 +13,9 @@ One ingest, whatever its kind:
    replaces its one dataset), validate it, checksum it, diff it against the
    base;
 4. insert exactly one `data_snapshots` row - a second session;
-5. only if it passed, point CURRENT at the new version; prune old versions.
+5. only if it passed, point CURRENT at the new version and refresh
+   `quant.instruments` from it (a refresh failure is logged and recorded as an
+   `events` row, never a failed snapshot); prune old versions.
 
 A fetch or parse failure still writes a row - `failed`, over an unchanged copy
 of the base - because a missing vendor file must block signals (C3). A missing
@@ -34,7 +36,7 @@ from typing import Any
 
 import polars as pl
 
-from server.quant_worker.data import snapshots
+from server.quant_worker.data import instruments, snapshots
 from server.quant_worker.data.calendar import expected_latest_session
 from server.quant_worker.data.cash import parse_tbill_csv
 from server.quant_worker.data.fetch import FetchError, NasdaqDataLinkClient, Sleep
@@ -244,6 +246,7 @@ async def ingest(
             await session.commit()
         if draft.status == snapshots.PASSED:
             await asyncio.to_thread(set_current, data_dir, str(snapshot_id))
+            await _refresh_instruments(session_factory, version, snapshot_id, code_version)
         await asyncio.to_thread(prune, data_dir, protect=frozenset({str(snapshot_id)}))
     finally:
         await asyncio.to_thread(shutil.rmtree, work_dir, True)
@@ -257,6 +260,22 @@ async def ingest(
         issues=draft.issues,
         checksum=draft.checksum,
     )
+
+
+async def _refresh_instruments(session_factory, version: LakeVersion, snapshot_id: uuid.UUID, code_version: str | None) -> None:
+    """R80: the API's instrument reference follows each passed snapshot. A
+    failure here leaves the snapshot, CURRENT and the result as they are."""
+    try:
+        count = await instruments.refresh_instruments(session_factory, version, snapshot_id)
+    except Exception as exc:
+        # The type only: an exception's text can carry a path.
+        logger.error("quant_instruments_refresh_failed: %s", type(exc).__name__)
+        try:
+            await instruments.record_refresh_failure(session_factory, snapshot_id, exc, code_version=code_version)
+        except Exception as record_exc:
+            logger.error("quant_instruments_refresh_failure_unrecorded: %s", type(record_exc).__name__)
+        return
+    logger.info("quant_instruments_refreshed: %d", count)
 
 
 async def _fetch_all(api_key: str, work_dir: Path, since: dt.date | None, *, transport, sleep: Sleep) -> dict[str, Path]:

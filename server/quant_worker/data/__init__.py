@@ -11,5 +11,6 @@ Parquet lake, snapshot validation, and the point-in-time helpers.
 - `cash` - the T-bill → BIL cash index;
 - `factors` - in-house monthly MKT, SMB, HML;
 - `snapshots` - validation, checksum, diff and the `data_snapshots` row;
+- `instruments` - `quant.instruments`, refreshed from each passed snapshot;
 - `ingest` - the CLI and the `ingest` job.
 """

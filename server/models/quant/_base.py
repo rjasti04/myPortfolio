@@ -55,6 +55,8 @@ JOB_PRIORITIES = {
 ACTIVE_JOB_STATUSES = ("queued", "running")
 
 SNAPSHOT_KINDS = ("backfill", "daily", "tbill")
+# The Sharadar listings `instruments` holds: equities (SEP) and funds (SFP).
+INSTRUMENT_TABLES = ("SEP", "SFP")
 SNAPSHOT_STATUSES = ("passed", "failed")
 
 RUN_STATUSES = ("running", "succeeded", "failed")

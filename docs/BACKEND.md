@@ -252,13 +252,14 @@ Hunter's 29 models are a package of their own, `models/hunter/`, every table
 in the `hunter` Postgres schema with composite `(id, user_id)` keys;
 `models/__init__.py` imports `HUNTER_MODELS` for the same reason as the rest.
 
-Quant's 27 models (ADR-035) are `models/quant/`, every table in the `quant`
+Quant's 28 models (ADR-035) are `models/quant/`, every table in the `quant`
 schema: `_base.py` (the value lists every `CHECK` and the worker read -
 `DEPLOYMENT_STATUSES`, `JOB_KINDS`, `JOB_PRIORITIES`, `SNAPSHOT_KINDS`, ... -
 the `NUMERIC` money, quantity, price and fraction types, and the
 `uuid_pk` / `ref` / `deployment_ref` / `user_ref` column helpers),
 `deployment.py` (deployments, versions, limits, risk, budgets, the kill switch,
-capital movements), `research.py` (jobs, heartbeats, data snapshots, backtest
+capital movements), `research.py` (jobs, heartbeats, data snapshots, `QuantInstrument` - the
+`instruments` reference the API validates tickers against - backtest
 and holdout runs, kill statistics, events) and `trading.py` (target portfolios,
 orders, fills, their allocations, virtual positions, stop state, risk events,
 alerts, daily NAVs). `models/__init__.py` imports `QUANT_MODELS`.
@@ -380,6 +381,19 @@ characters (ADR-030). Otherwise none of them carries a model id, a prompt, an
 executor or a slot: the server decides each (ADR-023, ADR-028). Coded refusals are the
 `detail` string itself (`step_up_required`, `phase_unavailable`, ...).
 
+### `quant.py`
+
+Quant's wire contract (ADR-035, the spec's "PR 3 contract"): every body and
+response of `/api/quant`, from `StepUpIn`/`StepUpOut` (Hunter's, re-exported)
+through `DeploymentCreate`, `DeploymentPatch`, `DeploymentOut` (with `stage`,
+`readiness {shadow[], activate[]}`, the ramp and `activation_label`),
+`TickerIssue`, the limit, threshold, budget and kill-switch models, the
+backtest and job shapes, to the monitoring reads. Request models (`_In`) forbid extra
+fields; money and fractions are bounded `Decimal`s in and floats out; template
+keys and asset classes are `Literal`s. Universes are a discriminated union, `{"kind": "preset",
+"preset"}` or `{"kind": "custom", "tickers", "asset_classes"?}`. The backtest
+JSON columns are passed through as plain dicts.
+
 ---
 
 ## `routes/`
@@ -407,6 +421,7 @@ Routers only — no logic, no dependencies beyond wiring.
 | `hunter_sponsor_routes.py` | `/hunter` | `Hunter` | Phase 3: `GET /sponsors/status`, `GET /sponsors/lookup` |
 | `hunter_language_routes.py` | `/hunter` | `Hunter` | Phase 3: `/translations` (list, create, get, delete, `{id}/docx`) and `POST /linkedin-text` |
 | `hunter_ai_routes.py` | `/hunter` | `Hunter` | A user's own Bedrock API keys (ADR-030), router-level `require_superuser`: `GET/POST /ai-keys` (`POST` behind `require_step_up("ai_key")`), `PUT /ai-keys/active`, `POST /ai-keys/{key_id}/test`, `DELETE /ai-keys/{key_id}`. Every answer `no-store`; its `_NoEchoRoute` route class strips `input` and `ctx` from every 422 so a refusal never echoes the key |
+| `quant_routes.py` | `/quant` | `Quant` | Quant (ADR-035): one router with `dependencies=[Depends(quant_enabled), Depends(require_admin)]` in that order, so every route 404s while `QUANT_ENABLED` is off, before auth, and is admin-only. `POST /step-up` (Hunter's `grant_step_up` with `audit_event="quant.step_up.granted"`, `attempt_tag="quant_step_up"`); catalog, presets, ticker search and validation; deployments and their versions, pre-registration, limits, risk, shadow, `activate` (behind `require_step_up("quant_activate", gate=require_admin)`), pause, stop; global and portfolio limits, budgets, the kill switch; backtests, the holdout, jobs; the monitoring reads and alerts. Thin handlers over `services/quant/` |
 
 **Route ordering matters twice.** `POST /auth/sessions/revoke-others` is
 declared before `DELETE /auth/sessions/{session_id}` so the literal segment is
@@ -732,7 +747,7 @@ lease, and scope every query to that user.
 | :--- | :--- |
 | `common.py` | Stable error codes and helpers, `utcnow`, `write_audit` |
 | `vault_crypto.py` | The `Sealer` protocol: `KmsSealer` (envelope encryption, one key per purpose, the encryption context as AES-GCM AAD) and `LocalTestSealer` (`TESTING` only) |
-| `step_up.py` | `grant_step_up` and the `require_step_up(action)` dependency, whose grant one action spends |
+| `step_up.py` | `grant_step_up(db, user, data, sid, request, *, audit_event="hunter.step_up.granted", attempt_tag="hunter_step_up")` - the caller names its audit event and lockout tag; Hunter keeps the defaults, Quant passes its own - and the `require_step_up(action, gate=require_superuser)` dependency, whose grant one action spends. `gate` is the role dependency checked first: `require_admin` for Quant's `/activate`, so a superuser holding a grant cannot spend it on an admin action. `spend_step_up` is the conditional form a service calls itself. One grant per session (`refresh_tokens.step_up_at`), whichever page took it |
 | `vault.py` | Portal accounts: import or generate, HIBP screening, rotate, reveal (rate-limited, audited, notified), Bitwarden CSV export, forget. `portal_identity` keys an account per tenant site for every registry vendor (Workday and Taleo per career site or section, SuccessFactors per `company`, Oracle per site, iCIMS per host, MyGreenhouse one per user); an email-code vendor's import may carry no password and is written `active`, `auth_kind='magic_link'`, bot access off |
 | `catalog.py`, `question_catalog.json` | The 375-question catalog, validated at load, with the region filter |
 | `profile.py`, `answers.py`, `searches.py` | Profile bounds and modes; the answer bank, sealing special-category values; saved searches |
@@ -922,6 +937,25 @@ also need the profile's opt-in with a current consent and the account's
 `bot_access_enabled`. The broker logs the operation, the subject id, the code
 and the duration, never its arguments or result.
 
+### `quant/` (package)
+
+Quant's API services (ADR-035, the spec's "PR 3 contract"). From the worker
+package they may import only `server.quant_worker.catalog.{base, params,
+registry, preregistration}` and `server.quant_worker.alloc.policy`, all
+standard library and Pydantic, so the API never loads NumPy, Polars or DuckDB
+(R4). Every write commits one `audit_events` row, `quant.<action>`, ids only.
+
+| Module | Holds |
+| :--- | :--- |
+| `common.py` | The reason codes, `quant_enabled()` and `paper_trading_enabled()` (read through `settings` at call time), `dec()` (exact `Decimal` from a stored `NUMERIC`), `invalid()` / `pydantic_errors()` (422 lists with no input echoed), `audit()`, `get_deployment()` (with a row lock on PostgreSQL) and `current_version()` (the highest). The clock, `coded`, `conflict`, `not_found` and the audit writer are Hunter's (`services/hunter/common.py`), reused |
+| `presets.py` | The frozen universes (`multi_asset_20`, `sector_spdrs_11`, the `us_stocks_rule` rule preset; created 2026-11-30, immutable structures - `test_presets_frozen` pins a digest), `catalog_out()` and `presets_out()` |
+| `instruments_catalog.py` | The curated facts the lake lacks: `LEVERAGED_INVERSE` and the cash-like list, and `ASSET_CLASS_BY_TICKER` for the presets' members and common ETFs. **Not exhaustive** - the lake has no fund name; an addition is a reviewed code change |
+| `tickers.py` | Ticker search and the §8 rules against `quant.instruments` (refuse, warn, per-list), symbol resolution (the listed permaticker, else the latest delisted), and the asset-class decision (the owner's override wins; a stock is `equity`; an unknown fund is assumed `equity` with a warning; a curated cash-like fund stays refused for trend templates whatever class it is given) |
+| `deployments.py` | Create, edit and version (A8: version n+1 only when the canonical `config_hash` or `offline_trials` changed; `config_hash` is `registry.config_hash`, the worker's own), pre-register, `stage` (A6: `backtested` is derived), `readiness()` in the contract's order, and the lifecycle - shadow, activate (stores `activation_label` and `activation_backtest_run_id`, writes `state.ramp = policy.ramp_initial(today)` at the first paper activation), pause, stop (`state.stop`; liquidate-now spends a step-up). The API owns `state.ramp` and `state.stop`; the worker merges its own keys |
+| `limits.py` | Per-deployment dollar limits and risk thresholds, global limits, portfolio limits (the C2 values are ceilings, A10), budgets and the kill switch. Each write compares the request with the stored row - or the §10 defaults and the C2 table - as exact Decimals and calls `spend_step_up` only when something moves toward more risk, after validation and before the write. "Committed capital" is the paper book: `paper`, or `paused` with `mode = paper` |
+| `research.py` | Queues `backtest` jobs with exactly the payload the worker's `parse_backtest` accepts, one active job per dedupe key (`backtest:<mode>:<version>`, `backtest:combined:<sha256[:32] of the sorted ids>`, `holdout:<version>`); the holdout; run and job reads, passed through as the worker stored them (a job error cut to 500 characters); `ready_run()`, the succeeded run of the version's exact hash on a passed snapshot |
+| `monitoring.py` | Bounded reads of what the worker writes - overview, exposure, orders, fills, NAV (756 sessions), risk events, data health (the newest 20 snapshots, the instrument count and as-of date, the heartbeat) - and the alert inbox with its acknowledgement. The ledgers are empty until PR 4 |
+
 ---
 
 ## `auth/`
@@ -1097,10 +1131,13 @@ server.quant_worker`, a separate process under its own systemd unit
 `quant.jobs` one job at a time, writes its heartbeat, and holds the numerics
 stack (Polars, DuckDB, NumPy) the API never loads. It runs three job kinds:
 `ingest` (PR 1), `backtest` and `sensitivity_grid` (PR 2); `monitoring` and
-`trading_cycle` have no handler until PR 4 and stay queued. Nothing queues a
-research job until PR 3's API. The API side reads
-only two flags so far, `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` in
-`config/settings.py`, and nothing acts on either yet.
+`trading_cycle` have no handler until PR 4 and stay queued. Since PR 3 the
+admin API ([`services/quant/`](#quant-package), `routes/quant_routes.py`)
+queues the research jobs and writes the deployment versions they read; the
+worker in turn writes `quant.instruments`, which the API reads to validate
+tickers. The API reads `QUANT_ENABLED` (404 on every `/quant` route while off)
+and `QUANT_PAPER_TRADING_ENABLED` (the `paper_trading_disabled` readiness
+code) from `config/settings.py`.
 
 What it may import is fixed: the standard library, SQLAlchemy, asyncpg, httpx,
 Polars, DuckDB, NumPy, Pydantic (the templates' parameter schemas),
@@ -1109,8 +1146,9 @@ Polars, DuckDB, NumPy, Pydantic (the templates' parameter schemas),
 itself - never `server.config.settings`, boto3, botocore or an API service
 (`tests/backend/quant/test_quant_worker_guard.py`). `catalog/base.py`,
 `params.py`, `registry.py` and `preregistration.py` import no NumPy, Polars or
-DuckDB, so PR 3's API can read the catalog, validate parameters and write a
-pre-registration without the numerics (`test_quant_catalog.py` checks the
+DuckDB, and neither does `alloc/policy.py`, so the API reads the catalog,
+validates parameters, computes `config_hash` and writes a pre-registration
+without the numerics (`test_quant_catalog.py` checks the
 first three in a fresh interpreter).
 
 | Module | Holds |
@@ -1138,7 +1176,8 @@ the synchronous ones run through `asyncio.to_thread`:
 | `cash.py` | The cash index: the 3-month T-bill at ACT/360 spliced before BIL with no jump |
 | `factors.py` | In-house monthly MKT, SMB and HML: NYSE breakpoints, lagged point-in-time book equity, value-weighted legs |
 | `snapshots.py` | One `data_snapshots` row per ingest: checksum, row counts, issues and the diff against the previous passed snapshot. Blocking: duplicate keys, no price data, a stale session, a dataset under 95% of its previous count, over 2% of held symbols missing, any fetch, parse or build failure. Warnings only: gaps, unexplained >50% moves, unresolved tickers. An issue records `<ExceptionType>: <fixed sentence>`, never exception text |
-| `ingest.py` | The `ingest` subcommand and job: base snapshot → fetch or parse → build a lake version → validate → insert one row → move `CURRENT` only if it passed → prune. CLI exit 0 passed, 1 failed, 78 a backfill or daily without `NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). `run_job` accepts only `backfill` and `daily`: the T-bill load is CLI-only, and a queued `tbill` job is a `JobRejected` |
+| `ingest.py` | The `ingest` subcommand and job: base snapshot → fetch or parse → build a lake version → validate → insert one row → move `CURRENT` only if it passed, then refresh `quant.instruments` from it (a failure is logged and recorded, never fails the snapshot) → prune. CLI exit 0 passed, 1 failed, 78 a backfill or daily without `NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). `run_job` accepts only `backfill` and `daily`: the T-bill load is CLI-only, and a queued `tbill` job is a `JobRejected` |
+| `instruments.py` | `quant.instruments` (R80, A1): `build_instruments` (pure Polars, run in a thread) takes one row per SEP or SFP `permaticker` from the new lake version - ticker, table, category, exchange, sector, industry, delisted flag, first and last price dates, calendar `sessions` between them (`count_sessions`), and the 63-session median dollar volume to the snapshot's last session; `refresh_instruments` upserts them in batches of 1,000 in one transaction, never deleting and never writing the Alpaca columns (PR 4's broker client owns them); `record_refresh_failure` writes the `events` row (`kind = "instruments_refresh_failed"`, the exception type only) |
 
 The strategy catalog, `catalog/`: six reviewed templates, code and never
 uploaded. Each is a `TemplateSpec`, a Pydantic parameter model and a strategy
@@ -1148,7 +1187,7 @@ module that turns point-in-time data into target weights:
 | :--- | :--- |
 | `base.py` | `TemplateSpec` (key, family, universe kind, list bounds, schedule, warm-up, optional rules, edge source, failure regimes), `OptionalRule` and the `Strategy` protocol. Standard library only |
 | `params.py` | One Pydantic model per template (`PARAMS_MODELS`): the published Appendix A defaults, the bounds the API and the B3 grid may reach, and the 18 optional exits and filters, every one off by default. `extra="forbid"`, so an unknown key is an error |
-| `registry.py` | `TEMPLATES` (exactly six), `spec`, `defaults`, `validate_params`, `changed_from_default`, `enabled_optional_rules`, `validate_members` / `refused_members` (cash-like ETFs refused for trend templates) and `strategy()`, which imports a strategy module lazily. No NumPy |
+| `registry.py` | `TEMPLATES` (exactly six), `spec`, `defaults`, `validate_params`, `changed_from_default`, `enabled_optional_rules`, `validate_members` / `refused_members` (cash-like ETFs refused for trend templates) and `strategy()`, which imports a strategy module lazily. No NumPy. Also `config_hash(template, params, tickers, universe)`: the sha256 of the canonical JSON (params with every default applied, tickers sorted, keys sorted, no whitespace, NaN refused) - the one definition the API stores in `deployment_versions.config_hash` and the simulator stamps on a run (R81, A2) |
 | `preregistration.py` | A version's pre-registration (`Preregistration`): hypothesis, the metrics committed to, gate thresholds that may only tighten, a required `max_drawdown_limit`, and an optional `published_sharpe` with its `published_source` for §7's 50%-of-published prior. `write_once()` is the service half of R37 (the trigger is the other); `PreregistrationLocked` on a rewrite. No NumPy |
 | `context.py` | The data contract between the engine and a strategy: `Panel` (dense session × symbol float64 market data, `panel_from_closes` for tests and placebos), `FundamentalsTable`, `SignalContext` (a strategy reads rows `0..t` only) and `TargetResult` |
 | `primitives.py` | Appendix A0's causal primitives: log returns, EMA, σ* (blended EWMA vol, 4% floor), median dollar volume, A0 status and non-OK streaks, list eligibility, the tie-broken `rank_order`, month- and week-end indices |
@@ -1165,7 +1204,7 @@ Appendix B). Simulation and statistics are pure and run in
 | `panel.py` | `build_panel`: one `Panel` per backtest job from the lake - the calendar's sessions, columns keyed by `permaticker` (a reused ticker becomes `TICKER.<permaticker>`), SEP/SFP prices on the adjusted basis, the cash index, fundamentals, market caps and factors |
 | `costs.py` | The fixed §6 cost table: no commission, 0.3 bp sell fee, half-spread tiers (ETF by liquidity, stocks by market-cap rank, the safe asset 1 bp), the stock spread floor at half the Corwin-Schultz estimate, √-impact on 20-session ADV, era multipliers (×3 before April 2001, ×2 in 2008-09 and spring 2020) and the 2× / 3× stress multipliers |
 | `fills.py` | Rebalances fill at the close of t + lag (lag 1, 2, 5 or 10); protective exits at the next open with 3× the half-spread; no bar or zero volume drops the order; a delisted position closes at the last close × (1 + delisting return) |
-| `simulator.py` | `simulate` (one deployment) and `simulate_combined` (several, orders netted into one book and allocated back pro rata, R40), the day loop through the template's own strategy, the cost table, the fills and `alloc/`; `DeploymentConfig`; `config_hash` (template, parameters, tickers, universe) |
+| `simulator.py` | `simulate` (one deployment) and `simulate_combined` (several, orders netted into one book and allocated back pro rata, R40), the day loop through the template's own strategy, the cost table, the fills and `alloc/`; `DeploymentConfig`; stamps each run with `registry.config_hash`, imported from the catalog since PR 3 (A2) |
 | `result.py` | `SimResult` (NAV, the frictionless NAV for the cost identity, weights, turnover, targets, signals, round trips, risk events, combined components) and `RoundTrip` |
 | `metrics.py` | The B2 diagnostics (`diagnostics()`, every key in `B2_KEYS` always written, `None` when an input is missing), Newey-West regressions, PSR, DSR and MinTRL |
 | `validation/` | `pbo.py` (CSCV over 16 blocks), `bootstrap.py` (seeded stationary block bootstrap, trade-order resampling for T2/T3 only), `sensitivity.py` (B3's one-at-a-time sweeps, heatmaps and 200 Latin-hypercube draws, the plateau reading), `gates.py` (hard gates, thresholds that only tighten, the `validated` / `unvalidated` / `rejected` verdict), `placebos.py` (random walk, block-shuffled returns, shuffled scores, 1,000 random-signal portfolios), `robustness.py` (lag, costs, delisting, fundamentals lag, ex-sector-neutral, leave-one-out, 80% subsamples, and §10's drawdown ladder with and without), `benchmarks.py` (trend and factor benchmarks, an in-house UMD for the four-factor regression), `walkforward.py` (consecutive 12-month out-of-sample windows after a 36-month warm-up), `protocol.py` (one backtest through every section, then the grid) |
@@ -1180,6 +1219,7 @@ A7's kill statistics; writing `kill_stats` and acting on them is PR 4's:
 | `alloc/limits.py` | The three dollar layers (deployment, global, `QUANT_MAX_*` env ceilings; the tightest binds), clip-and-carry, the daily cap in A0 priority order, position limits, refusal of increases past the caps, the $25 minimum order |
 | `alloc/thresholds.py` | §10's per-deployment thresholds: stop-loss and trailing stops, re-entry cool-down (longer after a losing stop in a taxable account), the drawdown ladder, daily loss, realised-vol scaling, `breakdown_multiple` and `active_breakdown` |
 | `alloc/budgets.py` | `min(1, budget_vol / ex-ante vol)`, de-lever only, with the ex-ante vol from a zero-mean EWMA covariance (span 125) |
+| `alloc/policy.py` | Shared policy constants, standard library only (A5) - the API imports it and PR 4's cycle will: `THRESHOLD_DEFAULTS` (§10), the C2 limit table (`PORTFOLIO_LIMITS`, indexed as `key → (soft, hard, direction)`, `direction` `max` for an upper bound or `loss` for a negative trigger) and the ramp (`RAMP_START = RAMP_STEP = 0.25`; `ramp_initial(on)`, `ramp_advance(state, month_end, tracking_in_band)`: +0.25 per completed month in band, held out of band, capped at 1.0). `alloc/__init__.py` imports nothing, so importing it loads no NumPy |
 | `monitor/kill.py` | The bootstrap envelope (max drawdown, time under water, cumulative return), a one-sided CUSUM calibrated to an ARL of 240 months under H0, the per-template mechanism statistic's Newey-West t, the implementation statistics, and `classify` into A7's tiers and actions |
 
 **→ Setup and the runbook: [`OPERATIONS.md`](OPERATIONS.md#set-up-the-quant-worker)**

@@ -86,18 +86,24 @@ Alpaca **paper** broker. It shares no code path with the API: it never imports
 `server.config.settings` or boto3, exits 78 if an API secret reaches its
 environment, and connects as its own least-privilege role (`quant_worker`),
 which holds `USAGE` on the `quant` schema alone. The API and the worker meet
-only in `quant`: the worker drains `quant.jobs` (claimed `FOR UPDATE SKIP
-LOCKED` by priority), writes `worker_heartbeats` and raises `alerts`, which the
-API emails. Market data is not in PostgreSQL: Sharadar's point-in-time datasets
+only in `quant`, and each side owns what it writes: the **API writes** the
+deployments, their immutable `deployment_versions` and the research `jobs`
+(admin actions on `/api/quant`), which the **worker reads**; the **worker
+writes** `quant.instruments` (refreshed from each passed snapshot), runs,
+snapshots, `worker_heartbeats` and `alerts`, which the **API reads** - ticker
+validation runs against `instruments` because the API never reads the lake.
+The worker drains `quant.jobs` (claimed `FOR UPDATE SKIP LOCKED` by priority);
+alerts are for the API to email. Market data is not in PostgreSQL: Sharadar's point-in-time datasets
 are a versioned Parquet lake under `QUANT_DATA_DIR` that only the worker reads,
 gated by one validated `data_snapshots` row per ingest. On that lake it runs
 the research jobs: a `backtest` (pinned to one passed snapshot, refused without
 a pre-registration, the last 756 sessions hidden until the version's one-time
 holdout) writes `backtest_runs` and `holdout_runs`, and the `sensitivity_grid`
 that follows every single run goes at the lowest priority and yields to any
-higher-priority job. A PostgreSQL advisory lock keeps it to one instance. No
-Quant route or page exists yet, so nothing queues a research job until PR 3's
-API; its only egress is `data.nasdaq.com`.
+higher-priority job. A PostgreSQL advisory lock keeps it to one instance; its
+only egress is `data.nasdaq.com`. The admin drives it from `/quant.html`, a
+standalone staff page over the admin-only `/api/quant` router, which answers
+404 while `QUANT_ENABLED` is off.
 
 **Degradation** — every backend call is wrapped so that a failure is logged and
 swallowed. With the API down, the portfolio still renders, the terminal still
@@ -174,6 +180,7 @@ never starts or stops it. Neither is the Quant worker.
 | `tests/` | Node test runner + jsdom suites (excluded from `dist/`) |
 | `worldcup.html` | Standalone side project, unrelated to the portfolio SPA, served at `/worldcup` (retired — the header link is hidden) |
 | `arcade.html` + `arcade.css` | Standalone games page served at `/arcade` — 2048, Tetris, Flapper, Stack, Snake and Breaker, each addressable by fragment (`/arcade#snake`). Reached from the SPA's **Apps** section, which links out to it in a new tab. Unlike the two predictors it keeps the SPA's no-third-party rule: it links the site's own self-hosted `fonts.css` — for the body face and for the wordmark's own subset — and draws its icons as inline SVG, and its own CSP is `script-src 'self'` with no inline script to hash |
+| `quant.html` + `quant.css`, `js/quant/` | The admin's Quant research console (ADR-035), served at `/quant`: its own esbuild entry and `QUANT_BUDGETS_KIB` budget line, Hunter's CSP, `noindex`, never precached; linked only from `/admin`, for the admin role. See [`FRONTEND.md`](FRONTEND.md) and [`JAVASCRIPT.md`](JAVASCRIPT.md#quant-quanthtml-jsquant) |
 | `ucl.html` | Standalone side project, unrelated to the portfolio SPA — the 2026/27 Champions League bracket predictor, served at `/ucl`. Reached from the SPA's **Apps** section, which links out to it in a new tab rather than routing to it |
 | `cron.html` + `cron.css`, `crypto.html` + `crypto.css`, `json.html` + `json.css`, `diff.html` + `diff.css` | The four developer utilities, served at `/cron`, `/crypto`, `/json` and `/diff` and reached from the **Apps** section. All four keep the SPA's no-third-party rule and carry their own CSP with no inline script to hash; `/json` and `/diff` additionally ship `connect-src 'none'` and no `'unsafe-eval'` — for `/json` that is what its query engine's hand-written expression evaluator exists to satisfy, and for `/diff` it is the whole proposition: people compare production configs and proprietary source, and nothing they paste can leave the tab |
 
@@ -188,11 +195,11 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | `main.py` | App construction, middleware stack, lifespan, dual-prefix router mounting |
 | `config/` | `env.py` (side-effect-free readers), `settings.py` (validated configuration), `bedrock.py` (tuned boto3 clients + the concurrency semaphore) |
 | `db/` | `database.py` (async engine, `async_sessionmaker`, declarative `Base`, `get_db` dependency), `schemas.py` (the Postgres schemas Alembic compares), `types.py` (the shared `JSONType`), `worker_grants.py` and `quant_worker_grants.py` (the `hunter_worker` and `quant_worker` roles' grant matrices, standard library only) |
-| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, `hunter/`: Hunter's models, every table in the `hunter` schema, and `quant/`: Quant's 27, every table in the `quant` schema |
+| `models/` | `User`, `UserSession`, `UserActivityEvent`, `RefreshToken`, `PasswordHistory`, `AIConversation`, `OneTimeToken`, `hunter/`: Hunter's models, every table in the `hunter` schema, and `quant/`: Quant's 28, every table in the `quant` schema |
 | `schemas/` | Pydantic v2 request/response models with the size and vocabulary ceilings |
-| `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes` |
+| `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes`, and Quant's `quant_routes` (admin-only, 404 while `QUANT_ENABLED` is off) |
 | `controllers/` | `session_controller`, `event_controller` (including the SSE endpoint), `system_controller` |
-| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop |
+| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop; and `quant/`: the admin Quant API (tickers, deployments and versions, limits, research jobs, monitoring reads) |
 | `auth/` | `security.py` (JWT + password hashing), `dependencies.py` (current-user resolution), `session_token.py` (anonymous capability tokens) |
 | `middlewares/` | `request_id`, `body_size`, `rate_limit`, `server_timing` — all pure ASGI |
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |

@@ -1,4 +1,4 @@
-"""R1: the `quant` schema's 27 tables, held to the shape the spec fixes.
+"""R1: the `quant` schema's 28 tables, held to the shape the spec fixes.
 
 Read from `Base.metadata`, which `alembic check` keeps equal to the migrated
 schema in CI, so these guard the real tables without a database. The revision
@@ -19,6 +19,8 @@ from server.models.quant import _base as qb
 
 REPO = Path(__file__).resolve().parents[3]
 REVISION = REPO / "server/alembic/versions/c5d6e7f8a9b0_quant.py"
+# PR 3 (contract A1, A3, A4): `instruments`, the activation columns, the daily-loss sign.
+PR3_REVISION = REPO / "server/alembic/versions/d6e7f8a9b0c1_quant_instruments.py"
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -27,7 +29,13 @@ QUANT_TABLES = {
     "holdout_runs", "target_portfolios", "orders", "order_allocations", "fills", "fill_allocations",
     "virtual_positions", "position_risk_state", "capital_movements", "risk_events", "alerts",
     "kill_stats", "deployment_nav_daily", "account_nav_daily", "worker_heartbeats", "events",
+    # PR 3 contract A1.
+    "instruments",
 }
+# What the first revision created: everything but PR 3's additions.
+PR3_TABLES = {"instruments"}
+PR3_COLUMNS = {"deployments": {"activation_label", "activation_backtest_run_id"}}
+FIRST_TABLES = QUANT_TABLES - PR3_TABLES
 
 # (table, CHECK name, column, value list, nullable) - every value-list CHECK.
 VALUE_CHECKS = [
@@ -37,6 +45,8 @@ VALUE_CHECKS = [
     ("deployments", "ck_quant_deployments_universe_kind", "universe_kind", qb.UNIVERSE_KINDS, False),
     ("deployments", "ck_quant_deployments_paused_by", "paused_by", qb.ACTORS, True),
     ("deployments", "ck_quant_deployments_stop_mode", "stop_mode", qb.STOP_MODES, True),
+    ("deployments", "ck_quant_deployments_activation_label", "activation_label", qb.VALIDATION_VERDICTS, True),
+    ("instruments", "ck_quant_instruments_table_name", "table_name", qb.INSTRUMENT_TABLES, False),
     ("deployment_risk", "ck_quant_deployment_risk_trailing_stop_kind", "trailing_stop_kind",
      qb.TRAILING_STOP_KINDS, True),
     ("deployment_risk", "ck_quant_deployment_risk_stop_check", "stop_check", qb.STOP_CHECKS, False),
@@ -80,7 +90,7 @@ def _checks(table):
 def test_every_model_in_quant_schema():
     tables = _tables(QUANT_SCHEMA)
     assert set(tables) == QUANT_TABLES
-    assert len(tables) == 27
+    assert len(tables) == 28
     for name in QUANT_TABLES:
         assert f"{QUANT_SCHEMA}.{name}" in Base.metadata.tables, name
     assert {model.__table__.name for model in QUANT_MODELS} == QUANT_TABLES
@@ -189,8 +199,8 @@ def test_the_columns_later_steps_build_on():
                 assert fk.parent.nullable, fk.parent
 
 
-def _revision_module():
-    spec = importlib.util.spec_from_file_location("quant_revision", REVISION)
+def _revision_module(path=REVISION):
+    spec = importlib.util.spec_from_file_location(f"quant_revision_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -219,13 +229,13 @@ def test_the_revision_round_trips():
     module.upgrade()
     assert calls[0] == ("execute", ("CREATE SCHEMA IF NOT EXISTS quant",), {})
     created = [(args[0], kwargs.get("schema")) for name, args, kwargs in calls if name == "create_table"]
-    assert {table for table, _ in created} == QUANT_TABLES and len(created) == 27
+    assert {table for table, _ in created} == FIRST_TABLES and len(created) == 27
     assert {schema for _, schema in created} == {"quant"}
     models = _tables(QUANT_SCHEMA)
     for name, args, _ in calls:
         if name == "create_table":
             columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
-            assert columns == set(models[args[0]].c.keys()), args[0]
+            assert columns == set(models[args[0]].c.keys()) - PR3_COLUMNS.get(args[0], set()), args[0]
     names = [name for name, _, _ in calls]
     tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
     fk = names.index("create_foreign_key")
@@ -250,7 +260,7 @@ def test_the_revision_round_trips():
     assert executes[0] == qg.guarded_block(qg.revoke_statements())
     assert executes[-1] == "DROP SCHEMA IF EXISTS quant"
     dropped = {args[0] for name, args, _ in calls if name == "drop_table"}
-    assert dropped == QUANT_TABLES
+    assert dropped == FIRST_TABLES
     assert names.index("drop_constraint") < names.index("drop_table")
     for (table, trigger), (function, _) in {**qg.GUARD_TRIGGERS, **qg.INTEGRITY_TRIGGERS}.items():
         assert f"DROP TRIGGER IF EXISTS {trigger} ON quant.{table}" in executes
@@ -264,7 +274,8 @@ def test_the_revision_is_the_single_head():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["c5d6e7f8a9b0"]
+    assert script.get_heads() == ["d6e7f8a9b0c1"]
+    assert script.get_revision("d6e7f8a9b0c1").down_revision == "c5d6e7f8a9b0"
     assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"
 
 
@@ -299,3 +310,74 @@ def test_the_triggers_bind_who_they_should():
     # The status guard names exactly the pause move the constants allow.
     assert f"NEW.status <> '{qb.WORKER_PAUSE_STATUS}'" in module.DEPLOYMENT_GUARD
     assert "OLD.status NOT IN (" + ", ".join(f"'{s}'" for s in qb.WORKER_PAUSABLE_STATUSES) + ")" in module.DEPLOYMENT_GUARD
+
+
+def test_daily_loss_pct_is_a_magnitude():
+    """R82 (A4): a positive magnitude, as `alloc.thresholds.Thresholds` reads it."""
+    from server.quant_worker.alloc.thresholds import Thresholds
+
+    column = _tables(QUANT_SCHEMA)["deployment_risk"].c.daily_loss_pct
+    assert column.default.arg == 0.05 > 0
+    assert str(column.server_default.arg) == "0.05"
+    assert column.default.arg == Thresholds().daily_loss_pct
+    # The PR 3 revision moves the server default and flips stored negatives.
+    module = _revision_module(PR3_REVISION)
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    alter = next(kwargs for name, args, kwargs in calls if name == "alter_column" and args[:2] == ("deployment_risk", "daily_loss_pct"))
+    assert str(alter["server_default"]) == "0.05" and alter["schema"] == "quant"
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert "UPDATE quant.deployment_risk SET daily_loss_pct = -daily_loss_pct WHERE daily_loss_pct < 0" in executes
+    calls.clear()
+    module.downgrade()
+    alter = next(kwargs for name, args, kwargs in calls if name == "alter_column")
+    assert str(alter["server_default"]) == "-0.05"
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert "UPDATE quant.deployment_risk SET daily_loss_pct = -daily_loss_pct WHERE daily_loss_pct > 0" in executes
+
+
+def test_the_pr3_revision_round_trips():
+    """`instruments` with the model's columns, the two activation columns with
+    their CHECK and FK, and the worker's grant on the new table only; the
+    downgrade revokes first and undoes each."""
+    module = _revision_module(PR3_REVISION)
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    models = _tables(QUANT_SCHEMA)
+    created = [(args, kwargs) for name, args, kwargs in calls if name == "create_table"]
+    assert [args[0] for args, _ in created] == ["instruments"] and created[0][1]["schema"] == "quant"
+    args = created[0][0]
+    assert {item.name for item in args[1:] if isinstance(item, sa.Column)} == set(models["instruments"].c.keys())
+    constraint_names = {item.name for item in args[1:] if isinstance(item, sa.Constraint) and item.name}
+    model_names = {c.name for c in models["instruments"].constraints if c.name and not isinstance(c, sa.PrimaryKeyConstraint)}
+    assert constraint_names == model_names
+    indexes = [args for name, args, _ in calls if name == "create_index"]
+    assert indexes == [("ix_quant_instruments_ticker", "instruments", ["ticker"])]
+    added = {args[1].name for name, args, kwargs in calls if name == "add_column" and args[0] == "deployments"}
+    assert added == PR3_COLUMNS["deployments"]
+    check = next(args for name, args, _ in calls if name == "create_check_constraint")
+    assert check[:2] == ("ck_quant_deployments_activation_label", "deployments")
+    assert check[2] == _checks("deployments")["ck_quant_deployments_activation_label"]
+    fk = next((args, kwargs) for name, args, kwargs in calls if name == "create_foreign_key")
+    assert fk[0] == (
+        "fk_quant_deployments_activation_backtest_run_id", "deployments", "backtest_runs",
+        ["activation_backtest_run_id"], ["id"],
+    )
+    assert fk[1]["ondelete"] == "SET NULL"
+    model_fk = next(iter(models["deployments"].c.activation_backtest_run_id.foreign_keys))
+    assert model_fk.ondelete == "SET NULL" and model_fk.column.table.name == "backtest_runs"
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert executes[-1] == qg.guarded_block(qg.table_grant_statements(("instruments",)))
+    assert '"deployments"' not in executes[-1]
+
+    calls.clear()
+    module.downgrade()
+    executes = [args[0] for name, args, _ in calls if name == "execute"]
+    assert executes[0] == qg.guarded_block(qg.table_revoke_statements(("instruments",)))
+    assert [args[0] for name, args, _ in calls if name == "drop_table"] == ["instruments"]
+    dropped_columns = {args[1] for name, args, _ in calls if name == "drop_column"}
+    assert dropped_columns == PR3_COLUMNS["deployments"]
+    dropped = {args[0] for name, args, _ in calls if name == "drop_constraint"}
+    assert dropped == {"fk_quant_deployments_activation_backtest_run_id", "ck_quant_deployments_activation_label"}

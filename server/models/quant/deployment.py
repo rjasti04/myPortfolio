@@ -29,6 +29,7 @@ from server.models.quant._base import (
     TEMPLATES,
     TRAILING_STOP_KINDS,
     UNIVERSE_KINDS,
+    VALIDATION_VERDICTS,
     CreatedMixin,
     TimestampMixin,
     deployment_ref,
@@ -65,6 +66,22 @@ class QuantDeployment(TimestampMixin, Base):
     paused_by = Column(String(8), nullable=True)
     pause_reason = Column(String(500), nullable=True)
     activated_at = Column(DateTime(timezone=True), nullable=True)
+    # The validation verdict of the run the last paper activation rested on (R49,
+    # PR 3 contract A3): shown, not gated. The owner's - not in the worker's grant.
+    activation_label = Column(String(12), nullable=True)
+    # backtest_runs -> deployment_versions -> deployments closes a cycle, so,
+    # like `fk_quant_deployments_active_version`, it is added by ALTER after
+    # both tables exist (`use_alter`): `create_all` and `drop_all` can order them.
+    activation_backtest_run_id = Column(
+        sa.UUID(as_uuid=True),
+        sa.ForeignKey(
+            f"{quant_table('backtest_runs')}.id",
+            ondelete="SET NULL",
+            name="fk_quant_deployments_activation_backtest_run_id",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     stopped_at = Column(DateTime(timezone=True), nullable=True)
     stop_mode = Column(String(12), nullable=True)
     created_by = user_ref("deployments", "created_by")
@@ -88,6 +105,10 @@ class QuantDeployment(TimestampMixin, Base):
         ),
         CheckConstraint(
             "stop_mode IS NULL OR " + in_list("stop_mode", STOP_MODES), name="ck_quant_deployments_stop_mode"
+        ),
+        CheckConstraint(
+            "activation_label IS NULL OR " + in_list("activation_label", VALIDATION_VERDICTS),
+            name="ck_quant_deployments_activation_label",
         ),
         {"schema": QUANT_SCHEMA},
     )
@@ -170,7 +191,8 @@ class QuantDeploymentRisk(TimestampMixin, Base):
     drawdown_ladder = Column(Boolean, nullable=False, default=True, server_default=sa.true())
     active_breakdown = Column(Boolean, nullable=False, default=True, server_default=sa.true())
     breakdown_multiple = Column(FRACTION, nullable=True, default=1.25, server_default=sa.text("1.25"))
-    daily_loss_pct = Column(FRACTION, nullable=True, default=-0.05, server_default=sa.text("-0.05"))
+    # A positive magnitude, as `alloc.thresholds.Thresholds` reads it (R82).
+    daily_loss_pct = Column(FRACTION, nullable=True, default=0.05, server_default=sa.text("0.05"))
     vol_breach_multiple = Column(FRACTION, nullable=True, default=1.5, server_default=sa.text("1.5"))
     updated_by = user_ref("deployment_risk", "updated_by")
 

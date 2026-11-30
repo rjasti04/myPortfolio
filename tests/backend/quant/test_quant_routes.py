@@ -1,0 +1,749 @@
+"""`/api/quant/*`: the guards (R42-R45) and the account-wide controls (step 12c).
+
+R42 and R43 are generated from the app's own OpenAPI document, so a route added later is
+covered without touching this file. R44 runs each risk-increasing action twice - refused
+with 403 `step_up_required` without a grant, accepted with one - and each risk-reducing
+action once, with no grant held.
+"""
+
+import inspect
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select
+
+from server.auth.dependencies import require_admin, require_superuser
+from server.main import app
+from server.models.quant import QuantAlert, QuantDeployment, QuantJob, QuantRiskBudget
+from server.models.token import RefreshToken
+from server.services.hunter.step_up import require_step_up
+from tests.backend.hunter_helpers import db_session, make_account
+from tests.backend.hunter_helpers import step_up as hunter_step_up
+from tests.backend.quant.quant_api_helpers import (
+    BASE,
+    GLOBAL,
+    LIMITS,
+    PREREG,
+    create,
+    enable,
+    put_limits,
+    quant_step_up,
+    ready,
+    reset_quant,
+    seed_run,
+    set_deployment,
+    setup,
+)
+
+STEP_UP = "step_up_required"
+NOT_PERMITTED = "Not permitted."
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _clean_quant(setup_db):
+    """The suite shares one database: no Quant row outlives a test."""
+    await reset_quant()
+    yield
+    await reset_quant()
+
+
+def _quant_operations():
+    out = []
+    for path, methods in app.openapi()["paths"].items():
+        if not path.startswith(BASE):
+            continue
+        concrete = path.replace("{deployment_id}", str(uuid.uuid4())).replace("{run_id}", str(uuid.uuid4()))
+        concrete = concrete.replace("{job_id}", str(uuid.uuid4())).replace("{alert_id}", str(uuid.uuid4()))
+        for method in methods:
+            out.append((method.upper(), concrete))
+    return out
+
+
+async def _call(client, method, path, headers=None):
+    kwargs = {"headers": headers or {}}
+    if method in ("POST", "PUT", "PATCH"):
+        kwargs["json"] = {}
+    return await client.request(method, path, **kwargs)
+
+
+def test_every_quant_route_is_listed():
+    operations = _quant_operations()
+    assert len(operations) >= 37
+    assert ("POST", f"{BASE}/step-up") in operations
+
+
+@pytest.mark.asyncio
+async def test_auth_matrix(async_client, monkeypatch):
+    """R42: anonymous 401, user 403, superuser 403, admin past the role guard - every route."""
+    enable(monkeypatch)
+    user = await make_account(async_client, "quant-user", role="user")
+    superuser = await make_account(async_client, "quant-super", role="superuser")
+    admin = await make_account(async_client, "quant-admin", role="admin", monkeypatch=monkeypatch)
+    failures = []
+    for method, path in _quant_operations():
+        anonymous = await _call(async_client, method, path)
+        if anonymous.status_code != 401:
+            failures.append((method, path, "anonymous", anonymous.status_code))
+        for label, account in (("user", user), ("superuser", superuser)):
+            response = await _call(async_client, method, path, account.headers)
+            if response.status_code != 403 or response.json().get("detail") != NOT_PERMITTED:
+                failures.append((method, path, label, response.status_code))
+        response = await _call(async_client, method, path, admin.headers)
+        refused = response.status_code == 403 and response.json().get("detail") == NOT_PERMITTED
+        if response.status_code == 401 or refused or response.status_code >= 500:
+            failures.append((method, path, "admin", response.status_code))
+        elif response.status_code == 403:
+            assert response.json()["detail"] == STEP_UP, (method, path)
+    assert failures == []
+
+
+@pytest.mark.asyncio
+async def test_disabled_is_404(async_client, monkeypatch):
+    """R43: with QUANT_ENABLED off every route is 404 before auth - for anonymous and admin alike."""
+    admin = await make_account(async_client, "quant-admin-off", role="admin", monkeypatch=monkeypatch)
+    from server.config import settings
+
+    monkeypatch.setattr(settings, "QUANT_ENABLED", False)
+    for method, path in _quant_operations():
+        for headers in ({}, admin.headers):
+            response = await _call(async_client, method, path, headers)
+            assert response.status_code == 404, (method, path, response.status_code)
+            assert response.json() == {"detail": "not_found"}
+    # Also under the root mount (the router is included twice).
+    response = await async_client.get("/quant/catalog", headers=admin.headers)
+    assert response.status_code == 404
+
+
+# --- R44 ----------------------------------------------------------------------------------------
+
+
+async def _deployment(ctx, **kw):
+    return await create(ctx, **kw)
+
+
+async def _activate(ctx):
+    d = await ready(ctx)
+    return lambda: ctx.client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+
+
+async def _raise_deployment_limit(ctx):
+    d = await _deployment(ctx)
+    await put_limits(ctx, d["id"])
+    body = {**LIMITS, "allocated_capital": 20000}
+    return lambda: ctx.client.put(f"{BASE}/deployments/{d['id']}/limits", json=body, headers=ctx.headers)
+
+
+async def _raise_global_limit(ctx):
+    assert (await ctx.client.put(f"{BASE}/limits", json=GLOBAL, headers=ctx.headers)).status_code == 200
+    body = {**GLOBAL, "max_active_deployments": 6}
+    return lambda: ctx.client.put(f"{BASE}/limits", json=body, headers=ctx.headers)
+
+
+def _risk_case(first, second):
+    async def prepare(ctx):
+        d = await _deployment(ctx)
+        if first is not None:
+            response = await ctx.client.put(f"{BASE}/deployments/{d['id']}/risk", json=first, headers=ctx.headers)
+            assert response.status_code == 200, response.text
+        return lambda: ctx.client.put(f"{BASE}/deployments/{d['id']}/risk", json=second, headers=ctx.headers)
+
+    return prepare
+
+
+async def _portfolio_toward_c2(ctx):
+    tight = {"limits": [{"limit_key": "gross_exposure", "soft": 0.9, "hard": 0.95}]}
+    assert (await ctx.client.put(f"{BASE}/portfolio-limits", json=tight, headers=ctx.headers)).status_code == 200
+    back = {"limits": [{"limit_key": "gross_exposure", "soft": 0.9, "hard": 1.0}]}
+    return lambda: ctx.client.put(f"{BASE}/portfolio-limits", json=back, headers=ctx.headers)
+
+
+async def _portfolio_tighten(ctx):
+    tight = {"limits": [{"limit_key": "deployment_daily_loss", "hard": -0.03}]}
+    return lambda: ctx.client.put(f"{BASE}/portfolio-limits", json=tight, headers=ctx.headers)
+
+
+async def _seed_budget(deployment_id, budget_vol, cluster=None):
+    async with db_session() as db:
+        db.add(QuantRiskBudget(deployment_id=uuid.UUID(deployment_id), budget_vol=budget_vol,
+                               cluster_override=cluster))
+        await db.commit()
+
+
+def _budget_case(existing, new):
+    async def prepare(ctx):
+        d = await _deployment(ctx)
+        if existing is not None:
+            await _seed_budget(d["id"], existing)
+        body = {"budgets": [{"deployment_id": d["id"], "budget_vol": new}]}
+        return lambda: ctx.client.put(f"{BASE}/budgets", json=body, headers=ctx.headers)
+
+    return prepare
+
+
+async def _release_kill_switch(ctx):
+    engage = await ctx.client.post(f"{BASE}/kill-switch", json={"engaged": True, "reason": "drill"},
+                                   headers=ctx.headers)
+    assert engage.status_code == 200 and engage.json()["kill_switch_engaged"] is True
+    return lambda: ctx.client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+
+
+async def _engage_kill_switch(ctx):
+    return lambda: ctx.client.post(f"{BASE}/kill-switch", json={"engaged": True}, headers=ctx.headers)
+
+
+def _stop_case(body):
+    async def prepare(ctx):
+        d = await _deployment(ctx)
+        return lambda: ctx.client.post(f"{BASE}/deployments/{d['id']}/stop", json=body, headers=ctx.headers)
+
+    return prepare
+
+
+async def _pause(ctx):
+    d = await ready(ctx)
+    assert (await ctx.client.post(f"{BASE}/deployments/{d['id']}/shadow", headers=ctx.headers)).status_code == 200
+    return lambda: ctx.client.post(f"{BASE}/deployments/{d['id']}/pause", json={"reason": "review"},
+                                   headers=ctx.headers)
+
+
+async def _shadow(ctx):
+    d = await ready(ctx)
+    return lambda: ctx.client.post(f"{BASE}/deployments/{d['id']}/shadow", headers=ctx.headers)
+
+
+async def _lower_deployment_limit(ctx):
+    d = await _deployment(ctx)
+    await put_limits(ctx, d["id"])
+    body = {**LIMITS, "allocated_capital": 8000}
+    return lambda: ctx.client.put(f"{BASE}/deployments/{d['id']}/limits", json=body, headers=ctx.headers)
+
+
+async def _first_limits(ctx):
+    d = await _deployment(ctx)
+
+    async def both():
+        first = await ctx.client.put(f"{BASE}/limits", json=GLOBAL, headers=ctx.headers)
+        assert first.status_code == 200, first.text
+        return await ctx.client.put(f"{BASE}/deployments/{d['id']}/limits", json=LIMITS, headers=ctx.headers)
+
+    return both
+
+
+RAISES = {
+    "activate": _activate,
+    "raise_deployment_limit": _raise_deployment_limit,
+    "raise_global_limit": _raise_global_limit,
+    "threshold_stop_off": _risk_case({"stop_loss_pct": 0.10}, {"stop_loss_pct": None}),
+    "threshold_wider_stop": _risk_case({"stop_loss_pct": 0.10}, {"stop_loss_pct": 0.20}),
+    "threshold_ladder_off": _risk_case(None, {"drawdown_ladder": False}),
+    "threshold_daily_loss_larger": _risk_case(None, {"daily_loss_pct": 0.08}),
+    "portfolio_limit_toward_c2": _portfolio_toward_c2,
+    "budget_set": _budget_case(None, 0.05),
+    "budget_raise": _budget_case(0.05, 0.08),
+    "budget_remove": _budget_case(0.05, None),
+    "kill_switch_release": _release_kill_switch,
+    "stop_liquidate_immediate": _stop_case({"mode": "liquidate", "immediate": True}),
+}
+LOWERS = {
+    "kill_switch_engage": _engage_kill_switch,
+    "pause": _pause,
+    "stop_hold": _stop_case({"mode": "hold"}),
+    "stop_liquidate": _stop_case({"mode": "liquidate"}),
+    "lower_deployment_limit": _lower_deployment_limit,
+    "threshold_tighten": _risk_case(None, {"stop_loss_pct": 0.10, "daily_loss_pct": 0.03}),
+    "portfolio_limit_tighten": _portfolio_tighten,
+    "budget_lower": _budget_case(0.05, 0.03),
+    "shadow": _shadow,
+    "first_time_limits": _first_limits,
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", sorted(RAISES) + sorted(LOWERS))
+async def test_step_up_matrix(async_client, monkeypatch, action):
+    ctx = await setup(async_client, monkeypatch)
+    act = await (RAISES.get(action) or LOWERS[action])(ctx)
+    if action in RAISES:
+        refused = await act()
+        assert refused.status_code == 403, refused.text
+        assert refused.json() == {"detail": STEP_UP}
+        granted = await quant_step_up(async_client, ctx.admin)
+        assert granted.status_code == 200, granted.text
+        assert set(granted.json()) == {"step_up_expires_at", "max_age_seconds"}
+    response = await act()
+    assert response.status_code in (200, 201, 202), response.text
+    if action in RAISES:
+        # The grant was spent: the same request with no fresh grant needs one again.
+        again = await act()
+        assert again.status_code in (200, 403, 409, 422), again.text
+
+
+@pytest.mark.asyncio
+async def test_refusal_costs_no_grant(async_client, monkeypatch):
+    """A conditional step-up is spent after validation: a refused request leaves the grant (A7)."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await create(ctx)
+    await put_limits(ctx, d["id"])
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    bad = await async_client.put(f"{BASE}/deployments/{d['id']}/limits",
+                                 json={**LIMITS, "allocated_capital": 20000, "max_position_notional": 30000},
+                                 headers=ctx.headers)
+    assert bad.status_code == 422 and bad.json()["detail"] == "position_above_capital"
+    good = await async_client.put(f"{BASE}/deployments/{d['id']}/limits",
+                                  json={**LIMITS, "allocated_capital": 20000}, headers=ctx.headers)
+    assert good.status_code == 200, good.text
+    assert good.json()["limits"]["allocated_capital"] == 20000.0
+
+
+@pytest.mark.asyncio
+async def test_step_up_admin_gate(async_client, monkeypatch):
+    """R45: `/activate`'s step-up is gated on `require_admin`. A superuser holding a valid grant
+    is still refused; Hunter's dependency keeps `require_superuser`."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    superuser = await make_account(async_client, "quant-super-grant", role="superuser")
+    assert (await hunter_step_up(async_client, superuser)).status_code == 200
+    refused = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=superuser.headers)
+    assert refused.status_code == 403 and refused.json()["detail"] == NOT_PERMITTED
+    async with db_session() as db:
+        grants = (await db.execute(select(RefreshToken.step_up_at).where(RefreshToken.user_id == superuser.user_id))).scalars().all()
+    assert any(g is not None for g in grants), "the refusal must not spend the superuser's grant"
+
+    quant_dep = require_step_up("quant_activate", gate=require_admin)
+    hunter_dep = require_step_up("reveal")
+    assert inspect.signature(quant_dep).parameters["user"].default.dependency is require_admin
+    assert inspect.signature(hunter_dep).parameters["user"].default.dependency is require_superuser
+
+
+@pytest.mark.asyncio
+async def test_a_grant_is_spendable_from_either_page(async_client, monkeypatch):
+    """A grant lives on the session row: one made through Hunter's step-up activates here, once."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    assert (await hunter_step_up(async_client, ctx.admin)).status_code == 200
+    response = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "paper"
+    second = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+    assert second.status_code == 403 and second.json()["detail"] == STEP_UP
+
+
+@pytest.mark.asyncio
+async def test_quant_step_up_audits_under_its_own_name(async_client, monkeypatch):
+    from server.models.audit_event import AuditEvent
+
+    ctx = await setup(async_client, monkeypatch)
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    wrong = await async_client.post(f"{BASE}/step-up", json={"password": "Str0ngPassw0rd!"}, headers=ctx.headers)
+    assert wrong.status_code == 400 and wrong.json()["detail"] == "code_required"
+    async with db_session() as db:
+        events = (await db.execute(select(AuditEvent.event_type).where(
+            AuditEvent.actor_user_id == ctx.admin.user_id))).scalars().all()
+    assert "quant.step_up.granted" in events and "hunter.step_up.granted" not in events
+    from server.middlewares.rate_limit import AUTH_RATE_LIMITED_PATHS
+
+    assert "/quant/step-up" in AUTH_RATE_LIMITED_PATHS
+
+
+# --- kill switch, alerts, jobs, portfolio limits --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_kill_switch(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    initial = await async_client.get(f"{BASE}/kill-switch", headers=ctx.headers)
+    assert initial.status_code == 200 and initial.json()["kill_switch_engaged"] is False
+    # Releasing a switch that is not engaged is a no-op and needs nothing.
+    noop = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+    assert noop.status_code == 200 and noop.json()["kill_switch_engaged"] is False
+    engaged = await async_client.post(f"{BASE}/kill-switch", json={"engaged": True, "reason": "drill"},
+                                      headers=ctx.headers)
+    body = engaged.json()
+    assert body["kill_switch_engaged"] is True and body["engaged_by"] == "owner" and body["engaged_reason"] == "drill"
+    d = await ready(ctx)
+    detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert "kill_switch_engaged" in detail["readiness"]["activate"]
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["controls"]["kill_switch_engaged"] is True
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    released = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+    assert released.status_code == 200
+    assert released.json()["kill_switch_engaged"] is False and released.json()["released_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_alerts_ack(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    now = datetime.now(timezone.utc)
+    async with db_session() as db:
+        alert = QuantAlert(incident_key="heartbeat_missed", severity="P1", kind="heartbeat_missed", source="worker",
+                           title="Worker heartbeat missed", first_seen_at=now, last_seen_at=now)
+        db.add(alert)
+        await db.commit()
+        alert_id = alert.id
+    listed = (await async_client.get(f"{BASE}/alerts", headers=ctx.headers)).json()
+    assert listed["open_count"] == 1 and [a["id"] for a in listed["alerts"]] == [str(alert_id)]
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["open_alerts"] == 1 and overview["open_p1_alerts"] == 1
+    ack = await async_client.post(f"{BASE}/alerts/{alert_id}/ack", json={"note": "restarted"}, headers=ctx.headers)
+    assert ack.status_code == 200 and ack.json()["acknowledged_at"] and ack.json()["note"] == "restarted"
+    again = await async_client.post(f"{BASE}/alerts/{alert_id}/ack", headers=ctx.headers)
+    assert again.status_code == 409 and again.json()["detail"] == "already_acknowledged"
+    assert (await async_client.get(f"{BASE}/alerts", headers=ctx.headers)).json()["alerts"] == []
+    everything = (await async_client.get(f"{BASE}/alerts?state=all", headers=ctx.headers)).json()
+    assert len(everything["alerts"]) == 1 and everything["open_count"] == 0
+    missing = await async_client.post(f"{BASE}/alerts/{uuid.uuid4()}/ack", headers=ctx.headers)
+    assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_jobs(async_client, monkeypatch):
+    """Backtests queue `backtest` jobs the worker's `parse_backtest` accepts; a duplicate returns
+    the active job; the holdout's refusals carry their codes."""
+    ctx = await setup(async_client, monkeypatch)
+    a = await create(ctx, "alpha")
+    b = await create(ctx, "beta")
+    missing = await async_client.post(f"{BASE}/backtests", json={"deployment_ids": [a["id"]]}, headers=ctx.headers)
+    assert missing.status_code == 409 and missing.json()["detail"] == "preregistration_missing"
+    for d in (a, b):
+        assert (await async_client.put(f"{BASE}/deployments/{d['id']}/preregistration", json=PREREG,
+                                       headers=ctx.headers)).status_code == 200
+    first = await async_client.post(f"{BASE}/backtests", json={"deployment_ids": [a["id"]]}, headers=ctx.headers)
+    assert first.status_code == 202, first.text
+    [job] = first.json()["jobs"]
+    assert job["kind"] == "backtest" and job["status"] == "queued" and job["priority"] == 40
+    duplicate = await async_client.post(f"{BASE}/backtests", json={"deployment_ids": [a["id"]]}, headers=ctx.headers)
+    assert [j["id"] for j in duplicate.json()["jobs"]] == [job["id"]]
+    one = await async_client.post(f"{BASE}/backtests", json={"deployment_ids": [a["id"]], "mode": "combined"},
+                                  headers=ctx.headers)
+    assert one.status_code == 422 and one.json()["detail"] == "combined_needs_two"
+    combined = await async_client.post(f"{BASE}/backtests", json={"deployment_ids": [a["id"], b["id"]],
+                                                                  "mode": "combined"}, headers=ctx.headers)
+    assert combined.status_code == 202 and len(combined.json()["jobs"]) == 1
+
+    from server.quant_worker.engine.research import parse_backtest
+
+    async with db_session() as db:
+        jobs = (await db.execute(select(QuantJob).order_by(QuantJob.created_at))).scalars().all()
+    by_mode = {j.payload["mode"]: j for j in jobs}
+    single = parse_backtest(by_mode["single"].payload)
+    assert single.mode == "single" and str(single.version_ids[0]) == a["current_version"]["id"]
+    assert by_mode["single"].dedupe_key == f"backtest:single:{a['current_version']['id']}"
+    assert by_mode["single"].requested_by == ctx.admin.user_id
+    both = parse_backtest(by_mode["combined"].payload)
+    assert {str(v) for v in both.version_ids} == {a["current_version"]["id"], b["current_version"]["id"]}
+    assert by_mode["combined"].dedupe_key.startswith("backtest:combined:") and len(by_mode["combined"].dedupe_key) == 50
+
+    read = await async_client.get(f"{BASE}/jobs/{job['id']}", headers=ctx.headers)
+    assert read.status_code == 200 and read.json()["id"] == job["id"]
+    async with db_session() as db:
+        row = await db.get(QuantJob, uuid.UUID(job["id"]))
+        row.status, row.error = "failed", "x" * 2000
+        await db.commit()
+    failed = (await async_client.get(f"{BASE}/jobs/{job['id']}", headers=ctx.headers)).json()
+    assert failed["status"] == "failed" and len(failed["error"]) == 500
+    assert (await async_client.get(f"{BASE}/jobs/{uuid.uuid4()}", headers=ctx.headers)).status_code == 404
+
+    # Holdout: refused until a succeeded run of the current version exists, then queued once.
+    version = a["current_version"]
+    running = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"], status="running", verdict=None)
+    response = await async_client.post(f"{BASE}/backtests/{running}/holdout", headers=ctx.headers)
+    assert response.status_code == 409 and response.json()["detail"] == "backtest_not_succeeded"
+    run = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"])
+    queued = await async_client.post(f"{BASE}/backtests/{run}/holdout", headers=ctx.headers)
+    assert queued.status_code == 202, queued.text
+    assert parse_backtest((await _job_payload(queued.json()["id"]))).snapshot_id == ctx.snapshot_id
+    again = await async_client.post(f"{BASE}/backtests/{run}/holdout", headers=ctx.headers)
+    assert again.status_code == 409 and again.json()["detail"] == "holdout_queued"
+    patched = await async_client.patch(f"{BASE}/deployments/{a['id']}", json={"params": {"sma_months": 12}},
+                                       headers=ctx.headers)
+    assert patched.json()["current_version"]["version"] == 2
+    stale = await async_client.post(f"{BASE}/backtests/{run}/holdout", headers=ctx.headers)
+    assert stale.status_code == 409 and stale.json()["detail"] == "not_current_version"
+
+    runs = (await async_client.get(f"{BASE}/backtests?deployment_id={a['id']}", headers=ctx.headers)).json()["runs"]
+    assert {r["id"] for r in runs} == {str(run), str(running)}
+    detail = (await async_client.get(f"{BASE}/backtests/{run}", headers=ctx.headers)).json()
+    assert detail["template"] == "sma_timing" and detail["preregistration"]["max_drawdown_limit"] == 0.4
+    assert detail["sensitivity_status"] == "done"
+
+
+async def _job_payload(job_id):
+    async with db_session() as db:
+        return (await db.get(QuantJob, uuid.UUID(job_id))).payload
+
+
+@pytest.mark.asyncio
+async def test_holdout_done(async_client, monkeypatch):
+    from server.models.quant import QuantHoldoutRun
+
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    version = d["current_version"]
+    async with db_session() as db:
+        db.add(QuantHoldoutRun(deployment_version_id=uuid.UUID(version["id"]), backtest_run_id=d["run_id"],
+                               snapshot_id=ctx.snapshot_id, holdout_start=datetime(2023, 12, 1).date(),
+                               holdout_end=datetime(2026, 11, 27).date(), metrics={"sharpe": 0.4}, passed=True,
+                               created_at=datetime.now(timezone.utc)))
+        await db.commit()
+    response = await async_client.post(f"{BASE}/backtests/{d['run_id']}/holdout", headers=ctx.headers)
+    assert response.status_code == 409 and response.json()["detail"] == "holdout_done"
+    detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert detail["holdout"]["passed"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["looser_than_default", "loss_looser_than_default", "soft_looser_than_hard",
+                                  "wrong_sign", "unknown_limit", "duplicate_limit"])
+async def test_portfolio_limit_refusals(async_client, monkeypatch, case):
+    """A10: the C2 values are ceilings; a C2 limit cannot be switched off or loosened past them."""
+    ctx = await setup(async_client, monkeypatch)
+    bodies = {
+        "looser_than_default": [{"limit_key": "gross_exposure", "hard": 1.2}],
+        "loss_looser_than_default": [{"limit_key": "account_drawdown_kill", "hard": -0.30}],
+        "soft_looser_than_hard": [{"limit_key": "top10", "soft": 0.40, "hard": 0.35}],
+        "wrong_sign": [{"limit_key": "account_intraday_kill", "hard": 0.05}],
+        "unknown_limit": [{"limit_key": "leverage", "hard": 0.5}],
+        "duplicate_limit": [{"limit_key": "top10", "hard": 0.4}, {"limit_key": "top10", "hard": 0.3}],
+    }
+    response = await async_client.put(f"{BASE}/portfolio-limits", json={"limits": bodies[case]}, headers=ctx.headers)
+    assert response.status_code == 422, response.text
+    if case in ("looser_than_default", "soft_looser_than_hard", "duplicate_limit"):
+        assert response.json()["detail"] == case
+    elif case == "loss_looser_than_default":
+        assert response.json()["detail"] == "looser_than_default"
+    current = (await async_client.get(f"{BASE}/portfolio-limits", headers=ctx.headers)).json()["limits"]
+    assert all(limit["is_default"] for limit in current)
+
+
+@pytest.mark.asyncio
+async def test_portfolio_limits_round_trip(async_client, monkeypatch):
+    from server.models.quant._base import PORTFOLIO_LIMIT_KEYS
+
+    ctx = await setup(async_client, monkeypatch)
+    listed = (await async_client.get(f"{BASE}/portfolio-limits", headers=ctx.headers)).json()["limits"]
+    assert [x["limit_key"] for x in listed] == list(PORTFOLIO_LIMIT_KEYS)
+    gross = listed[0]
+    assert (gross["soft"], gross["hard"], gross["direction"], gross["is_default"]) == (0.95, 1.0, "max", True)
+    assert "enabled" not in gross
+    tight = await async_client.put(f"{BASE}/portfolio-limits", json={"limits": [
+        {"limit_key": "ticker_stock", "soft": 0.02, "hard": 0.025},
+        {"limit_key": "account_intraday_kill", "hard": -0.05},
+    ]}, headers=ctx.headers)
+    assert tight.status_code == 200, tight.text
+    by_key = {x["limit_key"]: x for x in tight.json()["limits"]}
+    assert by_key["ticker_stock"]["hard"] == 0.025 and by_key["ticker_stock"]["is_default"] is False
+    assert by_key["account_intraday_kill"]["hard"] == -0.05 and by_key["account_intraday_kill"]["default_hard"] == -0.07
+    # Back to C2 is a loosening: it needs a grant, and the row then goes.
+    back = {"limits": [{"limit_key": "ticker_stock"}]}
+    assert (await async_client.put(f"{BASE}/portfolio-limits", json=back, headers=ctx.headers)).status_code == 403
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    reset = await async_client.put(f"{BASE}/portfolio-limits", json=back, headers=ctx.headers)
+    assert {x["limit_key"]: x for x in reset.json()["limits"]}["ticker_stock"]["is_default"] is True
+
+
+@pytest.mark.asyncio
+async def test_global_limits_and_budgets_read(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    empty = (await async_client.get(f"{BASE}/limits", headers=ctx.headers)).json()
+    assert empty == {"limits": None, "allocated_total": 0.0, "active_deployments": 0}
+    d = await ready(ctx)
+    await set_deployment(d["id"], status="paper", mode="paper")
+    other = await create(ctx)
+    await set_deployment(other["id"], status="paused", mode="shadow")
+    glob = (await async_client.get(f"{BASE}/limits", headers=ctx.headers)).json()
+    assert glob["limits"]["total_capital_cap"] == 100000.0 and glob["allocated_total"] == 10000.0
+    assert glob["active_deployments"] == 1
+    budgets = (await async_client.get(f"{BASE}/budgets", headers=ctx.headers)).json()
+    assert budgets["account_vol_target"] == 0.1
+    assert {b["deployment_id"] for b in budgets["budgets"]} == {d["id"], other["id"]}
+    assert all(b["is_default"] for b in budgets["budgets"])
+    unknown = await async_client.put(f"{BASE}/budgets", json={"budgets": [{"deployment_id": str(uuid.uuid4()),
+                                                                           "budget_vol": 0.05}]}, headers=ctx.headers)
+    assert unknown.status_code == 404
+    await set_deployment(d["id"], status="stopped")
+    budgets = (await async_client.get(f"{BASE}/budgets", headers=ctx.headers)).json()
+    assert [b["deployment_id"] for b in budgets["budgets"]] == [other["id"]]
+
+
+@pytest.mark.asyncio
+async def test_monitoring_reads_are_empty_until_pr4(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    for path, key in (("exposure", "positions"), ("orders", "orders"), ("fills", "fills"), ("nav", "account"),
+                      ("risk-events", "events")):
+        response = await async_client.get(f"{BASE}/{path}", headers=ctx.headers)
+        assert response.status_code == 200 and response.json()[key] == [], path
+    health = (await async_client.get(f"{BASE}/data/health", headers=ctx.headers)).json()
+    assert health["latest"]["status"] == "passed" and health["instruments"]["count"] == 6
+    assert health["instruments"]["as_of"] == "2026-11-27"
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["paper_trading_enabled"] is True and overview["equity"] is None
+    assert overview["traded_today"] == 0.0 and overview["deployments"] == []
+
+
+@pytest.mark.asyncio
+async def test_no_response_carries_a_secret(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    for path in (f"deployments/{d['id']}", "deployments", "overview", "limits", "budgets", "kill-switch",
+                 "catalog", "presets"):
+        text = (await async_client.get(f"{BASE}/{path}", headers=ctx.headers)).text
+        for needle in ("password", "totp", "secret", "token", "hashed"):
+            assert needle not in text.lower(), (path, needle)
+
+
+@pytest.mark.asyncio
+async def test_deployment_rows_are_owner_attributed(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    d = await create(ctx)
+    async with db_session() as db:
+        row = await db.get(QuantDeployment, uuid.UUID(d["id"]))
+    assert row.created_by == ctx.admin.user_id
+
+
+# --- security review: committed capital, re-checks after a spend, activation lock ------------
+
+
+@pytest.mark.asyncio
+async def test_capital_raise_on_a_committed_deployment(async_client, monkeypatch):
+    """A deployment holding paper capital cannot raise its allocation past what the total cap
+    leaves after the other committed deployments; the refusal comes before the spend."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    await set_deployment(d["id"], status="paper", mode="paper", active_version=1)
+    other = await create(ctx, "committed")
+    await put_limits(ctx, other["id"], glob=False, allocated_capital=85000, max_position_notional=85000)
+    await set_deployment(other["id"], status="paused", mode="paper", active_version=1)
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+
+    over = await async_client.put(f"{BASE}/deployments/{d['id']}/limits", json={**LIMITS, "allocated_capital": 20000},
+                                  headers=ctx.headers)
+    assert over.status_code == 422 and over.json() == {"detail": "capital_unavailable"}
+    stored = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()["limits"]
+    assert stored["allocated_capital"] == 10000.0
+    # 85,000 + 15,000 is exactly the cap: allowed, on the grant the refusal did not spend.
+    within = await async_client.put(f"{BASE}/deployments/{d['id']}/limits",
+                                    json={**LIMITS, "allocated_capital": 15000}, headers=ctx.headers)
+    assert within.status_code == 200, within.text
+    assert within.json()["limits"]["allocated_capital"] == 15000.0
+    # A draft deployment holds no capital, so the committed sum does not bind it.
+    draft = await create(ctx, "draft")
+    free = await async_client.put(f"{BASE}/deployments/{draft['id']}/limits",
+                                  json={**LIMITS, "allocated_capital": 50000}, headers=ctx.headers)
+    assert free.status_code == 200, free.text
+
+
+def _concurrent(monkeypatch, change):
+    """Wrap the real spend so `change(db)` lands between its commit and the re-read: what a
+    concurrent request could do once the spend's commit released the row locks."""
+    from server.services.quant import limits as limits_service
+
+    real = limits_service.spend_step_up
+    calls = []
+
+    async def spend(db, user, sid):
+        await real(db, user, sid)
+        calls.append(sid)
+        await change(db)
+        await db.commit()
+
+    monkeypatch.setattr(limits_service, "spend_step_up", spend)
+    return calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["stop_already_stopped", "kill_switch_already_released", "capital_taken_meanwhile"])
+async def test_recheck_after_spend(async_client, monkeypatch, case):
+    """After `spend_step_up` commits, the write re-reads its rows under lock and decides again:
+    a state that no longer allows the action is refused with the same code; one that no longer
+    needs the action is left alone."""
+    from sqlalchemy import update
+
+    from server.models.quant import QuantControls, QuantDeploymentLimits
+
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    deployment_id = uuid.UUID(d["id"])
+
+    if case == "stop_already_stopped":
+        async def change(db):
+            await db.execute(update(QuantDeployment).where(QuantDeployment.id == deployment_id)
+                             .values(status="stopped", stop_mode="hold"))
+
+        calls = _concurrent(monkeypatch, change)
+        assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+        response = await async_client.post(f"{BASE}/deployments/{d['id']}/stop",
+                                           json={"mode": "liquidate", "immediate": True}, headers=ctx.headers)
+        assert response.status_code == 409 and response.json() == {"detail": "invalid_status"}
+        async with db_session() as db:
+            row = await db.get(QuantDeployment, deployment_id)
+        assert (row.status, row.stop_mode) == ("stopped", "hold")
+    elif case == "kill_switch_already_released":
+        engaged = await async_client.post(f"{BASE}/kill-switch", json={"engaged": True}, headers=ctx.headers)
+        assert engaged.json()["kill_switch_engaged"] is True
+        released_at = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
+
+        async def change(db):
+            await db.execute(update(QuantControls).where(QuantControls.id == 1)
+                             .values(kill_switch_engaged=False, released_at=released_at))
+
+        calls = _concurrent(monkeypatch, change)
+        assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+        response = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+        assert response.status_code == 200 and response.json()["kill_switch_engaged"] is False
+        assert response.json()["released_at"].startswith("2026-11-30T12:00:00"), "the concurrent release stands"
+    else:
+        await set_deployment(d["id"], status="paper", mode="paper", active_version=1)
+        other = await create(ctx, "racer")
+        await put_limits(ctx, other["id"], glob=False, allocated_capital=5000, max_position_notional=5000)
+
+        async def change(db):
+            await db.execute(update(QuantDeployment).where(QuantDeployment.id == uuid.UUID(other["id"]))
+                             .values(status="paper", mode="paper", active_version=1))
+            await db.execute(update(QuantDeploymentLimits)
+                             .where(QuantDeploymentLimits.deployment_id == uuid.UUID(other["id"]))
+                             .values(allocated_capital=80000, max_position_notional=80000))
+
+        calls = _concurrent(monkeypatch, change)
+        assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+        # Before the spend nothing else is committed, so 25,000 fits; after it, 80,000 is.
+        response = await async_client.put(f"{BASE}/deployments/{d['id']}/limits",
+                                          json={**LIMITS, "allocated_capital": 25000}, headers=ctx.headers)
+        assert response.status_code == 422 and response.json() == {"detail": "capital_unavailable"}
+        stored = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()["limits"]
+        assert stored["allocated_capital"] == 10000.0
+    assert len(calls) == 1, "one spend per request"
+
+
+@pytest.mark.asyncio
+async def test_activation_locks_global_limits_first(async_client, monkeypatch):
+    """`/activate` takes the global-limits row lock before it reads the deployment or computes
+    readiness, the order a capital raise takes it in too."""
+    from server.services.quant import limits as limits_service
+
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    order = []
+    real_global, real_deployment = limits_service.global_row, limits_service.locked_deployment
+
+    async def global_row(db, *, lock=False):
+        order.append(("global_limits", lock))
+        return await real_global(db, lock=lock)
+
+    async def locked_deployment(db, deployment_id):
+        order.append(("deployment", True))
+        return await real_deployment(db, deployment_id)
+
+    monkeypatch.setattr(limits_service, "global_row", global_row)
+    monkeypatch.setattr(limits_service, "locked_deployment", locked_deployment)
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    response = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+    assert response.status_code == 200, response.text
+    assert order[:2] == [("global_limits", True), ("deployment", True)]
+
+    order.clear()
+    await async_client.put(f"{BASE}/deployments/{d['id']}/limits", json={**LIMITS, "allocated_capital": 9000},
+                           headers=ctx.headers)
+    assert order[:2] == [("global_limits", True), ("deployment", True)]

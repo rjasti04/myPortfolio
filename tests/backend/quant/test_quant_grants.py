@@ -1,7 +1,7 @@
 """R2: the `quant_worker` grant matrix is a decision for every table.
 
-`server/db/quant_worker_grants.py` is what revision `c5d6e7f8a9b0` grants from
-and what `scripts/check_quant_worker_grants.py` asserts in CI on PostgreSQL.
+`server/db/quant_worker_grants.py` is what revision `c5d6e7f8a9b0` (and, for
+`instruments`, `d6e7f8a9b0c1`) grants from and what `scripts/check_quant_worker_grants.py` asserts in CI on PostgreSQL.
 Here it is held against the models, so a new Quant table, or a renamed column,
 fails before any database is involved.
 """
@@ -17,6 +17,7 @@ from server.models.quant import _base as qb
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts/check_quant_worker_grants.py"
 REVISION = REPO / "server/alembic/versions/c5d6e7f8a9b0_quant.py"
+PR3_REVISION = REPO / "server/alembic/versions/d6e7f8a9b0c1_quant_instruments.py"
 
 
 def _quant_tables():
@@ -34,7 +35,7 @@ def test_every_quant_table_is_granted_or_forbidden():
     quant = set(_quant_tables())
     assert qg.GRANTED.isdisjoint(qg.FORBIDDEN)
     assert qg.GRANTED | qg.FORBIDDEN == quant
-    assert len(quant) == 27
+    assert len(quant) == 28
     assert qg.ROLE == "quant_worker" and qg.SCHEMA == QUANT_SCHEMA
     assert set(qg.DENIED_SCHEMAS) == {"public", HUNTER_SCHEMA}
 
@@ -89,7 +90,11 @@ def test_the_matrix_is_r2():
     # Pause only, on the deployment.
     deployments = qg.QUANT_GRANTS["deployments"]
     assert set(deployments) == {"SELECT", "UPDATE"}
-    for column in ("active_version", "template", "mode", "name", "stopped_at", "stop_mode", "activated_at"):
+    for column in (
+        "active_version", "template", "mode", "name", "stopped_at", "stop_mode", "activated_at",
+        # PR 3 contract A3: the activation label is the API's.
+        "activation_label", "activation_backtest_run_id",
+    ):
         assert column not in deployments["UPDATE"], column
     # Engage only, on the kill switch.
     controls = qg.QUANT_GRANTS["controls"]
@@ -119,6 +124,11 @@ def test_the_matrix_is_r2():
             # grant leaves out would make every insert fail.
             if column.default is not None:
                 assert column.name in columns, f"{name}.{column.name} has a Python default"
+    # The instrument upsert (R80): SELECT, INSERT and UPDATE, nothing else new.
+    instruments = qg.QUANT_GRANTS["instruments"]
+    assert set(instruments) == {"SELECT", "INSERT", "UPDATE"}
+    assert instruments["SELECT"] is qg.ALL_COLUMNS and instruments["INSERT"] is qg.ALL_COLUMNS
+    assert set(instruments["UPDATE"]) == set(tables["instruments"].c.keys()) - {"permaticker", "created_at"}
     # The heartbeat upsert.
     assert set(qg.QUANT_GRANTS["worker_heartbeats"]) == {"SELECT", "INSERT", "UPDATE"}
     assert "worker_id" not in qg.QUANT_GRANTS["worker_heartbeats"]["UPDATE"]
@@ -152,6 +162,33 @@ def test_expected_privileges_follow_the_matrix():
     assert qg.expected_column_privileges("quant", "alerts", "acknowledged_at") == {"SELECT"}
     assert qg.expected_column_privileges("quant", "alerts", "title") == {"SELECT", "INSERT"}
     assert qg.expected_table_privileges("hunter", "applications") == frozenset()
+    assert qg.expected_table_privileges("quant", "instruments") == {"SELECT", "INSERT"}
+    assert qg.expected_column_privileges("quant", "instruments", "alpaca_tradable") == {"SELECT", "INSERT", "UPDATE"}
+    assert qg.expected_column_privileges("quant", "instruments", "permaticker") == {"SELECT", "INSERT"}
+    for column in ("activation_label", "activation_backtest_run_id"):
+        assert qg.expected_column_privileges("quant", "deployments", column) == {"SELECT"}, column
+
+
+def test_a_later_table_is_granted_by_its_own_revision():
+    """`c5d6e7f8a9b0` renders `grant_statements()` on a fresh database before
+    `instruments` exists, so the default rendering must not name it; the PR 3
+    revision grants exactly the difference."""
+    assert qg.GRANTED_LATER == {"instruments": "d6e7f8a9b0c1"}
+    assert set(qg.GRANTED_LATER) <= qg.GRANTED
+    first = "\n".join(qg.grant_statements() + qg.revoke_statements())
+    assert '"instruments"' not in first
+    assert set(qg.first_revision_tables()) == qg.GRANTED - set(qg.GRANTED_LATER)
+    assert qg.revision_tables("d6e7f8a9b0c1") == ("instruments",)
+    grants = qg.table_grant_statements(("instruments",))
+    revokes = qg.table_revoke_statements(("instruments",))
+    assert grants and all('ON TABLE "quant"."instruments" TO "quant_worker"' in g for g in grants)
+    assert [g.replace("GRANT", "REVOKE", 1).replace(" TO ", " FROM ") for g in grants] == revokes
+    assert not any("USAGE" in g or "DELETE" in g for g in grants)
+    source = PR3_REVISION.read_text(encoding="utf-8")
+    assert "quant_worker_grants.guarded_block(quant_worker_grants.table_grant_statements(_tables()))" in source
+    assert "quant_worker_grants.guarded_block(quant_worker_grants.table_revoke_statements(_tables()))" in source
+    assert "return quant_worker_grants.revision_tables(revision)" in source
+    assert "revision: str = 'd6e7f8a9b0c1'" in source
 
 
 def test_the_revision_renders_from_the_module():
@@ -209,4 +246,8 @@ def test_the_ci_script_mirrors_the_model_statuses():
     script = _script()
     assert script.DEPLOYMENT_STATUSES == qb.DEPLOYMENT_STATUSES
     assert set(script.OWNER_ONLY_COLUMNS) == qg.OWNER_ONLY
+    # PR 3 contract A3: the columns the script proves the worker cannot update.
+    deployments = _quant_tables()["deployments"]
+    for column in script.API_ONLY_DEPLOYMENT_COLUMNS:
+        assert column in deployments.c and column not in qg.DEPLOYMENT_UPDATE_COLUMNS, column
     assert script.SCHEMAS == ("quant", "public", "hunter")

@@ -25,6 +25,7 @@ from server.routes import (
     hunter_prep_routes,
     hunter_routes,
     hunter_sponsor_routes,
+    quant_routes,
     system_routes,
     theme_routes,
     dev_routes,
@@ -177,6 +178,8 @@ routers = [
     hunter_language_routes.router,
     # A user's own Bedrock API keys (ADR-030); staff-only on the router.
     hunter_ai_routes.router,
+    # Quant (ADR-035): admin-only on the router; every route 404s unless QUANT_ENABLED.
+    quant_routes.router,
     # The site default theme (ADR-033): an anonymous GET and the admin's writes.
     theme_routes.router,
     theme_routes.admin_router,

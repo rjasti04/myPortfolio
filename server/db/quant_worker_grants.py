@@ -1,7 +1,8 @@
 """What the `quant_worker` database role may touch (R2, ADR-035).
 
 The single source for the grants: revision `c5d6e7f8a9b0` renders its GRANT
-and REVOKE statements from these constants, `tests/backend/quant/
+and REVOKE statements from these constants (and `d6e7f8a9b0c1` those for
+`instruments`), `tests/backend/quant/
 test_quant_grants.py` holds them against the models, and
 `scripts/check_quant_worker_grants.py` asserts them - and proves the guard
 triggers' behaviour - against a migrated PostgreSQL database in CI.
@@ -19,7 +20,8 @@ no Hunter row, no CREATE anywhere. Inside `quant`:
   reserves to the owner).
 - **`deployments`** - SELECT, and UPDATE on `status`, the pause columns,
   `state` and `updated_at`. A trigger lets `status` move only to `paused`,
-  and only from `shadow` or `paper`.
+  and only from `shadow` or `paper`. The activation label and the run it
+  rests on (`activation_label`, `activation_backtest_run_id`) are the API's.
 - **`controls`** - SELECT, and UPDATE on the engage columns. A trigger lets
   the kill switch go false -> true and never back; the release columns are
   not granted at all.
@@ -29,7 +31,9 @@ no Hunter row, no CREATE anywhere. Inside `quant`:
   column-limited INSERT that leaves out the owner's decision columns.
 - **Append and advance** (SELECT + INSERT + column UPDATE): `jobs` (claim,
   progress, result; the INSERT leaves out `requested_by`, the owner's),
-  `worker_heartbeats` (the per-minute upsert), `backtest_runs`
+  `worker_heartbeats` (the per-minute upsert), `instruments` (the listing
+  upsert after each passed snapshot, and PR 4's Alpaca check; every column
+  but the key), `backtest_runs`
   (results), `orders` (broker state), `virtual_positions` and
   `position_risk_state` (the sub-ledger), `deployment_nav_daily` and
   `account_nav_daily` (a recompute after reconciliation), and `alerts`
@@ -52,6 +56,10 @@ Standard library only: the revision, the worker and the CI script import it.
 Changing a constant here after the revision has run anywhere changes nothing
 there - a migration that has already run does not run again. A later change
 to the matrix needs a new revision that grants or revokes the difference.
+That revision's tables go in `GRANTED_LATER`: `c5d6e7f8a9b0` still renders
+`grant_statements()` from this module on a fresh database, before any later
+table exists, so the default rendering leaves them out and each later
+revision renders its own with `table_grant_statements`.
 """
 
 from typing import Optional
@@ -89,6 +97,13 @@ JOB_INSERT_COLUMNS = (
 )
 # The upsert's DO UPDATE set; `worker_id` is the conflict key and stays put.
 HEARTBEAT_UPDATE_COLUMNS = ("beat_at", "started_at", "pid", "code_version", "current_job_id", "state")
+# Every column but the key `permaticker` and `created_at`: the snapshot
+# refresh rewrites the listing facts, and PR 4's broker client the Alpaca ones.
+INSTRUMENT_UPDATE_COLUMNS = (
+    "ticker", "table_name", "category", "exchange", "sector", "industry", "is_delisted", "first_price_date",
+    "last_price_date", "sessions", "median_dollar_volume", "snapshot_id", "alpaca_tradable",
+    "alpaca_fractionable", "alpaca_checked_at", "updated_at",
+)
 BACKTEST_UPDATE_COLUMNS = (
     "status", "start_date", "end_date", "metrics", "weekly_series", "diagnostics", "sensitivity",
     "gate_results", "verdict", "error", "finished_at", "updated_at",
@@ -156,6 +171,7 @@ QUANT_GRANTS: dict[str, dict[str, Optional[tuple[str, ...]]]] = {
     # Append and advance.
     "jobs": {"SELECT": ALL_COLUMNS, "INSERT": JOB_INSERT_COLUMNS, "UPDATE": JOB_UPDATE_COLUMNS},
     "worker_heartbeats": _advance(HEARTBEAT_UPDATE_COLUMNS),
+    "instruments": _advance(INSTRUMENT_UPDATE_COLUMNS),
     "backtest_runs": _advance(BACKTEST_UPDATE_COLUMNS),
     "orders": _advance(ORDER_UPDATE_COLUMNS),
     "virtual_positions": _advance(VIRTUAL_POSITION_UPDATE_COLUMNS),
@@ -175,6 +191,13 @@ OWNER_ONLY = frozenset({
 
 GRANTED = frozenset(QUANT_GRANTS)
 FORBIDDEN: frozenset[str] = frozenset()
+
+# table -> the revision that created it and grants on it. `grant_statements()`
+# leaves these out (see the module docstring); every other granted table is
+# `c5d6e7f8a9b0`'s.
+GRANTED_LATER: dict[str, str] = {
+    "instruments": "d6e7f8a9b0c1",
+}
 
 # (table, trigger) -> (function, events). Every one is BEFORE ... FOR EACH ROW
 # on all of `events`. These bind only `current_user = 'quant_worker'`; every
@@ -230,22 +253,48 @@ def _privilege_clauses(privileges: dict[str, Optional[tuple[str, ...]]]) -> list
     return clauses
 
 
-def _table_statements(verb: str, preposition: str, role: str) -> list[str]:
+def _table_statements(verb: str, preposition: str, role: str, tables) -> list[str]:
     statements = []
-    for table, privileges in QUANT_GRANTS.items():
-        for clause in _privilege_clauses(privileges):
+    for table in tables:
+        for clause in _privilege_clauses(QUANT_GRANTS[table]):
             statements.append(f"{verb} {clause} ON TABLE {_target(table)} {preposition} {_quote(role)}")
     return statements
 
 
+def first_revision_tables() -> tuple[str, ...]:
+    """The granted tables `c5d6e7f8a9b0` created, in matrix order."""
+    return tuple(table for table in QUANT_GRANTS if table not in GRANTED_LATER)
+
+
+def revision_tables(revision: str) -> tuple[str, ...]:
+    """The granted tables a later revision created, in matrix order."""
+    return tuple(table for table in QUANT_GRANTS if GRANTED_LATER.get(table) == revision)
+
+
 def grant_statements(role: str = ROLE) -> list[str]:
-    """Every GRANT, schema first. Re-running them is harmless."""
-    return [f"GRANT USAGE ON SCHEMA {_quote(SCHEMA)} TO {_quote(role)}", *_table_statements("GRANT", "TO", role)]
+    """`c5d6e7f8a9b0`'s GRANTs, schema first. Re-running them is harmless."""
+    return [
+        f"GRANT USAGE ON SCHEMA {_quote(SCHEMA)} TO {_quote(role)}",
+        *_table_statements("GRANT", "TO", role, first_revision_tables()),
+    ]
 
 
 def revoke_statements(role: str = ROLE) -> list[str]:
     """The exact reverse of `grant_statements`, schema last."""
-    return [*_table_statements("REVOKE", "FROM", role), f"REVOKE USAGE ON SCHEMA {_quote(SCHEMA)} FROM {_quote(role)}"]
+    return [
+        *_table_statements("REVOKE", "FROM", role, first_revision_tables()),
+        f"REVOKE USAGE ON SCHEMA {_quote(SCHEMA)} FROM {_quote(role)}",
+    ]
+
+
+def table_grant_statements(tables, role: str = ROLE) -> list[str]:
+    """The GRANTs on `tables` alone, for the later revision that created them."""
+    return _table_statements("GRANT", "TO", role, tables)
+
+
+def table_revoke_statements(tables, role: str = ROLE) -> list[str]:
+    """The exact reverse of `table_grant_statements`."""
+    return _table_statements("REVOKE", "FROM", role, tables)
 
 
 def guarded_block(statements: list[str], role: str = ROLE) -> str:
