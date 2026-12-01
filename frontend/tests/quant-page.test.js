@@ -171,3 +171,75 @@ describe('Quant gate (R51, R42-R43)', () => {
     assert.equal($('quant-panel-data').childElementCount, 0, 'the refused tab holds nothing');
   });
 });
+
+/* The tab strip and the wizard's steps scroll sideways on a phone. jsdom has
+   no layout, so each test gives the strip and the node a geometry. */
+describe('Quant strips: revealInStrip', () => {
+  useQuantDom();
+  let main;
+  let dom;
+
+  before(async () => {
+    main = await import('../js/quant/main.js');
+    dom = await import('../js/quant/dom.js');
+  });
+
+  /** A strip `width` wide showing scrollWidth `content`, and a child at [left, right). */
+  function rig(strip, node, { width, content, left, right }) {
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, get: () => width });
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, get: () => content });
+    strip.getBoundingClientRect = () => ({ left: 0, right: width, top: 0, bottom: 40, width, height: 40 });
+    node.getBoundingClientRect = () => ({ left, right, top: 0, bottom: 40, width: right - left, height: 40 });
+  }
+
+  function strip(className, count, current) {
+    const list = document.createElement('ol');
+    list.className = className;
+    for (let i = 0; i < count; i += 1) {
+      const item = document.createElement('li');
+      item.className = i === current ? 'quant-step is-current' : 'quant-step';
+      list.appendChild(item);
+    }
+    return list;
+  }
+
+  it('scrolls just far enough to show a node past either edge, and leaves a strip that fits alone', () => {
+    const list = strip('quant-steps', 3, 2);
+    document.body.appendChild(list);
+    const node = list.children[2];
+
+    rig(list, node, { width: 300, content: 900, left: 380, right: 480 });
+    dom.revealInStrip(node);
+    assert.equal(list.scrollLeft, 180, 'right overhang: 480 - 300');
+
+    list.scrollLeft = 400;
+    rig(list, node, { width: 300, content: 900, left: -50, right: 50 });
+    dom.revealInStrip(node);
+    assert.equal(list.scrollLeft, 350, 'left overhang: 50 back');
+
+    list.scrollLeft = 0;
+    rig(list, node, { width: 300, content: 300, left: 380, right: 480 });
+    dom.revealInStrip(node);
+    assert.equal(list.scrollLeft, 0, 'a strip that does not overflow is left alone');
+
+    dom.revealInStrip(null);
+    list.remove();
+  });
+
+  it('selectTab reveals the wizard step drawn while its panel was hidden', async () => {
+    admitAdmin(OVERVIEW());
+    await main.initQuantPage();
+    await settle();
+    const panel = $('quant-panel-new');
+    assert.equal(panel.hidden, true);
+    // A draft resumed while another tab was showing: its step strip was drawn hidden.
+    const list = strip('quant-steps', 10, 4);
+    panel.replaceChildren(list);
+    rig(list, list.children[4], { width: 328, content: 1244, left: 456, right: 616 });
+
+    main.selectTab('new', { history: 'none' });
+    assert.equal(panel.hidden, false);
+    assert.equal(list.scrollLeft, 288, 'step 5 scrolled into view once its panel shows');
+    await settle();
+  });
+});

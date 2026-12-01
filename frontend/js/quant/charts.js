@@ -207,7 +207,9 @@ export function heatmap({ title, xName, yName, xValues, yValues, r, threshold = 
   const bottom = 40;
   const width = left + nx * cell + 8;
   const height = top + ny * cell + bottom;
-  const graphic = svg("svg", { class: "quant-svg quant-heat", viewBox: `0 0 ${width} ${height}`, focusable: "false" });
+  // Drawn at 1.25x its own units (quant.css sizes it from this width), not
+  // stretched to the card: at full width a 3x2 grid painted 137px cells.
+  const graphic = svg("svg", { class: "quant-svg quant-heat", viewBox: `0 0 ${width} ${height}`, width: Math.round(width * 1.25), focusable: "false" });
   for (let j = 0; j < ny; j += 1) {
     // y runs upward: the first value at the bottom.
     const cy = top + (ny - 1 - j) * cell;

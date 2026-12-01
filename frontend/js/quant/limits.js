@@ -24,6 +24,7 @@ import {
   emptyState,
   facts,
   failure,
+  field,
   flagInvalid,
   fmtMoney,
   fmtNum,
@@ -223,8 +224,8 @@ export function createLimits(panel, ctx) {
         hint: "Empty: the equal per-cluster default.",
       });
       const cluster = input("text", { value: row.cluster_override ?? "", maxLength: 64, autocomplete: "off" });
-      cluster.setAttribute("aria-label", `Cluster override for ${row.deployment_name}`);
-      item.append(vol.wrap, cluster);
+      // A visible label, as every other field here has; the legend names the deployment.
+      item.append(vol.wrap, field("Cluster override (optional)", cluster));
       grid.appendChild(item);
       editors.push({ row, vol, cluster });
     }

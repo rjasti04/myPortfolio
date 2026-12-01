@@ -3335,7 +3335,7 @@ least `{load, clear}`; `main.js` builds them lazily and hands each the shared
 `ctx`. Dialogs are native `<dialog>`s from `step-up.js`'s `createDialog()`;
 plain confirmations use the site's `confirmAction()` (`confirm-dialog.js`).
 
-### `quant/main.js` (458 lines)
+### `quant/main.js` (464 lines)
 
 The page entry. `initQuantPage()` is Hunter's gate narrowed to the admin:
 `/auth/me` first (signed out → the sign-in state, a failed call → the retry
@@ -3390,14 +3390,15 @@ no longer in progress. `jobRunId(job)` and `jobHoldoutId(job)` read the run a
 finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
 `setPollTiming()` shortens the delays for the tests.
 
-### `dom.js` (353 lines)
+### `dom.js` (367 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
 `admin.css` variant and an optional visible second line, e.g. "needs
 re-authentication"), `field` (label plus `aria-describedby` hint), `input`,
 `textarea`, `checkbox`, `numberField`, `message` / `showMessage`,
-`announce`, `busy(btn, fn)` (`aria-busy` and `aria-disabled`, never
+`revealInStrip` (scrolls the tab strip or the wizard's steps to a node
+without moving the page), `announce`, `busy(btn, fn)` (`aria-busy` and `aria-disabled`, never
 `disabled`), the badges `stageBadge`, `verdictBadge`, `passBadge` and
 `hindsightBadge`, the formatters `fmtMoney`, `fmtPct`, `fmtNum`, `fmtAge` and
 `humanize`, `facts` (a definition list), `keyValue` (a generic rendering of
@@ -3423,7 +3424,7 @@ retries once - the grant is single-use and the retry spends it; it resolves
 close. Because the grant lives on the session row, one taken on `/hunter.html`
 is spent here just as well, and the other way round.
 
-### `charts.js` (322 lines)
+### `charts.js` (324 lines)
 
 Hand-drawn SVG, in `activity-charts.js`'s idiom and with no charting library.
 `lineChart({title, dates, series, format, baseline})`, `heatmap({title, xName,
@@ -3452,7 +3453,7 @@ runs (`GET /quant/backtests?limit=50`) and the report of the chosen run (or the 
 `ctx.takeRun()` primed). The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,386 lines)
+### `wizard.js` (1,388 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk
@@ -3478,7 +3479,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (393 lines)
+### `deployments.js` (396 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters
@@ -3490,7 +3491,7 @@ liquidate now (step-up), shadow, and activate on paper (step-up). A draft can
 be resumed in the wizard. The contract has no endpoint for older versions, so
 only the current one is shown.
 
-### `backtests.js` (195 lines)
+### `backtests.js` (197 lines)
 
 The Backtests tab: every run, newest first (`GET /quant/backtests`), each
 opening its report on the Validation tab, and a form that queues runs
@@ -3526,7 +3527,7 @@ twenty, the instrument reference's size and as-of session
 (`quant.instruments`), and the worker's heartbeat with its age. A snapshot's
 issues render generically, as text.
 
-### `limits.js` (276 lines)
+### `limits.js` (277 lines)
 
 The Limits tab: the account-wide dollar limits (`GET`/`PUT /quant/limits`),
 the portfolio limits (`/quant/portfolio-limits`) and the per-deployment risk

@@ -56,6 +56,122 @@
   gap: var(--space-lg);
 }
 
+/* --- Page frame ------------------------------------------------------------ */
+
+/* The title and its eyebrow on the left, the refresh on the right of the
+   same row. admin.css leaves .admin-hero unstyled (the dashboard's refresh
+   sits in its tab row), so here the refresh dropped to a line of its own. */
+.quant-topbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-md) var(--space-lg);
+}
+
+.quant-topbar .admin-hero-text {
+  flex: 1 1 auto;
+}
+
+/* .section-title's bar hangs 8px under the heading: with no margin it
+   crossed the role badge. */
+.quant-topbar .admin-title.section-title {
+  margin-bottom: var(--space-lg);
+}
+
+.quant-topbar .admin-eyebrow {
+  margin-bottom: 0;
+}
+
+/* The open-alert count setTabBadge() puts on the Alerts tab: Hunter's pill,
+   which Quant set but never painted. */
+/* Nine tabs, against the dashboard's six: at admin.css's padding the strip,
+   with the count pill, scrolled at 1280px and cut the Alerts tab. */
+.quant-shell .admin-tab {
+  position: relative;
+  padding-inline: var(--space-md);
+}
+
+.quant-shell .admin-tab[data-badge]::after {
+  content: attr(data-badge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-2xs);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  border-radius: var(--radius-full);
+}
+
+/* The wizard is a form, not a set of cards: it sat straight on the
+   backdrop. One Tier A sheet holds it, as a card holds every other tab. */
+.quant-panel--sheet {
+  padding: var(--space-xl);
+  background: var(--glass-sheen), var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-rim), var(--elev-1);
+  isolation: isolate;
+}
+
+/* --- Cards ----------------------------------------------------------------- */
+
+/* admin.css's card body is a bare column - the dashboard spaces its own
+   children. Quant's cards stack badges, facts, fields and buttons, which
+   touched. */
+.quant-shell .admin-card-body {
+  gap: var(--quant-gap);
+}
+
+/* A column stretches its children: a status badge became a full-width bar,
+   a save button a 1,100px slab, a select or the alert filter the panel's
+   width. They keep their own width; a phone gives buttons the row back. */
+.quant-shell .admin-card-body > :is(.admin-badge, .admin-btn, .admin-field),
+.quant-panel > :is(.admin-field, .admin-window),
+.quant-dep-detail > .admin-btn,
+.quant-alert > :is(.admin-badge, .admin-btn),
+.quant-dep-card > .admin-btn {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* The combo has no min-width, so a long run name held the select wider than
+   a phone; and its 320px cap cut the run picker's verdict off on desktop. */
+.quant-shell .admin-field > .admin-combo {
+  min-width: 0;
+}
+
+.quant-panel > .admin-field > .admin-combo {
+  max-width: 40rem;
+}
+
+/* Cards in a row differ in length; the Open button keeps to the foot of
+   each, so a row of them lines up. */
+.quant-dep-card > .admin-btn:last-child {
+  margin-top: auto;
+}
+
+/* Five headline tiles: admin.css's four columns left the fifth alone on a
+   second row. */
+.admin-kpis.quant-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+}
+
+/* A row header (a gate, a limit) names its row; admin.css styles every th
+   as a small-caps column heading on a tinted cell. */
+.quant-shell .admin-table tbody th {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-normal);
+  text-transform: none;
+  background: transparent;
+}
+
 /* The one focus ring. The dialog is appended to <body>, outside the shell,
    so it is named too; the tab strip scrolls and clips, so its ring is inset. */
 .quant-shell :focus-visible,
@@ -462,7 +578,11 @@
 
 /* --- Wizard ---------------------------------------------------------------- */
 
+/* Positioned so it contains each done step's absolutely placed sr-only
+   "(done)": with no positioned ancestor inside the scroller, those escaped
+   its clip and sat at their unscrolled places, widening a phone's page. */
 .quant-steps {
+  position: relative;
   display: flex;
   gap: var(--space-2xs);
   margin: 0;
@@ -494,9 +614,14 @@
   border-radius: var(--radius-full);
 }
 
-.quant-step.is-done .quant-step-num::after {
-  content: "✓";
-  margin-left: var(--space-3xs);
+/* The tick follows the label. On the number it was a second item in a
+   24px grid circle, so it fell to a row of its own below the circle and the
+   strip's overflow cut it to a stray mark. The text is the li's
+   "(done)", so the glyph is kept out of the accessibility tree. */
+.quant-step.is-done::after {
+  content: "✓" / "";
+  color: var(--color-success);
+  font-weight: var(--weight-bold);
 }
 
 .quant-step.is-current {
@@ -660,6 +785,13 @@
   gap: var(--space-sm);
 }
 
+/* An alert's head is its severity then its title, left to right; spread
+   apart, a short title sat at the card's far edge and a long one under the
+   badge. */
+.quant-alert .quant-dep-head {
+  justify-content: flex-start;
+}
+
 .quant-dep-name {
   margin: 0;
   font-size: var(--text-lg);
@@ -672,7 +804,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
   gap: var(--space-lg);
-  align-items: start;
+  align-items: stretch;
 }
 
 .quant-kill.is-engaged {
@@ -721,15 +853,20 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Drawn in a 640-unit box, so the text scales with the width: capped, or a
+   1,100px card set the axis at 23px. */
 .quant-svg {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
   overflow: visible;
 }
 
-.quant-heat {
-  max-width: 40rem;
+/* Not the heatmap: its width attribute (charts.js) sizes it, and any author
+   width, auto included, would override that attribute. */
+.quant-svg:not(.quant-heat) {
+  width: 100%;
+  max-width: 52rem;
 }
 
 .quant-chart-summary {
@@ -924,7 +1061,54 @@
   }
 }
 
+/* admin.css stacks .admin-nav as a wrapping column, and a wrapping
+   column's line is as wide as its widest item: the nine tabs pushed the page
+   165px past a 390px screen. One line, and the strip scrolls inside it.
+   Squeezed to a ninth of a phone each read "Overvi…"; each keeps its whole
+   label instead, and the selected one is scrolled into view (main.js). */
+@media (width <= 768px), (orientation: portrait) {
+  .quant-shell .admin-nav {
+    flex-wrap: nowrap;
+  }
+
+  .quant-shell .admin-tab {
+    flex: 1 0 auto;
+    min-width: 4.5rem;
+    padding-inline: var(--space-sm);
+  }
+
+  .quant-shell .admin-tab > span {
+    overflow: visible;
+  }
+
+  /* admin.css shares the toggle's width out between its buttons here
+     (flex: 1 1 0), so at its own width it squeezed "Open (2)" to nothing. */
+  .quant-panel > .admin-window {
+    align-self: stretch;
+  }
+
+  .quant-shell .admin-tab[data-badge]::after {
+    position: absolute;
+    top: var(--space-3xs);
+    inset-inline-end: var(--space-3xs);
+  }
+}
+
 @media (width <= 640px) {
+  .quant-panel--sheet {
+    padding: var(--space-lg);
+  }
+
+  .quant-shell .admin-card-body > .admin-btn,
+  .quant-alert > .admin-btn {
+    align-self: stretch;
+  }
+
+  /* At a phone's width the 640-unit chart draws its axis at about 6px. */
+  .quant-svg:not(.quant-heat, .quant-tornado) .quant-axis {
+    font-size: calc(var(--text-xs) * 1.5);
+  }
+
   .quant-kv-row {
     grid-template-columns: 1fr;
     gap: 0;

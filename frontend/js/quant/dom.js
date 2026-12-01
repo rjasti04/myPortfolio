@@ -104,6 +104,20 @@ export function showMessage(slot, text, tone = "info") {
   slot.replaceChildren(text ? message(text, tone) : "");
 }
 
+/**
+ * Scrolls a horizontal strip (the tab list, the wizard's steps) just far
+ * enough to show `node`, without moving the page: scrollIntoView would
+ * scroll the window too. A no-op when the strip does not overflow.
+ */
+export function revealInStrip(node) {
+  const strip = node?.parentElement;
+  if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+  const outer = strip.getBoundingClientRect();
+  const inner = node.getBoundingClientRect();
+  if (inner.left < outer.left) strip.scrollLeft -= outer.left - inner.left;
+  else if (inner.right > outer.right) strip.scrollLeft += inner.right - outer.right;
+}
+
 /** Speaks `text` in the page's polite region. */
 export function announce(text) {
   const region = document.getElementById("quant-status");

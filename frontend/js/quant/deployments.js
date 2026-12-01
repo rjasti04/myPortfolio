@@ -338,7 +338,10 @@ export function createDeployments(panel, ctx) {
       listHost.replaceChildren(emptyState("No deployments yet. Start one in the New deployment tab."));
       return;
     }
-    listHost.replaceChildren(
+    // In a card, as the admin dashboard's tables are, not on the backdrop.
+    const { node, body } = card({ title: "All deployments", iconName: "layer-group", meta: String(rows.length), className: "admin-card--table" });
+    listHost.replaceChildren(node);
+    body.appendChild(
       dataTable({
         caption: "Deployments",
         columns: [

@@ -64,7 +64,7 @@ export function createBacktests(panel, ctx) {
         if (column.key === "sensitivity") return humanize(run.sensitivity_status);
         if (column.key === "window") return run.start_date ? `${run.start_date} to ${run.end_date}` : "—";
         if (column.key === "created") return formatDate(run.created_at);
-        const open = button("Open", { iconName: "circle-check", label: `Open the report for ${run.deployment_name} v${run.version}` });
+        const open = button("Open", { iconName: "chevron-right", label: `Open the report for ${run.deployment_name} v${run.version}` });
         open.addEventListener("click", () => ctx.openRun(run.id));
         return open;
       },
@@ -166,7 +166,9 @@ export function createBacktests(panel, ctx) {
       return;
     }
     const runs = result.data?.runs || [];
-    runsHost.replaceChildren(runs.length ? runsTable(runs) : emptyState("No backtests yet."));
+    const { node, body } = card({ title: "Backtest runs", iconName: "diagram-project", meta: runs.length ? String(runs.length) : null, className: "admin-card--table" });
+    body.appendChild(runs.length ? runsTable(runs) : emptyState("No backtests yet."));
+    runsHost.replaceChildren(node);
   }
 
   async function load() {

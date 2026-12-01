@@ -44,6 +44,7 @@ import {
   numberField,
   readAll,
   readNumber,
+  revealInStrip,
   sentenceList,
   showMessage,
   stageBadge,
@@ -200,6 +201,7 @@ export function createWizard(panel, ctx) {
     if (state.deployment) parts.push(readinessPanel());
     parts.push(body, slot, actions);
     panel.replaceChildren(...parts);
+    revealInStrip(parts[0].querySelector(".is-current"));
     RENDER[step.id](body, actions, slot);
     return title;
   }

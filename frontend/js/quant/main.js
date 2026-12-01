@@ -24,7 +24,7 @@ import { loadSiteTheme } from "../site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { isDenied, send, stopPolls } from "./api.js";
 import { dismissStepUp } from "./step-up.js";
-import { el, icon } from "./dom.js";
+import { el, icon, revealInStrip } from "./dom.js";
 import { createOverview } from "./overview.js";
 import { createWizard } from "./wizard.js";
 import { createDeployments } from "./deployments.js";
@@ -318,6 +318,12 @@ export function selectTab(name, { history = "push", focus = false } = {}) {
     }
     if (panel) panel.hidden = !selected;
   }
+  // On a phone the nine tabs scroll sideways; keep the selected one in view.
+  // A hidden panel measures nothing, so the wizard's step strip, drawn while
+  // its panel was hidden (a resumed draft) or reset by hiding, is revealed
+  // here too, once its panel shows.
+  revealInStrip($(`quant-tab-${name}`));
+  revealInStrip($(`quant-panel-${name}`)?.querySelector(".quant-steps .is-current"));
   if (focus) $(`quant-tab-${name}`)?.focus();
   if (history !== "none") {
     const base = `${window.location.pathname}${window.location.search}`;
