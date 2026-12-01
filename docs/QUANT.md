@@ -89,8 +89,8 @@ internally.
   ETFs. Stocks pay 3, 6 or 12 bp by market-cap rank (1-200, 201-500,
   501-1,000), with half the Corwin-Schultz estimate as a floor.
 - **Impact:** `σ_d · √(q / ADV)`.
-- **Era multipliers:** costs are tripled before April 2001 and doubled in
-  Sep 2008-Jun 2009 and Mar-Apr 2020.
+- **Era multipliers:** spread and impact are tripled before April 2001 and
+  doubled in Sep 2008-Jun 2009 and Mar-Apr 2020.
 - **Stress runs:** every backtest is also re-run at 2× and 3× costs.
 
 ## Choosing a template
@@ -350,7 +350,9 @@ The deployment holds the mean of four tranche books, each rebalanced on a
 different day of the month (0, 5, 11 and 16 sessions before the month end for
 a 21-session month).
 
-**Worked example**, one stock's composite before the final re-z:
+**Worked example**, one stock's style scores. This is a simplification: the
+code re-z-scores each style across the eligible names, the missing style's 0
+included, before averaging and re-z-scoring the composite.
 
 | Style | Inputs (sector z) | Style score |
 | :--- | :--- | ---: |
@@ -518,10 +520,12 @@ POST /api/quant/deployments
 - **`offline_trials`** is how many configurations you tried outside the app
   before this one. It feeds the deflated Sharpe ratio, so be honest.
 
-**Every non-default parameter is a trial.** The validation protocol counts
-trials per family (template + preset or ticker set) and deflates the Sharpe
-for them. Ten tweaked versions need a far better backtest to pass than the
-published defaults would.
+**Every distinct configuration is a trial.** The validation protocol counts
+trials per family (template + preset or ticker set): each version with its
+own `config_hash`, plus `offline_trials`, later holdouts and, once a new
+version follows it, a finished sensitivity grid's points. It deflates the
+Sharpe for them, so ten tweaked versions need a far better backtest to pass
+than the published defaults would.
 
 ### 2. Pre-register it
 
@@ -583,7 +587,9 @@ above 0.5, give `rejected`:
 | Walk-forward positive windows | ≥ 60% | all |
 | Placebos (random walk, shuffles, random signals) | behave, and ≥ 95th percentile | all |
 | Max drawdown | ≤ your `max_drawdown_limit` | all |
-| Sensitivity plateau: one-at-a-time, heatmaps, joint | R ≥ 0.7 at ±10%, ≥ 0.5 at ±20%, smooth; ≥ 60% of heatmap cells; ≥ 90% of 200 joint draws positive | all |
+| Plateau, one-at-a-time | R ≥ 0.7 at ±10% and ≥ 0.5 at ±20% for every parameter, adjacent steps < 0.3, no sign change | all |
+| Plateau, heatmaps | ≥ 60% of each heatmap's valid cells have R ≥ 0.5 | all |
+| Plateau, joint | ≥ 90% of the 200 joint draws have Sharpe > 0, and their median R ≥ 0.7 | all |
 | Leave-one-out minimum Sharpe | > 0 | trend |
 | Beats the average-exposure benchmark | true | trend |
 | 80% subsamples positive | ≥ 90% | factor |
@@ -637,7 +643,8 @@ what the backtest measured.
    - the kill switch released;
    - a finished verdict;
    - dollar and global limits set;
-   - capital available under the cap.
+   - capital available under the cap;
+   - room under `max_active_deployments`.
 
    The verdict is shown as a label and does not block activation, but
    activating a `rejected` version defeats the protocol's purpose.
