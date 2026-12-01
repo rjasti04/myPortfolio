@@ -17,6 +17,7 @@ from server.config import settings
 from server.models.quant import (
     QUANT_MODELS,
     QuantBacktestRun,
+    QuantControls,
     QuantDataSnapshot,
     QuantDeployment,
     QuantDeploymentVersion,
@@ -80,6 +81,13 @@ async def quant_step_up(client, account: Account, path: str = f"{BASE}/step-up")
     return await client.post(path, json=body, headers=account.headers)
 
 
+async def seed_controls() -> None:
+    """The one `controls` row, kill switch off, as migration `c5d6e7f8a9b0` seeds it."""
+    async with db_session() as db:
+        db.add(QuantControls(id=1, kill_switch_engaged=False))
+        await db.commit()
+
+
 async def seed_snapshot(status: str = "passed", session_date: date = date(2026, 11, 27)) -> uuid.UUID:
     snapshot_id = uuid.uuid4()
     async with db_session() as db:
@@ -117,6 +125,7 @@ async def seed_funds(snapshot_id, tickers) -> None:
 async def setup(client, monkeypatch, *, funds=("SPY", "TLT", "GLD", "IEF", "EFA", "DBC"), paper: bool = True) -> Ctx:
     enable(monkeypatch, paper=paper)
     admin = await admin_account(client, monkeypatch)
+    await seed_controls()
     snapshot_id = await seed_snapshot()
     await seed_funds(snapshot_id, funds)
     return Ctx(client=client, admin=admin, snapshot_id=snapshot_id, monkeypatch=monkeypatch)

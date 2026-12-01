@@ -195,7 +195,7 @@ async def readiness(db: AsyncSession, d: QuantDeployment, version: QuantDeployme
     if not paper_trading_enabled():
         activate.append("paper_trading_disabled")
     controls = await limits.controls_row(db)
-    if controls is not None and controls.kill_switch_engaged:
+    if controls is None or controls.kill_switch_engaged:  # a missing row fails closed, as in the worker
         activate.append("kill_switch_engaged")
     if run is not None and run.verdict is None:
         activate.append("validation_pending")

@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from server.auth.dependencies import require_admin, require_superuser
 from server.main import app
-from server.models.quant import QuantAlert, QuantDeployment, QuantJob, QuantRiskBudget
+from server.models.quant import QuantAlert, QuantControls, QuantDeployment, QuantJob, QuantRiskBudget
 from server.models.token import RefreshToken
 from server.services.hunter.step_up import require_step_up
 from tests.backend.hunter_helpers import db_session, make_account
@@ -371,6 +371,54 @@ async def test_kill_switch(async_client, monkeypatch):
     released = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
     assert released.status_code == 200
     assert released.json()["kill_switch_engaged"] is False and released.json()["released_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_missing_controls_row_reads_engaged(async_client, monkeypatch):
+    """The API agrees with the worker (`worker:controls_missing`): a missing `controls` row
+    reads as the kill switch engaged, the read never inserts it, activation is blocked, and
+    releasing it needs a step-up and then writes the row released."""
+    ctx = await setup(async_client, monkeypatch)
+    async with db_session() as db:
+        await db.delete(await db.get(QuantControls, 1))
+        await db.commit()
+
+    initial = await async_client.get(f"{BASE}/kill-switch", headers=ctx.headers)
+    assert initial.status_code == 200
+    body = initial.json()
+    assert body["kill_switch_engaged"] is True and body["engaged_by"] is None
+    assert "missing" in body["engaged_reason"]
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["controls"]["kill_switch_engaged"] is True
+    d = await ready(ctx)
+    detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert "kill_switch_engaged" in detail["readiness"]["activate"]
+    async with db_session() as db:
+        assert (await db.execute(select(QuantControls))).scalars().all() == [], "reads never insert the row"
+
+    refused = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+    assert refused.status_code == 403 and refused.json() == {"detail": STEP_UP}
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    released = await async_client.post(f"{BASE}/kill-switch", json={"engaged": False}, headers=ctx.headers)
+    assert released.status_code == 200
+    assert released.json()["kill_switch_engaged"] is False and released.json()["released_at"] is not None
+    detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert "kill_switch_engaged" not in detail["readiness"]["activate"]
+
+
+@pytest.mark.asyncio
+async def test_engaging_with_no_controls_row_writes_it_engaged(async_client, monkeypatch):
+    ctx = await setup(async_client, monkeypatch)
+    async with db_session() as db:
+        await db.delete(await db.get(QuantControls, 1))
+        await db.commit()
+    engaged = await async_client.post(f"{BASE}/kill-switch", json={"engaged": True, "reason": "drill"},
+                                      headers=ctx.headers)
+    assert engaged.status_code == 200
+    body = engaged.json()
+    assert body["kill_switch_engaged"] is True and body["engaged_by"] == "owner" and body["engaged_reason"] == "drill"
+    async with db_session() as db:
+        assert (await db.get(QuantControls, 1)).kill_switch_engaged is True
 
 
 @pytest.mark.asyncio

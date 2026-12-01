@@ -114,10 +114,15 @@ def budget_out(row: Optional[QuantRiskBudget]) -> RiskBudgetOut:
     return RiskBudgetOut(budget_vol=dec(row.budget_vol), cluster_override=row.cluster_override, is_default=False)
 
 
+CONTROLS_MISSING_REASON = "The controls row is missing; the worker reads that as the kill switch engaged."
+
+
 def controls_out(row: Optional[QuantControls]) -> ControlsOut:
+    """A missing row reads as engaged, as the worker reads it (`worker:controls_missing`):
+    the console never shows trading allowed while the worker refuses to trade. Never inserts."""
     if row is None:
-        return ControlsOut(kill_switch_engaged=False, engaged_at=None, engaged_by=None, engaged_reason=None,
-                           released_at=None, updated_at=None)
+        return ControlsOut(kill_switch_engaged=True, engaged_at=None, engaged_by=None,
+                           engaged_reason=CONTROLS_MISSING_REASON, released_at=None, updated_at=None)
     return ControlsOut(
         kill_switch_engaged=bool(row.kill_switch_engaged), engaged_at=row.engaged_at, engaged_by=row.engaged_by,
         engaged_reason=row.engaged_reason, released_at=row.released_at, updated_at=row.updated_at,
@@ -464,20 +469,21 @@ async def put_budgets(db: AsyncSession, user, sid: Optional[str], data: BudgetsI
 
 async def set_kill_switch(db: AsyncSession, user, sid: Optional[str], data: KillSwitchIn,
                           request: Optional[Request]) -> ControlsOut:
-    """Engaging never needs a step-up; releasing an engaged switch always does. A switch found
-    released on the re-check after the spend (a concurrent release) is left as it is."""
+    """Engaging never needs a step-up; releasing an engaged switch always does, and a missing
+    row counts as engaged (`controls_out`), so releasing it writes the row released. A switch
+    found released on the re-check after the spend (a concurrent release) is left as it is."""
 
     async def plan():
         row = await controls_row(db, lock=True)
-        return row, not data.engaged and bool(row is not None and row.kill_switch_engaged)
+        return row, not data.engaged and bool(row is None or row.kill_switch_engaged)
 
     row = await with_step_up(db, user, sid, plan)
-    engaged = bool(row is not None and row.kill_switch_engaged)
     now = utcnow()
     if data.engaged:
         if row is None:
             row = QuantControls(id=1, kill_switch_engaged=False)
             db.add(row)
+        engaged = bool(row.kill_switch_engaged)
         if not engaged:
             row.kill_switch_engaged, row.engaged_at, row.engaged_by = True, now, "owner"
         if data.reason is not None or not engaged:
@@ -485,7 +491,10 @@ async def set_kill_switch(db: AsyncSession, user, sid: Optional[str], data: Kill
         row.updated_at = now
         common.audit(db, user, "kill_switch.engaged", request)
         await db.commit()
-    elif engaged:
+    elif row is None or row.kill_switch_engaged:
+        if row is None:
+            row = QuantControls(id=1)
+            db.add(row)
         row.kill_switch_engaged, row.released_at, row.released_by, row.updated_at = False, now, user.id, now
         common.audit(db, user, "kill_switch.released", request)
         await db.commit()

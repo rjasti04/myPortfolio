@@ -10,12 +10,12 @@ deployment (`shadow`, `paper` or `paused`) with an `active_version`:
    last day. For a shadow deployment that row is its shadow book; for a paper
    one, its sub-ledger.
 2. **Reference**: the version's latest succeeded `backtest_runs` row on its
-   exact `config_hash`. Only its `weekly_series` is stored, so the envelope and
-   the CUSUM compare at **weekly** frequency: the backtest's weekly returns
+   exact `config_hash`. Only its `weekly_series` is stored, so the envelope
+   compares at **weekly** frequency: the backtest's weekly returns
    from `weekly_series.nav`, the observed daily returns compounded into the same
    Monday-based weeks (`protocol.weekly_series`). The envelope's mean block is
-   A7's 20 sessions as 4 weeks; its "time under water" is in weeks. The CUSUM's
-   months are the backtest's weeks compounded by the month of their last
+   A7's 20 sessions as 4 weeks; its "time under water" is in weeks. The CUSUM is
+   monthly (A7), its reference months the backtest's weeks compounded by the month of their last
    session, and the observed months whole from the start (a partial first
    month is left out). Every row's `detail.frequency` says which.
 3. **Statistics** (`monitor/kill.py`, reused): the bootstrap envelope (three
