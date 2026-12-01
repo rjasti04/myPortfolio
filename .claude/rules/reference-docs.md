@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~393,000
+**These docs are also too big to read whole.** Together they are ~402,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -39,6 +39,7 @@ whole doc only when you genuinely need all of it.
 | `docs/SECURITY.md` | ~38,000 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (21 headings) |
 | `docs/OPERATIONS.md` | ~34,000 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (65 headings) |
 | `docs/TESTING.md` | ~62,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (20 headings) |
+| `docs/QUANT.md` | ~9,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
 | `docs/ADR.md` | ~21,500 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-55) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |
