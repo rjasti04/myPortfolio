@@ -47,11 +47,15 @@ active one; the default is the System key — the instance role plus
 `HUNTER_MODEL_KMS_KEY_ID` is set.
 
 **Quant** (admin-only, ADR-035) is a research and paper-trading worker
-(`server/quant_worker/`) over its own `quant` schema; PRs 1–3 of 4 (the data
+(`server/quant_worker/`) over its own `quant` schema; all four PRs (the data
 layer; the strategy catalog, backtest engine and validation protocol; the
-admin-only `/api/quant/*` API and the standalone `/quant.html` console) ship it
-dark — every Quant route answers 404 while `QUANT_ENABLED` is off, and
-`QUANT_PAPER_TRADING_ENABLED` stays off until Alpaca paper trading arrives in PR 4.
+admin-only `/api/quant/*` API and the standalone `/quant.html` console; and
+Alpaca **paper** trading — the daily cycle, reconciliation, monthly kill
+criteria and emailed alerts) ship it dark — every Quant route answers 404 while
+`QUANT_ENABLED` is off, and no order reaches Alpaca's paper host unless
+`QUANT_PAPER_TRADING_ENABLED` is on and both paper keys are set. Live trading is
+out of scope. Admins reach `/quant.html` from the account dropdown on `/` and
+`/hunter.html`.
 
 ---
 
@@ -144,16 +148,18 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email, contact inbox, 2FA recovery codes; services/hunter/ for Hunter
 │   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
-│   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, research, tickers, instruments_catalog
+│   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task)
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
-│   ├── quant_worker/            # Quant's admin-only numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler; runs ingest, backtest and sensitivity_grid jobs
+│   ├── quant_worker/            # Quant's admin-only numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler; runs ingest, backtest, sensitivity_grid, trading_cycle and monitoring jobs
 │   │   ├── data/                # Sharadar ingest, Parquet lake, point-in-time helpers, snapshots, in-house Fama-French factors, the `quant.instruments` reference (instruments.py)
 │   │   ├── catalog/             # Six strategy templates, their Pydantic parameter schemas, write-once pre-registration, A0 primitives
 │   │   ├── engine/              # Panel builder, cost table, fills, simulator (incl. combined netted runs), B2 metrics, research.py (the backtest and sensitivity_grid jobs)
 │   │   │   └── validation/      # PBO, bootstrap, sensitivity grid, gates/verdict, placebos, robustness, benchmarks, walk-forward, protocol
-│   │   ├── alloc/               # Dollar limits, §10 thresholds, risk budgets, policy.py (threshold defaults, C2 limit table, ramp; read by the API too), shared with PR 4's live cycle
-│   │   ├── monitor/             # A7 kill-criteria statistics
+│   │   ├── alloc/               # Dollar limits, §10 thresholds, risk budgets, policy.py (threshold defaults, C2 limit table, ramp; read by the API too), plus netting, clusters, portfolio, account and risk for the trading cycle
+│   │   ├── broker/              # Alpaca paper client (a paper-only host enum: the live host is unreachable), FakeBroker, dry-run wrapper, Alpaca asset flags
+│   │   ├── cycle/               # The daily trading cycle: nine steps, journal-before-submit, reconciliation, NAVs, shadow book
+│   │   ├── monitor/             # A7 kill-criteria statistics; job.py, the monthly kill-criteria job
 │   │   └── deploy/              # quant-worker.service
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
@@ -161,7 +167,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── alembic/                 # Migrations (42 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, head d6e7f8a9b0c1 adds `quant.instruments`)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
-│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments and the /quant routes)
+│   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
 │   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
@@ -698,12 +704,14 @@ Then set the Hunter address in the extension's **Options** (the default is
 
 The Quant worker runs as `quant-worker.service` from its own environment file
 (`QUANT_DATABASE_URL`, `QUANT_DATA_DIR`, `NASDAQ_DATA_LINK_API_KEY`, …), never
-the API's `.env`. One-shot ingests take the worker's advisory lock, so stop the
-service first.
+the API's `.env`. One-shot ingests and cycles take the worker's advisory lock,
+so stop the service first. The worker runs the first rebalance after every
+activation as a dry run on its own; `--dry-run` runs one sooner.
 
 ```bash
 python -m server.quant_worker                                  # the worker loop
 python -m server.quant_worker ingest --backfill | --daily | --tbill CSV
+python -m server.quant_worker cycle --kind post_close|protective|rebalance --date YYYY-MM-DD [--dry-run]
 ```
 
 **→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md#set-up-the-quant-worker) (setup, backfill, exit codes) and [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) (the Quant worker's variables)**

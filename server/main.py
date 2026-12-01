@@ -45,6 +45,7 @@ from server.services.hunter import broker as hunter_broker
 from server.services.hunter import discovery as hunter_discovery
 from server.services.hunter import mail_sync as hunter_mail_sync
 from server.services.hunter import retention as hunter_retention
+from server.services.quant import alerts as quant_alerts
 from server.utils.logging_config import setup_logging
 
 # Every module logs through structlog, but nothing ever called this, so the
@@ -93,6 +94,11 @@ async def lifespan(app: FastAPI):
         if settings.HUNTER_BROKER_SOCKET:
             background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
         background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
+        # Quant (ADR-035, R72), dark until its flag is set: the watcher that
+        # emails the owner the worker's alerts and raises its own when the
+        # worker's heartbeat stops during market hours.
+        if settings.QUANT_ENABLED:
+            background.append(asyncio.create_task(quant_alerts.run_alert_watcher(), name="quant-alert-watcher"))
         # Vector's redis sink cannot trim, so the Logs tab's buffer is bounded
         # here (D6). LOGS_REDIS_URL=off means there is no buffer to trim.
         if log_service.logs_configured():

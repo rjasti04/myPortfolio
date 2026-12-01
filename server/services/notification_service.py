@@ -5,13 +5,14 @@ import structlog
 import aiosmtplib
 from email.message import EmailMessage
 from email.utils import formataddr
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import quote
 
 # Where the contact form delivers. Read through settings rather than os.getenv
 # here so every tunable stays on one configuration surface.
-from server.config.settings import CONTACT_EMAIL
+from server.config.settings import ADMIN_EMAIL, CONTACT_EMAIL
 
 logger = structlog.get_logger(__name__)
 
@@ -794,4 +795,72 @@ async def send_magic_link_email(email: str, magic_token: str) -> None:
     )
 
 
+# --- Quant (ADR-035, spec Q12 / R72) ------------------------------------------------
 
+QUANT_SUBJECT_PREFIX = "[Quant]"
+QUANT_SUBJECT_MAX = 200
+QUANT_PAGE_URL = "https://rjasti.com/quant.html"
+
+
+def _one_header_line(text: str) -> str:
+    """A subject safe to put in a header: every control character (CR and LF
+    included, so nothing can start a second header) becomes a space, and runs
+    of whitespace collapse to one."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in str(text)).split())
+
+
+async def send_quant_alert(subject: str, lines: Sequence[str], *, recipient: str = ADMIN_EMAIL) -> bool:
+    """Mails one Quant alert, or the daily P3 digest, to the owner.
+
+    The watcher (`server/services/quant/alerts.py`) is the only caller. Its
+    titles come from rows the worker wrote and may carry ticker symbols or
+    anything else the worker put there, so every line is treated as untrusted
+    text: HTML-escaped where it lands in the HTML part, and the subject reduced
+    to one printable line. The caller passes no credential and no broker
+    account data, only an alert's title, kind, counts and times, and the
+    digest's figures.
+
+    Returns True on delivery, False on any failure, which the watcher records
+    by changing nothing so the next tick retries. Logged without the recipient,
+    the subject or an exception's text (an SMTP error can echo the address):
+    the type and the numeric SMTP code are enough to diagnose the relay.
+    """
+    title = _one_header_line(subject)[:QUANT_SUBJECT_MAX] or "Alert"
+    full_subject = f"{QUANT_SUBJECT_PREFIX} {title}"
+    body = [str(line) for line in lines]
+
+    plain = "\n".join(body) + f"\n\nAcknowledge alerts on the Quant page's Alerts tab: {QUANT_PAGE_URL}\n"
+    paragraphs = "".join(
+        f'<p style="margin:0 0 12px; color:#334155; white-space:pre-wrap;">{html_escape.escape(line)}</p>'
+        for line in body
+    )
+    html = _wrap_html(
+        heading=title,
+        badge="QUANT ALERT",
+        preview_text=body[0] if body else title,
+        body_html=(
+            paragraphs
+            + f'<p style="margin:24px 0 0;"><a href="{QUANT_PAGE_URL}" style="display:inline-block; background-color:#0f172a; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none; padding:12px 24px; border-radius:8px;">Quant Alerts &rarr;</a></p>'
+        ),
+    )
+
+    msg = EmailMessage()
+    msg["Subject"] = full_subject
+    msg["From"] = EMAILS_FROM_EMAIL
+    msg["To"] = recipient
+    msg.set_content(plain)
+    msg.add_alternative(html, subtype="html")
+
+    try:
+        await aiosmtplib.send(msg, **_smtp_kwargs())
+        logger.info("quant_alert_email_sent", lines=len(body))
+        return True
+    except Exception as e:
+        code = getattr(e, "code", None)
+        logger.error(
+            "quant_alert_email_send_failed",
+            smtp_host=SMTP_HOST,
+            error=type(e).__name__,
+            smtp_code=code if isinstance(code, int) else None,
+        )
+        return False

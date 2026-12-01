@@ -100,7 +100,8 @@ def test_every_forbidden_variable_has_a_case():
     assert not guard.FORBIDDEN_PATTERN.match("QUANT_KMS_KEY_ID")
 
 
-@pytest.mark.parametrize("argv", [[], ["run"], ["ingest", "--daily"], ["--help"]])
+@pytest.mark.parametrize("argv", [[], ["run"], ["ingest", "--daily"], ["--help"],
+                                  ["cycle", "--kind", "post_close", "--date", "2026-11-30", "--dry-run"]])
 def test_every_subcommand_refuses_before_touching_the_database(argv):
     """The refusal comes first for every subcommand, before any database module is imported."""
     script = (
@@ -276,6 +277,77 @@ def test_the_worker_imports_only_what_r4_allows():
             ):
                 continue
             offenders.append(f"{path.relative_to(ROOT)} imports {name}")
+    assert offenders == []
+
+
+# R4, the other direction: the API reaches into the worker for these pure modules only, so it
+# never loads the numerics, a broker or the worker's database code. Their parent packages
+# appear when imported as `from server.quant_worker.catalog import registry`.
+API_WORKER_MODULES = frozenset({
+    "server.quant_worker.catalog.base", "server.quant_worker.catalog.params",
+    "server.quant_worker.catalog.registry", "server.quant_worker.catalog.preregistration",
+    "server.quant_worker.alloc.policy", "server.quant_worker.data.calendar",
+})
+API_WORKER_PARENTS = frozenset({
+    "server.quant_worker", "server.quant_worker.catalog", "server.quant_worker.alloc", "server.quant_worker.data",
+})
+
+
+def _module_path(name: str):
+    """The file behind a dotted `server.*` name, or None when it is not a module."""
+    base = ROOT.joinpath(*name.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _resolved_imports(path: Path):
+    """Every module a file imports, `from package import module` resolved to the module itself,
+    plus any constant name handed to `importlib.import_module` or `__import__`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield alias.name
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute(path, node)
+            for alias in node.names:
+                child = f"{module}.{alias.name}"
+                yield child if module.startswith("server") and _module_path(child) is not None else module
+        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if called in ("import_module", "__import__"):
+                yield node.args[0].value
+
+
+def test_the_api_imports_only_the_pure_worker_modules():
+    api_files = [*_python_files(ROOT / "server" / "services" / "quant"), ROOT / "server" / "routes" / "quant_routes.py",
+                 ROOT / "server" / "schemas" / "quant.py"]
+    allowed = API_WORKER_MODULES | API_WORKER_PARENTS
+    seen, offenders = set(), []
+    for path in api_files:
+        for name in _resolved_imports(path):
+            if name == "server.quant_worker" or name.startswith("server.quant_worker."):
+                seen.add(name)
+                if name not in allowed:
+                    offenders.append(f"{path.relative_to(ROOT)} imports {name}")
+    assert offenders == []
+    assert seen & API_WORKER_MODULES, "the scan found none of the API's worker imports: it is looking in the wrong place"
+
+    # ...and each of those modules, with the package `__init__`s Python runs to reach them, imports
+    # only the standard library, Pydantic and one another.
+    stdlib = set(sys.stdlib_module_names) | {"__future__"}
+    for name in sorted(allowed):
+        path = _module_path(name)
+        assert path is not None, name
+        for imported in _resolved_imports(path):
+            top = imported.split(".", 1)[0]
+            if top in stdlib or top == "pydantic" or imported in allowed:
+                continue
+            offenders.append(f"{name} imports {imported}")
     assert offenders == []
 
 

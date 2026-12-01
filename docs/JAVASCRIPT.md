@@ -108,7 +108,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,037 lines)
+### `auth-ui.js` (2,046 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -143,7 +143,12 @@ returns focus to the button, and Tab out of it closes it without moving focus.
 Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
-never through the `innerHTML` template.
+never through the `innerHTML` template. Both staff roles (`admin`,
+`superuser`) get Admin and Hunter (`#nav-admin-btn`, `#nav-hunter-btn`); the
+`admin` role alone also gets Quant (`#nav-quant-btn`, a link to `/quant.html`)
+right after Hunter (R83). The link is a convenience, not the control:
+`/quant.html` asks `/auth/me` again and `/api/quant` enforces `require_admin`.
+The public app switcher still does not list Quant.
 
 A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
 `initAuthUI` asks "Finish signing in?" through `confirmAction`: the body names
@@ -2088,13 +2093,15 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (646 lines)
+### `hunter.js` (654 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
 no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
-account menu (Hunter current, Admin Panel beside it) and the ten ARIA tabs,
+account menu (Hunter current, Admin Panel beside it, and for the `admin` role
+alone a Quant link, `#nav-quant-btn` to `/quant.html`, right after Hunter -
+R83) and the ten ARIA tabs,
 in the order `TABS` exports, which the arrow keys follow - the daily tabs Home
 (`#pipeline`), Insights (`#dashboard`), Network (`#network`) and Prep (`#prep`),
 then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
@@ -3498,17 +3505,18 @@ The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,
 today's dollars traded, equity, open alerts, recent risk events, the worker's
 heartbeat, the latest data snapshot, and one card per deployment
-(`deploymentCard(summary, {onOpen})`). Until PR 4's trading cycle fills the
-ledgers, equity, dollars traded and risk events say they are empty instead of
-painting a zero. Engaging the kill switch asks once; releasing it is a
+(`deploymentCard(summary, {onOpen})`). While the worker's trading cycle has
+written nothing yet, equity, dollars traded and risk events say they are empty
+instead of painting a zero. Engaging the kill switch asks once; releasing it is a
 step-up. The gate's probe answer is rendered directly (`render(data)`), so the
 first paint costs no second request.
 
 ### `paper.js` (174 lines)
 
 The Paper tab: account NAV (`GET /quant/nav`), allocations by deployment and
-by ticker (`/exposure`), orders (`/orders`) and fills (`/fills`). PR 4 fills
-them; until then each section says it is empty. Slippage has no field in the
+by ticker (`/exposure`), orders (`/orders`) and fills (`/fills`). The worker's
+trading cycle fills them once a deployment is in paper; until then each
+section says it is empty. Slippage has no field in the
 contract yet, so it is described, not computed.
 
 ### `data.js` (111 lines)

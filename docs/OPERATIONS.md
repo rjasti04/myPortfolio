@@ -1821,8 +1821,9 @@ hash does not revive it.
 ### Set up the Quant worker
 
 Quant's worker ([ADR-035](ADR.md)) is optional and dark: the admin API and
-`/quant.html` (PR 3) queue its research jobs once `QUANT_ENABLED` is on, no
-broker client uses it yet (PR 4), and a deploy passes without it. It is its own
+`/quant.html` queue its research jobs once `QUANT_ENABLED` is on, it trades
+the Alpaca **paper** account only once paper trading is armed ([Run Quant
+paper trading](#run-quant-paper-trading)), and a deploy passes without it. It is its own
 process under its own system user, database role, environment file and data
 directory, and holds no AWS credential, no `JWT_SECRET`, no SMTP password and
 no Hunter key. The variables are in `docs/CONFIGURATION.md` ("The Quant
@@ -1923,6 +1924,7 @@ sudo systemctl daemon-reload && sudo systemctl start quant-worker
 | `ingest --backfill` | The full export of every Sharadar dataset (SEP, SFP, SF1, DAILY, TICKERS, ACTIONS) into a new lake version. Run it first: a daily ingest with no passed snapshot fails `no_base_version` |
 | `ingest --daily` | TICKERS in full, the rest rows with `lastupdated` on or after the base snapshot's session, so vendor corrections land |
 | `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
+| `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
 | `run` (or no subcommand) | The worker loop the unit runs |
 
 An ingest exits `0` when its snapshot passed, `1` when it failed (the row is
@@ -2014,7 +2016,7 @@ alongside the lake.
 | :--- | :--- | :--- | :--- |
 | `0` | Clean stop (SIGTERM or SIGINT, between jobs) | No | - |
 | `78` | Refused to start: a forbidden credential in the environment (named, never its value), a missing or invalid variable, a non-PostgreSQL URL, or a database user that is not `quant_worker`, is a member of another role, holds `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION`, or holds `CREATE` on the database or on schema `quant` or `public` | No (`RestartPreventExitStatus=78`) | Fix `worker.env` or the role, then `systemctl start quant-worker` |
-| `75` | Another worker holds the advisory lock | Yes, after 30 s | Find the other instance (a second host, a one-shot ingest still running). The refusal also raises a P1 `quant.alerts` row |
+| `75` | Another worker holds the advisory lock | Yes, after 30 s | Find the other instance (a second host, a one-shot ingest or cycle still running). The refusal also raises a P1 `quant.alerts` row |
 | `69` | The lock's connection was lost while running | Yes, after 30 s | Usually a database restart or a network blip; look at the database if it repeats |
 
 **One worker at a time.** At start the worker takes `pg_try_advisory_lock` on
@@ -2033,7 +2035,129 @@ key, so the scheduler may queue it again under its own retry rules.
 `--no-block` (it stops between jobs, so a running backfill can hold the stop for
 up to `TimeoutStopSec`; a job cut short is failed on the next start) and the
 health step warns, without rolling back, if it will not stay up. Re-render the
-unit only when the template changes.
+unit only when the template changes. Once paper trading is armed, respect the
+deploy freeze in [Run Quant paper trading](#run-quant-paper-trading).
+
+### Run Quant paper trading
+
+The worker's trading cycle ([ADR-035](ADR.md); `server/quant_worker/cycle/`)
+runs every deployment the admin has put in `shadow` or `paper`. Shadow needs
+nothing here: a shadow book is the backtest re-run over the same sessions and
+never touches the broker. **Paper** trades the Alpaca paper account and nothing
+else - the broker host is a code enum holding only `paper-api.alpaca.markets` -
+and stays off until every step below is done. Live trading does not exist.
+
+**1. The keys.** Create a **paper** key pair in Alpaca's dashboard and add it,
+with the worker's flag, to `/etc/quant-worker/worker.env` (root-owned `0600`,
+step 2 of [Set up the Quant worker](#set-up-the-quant-worker)). Never put them
+in the API's environment file or the database:
+
+```dotenv
+QUANT_ALPACA_KEY_ID=<paper key id>
+QUANT_ALPACA_SECRET_KEY=<paper secret>
+QUANT_PAPER_TRADING_ENABLED=true
+```
+
+Set the env ceilings too (`QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`,
+`QUANT_MAX_GROSS`; `docs/CONFIGURATION.md`): they bind under whatever the page
+allows. With the worker's flag off or either key unset the worker never builds
+a broker client; a paper deployment is then skipped each cycle with one P2
+(`worker:paper_disabled`).
+
+**2. Arm paper.** Both flags are needed (CB12): `QUANT_PAPER_TRADING_ENABLED=true`
+in the worker's file (step 1) **and** in the API's environment (restart
+`fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
+deployment to `paper`. Activation spends a step-up and refuses until the
+readiness list is empty (`docs/API.md`). A paper deployment trades
+`exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
+completed month whose tracking error stays in band.
+
+**3. The first rebalance after an activation is a dry run - always.** The
+worker enforces it, not this runbook: while no `cycle_dry_run` event from a
+rebalance that reached the broker is newer than the latest `activated_at` in
+the paper book, the rebalance runs as a dry run whatever its payload asked
+(an `events` row `cycle_dry_run_forced` says so), so after each activation
+real paper orders start at the *second* rebalance. Protective and intraday
+exits are never forced dry: they only reduce risk, and a new deployment holds
+nothing before its first real rebalance. A dry run reads
+the real paper account - clock, positions, prices - and sends nothing: the
+would-be orders, crosses and cancels go into one `quant.events` row
+(`kind = 'cycle_dry_run'`) and nothing is journalled. Inspect that row before
+the next session's rebalance; to stop trading from starting, pause the
+deployment or engage the kill switch. To see a dry run sooner than the
+scheduled one, run it as a one-shot. It takes the service's advisory lock, so
+stop the service first and run it in the unit's sandbox, as for the ingest:
+
+```bash
+sudo systemctl stop quant-worker
+sudo tee /etc/systemd/system/quant-worker.service.d/once.conf >/dev/null <<'EOF'
+[Service]
+Restart=no
+ExecStart=
+ExecStart=/home/<user>/fastapi/.venv/bin/python -m server.quant_worker cycle --kind rebalance --date <YYYY-MM-DD> --dry-run
+EOF
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+while systemctl is-active --quiet quant-worker; do sleep 5; done
+sudo journalctl -u quant-worker.service -n 20 --no-pager -o cat   # the cycle's one-line JSON summary
+sudo systemctl show quant-worker -p ExecMainStatus                 # 0 ran (even if a gate stopped it), 2 refused payload, 1 crash
+sudo rm /etc/systemd/system/quant-worker.service.d/once.conf
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+```
+
+A rebalance needs the previous session's snapshot to have passed; a
+`post_close` needs that session's own. A gate that stops the cycle writes an
+`events` row `cycle_stopped` naming the step and the reason:
+
+```sql
+SELECT occurred_at, kind, payload FROM quant.events
+WHERE kind IN ('cycle_dry_run', 'cycle_stopped') ORDER BY occurred_at DESC LIMIT 5;
+```
+
+**The schedule** (New York time; open and close from the broker's clock when
+one exists, so half-days are right, else 09:30 / 16:00 on the NYSE calendar).
+Nothing is planned while no deployment is running, and a slot the worker
+missed while down is skipped, never replayed late:
+
+| Cycle | When | Retries |
+| :--- | :--- | :--- |
+| `protective` | open + 10 min: the stops queued at the last close, as marketable limits 2% through a price confirmed on two polls | 3, 10 min apart |
+| `intraday:HHMM` | every 2 min from open + 12 to close − 17 min, only while a paper deployment has `stop_check = 'intraday'` | none (the next slot supersedes it) |
+| `rebalance` | close − 15 min: targets, the risk layer, one netted `day` limit order per symbol inside a ±5% collar | none: a failed rebalance skips the day |
+| `post_close` | once that session's daily snapshot has passed: fills, reconciliation, NAVs, the shadow re-run, close-based stops, the account triggers | 3, 10 min apart |
+| `monitoring` | once the month's last `post_close` has succeeded: A7's kill statistics, then a pause, a halve proposal, a stop request or the ramp's step | - |
+
+**Deploy freeze.** While paper trading is armed, do not deploy between 15:30
+and 16:15 New York time: the rebalance runs at close − 15 min. Nothing enforces
+this; it is the operator's rule. Every cycle stamps its `code_version` on the
+`events` rows it writes.
+
+**The kill switch.** `/quant.html`'s Overview, or `POST /api/quant/kill-switch`.
+Engaging is free and never needs step-up; releasing does. Engaged, every cycle
+drops new buys and internal crosses, cancels open buy orders, and still sends
+sells and protective exits. The worker engages it on its own (intraday −7%, a
+−25% drawdown, a cash gap over 0.5% of equity) but never releases it, and
+**nothing ever liquidates automatically** - the switch included.
+
+**If the app is down.** Every order is a `day` order, so nothing outlives the
+session. To flatten by hand, stop the worker (`sudo systemctl stop
+quant-worker`, so no cycle runs meanwhile) and close the positions from
+Alpaca's own paper dashboard. The next `post_close` will find the ledger and
+the broker disagreeing, pause the deployments holding the closed symbols
+(`reconciliation_mismatch`), freeze those symbols and raise a P1; stop or
+re-shadow those deployments on the page before trading again.
+
+**Alerts.** The worker writes `quant.alerts`; the API's `quant-alert-watcher`
+(running while `QUANT_ENABLED`) emails them to `ADMIN_EMAIL`. Acknowledge them
+on the page's Alerts tab:
+
+| Severity | Mail | Means |
+| :--- | :--- | :--- |
+| **P1** | At once, then every 30 min until acknowledged | Act now: the kill switch engaged, an order whose outcome is unknown (symbol frozen), an unexplained ledger mismatch or unknown corporate action, a broker auth failure (all trading halted), the worker's heartbeat over 2 min old in market hours (`api:heartbeat`, raised by the API), a second worker, a monitoring `stop` request |
+| **P2** | Once per incident | Look today: stale data, a rejected or frozen symbol, a broker error streak or 429, a paused deployment, paper disabled while a paper deployment exists, a spin-off or cash merger booked, a monitoring `pause` or `review` |
+| **P3** | One digest after 18:00 New York, only on a day with something to report | For the record: the account's equity, day return and drawdown, the day's orders and fills, open allocation proposals, and the P3 alerts (a split applied, a partial fill) |
+
+A mail never carries an alert's `detail`, a key or the account number; the
+page has the detail.
 
 ### Use Supabase as a development database
 

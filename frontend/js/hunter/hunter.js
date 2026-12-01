@@ -265,6 +265,14 @@ function renderAccountMenu(user) {
     admin.href = "/admin";
     admin.append(icon("chart-line"), " Admin Panel");
     items.push(admin, hunter);
+    // Quant is the admin's alone (ADR-035): a superuser never gets the link.
+    if (user.role === "admin") {
+      const quant = el("a", "nav-dropdown-item");
+      quant.id = "nav-quant-btn";
+      quant.href = "/quant.html";
+      quant.append(icon("scale-balanced"), " Quant");
+      items.push(quant);
+    }
   }
   const home = el("a", "nav-dropdown-item");
   home.href = "/";

@@ -168,3 +168,30 @@ def test_stress_runs_scale_costs():
     # multiplier (within the drift of the √q impact term on the smaller trades).
     assert per_dollar[2.0] / per_dollar[1.0] == pytest.approx(2.0, rel=0.01)
     assert per_dollar[3.0] / per_dollar[1.0] == pytest.approx(3.0, rel=0.01)
+
+
+
+def _cost_table_snapshot() -> dict:
+    """Every module-level number in `costs.py`, and a cost model's output on a fixed panel."""
+    table = {k: v for k, v in vars(costs).items() if k.isupper() and isinstance(v, (int, float, tuple))}
+    panel = panel_from_closes(np.linspace(100, 110, 80)[:, None] * np.array([1.0, 0.5]))
+    estimate = costs.CostModel(panel).symbol_costs(60, np.array([0, 1]), np.array([1e5, -5e4]), np.array([False, True]))
+    return {"table": table, "spread": estimate.spread.tolist(), "impact": estimate.impact.tolist(),
+            "fees": estimate.fees.tolist()}
+
+
+@pytest.mark.asyncio
+async def test_not_calibrated_from_fills(tmp_path, monkeypatch):
+    """R75: a paper cycle that books fills leaves the cost table and the cost model unchanged."""
+    import tests.backend.quant.test_quant_cycle as cycle_tests
+    from server.quant_worker.catalog import registry
+
+    monkeypatch.setattr(registry, "strategy", lambda key: cycle_tests.StubStrategy())
+    before = _cost_table_snapshot()
+    async with cycle_tests.cycle_database(tmp_path) as factory:
+        await cycle_tests.snapshot(factory, cycle_tests.PREV)
+        await cycle_tests.deployment(factory, "A", weights={"SPY": 0.2, "QQQ": 0.1}, cash=10000)
+        broker = cycle_tests.fake_broker(auto_fill=True)
+        result = await cycle_tests.run(factory, broker=broker)
+        assert result["stopped_at"] is None and result["fills_booked"] == 2
+    assert _cost_table_snapshot() == before

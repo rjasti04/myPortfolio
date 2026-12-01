@@ -52,6 +52,8 @@ Two independently deployable tiers, plus three external dependencies.
        │    hunter-discovery        │
        │    hunter-autopilot (opt.) │
        │    hunter-broker (opt.)    │
+       │    quant-alert-watcher     │
+       │      (opt.)                │
        └──┬──────────┬──────────┬───┘
           │          │          │
           ▼          ▼          ▼
@@ -81,8 +83,8 @@ ends in `awaiting_submission` and the user submits. See
 
 **Quant's worker** — an optional third backend process,
 `quant-worker.service` (ADR-035), that owns Quant's numerics (Polars, DuckDB,
-NumPy), its market data and every vendor call; from PR 4 it also drives the
-Alpaca **paper** broker. It shares no code path with the API: it never imports
+NumPy), its market data and every vendor call, and it drives the Alpaca
+**paper** broker. It shares no code path with the API: it never imports
 `server.config.settings` or boto3, exits 78 if an API secret reaches its
 environment, and connects as its own least-privilege role (`quant_worker`),
 which holds `USAGE` on the `quant` schema alone. The API and the worker meet
@@ -90,7 +92,8 @@ only in `quant`, and each side owns what it writes: the **API writes** the
 deployments, their immutable `deployment_versions` and the research `jobs`
 (admin actions on `/api/quant`), which the **worker reads**; the **worker
 writes** `quant.instruments` (refreshed from each passed snapshot), runs,
-snapshots, `worker_heartbeats` and `alerts`, which the **API reads** - ticker
+snapshots, `worker_heartbeats`, `alerts` and the paper ledgers (orders, fills,
+sub-ledgers, NAVs, risk events), which the **API reads** - ticker
 validation runs against `instruments` because the API never reads the lake.
 The worker drains `quant.jobs` (claimed `FOR UPDATE SKIP LOCKED` by priority);
 alerts are for the API to email. Market data is not in PostgreSQL: Sharadar's point-in-time datasets
@@ -100,8 +103,23 @@ the research jobs: a `backtest` (pinned to one passed snapshot, refused without
 a pre-registration, the last 756 sessions hidden until the version's one-time
 holdout) writes `backtest_runs` and `holdout_runs`, and the `sensitivity_grid`
 that follows every single run goes at the lowest priority and yields to any
-higher-priority job. A PostgreSQL advisory lock keeps it to one instance; its
-only egress is `data.nasdaq.com`. The admin drives it from `/quant.html`, a
+higher-priority job. Its scheduler also plans the **trading cycle** on each
+session - `protective` at open + 10 min, `rebalance` at close − 15 min,
+`post_close` once the day's snapshot has passed, and `intraday` stop checks
+every 2 min only while a paper deployment asks for them - and a monthly
+`monitoring` job that writes A7's kill statistics. A cycle runs nine steps in
+order (ingest, targets, risk, net, pre-trade, submit, allocate, reconcile,
+update) and stops at the first failed gate: every deployment sizes its own
+intents, the worker nets them into one order per symbol, journals each order
+before it submits it, splits fills back into per-deployment sub-ledgers, and
+reconciles those sub-ledgers against the broker account. Shadow deployments
+never touch the broker; their book is the backtest re-run over the same days.
+The broker client is built only when `QUANT_PAPER_TRADING_ENABLED` is on in
+the worker's environment and both paper keys are set, and its host is an enum
+whose one member is `paper-api.alpaca.markets`. A PostgreSQL advisory lock
+keeps it to one instance; its only egress is `data.nasdaq.com` and that paper
+host. It holds no SMTP credential: the API's `quant-alert-watcher` emails the
+alerts it raises. The admin drives it from `/quant.html`, a
 standalone staff page over the admin-only `/api/quant` router, which answers
 404 while `QUANT_ENABLED` is off.
 
@@ -151,6 +169,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300), then run the paid keyword search (JSearch, off unless `HUNTER_JOB_SEARCH_API_KEY` and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` are set), the employer match (behind `HUNTER_EMPLOYER_MATCH_ENABLED`) and the LinkedIn enrichment sweep in the same pass; has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | One pass every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30): reap expired leases and stale Workday verifications; pause on anomalies; fail closed on a sign-in whose result went unreported for 15 minutes (`unreported_login_sweep`); tailor, auto-approve and schedule within pace; promote verified Workday applications (a row already clicked goes to `awaiting_submission`, never a second run); apply exact portal status suggestions. **Started only when `HUNTER_WORKER_ENABLED` is true** |
 | `hunter-broker` | `broker.serve` | Serve the secrets broker on the Unix socket the worker connects to; **started only when `HUNTER_BROKER_SOCKET` is set** |
+| `quant-alert-watcher` | `quant.alerts.run_alert_watcher` | Every 60 s: raise the `api:heartbeat` P1 when the Quant worker's heartbeat is over 2 minutes old during market hours, then email the owner the worker's alerts through `send_quant_alert` (P1 at once and every 30 minutes until acknowledged, P2 once, one P3 digest a New York evening); **started only when `QUANT_ENABLED` is true** |
 
 On shutdown all of them are cancelled, the remaining buffer is flushed, in-flight
 fire-and-forget tasks are awaited, and the SQLAlchemy engine is disposed. The
@@ -180,7 +199,7 @@ never starts or stops it. Neither is the Quant worker.
 | `tests/` | Node test runner + jsdom suites (excluded from `dist/`) |
 | `worldcup.html` | Standalone side project, unrelated to the portfolio SPA, served at `/worldcup` (retired — the header link is hidden) |
 | `arcade.html` + `arcade.css` | Standalone games page served at `/arcade` — 2048, Tetris, Flapper, Stack, Snake and Breaker, each addressable by fragment (`/arcade#snake`). Reached from the SPA's **Apps** section, which links out to it in a new tab. Unlike the two predictors it keeps the SPA's no-third-party rule: it links the site's own self-hosted `fonts.css` — for the body face and for the wordmark's own subset — and draws its icons as inline SVG, and its own CSP is `script-src 'self'` with no inline script to hash |
-| `quant.html` + `quant.css`, `js/quant/` | The admin's Quant research console (ADR-035), served at `/quant`: its own esbuild entry and `QUANT_BUDGETS_KIB` budget line, Hunter's CSP, `noindex`, never precached; linked only from `/admin`, for the admin role. See [`FRONTEND.md`](FRONTEND.md) and [`JAVASCRIPT.md`](JAVASCRIPT.md#quant-quanthtml-jsquant) |
+| `quant.html` + `quant.css`, `js/quant/` | The admin's Quant research console (ADR-035), served at `/quant`: its own esbuild entry and `QUANT_BUDGETS_KIB` budget line, Hunter's CSP, `noindex`, never precached; linked from `/admin` and from the account menu on `/` and `/hunter.html`, for the admin role only. See [`FRONTEND.md`](FRONTEND.md) and [`JAVASCRIPT.md`](JAVASCRIPT.md#quant-quanthtml-jsquant) |
 | `ucl.html` | Standalone side project, unrelated to the portfolio SPA — the 2026/27 Champions League bracket predictor, served at `/ucl`. Reached from the SPA's **Apps** section, which links out to it in a new tab rather than routing to it |
 | `cron.html` + `cron.css`, `crypto.html` + `crypto.css`, `json.html` + `json.css`, `diff.html` + `diff.css` | The four developer utilities, served at `/cron`, `/crypto`, `/json` and `/diff` and reached from the **Apps** section. All four keep the SPA's no-third-party rule and carry their own CSP with no inline script to hash; `/json` and `/diff` additionally ship `connect-src 'none'` and no `'unsafe-eval'` — for `/json` that is what its query engine's hand-written expression evaluator exists to satisfy, and for `/diff` it is the whole proposition: people compare production configs and proprietary source, and nothing they paste can leave the tab |
 
@@ -199,13 +218,13 @@ domain logic for auth, Bedrock, chat history, ingest, breach checks and email.
 | `schemas/` | Pydantic v2 request/response models with the size and vocabulary ceilings |
 | `routes/` | `auth_routes`, `chat_routes`, `session_routes`, `event_routes`, `system_routes`, and Hunter's four: `hunter_routes`, `hunter_automation_routes`, `hunter_discovery_routes`, `hunter_export_routes`, and Quant's `quant_routes` (admin-only, 404 while `QUANT_ENABLED` is off) |
 | `controllers/` | `session_controller`, `event_controller` (including the SSE endpoint), `system_controller` |
-| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop; and `quant/`: the admin Quant API (tickers, deployments and versions, limits, research jobs, monitoring reads) |
+| `services/` | `auth_service`, `bedrock_service`, `chat_history_service`, `kafka_stream`, `hibp_service`, `notification_service`, and `hunter/`: the job-application copilot, its scheduler (`leases`, `autopilot`, `pace`), the secrets broker (`broker`, `broker_protocol`) and the discovery loop; and `quant/`: the admin Quant API (tickers, deployments and versions, limits, research jobs, monitoring reads) and its alert watcher |
 | `auth/` | `security.py` (JWT + password hashing), `dependencies.py` (current-user resolution), `session_token.py` (anonymous capability tokens) |
 | `middlewares/` | `request_id`, `body_size`, `rate_limit`, `server_timing` — all pure ASGI |
 | `utils/` | `ip_utils` (trusted-proxy-aware client IP), `role_utils` (Bedrock role alternation), `logging_config` (structlog → JSON) |
 | `alembic/` | Eighteen migrations, single head; `env.py` loads `.env` and reads only `DATABASE_URL` |
 | `hunter_worker/` | Hunter's browser worker, a separate process rather than a layer of the API: the claim and lease loop, headless Chromium behind a request guard, one adapter per form vendor, and the broker client. It may import only the standard library, SQLAlchemy and asyncpg, Playwright, `db.database`, `models.hunter`, `config.env` and four standard-library-only `services/hunter` modules. `deploy/` holds its systemd unit and a Podman fallback |
-| `quant_worker/` | Quant's research and paper-trading worker, a separate process: the guard, its own configuration, the role check and advisory lock, the job queue and heartbeat, the scheduler, and `data/` (the Sharadar fetcher, the Parquet lake, point-in-time helpers, snapshot validation, in-house factors, the ingest CLI), `catalog/` (the six strategy templates, their parameter schemas and the pre-registration), `engine/` (the panel builder, cost table, fills, simulator, B2 metrics, the `validation/` protocol and the `backtest` and `sensitivity_grid` jobs), `alloc/` (the dollar limits, §10 thresholds and risk budgets the simulator shares with PR 4's live cycle) and `monitor/` (A7's kill-criteria statistics). The only importer of Polars, DuckDB and NumPy. `deploy/` holds its systemd unit |
+| `quant_worker/` | Quant's research and paper-trading worker, a separate process: the guard, its own configuration, the role check and advisory lock, the job queue and heartbeat, the scheduler, and `data/` (the Sharadar fetcher, the Parquet lake, point-in-time helpers, snapshot validation, in-house factors, the ingest CLI), `catalog/` (the six strategy templates, their parameter schemas and the pre-registration), `engine/` (the panel builder, cost table, fills, simulator, B2 metrics, the `validation/` protocol and the `backtest` and `sensitivity_grid` jobs), `alloc/` (the dollar limits, §10 thresholds and risk budgets the simulator shares with the live cycle, plus netting, risk clusters, portfolio limits and account triggers), `broker/` (the Alpaca paper client behind a `Broker` protocol, a fake, the dry-run wrapper), `cycle/` (the daily trading cycle's nine steps, its ledgers and reconciliation) and `monitor/` (A7's kill-criteria statistics and the monthly job that acts on them). The only importer of Polars, DuckDB and NumPy. `deploy/` holds its systemd unit |
 
 **→ Package-by-package detail: [`BACKEND.md`](BACKEND.md)**
 
@@ -580,5 +599,5 @@ output installed with `--require-hashes`. Edit the `.in` files.
 | `POST /sessions` is unauthenticated | Session tokens are free to obtain | `MAX_STREAMS_PER_SESSION` caps open streams; chat has its own rate budget and free-message cap |
 | Bedrock concurrency is per process | `CHAT_MAX_CONCURRENCY` is not a cluster-wide budget | Acceptable at current scale; revisit with more than one instance |
 | `alembic downgrade` is never run by the deploy | A rollback restores code but not schema | Migrations must stay backward-compatible with the previous release (expand now, contract later) |
-| One Quant worker | The worker takes a PostgreSQL advisory lock at start-up; a second instance exits 75 and raises a P1 alert | By design (ADR-012, ADR-035); a manual ingest takes the same lock, so stop the service first |
+| One Quant worker | The worker takes a PostgreSQL advisory lock at start-up; a second instance exits 75 and raises a P1 alert | By design (ADR-012, ADR-035); a manual `ingest` or `cycle` takes the same lock, so stop the service first |
 | Hunter's broker is per process and per host | Its socket is local to the API's host, and the answers `resolve_fields` released under a lease (kept for the sealed snapshot) and the worker's liveness are held in the API process's memory | One API instance and one worker host, as for the rate limiter |

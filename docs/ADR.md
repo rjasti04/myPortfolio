@@ -1484,7 +1484,7 @@ and a keyword search across job sites is a paid service.
 
 ## ADR-035: Quant, an admin-only research and paper-trading workspace in a separate numerics worker
 
-**Status**: Accepted (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. No route, page or broker client exists yet; `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` are off and read by nothing until PRs 3 and 4)
+**Status**: Accepted (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. PR 3 is implemented: the deployments, limits and research API under `/api/quant` and the standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off. PR 4 is implemented: the Alpaca paper broker client, the daily trading cycle with its risk layer, reconciliation and circuit breakers, the monthly monitoring job, and the API's alert watcher. Still dark: `QUANT_PAPER_TRADING_ENABLED` is off on both the API and the worker, so no deployment can be activated and no broker client is built, and the first production cycle is `--dry-run`)
 
 ### Context
 The owner wants to research, validate and paper-trade systematic trend-following

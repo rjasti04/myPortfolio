@@ -1,4 +1,4 @@
-"""`python -m server.quant_worker [run | ingest ...]`: the worker process (R3, R5-R7).
+"""`python -m server.quant_worker [run | ingest ... | cycle ...]`: the worker process (R3, R5-R7).
 
 Every subcommand first refuses to start, with exit code 78, while the
 environment holds a credential `guard.py` forbids - before anything that
@@ -12,8 +12,15 @@ with a handler, run it, record it. Kinds without a handler stay queued; a
 handler that has put its own job back in the queue (a pre-empted sensitivity
 grid, `engine/research.py`) returns `{"yielded": True, ...}` and nothing is
 recorded - the job resumes on its next claim. SIGTERM and SIGINT stop it
-between jobs. `ingest` is the operator's one-shot ingest
-(backfill, daily, T-bill CSV); it takes the same lock, so stop the service first.
+between jobs. While a deployment is in the paper book and paper trading is
+armed (`broker.factory.make_broker`), each tick hands the scheduler the
+broker's `MarketClock`, read at most every 30 minutes (half-days); a failed read
+is logged by type and the scheduler falls back to the NYSE calendar.
+
+`ingest` is the operator's one-shot ingest (backfill, daily, T-bill CSV), and
+`cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]`
+the one-shot trading cycle (PR 4 contract Q14; the first production cycle is a
+dry run, ADR-035). Both take the same lock, so stop the service first.
 
 Exit codes are in `guard.py`.
 """
@@ -21,10 +28,11 @@ Exit codes are in `guard.py`.
 import argparse
 import asyncio
 import logging
+import json
 import re
 import signal
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Awaitable, Callable, Mapping, Optional
 
 from server.quant_worker import VERSION, config, guard
@@ -40,6 +48,13 @@ Handler = Callable[[object], Awaitable[Optional[dict]]]
 JOB_FAILED_DETAIL = "the job failed; the worker log has the detail"
 # A handler's result with this key set to True: the handler requeued its own job (pre-emption).
 YIELDED = "yielded"
+# How long the run loop keeps a broker `MarketClock` before reading it again.
+MARKET_CLOCK_REFRESH = timedelta(minutes=30)
+# The kinds an operator may run by hand (Q14); intraday slots are the scheduler's alone.
+CLI_CYCLE_KINDS = ("post_close", "protective", "rebalance")
+# `cycle`'s exit codes besides 0 (it ran, whether or not it stopped at a gate) and guard's.
+EXIT_CYCLE_FAILED = 1
+EXIT_CYCLE_REFUSED = 2
 
 
 def _utcnow() -> datetime:
@@ -56,7 +71,8 @@ def redact(message: str, secrets: tuple[str, ...] = ()) -> str:
 
 def default_handlers(cfg: config.WorkerConfig, factory) -> dict[str, Handler]:
     """The job kinds this build can run: `ingest` (PR 1), `backtest` and `sensitivity_grid`
-    (PR 2). `trading_cycle` and `monitoring` have no handler until PR 4, so they stay queued."""
+    (PR 2), `trading_cycle` and `monitoring` (PR 4). Every handler imports its module lazily,
+    so a worker that never runs a kind never loads its code."""
 
     async def ingest_job(job) -> Optional[dict]:
         # Lazy: the data layer (and Polars with it) loads only when a job needs it.
@@ -82,7 +98,99 @@ def default_handlers(cfg: config.WorkerConfig, factory) -> dict[str, Handler]:
             job.payload or {}, data_dir=cfg.data_dir, session_factory=factory, job_id=job.id,
         )
 
-    return {"ingest": ingest_job, "backtest": backtest_job, "sensitivity_grid": sensitivity_job}
+    async def trading_cycle_job(job) -> Optional[dict]:
+        from server.quant_worker.cycle import runner
+
+        return await runner.run_cycle_job(
+            job.payload or {}, cfg=cfg, session_factory=factory, code_version=VERSION, job_id=job.id,
+        )
+
+    async def monitoring_job(job) -> Optional[dict]:
+        from server.quant_worker.monitor import job as monitoring
+
+        return await monitoring.run_monitoring_job(
+            job.payload or {}, session_factory=factory, code_version=VERSION, job_id=job.id,
+        )
+
+    return {
+        "ingest": ingest_job, "backtest": backtest_job, "sensitivity_grid": sensitivity_job,
+        "trading_cycle": trading_cycle_job, "monitoring": monitoring_job,
+    }
+
+
+class MarketClocks:
+    """The broker's `MarketClock` for the scheduler, read at most every `refresh`.
+
+    The broker is built only when a deployment is in the paper book (R56: a shadow-only
+    worker builds no HTTP client) and `make_broker` arms one (R57: None with paper trading
+    off or a key missing, and then no client is constructed). A failed build or read is
+    logged by type only - never its text, which could carry a key - and is never fatal:
+    `get` keeps the last good clock, and the scheduler falls back to the NYSE calendar."""
+
+    def __init__(self, cfg: config.WorkerConfig, *, make_broker=None, refresh: timedelta = MARKET_CLOCK_REFRESH):
+        self._cfg = cfg
+        self._make = make_broker
+        self._refresh = refresh
+        self._broker = None
+        self._value = None
+        self._read_at: Optional[datetime] = None
+        self._retry_at: Optional[datetime] = None
+
+    @property
+    def armed(self) -> bool:
+        """Whether this worker's configuration could build a broker at all."""
+        cfg = self._cfg
+        return bool(cfg.paper_trading_enabled and cfg.alpaca_key_id and cfg.alpaca_secret_key)
+
+    def _build(self):
+        make = self._make
+        if make is None:
+            # Lazy: the HTTP client loads only when paper trading is armed and needed.
+            from server.quant_worker.broker import factory as broker_factory
+
+            make = broker_factory.make_broker
+        return make(self._cfg)
+
+    async def get(self, factory, now: datetime):
+        """The current clock, or None (no broker, or it has not answered yet)."""
+        if self._broker is None:
+            if not self.armed or (self._retry_at is not None and now < self._retry_at):
+                return None
+            from server.quant_worker import scheduler
+
+            async with factory() as session:
+                wanted = await scheduler.paper_book_running(session)
+            if not wanted:
+                return None
+            try:
+                broker = self._build()
+            except Exception as exc:
+                logger.error("quant_worker_broker_build_failed error=%s", type(exc).__name__)
+                broker = None
+            if broker is None:
+                self._retry_at = now + self._refresh
+                return None
+            self._broker = broker
+        if self._read_at is None or now - self._read_at >= self._refresh:
+            self._read_at = now
+            try:
+                self._value = await self._broker.clock()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("quant_worker_market_clock_failed error=%s", type(exc).__name__)
+        return self._value
+
+    async def aclose(self) -> None:
+        broker, self._broker = self._broker, None
+        if broker is None:
+            return
+        try:
+            await broker.aclose()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("quant_worker_broker_close_failed error=%s", type(exc).__name__)
 
 
 async def _sleep(stop: asyncio.Event, seconds: float) -> None:
@@ -140,13 +248,16 @@ async def run(
     handlers: Optional[Mapping[str, Handler]] = None,
     clock: Callable[[], datetime] = _utcnow,
     stop: Optional[asyncio.Event] = None,
+    market_clocks: Optional[MarketClocks] = None,
 ) -> int:
     """The worker loop; returns the exit code. `lock` is any object with async
-    `acquire() -> bool`, `alive() -> bool` and `release()` (`db.AdvisoryLock` in production)."""
+    `acquire() -> bool`, `alive() -> bool` and `release()` (`db.AdvisoryLock` in production).
+    `market_clocks` defaults to a `MarketClocks` over this configuration."""
     from server.quant_worker import db, jobs, scheduler
 
     stop = stop or asyncio.Event()
     handlers = default_handlers(cfg, factory) if handlers is None else dict(handlers)
+    market_clocks = MarketClocks(cfg) if market_clocks is None else market_clocks
 
     problem = await db.confinement_problem(factory)
     if problem:
@@ -182,8 +293,9 @@ async def run(
                 return guard.EXIT_LOCK_LOST
             job = None
             try:
+                market = await market_clocks.get(factory, clock())
                 async with factory() as session:
-                    await scheduler.tick(session, now=clock(), ingest_at=cfg.ingest_at)
+                    await scheduler.tick(session, now=clock(), ingest_at=cfg.ingest_at, market=market)
                 if handlers:
                     async with factory() as session:
                         job = await jobs.claim_next(session, cfg.worker_id, kinds=tuple(handlers), now=clock())
@@ -200,6 +312,7 @@ async def run(
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+        await market_clocks.aclose()
         await lock.release()
 
 
@@ -257,6 +370,66 @@ async def _ingest(cfg: config.WorkerConfig, args: argparse.Namespace) -> int:
         await db.dispose(factory)
 
 
+async def _cycle(cfg: config.WorkerConfig, args: argparse.Namespace) -> int:
+    """`cycle`: one trading cycle, run once under the advisory lock (Q14)."""
+    from server.quant_worker import db, jobs
+
+    if _refuse_non_postgres(cfg.database_url):
+        return guard.EXIT_FORBIDDEN_ENV
+    factory = db.session_factory(cfg.database_url)
+    try:
+        problem = await db.confinement_problem(factory)
+        if problem:
+            sys.stderr.write(f"quant-worker: refusing to start, {problem}: the database guards bind that role only\n")
+            return guard.EXIT_FORBIDDEN_ENV
+        # One cycle at a time: the running worker holds this lock and runs its own.
+        lock = db.AdvisoryLock(db.engine_of(factory))
+        if not await lock.acquire():
+            sys.stderr.write("quant-worker: the worker is running (it holds the advisory lock); stop quant-worker first\n")
+            return guard.EXIT_SECOND_INSTANCE
+        try:
+            from server.quant_worker.cycle import runner
+
+            payload = {"kind": args.kind, "session_date": args.date.isoformat(), "dry_run": bool(args.dry_run)}
+            try:
+                result = await runner.run_cycle_job(
+                    payload, cfg=cfg, session_factory=factory, code_version=VERSION, job_id=None,
+                )
+            except jobs.JobRejected as exc:
+                sys.stderr.write(f"quant-worker: the cycle was refused: {exc}\n")
+                return EXIT_CYCLE_REFUSED
+            except Exception as exc:
+                logger.error("quant_worker_cycle_failed error=%s", redact(f"{type(exc).__name__}: {exc}", cfg.secrets))
+                sys.stderr.write(f"quant-worker: the cycle failed ({type(exc).__name__}); the log has the detail\n")
+                return EXIT_CYCLE_FAILED
+            print(json.dumps(cycle_summary(payload, result), default=str))
+            return 0
+        finally:
+            await lock.release()
+    finally:
+        await db.dispose(factory)
+
+
+def cycle_summary(payload: dict, result) -> dict:
+    """What `cycle` prints: the cycle id, the dry-run flag and the result's scalar fields
+    (lists and mappings - orders, per-deployment detail - stay in the journal and the log).
+    The flag is the result's when it has one: the runner may force a dry run (Q14)."""
+    dry_run = result.get("dry_run", payload["dry_run"]) if isinstance(result, dict) else payload["dry_run"]
+    summary = {"cycle_id": f"{payload['kind']}:{payload['session_date']}", "dry_run": dry_run}
+    if isinstance(result, dict):
+        for key, value in result.items():
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                summary.setdefault(str(key), value)
+    return summary
+
+
+def _session_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a date as YYYY-MM-DD") from None
+
+
 def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog=PROG, description="Quant's research and paper-trading worker.")
     commands = parser.add_subparsers(dest="command")
@@ -267,6 +440,12 @@ def _parse(argv: list[str]) -> argparse.Namespace:
         from server.quant_worker.data import ingest
 
         ingest.configure_parser(ingest_parser)
+    cycle_parser = commands.add_parser("cycle", help="one trading cycle; stop the service first")
+    cycle_parser.add_argument("--kind", required=True, choices=CLI_CYCLE_KINDS)
+    cycle_parser.add_argument("--date", required=True, type=_session_date, metavar="YYYY-MM-DD",
+                              help="the session the cycle is for")
+    cycle_parser.add_argument("--dry-run", action="store_true",
+                              help="read the paper account, send nothing (the first production cycle)")
     return parser.parse_args(argv)
 
 
@@ -289,6 +468,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = _parse(argv)
     if args.command == "ingest":
         return asyncio.run(_ingest(cfg, args))
+    if args.command == "cycle":
+        return asyncio.run(_cycle(cfg, args))
     return asyncio.run(_amain(cfg))
 
 

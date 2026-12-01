@@ -649,10 +649,13 @@ None has an inline script, so each carries its own CSP with
   **145.2 KiB JS, 13.2 KiB CSS**), so it spends neither the SPA's nor
   Hunter's headroom. `noindex, nofollow` and `no-referrer`; like Hunter it is
   named by none of `sitemap.xml`, `robots.txt`, `sw.js` (never precached) or
-  the manifest, and `index.html` and the public app switcher never link it
-  (`frontend/tests/quant-page.test.js`, `app-shared.test.js`). The one way in
-  is `/admin`: an eyebrow button (`#admin-quant-link`) and an account-menu
-  item that `js/admin.js` reveals for the admin role alone.
+  the manifest, and `index.html`'s markup and the public app switcher never
+  link it (`frontend/tests/quant-page.test.js`, `app-shared.test.js`). The
+  ways in are rendered for the admin role alone: on `/admin` an eyebrow button
+  (`#admin-quant-link`) and an account-menu item that `js/admin.js` reveals,
+  and on `/` and `/hunter.html` the account-menu link `#nav-quant-btn`, right
+  after Hunter, injected by `auth-ui.js` and `hunter/hunter.js` (R83). The
+  page and the API check the role again regardless.
 - **`/privacy`** (`privacy.html`, `privacy.css`) is a static document with a
   minimal pill header, readable with scripts off. Every claim names the code it
   describes; `tests/backend/unit/test_privacy_note.py` fails if an event type or

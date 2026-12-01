@@ -1552,10 +1552,11 @@ says the same.
 ## Quant
 
 Quant ([ADR-035](ADR.md)) is an admin-only research and paper-trading
-workspace. PRs 1-3 have shipped dark: the database layer, the worker, and the
-admin API (`/api/quant`) with its page (`/quant.html`); **no broker client
-exists yet** (PR 4), and `QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED`
-default to off.
+workspace. All four PRs have shipped dark: the database layer, the worker, the
+admin API (`/api/quant`) with its page (`/quant.html`), and the Alpaca
+**paper** broker client, the trading cycle and the API's alert watcher.
+`QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` default to off, and the
+worker makes the first rebalance after every activation a dry run (below).
 
 **The admin API.** `server/routes/quant_routes.py` is one router with two
 router-level dependencies, in this order: `quant_enabled`, which answers 404
@@ -1616,8 +1617,11 @@ template whatever asset class the owner claims for it.
 first-party API origins (the loopback pair is stripped from `dist/`) - and no
 third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
-the service worker's precache, and linked only from `/admin`, for the admin
-role. Its gate asks `/auth/me` and admits the admin alone; the server enforces
+the service worker's precache, and linked only from `/admin` and from the
+account menu on `/` and `/hunter.html` (`#nav-quant-btn`), both rendered for
+the admin role alone. Those links are UI only, never the control: a superuser
+or a user who types the URL meets the page's own gate and the router's
+`require_admin`. Its gate asks `/auth/me` and admits the admin alone; the server enforces
 the same rule regardless. Every owner- or server-supplied string - deployment
 names, hypotheses, pause reasons, alert titles and notes, diagnostics, run
 errors - is rendered as text: there is no `innerHTML` or other markup sink
@@ -1684,8 +1688,8 @@ deployment and engage the kill switch, but never set any other status, release
 the switch or rewrite an engagement; one `BEFORE INSERT OR UPDATE` on `alerts`
 lets it raise and bump only `source = 'worker'` alerts, and raise them only
 under an `incident_key` starting `worker:`, so it cannot open an incident ahead
-of a key the API's alert watcher (PR 4) will use and then rewrite its detail;
-the watcher's own keys must therefore never start with `worker:`. Two more bind every
+of a key the API's alert watcher uses (`api:heartbeat`) and then rewrite its
+detail; the watcher's own keys must therefore never start with `worker:`. Two more bind every
 role, the API included: a deployment version is immutable (its
 `offline_trials` never falls, `hindsight_selected` is never cleared) and its
 pre-registration write-once, and a pre-registered version is never deleted,
@@ -1695,7 +1699,8 @@ pinned `search_path`, owned by the migration role. `migration-check` runs
 directions and proves each refusal under `SET ROLE quant_worker` in a
 rolled-back transaction.
 
-**Egress (the worker only).** The API makes no Quant request. The worker's
+**Egress (the worker only).** The API makes no Quant request beyond its alert
+mail to the owner. The worker's data
 fetcher (`server/quant_worker/data/fetch.py`) is https-only and refuses any
 host outside `ALLOWED_HOSTS`, redirects included:
 
@@ -1703,7 +1708,7 @@ host outside `ALLOWED_HOSTS`, redirects included:
 | :--- | :--- | :--- |
 | `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
 | The vendor's bulk-export download host | The export link the datatables API returns | Not yet confirmed, so `BULK_EXPORT_HOSTS` is empty and every such link is refused |
-| `paper-api.alpaca.markets` | Alpaca **paper** trading | PR 4; the host will be a code enum holding only the paper endpoint |
+| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set and a deployment is in the paper book |
 
 Redirects are followed by hand and each hop is held to the same allowlist.
 The key never reaches the download host, a log line or an exception:
@@ -1721,6 +1726,47 @@ holds the floor: `IPAddressDeny` covers instance metadata (`169.254.0.0/16`),
 loopback and every private range, and `IPAddressAllow` for the database host
 and resolver goes in an operator drop-in, so a host without it fails closed.
 
+**The broker client is paper-only by construction.** Its host is
+`BrokerHost`, an `Enum` whose one member is `paper-api.alpaca.markets`, and
+`AlpacaPaperBroker` accepts a member and nothing else - a string, the live
+`api.alpaca.markets` included, is a `TypeError`, so the live host cannot be
+configured, mistyped or injected through the environment; a live key does not
+authenticate on the paper host either. It never follows a redirect and never
+retries on its own. The keys travel only in the `APCA-API-KEY-ID` /
+`APCA-API-SECRET-KEY` headers, never in a URL; its `repr` shows the host only,
+and every `BrokerError` is built from a fixed label, the status and the
+vendor's message with both keys scrubbed - never a header or a query string.
+`broker/factory.py::make_broker` returns nothing, and never constructs the
+client, unless the worker's own `QUANT_PAPER_TRADING_ENABLED` is on and both
+keys are set; a deployment reaches the paper book only through the step-up
+`/activate`, which the API refuses while *its* copy of the flag is off, so
+arming takes both (CB12). Shadow deployments never call the factory. A
+`--dry-run` cycle wraps the client in `DryRunBroker`: reads go to the paper
+account, `submit_order` and `cancel_order` are recorded and never sent, and the
+would-be orders land in one `events` row. The dry run is not optional: until a rebalance
+dry run that reached the broker is newer than the latest activation in the
+paper book, the cycle forces the rebalance to run dry, so no new paper risk is
+sent before the owner has had one session to read the would-be orders
+(protective exits, which only reduce risk, are never held back). A missing
+`controls` row reads as the kill switch engaged: P1 `worker:controls_missing`,
+and the batch stops. A 401/403 from the broker halts all
+trading for the cycle with a P1 (CB7). The kill switch can be engaged by the
+worker but never released by it, and nothing - the switch included - ever
+liquidates automatically.
+
+**Alert mail.** The worker holds no SMTP credential; the API's
+`quant-alert-watcher` (`server/services/quant/alerts.py`, started only while
+`QUANT_ENABLED`) emails the worker's alerts through
+`notification_service.send_quant_alert` to `ADMIN_EMAIL` and nowhere else. A
+mail carries an alert's severity, title, kind, counts and times, or the daily
+digest's figures - never the alert's `detail`, a credential or a broker
+account identifier. Titles are the worker's text and so treated as untrusted:
+HTML-escaped in the HTML part, and the subject reduced to one printable line
+so no CR/LF can start a second header. A failed send is logged by exception
+type and SMTP code only, never the recipient, subject or exception text. The
+watcher sends at most 20 mails a tick and runs in one API process (ADR-012);
+two would each mail the same incident.
+
 **systemd hardening** (`server/quant_worker/deploy/quant-worker.service`):
 its own user, `EnvironmentFile=/etc/quant-worker/worker.env` (root-owned
 `0600`), `NoNewPrivileges`, an empty capability set, `ProtectSystem=strict`
@@ -1732,8 +1778,9 @@ with only `/var/lib/quant` writable (`StateDirectoryMode=0700`),
 cannot starve the API. `MemoryDenyWriteExecute` is deliberately not set:
 Polars' import-time CPU check needs a writable-then-executable page.
 
-**Keys.** The Nasdaq Data Link key, and from PR 4 the Alpaca paper keys, live
-only in the worker's `EnvironmentFile`, never in the API `.env` or the
+**Keys.** The Nasdaq Data Link key and the Alpaca paper keys
+(`QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY`) live only in the worker's
+`EnvironmentFile`, never in the API `.env` or the
 database; there is no KMS envelope for them (ADR-035).
 
 ---

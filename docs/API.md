@@ -1549,7 +1549,10 @@ live in the `quant` schema (`docs/DATABASE.md`) and its threat model is the
 "Quant" section of `docs/SECURITY.md`. `server/schemas/quant.py` is the wire
 contract. The API never runs a backtest and never reads market data: it queues
 `quant.jobs` rows the Quant worker drains, and reads what the worker writes
-(`instruments`, `backtest_runs`, `data_snapshots`, heartbeats, alerts).
+(`instruments`, `backtest_runs`, `data_snapshots`, heartbeats, alerts, and the
+trading cycle's orders, fills, NAVs and risk events). It never talks to the
+broker; its one Quant background task, the alert watcher, emails the owner
+what the worker raises (`docs/BACKEND.md`).
 
 **Gate.** Two router-level dependencies, in this order:
 `quant_enabled`, which answers **404 `not_found`** on every route while
@@ -1606,7 +1609,7 @@ and readiness and just before the write, so a refused request costs no grant.
 | `POST /quant/backtests/{id}/holdout` → 202 | → `JobOut` | — | 409 `holdout_done`, `holdout_queued`, `backtest_not_succeeded`, `not_current_version` (a combined run included) |
 | `GET /quant/jobs/{id}` | → `JobOut` | — | 404. A failed job's `error` is the worker's fixed sentence, cut to 500 characters |
 | `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment |
-| `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The ledgers stay empty until PR 4's trading cycle fills them |
+| `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The worker's trading cycle fills the ledgers: a shadow deployment writes NAV rows only, a paper one also orders, fills and sub-ledger positions, and the tables stay empty while no deployment is running |
 | `GET /quant/alerts?state=open\|all` · `POST /quant/alerts/{id}/ack` | → `AlertsOut`; `AlertAckIn` (optional) → `AlertOut` | — | 409 `already_acknowledged` |
 
 **Readiness.** `DeploymentOut.readiness.shadow` and `.activate` list the
@@ -1630,8 +1633,8 @@ template's warm-up), `etf_too_new` (a fund with < 252 sessions),
 `etf_illiquid` (a fund whose 63-session median dollar volume is under $5M or
 unknown), `leveraged_or_inverse` and `cash_like` (curated, **not exhaustive**
 lists - `server/services/quant/instruments_catalog.py`), `alpaca_not_tradable`.
-Warned: `alpaca_not_fractionable`, `alpaca_unchecked` (NULL until PR 4's
-broker client checks), `asset_class_assumed`. Refused per list:
+Warned: `alpaca_not_fractionable`, `alpaca_unchecked` (NULL until the worker's
+broker client records Alpaca's flags, `broker/assets.py`), `asset_class_assumed`. Refused per list:
 `list_not_allowed`, `list_too_short`, `list_too_long`. A symbol held by several
 permatickers resolves to the listed one, else the latest delisted.
 

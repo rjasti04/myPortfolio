@@ -337,4 +337,4 @@ def test_default_handlers_wire_the_research_jobs():
 
     cfg = config.WorkerConfig(database_url="sqlite+aiosqlite:///:memory:", worker_id="w")
     handlers = worker.default_handlers(cfg, factory=None)
-    assert set(handlers) == {"ingest", "backtest", "sensitivity_grid"}  # monitoring waits for PR 4
+    assert set(handlers) == {"ingest", "backtest", "sensitivity_grid", "trading_cycle", "monitoring"}
