@@ -1,0 +1,260 @@
+"""Research jobs and their results: backtests, the one-time holdout, job status
+(intent §7-§8; spec "PR 3 contract": `POST /backtests`, holdout, Backtest JSON).
+
+The API never runs a backtest: it queues a `backtest` job the worker drains
+(R6), with exactly the payload `server/quant_worker/engine/research.py::
+parse_backtest` accepts - `{"deployment_version_id", "mode"}`, plus
+`"deployment_version_ids"` for a combined run and the run's `"snapshot_id"`
+for the holdout - and `requested_by` set to the admin. One active job per
+dedupe key: `backtest:<mode>:<version id>`, `backtest:combined:<first 32 hex of
+the sha256 of the sorted version ids>`, `holdout:<version id>`. Asking again
+while one is queued or running returns that job (a holdout answers 409
+`holdout_queued`). Every run targets the deployment's current version (A8).
+
+Run results are passed through as the worker stored them; a job's error is the
+worker's fixed sentence, truncated to 500 characters.
+"""
+
+import hashlib
+from typing import Any, Optional, Sequence
+
+from fastapi import Request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from server.models.quant import (
+    QuantBacktestRun,
+    QuantDataSnapshot,
+    QuantDeployment,
+    QuantDeploymentVersion,
+    QuantHoldoutRun,
+    QuantJob,
+)
+from server.models.quant._base import ACTIVE_JOB_STATUSES, JOB_PRIORITIES
+from server.schemas.quant import (
+    BacktestOut,
+    BacktestRequest,
+    BacktestsOut,
+    BacktestSummary,
+    HoldoutOut,
+    JobOut,
+    JobsOut,
+)
+from server.services.quant import common
+from server.services.quant.common import conflict, current_version, not_found, truncate, unprocessable, utcnow
+
+BACKTEST_KIND = "backtest"
+LIST_LIMIT_DEFAULT = 50
+LIST_LIMIT_MAX = 200
+
+
+# --- reads --------------------------------------------------------------------------------------
+
+
+def sensitivity_status(run: QuantBacktestRun) -> str:
+    """`pending` until the grid starts, `in_progress` while it runs, then `done`."""
+    value = run.sensitivity
+    if isinstance(value, dict) and value.get("status") == "in_progress":
+        return "in_progress"
+    if value is None and run.verdict is None:
+        return "pending"
+    return "done"
+
+
+def holdout_out(row: Optional[QuantHoldoutRun]) -> Optional[HoldoutOut]:
+    if row is None:
+        return None
+    return HoldoutOut(
+        id=row.id, deployment_version_id=row.deployment_version_id, backtest_run_id=row.backtest_run_id,
+        snapshot_id=row.snapshot_id, holdout_start=row.holdout_start, holdout_end=row.holdout_end,
+        metrics=row.metrics, passed=row.passed, created_at=row.created_at,
+    )
+
+
+async def holdout_for(db: AsyncSession, version_id) -> Optional[QuantHoldoutRun]:
+    return (await db.execute(
+        select(QuantHoldoutRun).where(QuantHoldoutRun.deployment_version_id == version_id)
+    )).scalar_one_or_none()
+
+
+def _summary_fields(run: QuantBacktestRun, version: QuantDeploymentVersion, deployment: QuantDeployment,
+                    snapshot_date) -> dict[str, Any]:
+    return {
+        "id": run.id, "deployment_id": deployment.id, "deployment_name": deployment.name,
+        "deployment_version_id": version.id, "version": version.version, "config_hash": run.config_hash,
+        "matches_version": run.config_hash == version.config_hash, "status": run.status, "verdict": run.verdict,
+        "sensitivity_status": sensitivity_status(run), "snapshot_id": run.snapshot_id,
+        "snapshot_session_date": snapshot_date, "start_date": run.start_date, "end_date": run.end_date,
+        "metrics": run.metrics, "hindsight_selected": bool(version.hindsight_selected),
+        "created_at": run.created_at, "finished_at": run.finished_at,
+    }
+
+
+def _runs_statement():
+    return (
+        select(QuantBacktestRun, QuantDeploymentVersion, QuantDeployment, QuantDataSnapshot.session_date)
+        .join(QuantDeploymentVersion, QuantDeploymentVersion.id == QuantBacktestRun.deployment_version_id)
+        .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
+        .join(QuantDataSnapshot, QuantDataSnapshot.id == QuantBacktestRun.snapshot_id)
+    )
+
+
+async def latest_run(db: AsyncSession, version: QuantDeploymentVersion) -> Optional[BacktestSummary]:
+    """The version's newest run, whatever its state."""
+    row = (await db.execute(
+        _runs_statement().where(QuantBacktestRun.deployment_version_id == version.id)
+        .order_by(QuantBacktestRun.created_at.desc()).limit(1)
+    )).first()
+    return None if row is None else BacktestSummary(**_summary_fields(*row))
+
+
+async def ready_run(db: AsyncSession, version: QuantDeploymentVersion) -> Optional[QuantBacktestRun]:
+    """The newest succeeded run of the version's exact config hash on a passed snapshot
+    (readiness `backtest_missing`, A6's derived `backtested`)."""
+    return (await db.execute(
+        select(QuantBacktestRun)
+        .join(QuantDataSnapshot, QuantDataSnapshot.id == QuantBacktestRun.snapshot_id)
+        .where(QuantBacktestRun.deployment_version_id == version.id, QuantBacktestRun.status == "succeeded",
+               QuantBacktestRun.config_hash == version.config_hash, QuantDataSnapshot.status == "passed")
+        .order_by(QuantBacktestRun.created_at.desc()).limit(1)
+    )).scalar_one_or_none()
+
+
+async def list_runs(db: AsyncSession, deployment_id=None, limit: int = LIST_LIMIT_DEFAULT) -> BacktestsOut:
+    statement = _runs_statement()
+    if deployment_id is not None:
+        statement = statement.where(QuantDeployment.id == deployment_id)
+    rows = (await db.execute(
+        statement.order_by(QuantBacktestRun.created_at.desc()).limit(min(max(limit, 1), LIST_LIMIT_MAX))
+    )).all()
+    return BacktestsOut(runs=[BacktestSummary(**_summary_fields(*row)) for row in rows])
+
+
+async def get_run(db: AsyncSession, run_id) -> BacktestOut:
+    row = (await db.execute(_runs_statement().where(QuantBacktestRun.id == run_id))).first()
+    if row is None:
+        raise not_found()
+    run, version, deployment, _ = row
+    return BacktestOut(
+        **_summary_fields(*row), template=deployment.template, weekly_series=run.weekly_series,
+        diagnostics=run.diagnostics, sensitivity=run.sensitivity, gate_results=run.gate_results,
+        error=truncate(run.error), preregistration=version.preregistration,
+        holdout=holdout_out(await holdout_for(db, version.id)),
+    )
+
+
+def job_out(job: QuantJob) -> JobOut:
+    return JobOut(
+        id=job.id, kind=job.kind, status=job.status, priority=job.priority, progress=job.progress,
+        deployment_id=job.deployment_id, error=truncate(job.error),
+        result=job.result if isinstance(job.result, dict) else None, created_at=job.created_at,
+        started_at=job.started_at, finished_at=job.finished_at,
+    )
+
+
+async def get_job(db: AsyncSession, job_id) -> JobOut:
+    job = (await db.execute(
+        select(QuantJob).where(QuantJob.id == job_id).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if job is None:
+        raise not_found()
+    return job_out(job)
+
+
+# --- writes -------------------------------------------------------------------------------------
+
+
+def combined_key(version_ids: Sequence) -> str:
+    digest = hashlib.sha256(",".join(sorted(str(v) for v in version_ids)).encode("ascii")).hexdigest()
+    return f"backtest:combined:{digest[:32]}"
+
+
+async def _active(db: AsyncSession, key: str) -> Optional[QuantJob]:
+    return (await db.execute(
+        select(QuantJob).where(QuantJob.dedupe_key == key, QuantJob.status.in_(ACTIVE_JOB_STATUSES))
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+
+
+async def _enqueue_all(db: AsyncSession, user, items: list[tuple[str, dict, Any]]) -> list[tuple[QuantJob, bool]]:
+    """Each (dedupe key, payload, deployment id) as a queued job, or the active one under the key.
+    One retry: a unique-index race with a concurrent request finds that request's job."""
+    for attempt in range(2):
+        out: list[tuple[QuantJob, bool]] = []
+        try:
+            for key, payload, deployment_id in items:
+                existing = await _active(db, key)
+                if existing is not None:
+                    out.append((existing, False))
+                    continue
+                now = utcnow()
+                job = QuantJob(
+                    kind=BACKTEST_KIND, priority=JOB_PRIORITIES[BACKTEST_KIND], status="queued", payload=payload,
+                    dedupe_key=key, deployment_id=deployment_id, requested_by=user.id, attempts=0,
+                    created_at=now, updated_at=now,
+                )
+                db.add(job)
+                await db.flush()
+                out.append((job, True))
+            return out
+        except IntegrityError:
+            await db.rollback()
+            if attempt:
+                raise
+    raise AssertionError("unreachable")
+
+
+async def enqueue_backtests(db: AsyncSession, user, data: BacktestRequest, request: Optional[Request]) -> JobsOut:
+    if data.mode == "combined" and len(data.deployment_ids) < 2:
+        raise unprocessable(common.COMBINED_NEEDS_TWO)
+    versions: list[QuantDeploymentVersion] = []
+    for deployment_id in data.deployment_ids:
+        await common.get_deployment(db, deployment_id)
+        version = await current_version(db, deployment_id)
+        if version.preregistration is None:
+            raise conflict(common.PREREGISTRATION_MISSING)
+        versions.append(version)
+
+    if data.mode == "combined":
+        ids = [str(v.id) for v in versions]
+        items = [(combined_key(ids), {"deployment_version_id": ids[0], "mode": "combined",
+                                      "deployment_version_ids": ids}, versions[0].deployment_id)]
+    else:
+        items = [(f"backtest:{data.mode}:{v.id}", {"deployment_version_id": str(v.id), "mode": data.mode},
+                  v.deployment_id) for v in versions]
+    queued = await _enqueue_all(db, user, items)
+    for job, created in queued:
+        if created:
+            common.audit(db, user, "backtest.requested", request, job_id=job.id, deployment_id=job.deployment_id,
+                         mode=data.mode)
+    await db.commit()
+    return JobsOut(jobs=[job_out(job) for job, _ in queued])
+
+
+async def enqueue_holdout(db: AsyncSession, user, run_id, request: Optional[Request]) -> JobOut:
+    run = await db.get(QuantBacktestRun, run_id)
+    if run is None:
+        raise not_found()
+    version = await db.get(QuantDeploymentVersion, run.deployment_version_id)
+    current = await current_version(db, version.deployment_id)
+    if run.status != "succeeded":
+        raise conflict(common.BACKTEST_NOT_SUCCEEDED)
+    if current.id != version.id or run.config_hash != version.config_hash:
+        raise conflict(common.NOT_CURRENT_VERSION)
+    if await holdout_for(db, version.id) is not None:
+        raise conflict(common.HOLDOUT_DONE)
+    key = f"holdout:{version.id}"
+    if await _active(db, key) is not None:
+        raise conflict(common.HOLDOUT_QUEUED)
+    payload = {"deployment_version_id": str(version.id), "mode": "holdout", "snapshot_id": str(run.snapshot_id)}
+    try:
+        [(job, created)] = await _enqueue_all(db, user, [(key, payload, version.deployment_id)])
+    except IntegrityError:
+        raise conflict(common.HOLDOUT_QUEUED) from None
+    if not created:
+        raise conflict(common.HOLDOUT_QUEUED)
+    common.audit(db, user, "holdout.requested", request, job_id=job.id, deployment_id=version.deployment_id,
+                 backtest_run_id=run.id)
+    await db.commit()
+    return job_out(job)

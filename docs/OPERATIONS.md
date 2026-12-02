@@ -322,19 +322,22 @@ drifted from its migration was only discovered by `alembic upgrade head` running
 against production. This job closes that gap:
 
 1. Assert exactly one migration head
-2. **Create the `hunter_worker` role** — `CREATE ROLE hunter_worker LOGIN
-   PASSWORD 'ci-only'` over asyncpg, a throwaway. The Phase-2 revision grants
-   the role its privileges only if it exists when the revision runs (in
-   production a DBA creates it), so without this step the grants would never
-   execute in CI
+2. **Create the worker roles** — `CREATE ROLE hunter_worker LOGIN
+   PASSWORD 'ci-only'` and the same for `quant_worker`, over asyncpg,
+   throwaways. Hunter's Phase-2 revision and the Quant revision grant each role
+   its privileges only if it exists when the revision runs (in production a DBA
+   creates it), so without this step the grants would never execute in CI
 3. `alembic upgrade head` against real PostgreSQL
 4. **`alembic check`** — compares the models against the schema the migrations
    just built and fails if they disagree
-5. **Assert the Hunter schema** — exactly 17 tables in `hunter`, and no
+5. **Assert the Hunter schema** — exactly 31 tables in `hunter`, and no
    `public` table sharing a name with one. `alembic check` cannot see where a
    table landed: a model and a migration that both lost `schema="hunter"`
    would still agree
-6. **Assert the `hunter_worker` grants** —
+6. **Assert the Quant schema** — exactly 28 tables in `quant` since revision
+   `d6e7f8a9b0c1` (the workflow's `EXPECTED`), and no `public`
+   or `hunter` table sharing a name with one, for the same reason
+7. **Assert the `hunter_worker` grants** —
    `python scripts/check_hunter_worker_grants.py` reads the migrated database
    back against the matrix in `server/db/worker_grants.py`, which the revision
    also renders its `GRANT`s from. It checks both directions: every granted
@@ -352,17 +355,32 @@ against production. This job closes that gap:
    is not `SECURITY DEFINER` and pins `search_path = pg_catalog, pg_temp`, and
    the role owns neither the function nor its table, so it could not drop the
    guard
-7. `alembic downgrade base && alembic upgrade head && alembic check`, which
+8. **Assert the `quant_worker` grants** —
+   `python scripts/check_quant_worker_grants.py` does the same against
+   `server/db/quant_worker_grants.py`: `USAGE` on `quant` only, every table and
+   column in `quant`, `public` and `hunter` held to exactly the matrix (nothing
+   at all outside `quant`), no sequence or default privileges, no `CREATE`
+   anywhere, no superuser and no membership, and the five Quant triggers
+   present, enabled, `BEFORE ... FOR EACH ROW` on their declared events, not `SECURITY DEFINER`,
+   `search_path` pinned and not owned by the role. Unlike the Hunter script it
+   also proves behaviour, in one transaction it always rolls back: under
+   `SET LOCAL ROLE quant_worker` the worker can pause a deployment and engage
+   the kill switch and is refused every other status, a release, a write to the
+   owner's tables, an alert acknowledgement, a risk decision, a `DELETE` and a
+   read of `public` or `hunter`; a pre-registration is write-once for the admin
+   role too; and two connections racing for the advisory lock as the role get
+   exactly one winner
+9. `alembic downgrade base && alembic upgrade head && alembic check`, which
    proves reversibility. The downgrade drops the triggers and revokes the
    grants while the columns they name still exist; the role exists for the
    whole job, so the re-upgrade grants again.
    - The second `check` is what makes the round trip a comparison. A downgrade
      that leaves something behind (a table, an index, a column no later upgrade
      recreates) does not make the re-upgrade fail; it shows up only as drift.
-8. **Prove the `hunter_worker` guards refuse** — installs the dev lock and runs
+10. **Prove the `hunter_worker` guards refuse** — installs the dev lock and runs
    `tests/backend/integration/test_hunter_worker_pg.py` with
    `HUNTER_TEST_PG_URL` at the job's own `postgres:16` and
-   `HUNTER_TEST_PG_ROLE=hunter_worker`. Step 6 says what the role holds; this
+   `HUNTER_TEST_PG_ROLE=hunter_worker`. Step 7 says what the role holds; this
    runs the statements the worker issues, and the ones it must not, under
    `SET ROLE hunter_worker`, so a regression in the trigger SQL fails here. It is
    last because it seeds rows. The suite's own database stays SQLite.
@@ -523,6 +541,19 @@ touches them:
 | `/run/hunter-broker/broker.sock` | The broker's Unix socket, served by the API (`HUNTER_BROKER_SOCKET`; this is the worker's default too) |
 | `/opt/pw-browsers/` | Chromium, outside any home directory, which the unit hides (`HUNTER_BROWSER_EXECUTABLE`) |
 
+Where Quant's worker is set up ([Set up the Quant worker](#set-up-the-quant-worker)),
+`quant-worker.service` runs `python -m server.quant_worker` from the same
+virtualenv. A deploy does not install it; where its unit is installed, the
+deploy (and a rollback) restarts it with `--no-block`, after the API, and the
+health step only warns if it will not stay up:
+
+| Path | Contents |
+| :--- | :--- |
+| `/etc/systemd/system/quant-worker.service` | The unit, rendered by hand from `server/quant_worker/deploy/quant-worker.service` |
+| `/etc/systemd/system/quant-worker.service.d/allow.conf` | The operator drop-in carrying `IPAddressAllow` for the database host and the resolver |
+| `/etc/quant-worker/worker.env` | The worker's own environment file (root, `0600`). Never the API's `.env` |
+| `/var/lib/quant/` | The unit's `StateDirectory` (`0700`) and the default `QUANT_DATA_DIR`: the Parquet lake under `lake/`, downloads in flight, and the worker's `HOME` and cache. Needs a few GB |
+
 ---
 
 ## Monitoring
@@ -536,6 +567,9 @@ touches them:
 | `journalctl -u fastapi.service` | Structured JSON application logs |
 | `GET /api/hunter/automation/status` | Staff only. `worker_enabled`, and `worker_online`, true while the worker has pinged the broker within the last 60 s, with `last_ping_at` |
 | `journalctl -u hunter-worker.service` | The browser worker's log: ids, job kinds, outcomes and reason codes, never an answer, a mailed code, a URL's query string or a lease token |
+| `journalctl -u quant-worker.service` | The Quant worker's log: `quant_worker_*` and `quant_ingest_*` lines with job ids, kinds, outcomes and snapshot summaries, never a key or the database URL |
+| `quant.worker_heartbeats` | One row per worker id, upserted every `QUANT_HEARTBEAT_SECONDS` (60): `beat_at`, `started_at`, `pid`, `code_version`, the job in flight. A stale `beat_at` means the worker is down |
+| `quant.data_snapshots` | One row per ingest; a `failed` newest row holds trading cycles ([Set up the Quant worker](#set-up-the-quant-worker), "Reading a snapshot") |
 | `client_error` events | Client-side exceptions, forwarded through the analytics pipeline into `user_activity_events` |
 | `/admin` → Logs tab | Configured admin only. The newest `LOGS_MAX_ENTRIES` journald and log-file lines from the Valkey buffer, filterable by service, level, text and request id, with a live tail (`GET /admin/logs`) |
 
@@ -967,6 +1001,9 @@ Quick command reference for manually launching, stopping, restarting, inspecting
 | **Status** | Hunter worker (`systemd`) | `sudo systemctl status hunter-worker` |
 | **Restart** | Hunter worker (`systemd`) | `sudo systemctl restart hunter-worker` *(SIGTERM first; see [Stopping or restarting the worker](#stopping-or-restarting-the-worker))* |
 | **Live logs** | Hunter worker (`systemd`) | `sudo journalctl -u hunter-worker.service -f` |
+| **Status** | Quant worker (`systemd`) | `sudo systemctl status quant-worker` |
+| **Restart** | Quant worker (`systemd`) | `sudo systemctl restart quant-worker` *(stops between jobs; a deploy restarts it with `--no-block`)* |
+| **Live logs** | Quant worker (`systemd`) | `sudo journalctl -u quant-worker.service -f` |
 | **Re-read the unit** | Hunter worker (`systemd`) | `sudo systemctl daemon-reload && sudo systemctl restart hunter-worker` *(after changing the unit or a drop-in; a deploy does not)* |
 | **Status** | Vector (`systemd`) | `sudo systemctl status vector` |
 | **Validate config** | Vector (`systemd`) | `sudo vector validate /etc/vector/vector.yaml` *(before every restart; see [Deploy the Vector config by hand](#deploy-the-vector-config-by-hand))* |
@@ -1780,6 +1817,347 @@ The list applies to the next attempt. An account that already stopped on an
 unrecognised text is `needs_attention`, and account jobs claim only
 `pending_creation`, `awaiting_verification` and `active` accounts, so adding the
 hash does not revive it.
+
+### Set up the Quant worker
+
+Quant's worker ([ADR-035](ADR.md)) is optional and dark: the admin API and
+`/quant.html` queue its research jobs once `QUANT_ENABLED` is on, it trades
+the Alpaca **paper** account only once paper trading is armed ([Run Quant
+paper trading](#run-quant-paper-trading)), and a deploy passes without it. It is its own
+process under its own system user, database role, environment file and data
+directory, and holds no AWS credential, no `JWT_SECRET`, no SMTP password and
+no Hunter key. The variables are in `docs/CONFIGURATION.md` ("The Quant
+worker's environment"), the grants in `docs/DATABASE.md` ("The `quant_worker`
+role") and the reasons in `docs/SECURITY.md`, "Quant". Polars, DuckDB and
+NumPy arrive with the deploy's hash-checked install of the runtime lock;
+everything below is an operator step.
+
+**1. The database role, before the migration.** A DBA creates it, as for
+`hunter_worker`; revision `c5d6e7f8a9b0` grants the role its matrix only if it
+exists when the revision runs:
+
+```sql
+CREATE ROLE quant_worker LOGIN PASSWORD '<a generated password>';
+```
+
+No other attribute and no membership: the worker exits 78 at start if its
+`current_user` is not `quant_worker` or the role belongs to another role, and
+`scripts/check_quant_worker_grants.py` fails such a role. Created after the
+revision ran, run the revision's `GRANT` block by hand
+(`server.db.quant_worker_grants.guarded_block(grant_statements())` renders it),
+then run the CI script against the host's database to confirm it.
+
+**2. The system user and the environment file.** The unit template's header
+carries the same commands:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin quant-worker
+sudo install -d -m 0750 -o root -g quant-worker /etc/quant-worker
+sudo install -m 0600 -o root -g root /dev/null /etc/quant-worker/worker.env
+```
+
+```dotenv
+QUANT_DATABASE_URL=postgresql+asyncpg://quant_worker:<password>@<database host>:5432/<database>
+NASDAQ_DATA_LINK_API_KEY=<key>
+```
+
+systemd reads the file as root before it drops privileges. Never point
+`EnvironmentFile=` at the API's `.env`: `JWT_SECRET`, `SMTP_PASSWORD`,
+`HUNTER_JOB_SEARCH_API_KEY`, `GOOGLE_OAUTH_CLIENT_SECRET`,
+`MICROSOFT_OAUTH_CLIENT_SECRET`, any AWS credential variable or any
+`HUNTER_*KMS_KEY_ID` makes the worker exit 78 and stay down. Leave
+`DATABASE_URL` out; the worker overwrites it with `QUANT_DATABASE_URL` anyway.
+
+**3. The unit and its drop-in.** Render the template with the app directory,
+then give it the two addresses it may reach on the private network. The unit
+denies instance metadata, loopback and every private range, and systemd
+filters by IP, so without this drop-in the worker cannot reach the database or
+DNS and stops (fail closed):
+
+```bash
+sed -e 's|__APP_DIR__|/home/<user>/fastapi|g' \
+    /home/<user>/fastapi/server/quant_worker/deploy/quant-worker.service \
+  | sudo tee /etc/systemd/system/quant-worker.service >/dev/null
+sudo mkdir -p /etc/systemd/system/quant-worker.service.d
+sudo tee /etc/systemd/system/quant-worker.service.d/allow.conf >/dev/null <<'EOF'
+[Service]
+IPAddressAllow=<database host IP>/32 <resolver IP>/32
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable --now quant-worker
+```
+
+`StateDirectory=quant` creates `/var/lib/quant` (`0700`, the worker's), the
+only writable path and the default `QUANT_DATA_DIR`. `MemoryMax=2G`,
+`CPUQuota=100%` and `Nice=10` are starting points; size them so a backtest
+leaves the API, PostgreSQL and the Hunter worker their share.
+
+**4. Load the data.** The vendor's bulk-export download host is not confirmed
+yet, so `BULK_EXPORT_HOSTS` in `server/quant_worker/data/fetch.py` is empty and
+the fetcher refuses every export link, redirects included: **until a developer
+adds the confirmed host there and it ships, every `--backfill` and `--daily`
+ends in a `failed` snapshot (`fetch_failed`)**. The T-bill load needs no
+download and works now.
+
+The first loads are one-shot CLI runs. They take the same advisory lock as the
+service (a second holder exits 75 with "stop quant-worker first"), so run them
+inside the unit's own sandbox by swapping its `ExecStart` for one run, as the
+Hunter spike does:
+
+```bash
+sudo systemctl stop quant-worker
+sudo tee /etc/systemd/system/quant-worker.service.d/once.conf >/dev/null <<'EOF'
+[Service]
+Restart=no
+ExecStart=
+ExecStart=/home/<user>/fastapi/.venv/bin/python -m server.quant_worker ingest --backfill
+EOF
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+while systemctl is-active --quiet quant-worker; do sleep 5; done
+sudo journalctl -u quant-worker.service -n 20 --no-pager -o cat   # quant_ingest_done: {...}
+sudo systemctl show quant-worker -p ExecMainStatus                 # the exit code
+sudo rm /etc/systemd/system/quant-worker.service.d/once.conf
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+```
+
+| Subcommand | What it does |
+| :--- | :--- |
+| `ingest --backfill` | The full export of every Sharadar dataset (SEP, SFP, SF1, DAILY, TICKERS, ACTIONS) into a new lake version. Run it first: a daily ingest with no passed snapshot fails `no_base_version` |
+| `ingest --daily` | TICKERS in full, the rest rows with `lastupdated` on or after the base snapshot's session, so vendor corrections land |
+| `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
+| `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
+| `run` (or no subcommand) | The worker loop the unit runs |
+
+An ingest exits `0` when its snapshot passed, `1` when it failed (the row is
+written either way), and `78` when `--backfill` or `--daily` runs without
+`NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). After that the service
+queues the daily ingest itself, on weekdays once New York passes
+`QUANT_INGEST_AT` (18:30), keyed per day so it is queued once, and retries a
+failed one at most three times a day, 30 minutes apart. The scheduler knows no
+holidays, so a holiday's ingest runs and finds nothing new.
+
+**The lake and its disk.** Everything lives under `<QUANT_DATA_DIR>/lake/`:
+`parts/<dataset>/<year or all>-<hash>.parquet` (content-addressed, so a new
+version shares every unchanged file with its base), `manifests/<snapshot id>.json`
+(one per version), `CURRENT` (the newest **passed** version; a failed ingest
+never moves it) and `tmp/`. Every write is a temp file and `os.replace`. Each
+ingest prunes to the newest five manifests plus `CURRENT` and deletes files no
+kept manifest names; downloads go to `<QUANT_DATA_DIR>/downloads/` and are
+removed when the ingest ends. Budget a few GB for the full history and a
+backfill's downloads.
+
+**Reading a snapshot.** Every ingest writes one `quant.data_snapshots` row, and
+the newest row (by `session_date`, then `created_at`) gates trading: while it
+is `failed`, the worker holds every `trading_cycle` job (`jobs.signals_blocked`)
+and other kinds still run; a later passing ingest releases them.
+
+```sql
+SELECT created_at, kind, session_date, status, row_counts, issues, diff
+FROM quant.data_snapshots ORDER BY session_date DESC, created_at DESC LIMIT 5;
+```
+
+`issues` is a list of `{code, severity, ...}`, at most 50, with a few examples
+each. `blocking` ones fail the snapshot: duplicate keys, no price data, a stale
+session (not the expected latest session; vendor files are assumed ready by
+20:00 ET), a dataset under 95% of its previous row count, more than 2% of held
+symbols without a bar, and any fetch, parse or build failure (`fetch_failed`,
+`tbill_unreadable`, `build_failed`, `no_base_version`). `warning` ones are
+recorded only: gaps for active symbols, an unexplained daily move over 50%,
+rows dropped because a ticker did not resolve. `diff` compares the version with
+the previous passed snapshot (`previous_snapshot_id`): row-count changes and
+the vendor's corrections per dataset. A failed snapshot's lake version is the
+base unchanged, so fix the cause and run the ingest again.
+
+**The instrument reference.** After each **passed** snapshot, once `CURRENT`
+points at the new version, the ingest refreshes `quant.instruments` - the
+listings the API validates tickers against, since it cannot read the lake:
+one upsert per SEP or SFP `permaticker`, in batches of 1,000 in one
+transaction, never deleting a row and never touching the Alpaca columns. The
+log says `quant_instruments_refreshed: <count>`. A refresh that fails is
+logged as `quant_instruments_refresh_failed: <exception type>` and recorded as
+one `quant.events` row with `kind = 'instruments_refresh_failed'` (its
+`payload` holds the snapshot id and the exception type, never the text); it **never
+fails the snapshot** - the snapshot stays passed and `CURRENT` stays moved -
+but the API keeps validating against the previous listings until a later
+passed ingest refreshes them (the Data tab shows the reference's as-of date).
+If even the event cannot be written the log says
+`quant_instruments_refresh_failure_unrecorded`. A failed snapshot leaves the
+table alone.
+
+```sql
+SELECT occurred_at, code_version, payload FROM quant.events
+WHERE kind = 'instruments_refresh_failed' ORDER BY occurred_at DESC LIMIT 5;
+SELECT max(last_price_date), count(*) FROM quant.instruments;
+```
+
+**Research jobs.** The loop also runs `backtest` and `sensitivity_grid` jobs
+when they are queued; the admin queues them from `/quant.html`
+(`POST /api/quant/backtests` and the holdout), one active job per dedupe key. A backtest is pinned to one passed
+snapshot (the one it names, else the latest) and reads that snapshot's lake
+version, so a backtest pinned to a snapshot whose version has been pruned (only
+the newest `KEEP_VERSIONS`, five, are kept) is refused with "the data
+snapshot's lake version has been pruned"; so is a version without a
+pre-registration or a max-drawdown limit, and a second holdout. Refusals land
+in `jobs.error` as a fixed sentence; everything else goes to the worker log.
+Every `single` backtest queues its own `sensitivity_grid`, the lowest-priority
+kind and the longest: before each grid point it checks for a higher-priority
+job and, if one is waiting, puts its own row back to `queued` and lets it run,
+then resumes where it stopped. Finished points are scratch files under
+`<QUANT_DATA_DIR>/research/grid/<run id>/` (one `.npy` of daily returns per
+configuration), removed when the grid completes. A grid
+cut short by a stop is failed at the next start like any orphan and leaves its
+directory behind; a grid queued again for the same run resumes from it, and
+otherwise it is safe to delete. Count these directories in the disk budget
+alongside the lake.
+
+**Exit codes.** `journalctl -u quant-worker.service -n 60` shows why it stopped;
+`systemctl show quant-worker -p ExecMainStatus` gives the code.
+
+| Code | Meaning | Restarted? | What to do |
+| :--- | :--- | :--- | :--- |
+| `0` | Clean stop (SIGTERM or SIGINT, between jobs) | No | - |
+| `78` | Refused to start: a forbidden credential in the environment (named, never its value), a missing or invalid variable, a non-PostgreSQL URL, or a database user that is not `quant_worker`, is a member of another role, holds `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION`, or holds `CREATE` on the database or on schema `quant` or `public` | No (`RestartPreventExitStatus=78`) | Fix `worker.env` or the role, then `systemctl start quant-worker` |
+| `75` | Another worker holds the advisory lock | Yes, after 30 s | Find the other instance (a second host, a one-shot ingest or cycle still running). The refusal also raises a P1 `quant.alerts` row |
+| `69` | The lock's connection was lost while running | Yes, after 30 s | Usually a database restart or a network blip; look at the database if it repeats |
+
+**One worker at a time.** At start the worker takes `pg_try_advisory_lock` on
+`ADVISORY_LOCK_KEY` on a dedicated connection and holds it for its lifetime.
+PostgreSQL releases it the moment that connection dies, which is why the
+worker re-checks it before every claim and exits 69 when it is gone.
+
+**Orphaned jobs.** SIGTERM stops the worker between jobs; the job in flight
+runs to its end within `TimeoutStopSec=300`. A job still `running` when the
+unit kills it, or when the host dies, is failed with "abandoned: the worker
+stopped while this job was running" at the next start, which is safe because
+the lock means no other worker can be running it. Failing it frees its dedupe
+key, so the scheduler may queue it again under its own retry rules.
+
+**Upgrades.** Where the unit is installed, a deploy restarts the worker with
+`--no-block` (it stops between jobs, so a running backfill can hold the stop for
+up to `TimeoutStopSec`; a job cut short is failed on the next start) and the
+health step warns, without rolling back, if it will not stay up. Re-render the
+unit only when the template changes. Once paper trading is armed, respect the
+deploy freeze in [Run Quant paper trading](#run-quant-paper-trading).
+
+### Run Quant paper trading
+
+The worker's trading cycle ([ADR-035](ADR.md); `server/quant_worker/cycle/`)
+runs every deployment the admin has put in `shadow` or `paper`. Shadow needs
+nothing here: a shadow book is the backtest re-run over the same sessions and
+never touches the broker. **Paper** trades the Alpaca paper account and nothing
+else - the broker host is a code enum holding only `paper-api.alpaca.markets` -
+and stays off until every step below is done. Live trading does not exist.
+
+**1. The keys.** Create a **paper** key pair in Alpaca's dashboard and add it,
+with the worker's flag, to `/etc/quant-worker/worker.env` (root-owned `0600`,
+step 2 of [Set up the Quant worker](#set-up-the-quant-worker)). Never put them
+in the API's environment file or the database:
+
+```dotenv
+QUANT_ALPACA_KEY_ID=<paper key id>
+QUANT_ALPACA_SECRET_KEY=<paper secret>
+QUANT_PAPER_TRADING_ENABLED=true
+```
+
+Set the env ceilings too (`QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`,
+`QUANT_MAX_GROSS`; `docs/CONFIGURATION.md`): they bind under whatever the page
+allows. With the worker's flag off or either key unset the worker never builds
+a broker client; a paper deployment is then skipped each cycle with one P2
+(`worker:paper_disabled`).
+
+**2. Arm paper.** Both flags are needed (CB12): `QUANT_PAPER_TRADING_ENABLED=true`
+in the worker's file (step 1) **and** in the API's environment (restart
+`fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
+deployment to `paper`. Activation spends a step-up and refuses until the
+readiness list is empty (`docs/API.md`). A paper deployment trades
+`exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
+completed month whose tracking error stays in band.
+
+**3. The first rebalance after an activation is a dry run - always.** The
+worker enforces it, not this runbook: while no `cycle_dry_run` event from a
+rebalance that reached the broker is newer than the latest `activated_at` in
+the paper book, the rebalance runs as a dry run whatever its payload asked
+(an `events` row `cycle_dry_run_forced` says so), so after each activation
+real paper orders start at the *second* rebalance. Protective and intraday
+exits are never forced dry: they only reduce risk, and a new deployment holds
+nothing before its first real rebalance. A dry run reads
+the real paper account - clock, positions, prices - and sends nothing: the
+would-be orders, crosses and cancels go into one `quant.events` row
+(`kind = 'cycle_dry_run'`) and nothing is journalled. Inspect that row before
+the next session's rebalance; to stop trading from starting, pause the
+deployment or engage the kill switch. To see a dry run sooner than the
+scheduled one, run it as a one-shot. It takes the service's advisory lock, so
+stop the service first and run it in the unit's sandbox, as for the ingest:
+
+```bash
+sudo systemctl stop quant-worker
+sudo tee /etc/systemd/system/quant-worker.service.d/once.conf >/dev/null <<'EOF'
+[Service]
+Restart=no
+ExecStart=
+ExecStart=/home/<user>/fastapi/.venv/bin/python -m server.quant_worker cycle --kind rebalance --date <YYYY-MM-DD> --dry-run
+EOF
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+while systemctl is-active --quiet quant-worker; do sleep 5; done
+sudo journalctl -u quant-worker.service -n 20 --no-pager -o cat   # the cycle's one-line JSON summary
+sudo systemctl show quant-worker -p ExecMainStatus                 # 0 ran (even if a gate stopped it), 2 refused payload, 1 crash
+sudo rm /etc/systemd/system/quant-worker.service.d/once.conf
+sudo systemctl daemon-reload && sudo systemctl start quant-worker
+```
+
+A rebalance needs the previous session's snapshot to have passed; a
+`post_close` needs that session's own. A gate that stops the cycle writes an
+`events` row `cycle_stopped` naming the step and the reason:
+
+```sql
+SELECT occurred_at, kind, payload FROM quant.events
+WHERE kind IN ('cycle_dry_run', 'cycle_stopped') ORDER BY occurred_at DESC LIMIT 5;
+```
+
+**The schedule** (New York time; open and close from the broker's clock when
+one exists, so half-days are right, else 09:30 / 16:00 on the NYSE calendar).
+Nothing is planned while no deployment is running, and a slot the worker
+missed while down is skipped, never replayed late:
+
+| Cycle | When | Retries |
+| :--- | :--- | :--- |
+| `protective` | open + 10 min: the stops queued at the last close, as marketable limits 2% through a price confirmed on two polls | 3, 10 min apart |
+| `intraday:HHMM` | every 2 min from open + 12 to close − 17 min, only while a paper deployment has `stop_check = 'intraday'` | none (the next slot supersedes it) |
+| `rebalance` | close − 15 min: targets, the risk layer, one netted `day` limit order per symbol inside a ±5% collar | none: a failed rebalance skips the day |
+| `post_close` | once that session's daily snapshot has passed: fills, reconciliation, NAVs, the shadow re-run, close-based stops, the account triggers | 3, 10 min apart |
+| `monitoring` | once the month's last `post_close` has succeeded: A7's kill statistics, then a pause, a halve proposal, a stop request or the ramp's step | - |
+
+**Deploy freeze.** While paper trading is armed, do not deploy between 15:30
+and 16:15 New York time: the rebalance runs at close − 15 min. Nothing enforces
+this; it is the operator's rule. Every cycle stamps its `code_version` on the
+`events` rows it writes.
+
+**The kill switch.** `/quant.html`'s Overview, or `POST /api/quant/kill-switch`.
+Engaging is free and never needs step-up; releasing does. Engaged, every cycle
+drops new buys and internal crosses, cancels open buy orders, and still sends
+sells and protective exits. The worker engages it on its own (intraday −7%, a
+−25% drawdown, a cash gap over 0.5% of equity) but never releases it, and
+**nothing ever liquidates automatically** - the switch included.
+
+**If the app is down.** Every order is a `day` order, so nothing outlives the
+session. To flatten by hand, stop the worker (`sudo systemctl stop
+quant-worker`, so no cycle runs meanwhile) and close the positions from
+Alpaca's own paper dashboard. The next `post_close` will find the ledger and
+the broker disagreeing, pause the deployments holding the closed symbols
+(`reconciliation_mismatch`), freeze those symbols and raise a P1; stop or
+re-shadow those deployments on the page before trading again.
+
+**Alerts.** The worker writes `quant.alerts`; the API's `quant-alert-watcher`
+(running while `QUANT_ENABLED`) emails them to `ADMIN_EMAIL`. Acknowledge them
+on the page's Alerts tab:
+
+| Severity | Mail | Means |
+| :--- | :--- | :--- |
+| **P1** | At once, then every 30 min until acknowledged | Act now: the kill switch engaged, an order whose outcome is unknown (symbol frozen), an unexplained ledger mismatch or unknown corporate action, a broker auth failure (all trading halted), the worker's heartbeat over 2 min old in market hours (`api:heartbeat`, raised by the API), a second worker, a monitoring `stop` request |
+| **P2** | Once per incident | Look today: stale data, a rejected or frozen symbol, a broker error streak or 429, a paused deployment, paper disabled while a paper deployment exists, a spin-off or cash merger booked, a monitoring `pause` or `review` |
+| **P3** | One digest after 18:00 New York, only on a day with something to report | For the record: the account's equity, day return and drawdown, the day's orders and fills, open allocation proposals, and the P3 alerts (a split applied, a partial fill) |
+
+A mail never carries an alert's `detail`, a key or the account number; the
+page has the detail.
 
 ### Use Supabase as a development database
 

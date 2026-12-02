@@ -1809,6 +1809,14 @@ async function setupNavUI() {
                 // and AI tabs there, the admin sees all of it. The page asks
                 // the API again before it shows anything. Hunter, the job
                 // copilot, is for the same two roles and gates the same way.
+                // Quant, the research workspace, is the admin's alone
+                // (ADR-035, ADR-026): a superuser never gets the link, and
+                // /quant.html asks the API again all the same.
+                const quantItem = user.role === 'admin'
+                    ? `<a href="/quant.html" class="nav-dropdown-item" id="nav-quant-btn">
+                            <i class="fas fa-scale-balanced" aria-hidden="true"></i> Quant
+                        </a>`
+                    : '';
                 const adminItem = user.role === 'admin' || user.role === 'superuser'
                     ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
                             <i class="fas fa-chart-line" aria-hidden="true"></i> Admin
@@ -1816,6 +1824,7 @@ async function setupNavUI() {
                         <a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
                             <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
                         </a>
+                        ${quantItem}
                         <hr class="nav-dropdown-sep">`
                     : '';
                 /* Grouped by what each item does: go somewhere, secure the

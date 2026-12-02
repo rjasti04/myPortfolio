@@ -33,6 +33,19 @@ function mount(page, url) {
 const key = (dom, init) =>
   dom.window.document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, ...init }));
 
+// R55 (.claude/specs/2026-11-28-quant.md): Quant is the admin's console, so
+// neither the public switcher nor the shelf it mirrors may list it.
+test("the public app switcher and the shelf never list Quant", () => {
+  assert.equal(APPS.some((app) => /quant/i.test(`${app.id} ${app.href} ${app.name}`)), false);
+  assert.equal(SHELF_HREFS.some((href) => /quant/i.test(href)), false);
+  assert.doesNotMatch(read("index.html"), /href="\/quant(\.html)?"/);
+  const dom = mount("json.html", "https://rjasti.com/json");
+  initAppSwitcher({ current: "json", doc: dom.window.document });
+  const hrefs = [...dom.window.document.querySelectorAll(".app-switcher-item")].map((item) => item.getAttribute("href"));
+  assert.ok(hrefs.length > 0, "the switcher rendered");
+  assert.equal(hrefs.some((href) => /quant/i.test(href)), false);
+});
+
 test("the switcher lists every app the shelf does, and no others", () => {
   assert.deepEqual(
     APPS.map((app) => app.href).sort(),

@@ -19,6 +19,7 @@ each one is defending against.
 - [Supply chain](#supply-chain)
 - [Logging and privacy](#logging-and-privacy)
 - [Hunter](#hunter)
+- [Quant](#quant)
 - [Known limitations](#known-limitations)
 - [Checklist for changes](#checklist-for-changes)
 
@@ -421,7 +422,7 @@ Rotating `JWT_SECRET` invalidates every live session token as well as every JWT.
 
 | Control | Value | Guards |
 | :--- | :--- | :--- |
-| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable) |
+| Auth rate budget | 5/min per client | Credential stuffing on login, register, reset, 2FA verify, magic link, and the re-authentication/account routes (change-password, change-username, delete-account, 2FA enable/disable), and the Hunter and Quant step-ups (`/hunter/step-up`, `/quant/step-up`) |
 | Username check budget | 20/min per client | Dedicated sliding-window rate limit on `/auth/username-available` to prevent automated handle scraping while accommodating debounced UI checks |
 | Chat rate budget | `CHAT_RATE_LIMIT_PER_MINUTE` (60/min) | The only endpoint that spends money per call and takes no authentication |
 | Admin logs budget | 120/min per client (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`) | `GET /admin/logs` is admin-only, but each request may scan 5,000 buffered entries and live tail polls every 3 s; its own bucket keeps that out of, and bounded apart from, the general budget |
@@ -1548,6 +1549,242 @@ says the same.
 
 ---
 
+## Quant
+
+Quant ([ADR-035](ADR.md)) is an admin-only research and paper-trading
+workspace. All four PRs have shipped dark: the database layer, the worker, the
+admin API (`/api/quant`) with its page (`/quant.html`), and the Alpaca
+**paper** broker client, the trading cycle and the API's alert watcher.
+`QUANT_ENABLED` and `QUANT_PAPER_TRADING_ENABLED` default to off, and the
+worker makes the first rebalance after every activation a dry run (below).
+
+**The admin API.** `server/routes/quant_routes.py` is one router with two
+router-level dependencies, in this order: `quant_enabled`, which answers 404
+`not_found` on every route while `QUANT_ENABLED` is off - before auth is
+consulted, so a disabled deployment does not even reveal that the routes need
+a login - and `require_admin`, so every route, including one added later, is
+the configured admin's alone: a delegated superuser, who may use Hunter, is
+403 here. The role is read from the live row on every request (ADR-026).
+`tests/backend/quant/test_quant_routes.py` builds its auth and 404 matrices
+from the OpenAPI schema, so a route without the gate fails CI. Every write
+commits an `audit_events` row (`quant.<action>`, ids only); no response
+carries a secret, and a 422 never echoes the request's input.
+
+**Step-up follows risk.** Anything that raises risk needs a fresh step-up;
+anything that reduces it never does, so a stale grant can never stand between
+the owner and pausing, stopping, engaging the kill switch or tightening a
+limit. Always: `/activate` (paper activation). Conditionally, decided by the
+service against the stored row (or the §10 defaults and the C2 table): raising
+a dollar limit (the first set is free), loosening a risk threshold or a
+portfolio limit (a move back toward C2 included), any budget change but
+lowering an existing `budget_vol`, releasing the kill switch, and liquidate-now
+on `/stop`. Never: everything else - create, edit, pre-register, backtest,
+shadow, pause, a plain stop, engaging the kill switch, acknowledging an alert,
+every read. A conditional grant is spent after validation and readiness and
+just before the write, so a refused request costs nothing; `/activate` takes
+the dependency form and spends its grant first, so the page enables Activate
+only when the readiness list is empty.
+
+- **The `gate` parameter.** `require_step_up(action, gate=require_superuser)`
+  (`server/services/hunter/step_up.py`) checks a role dependency before it
+  spends anything. Hunter keeps the default; Quant's `/activate` passes
+  `gate=require_admin`, so a superuser holding a grant (taken on
+  `/hunter.html`) still cannot spend it on an admin action - the router's
+  `require_admin` refuses too, but the dependency does not lean on that.
+- **One grant per session, shared.** `POST /quant/step-up` is Hunter's
+  `grant_step_up` with Quant's own audit event (`quant.step_up.granted`) and
+  lockout tag (`quant_step_up`): the same password and TOTP re-check under the
+  login lockout tallies, a TOTP only (no recovery code), and 403
+  `totp_required_for_step_up` without 2FA. The grant lives on the session row
+  (`refresh_tokens.step_up_at`), so one taken on either page is spendable on
+  either, within `HUNTER_STEP_UP_MAX_AGE_SECONDS`, and each spend consumes it.
+- **On the strict auth budget.** `/quant/step-up` is in
+  `AUTH_RATE_LIMITED_PATHS` (5/min per client, both mount prefixes), so it is
+  no cheaper a place to guess a password than the login form.
+
+**Ticker refusals are a curated floor.** The API validates tickers against
+`quant.instruments`, the worker's copy of the lake's listings, because it
+cannot read the lake (R4). The lake carries no fund *name*, so leveraged and
+inverse funds and cash-like funds are refused from curated lists in
+`server/services/quant/instruments_catalog.py`, and **those lists are not
+exhaustive**: a fund missing from them passes. The page says so; an addition
+is a reviewed code change. A curated cash-like fund stays refused for a trend
+template whatever asset class the owner claims for it.
+
+**The page.** `/quant.html` carries Hunter's CSP unchanged - `default-src
+'self'`, `script-src 'self'` with no inline hash (it has no inline script),
+`object-src 'none'`, `form-action 'none'`, `connect-src 'self'` plus the
+first-party API origins (the loopback pair is stripped from `dist/`) - and no
+third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
+copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
+the service worker's precache, and linked only from `/admin` and from the
+account menu on `/` and `/hunter.html` (`#nav-quant-btn`), both rendered for
+the admin role alone. Those links are UI only, never the control: a superuser
+or a user who types the URL meets the page's own gate and the router's
+`require_admin`. Its gate asks `/auth/me` and admits the admin alone; the server enforces
+the same rule regardless. Every owner- or server-supplied string - deployment
+names, hypotheses, pause reasons, alert titles and notes, diagnostics, run
+errors - is rendered as text: there is no `innerHTML` or other markup sink
+under `frontend/js/quant/` (`frontend/tests/quant-sanitize.test.js`), and
+nothing Quant shows is written to web storage.
+
+**The worker is a separate process.** `server/quant_worker/`
+(`quant-worker.service`) owns the numerics, the market data and every vendor
+call, under its own system user and the least-privilege `quant_worker` role;
+the API and the worker meet only in the `quant` schema. It holds no SMTP
+credential (alerts are `quant.alerts` rows the API emails), no JWT secret, no
+AWS credential and no Hunter key:
+
+- **Exit 78 on the API's secrets.** `guard.forbidden_credentials` refuses to
+  start, for every subcommand and before anything that touches the database is
+  imported, while `JWT_SECRET`, `SMTP_PASSWORD`, `HUNTER_JOB_SEARCH_API_KEY`,
+  `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_SECRET`,
+  any AWS credential variable or any `HUNTER_*KMS_KEY_ID` is set
+  (`docs/CONFIGURATION.md#the-quant-workers-environment`). It names the
+  variables, never their values.
+- **Its own `DATABASE_URL`.** Models import `server/db/database.py`, which builds
+  an engine from `DATABASE_URL` at import; the worker overwrites that variable
+  with `QUANT_DATABASE_URL` first, so the API's full-privilege URL can never
+  reach its ORM even if the environment held it.
+- **It refuses the wrong role.** At start the worker checks `current_user` is
+  `quant_worker` and that the role is a member of no other role (a membership
+  would let it `SET ROLE` out of the guards), holds none of `SUPERUSER`,
+  `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION` (each lifts it past
+  the grants or the triggers), and has no `CREATE` on the database or on
+  schema `quant` or `public` (where it could shadow what a guard calls);
+  otherwise it exits 78. A
+  non-PostgreSQL URL exits 78 too.
+- **Import isolation, both ways.** The worker imports only the standard
+  library, SQLAlchemy, asyncpg, httpx, Polars, DuckDB, NumPy, Pydantic (the
+  strategy templates' parameter schemas) and a fixed list of `server.db.*`, `server.models.quant` and `server.config.env` - never
+  `server.config.settings`, boto3, botocore or any API service. Nothing outside
+  `server/quant_worker/` imports Polars, DuckDB or NumPy, and the API process
+  loads neither Polars nor DuckDB (NumPy may arrive through fpdf2, accepted by
+  ADR-035). `tests/backend/quant/test_quant_worker_guard.py` holds this with an
+  AST scan and subprocess imports, and holds the worker to the variables in
+  `config.READS`.
+- **Secrets stay out of output.** The database URL and the vendor and broker
+  keys are `repr=False`. `jobs.error` stores only `<ExceptionType>: the job
+  failed; the worker log has the detail` (a `JobRejected` stores its fixed
+  sentence), and a snapshot issue `<Type>: <fixed sentence>` - never exception
+  text. The full error goes to the worker log only, with every configured
+  secret and any `api_key=`-style query credential redacted.
+- **One worker.** It takes `pg_try_advisory_lock` on a dedicated connection and
+  exits 75 if another holds it, raising a P1 alert; it re-checks the lock
+  before every claim and exits 69 if the connection was lost. The key is not
+  secret: any role that can connect can hold it and keep the worker in an
+  exit-75 restart loop. Accepted, because it fails safe - nothing
+  runs twice, nothing runs at all ([Known limitations](#known-limitations)).
+
+**Database role.** `quant_worker` holds `USAGE` on `quant` only, nothing in
+`public` or `hunter`, no `CREATE`, column-level grants, and never `DELETE`,
+`TRUNCATE`, `REFERENCES` or `TRIGGER` (`server/db/quant_worker_grants.py`;
+the matrix is in `docs/DATABASE.md#the-quant_worker-role`). The owner's
+limits, risk thresholds, budgets, capital movements and versions are read-only
+to it, and no column naming an account is writable by it (its `jobs`,
+`alerts` and `risk_events` `INSERT`s are column lists). Three triggers bind
+only `quant_worker`: two `BEFORE UPDATE` let it pause a `shadow` or `paper`
+deployment and engage the kill switch, but never set any other status, release
+the switch or rewrite an engagement; one `BEFORE INSERT OR UPDATE` on `alerts`
+lets it raise and bump only `source = 'worker'` alerts, and raise them only
+under an `incident_key` starting `worker:`, so it cannot open an incident ahead
+of a key the API's alert watcher uses (`api:heartbeat`) and then rewrite its
+detail; the watcher's own keys must therefore never start with `worker:`. Two more bind every
+role, the API included: a deployment version is immutable (its
+`offline_trials` never falls, `hindsight_selected` is never cleared) and its
+pre-registration write-once, and a pre-registered version is never deleted,
+nor its deployment by cascade. The functions are `SECURITY INVOKER` with a
+pinned `search_path`, owned by the migration role. `migration-check` runs
+`scripts/check_quant_worker_grants.py`, which asserts the privileges in both
+directions and proves each refusal under `SET ROLE quant_worker` in a
+rolled-back transaction.
+
+**Egress (the worker only).** The API makes no Quant request beyond its alert
+mail to the owner. The worker's data
+fetcher (`server/quant_worker/data/fetch.py`) is https-only and refuses any
+host outside `ALLOWED_HOSTS`, redirects included:
+
+| Host | Why | Status |
+| :--- | :--- | :--- |
+| `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
+| The vendor's bulk-export download host | The export link the datatables API returns | Not yet confirmed, so `BULK_EXPORT_HOSTS` is empty and every such link is refused |
+| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set and a deployment is in the paper book |
+
+Redirects are followed by hand and each hop is held to the same allowlist.
+The key never reaches the download host, a log line or an exception:
+`FetchError` carries the dataset and a status only, and the `httpx` and
+`httpcore` loggers are held at `WARNING` because `httpx` logs full URLs. Every
+request has a timeout and bounded retries, only port 443 is accepted,
+`Retry-After` is clamped (a non-finite value falls back to the default
+backoff), and free disk is checked - the expected size plus 1 GiB - before each
+download and extraction. Until the export host is confirmed
+and added to `BULK_EXPORT_HOSTS`, every real backfill or daily download is
+refused and ends in a `failed` snapshot.
+
+systemd filters by IP, not name, so the host allowlist lives in code. The unit
+holds the floor: `IPAddressDeny` covers instance metadata (`169.254.0.0/16`),
+loopback and every private range, and `IPAddressAllow` for the database host
+and resolver goes in an operator drop-in, so a host without it fails closed.
+
+**The broker client is paper-only by construction.** Its host is
+`BrokerHost`, an `Enum` whose one member is `paper-api.alpaca.markets`, and
+`AlpacaPaperBroker` accepts a member and nothing else - a string, the live
+`api.alpaca.markets` included, is a `TypeError`, so the live host cannot be
+configured, mistyped or injected through the environment; a live key does not
+authenticate on the paper host either. It never follows a redirect and never
+retries on its own. The keys travel only in the `APCA-API-KEY-ID` /
+`APCA-API-SECRET-KEY` headers, never in a URL; its `repr` shows the host only,
+and every `BrokerError` is built from a fixed label, the status and the
+vendor's message with both keys scrubbed - never a header or a query string.
+`broker/factory.py::make_broker` returns nothing, and never constructs the
+client, unless the worker's own `QUANT_PAPER_TRADING_ENABLED` is on and both
+keys are set; a deployment reaches the paper book only through the step-up
+`/activate`, which the API refuses while *its* copy of the flag is off, so
+arming takes both (CB12). Shadow deployments never call the factory. A
+`--dry-run` cycle wraps the client in `DryRunBroker`: reads go to the paper
+account, `submit_order` and `cancel_order` are recorded and never sent, and the
+would-be orders land in one `events` row. The dry run is not optional: until a rebalance
+dry run that reached the broker is newer than the latest activation in the
+paper book, the cycle forces the rebalance to run dry, so no new paper risk is
+sent before the owner has had one session to read the would-be orders
+(protective exits, which only reduce risk, are never held back). A missing
+`controls` row reads as the kill switch engaged: P1 `worker:controls_missing`,
+and the batch stops. A 401/403 from the broker halts all
+trading for the cycle with a P1 (CB7). The kill switch can be engaged by the
+worker but never released by it, and nothing - the switch included - ever
+liquidates automatically.
+
+**Alert mail.** The worker holds no SMTP credential; the API's
+`quant-alert-watcher` (`server/services/quant/alerts.py`, started only while
+`QUANT_ENABLED`) emails the worker's alerts through
+`notification_service.send_quant_alert` to `ADMIN_EMAIL` and nowhere else. A
+mail carries an alert's severity, title, kind, counts and times, or the daily
+digest's figures - never the alert's `detail`, a credential or a broker
+account identifier. Titles are the worker's text and so treated as untrusted:
+HTML-escaped in the HTML part, and the subject reduced to one printable line
+so no CR/LF can start a second header. A failed send is logged by exception
+type and SMTP code only, never the recipient, subject or exception text. The
+watcher sends at most 20 mails a tick and runs in one API process (ADR-012);
+two would each mail the same incident.
+
+**systemd hardening** (`server/quant_worker/deploy/quant-worker.service`):
+its own user, `EnvironmentFile=/etc/quant-worker/worker.env` (root-owned
+`0600`), `NoNewPrivileges`, an empty capability set, `ProtectSystem=strict`
+with only `/var/lib/quant` writable (`StateDirectoryMode=0700`),
+`ProtectHome=tmpfs` with only the code and virtualenv bound back read-only and
+`server/.env` made inaccessible, `PrivateTmp`, `PrivateDevices`, the kernel and
+`/proc` protections, `RestrictNamespaces`, `SystemCallFilter=@system-service`,
+`UMask=0077`, and `MemoryMax=2G`, `CPUQuota=100%`, `Nice=10` so a backtest
+cannot starve the API. `MemoryDenyWriteExecute` is deliberately not set:
+Polars' import-time CPU check needs a writable-then-executable page.
+
+**Keys.** The Nasdaq Data Link key and the Alpaca paper keys
+(`QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY`) live only in the worker's
+`EnvironmentFile`, never in the API `.env` or the
+database; there is no KMS envelope for them (ADR-035).
+
+---
+
 ## Known limitations
 
 | Limitation | Impact | Path forward |
@@ -1582,6 +1819,9 @@ says the same.
 | Workday data entered in the portal cannot be recalled | Each stage is saved to the tenant (Save and Continue) before the adapter's `pre_click` check, so a refusal there, or a failed submit, leaves what was typed on the employer's side | No application is submitted before the final click, which is journaled first; the values entered are those the user's profile and saved answers supply |
 | The worker is trusted to report click outcomes truthfully | The database limits which values the worker may write (the click journal is append-only, and `submitted` is never its to write), not whether a click happened or what the page showed, and `complete_submission` takes a live lease and a locked document on its word, so a compromised worker can report a submission that never went out | Bounded to approved, scheduled applications under a live lease; the proof it reports is a fixed key set cut to length, and an unconfirmed outcome ends `submit_uncertain` for the user to settle |
 | The worker's isolation is proven only on the host | The egress block, the sandboxed launch and the unit's namespaces cannot be tested where the code is written | `python -m server.hunter_worker.spike --probe-egress` on the host after install (`docs/OPERATIONS.md`) |
+| Quant's leveraged, inverse and cash-like lists are curated | The lake has no fund name, so `instruments_catalog.py` lists them by ticker; an unlisted leveraged, inverse or cash-like fund passes ticker validation | Additions are reviewed code changes; the page states the lists are not exhaustive |
+| The Quant worker's network floor is proven only on the host | The unit's `IPAddressDeny` and the operator's `IPAddressAllow` drop-in cannot be tested where the code is written, and systemd cannot filter by host name, so the vendor allowlist is enforced only in the worker's fetcher | Fails closed without the drop-in; the fetcher's allowlist and redirect refusal are unit-tested (`test_quant_ingest.py`) |
+| Anyone who can connect can stall the Quant worker | `ADVISORY_LOCK_KEY` is a constant, and any role that can connect to the database can take `pg_advisory_lock` on it, so the worker exits 75 and systemd restarts it into the same refusal, each time raising the P1 alert | Accepted: it fails safe (nothing runs twice; nothing runs), and the P1 alert says so. Revisit if the database gains roles outside the owner's |
 | The broker is host-local and single-instance | Its Unix socket serves one worker on the API's host; a second API instance or a worker on another host cannot use it | Single host only, like the in-memory limiter (ADR-012) |
 | Workday automation is experimental | It drives a portal whose terms restrict automated access, its selectors model the public candidate UI and were never run against a live tenant, and the consent-text allowlist ships empty | Off unless the operator, the user and the account each opt in; every failure, CAPTCHA or unknown consent text stops it and returns the application |
 | Microsoft cannot revoke Hunter's token | Disconnecting Outlook deletes the sealed refresh token but the grant stays in Microsoft until the user removes the app there | The status says so; Gmail is revoked at Google |
@@ -1705,5 +1945,25 @@ Before merging anything that touches these areas:
 - [ ] **New export column or format?** Every text cell goes through
       `vault.csv_safe`, and the column list stays free of answers, credentials,
       vault or portal data and mail.
+- [ ] **Touching `server/quant_worker/`?** It must still import neither
+      `server.config.settings`, boto3, botocore nor an API service, read only
+      the variables in `config.READS`, and refuse the API's secrets with exit
+      78; nothing outside it imports Polars, DuckDB or NumPy, and the API loads
+      neither Polars nor DuckDB. `test_quant_worker_guard.py` holds all of it.
+      A new vendor or broker credential is a worker variable only, never in the
+      API's `.env`; a new outbound host is added to the fetcher's
+      `ALLOWED_HOSTS` and to the egress table above.
+- [ ] **New or changed `/api/quant` route?** It inherits the router's
+      `quant_enabled` and `require_admin`; anything that raises risk spends a
+      step-up (after validation, before the write) and anything that lowers
+      it never does; a route that always needs one uses
+      `require_step_up(action, gate=require_admin)`. Write an `audit_events`
+      row with ids only, and render any new owner text on `/quant.html` with
+      `textContent`. `test_quant_routes.py`'s matrices must still pass.
+- [ ] **New `quant` table or worker-written column?** Put the table in
+      `QUANT_GRANTS` or `FORBIDDEN` in `server/db/quant_worker_grants.py` and
+      ship a revision that grants or revokes the difference; a new status move
+      for the worker goes in the guard trigger in the same revision.
+      `scripts/check_quant_worker_grants.py` runs in CI.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.

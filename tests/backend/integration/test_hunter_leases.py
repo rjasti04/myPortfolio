@@ -159,7 +159,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from server.db.database import Base  # noqa: E402
-from server.db.schemas import HUNTER_SCHEMA  # noqa: E402
+from server.db.schemas import HUNTER_SCHEMA, QUANT_SCHEMA  # noqa: E402
 from server.hunter_worker import store as worker_store  # noqa: E402
 from server.models.hunter import HunterApplicationEvent, HunterProfile  # noqa: E402
 from server.models.user import User  # noqa: E402
@@ -171,7 +171,7 @@ async def worker_db():
     directory = _tempfile.mkdtemp(prefix="hl")
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{directory}/claims.db", poolclass=NullPool, connect_args={"timeout": 15},
-    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None})
+    ).execution_options(schema_translate_map={HUNTER_SCHEMA: None, QUANT_SCHEMA: None})
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)

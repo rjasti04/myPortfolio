@@ -459,10 +459,11 @@ jobs:
             exit 1
           fi
 
-      # The Phase-2 revision grants `hunter_worker` its matrix only if the role
-      # exists (a DBA creates it in production), so CI creates it first or the
-      # grants would never run here. The password is a CI-only throwaway.
-      - name: Create the hunter_worker Role
+      # The Hunter Phase-2 and Quant revisions grant `hunter_worker` and
+      # `quant_worker` their matrices only if the role exists (a DBA creates it
+      # in production), so CI creates both first or the grants would never run
+      # here. The password is a CI-only throwaway.
+      - name: Create the Worker Roles
         run: |
           python - <<'PY'
           import asyncio
@@ -476,6 +477,7 @@ jobs:
               conn = await asyncpg.connect(url)
               try:
                   await conn.execute("CREATE ROLE hunter_worker LOGIN PASSWORD 'ci-only'")
+                  await conn.execute("CREATE ROLE quant_worker LOGIN PASSWORD 'ci-only'")
               finally:
                   await conn.close()
 
@@ -534,11 +536,56 @@ jobs:
           asyncio.run(main())
           PY
 
+      # Quant's tables live in their own schema too (ADR-035), for the same
+      # reasons: all 28 in `quant`, and none sharing a name with a `public` or
+      # `hunter` table, which would collide in the SQLite suite.
+      - name: Assert the Quant Schema
+        run: |
+          python - <<'PY'
+          import asyncio
+          import os
+
+          import asyncpg
+
+          EXPECTED = 28
+
+
+          async def main() -> None:
+              url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
+              conn = await asyncpg.connect(url)
+              try:
+                  quant = await conn.fetchval(
+                      "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'quant'"
+                  )
+                  shared = await conn.fetchval(
+                      "SELECT count(*) FROM information_schema.tables o"
+                      " JOIN information_schema.tables q ON q.table_name = o.table_name"
+                      " WHERE o.table_schema IN ('public', 'hunter') AND q.table_schema = 'quant'"
+                  )
+              finally:
+                  await conn.close()
+              print(f"quant tables: {quant}; public or hunter tables sharing a quant name: {shared}")
+              if quant != EXPECTED or shared != 0:
+                  print(f"::error::expected {EXPECTED} tables in quant and none shared with public or hunter")
+                  raise SystemExit(1)
+
+
+          asyncio.run(main())
+          PY
+
       # R50: the browser worker's role holds exactly the matrix in
       # server/db/worker_grants.py - every granted privilege present, and no
       # other privilege on any table, column or sequence in hunter or public.
       - name: Assert the hunter_worker Grants
         run: python scripts/check_hunter_worker_grants.py
+
+      # Quant R2/R5: the quant worker's role holds exactly the matrix in
+      # server/db/quant_worker_grants.py (USAGE on `quant` only, nothing in
+      # `public` or `hunter`), its guard triggers exist and refuse what they
+      # must under `SET ROLE quant_worker` (in a rolled-back transaction), and a
+      # second session cannot take the worker's advisory lock.
+      - name: Assert the quant_worker Grants
+        run: python scripts/check_quant_worker_grants.py
 
       # The second `alembic check` is what makes the round trip a comparison.
       # A downgrade that leaves something behind - a table, an index, a column

@@ -17,6 +17,7 @@ this is the exhaustive list.
 - [Admin logs](#admin-logs)
 - [Contact form](#contact-form)
 - [Hunter](#hunter)
+- [Quant](#quant)
 - [Logging and test mode](#logging-and-test-mode)
 - [AWS credentials](#aws-credentials)
 - [CI/CD secrets and variables](#cicd-secrets-and-variables)
@@ -461,6 +462,70 @@ neither required nor allowed.
 `HUNTER_REQUIRE_BROWSER` is read by the backend tests only: set, a missing or
 unlaunchable Chromium fails the browser tests instead of skipping them. CI sets
 it.
+
+---
+
+## Quant
+
+Quant ([ADR-035](ADR.md)) is admin-only and ships dark. The API reads two flags
+at import, both default off; neither is required to start.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `QUANT_ENABLED` | `false` | The admin research API and page. While off, **every** `/api/quant` route answers 404 `not_found` - the router's first dependency, checked before auth - and `/quant.html` shows "Quant is not available". Read per request (`services/quant/common.quant_enabled()`), so a test or reload sees the current value. Also read once at start-up: only while it is on does `lifespan` start the `quant-alert-watcher` task, which emails the owner (`ADMIN_EMAIL`, over the SMTP settings above) the worker's alerts - so a flip needs a restart for the emails to follow. The worker never reads it |
+| `QUANT_PAPER_TRADING_ENABLED` | `false` | Paper-trading activation, separate from the above. While off, `POST /quant/deployments/{id}/activate` refuses with 409 `paper_trading_disabled` (a readiness code, listed in `readiness.activate`, so the page disables Activate); shadow deployments, backtests and everything else still work. The worker reads its own copy from its environment file, never this module: arming paper trading takes both, this one to let `/activate` put a deployment in the paper book and the worker's to build the broker client at all (CB12) |
+
+Flags take `1`, `true`, `yes` or `on` (case-insensitive); anything else is off.
+
+### The Quant worker's environment
+
+`python -m server.quant_worker` (`quant-worker.service`) reads its own
+`EnvironmentFile`, `/etc/quant-worker/worker.env` (root-owned, `0600`), and
+never the API's `.env`. `server/quant_worker/config.py`'s `READS` is the whole
+list. The worker never imports `server.config.settings`, so `AWS_REGION`,
+`DEFAULT_MODEL_ID` and `JWT_SECRET` are neither required nor allowed.
+
+- **It refuses to start, with exit code 78, while any of these is set and
+  non-empty** (`server/quant_worker/guard.py`): Hunter's list above
+  (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`,
+  `AWS_SECURITY_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `AWS_PROFILE`,
+  `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`,
+  `AWS_CONTAINER_AUTHORIZATION_TOKEN`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`,
+  `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_SHARED_CREDENTIALS_FILE`,
+  `AWS_CONFIG_FILE`, `JWT_SECRET`, `HUNTER_JOB_SEARCH_API_KEY`, any
+  `HUNTER_*KMS_KEY_ID`) plus `SMTP_PASSWORD` - the worker sends no mail; alerts
+  are rows the API's watcher emails - and the API's OAuth client secrets,
+  `GOOGLE_OAUTH_CLIENT_SECRET` and `MICROSOFT_OAUTH_CLIENT_SECRET`. It names them, never their values, and
+  checks before importing anything that touches the database, for every
+  subcommand.
+- **Any invalid value below exits 78 too**, naming the variable and never its
+  value; so does a `QUANT_DATABASE_URL` that is not PostgreSQL (the
+  single-worker lock is an advisory lock), and a database user that is not
+  `quant_worker` or is a member of another role, holds `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `CREATEDB` or `REPLICATION`, or holds `CREATE` on the database or on schema `quant` or `public`. The unit sets
+  `RestartPreventExitStatus=78`.
+- **`DATABASE_URL` is overwritten, not read.** `server/db/database.py` builds an
+  engine from `DATABASE_URL` at import and every model imports it, so before any
+  model is imported the worker sets `DATABASE_URL` to its own
+  `QUANT_DATABASE_URL` (`config.bind_orm_database_url`), whatever the
+  environment held. A full-privilege URL left there can never reach the ORM. The
+  worker queries through an engine of its own (pool of 3, pre-ping).
+- The database URL, the vendor key and the broker keys are `repr=False`.
+  `jobs.error` holds only the exception type and a fixed sentence; the full
+  error goes to the worker log with every configured secret and any
+  `api_key=`-style query credential redacted.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `QUANT_DATABASE_URL` | *(required)* | The `quant_worker` role's URL, normalised as the API's is ([Required](#required)). Must be PostgreSQL |
+| `QUANT_DATA_DIR` | `/var/lib/quant` | The Parquet lake (`lake/`: content-addressed parts, one manifest per snapshot, `CURRENT`) and in-flight downloads (`downloads/`). Must be writable by the worker; the unit's `StateDirectory` is this path |
+| `QUANT_WORKER_ID` | `quant-worker@<hostname>` | The heartbeat row's key and `jobs.claimed_by`, cut to 128 characters |
+| `QUANT_WORKER_POLL_SECONDS` | `15` | Seconds between claim attempts when nothing is queued; an integer ≥ 1 |
+| `QUANT_HEARTBEAT_SECONDS` | `60` | Seconds between heartbeat upserts; an integer ≥ 5 |
+| `QUANT_INGEST_AT` | `18:30` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest |
+| `NASDAQ_DATA_LINK_API_KEY` | *(unset)* | Sharadar via Nasdaq Data Link, sent only to `data.nasdaq.com` as the `api_key` query parameter. Unset, the worker still starts, but `ingest --backfill` / `--daily` exit 78 without fetching or writing a snapshot (an `ingest` job fails); `--tbill` needs no key |
+| `QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY` | *(unset)* | Alpaca **paper** keys, sent only to `paper-api.alpaca.markets` in the `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` headers. With either unset, `broker/factory.make_broker` returns nothing: paper deployments are skipped with one P2 (`worker:paper_disabled`) and shadow deployments run as before |
+| `QUANT_PAPER_TRADING_ENABLED` | `false` | The worker's own copy of the paper flag. Off, the Alpaca client is never constructed, a `cycle --dry-run` included; on, with both keys set, a cycle with a deployment in the paper book builds it |
+| `QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`, `QUANT_MAX_GROSS` | *(unset)* | The env ceilings, the last of the three dollar layers (deployment → global → env; the tightest binds): dollars per order, dollars per session across its cycles, and gross exposure as a fraction of account equity. Unset means no ceiling at this layer; otherwise a positive finite number. A breach refuses the increase, never trims a risk-reducing order |
 
 ---
 

@@ -82,3 +82,15 @@ tzdata>=2024.1
 # Python driver: Chromium is installed by an operator step
 # (`python -m playwright install chromium`), never by pip.
 playwright>=1.47.0
+
+# --- Quant (ADR-035) ---
+# The research and paper-trading worker's numerics (server/quant_worker/ only).
+# The API process never imports them (spec R4, held by an AST scan and a
+# subprocess test in tests/backend/quant/test_quant_worker_guard.py); they share
+# this lock because protect-lockfiles.py allows installs from the runtime and dev
+# locks only. fpdf2 picks numpy up as an optional accelerator once it is
+# installed, which ADR-035 accepts. No SciPy: NumPy `lstsq` and stdlib
+# `statistics.NormalDist` cover what the validation protocol needs.
+polars>=1.0.0
+duckdb>=1.0.0
+numpy>=1.26.0

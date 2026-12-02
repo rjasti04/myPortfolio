@@ -296,6 +296,56 @@ describe("build: caching contract", () => {
     });
   });
 
+  // R51 (.claude/specs/2026-11-28-quant.md): the admin's Quant console, built
+  // and budgeted apart like Hunter, with no inline script and no third-party
+  // origin in its CSP.
+  describe("quant page", () => {
+    const quantHtml = () => readFileSync(join(DIST, "quant.html"), "utf8");
+    const quantCsp = () => quantHtml().match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1];
+
+    it("ships with its hashed entry point and its own stylesheet", () => {
+      const html = quantHtml();
+      assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+      const entry = html.match(/<script type="module" src="(assets\/quant-[A-Za-z0-9_-]{8}\.js)"/);
+      assert.ok(entry, "quant.html must reference the built quant entry point");
+      assert.ok(existsSync(join(DIST, entry[1])), `dist/${entry[1]} is missing`);
+      const css = html.match(/<link rel="stylesheet" href="(assets\/quant-[A-Za-z0-9_-]{8}\.css)"/);
+      assert.ok(css, "quant.html must reference the built quant stylesheet");
+      assert.ok(existsSync(join(DIST, css[1])), `dist/${css[1]} is missing`);
+      assert.doesNotMatch(html, /js\/quant\//, "no unbuilt module path survives");
+      // Quant's rules never ride in the SPA's or Hunter's stylesheets.
+      for (const name of readdirSync(join(DIST, "assets")).filter((file) => /^(styles|hunter)-.*\.css$/.test(file))) {
+        assert.doesNotMatch(readFileSync(join(DIST, "assets", name), "utf8"), /\.quant-/, name);
+      }
+    });
+
+    it("names no third-party origin in its CSP, and runs no inline script (ADR-016)", () => {
+      const csp = quantCsp();
+      const firstParty = /^https:\/\/([a-z0-9-]+\.)*rjasti\.com$/;
+      for (const directive of csp.split(";").map((part) => part.trim()).filter(Boolean)) {
+        const [, ...sources] = directive.split(/\s+/);
+        for (const source of sources) {
+          if (/^'[^']+'$/.test(source) || source === "data:") continue;
+          assert.match(source, firstParty, `${directive.split(" ")[0]} allows ${source}`);
+        }
+      }
+      const directive = (name) => csp.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name} `));
+      assert.equal(directive("script-src"), "script-src 'self'");
+      assert.equal(directive("object-src"), "object-src 'none'");
+      assert.match(directive("connect-src"), /^connect-src 'self'/);
+      assert.doesNotMatch(csp, /localhost|127\.0\.0\.1/, "the loopback origins are stripped from dist/");
+      for (const tag of quantHtml().matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+        assert.match(tag[1], /src="assets\//, `inline or unbuilt script: ${tag[0].slice(0, 80)}`);
+        assert.equal(tag[2].trim(), "");
+      }
+    });
+
+    it("is neither precached nor in the sitemap", () => {
+      assert.doesNotMatch(readFileSync(join(DIST, "sw.js"), "utf8"), /quant/);
+      assert.doesNotMatch(readFileSync(join(DIST, "sitemap.xml"), "utf8"), /quant/);
+    });
+  });
+
   describe("privacy note", () => {
     it("ships as a static page with no inline script", () => {
       const html = readFileSync(join(DIST, "privacy.html"), "utf8");
@@ -406,10 +456,12 @@ describe("build: size budget", () => {
       .match(new RegExp(`const ${name} = (\\{[^}]*\\});`))[1];
   const parseBudgets = (name) => JSON.parse(readBudgets(name).replace(/(\w+):/g, '"$1":'));
 
-  // Hunter's assets (`hunter-*`) are budgeted on their own line, so the
-  // staff-only page never spends the SPA's headroom - and is still held to one.
+  // Hunter's assets (`hunter-*`) and Quant's (`quant-*`) are budgeted on
+  // their own lines, so neither staff-only page spends the SPA's headroom -
+  // and each is still held to one.
   const isHunter = (rel) => /^hunter-/.test(rel);
-  const shippedKib = (extension, include = (rel) => !isHunter(rel)) =>
+  const isQuant = (rel) => /^quant-/.test(rel);
+  const shippedKib = (extension, include = (rel) => !isHunter(rel) && !isQuant(rel)) =>
     walk(join(DIST, "assets"))
       .filter((rel) => rel.endsWith(extension) && !rel.endsWith(".map") && include(rel))
       .reduce((total, rel) => total + statSync(join(DIST, "assets", rel)).size, 0) / 1024;
@@ -440,6 +492,16 @@ describe("build: size budget", () => {
       const used = shippedKib(`.${kind}`, isHunter);
       assert.ok(used > 0, `no shipped hunter-*.${kind} found under dist/assets`);
       assert.ok(used <= ceiling, `hunter ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
+    }
+  });
+
+  it("holds Quant to its own budget line, apart from the SPA's and Hunter's (R51)", () => {
+    const budgets = parseBudgets("QUANT_BUDGETS_KIB");
+    assert.deepEqual(Object.keys(budgets).sort(), ["css", "js"]);
+    for (const [kind, ceiling] of Object.entries(budgets)) {
+      const used = shippedKib(`.${kind}`, isQuant);
+      assert.ok(used > 0, `no shipped quant-*.${kind} found under dist/assets`);
+      assert.ok(used <= ceiling, `quant ${kind} is ${used.toFixed(1)} KiB, over its ${ceiling} KiB budget`);
     }
   });
 

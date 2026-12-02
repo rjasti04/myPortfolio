@@ -27,13 +27,17 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - 31 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.
    - Authoritative reference is `docs/DATABASE.md` (wins if models and docs disagree).
 
+3. **Dedicated `quant` Schema** (ADR-035):
+   - 28 tables defined under `server/models/quant/`: deployments and their immutable versions, limits, risk budgets, the kill switch (`controls`), worker jobs and heartbeats, data snapshots, the `instruments` ticker reference, backtest results, orders, fills, sub-ledgers, NAVs and alerts. Admin-only; created by revision `c5d6e7f8a9b0`, plus `instruments` and the two `deployments` activation columns by `d6e7f8a9b0c1`. A table added in a later revision is granted to `quant_worker` by that revision (`GRANTED_LATER` in `server/db/quant_worker_grants.py`), never by re-rendering the first one.
+
 ## Migration Invariants (ADR-014)
 
 - **Alembic is the Only Path**:
   - Migrations live under `server/alembic/versions/`. Raw SQL migration scripts are prohibited.
   - CI runs `alembic check` against Postgres to ensure all models have matching migrations before deployment.
 - **Cross-Schema Comparison**:
-  - Alembic inspects both `public` and `hunter` schemas via `server/db/schemas.py::include_name`.
-  - SQLite test suite maps the `hunter` schema onto the primary in-memory database.
+  - Alembic inspects the `public`, `hunter` and `quant` schemas via `server/db/schemas.py::include_name`.
+  - SQLite test suite maps the `hunter` and `quant` schemas onto the primary in-memory database, so table, index and constraint names must be unique across all three.
 - **Least Privilege Grants**:
   - The browser worker connects strictly as its own least-privilege `hunter_worker` role (`server/db/worker_grants.py`), with no access to public auth tables.
+  - The Quant worker connects as `quant_worker` (`server/db/quant_worker_grants.py`): USAGE on `quant` only, column grants, no DELETE, and guard triggers that let it pause a deployment and engage the kill switch but never release it; `scripts/check_quant_worker_grants.py` asserts it in CI.

@@ -392,6 +392,12 @@ HUNTER_RETARGET_PERIOD_DAYS = _env_int("HUNTER_RETARGET_PERIOD_DAYS", 14)
 # (R115). Off: briefs cite the job description and the user's notes only.
 HUNTER_WIKIPEDIA_ENABLED = _env_flag("HUNTER_WIKIPEDIA_ENABLED", default=True)
 
+# Quant (ADR-035): the admin research UI and API (`/quant/*` answers 404 while
+# off), and, separately, paper-trading activation. Both default off; the worker
+# reads its own copy of the paper flag from its env file, never this module.
+QUANT_ENABLED = _env_flag("QUANT_ENABLED")
+QUANT_PAPER_TRADING_ENABLED = _env_flag("QUANT_PAPER_TRADING_ENABLED")
+
 # The admin Visitors tab looks each unseen public address up once from GeoJS
 # (geoip_service) and stores the answer. Off: stored locations are still shown,
 # and no address leaves the server.

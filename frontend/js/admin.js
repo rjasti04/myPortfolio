@@ -124,6 +124,8 @@ function clearPrivateContent() {
   if (badge) badge.replaceChildren();
   const who = $("admin-who");
   if (who) who.textContent = "";
+  const quant = $("admin-quant-link");
+  if (quant) quant.hidden = true;
 }
 
 // --- Account menu -----------------------------------------------------------
@@ -187,8 +189,20 @@ function renderAccountMenu(user) {
   logout.append(icon("right-from-bracket"), " Logout");
   // Hunter is staff-only (its router requires a superuser): the link is
   // offered only to the roles that can use it, as hunter.html's own menu does.
+  // Quant is the admin's alone (R55).
   const staff = user.role === "admin" || user.role === "superuser";
-  dropdownContainer.append(head, adminLink, ...(staff ? [hunterLink] : []), home, logout);
+  const quantLink = el("a", "nav-dropdown-item");
+  quantLink.id = "nav-quant-btn";
+  quantLink.href = "/quant.html";
+  quantLink.append(icon("scale-balanced"), " Quant");
+  dropdownContainer.append(
+    head,
+    adminLink,
+    ...(staff ? [hunterLink] : []),
+    ...(user.role === "admin" ? [quantLink] : []),
+    home,
+    logout
+  );
   dropdown.appendChild(dropdownContainer);
   container.replaceChildren(button, dropdown);
 
@@ -446,6 +460,10 @@ function applyRole(user) {
     el("span", "", role === "admin" ? "Admin" : "Superuser")
   );
   $("admin-who").textContent = `Signed in as ${user.username || user.email}`;
+  // Quant is admin-only (its router requires the admin, R55): a superuser
+  // never sees the way in.
+  const quant = $("admin-quant-link");
+  if (quant) quant.hidden = role !== "admin";
   for (const name of TABS) {
     $(`admin-tab-${name}`).hidden = !allowedTabs().includes(name);
   }

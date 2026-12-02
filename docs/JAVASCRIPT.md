@@ -13,6 +13,8 @@ syntax; `frontend/` runs directly in a browser.
 - [Visual effects](#visual-effects)
 - [Logic Inspector (`/cron` and `/regex`)](#logic-inspector-cron-and-regex)
 - [Crypto & Encoders (`/crypto` and `/encode`)](#crypto--encoders-crypto-and-encode)
+- [Hunter (`/hunter.html`, `js/hunter/`)](#hunter-hunterhtml-jshunter)
+- [Quant (`/quant.html`, `js/quant/`)](#quant-quanthtml-jsquant)
 - [Browser storage keys](#browser-storage-keys)
 - [Conventions](#conventions)
 
@@ -106,7 +108,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,037 lines)
+### `auth-ui.js` (2,046 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -141,7 +143,12 @@ returns focus to the button, and Tab out of it closes it without moving focus.
 Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
-never through the `innerHTML` template.
+never through the `innerHTML` template. Both staff roles (`admin`,
+`superuser`) get Admin and Hunter (`#nav-admin-btn`, `#nav-hunter-btn`); the
+`admin` role alone also gets Quant (`#nav-quant-btn`, a link to `/quant.html`)
+right after Hunter (R83). The link is a convenience, not the control:
+`/quant.html` asks `/auth/me` again and `/api/quant` enforces `require_admin`.
+The public app switcher still does not list Quant.
 
 A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
 `initAuthUI` asks "Finish signing in?" through `confirmAction`: the body names
@@ -166,7 +173,7 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (529 lines)
+### `admin.js` (547 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
@@ -189,6 +196,12 @@ here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
 keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
 the admin page wears the site default theme like the SPA.
+
+Quant is the admin's alone (R55): for the `admin` role only, the account menu
+adds a Quant item (`#nav-quant-btn`, `/quant.html`) and the eyebrow beside the
+role badge reveals `admin.html`'s `#admin-quant-link` button. A superuser keeps
+Hunter but sees neither, and both are hidden again whenever the gate resets.
+The staff nav itself is unchanged, because a superuser shares it.
 
 Six ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
 reporting-window control and a refresh button: Overview and Visitors for both
@@ -2080,13 +2093,15 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (646 lines)
+### `hunter.js` (654 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
 first, `admin` or `superuser` admitted, anyone else shown the denied state with
 no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
-account menu (Hunter current, Admin Panel beside it) and the ten ARIA tabs,
+account menu (Hunter current, Admin Panel beside it, and for the `admin` role
+alone a Quant link, `#nav-quant-btn` to `/quant.html`, right after Hunter -
+R83) and the ten ARIA tabs,
 in the order `TABS` exports, which the arrow keys follow - the daily tabs Home
 (`#pipeline`), Insights (`#dashboard`), Network (`#network`) and Prep (`#prep`),
 then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
@@ -3298,6 +3313,237 @@ object-src 'none'`.
 The page then does the intake under the user's own session and role gate, exactly
 as for a shared link (`hunter-share.js`, `via: "extension"`). Covered by
 `frontend/tests/hunter-extension.test.js`.
+
+## Quant (`/quant.html`, `js/quant/`)
+
+The admin's research and paper-trading console (ADR-035;
+`.claude/specs/2026-11-28-quant.md`, R51-R55). Its own esbuild entry
+(`js/quant/main.js`), built apart from the SPA and from Hunter, so every byte it
+ships is named `quant-*` and counts against `QUANT_BUDGETS_KIB`. The modules
+draw with `admin-ui.js`'s helpers, re-exported by `dom.js`, and reach the
+document through `textContent` and `createElement` only: there is no
+`innerHTML` (or any other markup sink) under `js/quant/`, and
+`frontend/tests/quant-sanitize.test.js` fails if one appears (R53). Each
+module keeps its state in its own closure; **nothing Quant shows is written to
+web storage**, so the page adds no key to the table below. Every request goes
+through `api.js`'s `send()`, which builds `${API_BASE}/quant/...` at call time.
+`server/schemas/quant.py` is the wire contract, and every refusal code reaches
+the owner as a sentence, never as JSON (R52).
+
+The tab modules export one `create*(panel, ctx)` factory each, returning at
+least `{load, clear}`; `main.js` builds them lazily and hands each the shared
+`ctx`. Dialogs are native `<dialog>`s from `step-up.js`'s `createDialog()`;
+plain confirmations use the site's `confirmAction()` (`confirm-dialog.js`).
+
+### `quant/main.js` (464 lines)
+
+The page entry. `initQuantPage()` is Hunter's gate narrowed to the admin:
+`/auth/me` first (signed out → the sign-in state, a failed call → the retry
+state); any role but `admin` → "Quant is not available" with no `/quant`
+request made. It then probes `GET /quant/overview`: a 404 (`QUANT_ENABLED` off)
+or a 403 reads as the same unavailable state, a 401 as signed out; only a
+`200` shows the shell, and the Overview paints from that answer. A data route
+that later refuses re-runs the gate once (`ctx.onDenied`), landing on
+unavailable rather than looping. A superseded gate run (`gateSeq`) is dropped.
+
+Nine ARIA tabs, in the order `TABS` exports - Overview, New (the wizard),
+Deployments, Backtests, Validation, Paper, Data, Limits, Alerts - with roving
+tabindex, arrows, Home and End; each loads on first selection and again on the
+refresh button (`loadTab(name, {force})`). `selectTab(name, {history, focus})`
+writes the tab into the hash (Overview is the bare page): a click pushes, the
+arrow keys and the gate replace, and the one `hashchange` listener follows Back
+and Forward with `history: "none"`. The header is the staff pages' own, with a
+fourth link, Quant (`aria-current="page"`), beside Dashboard, Hunter and View
+site; the theme, customiser and header controls are the SPA's modules, and
+`loadSiteTheme()` applies the site default theme.
+
+The exported `ctx`: `user()`, `current()` (admitted), `isDenied`, `onDenied`,
+`loadCatalog()` (one shared `GET /quant/catalog`, retried after a failure) and
+`catalog()`, `jobStatus(text)` (the polite `#quant-jobs` region),
+`invalidate(...tabs)`, `openTab`, `openDeployment(id)`, `openRun(id)` (the
+Validation tab on one run), `resumeWizard(id)`, and `takeRun()` /
+`takeDeployment()`, which hand the primed id to the tab that opens. Sign-out,
+`auth-changed` and a `storage` event that removes or swaps the token re-run
+the gate; `clearPrivateContent()` empties every tab, dismisses the step-up and
+stops every poll first.
+
+### `api.js` (275 lines)
+
+Plumbing, no DOM. `quantUrl(path)` is `${API_BASE}/quant${path}`, read at call
+time. `send(path, {method, json})` goes through `authenticatedFetch` and
+resolves `{ok, status, data, detail, code, issues}` - never throws: a network
+failure is `status: 0`. `code` is the bare `detail` string, or `detail.code`
+for ticker validation's 422 (`ticker_validation_failed`, whose `issues` are
+the `TickerIssue` list). `READINESS` words every readiness code, `MESSAGES`
+every other coded refusal (route table, Hunter's step-up codes included) and
+`TICKER_ISSUES` every ticker rule; `issueSentence(issue)` and
+`describe(result)` turn a code, a 422 field list or a status into one
+sentence. `isDenied(result)` is a 401, or a 403 that is not
+`step_up_required`.
+
+`poll(fetchOnce, isDone, {onUpdate, isCurrent})` polls with a growing delay
+(1.5 s × 1.6, capped at 15 s), pauses while the page is hidden and resumes on
+return, and stops when `isCurrent()` turns false; `pollJob(id)` polls
+`GET /quant/jobs/{id}` until `succeeded`, `failed` or `cancelled`, and
+`pollRun(id)` polls `GET /quant/backtests/{id}` until the sensitivity grid is
+no longer in progress. `jobRunId(job)` and `jobHoldoutId(job)` read the run a
+finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
+`setPollTiming()` shortens the delays for the tests.
+
+### `dom.js` (367 lines)
+
+DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
+`icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
+`admin.css` variant and an optional visible second line, e.g. "needs
+re-authentication"), `field` (label plus `aria-describedby` hint), `input`,
+`textarea`, `checkbox`, `numberField`, `message` / `showMessage`,
+`revealInStrip` (scrolls the tab strip or the wizard's steps to a node
+without moving the page), `announce`, `busy(btn, fn)` (`aria-busy` and `aria-disabled`, never
+`disabled`), the badges `stageBadge`, `verdictBadge`, `passBadge` and
+`hindsightBadge`, the formatters `fmtMoney`, `fmtPct`, `fmtNum`, `fmtAge` and
+`humanize`, `facts` (a definition list), `keyValue` (a generic rendering of
+nested server JSON - diagnostics, snapshot issues - as text), `sentenceList`,
+`loading`, `failure` (with a retry button), and the client-side form checks
+`readNumber`, `flagInvalid`, `clearInvalid` and `readAll`, which mark a field
+`aria-invalid` and say why before anything is sent.
+
+### `step-up.js` (224 lines)
+
+The dialogs and the step-up they share (contract A7). `createDialog({id, title,
+description, onClose, canClose})` is a native `<dialog>` opened with
+`showModal()` (the page behind is inert), labelled by its heading, closed by
+Escape, with Tab kept inside and focus returned to the opener. `stepUp(user)`
+always asks for the account password and the 6-digit code - the server
+refuses a step-up without 2FA (403 `totp_required_for_step_up`) - and posts
+`POST /quant/step-up`; it resolves once the grant exists and
+rejects with `StepUpCancelled` when the owner backs out. `withStepUp(user,
+request, {current})` runs `request()`, and on 403 `step_up_required` asks, then
+retries once - the grant is single-use and the retry spends it; it resolves
+`null` on cancel or when the caller was cleared meanwhile.
+`dismissStepUp()` closes an open dialog (sign-out). The fields are blanked on
+close. Because the grant lives on the session row, one taken on `/hunter.html`
+is spent here just as well, and the other way round.
+
+### `charts.js` (324 lines)
+
+Hand-drawn SVG, in `activity-charts.js`'s idiom and with no charting library.
+`lineChart({title, dates, series, format, baseline})`, `heatmap({title, xName,
+yName, xValues, yValues, r, threshold, share, passed})` and `tornado({title,
+rows})` each return a `<figure>`: the SVG (`role="img"`, labelled by the
+caption with a one-line summary) and, in a `<details>` below it, a data table
+of every value it draws (`chartTable`), so each figure is also text (R54). A
+series is told apart by dash pattern as well as colour; a heatmap cell prints
+its value and outlines one below threshold. Colours come from CSS tokens
+through `quant.css` classes; text enters the SVG through `textContent` only.
+
+### `validation.js` (398 lines)
+
+The validation report for one `BacktestOut` (the contract's "Backtest JSON").
+`renderReport(run, {catalog})` draws the verdict and hindsight labels, the
+headline metrics with the trial count, DSR and PSR (`metricFacts`), the
+`gate_results` table (`gateTable`), the NAV, frictionless-NAV and drawdown
+charts from `weekly_series`, the sensitivity grid - progress while it runs
+(`sensitivityProgress`), then the plateau reading, the tornado and every
+heatmap - the holdout (`holdoutFacts`), the pre-registration
+(`preregistrationFacts`) and `diagnostics` rendered generically. Any part may
+be NULL and says so. `showRun(host, run, {catalog, isCurrent, onDone})` swaps
+the report in and, while the grid is pending, polls `pollRun`.
+`createValidation()` is the Validation tab: a run picker over the newest 50
+runs (`GET /quant/backtests?limit=50`) and the report of the chosen run (or the one
+`ctx.takeRun()` primed). The wizard, Deployments and Backtests reuse the
+report.
+
+### `wizard.js` (1,388 lines)
+
+The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
+template, parameters, universe, create, budget and dollar limits, risk
+thresholds, pre-registration, backtest, holdout, then shadow or activate on
+paper. Steps 1-3 are local: the template cards come from the catalog, the
+parameter form is generated from each template's JSON Schema (enum, boolean,
+integer, number, with the changed-from-default fields marked), and the
+universe is a frozen preset or a custom list (`parseTickers()` splits on
+commas and whitespace and upper-cases), with ticker search
+(`GET /quant/tickers/search`), validation (`POST /quant/tickers/validate`)
+whose refusals and warnings are listed as sentences, per-ticker asset-class
+overrides and the hindsight label on a custom list. Step 4 posts
+`POST /quant/deployments`; from then on each step writes to that deployment
+(`PUT …/limits`, `…/risk`, `…/preregistration`, `POST /quant/backtests`,
+`…/holdout`, `…/shadow`, `…/activate`) and reads back its `DeploymentOut`,
+whose `readiness` lists are shown as sentences under the step. Raising a
+stored limit, loosening a threshold and activating go through `withStepUp`.
+The backtest step polls its job and shows the report as it fills in; Activate
+is enabled only when `readiness.activate` is empty, because `/activate`
+spends its grant before its readiness checks (Shadow likewise on
+`readiness.shadow`; a disabled button names its blocking reasons through
+`aria-describedby`, and Refresh re-reads the deployment in place). `resume(id)` opens an existing
+draft at its first unfinished step (Deployments' "Continue"). State lives in
+the closure only.
+
+### `deployments.js` (396 lines)
+
+The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
+detail (`GET /quant/deployments/{id}`) - the current version's parameters
+(changed ones marked), optional rules, tickers and pre-registration, the
+number of the version running, the dollar limits, risk thresholds and budget,
+the readiness lists as sentences, and the latest backtest and holdout. The
+lifecycle actions each ask first: pause, stop and hold, stop and liquidate,
+liquidate now (step-up), shadow, and activate on paper (step-up). A draft can
+be resumed in the wizard. The contract has no endpoint for older versions, so
+only the current one is shown.
+
+### `backtests.js` (197 lines)
+
+The Backtests tab: every run, newest first (`GET /quant/backtests`), each
+opening its report on the Validation tab, and a form that queues runs
+(`POST /quant/backtests`) over one or more deployments in `single`,
+`walk_forward` or `combined` mode (`combined` needs two, as the API's
+`combined_needs_two` says). Queued jobs are polled and their progress spoken
+in the job region; a finished job offers the report of the run it wrote.
+
+### `overview.js` (247 lines)
+
+The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
+flag, capital against its cap, active deployments against their maximum,
+today's dollars traded, equity, open alerts, recent risk events, the worker's
+heartbeat, the latest data snapshot, and one card per deployment
+(`deploymentCard(summary, {onOpen})`). While the worker's trading cycle has
+written nothing yet, equity, dollars traded and risk events say they are empty
+instead of painting a zero. Engaging the kill switch asks once; releasing it is a
+step-up. The gate's probe answer is rendered directly (`render(data)`), so the
+first paint costs no second request.
+
+### `paper.js` (174 lines)
+
+The Paper tab: account NAV (`GET /quant/nav`), allocations by deployment and
+by ticker (`/exposure`), orders (`/orders`) and fills (`/fills`). The worker's
+trading cycle fills them once a deployment is in paper; until then each
+section says it is empty. Slippage has no field in the
+contract yet, so it is described, not computed.
+
+### `data.js` (111 lines)
+
+The Data tab (`GET /quant/data/health`): the latest snapshot and the newest
+twenty, the instrument reference's size and as-of session
+(`quant.instruments`), and the worker's heartbeat with its age. A snapshot's
+issues render generically, as text.
+
+### `limits.js` (277 lines)
+
+The Limits tab: the account-wide dollar limits (`GET`/`PUT /quant/limits`),
+the portfolio limits (`/quant/portfolio-limits`) and the per-deployment risk
+budgets (`/quant/budgets`). The C2 portfolio values are ceilings (contract
+A10): `limitRule(direction, fallback)` gives each input its bound - a `max`
+limit only lower, a `loss` trigger only nearer zero, soft tighter than hard -
+so a looser value is caught before it is sent. Whether a change needs a
+step-up is the server's call: the dialog opens only when it answers
+`step_up_required`.
+
+### `alerts.js` (123 lines)
+
+The Alerts tab: the inbox (`GET /quant/alerts?state=open|all`) and
+acknowledging one with an optional note (`POST /quant/alerts/{id}/ack`; 409
+`already_acknowledged` is a sentence). Severity is printed (P1, P2, P3) as
+well as tinted; titles, details and notes are text.
 
 ## Browser storage keys
 

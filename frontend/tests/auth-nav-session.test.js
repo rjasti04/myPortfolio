@@ -217,6 +217,23 @@ describe('Header session handling', () => {
       assert.equal(document.getElementById('nav-hunter-btn'), null, 'a user must not see the link');
     });
 
+    it('shows the Quant link right after Hunter to the admin only (R83)', async () => {
+      role = 'admin';
+      await renderHeader();
+      const link = document.getElementById('nav-quant-btn');
+      assert.ok(link, 'the admin must see the link');
+      assert.equal(link.tagName, 'A');
+      assert.equal(link.getAttribute('href'), '/quant.html');
+      assert.equal(link.textContent.trim(), 'Quant');
+      assert.equal(link.previousElementSibling.id, 'nav-hunter-btn');
+      assert.equal(link.querySelector('i').getAttribute('aria-hidden'), 'true');
+
+      for (role of ['superuser', 'user']) {
+        await renderHeader();
+        assert.equal(document.getElementById('nav-quant-btn'), null, `a ${role} must not see the link`);
+      }
+    });
+
     it('takes the username as text, never as markup', async () => {
       username = '"><img src=x onerror=alert(1)>';
       await renderHeader();

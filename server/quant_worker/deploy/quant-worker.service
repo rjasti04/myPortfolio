@@ -1,0 +1,118 @@
+# Quant's research and paper-trading worker (ADR-035, spec R3-R7).
+#
+# A TEMPLATE. Install it once on the host:
+#
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin quant-worker
+#   sudo install -d -m 0750 -o root -g quant-worker /etc/quant-worker
+#   sudo install -m 0600 -o root -g root /dev/null /etc/quant-worker/worker.env   # then fill it in
+#   sed -e 's|__APP_DIR__|/home/<user>/fastapi|g' \
+#       /home/<user>/fastapi/server/quant_worker/deploy/quant-worker.service \
+#     | sudo tee /etc/systemd/system/quant-worker.service >/dev/null
+#   sudo systemctl daemon-reload && sudo systemctl enable --now quant-worker
+#
+# What this unit is for: the numerics stack (Polars, DuckDB, NumPy) parses vendor
+# files and, from PR 4, drives the paper broker. It runs here and not inside the
+# API, under its own user and the least-privilege `quant_worker` database role.
+# It holds no AWS credential, no JWT secret, no SMTP password and no Hunter key,
+# and refuses to start if one reaches it (exit 78). Alerts are rows in
+# `quant.alerts`; the API's watcher emails them.
+
+[Unit]
+Description=Quant worker (research, data ingest, paper trading)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=quant-worker
+Group=quant-worker
+WorkingDirectory=__APP_DIR__
+# The worker's own file (root-owned, 0600; systemd reads it before dropping
+# privileges): QUANT_DATABASE_URL for the `quant_worker` role,
+# NASDAQ_DATA_LINK_API_KEY, QUANT_* settings, and from PR 4 the Alpaca paper
+# keys and the dollar ceilings. Never the API's .env.
+EnvironmentFile=/etc/quant-worker/worker.env
+Environment=HOME=/var/lib/quant
+Environment=XDG_CACHE_HOME=/var/lib/quant/cache
+Environment=PYTHONDONTWRITEBYTECODE=1
+# /var/lib/quant: the Parquet lake and DuckDB scratch (QUANT_DATA_DIR).
+StateDirectory=quant
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/quant
+ExecStart=__APP_DIR__/.venv/bin/python -m server.quant_worker
+Restart=on-failure
+RestartSec=30
+# SIGTERM stops the worker between jobs; the job in flight runs to its end. A
+# job still running when this expires is killed, and the next start marks it
+# failed (its dedupe key is then free for the scheduler).
+TimeoutStopSec=300
+# 78: refused to start (a forbidden credential, bad configuration, or the wrong
+# database role). Restarting would only repeat it. 75 (another worker holds the
+# advisory lock) and 69 (the lock's connection was lost) do restart.
+RestartPreventExitStatus=78
+
+# --- Egress -------------------------------------------------------------------
+# Worker-only hosts: data.nasdaq.com plus the vendor's bulk-export host
+# (unconfirmed, intent §20), and from PR 4 paper-api.alpaca.markets. systemd
+# filters by IP, not by name, so the host allowlist is enforced in code by each
+# client (the data layer's fetcher; PR 4's broker client). What this unit holds
+# is the floor: no instance metadata service (169.254.169.254), no loopback, no
+# private network. IPAddressAllow is deliberately NOT set here: the database
+# host and the DNS resolver are host-specific and go in an operator drop-in
+# (/etc/systemd/system/quant-worker.service.d/allow.conf). Without it the
+# worker cannot reach either and stops, which fails closed.
+IPAddressDeny=169.254.0.0/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 127.0.0.0/8 0.0.0.0/8 fe80::/10 fc00::/7 ::1/128
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# --- Resources ----------------------------------------------------------------
+# Operator-sized: leave the API, PostgreSQL and the Hunter worker their share of
+# the host. A backtest over the full universe is the peak; 2G is a starting point.
+MemoryMax=2G
+MemorySwapMax=0
+TasksMax=256
+CPUQuota=100%
+Nice=10
+LimitCORE=0
+
+# --- Privileges and filesystem ------------------------------------------------
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+# The deploy user's home holds the API's .env (the JWT secret, the KMS key ids,
+# a full-privilege DATABASE_URL), ssh keys and cloud credentials. It is hidden
+# (an empty tmpfs) and only the code and the virtualenv are given back,
+# read-only; `server/.env` stays unreachable even there.
+ProtectHome=tmpfs
+BindReadOnlyPaths=__APP_DIR__/server __APP_DIR__/.venv
+InaccessiblePaths=-__APP_DIR__/server/.env
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Not ProcSubset=pid: DuckDB and Polars size their threads and memory from
+# /proc/cpuinfo and /proc/meminfo.
+# No browser here, so unlike Hunter's unit nothing needs user namespaces.
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+# Not set on purpose: MemoryDenyWriteExecute. Polars' import-time CPU feature
+# check maps a page writable and then executable to run CPUID, and fails to
+# import under W^X ("could not execute mprotect for CPUID check"; checked under
+# the kernel's PR_SET_MDWE, the mechanism systemd uses). Polars, DuckDB and
+# NumPy JIT nothing after that. Turning it on would also need
+# POLARS_SKIP_CPU_CHECK=1, which trades Polars' clean "CPU lacks AVX2" error
+# for a SIGILL mid-job on an older host.
+
+[Install]
+WantedBy=multi-user.target

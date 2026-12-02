@@ -7,6 +7,7 @@ Schema changes ship as Alembic migrations under `server/alembic/versions/`.
 - [Entity relationships](#entity-relationships)
 - [Tables](#tables)
 - [The `hunter` schema](#the-hunter-schema)
+- [The `quant` schema](#the-quant-schema)
 - [Indexes](#indexes)
 - [Migrations](#migrations)
 - [Working with migrations](#working-with-migrations)
@@ -551,6 +552,153 @@ It exits non-zero with one line per difference.
 
 ---
 
+## The `quant` schema
+
+Quant, the admin-only research and paper-trading workspace
+([ADR-035](ADR.md)), keeps its 28 tables in a schema of its own on Hunter's
+pattern: the Quant worker's role is granted `USAGE` on `quant` alone
+([below](#the-quant_worker-role)), and nothing in `public` or `hunter`.
+Revision `c5d6e7f8a9b0` runs `CREATE SCHEMA IF NOT EXISTS quant`, creates every
+table, seeds the one `controls` row (kill switch off - the worker has no
+`INSERT` there, so the row it engages has to exist), and on PostgreSQL adds
+five guard and integrity triggers and the guarded grants; revision
+`d6e7f8a9b0c1` (PR 3) adds the 28th, `instruments`, its grant, and two
+columns on `deployments`. The models are in
+`server/models/quant/` (`_base.py` for the shared value lists, column types and
+helpers; `deployment.py`, `research.py`, `trading.py`); `JSONType` is shared
+with Hunter from `server/db/types.py`. Market data is not here: years of daily
+bars live in a Parquet lake under `QUANT_DATA_DIR` that only the worker reads
+(ADR-035), and PostgreSQL holds app state and results.
+
+Where the production app user lacks `CREATE` on the database, a DBA runs
+`CREATE SCHEMA quant AUTHORIZATION <app_user>` first and the `IF NOT EXISTS`
+makes the revision's statement a no-op. The downgrade revokes, drops the
+triggers, the tables and then the schema, without `CASCADE`.
+
+Shared shape:
+
+- Most keys are `id UUID` (Python-side `uuid4`); no key is serial, so there is
+  no sequence to grant. The per-deployment tables key on `deployment_id`
+  (or `(deployment_id, permaticker)` / `(deployment_id, session_date)`), the
+  singletons `global_limits` and `controls` on `id SMALLINT` with
+  `CHECK (id = 1)`, `worker_heartbeats` on `worker_id`.
+- `deployment_id` → `quant.deployments.id ON DELETE CASCADE`. An owner action's
+  author (`created_by`, `updated_by`, `decided_by`, `released_by`, ...) →
+  `public.users.id ON DELETE SET NULL`. The worker never sets one, and a
+  foreign-key check runs as the referenced table's owner, so it needs no
+  privilege on `public`.
+- Instruments are keyed by Sharadar's `permaticker` (`BIGINT`), never the
+  reusable ticker symbol.
+- Money `NUMERIC(18,2)`, quantities `NUMERIC(20,8)`, prices `NUMERIC(18,6)`,
+  fractions `NUMERIC(9,6)`.
+- No PostgreSQL `ENUM`s: `VARCHAR` plus a `CHECK` built from the lists in
+  `_base.py` (`DEPLOYMENT_STATUSES`, `JOB_KINDS`, `JOB_PRIORITIES`, ...), the
+  same lists the worker reads.
+- Every name is prefixed `ix_quant_` / `uq_quant_` / `ck_quant_` / `fk_quant_`
+  (global uniqueness on SQLite, as for Hunter).
+
+| Table | Holds | Worker may |
+| :--- | :--- | :--- |
+| `deployments` | One strategy instance: `template`, unique `name`, `status` (`draft`, `backtested`, `shadow`, `paper`, `paused`, `stopped`), `mode`, universe, `schedule`, `active_version` (composite FK to one of its own versions, added after `deployment_versions`), the pause, activation and stop columns - including `activation_label` (one of `VALIDATION_VERDICTS`, `CHECK`ed; the verdict the last paper activation rested on, shown, not gated) and `activation_backtest_run_id` (→ `backtest_runs.id ON DELETE SET NULL`, added by `ALTER` because the FK closes a cycle), both written by the API on each `/activate` - and `state` (the API owns its `ramp` and `stop` keys; the worker merges its own) | Read; update `status` (to `paused` only), the pause columns, `state` |
+| `deployment_versions` | Immutable params, tickers, universe and `config_hash`; the write-once `preregistration` | Read |
+| `deployment_limits` | The owner's per-deployment dollar limits | Read |
+| `deployment_risk` | The owner's per-deployment risk thresholds (NULL = off). `daily_loss_pct` is a **positive magnitude** (server default `0.05`), as `alloc.thresholds.Thresholds` reads it; `d6e7f8a9b0c1` flipped any stored negative | Read |
+| `global_limits` | Account-wide dollar limits (one row) | Read |
+| `portfolio_risk_limits` | One soft/hard portfolio limit per `limit_key` | Read |
+| `risk_budgets` | The owner's scale-down override of a deployment's risk budget | Read |
+| `controls` | The kill switch (one row): engage and release columns | Read; update the engage columns |
+| `capital_movements` | A signed capital move into or out of a deployment's sub-ledger | Read |
+| `jobs` | The worker queue: `kind`, `priority`, `status`, `payload`, `dedupe_key`, claim, progress, `result`, `error`. A pre-empted `sensitivity_grid` sets its own row back to `queued` (clearing the claim, within `JOB_UPDATE_COLUMNS`) and keeps its `created_at` | Append and advance |
+| `worker_heartbeats` | One row per worker id, upserted every minute | Append and advance |
+| `data_snapshots` | One ingest's validation result (`passed`/`failed`); the latest gates signals | Append |
+| `instruments` | The listings the API validates tickers against (the API cannot read the lake): one row per Sharadar SEP or SFP `permaticker` (`BIGINT` key) - `ticker` (`ix_quant_instruments_ticker`), `table_name` (`SEP`/`SFP`, `CHECK`ed), `category`, `exchange`, `sector`, `industry`, `is_delisted`, `first_price_date`, `last_price_date`, `sessions` (calendar sessions first bar to last, `CHECK >= 0`), `median_dollar_volume` (63 sessions to the snapshot's last), `snapshot_id` → `data_snapshots`, and `alpaca_tradable`, `alpaca_fractionable`, `alpaca_checked_at` (NULL until the worker's broker client records Alpaca's flags, `broker/assets.py`). Upserted by the worker after each passed snapshot, never deleted | Append and advance (every column but the key and `created_at`) |
+| `backtest_runs` | One backtest of one version on one snapshot: metrics, weekly series, gates, verdict. The `backtest` job inserts it `running` (one per member version for a combined run) and fills metrics, the weekly series, diagnostics and provisional gates within `BACKTEST_UPDATE_COLUMNS`; its `sensitivity_grid` later adds the grid summary, final gates and the verdict | Append and advance |
+| `holdout_runs` | A version's one run on the locked holdout, inserted once by a `holdout` backtest job (a second is refused) | Append |
+| `kill_stats` | A monthly kill-criteria statistic for a version | Append |
+| `events` | The append-only operations log | Append |
+| `target_portfolios` | One deployment's target weights for one cycle | Append |
+| `orders` | One netted order per symbol per cycle, journalled before submit | Append and advance |
+| `order_allocations` | A deployment's signed share of a netted order | Append |
+| `fills` | A broker fill or an internal cross | Append |
+| `fill_allocations` | A fill split pro rata across deployments | Append |
+| `virtual_positions` | A deployment's sub-ledger holding (kept at 0 when closed: no `DELETE`) | Append and advance |
+| `position_risk_state` | Per-position stop state | Append and advance |
+| `risk_events` | A threshold or breaker that fired, or a proposed re-allocation the owner decides | Append, without the decision columns |
+| `alerts` | An incident for the owner, de-duplicated by `incident_key` while unacknowledged | Raise and bump; never the email or acknowledgement columns |
+| `deployment_nav_daily` | A deployment's NAV, exposure and risk use at the close | Append and advance |
+| `account_nav_daily` | The paper account at the close, and the broker's own figure | Append and advance |
+
+Quant's partial indexes are on `jobs` (`ix_quant_jobs_queue`:
+`(priority DESC, created_at) WHERE status = 'queued'`, the claim; and
+`uq_quant_jobs_dedupe_active`: `(dedupe_key)` unique `WHERE dedupe_key IS NOT
+NULL AND status IN ('queued', 'running')`, which makes a second scheduled
+ingest for the same day a no-op), `alerts` (`uq_quant_alerts_open_incident`,
+`(incident_key) WHERE acknowledged_at IS NULL`), `orders`
+(`uq_quant_orders_broker_order_id`) and `fills`
+(`uq_quant_fills_broker_fill_id`), the last two `WHERE ... IS NOT NULL`.
+
+### The `quant_worker` role
+
+The Quant worker connects as `quant_worker`. The matrix is
+`server/db/quant_worker_grants.py` (standard library only); revision
+`c5d6e7f8a9b0` renders its `GRANT` statements from it inside the same
+role-exists `DO` block Hunter uses, so a database without the role migrates
+cleanly and grants nothing. A table a later revision creates is listed in
+`GRANTED_LATER` (`instruments` → `d6e7f8a9b0c1`): `c5d6e7f8a9b0`'s rendering
+leaves it out, because on a fresh database that revision runs before the table
+exists, and the later revision grants it with `table_grant_statements`. The role is created by a DBA, as `hunter_worker` is.
+
+- `USAGE` on `quant`; nothing at all on `public` or `hunter` (`DENIED_SCHEMAS`),
+  `CREATE` nowhere, no default privileges.
+- Read only: `deployment_versions`, `deployment_limits`, `deployment_risk`,
+  `global_limits`, `portfolio_risk_limits`, `risk_budgets`,
+  `capital_movements` (`OWNER_ONLY`).
+- `deployments`: `SELECT`, and `UPDATE` on `status`, `paused_at`, `paused_by`,
+  `pause_reason`, `state`, `updated_at` - never `activation_label` or
+`activation_backtest_run_id`, which are the API's. `controls`: `SELECT`, and `UPDATE` on
+  `kill_switch_engaged`, `engaged_at`, `engaged_by`, `engaged_reason`,
+  `updated_at` - the release columns are not granted.
+- Append-only (`SELECT`, `INSERT`) and append-and-advance (`SELECT`, `INSERT`,
+  column `UPDATE`) as the table above says; `jobs`, `risk_events` and `alerts`
+  take a column-limited `INSERT` (`jobs` without `requested_by`). No column
+  that names an account is writable by the worker on any `quant` table.
+- Never `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER`. `FORBIDDEN` is empty,
+  but every `quant` table must be in exactly one of the granted and forbidden
+  sets, so a new table forces a decision.
+- `ADVISORY_LOCK_KEY` (`0x5155414E54574B52`, "QUANTWKR") is the
+  `pg_try_advisory_lock` key that keeps it to one worker.
+
+**Five triggers bound the values** (PostgreSQL only; SQLSTATE `42501` on
+refusal). Each function is `SECURITY INVOKER`, pins `SET search_path =
+pg_catalog, pg_temp` and is owned by the migration role.
+
+| Trigger (on `quant.…`) | Function | Binds | Allows |
+| :--- | :--- | :--- | :--- |
+| `trg_quant_worker_deployment_guard` on `deployments` (`BEFORE UPDATE`) | `guard_worker_deployment_update` | `quant_worker` only | A status change only to `paused`, only from `shadow` or `paper`, with `paused_by = 'worker'` and `paused_at` set; the pause columns change only in that statement |
+| `trg_quant_worker_controls_guard` on `controls` (`BEFORE UPDATE`) | `guard_worker_controls_update` | `quant_worker` only | Engaging the kill switch (false to true, `engaged_by = 'worker'`, `engaged_at` set); never releasing it, never rewriting an engagement, never touching `released_at` / `released_by` |
+| `trg_quant_worker_alert_guard` on `alerts` (`BEFORE INSERT OR UPDATE`) | `guard_worker_alert_write` | `quant_worker` only | An insert only with `source = 'worker'` and an `incident_key` starting `worker:` (a namespace the API's watcher never uses); an update only of a row whose `source` is `worker`, and never of `source` itself |
+| `trg_quant_deployment_version_immutable` on `deployment_versions` (`BEFORE UPDATE`) | `guard_deployment_version_update` | Every role, the API included | Nothing changes `id`, `deployment_id`, `version`, `params`, `tickers`, `universe` or `config_hash`; `offline_trials` never falls and `hindsight_selected` is never cleared; once set, `preregistration` and `preregistered_at` never change |
+| `trg_quant_deployment_version_retained` on `deployment_versions` (`BEFORE DELETE`) | `guard_deployment_version_delete` | Every role, the API included | Deleting a version only while it has no `preregistration` - so deleting a deployment whose cascade would remove a pre-registered version is refused too |
+
+As with Hunter, a later change to the matrix needs a new revision; SQLite has
+none of the roles or triggers, so there the rules live only in the worker's
+Python. **CI asserts it** in `migration-check`: the job creates
+`quant_worker` before `alembic upgrade head`, asserts 28 tables in `quant` and
+none sharing a name with a `public` or `hunter` table, and runs
+`scripts/check_quant_worker_grants.py`, which reads the privileges back
+against the matrix in both directions (every table in `quant`, `public` and
+`hunter`; no sequence privilege; no default privileges; no superuser and no
+memberships; every trigger present, enabled, `BEFORE ... FOR EACH ROW`, not
+`SECURITY DEFINER`, `search_path` pinned, not owned by the role). It then
+proves behaviour inside one rolled-back transaction under `SET LOCAL ROLE
+quant_worker` - pause and engage succeed; any other status, a release, a write
+to an owner-only table, an alert acknowledgement, a risk decision, a `DELETE`
+and a read of `public` or `hunter` are refused; a pre-registration is
+write-once for the admin role too - and races two connections for the advisory
+lock, expecting exactly one winner.
+
+---
+
 ## Indexes
 
 | Index | Table | Definition | Why |
@@ -586,7 +734,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Forty revisions, a single linear chain, one head (`b4c5d6e7f8a9`). CI asserts exactly one head,
+Forty-two revisions, a single linear chain, one head (`d6e7f8a9b0c1`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -632,7 +780,9 @@ head`).
 | 37 | `e1f2a3b4c5d6` | The [`site_theme_preset`](#site_theme_preset) table, the admin's saved themes, with `uq_site_theme_preset_name_key`, `ck_site_theme_preset_mode` and `created_by` FK → `users.id` `ON DELETE SET NULL`. Expand only - the previous release never reads it; the downgrade drops the table and the saved themes with it |
 | 38 | `f2a3b4c5d6e7` | The [`contact_messages`](#contact_messages) table, the durable contact inbox, with `ix_contact_messages_created_at`. No FK and no grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and the stored messages with them |
 | 39 | `a3b4c5d6e7f8` | The [`user_recovery_codes`](#user_recovery_codes) table, single-use 2FA recovery codes, with `ix_user_recovery_codes_user_id` and `user_id` FK → `users.id` `ON DELETE CASCADE`. No grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and every stored code set with them |
-| 40 | `b4c5d6e7f8a9` | Data only: clears `hunter.profiles.narrative_anchors` on every profile that is not the owner's (ADMIN_EMAIL / OWNER_EMAIL / default, verified) and still holds exactly the pillars `d0e1f2a3b4c5` seeded; anchors a user wrote stay. The column stays nullable, so the previous release runs against it; the downgrade restores nothing (head) |
+| 40 | `b4c5d6e7f8a9` | Data only: clears `hunter.profiles.narrative_anchors` on every profile that is not the owner's (ADMIN_EMAIL / OWNER_EMAIL / default, verified) and still holds exactly the pillars `d0e1f2a3b4c5` seeded; anchors a user wrote stay. The column stays nullable, so the previous release runs against it; the downgrade restores nothing |
+| 41 | `c5d6e7f8a9b0` | Quant (ADR-035): the [`quant` schema](#the-quant-schema) and its 27 tables, the seeded `controls` row, and on PostgreSQL the five guard and integrity triggers and the [`quant_worker` grants](#the-quant_worker-role) in a role-exists `DO` block. CI also asserts they landed in `quant` (27 then, 28 with `d6e7f8a9b0c1`) and none shares a name with a `public` or `hunter` table. Every table is new, so the previous release runs against it; the downgrade revokes, drops the triggers, the tables and the schema, without `CASCADE` |
+| 42 | `d6e7f8a9b0c1` | Quant PR 3 (R80, R82): the [`instruments`](#the-quant-schema) table and the `quant_worker` grant on it (SELECT, INSERT, column UPDATE; rendered from `quant_worker_grants` in the role-exists block); `deployments.activation_label` (with `ck_quant_deployments_activation_label`) and `activation_backtest_run_id` (`fk_quant_deployments_activation_backtest_run_id`, `SET NULL`), outside the worker's grant; `deployment_risk.daily_loss_pct` server default `0.05`, stored negatives flipped. Expand-only. The downgrade revokes, drops what it added, restores `-0.05` and flips positives back (head) |
 
 ---
 
@@ -699,10 +849,16 @@ The `hunter` schema needs one more: SQLite has no schemas, so the test engine
 maps `hunter` onto the main database with
 `execution_options(schema_translate_map={"hunter": None})` - DDL and queries
 alike. A PostgreSQL test run (`TEST_DATABASE_URL`) keeps the schema and creates
-it first. `alembic/env.py` compares the default schema and `hunter` and ignores
+it first. `alembic/env.py` compares the default schema, `hunter` and `quant` and ignores
 any other (`include_schemas=True` with `server/db/schemas.py::include_name`).
 The `hunter_worker` grants and guard triggers are PostgreSQL-only: revisions
 `q0f1a2b3c4d5`, `r1a2b3c4d5e6` and `s2b3c4d5e6f7` skip them on any other dialect.
+The `quant` schema is mapped the same way (`schema_translate_map={"hunter":
+None, "quant": None}`; `QUANT_SCHEMA` is in `MANAGED_SCHEMAS`), and revision `c5d6e7f8a9b0` skips its
+triggers and `quant_worker` grants off PostgreSQL. `JSONType` (JSON, `JSONB` on
+PostgreSQL, `none_as_null=True`) lives in `server/db/types.py` for both
+schemas; `server/models/hunter/_base.py` re-exports it, and the move changed no
+DDL.
 
 Note the asymmetry this creates: the pytest suite builds its schema with
 `Base.metadata.create_all`, so **migrations are never executed by any test**.

@@ -85,7 +85,7 @@ for the whole site rather than one per client.
 | Budget | Paths | Limit | Configurable |
 | :--- | :--- | :--- | :--- |
 | Chat | `/chat`, `/chat/`, `/chat/stream`, `/chat/summarize` | `CHAT_RATE_LIMIT_PER_MINUTE` (default **60/min**) | yes |
-| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/2fa/recovery-codes`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up` | **5/min** | no (hardcoded) |
+| Auth | `/auth/login`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/2fa/verify`, `/auth/magic-link/request`, `/auth/resend-verification`, `/auth/verify-email`, `/auth/2fa/enable`, `/auth/2fa/disable`, `/auth/2fa/recovery-codes`, `/auth/change-password`, `/auth/delete-account`, `/auth/account`, `/auth/username`, `/hunter/step-up`, `/quant/step-up` | **5/min** | no (hardcoded) |
 | Username check | `/auth/username-available` | **20/min** | no (hardcoded) |
 | Contact | `/contact`, `/contact/` | `CONTACT_RATE_LIMIT_PER_HOUR` (default **5/hour**) | yes |
 | Admin logs | `/admin/logs`, `/admin/logs/` | **120/min** (`ADMIN_LOGS_RATE_LIMIT_PER_MINUTE`), outside the general bucket | no (hardcoded) |
@@ -1540,6 +1540,104 @@ own failure reasons, `confirmation_missing` among them; the page's label map is
 
 ---
 
+## Quant 🔒
+
+Quant is the admin's research and paper-trading desk (ADR-035): a separate
+page, `/quant.html`, over one router, `server/routes/quant_routes.py`, whose
+handlers are thin and whose work is in `server/services/quant/`. Its tables
+live in the `quant` schema (`docs/DATABASE.md`) and its threat model is the
+"Quant" section of `docs/SECURITY.md`. `server/schemas/quant.py` is the wire
+contract. The API never runs a backtest and never reads market data: it queues
+`quant.jobs` rows the Quant worker drains, and reads what the worker writes
+(`instruments`, `backtest_runs`, `data_snapshots`, heartbeats, alerts, and the
+trading cycle's orders, fills, NAVs and risk events). It never talks to the
+broker; its one Quant background task, the alert watcher, emails the owner
+what the worker raises (`docs/BACKEND.md`).
+
+**Gate.** Two router-level dependencies, in this order:
+`quant_enabled`, which answers **404 `not_found`** on every route while
+`QUANT_ENABLED` is off - before any auth is consulted - and then
+`require_admin`, so every route, including one added later, is admin-only:
+anonymous → 401, a regular user **and a delegated superuser** → 403, the
+configured admin → 2xx. The role is read from the live row on every request
+(ADR-026). `tests/backend/quant/test_quant_routes.py` enumerates every
+`/api/quant` path from the OpenAPI schema, so a route without the gate fails CI.
+Error `detail`s are bare reason codes, as Hunter's, except ticker validation,
+whose 422 `detail` is `{"code": "ticker_validation_failed", "issues":
+[TickerIssue…]}`. A field error is Pydantic's list with no input echoed.
+Every write commits one `audit_events` row named `quant.<action>`, carrying
+ids only.
+
+**Step-up.** The rule is risk: anything that raises it needs a grant, anything
+that lowers it never does. A grant comes from `POST /quant/step-up` (or
+`POST /hunter/step-up`: both mark the same session row, so a grant from either
+page is spendable by either, and each spend consumes it), no older than
+`HUNTER_STEP_UP_MAX_AGE_SECONDS`. Without one → 403 `step_up_required`.
+`/activate` always needs one and takes it as a dependency
+(`require_step_up("quant_activate", gate=require_admin)`), so it is spent before
+the readiness checks - the page offers Activate only when
+`readiness.activate` is empty. Every **conditional** step-up is decided by the
+service against the stored row (or, with none, the §10 defaults and the C2
+table in `server/quant_worker/alloc/policy.py`), and spent **after** validation
+and readiness and just before the write, so a refused request costs no grant.
+
+| Route | Body → response | Step-up | Refusals |
+| :--- | :--- | :--- | :--- |
+| `POST /quant/step-up` | `StepUpIn` → `StepUpOut` | — · **auth budget** | Hunter's: 400 wrong password or code, `code_required`; 403 `totp_required_for_step_up`, `step_up_required` (no live session). Audited `quant.step_up.granted`; lockout entries tagged `quant_step_up` |
+| `GET /quant/catalog` | → `CatalogOut` | — | The six templates, their parameter JSON Schemas and defaults, universe kinds and bounds, optional rules, pre-registration rules |
+| `GET /quant/presets` | → `PresetsOut` | — | The frozen universes: `multi_asset_20`, `sector_spdrs_11`, `us_stocks_rule` (created 2026-11-30) |
+| `GET /quant/tickers/search?q=&template=` | → `TickerSearchOut` | — | ≤ 20 results from `quant.instruments`, exact match first; `Cache-Control: private, max-age=3600`. 422 for a `q` outside 1–16 characters of `[A-Za-z0-9.-]` |
+| `POST /quant/tickers/validate` | `TickerValidateIn` → `TickerValidateOut` | — | `valid`, the normalised tickers, the resolved asset classes and the `issues` (rules below) |
+| `GET /quant/deployments` | → `DeploymentsOut` | — | |
+| `POST /quant/deployments` → 201 | `DeploymentCreate` → `DeploymentOut` | — | 409 `name_taken`; 422 `preset_not_for_template`, `ticker_validation_failed`, parameter errors |
+| `GET /quant/deployments/{id}` | → `DeploymentOut` | — | 404 `not_found` |
+| `PATCH /quant/deployments/{id}` | `DeploymentPatch` → `DeploymentOut` | — | 409 `name_taken`, `deployment_stopped`; 422 as create. Editing params, universe or `offline_trials` writes version n+1 only when the canonical config or `offline_trials` changed |
+| `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked` |
+| `PUT /quant/deployments/{id}/limits` | `DollarLimitsIn` → `DeploymentOut` | **Conditional:** any value above the stored row (the first set is free) | 422 `order_above_daily`, `position_above_capital`, `above_global_limit` |
+| `PUT /quant/deployments/{id}/risk` | `RiskThresholdsIn` → `DeploymentOut` | **Conditional:** any loosening against the stored row, else the §10 defaults | 422 field bounds. `daily_loss_pct` is a positive magnitude (default 0.05) |
+| `POST /quant/deployments/{id}/shadow` | → `DeploymentOut` | — | 409 the first readiness code |
+| `POST /quant/deployments/{id}/activate` | → `DeploymentOut` | **Always** | 409 the first readiness code. Stores the run's verdict as `activation_label` (shown, not gated), sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation |
+| `POST /quant/deployments/{id}/pause` | `PauseIn` (optional) → `DeploymentOut` | — | 409 `invalid_status` (only `shadow` or `paper`) |
+| `POST /quant/deployments/{id}/stop` | `StopIn` → `DeploymentOut` | **Conditional:** `mode = "liquidate"` with `immediate = true` | 409 `invalid_status`; 422 `immediate_needs_liquidate`. Writes `state.stop = {immediate}` |
+| `GET` · `PUT /quant/limits` | `GlobalLimitsIn` → `GlobalLimitsOut` | **Conditional** (PUT): any value above the stored row (the first set is free) | |
+| `GET` · `PUT /quant/portfolio-limits` | `PortfolioLimitsIn` → `PortfolioLimitsOut` | **Conditional** (PUT): any value looser than the stored one, a move back toward C2 included | 422 `looser_than_default` (the C2 values are ceilings), `soft_looser_than_hard`, `unknown_limit`, `duplicate_limit`, a `max` limit ≤ 0 or a `loss` limit ≥ 0. A level sent as NULL means its C2 value; a key back at C2 drops its row |
+| `GET` · `PUT /quant/budgets` | `BudgetsIn` → `BudgetsOut` | **Conditional** (PUT): anything but lowering an existing `budget_vol` with the cluster unchanged | 404 an unknown deployment; 422 repeated deployment ids |
+| `GET` · `POST /quant/kill-switch` | `KillSwitchIn` → `ControlsOut` | **Conditional** (POST): a release (engaged → off). Engaging is free | |
+| `POST /quant/backtests` → 202 | `BacktestRequest` → `JobsOut` | — | 409 `preregistration_missing`; 422 `combined_needs_two`. Modes `single`, `walk_forward`, `combined`; one active job per dedupe key, so asking again returns the queued one |
+| `GET /quant/backtests?deployment_id=&limit=` | → `BacktestsOut` | — | `limit` 1–200, default 50 |
+| `GET /quant/backtests/{id}` | → `BacktestOut` | — | 404. `metrics`, `weekly_series`, `gate_results`, `sensitivity` and `diagnostics` passed through as the worker stored them; any may be NULL |
+| `POST /quant/backtests/{id}/holdout` → 202 | → `JobOut` | — | 409 `holdout_done`, `holdout_queued`, `backtest_not_succeeded`, `not_current_version` (a combined run included) |
+| `GET /quant/jobs/{id}` | → `JobOut` | — | 404. A failed job's `error` is the worker's fixed sentence, cut to 500 characters |
+| `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment |
+| `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The worker's trading cycle fills the ledgers: a shadow deployment writes NAV rows only, a paper one also orders, fills and sub-ledger positions, and the tables stay empty while no deployment is running |
+| `GET /quant/alerts?state=open\|all` · `POST /quant/alerts/{id}/ack` | → `AlertsOut`; `AlertAckIn` (optional) → `AlertOut` | — | 409 `already_acknowledged` |
+
+**Readiness.** `DeploymentOut.readiness.shadow` and `.activate` list the
+blocking codes, and `/shadow` and `/activate` refuse with the first.
+Both: `invalid_status`, `preregistration_missing`, `backtest_missing` (no
+succeeded run of the current version's exact `config_hash` on a passed
+snapshot). `/activate` only, in this order: `paper_trading_disabled`
+(`QUANT_PAPER_TRADING_ENABLED` off), `kill_switch_engaged`,
+`validation_pending` (the run's verdict is NULL: the sensitivity grid has not
+finished), `limits_missing` (no dollar-limit row, or zero capital),
+`global_limits_missing`, `capital_unavailable` (the paper book's allocated
+capital - `paper`, or `paused` with `mode = paper` - plus this one's exceeds
+`total_capital_cap`) and `max_active_deployments`. `/shadow` is allowed from
+draft, a paused shadow deployment, or shadow on an older version; `/activate`
+from draft, shadow, paused, or paper on an older version. `stage` reads
+`backtested` for a draft whose current version has a ready run.
+
+**Ticker rules** (`TickerIssue.code`). Refused per ticker: `duplicate_ticker`,
+`unknown_ticker`, `delisted`, `insufficient_history` (fewer sessions than the
+template's warm-up), `etf_too_new` (a fund with < 252 sessions),
+`etf_illiquid` (a fund whose 63-session median dollar volume is under $5M or
+unknown), `leveraged_or_inverse` and `cash_like` (curated, **not exhaustive**
+lists - `server/services/quant/instruments_catalog.py`), `alpaca_not_tradable`.
+Warned: `alpaca_not_fractionable`, `alpaca_unchecked` (NULL until the worker's
+broker client records Alpaca's flags, `broker/assets.py`), `asset_class_assumed`. Refused per list:
+`list_not_allowed`, `list_too_short`, `list_too_long`. A symbol held by several
+permatickers resolves to the listed one, else the latest delisted.
+
 ## Contact endpoint
 
 ### `POST /contact` · `POST /contact/` → 200
@@ -1654,11 +1752,12 @@ endpoint in the left column exists on the backend.
 | `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
 | `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
-| `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`) |
+| `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`). `/quant.html` loads the site theme too |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
 | `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
 | `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
+| `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin only. The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |

@@ -151,6 +151,16 @@ describe('Hunter page gate (R26)', () => {
       assert.deepEqual([...hunterCalls()].sort(), ['/api/hunter/applications', '/api/hunter/follow-ups', '/api/hunter/setup', '/api/hunter/suggestions']);
       assert.match($('hunter-role-badge').textContent, role === 'admin' ? /Admin/ : /Superuser/);
       assert.equal($('nav-hunter-btn').getAttribute('aria-current'), 'page');
+      // R83: Quant is the admin's alone, right after Hunter.
+      const quant = $('nav-quant-btn');
+      if (role === 'admin') {
+        assert.ok(quant, 'the admin must see the Quant link');
+        assert.equal(quant.getAttribute('href'), '/quant.html');
+        assert.equal(quant.textContent.trim(), 'Quant');
+        assert.equal(quant.previousElementSibling.id, 'nav-hunter-btn');
+      } else {
+        assert.equal(quant, null, 'a superuser must not see the Quant link');
+      }
     });
   }
 

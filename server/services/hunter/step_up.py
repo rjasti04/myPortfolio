@@ -58,7 +58,14 @@ async def _live_session(db: AsyncSession, user: User, sid: Optional[str], now) -
 
 
 async def grant_step_up(
-    db: AsyncSession, user: User, data: StepUpIn, sid: Optional[str], request: Optional[Request] = None
+    db: AsyncSession,
+    user: User,
+    data: StepUpIn,
+    sid: Optional[str],
+    request: Optional[Request] = None,
+    *,
+    audit_event: str = "hunter.step_up.granted",
+    attempt_tag: str = "hunter_step_up",
 ) -> StepUpOut:
     """Re-check the password (and TOTP) and mark the caller's session.
 
@@ -66,22 +73,26 @@ async def grant_step_up(
     (`auth_service.check_current_password`, `reserve_attempt`), and on the
     strict per-IP auth budget (`AUTH_RATE_LIMITED_PATHS`), so the step-up is
     not a cheaper place to guess a password than the login form.
+
+    `audit_event` and `attempt_tag` name the caller in the audit trail and the
+    lockout log; Hunter keeps the defaults, Quant passes its own (ADR-035, A7).
+    The grant itself is one per session either way.
     """
     now = utcnow()
     session_row = await _live_session(db, user, sid, now)
-    await auth_service.check_current_password(db, user, data.password, now, "hunter_step_up")
+    await auth_service.check_current_password(db, user, data.password, now, attempt_tag)
 
     if not user.is_totp_enabled:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="totp_required_for_step_up")
     if not data.code:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="code_required")
     if not await auth_service.reserve_attempt(
-        db, user, auth_service.CODE_TALLY, now, "hunter_step_up_rejected_code_locked"
+        db, user, auth_service.CODE_TALLY, now, f"{attempt_tag}_rejected_code_locked"
     ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=auth_service.CODE_LOCKED_DETAIL)
     if not await auth_service.consume_totp(db, user, data.code):
         auth_service.record_failure(
-            db, user, auth_service.CODE_TALLY, now, "account_locked_due_to_failed_hunter_step_up"
+            db, user, auth_service.CODE_TALLY, now, f"account_locked_due_to_failed_{attempt_tag}"
         )
         await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid 2FA code")
@@ -96,7 +107,7 @@ async def grant_step_up(
     if granted.rowcount != 1:
         await db.commit()
         raise _step_up_required()
-    write_audit(db, user.id, "hunter.step_up.granted", request)
+    write_audit(db, user.id, audit_event, request)
     await db.commit()
     return StepUpOut(
         step_up_expires_at=now + timedelta(seconds=HUNTER_STEP_UP_MAX_AGE_SECONDS),
@@ -129,13 +140,17 @@ async def spend_step_up(db: AsyncSession, user: User, sid: Optional[str]) -> Non
     await db.commit()
 
 
-def require_step_up(action: str):
+def require_step_up(action: str, gate=require_superuser):
     """Dependency for a route that always needs a fresh step-up; spends the
     grant through `spend_step_up`. A route that needs one only for some
-    requests calls `spend_step_up` itself."""
+    requests calls `spend_step_up` itself.
+
+    `gate` is the role dependency the caller must pass first: Hunter's
+    `require_superuser` by default, `require_admin` for Quant (R45), so a
+    superuser holding a grant still cannot spend it on an admin-only action."""
 
     async def dependency(
-        user: User = Depends(require_superuser),
+        user: User = Depends(gate),
         sid: Optional[str] = Depends(get_current_session_jti),
         db: AsyncSession = Depends(get_db),
     ) -> User:

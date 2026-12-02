@@ -53,6 +53,8 @@ AUTH_RATE_LIMITED_PATHS = frozenset({
     # Hunter's step-up re-checks the password and TOTP before a vault reveal,
     # export or forget - the same guessing surface as the routes above.
     "/hunter/step-up",
+    # Quant's step-up (ADR-035) runs the same password-and-TOTP re-check.
+    "/quant/step-up",
 })
 
 # Dedicated sliding-window limit for live username availability queries (~20/min/IP).

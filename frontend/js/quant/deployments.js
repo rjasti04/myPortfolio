@@ -1,0 +1,396 @@
+/**
+ * The Deployments tab: the list (`GET /quant/deployments`) and one
+ * deployment's detail (`GET /quant/deployments/{id}`) - its current version
+ * (parameters with the changed ones marked, optional rules, tickers,
+ * pre-registration), its dollar limits, risk thresholds, budget, readiness,
+ * latest backtest and holdout - with the lifecycle actions: pause, stop and
+ * hold, stop and liquidate, liquidate now (step-up), shadow and activate on
+ * paper (step-up). Each action asks first; each refusal is a sentence.
+ *
+ * The contract lists no endpoint for a deployment's older versions, so the
+ * detail shows the current version and the number of the one running.
+ */
+
+import { dataTable } from "../admin-ui.js";
+import { confirmAction } from "../confirm-dialog.js";
+import { READINESS, describe, send } from "./api.js";
+import { withStepUp } from "./step-up.js";
+import { holdoutFacts, metricFacts, preregistrationFacts } from "./validation.js";
+import {
+  announce,
+  badge,
+  busy,
+  button,
+  card,
+  el,
+  emptyState,
+  facts,
+  failure,
+  field,
+  fmtMoney,
+  fmtNum,
+  fmtPct,
+  formatDate,
+  hindsightBadge,
+  humanize,
+  input,
+  keyValue,
+  loading,
+  message,
+  sentenceList,
+  stageBadge,
+  verdictBadge,
+} from "./dom.js";
+
+const show = (value) => (value === null || value === undefined ? "Off" : String(value));
+
+export function createDeployments(panel, ctx) {
+  let seq = 0;
+  let selected = null;
+  const listHost = el("div", "quant-dep-list");
+  const detailHost = el("div", "quant-dep-detail");
+
+  const live = (mine) => mine === seq && ctx.current();
+
+  function refuse(slot, result) {
+    if (ctx.isDenied(result)) return ctx.onDenied();
+    slot.replaceChildren(message(describe(result), "error"));
+    return undefined;
+  }
+
+  function versionCard(dep) {
+    const version = dep.current_version || {};
+    const { node, body } = card({ title: `Version ${version.version ?? "?"}`, iconName: "file-lines", meta: dep.active_version ? `running v${dep.active_version}` : "not running" });
+    const changed = new Set(version.changed_from_default || []);
+    const rows = Object.entries(version.params || {}).map(([key, value]) => ({ key, value }));
+    body.appendChild(
+      rows.length
+        ? dataTable({
+            caption: "Parameters",
+            columns: [
+              { key: "key", label: "Parameter" },
+              { key: "value", label: "Value" },
+              { key: "changed", label: "From default" },
+            ],
+            rows,
+            cell: (row, column) => {
+              if (column.key === "key") return row.key;
+              if (column.key === "value") return typeof row.value === "object" ? JSON.stringify(row.value) : String(row.value);
+              return changed.has(row.key) ? badge("Changed", "warn", "pen") : "Default";
+            },
+          })
+        : emptyState("No parameters.")
+    );
+    body.appendChild(
+      facts([
+        ["Optional rules on", version.enabled_optional_rules?.length ? version.enabled_optional_rules.join(", ") : "None"],
+        ["Tickers", version.tickers?.length ? version.tickers.join(" ") : "Built by rule"],
+        ["Offline trials", fmtNum(version.offline_trials, 0)],
+        ["Config hash", version.config_hash ? String(version.config_hash).slice(0, 16) : "—"],
+        ["Created", formatDate(version.created_at)],
+      ])
+    );
+    if (version.hindsight_selected) body.appendChild(hindsightBadge());
+    const universe = el("details", "quant-diagnostics");
+    universe.appendChild(el("summary", "", "Universe as stored"));
+    universe.appendChild(keyValue(version.universe || {}));
+    body.appendChild(universe);
+    body.appendChild(el("h4", "quant-subtitle", "Pre-registration"));
+    body.appendChild(preregistrationFacts(version.preregistration));
+    return node;
+  }
+
+  function limitsCard(dep) {
+    const { node, body } = card({ title: "Limits and thresholds", iconName: "sliders" });
+    const limits = dep.limits;
+    body.appendChild(
+      limits
+        ? facts([
+            ["Allocated capital", fmtMoney(limits.allocated_capital)],
+            ["Max per order", fmtMoney(limits.max_order_notional)],
+            ["Max per day", fmtMoney(limits.max_daily_notional)],
+            ["Max per position", fmtMoney(limits.max_position_notional)],
+          ])
+        : emptyState("Dollar limits are not set.")
+    );
+    const risk = dep.risk || {};
+    body.appendChild(el("h4", "quant-subtitle", risk.is_default ? "Risk thresholds (the §10 defaults)" : "Risk thresholds"));
+    body.appendChild(
+      facts([
+        ["Stop-loss", risk.stop_loss_pct === null || risk.stop_loss_pct === undefined ? "Off" : fmtPct(risk.stop_loss_pct)],
+        ["Trailing stop", risk.trailing_stop_kind ? `${humanize(risk.trailing_stop_kind)} ${show(risk.trailing_stop_value)}` : "Off"],
+        ["Re-entry cooldown", `${show(risk.reentry_cooldown_sessions)} sessions`],
+        ["Cooldown after a losing stop", `${show(risk.losing_stop_cooldown_sessions)} sessions`],
+        ["Stops checked at", humanize(risk.stop_check)],
+        ["Drawdown ladder", risk.drawdown_ladder ? "On" : "Off"],
+        ["Active breakdown", risk.active_breakdown ? `On, ${show(risk.breakdown_multiple)}×` : "Off"],
+        ["Daily loss limit", risk.daily_loss_pct === null || risk.daily_loss_pct === undefined ? "Off" : fmtPct(risk.daily_loss_pct)],
+        ["Volatility breach", show(risk.vol_breach_multiple)],
+      ])
+    );
+    const budget = dep.budget || {};
+    body.appendChild(el("h4", "quant-subtitle", "Risk budget"));
+    body.appendChild(
+      facts([
+        ["Budget", budget.is_default ? "Equal per cluster (default)" : fmtPct(budget.budget_vol)],
+        ["Cluster", budget.cluster_override || "The worker's"],
+        ["Ramp", dep.ramp ? `${fmtPct(dep.ramp.fraction, 0)} since ${dep.ramp.started_on}` : "Not started"],
+      ])
+    );
+    return node;
+  }
+
+  function readinessCard(dep) {
+    const { node, body } = card({ title: "Readiness", iconName: "circle-check" });
+    for (const [key, label] of [
+      ["shadow", "To start in shadow"],
+      ["activate", "To activate on paper"],
+    ]) {
+      body.appendChild(el("p", "quant-label", label));
+      const codes = dep.readiness?.[key] || [];
+      if (!codes.length) {
+        body.appendChild(badge("Ready", "ok", "circle-check"));
+      } else {
+        const list = sentenceList(codes.map((code) => READINESS[code] || humanize(code)));
+        list.id = `quant-detail-ready-${key}`;
+        body.appendChild(list);
+      }
+    }
+    return node;
+  }
+
+  function researchCard(dep) {
+    const { node, body } = card({ title: "Latest backtest and holdout", iconName: "diagram-project" });
+    const run = dep.latest_backtest;
+    if (!run) {
+      body.appendChild(emptyState("No backtest of the current version yet."));
+    } else {
+      const labels = el("div", "quant-badges");
+      labels.append(verdictBadge(run.verdict, "Verdict"), badge(`Sensitivity: ${humanize(run.sensitivity_status)}`, "muted", "sliders"));
+      body.appendChild(labels);
+      body.appendChild(metricFacts(run.metrics));
+      const open = button("Open the validation report", { iconName: "circle-check" });
+      open.addEventListener("click", () => ctx.openRun(run.id));
+      body.appendChild(open);
+    }
+    body.appendChild(el("h4", "quant-subtitle", "Holdout"));
+    body.appendChild(holdoutFacts(dep.holdout));
+    return node;
+  }
+
+  function actionsCard(dep) {
+    const { node, body } = card({ title: "Lifecycle", iconName: "gear" });
+    const slot = el("div", "quant-msg-slot");
+    if (dep.stage === "stopped") {
+      body.appendChild(message(`Stopped ${formatDate(dep.stopped_at)} (${humanize(dep.stop_mode)}). A stopped deployment cannot be restarted.`, "info"));
+      return node;
+    }
+    const id = encodeURIComponent(dep.id);
+    const act = async (btn, { path, json, step = false, confirm = null, done }) => {
+      if (confirm && !(await confirmAction(confirm))) return;
+      const mine = seq;
+      const request = () => send(`/deployments/${id}/${path}`, { method: "POST", json });
+      const result = await busy(btn, () => (step ? withStepUp(ctx.user(), request, { current: () => live(mine) }) : request()));
+      if (!live(mine) || !result) return;
+      if (!result.ok) return refuse(slot, result);
+      announce(done);
+      ctx.invalidate?.("overview");
+      showDetail(result.data, mine);
+      loadList(mine);
+    };
+    const row = el("div", "quant-actions");
+    if (["draft", "backtested"].includes(dep.stage)) {
+      const wizard = button("Continue in the wizard", { variant: "primary", iconName: "wand-magic-sparkles" });
+      wizard.addEventListener("click", () => ctx.resumeWizard(dep.id));
+      row.appendChild(wizard);
+    }
+    const shadow = button("Start in shadow", { iconName: "eye" });
+    shadow.addEventListener("click", () => act(shadow, { path: "shadow", done: `${dep.name} is running in shadow.` }));
+    const activate = button("Activate on paper", { variant: "primary", iconName: "paper-plane", note: "Needs re-authentication" });
+    activate.addEventListener("click", () => act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` }));
+    // Enabled only when nothing blocks it (amendment A11): `/activate` spends
+    // the step-up grant before its readiness checks. A blocked button points
+    // at the Readiness card's sentences; every showDetail() re-evaluates.
+    for (const [key, btn] of [
+      ["shadow", shadow],
+      ["activate", activate],
+    ]) {
+      if ((dep.readiness?.[key] || []).length > 0) {
+        btn.disabled = true;
+        btn.setAttribute("aria-describedby", `quant-detail-ready-${key}`);
+      }
+    }
+    row.append(shadow, activate);
+    body.appendChild(row);
+
+    const reason = input("text", { name: "reason", maxLength: 500, autocomplete: "off" });
+    const pause = button("Pause", { iconName: "pause" });
+    pause.addEventListener("click", () =>
+      act(pause, {
+        path: "pause",
+        json: reason.value.trim() ? { reason: reason.value.trim() } : {},
+        confirm: { title: `Pause ${dep.name}?`, body: "It stops trading and keeps its positions until it is resumed.", confirmLabel: "Pause", destructive: false },
+        done: `${dep.name} paused.`,
+      })
+    );
+    const pauseRow = el("div", "quant-field-row");
+    pauseRow.append(field("Pause reason (optional)", reason), pause);
+    body.appendChild(pauseRow);
+
+    const stops = el("div", "quant-actions");
+    const hold = button("Stop and hold", { variant: "danger", iconName: "stop-circle" });
+    hold.addEventListener("click", () =>
+      act(hold, {
+        path: "stop",
+        json: { mode: "hold" },
+        confirm: { title: `Stop ${dep.name} and hold?`, body: "It stops for good and keeps its positions. This cannot be undone.", confirmLabel: "Stop and hold" },
+        done: `${dep.name} stopped; positions held.`,
+      })
+    );
+    const liquidate = button("Stop and liquidate", { variant: "danger", iconName: "stop-circle" });
+    liquidate.addEventListener("click", () =>
+      act(liquidate, {
+        path: "stop",
+        json: { mode: "liquidate" },
+        confirm: {
+          title: `Stop ${dep.name} and liquidate?`,
+          body: "It stops for good and sells its positions within the dollar caps. This cannot be undone.",
+          confirmLabel: "Stop and liquidate",
+        },
+        done: `${dep.name} stopped; liquidating.`,
+      })
+    );
+    const now = button("Liquidate now", { variant: "danger", iconName: "triangle-exclamation", note: "Needs re-authentication" });
+    now.addEventListener("click", () =>
+      act(now, {
+        path: "stop",
+        json: { mode: "liquidate", immediate: true },
+        step: true,
+        confirm: {
+          title: `Liquidate ${dep.name} now?`,
+          body: "It stops for good and sells everything at once, outside the dollar caps. This cannot be undone.",
+          confirmLabel: "Liquidate now",
+        },
+        done: `${dep.name} stopped; liquidating now.`,
+      })
+    );
+    stops.append(hold, liquidate, now);
+    body.append(stops, slot);
+    return node;
+  }
+
+  function showDetail(dep, mine) {
+    if (!live(mine)) return;
+    selected = dep.id;
+    const head = el("div", "quant-report-head");
+    const title = el("h3", "quant-report-title", dep.name);
+    title.tabIndex = -1;
+    head.appendChild(title);
+    const labels = el("div", "quant-badges");
+    labels.append(stageBadge(dep.stage), verdictBadge(dep.activation_label, "At activation"));
+    if (dep.current_version?.hindsight_selected) labels.appendChild(hindsightBadge());
+    head.appendChild(labels);
+    head.appendChild(
+      facts([
+        ["Template", `${dep.template_label} · ${humanize(dep.template)} (${humanize(dep.family)})`],
+        ["Schedule", humanize(dep.schedule)],
+        ["Mode", humanize(dep.mode)],
+        ["Universe", dep.universe_kind === "preset" ? `Preset ${dep.universe_preset}` : "Custom list"],
+        ["Activated", dep.activated_at ? formatDate(dep.activated_at) : "Never"],
+        ["Paused", dep.paused_at ? `${formatDate(dep.paused_at)} by ${humanize(dep.paused_by)}${dep.pause_reason ? `: ${dep.pause_reason}` : ""}` : "No"],
+      ])
+    );
+    const close = button("Back to the list", { iconName: "chevron-left" });
+    close.addEventListener("click", () => {
+      selected = null;
+      detailHost.replaceChildren();
+      listHost.querySelector("button")?.focus();
+    });
+    const grid = el("div", "quant-detail-grid");
+    grid.append(actionsCard(dep), readinessCard(dep), versionCard(dep), limitsCard(dep), researchCard(dep));
+    detailHost.replaceChildren(close, head, grid);
+    return title;
+  }
+
+  async function openDetail(id) {
+    const mine = seq;
+    detailHost.replaceChildren(loading("Loading the deployment…"));
+    const result = await send(`/deployments/${encodeURIComponent(id)}`);
+    if (!live(mine)) return;
+    if (!result.ok) {
+      if (ctx.isDenied(result)) return ctx.onDenied();
+      detailHost.replaceChildren(failure(describe(result), () => openDetail(id)));
+      return;
+    }
+    showDetail(result.data, mine)?.focus();
+  }
+
+  async function loadList(mine = seq) {
+    const result = await send("/deployments");
+    if (!live(mine)) return;
+    if (!result.ok) {
+      if (ctx.isDenied(result)) return ctx.onDenied();
+      listHost.replaceChildren(failure(describe(result), () => loadList(seq)));
+      return;
+    }
+    const rows = result.data?.deployments || [];
+    if (!rows.length) {
+      listHost.replaceChildren(emptyState("No deployments yet. Start one in the New deployment tab."));
+      return;
+    }
+    // In a card, as the admin dashboard's tables are, not on the backdrop.
+    const { node, body } = card({ title: "All deployments", iconName: "layer-group", meta: String(rows.length), className: "admin-card--table" });
+    listHost.replaceChildren(node);
+    body.appendChild(
+      dataTable({
+        caption: "Deployments",
+        columns: [
+          { key: "name", label: "Name" },
+          { key: "template", label: "Template" },
+          { key: "stage", label: "Stage" },
+          { key: "verdict", label: "Latest verdict" },
+          { key: "capital", label: "Capital", align: "end" },
+          { key: "open", label: "Detail" },
+        ],
+        rows,
+        rowKey: (row) => row.id,
+        cell: (row, column) => {
+          if (column.key === "name") {
+            const wrap = el("span", "quant-inline");
+            wrap.append(el("span", "", row.name));
+            if (row.hindsight_selected) wrap.append(" ", hindsightBadge());
+            return wrap;
+          }
+          if (column.key === "template") return `${row.template_label} · v${row.current_version}`;
+          if (column.key === "stage") return stageBadge(row.stage);
+          if (column.key === "verdict") return verdictBadge(row.latest_verdict);
+          if (column.key === "capital") return row.allocated_capital ? fmtMoney(row.allocated_capital) : "—";
+          const open = button("Open", { iconName: "chevron-right", label: `Open ${row.name}` });
+          open.addEventListener("click", () => openDetail(row.id));
+          return open;
+        },
+      })
+    );
+  }
+
+  async function load() {
+    const mine = ++seq;
+    panel.replaceChildren(detailHost, listHost);
+    listHost.replaceChildren(loading());
+    const wanted = ctx.takeDeployment?.() || selected;
+    await loadList(mine);
+    if (wanted && live(mine)) openDetail(wanted);
+    else detailHost.replaceChildren();
+  }
+
+  return {
+    load,
+    clear() {
+      seq += 1;
+      selected = null;
+      listHost.replaceChildren();
+      detailHost.replaceChildren();
+      panel.replaceChildren();
+    },
+  };
+}

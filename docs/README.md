@@ -19,6 +19,7 @@ Reference documentation for `rjWebApp`. Start with the root
 | [`SECURITY.md`](SECURITY.md) | The auth model, capability tokens, rate limits, CSP, or the pre-merge checklist |
 | [`OPERATIONS.md`](OPERATIONS.md) | Build, CI/CD, deploy, rollback, monitoring, or the runbook |
 | [`TESTING.md`](TESTING.md) | What each suite covers, how to run it, and what is deliberately untested |
+| [`QUANT.md`](QUANT.md) | How Quant's six strategy templates work, with worked examples, and how to configure, validate and run a deployment |
 | [`ADR.md`](ADR.md) | Why a decision was made, and whether it still holds |
 | [`ECC.md`](ECC.md) | What of Everything Claude Code is vendored into `.claude/`, what was refused, and how to upgrade or remove it |
 | [`COMMANDS.md`](COMMANDS.md) | Local commands cheat sheet: launching services, frontend, migrations, Faker data seeding, and quality gates |
@@ -40,6 +41,7 @@ this repository, including context-efficient navigation of the large files.
 | Add a config value | [`CONFIGURATION.md`](CONFIGURATION.md) and `.env.example` |
 | Add a dependency | [`OPERATIONS.md`](OPERATIONS.md#manual-procedures) — regenerate **both** locks |
 | Diagnose a failing deploy | [`OPERATIONS.md`](OPERATIONS.md#runbook) |
+| Configure or reason about a Quant strategy | [`QUANT.md`](QUANT.md) → [`API.md`](API.md#quant-) |
 | Understand a past decision | [`ADR.md`](ADR.md) |
 | Write a test | [`TESTING.md`](TESTING.md#writing-new-tests) |
 | Add, upgrade or remove an ECC skill | [`ECC.md`](ECC.md#upgrading) — the `--skills` list and `check_agent_config.py` must move together |
