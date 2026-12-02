@@ -407,7 +407,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
-| Install + migrate | `pip install --require-hashes` then `alembic upgrade head` | Same hash-checked lock CI tested. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
+| Install + migrate | `pip install --require-hashes --only-binary=:all:` under a 330 s host `timeout`, then `alembic upgrade head` | Same hash-checked lock CI tested, never compiled on the host. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
 | Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd`, then `hunter-worker.service` | The worker restarts last because it talks to the broker the API serves, and only if `systemctl list-unit-files` knows the unit, so a deploy made before the worker was set up stays green. The deploy never installs or updates the unit, its drop-in or `worker.env` (see [Set up the Hunter worker](#set-up-the-hunter-worker)) |
 | **Health probe** | `fastapi.service` and `httpd` active; then, if the worker's unit is installed, up to 15 rounds of "active, and still active 2 s later"; then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark. The worker is automation, not the site: one that will not stay active is a `::warning::` with the last 40 lines of its journal, never a failure, and nothing is rolled back for it. A job it held is settled by the lease reaper when the lease expires |
 | **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
@@ -496,9 +496,18 @@ to fit inside the job timeout with the rollback's own, are in a comment above
 the job's `timeout-minutes`. A deploy cancelled by hand part-way through rolls
 back for the same reason.
 
+A step timeout only kills the SSH client, so `pip install` also runs under the
+host's own `timeout` (330 s in the deploy, 240 s in the rollback), shorter than
+its step's budget, so pip can't keep running into the rollback. Both installs
+pass `--only-binary=:all:`: every pin has a wheel for the host (Amazon Linux 2023,
+glibc 2.34), so a missing wheel fails in seconds instead of compiling NumPy or
+DuckDB for the whole step.
+
 1. Resolve `deploy-backups/current` → the newest snapshot.
 2. `rsync -a --delete` the snapshot's `server/` and `html/` back.
-3. Reinstall the snapshot's pinned dependencies.
+3. Stop any pip still running for this virtualenv, then reinstall the snapshot's
+   pinned dependencies. A failed or timed-out reinstall is a `::warning::`,
+   never a reason to skip the restart.
 4. Restart `fastapi.service` and `httpd`, then `hunter-worker.service` where its
    unit is installed. A snapshot holds `server/` and the web root only, so the
    installed unit, its drop-in and `worker.env` are not rolled back.
@@ -1025,7 +1034,9 @@ ls -1d ~/deploy-backups/20*/ | sort -r      # available snapshots
 SNAP=~/deploy-backups/<stamp>
 rsync -a --delete "$SNAP/server/" ~/fastapi/server/
 sudo rsync -a --delete "$SNAP/html/" /var/www/html/
-~/fastapi/.venv/bin/pip install --require-hashes -r ~/fastapi/server/requirements.txt
+pgrep -af 'fastapi/.venv/bin/pip install'  # kill any left by a timed-out deploy
+~/fastapi/.venv/bin/pip install --require-hashes --only-binary=:all: \
+  -r ~/fastapi/server/requirements.txt
 sudo systemctl restart fastapi.service httpd
 sudo systemctl restart hunter-worker.service   # only where the worker is set up
 cat "$SNAP/alembic-revision"                # schema revision at that point

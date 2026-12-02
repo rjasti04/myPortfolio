@@ -390,9 +390,22 @@ jobs:
           set -euo pipefail
           APP_DIR="$1"
 
-          # Same hash-checked lock CI tested against.
-          "$APP_DIR/.venv/bin/pip" install --require-hashes \
-            -r "$APP_DIR/server/requirements.txt"
+          # Same hash-checked lock CI tested against. `--only-binary=:all:`:
+          # every pin has a wheel for this host, so a missing one fails in
+          # seconds instead of compiling (NumPy, DuckDB) for the whole step.
+          # `timeout` kills pip on the host before the step timeout kills
+          # only the SSH client and leaves pip running into the rollback.
+          rc=0
+          timeout --kill-after=15s 330s "$APP_DIR/.venv/bin/pip" install \
+            --require-hashes --only-binary=:all: --progress-bar off \
+            -r "$APP_DIR/server/requirements.txt" || rc=$?
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "::error::pip install did not finish within 330 s - rolling back"
+            exit 1
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::pip install failed (exit $rc) - rolling back"
+            exit 1
+          fi
 
           # An SSH command does not inherit the environment systemd gives the
           # service. alembic/env.py loads .env directly via python-dotenv,
@@ -633,8 +646,17 @@ jobs:
           rsync -a --delete "$SNAP/server/" "$APP_DIR/server/"
           sudo rsync -a --delete "$SNAP/html/" "$WEB_ROOT/"
 
-          "$APP_DIR/.venv/bin/pip" install --require-hashes \
-            -r "$APP_DIR/server/requirements.txt"
+          # A deploy that timed out may have left its pip running on the host;
+          # stop it before it competes with this reinstall and the restart.
+          pkill -f "$APP_DIR/.venv/bin/pip install" 2>/dev/null || true
+
+          # Restarting on the restored code matters more than a clean reinstall:
+          # a failed one warns, and the services still come back below.
+          if ! timeout --kill-after=15s 240s "$APP_DIR/.venv/bin/pip" install \
+               --require-hashes --only-binary=:all: --progress-bar off \
+               -r "$APP_DIR/server/requirements.txt"; then
+            echo "::warning::pip install of the restored lock failed or timed out - restarting anyway"
+          fi
 
           sudo systemctl restart fastapi.service
           sudo systemctl restart httpd

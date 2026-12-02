@@ -1,4 +1,4 @@
-"""R90: a deploy made before the operator installs `hunter-worker.service` stays green.
+"""R90: deploy.yml restarts the worker safely, and its pip installs cannot outlast their steps.
 
 `deploy.yml` restarts the worker only where its unit is installed (`systemctl list-unit-files`), after
 the API whose broker it talks to, and then waits for it to stay active without ever failing the deploy.
@@ -59,3 +59,51 @@ def test_the_health_loop_waits_for_the_worker_but_never_fails_the_deploy():
     text = "\n".join(lines)
     for forbidden in ("/etc/systemd/system/hunter-worker", "worker.env", "hunter-worker.service.d"):
         assert forbidden not in text, forbidden
+
+
+def _pip_installs(lines: list[str]) -> list[tuple[int, str]]:
+    """Each `pip install` in deploy.yml, with its continuation lines joined into one command."""
+    found = []
+    for i, line in enumerate(lines):
+        if "/bin/pip\" install" in line and not line.strip().startswith("#"):
+            command, j = line, i
+            while command.rstrip().endswith("\\"):
+                j += 1
+                command = command.rstrip()[:-1] + " " + lines[j].strip()
+            found.append((i, command))
+    return found
+
+
+def _step_timeout_seconds(lines: list[str], index: int) -> int:
+    """The `timeout-minutes` of the step that contains line `index`, in seconds."""
+    for line in reversed(lines[:index]):
+        match = re.match(r"\s+timeout-minutes: (\d+)\s*$", line)
+        if match:
+            return int(match.group(1)) * 60
+    raise AssertionError(f"deploy.yml:{index + 1} is not inside a step with timeout-minutes")
+
+
+def test_every_pip_install_is_hash_checked_wheel_only_and_killed_before_its_step():
+    lines = _lines()
+    installs = _pip_installs(lines)
+    assert len(installs) >= 2, "the deploy and the rollback both install the lock"
+    for index, command in installs:
+        where = f"deploy.yml:{index + 1}"
+        assert "--require-hashes" in command, where
+        # A source build (NumPy, DuckDB) outlasted the 8-minute step; every pin has a wheel.
+        assert "--only-binary=:all:" in command, where
+        # The step timeout kills only the SSH client, so the host must kill pip first.
+        match = re.search(r"timeout --kill-after=(\d+)s (\d+)s ", command)
+        assert match, f"{where} runs pip without a host-side timeout"
+        assert int(match.group(1)) + int(match.group(2)) < _step_timeout_seconds(lines, index), where
+
+
+def test_the_rollback_restarts_the_api_even_when_its_reinstall_fails():
+    lines = _lines()
+    start = next(i for i, line in enumerate(lines) if "name: Roll Back Failed Deployment" in line)
+    end = next(i for i, line in enumerate(lines) if "name: Confirm Rollback Restored Service" in line)
+    block = "\n".join(lines[start:end])
+    assert re.search(r'pkill -f "\$APP_DIR/\.venv/bin/pip install"', block), "an orphaned deploy pip is stopped"
+    assert re.search(r"if ! timeout [^\n]*/bin/pip\" install", block), "a failed reinstall must not abort under set -e"
+    assert "::warning::pip install of the restored lock failed" in block
+    assert block.index("::warning::pip install") < block.index("systemctl restart fastapi.service")
