@@ -1025,7 +1025,7 @@ Quick command reference for manually launching, stopping, restarting, inspecting
 
 Not recommended — it skips every gate. If unavoidable, follow the same order:
 snapshot, build, verify sources are non-empty, rsync, install with
-`--require-hashes`, `alembic upgrade head`, restart, probe health.
+`--require-hashes --only-binary=:all:`, `alembic upgrade head`, restart, probe health.
 
 ### Roll back further than one release
 
@@ -1034,7 +1034,7 @@ ls -1d ~/deploy-backups/20*/ | sort -r      # available snapshots
 SNAP=~/deploy-backups/<stamp>
 rsync -a --delete "$SNAP/server/" ~/fastapi/server/
 sudo rsync -a --delete "$SNAP/html/" /var/www/html/
-pgrep -af 'fastapi/.venv/bin/pip install'  # kill any left by a timed-out deploy
+pkill -f 'fastapi/.venv/bin/pip install' || true   # stop any left by a timed-out deploy
 ~/fastapi/.venv/bin/pip install --require-hashes --only-binary=:all: \
   -r ~/fastapi/server/requirements.txt
 sudo systemctl restart fastapi.service httpd
