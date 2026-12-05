@@ -284,6 +284,11 @@ _GLOBAL_FIELDS = ("total_capital_cap", "max_order_notional", "max_daily_notional
 
 async def put_global(db: AsyncSession, user, sid: Optional[str], data: GlobalLimitsIn,
                      request: Optional[Request]) -> GlobalLimitsOut:
+    # The per-deployment route's rule, before any spend: an order cap above the daily cap
+    # could never bind.
+    if data.max_order_notional > data.max_daily_notional:
+        raise unprocessable(common.ORDER_ABOVE_DAILY)
+
     async def plan():
         row = await global_row(db, lock=True)
         return row, row is not None and any(Decimal(getattr(data, f)) > dec(getattr(row, f)) for f in _GLOBAL_FIELDS)

@@ -209,6 +209,8 @@ function clearPrivateContent() {
   if (who) who.textContent = "";
   const windowPicker = $("hunter-window");
   if (windowPicker) windowPicker.hidden = true;
+  const quantNav = $("nav-menu-quant");
+  if (quantNav) quantNav.hidden = true;
 }
 
 // --- Account menu -----------------------------------------------------------
@@ -572,6 +574,10 @@ function applyRole(user) {
     el("span", "", user.role === "admin" ? "Admin" : "Superuser")
   );
   $("hunter-who").textContent = `Signed in as ${user.username || user.email}`;
+  // Quant is the admin's alone (ADR-035, R84): the staff nav a superuser
+  // shares keeps its link hidden for every other role.
+  const quantNav = $("nav-menu-quant");
+  if (quantNav) quantNav.hidden = user.role !== "admin";
 }
 
 export async function initHunterPage() {

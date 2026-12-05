@@ -212,17 +212,20 @@ describe('Admin page', () => {
     assert.equal(paths().some((path) => path.includes('/admin/users')), false);
   });
 
-  // R55 (.claude/specs/2026-11-28-quant.md): Quant is the admin's alone.
-  it('links Quant for the admin only, never for a superuser or a plain user (R55)', async () => {
-    assert.equal($('admin-quant-link').hidden, true, 'hidden before the gate answers');
+  // R55, R84 (.claude/specs/2026-11-28-quant.md): Quant is the admin's alone,
+  // reached from the staff nav and the account menu, not a hero button.
+  it('links Quant in the staff nav for the admin only, never for a superuser or a plain user (R55, R84)', async () => {
+    assert.equal($('nav-menu-quant').hidden, true, 'hidden before the gate answers');
+    assert.equal(document.getElementById('admin-quant-link'), null, 'the hero carries no Quant button');
 
     localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
     respond = staff('admin');
     await initAdminPage();
-    const link = $('admin-quant-link');
+    const link = $('nav-menu-quant');
     assert.equal(link.hidden, false);
-    assert.equal(link.getAttribute('href'), '/quant.html');
-    assert.match(link.textContent, /Quant/);
+    assert.equal(link.getAttribute('href'), '/quant');
+    assert.equal(link.querySelector('.nav-label').textContent, 'Quant');
+    assert.equal(link.getAttribute('aria-current'), null);
     $('nav-user-btn').click();
     assert.equal($('nav-quant-btn').getAttribute('href'), '/quant.html');
     assert.equal($('nav-quant-btn').getAttribute('aria-current'), null);
@@ -230,19 +233,23 @@ describe('Admin page', () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
     respond = staff('superuser');
     await initAdminPage();
-    assert.equal($('admin-quant-link').hidden, true, 'a superuser sees no way in');
+    assert.equal($('nav-menu-quant').hidden, true, 'a superuser sees no way in');
     assert.equal(document.getElementById('nav-quant-btn'), null);
     assert.ok($('nav-hunter-btn'), 'while Hunter stays offered to staff');
 
     localStorage.setItem(ACCESS_TOKEN_KEY, 'user-token');
     respond = staff('user');
     await initAdminPage();
-    assert.equal($('admin-quant-link').hidden, true);
+    assert.equal($('nav-menu-quant').hidden, true);
     assert.equal(document.getElementById('nav-quant-btn'), null);
 
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'admin-token');
+    respond = staff('admin');
+    await initAdminPage();
+    assert.equal($('nav-menu-quant').hidden, false);
     localStorage.clear();
     await initAdminPage();
-    assert.equal($('admin-quant-link').hidden, true, 'and none once signed out');
+    assert.equal($('nav-menu-quant').hidden, true, 'and none once signed out');
     assert.equal(paths().some((path) => path.includes('/quant')), false, 'the admin page asks Quant nothing');
   });
 
@@ -522,6 +529,7 @@ describe('Admin page', () => {
       assert.deepEqual(links, [
         { label: 'Dashboard', href: '/admin', current: 'page' },
         { label: 'Hunter', href: '/hunter', current: null },
+        { label: 'Quant', href: '/quant', current: null },
         { label: 'View site', href: '/', current: null },
       ]);
       // The same link markup as the SPA nav: icon, label, arrow.
@@ -532,9 +540,10 @@ describe('Admin page', () => {
         assert.equal(link.dataset.target, undefined, 'nothing routes in place on /admin');
       }
       assert.equal(admin.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
-      // Quant is not in the nav a superuser shares; its link is in the hero, hidden until the gate (R55).
-      assert.equal(admin.querySelector('#nav-menu a[href^="/quant"]'), null);
-      assert.equal(admin.getElementById('admin-quant-link').hasAttribute('hidden'), true);
+      // Quant is in the nav a superuser shares, so it ships hidden until the gate names the admin (R84).
+      assert.equal(admin.querySelectorAll('#nav-menu a[href^="/quant"]').length, 1);
+      assert.equal(admin.getElementById('nav-menu-quant').hasAttribute('hidden'), true);
+      assert.equal(admin.getElementById('admin-quant-link'), null, 'no Quant button in the hero (R55)');
     });
 
     it('carries the page footnote to the privacy note', () => {

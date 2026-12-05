@@ -23,7 +23,9 @@ import {
   humanize,
   loading,
   message,
+  modeLabel,
   nextId,
+  sensitivityLabel,
   verdictBadge,
 } from "./dom.js";
 
@@ -36,6 +38,44 @@ const MODES = [
 export function createBacktests(panel, ctx) {
   let seq = 0;
   const live = (mine) => mine === seq && ctx.current();
+  // The jobs queued from this tab, kept across a Refresh, which redraws the tab and stops
+  // its polls: id -> { text, runId, settled }. Unsettled ones are polled again (R88).
+  const jobs = new Map();
+  const shortId = (id) => String(id).slice(0, 8);
+
+  function jobItem(id, mine) {
+    const entry = jobs.get(id);
+    const item = el("li", "quant-job");
+    const line = el("span", "", entry.text);
+    item.appendChild(line);
+    // The run the job wrote (`result.backtest_run_ids`), one press away.
+    const addOpen = (runId) => {
+      const open = button("Open the report", { iconName: "circle-check", label: `Open the report for job ${shortId(id)}` });
+      open.addEventListener("click", () => ctx.openRun(runId));
+      item.appendChild(open);
+    };
+    if (entry.settled) {
+      if (entry.runId) addOpen(entry.runId);
+      return item;
+    }
+    pollJob(id, {
+      isCurrent: () => live(mine),
+      onUpdate: (update) => {
+        if (!update.ok) return;
+        const pct = typeof update.data.progress === "number" ? ` ${Math.round(update.data.progress * 100)}%` : "";
+        entry.text = `Job ${shortId(id)}: ${humanize(update.data.status)}${pct}${update.data.error ? `: ${update.data.error}` : ""}`;
+        line.textContent = entry.text;
+        ctx.jobStatus(entry.text);
+      },
+    }).then((done) => {
+      if (!done?.ok || !live(mine)) return;
+      entry.settled = true;
+      entry.runId = done.data.status === "succeeded" ? jobRunId(done.data) : null;
+      refreshRuns(mine);
+      if (entry.runId) addOpen(entry.runId);
+    });
+    return item;
+  }
 
   function runsTable(runs) {
     return dataTable({
@@ -55,13 +95,17 @@ export function createBacktests(panel, ctx) {
         if (column.key === "who") {
           const wrap = el("span", "quant-inline");
           wrap.append(el("span", "", `${run.deployment_name} v${run.version}`));
-          if (run.matches_version === false) wrap.append(" ", badge("Combined", "muted", "layer-group"));
+          if (run.mode === "combined" || run.matches_version === false) wrap.append(" ", badge("Combined", "muted", "layer-group"));
+          else if (run.mode === "walk_forward") wrap.append(" ", badge(modeLabel(run.mode), "muted", "chart-line"));
           if (run.hindsight_selected) wrap.append(" ", hindsightBadge());
           return wrap;
         }
         if (column.key === "status") return humanize(run.status);
-        if (column.key === "verdict") return verdictBadge(run.verdict);
-        if (column.key === "sensitivity") return humanize(run.sensitivity_status);
+        if (column.key === "verdict") {
+          // A run no grid follows is never judged (R88).
+          return run.sensitivity_status === "none" && !run.verdict ? "Not judged" : verdictBadge(run.verdict);
+        }
+        if (column.key === "sensitivity") return sensitivityLabel(run.sensitivity_status);
         if (column.key === "window") return run.start_date ? `${run.start_date} to ${run.end_date}` : "—";
         if (column.key === "created") return formatDate(run.created_at);
         const open = button("Open", { iconName: "chevron-right", label: `Open the report for ${run.deployment_name} v${run.version}` });
@@ -112,31 +156,11 @@ export function createBacktests(panel, ctx) {
       slot.replaceChildren(message("Queued.", "ok"));
       announce("Backtest queued.");
       for (const job of result.data?.jobs || []) {
-        const item = el("li", "quant-job");
-        const line = el("span", "", `Job ${String(job.id).slice(0, 8)}: ${humanize(job.status)}`);
-        item.appendChild(line);
-        progress.appendChild(item);
-        pollJob(job.id, {
-          isCurrent: () => live(mine),
-          onUpdate: (update) => {
-            if (!update.ok) return;
-            const pct = typeof update.data.progress === "number" ? ` ${Math.round(update.data.progress * 100)}%` : "";
-            const text = `Job ${String(job.id).slice(0, 8)}: ${humanize(update.data.status)}${pct}${update.data.error ? `: ${update.data.error}` : ""}`;
-            line.textContent = text;
-            ctx.jobStatus(text);
-          },
-        }).then((done) => {
-          if (!done?.ok || !live(mine)) return;
-          refreshRuns(mine);
-          // The run the job wrote (`result.backtest_run_ids`), one press away.
-          const runId = done.data.status === "succeeded" ? jobRunId(done.data) : null;
-          if (!runId) return;
-          const open = button("Open the report", { iconName: "circle-check", label: `Open the report for job ${String(job.id).slice(0, 8)}` });
-          open.addEventListener("click", () => ctx.openRun(runId));
-          item.appendChild(open);
-        });
+        jobs.set(job.id, { text: `Job ${shortId(job.id)}: ${humanize(job.status)}`, runId: null, settled: false });
+        progress.appendChild(jobItem(job.id, mine));
       }
     });
+    for (const id of jobs.keys()) progress.appendChild(jobItem(id, mine));
     body.append(
       group,
       selectField({
@@ -190,6 +214,7 @@ export function createBacktests(panel, ctx) {
     load,
     clear() {
       seq += 1;
+      jobs.clear();
       runsHost.replaceChildren();
       panel.replaceChildren();
     },

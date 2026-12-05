@@ -123,6 +123,7 @@ describe('Hunter page gate (R26)', () => {
       assert.equal(admitted, false);
       assert.equal(visible('hunter-state-denied'), true);
       assert.equal(visible('hunter-state-content'), false);
+      assert.equal($('nav-menu-quant').hidden, true, 'no Quant link in the staff nav (R84)');
       assert.deepEqual(paths(), ['/api/auth/me']);
       assert.deepEqual(hunterCalls(), []);
       assert.deepEqual([...$('hunter-panel-pipeline').children].map((el) => el.id), ['hunter-kpi-bar']);
@@ -161,6 +162,8 @@ describe('Hunter page gate (R26)', () => {
       } else {
         assert.equal(quant, null, 'a superuser must not see the Quant link');
       }
+      // R84: the staff nav's Quant link likewise shows for the admin alone.
+      assert.equal($('nav-menu-quant').hidden, role !== 'admin');
     });
   }
 
@@ -510,12 +513,13 @@ describe('Hunter page gate (R26)', () => {
     assert.equal(squash(parse('hunter.html').getElementById('header')), squash(parse('admin.html').getElementById('header')));
   });
 
-  it('lists only Dashboard, Hunter (current) and View site in the primary nav (R6)', () => {
+  it('lists only Dashboard, Hunter (current), Quant (hidden until the gate) and View site in the primary nav (R6, R84)', () => {
     const doc = new JSDOM(readFileSync(new URL('../hunter.html', import.meta.url), 'utf8')).window.document;
     const links = [...doc.querySelectorAll('#nav-menu .nav-menu-links a')];
     assert.deepEqual(links.map((link) => [link.getAttribute('href'), link.querySelector('.nav-label').textContent]),
-      [['/admin', 'Dashboard'], ['/hunter', 'Hunter'], ['/', 'View site']]);
-    assert.deepEqual(links.map((link) => link.getAttribute('aria-current')), [null, 'page', null]);
+      [['/admin', 'Dashboard'], ['/hunter', 'Hunter'], ['/quant', 'Quant'], ['/', 'View site']]);
+    assert.deepEqual(links.map((link) => link.getAttribute('aria-current')), [null, 'page', null, null]);
+    assert.deepEqual(links.map((link) => link.hidden), [false, false, true, false]);
     assert.equal(doc.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
   });
 

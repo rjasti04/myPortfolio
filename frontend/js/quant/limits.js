@@ -28,6 +28,7 @@ import {
   flagInvalid,
   fmtMoney,
   fmtNum,
+  fmtPct,
   humanize,
   input,
   loading,
@@ -40,10 +41,12 @@ import {
 const MONEY = { min: 0.01, max: 10000000000, decimals: 2 };
 const same = (a, b) => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-9);
 
-/** The rule a portfolio limit's value must keep (contract A5, A10). */
+/** The rule a portfolio limit's value must keep (contract A5, A10): a `max` limit is
+ *  positive and a `loss` trigger negative, zero refused either way as the server refuses it
+ *  (R90). */
 export function limitRule(direction, fallback) {
-  if (direction === "loss") return { min: fallback ?? -1, max: 0, decimals: 6 };
-  return { min: 0, max: fallback ?? 5, decimals: 6 };
+  if (direction === "loss") return { min: fallback ?? -1, below: 0, decimals: 6 };
+  return { above: 0, max: fallback ?? 5, decimals: 6 };
 }
 
 export function createLimits(panel, ctx) {
@@ -208,7 +211,7 @@ export function createLimits(panel, ctx) {
   function budgetsCard(data) {
     const { node, body } = card({ title: "Risk budgets", iconName: "layer-group" });
     body.appendChild(
-      facts([["Account volatility target", data.account_vol_target === null || data.account_vol_target === undefined ? "Not set" : fmtNum(data.account_vol_target, 3)]])
+      facts([["Account volatility target", data.account_vol_target === null || data.account_vol_target === undefined ? "Not set" : `${fmtPct(data.account_vol_target)} a year`]])
     );
     const rows = data.budgets || [];
     if (!rows.length) {

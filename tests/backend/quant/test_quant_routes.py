@@ -8,7 +8,7 @@ action once, with no grant held.
 
 import inspect
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from server.auth.dependencies import require_admin, require_superuser
 from server.main import app
-from server.models.quant import QuantAlert, QuantDeployment, QuantJob, QuantRiskBudget
+from server.models.quant import QuantAlert, QuantDeployment, QuantFill, QuantJob, QuantRiskBudget
 from server.models.token import RefreshToken
 from server.services.hunter.step_up import require_step_up
 from tests.backend.hunter_helpers import db_session, make_account
@@ -747,3 +747,127 @@ async def test_activation_locks_global_limits_first(async_client, monkeypatch):
     await async_client.put(f"{BASE}/deployments/{d['id']}/limits", json={**LIMITS, "allocated_capital": 9000},
                            headers=ctx.headers)
     assert order[:2] == [("global_limits", True), ("deployment", True)]
+
+
+# --- follow-up 2026-12-05 (R85-R87) ------------------------------------------------------------
+
+# What the worker stores per mode (`engine/research.py::compute_backtest`): a single run's
+# diagnostics carry the full protocol's `robustness`, a combined run's `combined`, a
+# walk-forward run's neither.
+SINGLE_DIAG = {"walkforward": {}, "robustness": {}}
+WALK_DIAG = {"walkforward": {}}
+COMBINED_DIAG = {"walkforward": {}, "combined": {"members": []}}
+
+
+@pytest.mark.asyncio
+async def test_run_mode_and_sensitivity_none(async_client, monkeypatch):
+    """R85: a run no grid follows reads `none`, never a `pending` grid it will not get."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await create(ctx)
+    version = d["current_version"]
+    vid, snap, cfg = version["id"], ctx.snapshot_id, version["config_hash"]
+    base = datetime.now(timezone.utc)
+    ids = {
+        "single_pending": await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=base),
+        "single_done": await seed_run(vid, snap, cfg, sensitivity={"plateau": True}, diagnostics=SINGLE_DIAG,
+                                      created_at=base + timedelta(seconds=1)),
+        "walk": await seed_run(vid, snap, cfg, verdict=None, diagnostics=WALK_DIAG,
+                               created_at=base + timedelta(seconds=2)),
+        "combined": await seed_run(vid, snap, "c" * 64, verdict=None, diagnostics=COMBINED_DIAG,
+                                   created_at=base + timedelta(seconds=3)),
+        "failed": await seed_run(vid, snap, cfg, status="failed", verdict=None, created_at=base + timedelta(seconds=4)),
+        "running": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=base + timedelta(seconds=5)),
+    }
+    runs = (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]
+    by_id = {r["id"]: r for r in runs}
+    expect = {
+        "single_pending": ("single", "pending"),
+        "single_done": ("single", "done"),
+        "walk": ("walk_forward", "none"),
+        "combined": ("combined", "none"),
+        "failed": (None, "none"),
+        "running": (None, "pending"),
+    }
+    for name, (mode, status) in expect.items():
+        row = by_id[str(ids[name])]
+        assert (row["mode"], row["sensitivity_status"]) == (mode, status), name
+    detail = (await async_client.get(f"{BASE}/backtests/{ids['walk']}", headers=ctx.headers)).json()
+    assert detail["mode"] == "walk_forward" and detail["sensitivity_status"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_ready_run_prefers_single(async_client, monkeypatch):
+    """R85: a newer walk-forward run never displaces a single run's verdict at readiness."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    version = d["current_version"]
+    async with db_session() as db:
+        from server.models.quant import QuantBacktestRun
+        row = await db.get(QuantBacktestRun, d["run_id"])
+        row.diagnostics = SINGLE_DIAG
+        await db.commit()
+    later = datetime.now(timezone.utc) + timedelta(minutes=5)
+    await seed_run(version["id"], ctx.snapshot_id, version["config_hash"], verdict=None, diagnostics=WALK_DIAG,
+                   created_at=later)
+    out = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert out["latest_backtest"]["mode"] == "walk_forward", "the newest run is still reported as latest"
+    assert "validation_pending" not in out["readiness"]["activate"]
+    assert "backtest_missing" not in out["readiness"]["activate"]
+    granted = await quant_step_up(async_client, ctx.admin)
+    assert granted.status_code == 200, granted.text
+    activated = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["activation_backtest_run_id"] == str(d["run_id"])
+    assert activated.json()["activation_label"] == "validated"
+
+    # A version with nothing but a walk-forward run is backtested, and its verdict pending.
+    other = await create(ctx)
+    await async_client.put(f"{BASE}/deployments/{other['id']}/preregistration", json=PREREG, headers=ctx.headers)
+    v2 = other["current_version"]
+    await seed_run(v2["id"], ctx.snapshot_id, v2["config_hash"], verdict=None, diagnostics=WALK_DIAG)
+    out = (await async_client.get(f"{BASE}/deployments/{other['id']}", headers=ctx.headers)).json()
+    assert "backtest_missing" not in out["readiness"]["shadow"]
+    assert "validation_pending" in out["readiness"]["activate"]
+
+
+@pytest.mark.asyncio
+async def test_overview_today_is_new_york(async_client, monkeypatch):
+    """R86: at 21:00 in New York the UTC date is tomorrow; "traded today" still counts today's fills."""
+    from server.services.quant import monitoring
+
+    ctx = await setup(async_client, monkeypatch)
+    evening = datetime(2026, 12, 2, 2, 0, tzinfo=timezone.utc)  # 2026-12-01 21:00 ET
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return evening.astimezone(tz) if tz else evening.replace(tzinfo=None)
+
+    monkeypatch.setattr(monitoring, "datetime", Frozen)
+    async with db_session() as db:
+        db.add(QuantFill(source="internal_cross", permaticker=1, symbol="SPY", side="buy", quantity=2, price=500,
+                         filled_at=evening, session_date=date(2026, 12, 1)))
+        await db.commit()
+    overview = (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()
+    assert overview["traded_today"] == 1000.0
+
+
+@pytest.mark.asyncio
+async def test_preregister_stopped_refused(async_client, monkeypatch):
+    """R87: a stopped deployment takes no pre-registration."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await create(ctx)
+    await set_deployment(d["id"], status="stopped")
+    response = await async_client.put(f"{BASE}/deployments/{d['id']}/preregistration", json=PREREG,
+                                      headers=ctx.headers)
+    assert response.status_code == 409 and response.json()["detail"] == "deployment_stopped"
+
+
+@pytest.mark.asyncio
+async def test_global_order_above_daily_refused(async_client, monkeypatch):
+    """R87: the account-wide order cap may not exceed the daily cap, as per deployment."""
+    ctx = await setup(async_client, monkeypatch)
+    bad = {**GLOBAL, "max_order_notional": GLOBAL["max_daily_notional"] + 1}
+    response = await async_client.put(f"{BASE}/limits", json=bad, headers=ctx.headers)
+    assert response.status_code == 422 and response.json()["detail"] == "order_above_daily"
+    assert (await async_client.get(f"{BASE}/limits", headers=ctx.headers)).json()["limits"] is None

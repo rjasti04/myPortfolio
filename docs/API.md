@@ -1592,23 +1592,23 @@ and readiness and just before the write, so a refused request costs no grant.
 | `POST /quant/deployments` → 201 | `DeploymentCreate` → `DeploymentOut` | — | 409 `name_taken`; 422 `preset_not_for_template`, `ticker_validation_failed`, parameter errors |
 | `GET /quant/deployments/{id}` | → `DeploymentOut` | — | 404 `not_found` |
 | `PATCH /quant/deployments/{id}` | `DeploymentPatch` → `DeploymentOut` | — | 409 `name_taken`, `deployment_stopped`; 422 as create. Editing params, universe or `offline_trials` writes version n+1 only when the canonical config or `offline_trials` changed |
-| `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked` |
+| `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked`, `deployment_stopped` (the row is locked first) |
 | `PUT /quant/deployments/{id}/limits` | `DollarLimitsIn` → `DeploymentOut` | **Conditional:** any value above the stored row (the first set is free) | 422 `order_above_daily`, `position_above_capital`, `above_global_limit` |
 | `PUT /quant/deployments/{id}/risk` | `RiskThresholdsIn` → `DeploymentOut` | **Conditional:** any loosening against the stored row, else the §10 defaults | 422 field bounds. `daily_loss_pct` is a positive magnitude (default 0.05) |
 | `POST /quant/deployments/{id}/shadow` | → `DeploymentOut` | — | 409 the first readiness code |
-| `POST /quant/deployments/{id}/activate` | → `DeploymentOut` | **Always** | 409 the first readiness code. Stores the run's verdict as `activation_label` (shown, not gated), sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation |
+| `POST /quant/deployments/{id}/activate` | → `DeploymentOut` | **Always** | 409 the first readiness code. Stores the run's verdict as `activation_label` (shown, not gated), sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation, its `started_on` the New York session date |
 | `POST /quant/deployments/{id}/pause` | `PauseIn` (optional) → `DeploymentOut` | — | 409 `invalid_status` (only `shadow` or `paper`) |
 | `POST /quant/deployments/{id}/stop` | `StopIn` → `DeploymentOut` | **Conditional:** `mode = "liquidate"` with `immediate = true` | 409 `invalid_status`; 422 `immediate_needs_liquidate`. Writes `state.stop = {immediate}` |
-| `GET` · `PUT /quant/limits` | `GlobalLimitsIn` → `GlobalLimitsOut` | **Conditional** (PUT): any value above the stored row (the first set is free) | |
+| `GET` · `PUT /quant/limits` | `GlobalLimitsIn` → `GlobalLimitsOut` | **Conditional** (PUT): any value above the stored row (the first set is free) | 422 `order_above_daily` (`max_order_notional` above `max_daily_notional`, checked before the step-up) |
 | `GET` · `PUT /quant/portfolio-limits` | `PortfolioLimitsIn` → `PortfolioLimitsOut` | **Conditional** (PUT): any value looser than the stored one, a move back toward C2 included | 422 `looser_than_default` (the C2 values are ceilings), `soft_looser_than_hard`, `unknown_limit`, `duplicate_limit`, a `max` limit ≤ 0 or a `loss` limit ≥ 0. A level sent as NULL means its C2 value; a key back at C2 drops its row |
 | `GET` · `PUT /quant/budgets` | `BudgetsIn` → `BudgetsOut` | **Conditional** (PUT): anything but lowering an existing `budget_vol` with the cluster unchanged | 404 an unknown deployment; 422 repeated deployment ids |
 | `GET` · `POST /quant/kill-switch` | `KillSwitchIn` → `ControlsOut` | **Conditional** (POST): a release (engaged → off). Engaging is free | |
 | `POST /quant/backtests` → 202 | `BacktestRequest` → `JobsOut` | — | 409 `preregistration_missing`; 422 `combined_needs_two`. Modes `single`, `walk_forward`, `combined`; one active job per dedupe key, so asking again returns the queued one |
-| `GET /quant/backtests?deployment_id=&limit=` | → `BacktestsOut` | — | `limit` 1–200, default 50 |
-| `GET /quant/backtests/{id}` | → `BacktestOut` | — | 404. `metrics`, `weekly_series`, `gate_results`, `sensitivity` and `diagnostics` passed through as the worker stored them; any may be NULL |
+| `GET /quant/backtests?deployment_id=&limit=` | → `BacktestsOut` | — | `limit` 1–200, default 50. Each `BacktestSummary` carries `mode` (`single`, `walk_forward`, `combined`; read off the succeeded run's stored diagnostics, NULL before then) and `sensitivity_status` (`pending`, `in_progress`, `done`, or `none` for a run no grid follows: a failed, walk-forward or combined one) |
+| `GET /quant/backtests/{id}` | → `BacktestOut` | — | 404. The summary's `mode` and `sensitivity_status` as in the list; `metrics`, `weekly_series`, `gate_results`, `sensitivity` and `diagnostics` passed through as the worker stored them; any may be NULL |
 | `POST /quant/backtests/{id}/holdout` → 202 | → `JobOut` | — | 409 `holdout_done`, `holdout_queued`, `backtest_not_succeeded`, `not_current_version` (a combined run included) |
 | `GET /quant/jobs/{id}` | → `JobOut` | — | 404. A failed job's `error` is the worker's fixed sentence, cut to 500 characters |
-| `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment |
+| `GET /quant/overview` | → `OverviewOut` | — | Kill switch, paper flag, committed capital and active count against their caps, `traded_today` (dollars on the New York session date, `MARKET_TZ`), alerts, recent risk events, heartbeat, latest snapshot, one summary per deployment |
 | `GET /quant/exposure` · `/orders` · `/fills` · `/nav` · `/risk-events?limit=` · `/data/health` | → `ExposureOut`, `OrdersOut`, `FillsOut`, `NavOut`, `RiskEventsOut`, `DataHealthOut` | — | Bounded reads (200 rows; NAV 756 sessions). The worker's trading cycle fills the ledgers: a shadow deployment writes NAV rows only, a paper one also orders, fills and sub-ledger positions, and the tables stay empty while no deployment is running |
 | `GET /quant/alerts?state=open\|all` · `POST /quant/alerts/{id}/ack` | → `AlertsOut`; `AlertAckIn` (optional) → `AlertOut` | — | 409 `already_acknowledged` |
 
@@ -1616,7 +1616,8 @@ and readiness and just before the write, so a refused request costs no grant.
 blocking codes, and `/shadow` and `/activate` refuse with the first.
 Both: `invalid_status`, `preregistration_missing`, `backtest_missing` (no
 succeeded run of the current version's exact `config_hash` on a passed
-snapshot). `/activate` only, in this order: `paper_trading_disabled`
+snapshot; the newest that is not walk-forward, among the ten newest, else the
+newest). `/activate` only, in this order: `paper_trading_disabled`
 (`QUANT_PAPER_TRADING_ENABLED` off), `kill_switch_engaged`,
 `validation_pending` (the run's verdict is NULL: the sensitivity grid has not
 finished), `limits_missing` (no dollar-limit row, or zero capital),

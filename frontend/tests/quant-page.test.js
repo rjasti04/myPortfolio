@@ -157,6 +157,10 @@ describe('Quant gate (R51, R42-R43)', () => {
     assert.match(panel.textContent, /No heartbeat yet/);
     assert.match(panel.textContent, /No deployments yet/);
     assert.equal(document.getElementById('nav-quant-btn').getAttribute('aria-current'), 'page');
+    // R84: the staff nav's Quant link is this page, shown and current.
+    const navQuant = $('nav-menu-quant');
+    assert.equal(navQuant.hidden, false);
+    assert.equal(navQuant.getAttribute('aria-current'), 'page');
     assert.equal(harness.calls.filter((call) => call.url.pathname === '/api/quant/overview').length, 1, 'the gate probe is the overview');
   });
 

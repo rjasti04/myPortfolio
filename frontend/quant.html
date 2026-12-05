@@ -35,9 +35,9 @@
   <div class="toast-container js-only" id="toast-container" aria-live="polite" aria-atomic="false"></div>
 
   <div class="layout">
-    <!-- The staff header admin.html and hunter.html wear, with Quant added to
-         the staff nav as the current page. js/quant/main.js renders the
-         account menu. -->
+    <!-- The staff header admin.html and hunter.html wear, with Quant shown
+         (they hide it until the admin is named, R84) as the current page.
+         js/quant/main.js renders the account menu. -->
     <header id="header">
       <div class="header-left">
         <a href="/" class="logo-text" id="logo-home-link" aria-label="RJ - Rajeev Jasti, home">RJ</a>
@@ -65,7 +65,7 @@
             <span class="nav-label">Hunter</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
-          <a href="/quant" class="active" aria-current="page">
+          <a href="/quant" id="nav-menu-quant" class="active" aria-current="page">
             <i class="fas fa-scale-balanced nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Quant</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>

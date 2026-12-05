@@ -53,8 +53,11 @@
           </button>
         </div>
         <!-- The staff pages' own navigation, not the portfolio's sections:
-             this page, Hunter, and the way back to the site. hunter.html
-             carries the same three. -->
+             this page, Hunter, Quant and the way back to the site. Quant is
+             the admin's alone (ADR-035, R84): hidden here, and js/admin.js
+             reveals it for that role and no other, so a superuser sharing
+             this nav never sees it. hunter.html and quant.html carry the
+             same four. -->
         <div class="nav-menu-links">
           <a href="/admin" class="active" aria-current="page">
             <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
@@ -64,6 +67,11 @@
           <a href="/hunter">
             <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Hunter</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/quant" id="nav-menu-quant" hidden>
+            <i class="fas fa-scale-balanced nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Quant</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
           <a href="/">
@@ -313,13 +321,6 @@
             <p class="admin-eyebrow">
               <span class="admin-badge" id="admin-role-badge"></span>
               <span class="admin-eyebrow-who" id="admin-who"></span>
-              <!-- The Quant research console (ADR-035, R55): the admin's alone,
-                   so js/admin.js reveals it for that role and no other. Not in
-                   the staff nav above, which a superuser shares; and never in
-                   the public app switcher. -->
-              <a href="/quant.html" class="admin-btn admin-btn--quiet" id="admin-quant-link" hidden>
-                <i class="fas fa-scale-balanced" aria-hidden="true"></i><span>Quant</span>
-              </a>
             </p>
           </div>
         </div>

@@ -1617,8 +1617,9 @@ template whatever asset class the owner claims for it.
 first-party API origins (the loopback pair is stripped from `dist/`) - and no
 third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
-the service worker's precache, and linked only from `/admin` and from the
-account menu on `/` and `/hunter.html` (`#nav-quant-btn`), both rendered for
+the service worker's precache, and linked only from the staff nav on `/admin`
+and `/hunter.html` (`#nav-menu-quant`), the `/admin` account menu, and the
+account menu on `/` and `/hunter.html` (`#nav-quant-btn`), all rendered for
 the admin role alone. Those links are UI only, never the control: a superuser
 or a user who types the URL meets the page's own gate and the router's
 `require_admin`. Its gate asks `/auth/me` and admits the admin alone; the server enforces

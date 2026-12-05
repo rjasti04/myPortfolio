@@ -26,7 +26,7 @@ worker advances it), and `stop` (`{"immediate": bool}`) at `/stop`. Every
 other key is the worker's, and both sides merge rather than replace.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import HTTPException, Request
@@ -45,6 +45,7 @@ from server.models.quant import (
 from server.quant_worker.alloc import policy
 from server.quant_worker.catalog import preregistration as prereg
 from server.quant_worker.catalog import registry
+from server.quant_worker.data.calendar import MARKET_TZ
 from server.schemas.quant import (
     DeploymentCreate,
     DeploymentOut,
@@ -353,8 +354,12 @@ async def patch(db: AsyncSession, user, deployment_id, data: DeploymentPatch, re
 
 async def preregister(db: AsyncSession, user, deployment_id, data: prereg.Preregistration,
                       request: Optional[Request]) -> DeploymentOut:
-    """Write-once, on the current version (R37): 409 `preregistration_locked` when one is set."""
-    await common.get_deployment(db, deployment_id)
+    """Write-once, on the current version (R37): 409 `preregistration_locked` when one is set.
+    The deployment row is locked, as `patch` locks it, so two writes at once cannot both see
+    no pre-registration; a stopped deployment takes none (R87)."""
+    d = await common.get_deployment(db, deployment_id, lock=True)
+    if d.status == "stopped":
+        raise conflict(common.DEPLOYMENT_STOPPED)
     version = await current_version(db, deployment_id)
     try:
         value = prereg.write_once(version.preregistration, data)
@@ -415,7 +420,8 @@ async def activate(db: AsyncSession, user, deployment_id, request: Optional[Requ
     d.status, d.mode, d.active_version, d.activated_at = "paper", "paper", version.version, now
     d.activation_label, d.activation_backtest_run_id = run.verdict, run.id
     _clear_pause(d)
-    _merge_state(d, "ramp", policy.ramp_initial(datetime.now(timezone.utc).date()), only_if_absent=True)
+    # The New York session date, as the worker's ramp check reads it (R86).
+    _merge_state(d, "ramp", policy.ramp_initial(datetime.now(MARKET_TZ).date()), only_if_absent=True)
     d.updated_at = now
     common.audit(db, user, "deployment.activated", request, deployment_id=d.id, version_id=version.id,
                  backtest_run_id=run.id)

@@ -191,13 +191,16 @@ export function stepUp(user) {
       }
       password.value = "";
       code.value = "";
-      // A wrong password or code is a 400, deliberately not a 401.
+      // A wrong password or code is a 400, deliberately not a 401: a 401 means the
+      // session itself has ended, and no password typed here will bring it back (R89).
       const text =
         result?.code && MESSAGES[result.code]
           ? MESSAGES[result.code]
-          : [400, 401, 403].includes(result?.status)
-            ? "That password or code was not accepted."
-            : result?.message || "Something went wrong. Try again.";
+          : result?.status === 401
+            ? "Your session has ended. Sign in again on the portfolio, then come back."
+            : [400, 403].includes(result?.status)
+              ? "That password or code was not accepted."
+              : result?.message || "Something went wrong. Try again.";
       showMessage(error, text, "error");
       password.focus();
     });
