@@ -715,9 +715,10 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   the vendored copies byte-identical to `node_modules`, so that audit is of what
   ships. An unreachable advisory endpoint is a warning, not a failure.
 - **`npm run audit`** (everything) runs in CI at `--audit-level=high`,
-  non-blocking (`continue-on-error`) because the current findings are transitive
-  dev-tooling advisories via stylelint and jsdom — visible rather than silently
-  unrun.
+  non-blocking (`continue-on-error`) because a transitive dev-tooling advisory
+  should not stop a deploy — visible rather than silently unrun. It currently
+  passes; what remains below that level is a moderate `glob` chain under
+  ESLint 8, which only an ESLint 10 upgrade clears.
 - **`pip-audit`** checks the production lock, blocking, in `backend-check` and
   the weekly audit.
 - **Actions are pinned to commit SHAs**, with the release in a comment and
