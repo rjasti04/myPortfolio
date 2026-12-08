@@ -207,10 +207,30 @@ export function fmtAge(seconds) {
   return `${Math.round(seconds / 86400)} days ago`;
 }
 
-/** "a_key_name" -> "A key name": labels for keys the server names. */
+/* Words the server's keys spell in lower case that read as acronyms (R91). */
+const ACRONYMS = new Set(["adv", "api", "atr", "cagr", "dsr", "etf", "nav", "oat", "pbo", "psr"]);
+
+/** "a_key_name" -> "A key name": labels for keys the server names; "dsr_min" -> "DSR min". */
 export function humanize(key) {
-  const text = String(key ?? "").replace(/[_.]+/g, " ").trim();
+  const text = String(key ?? "")
+    .replace(/[_.]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .map((word) => (ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word))
+    .join(" ");
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
+/* A run's mode (`BacktestSummary.mode`), as the reports name it. */
+const MODE_LABELS = { single: "Single run", walk_forward: "Walk-forward run", combined: "Combined run" };
+
+export function modeLabel(mode) {
+  return MODE_LABELS[mode] || "";
+}
+
+/** `sensitivity_status` as a table cell reads it: `none` is "Not run", not "None". */
+export function sensitivityLabel(status) {
+  return status === "none" ? "Not run" : humanize(status);
 }
 
 // --- Generic structures -------------------------------------------------------------------

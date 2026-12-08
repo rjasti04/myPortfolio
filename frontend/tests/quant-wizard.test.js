@@ -311,7 +311,7 @@ describe('Quant wizard (R52)', () => {
     // gate_results: name, value, threshold, passed / not applicable, note.
     const gates = [...report.querySelectorAll('.quant-gates tbody tr')];
     assert.equal(gates.length, 2);
-    assert.match(gates[0].textContent, /Dsr min/);
+    assert.match(gates[0].textContent, /DSR min/);
     assert.match(gates[0].textContent, /0\.910/);
     assert.match(gates[0].textContent, /0\.950/);
     assert.match(gates[0].textContent, /Failed/);
@@ -514,6 +514,44 @@ describe('Quant wizard (R52)', () => {
     await settle(80);
     assert.equal(find('GET', `/api/quant/backtests/${RUN_ID}`).length, 1, 'the run comes from latest_backtest');
     assert.ok(panel().querySelector('.quant-report'));
+  });
+
+  it('picks a running backtest up again after Back and Next, rather than offering a second run (R88)', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route(`GET /api/quant/deployments/${ID}`, [
+      ok(WITH_PREREG()),
+      ok(WITH_PREREG({ latest_backtest: SUMMARY(), readiness: { shadow: [], activate: ['global_limits_missing'] } })),
+    ]);
+    route('POST /api/quant/backtests', ok({ jobs: [JOB()] }, 202));
+    let finished = false;
+    route(`GET /api/quant/jobs/${JOB_ID}`, () =>
+      finished ? ok(JOB({ status: 'succeeded', progress: 1, result: BACKTEST_RESULT })) : ok(JOB({ status: 'running', progress: 0.25 }))
+    );
+    route(`GET /api/quant/backtests/${RUN_ID}`, ok(BACKTEST()));
+    await main.initQuantPage();
+    await main.ctx.resumeWizard(ID);
+    await settle();
+    assert.match(title(), /Step 8 of 10: Backtest/);
+    click(button('Run backtest'));
+    await settle(10);
+    assert.match(panel().querySelector('.quant-progress').textContent, /Running 25%/);
+
+    click(button('Back'));
+    assert.match(title(), /Step 7 of 10/);
+    await settle(10);
+    click(button('Next'));
+    assert.match(title(), /Step 8 of 10/);
+    await settle(10);
+    assert.match(panel().querySelector('.quant-progress').textContent, /Running 25%/, 'the job is shown again');
+    assert.equal(button('Run backtest').disabled, true, 'and a second run is not offered while it runs');
+    assert.equal(find('POST', '/api/quant/backtests').length, 1);
+
+    finished = true;
+    await settle(80);
+    assert.ok(panel().querySelector('.quant-report'), 'the report arrives on the step');
+    assert.equal(button('Run backtest').disabled, false);
   });
 
   it('shows the holdout the job wrote, from its run when the deployment does not carry it yet', async () => {

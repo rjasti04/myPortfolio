@@ -441,7 +441,12 @@ const HUNTER_BUDGETS_KIB = { js: 342, css: 60 };
    (U6) took critical JS to 224.2 KiB. No module moved between chunks, so 1 KiB
    more - not the 2% rule - keeps the ceiling tight enough to catch a lazy
    module turning eager: 225 KiB JS; CSS stays inside 230. */
-const CRITICAL_BUDGETS_KIB = { js: 225, css: 230 };
+/* DOMPurify 3.4.17 -> 3.5.1 (2026-12-08, .claude/specs/2026-11-28-quant.md R92):
+   the vendored sanitizer is precached, and the release that fixes the
+   SAFE_FOR_TEMPLATES advisories (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j) is
+   1.5 KiB larger, taking critical JS from 224.4 to 225.9 KiB. Nothing else
+   moved, so the same 1 KiB of headroom: 227 KiB JS; CSS stays inside 230. */
+const CRITICAL_BUDGETS_KIB = { js: 227, css: 230 };
 const isHunterAsset = (rel) => /^hunter-/.test(rel);
 /* Quant's own ceilings (2026-11-30, .claude/specs/2026-11-28-quant.md R51;
    ADR-035). /quant.html is the admin's research console, which no visitor

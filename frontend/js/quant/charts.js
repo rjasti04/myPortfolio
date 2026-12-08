@@ -122,15 +122,21 @@ export function lineChart({ title, dates, series, format = (v) => fmtNum(v, 2), 
     min -= 1;
     max += 1;
   }
-  const x = (i) => PAD.left + (i / (n - 1)) * (W - PAD.left - PAD.right);
+  // The left pad fits the longest guide label at the phone's axis size (quant.css draws
+  // it at 1.5x there, about 11 units a character), so "$102,800" stays inside the
+  // chart rather than spilling past the card's edge (R91).
+  const guides = [min, (min + max) / 2, max];
+  const longest = Math.max(...guides.map((value) => String(format(value)).length));
+  const left = Math.max(PAD.left, Math.ceil(longest * 11) + 10);
+  const x = (i) => left + (i / (n - 1)) * (W - left - PAD.right);
   const y = (v) => PAD.top + (1 - (v - min) / (max - min)) * (H - PAD.top - PAD.bottom);
 
   // Three horizontal guides with their values.
-  for (const value of [min, (min + max) / 2, max]) {
-    graphic.appendChild(svg("line", { class: "quant-gridline", x1: PAD.left, x2: W - PAD.right, y1: y(value), y2: y(value) }));
-    graphic.appendChild(svg("text", { class: "quant-axis", x: PAD.left - 6, y: y(value) + 4, "text-anchor": "end" }, format(value)));
+  for (const value of guides) {
+    graphic.appendChild(svg("line", { class: "quant-gridline", x1: left, x2: W - PAD.right, y1: y(value), y2: y(value) }));
+    graphic.appendChild(svg("text", { class: "quant-axis", x: left - 6, y: y(value) + 4, "text-anchor": "end" }, format(value)));
   }
-  graphic.appendChild(svg("text", { class: "quant-axis", x: PAD.left, y: H - 8 }, String(dates?.[0] ?? "")));
+  graphic.appendChild(svg("text", { class: "quant-axis", x: left, y: H - 8 }, String(dates?.[0] ?? "")));
   graphic.appendChild(svg("text", { class: "quant-axis", x: W - PAD.right, y: H - 8, "text-anchor": "end" }, String(dates?.[n - 1] ?? "")));
 
   series.forEach((s, index) => {
@@ -270,34 +276,36 @@ export function heatmap({ title, xName, yName, xValues, yValues, r, threshold = 
 /**
  * A tornado: one row per parameter, a bar from its lowest to its highest
  * ratio to the default (1.0, the centre line), widest swing first as the
- * worker sorts them. A failed row is labelled, not just tinted.
+ * worker sorts them. A failed row is labelled, not just tinted. Each label
+ * sits on its own line above its bar, so the bars take the full width and
+ * the labels can be drawn at the phone's axis size (R91): beside the bars, a
+ * 170-unit column drew them at about 6px on a phone.
  */
 export function tornado({ title, rows }) {
   const usable = (rows || []).filter((row) => Array.isArray(row.r) && row.r.some(isNum));
-  const rowH = 28;
-  const left = 170;
+  const rowH = 48;
+  const left = 8;
   const right = 16;
   const width = 640;
-  const height = Math.max(1, usable.length) * rowH + 30;
+  const height = Math.max(1, usable.length) * rowH + 34;
   const graphic = svg("svg", { class: "quant-svg quant-tornado", viewBox: `0 0 ${width} ${height}`, focusable: "false" });
   const all = usable.flatMap((row) => row.r.filter(isNum));
   const lo = Math.min(0, ...all, 1);
   const hi = Math.max(2, ...all, 1);
   const x = (v) => left + ((v - lo) / (hi - lo)) * (width - left - right);
+  // Drawn first, so a long label reads over the centre line rather than under it.
+  graphic.appendChild(svg("line", { class: "quant-centre", x1: x(1), x2: x(1), y1: 0, y2: height - 26 }));
   usable.forEach((row, index) => {
     const values = row.r.filter(isNum);
     const y = index * rowH + 4;
     const failed = row.passed === false;
-    graphic.appendChild(
-      svg("text", { class: "quant-axis", x: left - 8, y: y + rowH / 2 + 2, "text-anchor": "end" }, `${row.param}${failed ? " (failed)" : ""}`)
-    );
+    graphic.appendChild(svg("text", { class: "quant-axis", x: left, y: y + 16 }, `${row.param}${failed ? " (failed)" : ""}`));
     const a = x(Math.min(...values));
     const b = x(Math.max(...values));
     graphic.appendChild(
-      svg("rect", { class: `quant-tornado-bar${failed ? " is-failed" : ""}`, x: a, y: y + 4, width: Math.max(2, b - a), height: rowH - 12, rx: 3 })
+      svg("rect", { class: `quant-tornado-bar${failed ? " is-failed" : ""}`, x: a, y: y + 24, width: Math.max(2, b - a), height: 16, rx: 3 })
     );
   });
-  graphic.appendChild(svg("line", { class: "quant-centre", x1: x(1), x2: x(1), y1: 0, y2: height - 24 }));
   graphic.appendChild(svg("text", { class: "quant-axis", x: x(1), y: height - 8, "text-anchor": "middle" }, "1.0 = default"));
 
   const failedCount = usable.filter((row) => row.passed === false).length;

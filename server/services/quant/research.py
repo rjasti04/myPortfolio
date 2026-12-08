@@ -52,13 +52,29 @@ LIST_LIMIT_MAX = 200
 # --- reads --------------------------------------------------------------------------------------
 
 
+def run_mode(run: QuantBacktestRun) -> Optional[str]:
+    """`single`, `walk_forward` or `combined`, read off what the worker stored, since the table
+    keeps no mode column (`server/quant_worker/engine/research.py::compute_backtest`): a
+    combined run's diagnostics carry `combined`, a single run's the full protocol's
+    `robustness`, a walk-forward run's neither. None until the run has succeeded."""
+    diagnostics = run.diagnostics
+    if run.status != "succeeded" or not isinstance(diagnostics, dict):
+        return None
+    if "combined" in diagnostics:
+        return "combined"
+    return "single" if "robustness" in diagnostics else "walk_forward"
+
+
 def sensitivity_status(run: QuantBacktestRun) -> str:
-    """`pending` until the grid starts, `in_progress` while it runs, then `done`."""
+    """`pending` until the grid starts, `in_progress` while it runs, then `done`; `none` when
+    no grid will follow - the run failed, or only a `single` run enqueues one (R85)."""
     value = run.sensitivity
     if isinstance(value, dict) and value.get("status") == "in_progress":
         return "in_progress"
+    if run.status == "failed":
+        return "none"
     if value is None and run.verdict is None:
-        return "pending"
+        return "none" if run_mode(run) in ("walk_forward", "combined") else "pending"
     return "done"
 
 
@@ -84,7 +100,7 @@ def _summary_fields(run: QuantBacktestRun, version: QuantDeploymentVersion, depl
         "id": run.id, "deployment_id": deployment.id, "deployment_name": deployment.name,
         "deployment_version_id": version.id, "version": version.version, "config_hash": run.config_hash,
         "matches_version": run.config_hash == version.config_hash, "status": run.status, "verdict": run.verdict,
-        "sensitivity_status": sensitivity_status(run), "snapshot_id": run.snapshot_id,
+        "sensitivity_status": sensitivity_status(run), "mode": run_mode(run), "snapshot_id": run.snapshot_id,
         "snapshot_session_date": snapshot_date, "start_date": run.start_date, "end_date": run.end_date,
         "metrics": run.metrics, "hindsight_selected": bool(version.hindsight_selected),
         "created_at": run.created_at, "finished_at": run.finished_at,
@@ -109,16 +125,24 @@ async def latest_run(db: AsyncSession, version: QuantDeploymentVersion) -> Optio
     return None if row is None else BacktestSummary(**_summary_fields(*row))
 
 
+# How many of a version's newest succeeded runs `ready_run` looks through for one that is not a
+# walk-forward check. A version rarely has more than a handful.
+READY_SCAN = 10
+
+
 async def ready_run(db: AsyncSession, version: QuantDeploymentVersion) -> Optional[QuantBacktestRun]:
     """The newest succeeded run of the version's exact config hash on a passed snapshot
-    (readiness `backtest_missing`, A6's derived `backtested`)."""
-    return (await db.execute(
+    (readiness `backtest_missing`, A6's derived `backtested`). A walk-forward run is a
+    stability check that never gets a verdict, so a newer one does not displace a single run
+    (R85); it counts only when the version has nothing else."""
+    runs = (await db.execute(
         select(QuantBacktestRun)
         .join(QuantDataSnapshot, QuantDataSnapshot.id == QuantBacktestRun.snapshot_id)
         .where(QuantBacktestRun.deployment_version_id == version.id, QuantBacktestRun.status == "succeeded",
                QuantBacktestRun.config_hash == version.config_hash, QuantDataSnapshot.status == "passed")
-        .order_by(QuantBacktestRun.created_at.desc()).limit(1)
-    )).scalar_one_or_none()
+        .order_by(QuantBacktestRun.created_at.desc()).limit(READY_SCAN)
+    )).scalars().all()
+    return next((run for run in runs if run_mode(run) != "walk_forward"), runs[0] if runs else None)
 
 
 async def list_runs(db: AsyncSession, deployment_id=None, limit: int = LIST_LIMIT_DEFAULT) -> BacktestsOut:

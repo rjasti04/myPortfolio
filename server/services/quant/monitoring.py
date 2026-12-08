@@ -5,7 +5,7 @@ NAV ledgers stay empty until PR 4's trading cycle fills them; the shapes are
 final now so the page is built once.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
@@ -26,6 +26,7 @@ from server.models.quant import (
     QuantVirtualPosition,
     QuantWorkerHeartbeat,
 )
+from server.quant_worker.data.calendar import MARKET_TZ
 from server.schemas.quant import (
     AccountNavPoint,
     AlertAckIn,
@@ -122,7 +123,9 @@ async def overview(db: AsyncSession) -> OverviewOut:
     nav = (await db.execute(
         select(QuantAccountNavDaily).order_by(QuantAccountNavDaily.session_date.desc()).limit(1)
     )).scalar_one_or_none()
-    today = datetime.now(timezone.utc).date()
+    # The New York session date the worker stamps on each fill, not the UTC date, which
+    # turns over at 19:00 or 20:00 ET (R86).
+    today = datetime.now(MARKET_TZ).date()
     traded = await db.scalar(
         select(func.coalesce(func.sum(QuantFill.quantity * QuantFill.price), 0)).where(QuantFill.session_date == today))
     open_alerts = await db.scalar(select(func.count()).select_from(QuantAlert).where(QuantAlert.acknowledged_at.is_(None)))

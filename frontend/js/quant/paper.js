@@ -139,7 +139,8 @@ export function createPaper(panel, ctx) {
             title: `${series.deployment_name}: NAV`,
             dates: points.map((point) => point.session_date),
             series: [{ name: "NAV", values: points.map((point) => point.nav) }],
-            format: (v) => fmtNum(v, 3),
+            // A sub-ledger's NAV is dollars (a money column), not an index (R91).
+            format: (v) => fmtMoney(v),
           })
         );
         const last = points[points.length - 1];

@@ -28,6 +28,15 @@ const SEVERITY = { P1: ["danger", "triangle-exclamation"], P2: ["warn", "circle-
 export function createAlerts(panel, ctx) {
   let seq = 0;
   let filter = "open";
+  let openCount = 0;
+  let openButton = null;
+
+  /** The open count, on the tab's badge and the "Open (n)" toggle alike. */
+  function setOpenCount(count) {
+    openCount = Math.max(0, Number(count) || 0);
+    ctx.setTabBadge?.("alerts", openCount);
+    if (openButton) openButton.textContent = `Open (${openCount})`;
+  }
   const live = (mine) => mine === seq && ctx.current();
 
   function alertCard(alert, mine) {
@@ -71,6 +80,8 @@ export function createAlerts(panel, ctx) {
       announce("Alert acknowledged.");
       ctx.invalidate?.("overview");
       node.replaceWith(alertCard(result.data, mine));
+      // The open count drops now, not at the next load (R89).
+      if (!alert.acknowledged_at && result.data?.acknowledged_at) setOpenCount(openCount - 1);
     });
     node.append(field("Note (optional)", note), ack, slot);
     return node;
@@ -87,15 +98,15 @@ export function createAlerts(panel, ctx) {
       return;
     }
     const data = result.data || {};
-    ctx.setTabBadge?.("alerts", data.open_count);
     const toggle = el("div", "admin-window quant-filter");
     toggle.setAttribute("role", "group");
     toggle.setAttribute("aria-label", "Which alerts");
     for (const [value, label] of [
-      ["open", `Open (${data.open_count ?? 0})`],
+      ["open", "Open"],
       ["all", "All"],
     ]) {
       const btn = el("button", "admin-window-btn", label);
+      if (value === "open") openButton = btn;
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(filter === value));
       btn.addEventListener("click", () => {
@@ -105,6 +116,7 @@ export function createAlerts(panel, ctx) {
       });
       toggle.appendChild(btn);
     }
+    setOpenCount(data.open_count);
     const list = el("div", "quant-alerts");
     const alerts = data.alerts || [];
     if (!alerts.length) list.appendChild(emptyState(filter === "open" ? "No open alerts." : "No alerts yet."));
@@ -117,6 +129,8 @@ export function createAlerts(panel, ctx) {
     clear() {
       seq += 1;
       filter = "open";
+      openCount = 0;
+      openButton = null;
       panel.replaceChildren();
     },
   };

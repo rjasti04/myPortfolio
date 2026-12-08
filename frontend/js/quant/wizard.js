@@ -111,6 +111,8 @@ export function createWizard(panel, ctx) {
       validated: null,
       deployment: null,
       run: null,
+      // The backtest job step 8 queued, while it runs: { deploymentId, job } (R88).
+      backtestJob: null,
     };
   }
 
@@ -695,7 +697,9 @@ export function createWizard(panel, ctx) {
         list.focus();
         return;
       }
-      state.universe = { kind: "custom", tickers: checked.tickers, asset_classes: { ...overrides } };
+      // Overrides only for the tickers the list still holds (R90).
+      const assetClasses = Object.fromEntries(Object.entries(overrides).filter(([ticker]) => checked.tickers.includes(ticker)));
+      state.universe = { kind: "custom", tickers: checked.tickers, asset_classes: assetClasses };
       go(state.step + 1);
     });
     actions.append(backButton(), next);
@@ -905,6 +909,7 @@ export function createWizard(panel, ctx) {
     const trailingValue = numberField("Trailing stop value", risk.trailing_stop_value ?? "", { required: false, above: 0, max: 10, decimals: 6 }, {
       hint: "A fraction for a percentage stop (below 1); k × ATR(20) for an ATR stop.",
     });
+    trailingValue.control.disabled = trailingKind === "off";
     const ladder = checkbox("Drawdown ladder", risk.drawdown_ladder !== false);
     const active = checkbox("Active breakdown", risk.active_breakdown !== false);
 
@@ -922,6 +927,8 @@ export function createWizard(panel, ctx) {
         value: trailingKind,
         onChange: (value) => {
           trailingKind = value;
+          // No value applies with the stop off: a disabled field says so (R90).
+          trailingValue.control.disabled = value === "off";
         },
       }),
       trailingValue.wrap,
@@ -1159,16 +1166,14 @@ export function createWizard(panel, ctx) {
       openRun(host, latest.id, seq);
     }
     const run = button(latest ? "Run the backtest again" : "Run backtest", { variant: "primary", iconName: "play" });
-    run.addEventListener("click", async () => {
+
+    /* Polls the queued job into this step's progress region while the step is shown. Leaving
+       the step (Back, Next, a redraw) detaches the region and ends the poll, but the job stays
+       in `state.backtestJob`, so coming back shows its progress again instead of offering a
+       second run (R88). */
+    async function follow(job) {
       const mine = seq;
-      const result = await busy(run, () =>
-        send("/backtests", { method: "POST", json: { deployment_ids: [deploymentId()], mode: "single" } })
-      );
-      if (!live(mine) || !result) return;
-      if (!result.ok) return refuse(slot, result);
-      slot.replaceChildren();
-      const job = result.data?.jobs?.[0];
-      if (!job) return;
+      const here = () => live(mine) && progress.isConnected;
       const bar = el("progress", "quant-progress-bar");
       bar.setAttribute("aria-label", "Backtest progress");
       const line = el("p", "", progressLine(job));
@@ -1176,7 +1181,7 @@ export function createWizard(panel, ctx) {
       ctx.jobStatus(progressLine(job));
       run.disabled = true;
       const done = await pollJob(job.id, {
-        isCurrent: () => live(mine),
+        isCurrent: here,
         onUpdate: (update) => {
           if (!update.ok) return;
           line.textContent = progressLine(update.data);
@@ -1187,8 +1192,9 @@ export function createWizard(panel, ctx) {
           ctx.jobStatus(progressLine(update.data));
         },
       });
+      if (!here() || !done) return;
+      state.backtestJob = null;
       run.disabled = false;
-      if (!live(mine) || !done) return;
       if (!done.ok) return refuse(slot, done);
       if (done.data.status !== "succeeded") {
         progress.replaceChildren(message(done.data.error ? String(done.data.error) : "The backtest did not finish.", "error"));
@@ -1203,7 +1209,22 @@ export function createWizard(panel, ctx) {
       if (!live(mine)) return;
       if (!runId && fresh.ok) runId = fresh.data.latest_backtest?.id;
       if (runId) openRun(host, runId, mine);
+    }
+
+    run.addEventListener("click", async () => {
+      const mine = seq;
+      const result = await busy(run, () =>
+        send("/backtests", { method: "POST", json: { deployment_ids: [deploymentId()], mode: "single" } })
+      );
+      if (!live(mine) || !result) return;
+      if (!result.ok) return refuse(slot, result);
+      slot.replaceChildren();
+      const job = result.data?.jobs?.[0];
+      if (!job) return;
+      state.backtestJob = { deploymentId: deploymentId(), job };
+      follow(job);
     });
+    if (state.backtestJob?.deploymentId === deploymentId()) follow(state.backtestJob.job);
     const next = button("Next", { variant: "primary", iconName: "chevron-right" });
     next.addEventListener("click", () => {
       if (!state.run && !state.deployment.latest_backtest) {

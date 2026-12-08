@@ -715,9 +715,10 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   the vendored copies byte-identical to `node_modules`, so that audit is of what
   ships. An unreachable advisory endpoint is a warning, not a failure.
 - **`npm run audit`** (everything) runs in CI at `--audit-level=high`,
-  non-blocking (`continue-on-error`) because the current findings are transitive
-  dev-tooling advisories via stylelint and jsdom — visible rather than silently
-  unrun.
+  non-blocking (`continue-on-error`) because a transitive dev-tooling advisory
+  should not stop a deploy — visible rather than silently unrun. It currently
+  passes; what remains below that level is a moderate `glob` chain under
+  ESLint 8, which only an ESLint 10 upgrade clears.
 - **`pip-audit`** checks the production lock, blocking, in `backend-check` and
   the weekly audit.
 - **Actions are pinned to commit SHAs**, with the release in a comment and
@@ -1617,8 +1618,9 @@ template whatever asset class the owner claims for it.
 first-party API origins (the loopback pair is stripped from `dist/`) - and no
 third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
-the service worker's precache, and linked only from `/admin` and from the
-account menu on `/` and `/hunter.html` (`#nav-quant-btn`), both rendered for
+the service worker's precache, and linked only from the staff nav on `/admin`
+and `/hunter.html` (`#nav-menu-quant`), the `/admin` account menu, and the
+account menu on `/` and `/hunter.html` (`#nav-quant-btn`), all rendered for
 the admin role alone. Those links are UI only, never the control: a superuser
 or a user who types the URL meets the page's own gate and the router's
 `require_admin`. Its gate asks `/auth/me` and admits the admin alone; the server enforces

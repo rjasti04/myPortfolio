@@ -33,7 +33,8 @@
 
   <div class="layout">
     <!-- The same header admin.html wears, byte for byte but for which link
-         carries aria-current: the staff nav is Dashboard, Hunter and View
+         carries aria-current: the staff nav is Dashboard, Hunter, Quant
+         (hidden until js/hunter/hunter.js names the admin, R84) and View
          site, and js/hunter/hunter.js renders the account menu.
          frontend/tests/hunter-gate.test.js fails if it drifts from
          admin.html. -->
@@ -62,6 +63,11 @@
           <a href="/hunter" class="active" aria-current="page">
             <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Hunter</span>
+            <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
+          </a>
+          <a href="/quant" id="nav-menu-quant" hidden>
+            <i class="fas fa-scale-balanced nav-icon" aria-hidden="true"></i>
+            <span class="nav-label">Quant</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
           <a href="/">

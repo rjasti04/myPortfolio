@@ -317,8 +317,12 @@ class BacktestSummary(BaseModel):
     matches_version: bool
     status: RunStatus
     verdict: Optional[Verdict]
-    # `pending` until the grid starts, then `in_progress`, then `done`.
-    sensitivity_status: Literal["pending", "in_progress", "done"]
+    # `pending` until the grid starts, then `in_progress`, then `done`; `none` for a run no
+    # grid follows (failed, walk-forward or combined).
+    sensitivity_status: Literal["pending", "in_progress", "done", "none"]
+    # Read off the finished run's diagnostics (the table keeps no mode column); None while
+    # running or when none were stored.
+    mode: Optional[Literal["single", "walk_forward", "combined"]] = None
     snapshot_id: UUID
     snapshot_session_date: Optional[date]
     start_date: Optional[date]

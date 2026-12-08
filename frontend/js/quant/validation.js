@@ -31,6 +31,7 @@ import {
   keyValue,
   loading,
   message,
+  modeLabel,
   passBadge,
   verdictBadge,
 } from "./dom.js";
@@ -140,8 +141,23 @@ export function sensitivityProgress(run) {
   return node;
 }
 
+/* Why a run has no grid (`sensitivity_status: "none"`, R88): only a single run enqueues one. */
+function noGridText(run) {
+  if (run?.mode === "walk_forward") {
+    return "No sensitivity grid: a walk-forward run is a stability check, so it gets no grid and no verdict. A single backtest of the version gives the verdict.";
+  }
+  if (run?.mode === "combined" || run?.matches_version === false) {
+    return "No sensitivity grid: a combined run nets several versions into one book, so it gets no grid and no verdict. Each version's own single backtest gives its verdict.";
+  }
+  return "No sensitivity grid follows this run, so it carries no verdict.";
+}
+
 function sensitivitySection(run, threshold) {
   const { node, body } = card({ title: "Sensitivity (B3)", iconName: "sliders" });
+  if (run.sensitivity_status === "none") {
+    body.appendChild(emptyState(noGridText(run)));
+    return node;
+  }
   if (run.sensitivity_status !== "done") {
     body.appendChild(sensitivityProgress(run));
     return node;
@@ -256,9 +272,12 @@ export function renderReport(run, { catalog = null } = {}) {
   const head = el("div", "quant-report-head");
   head.appendChild(el("h3", "quant-report-title", `${run?.deployment_name ?? "Backtest"}, version ${run?.version ?? "?"}`));
   const labels = el("div", "quant-badges");
-  labels.appendChild(verdictBadge(run?.verdict, "Verdict"));
+  // A run no grid follows is never judged: "Pending" would wait forever (R88).
+  const unjudged = run?.status === "succeeded" && run?.sensitivity_status === "none" && !run?.verdict;
+  labels.appendChild(unjudged ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run?.verdict, "Verdict"));
   if (run?.hindsight_selected) labels.appendChild(hindsightBadge());
-  if (run?.matches_version === false) labels.appendChild(badge("Combined run", "muted", "layer-group"));
+  if (run?.mode === "combined" || run?.matches_version === false) labels.appendChild(badge("Combined run", "muted", "layer-group"));
+  else if (run?.mode === "walk_forward") labels.appendChild(badge(modeLabel(run.mode), "muted", "chart-line"));
   head.appendChild(labels);
   head.appendChild(
     facts([
@@ -308,25 +327,35 @@ export function renderReport(run, { catalog = null } = {}) {
   return root;
 }
 
+/** A run still worth polling: running, or succeeded with its grid to come. */
+function unsettled(run) {
+  if (run?.status === "running") return true;
+  return run?.status === "succeeded" && (run.sensitivity_status === "pending" || run.sensitivity_status === "in_progress");
+}
+
 /**
- * Shows `run` in `host`, and while its grid is pending keeps polling and
- * swaps the report in when it finishes. `isCurrent()` says whether `host`
- * still wants this run.
+ * Shows `run` in `host`, and while it runs or its grid is pending keeps
+ * polling: the grid's progress is swapped in place, and the whole report is
+ * redrawn when the run's status changes or it settles (R88). `isCurrent()`
+ * says whether `host` still wants this run.
  */
 export function showRun(host, run, { catalog = null, isCurrent = () => true, onDone = null } = {}) {
   host.replaceChildren(renderReport(run, { catalog }));
-  if (run?.status !== "succeeded" || run?.sensitivity_status === "done") return Promise.resolve(run);
+  if (!unsettled(run)) return Promise.resolve(run);
+  let shown = run;
   return pollRun(run.id, {
     isCurrent,
     onUpdate: (result) => {
       if (!result.ok || !isCurrent()) return;
       const next = result.data;
-      if (next.sensitivity_status === "done" || next.status === "failed") {
+      const settled = !unsettled(next);
+      if (settled || next.status !== shown.status) {
         host.replaceChildren(renderReport(next, { catalog }));
-        onDone?.(next);
       } else {
         host.querySelector(".quant-progress")?.replaceWith(sensitivityProgress(next));
       }
+      shown = next;
+      if (settled) onDone?.(next);
     },
   });
 }
@@ -361,11 +390,18 @@ export function createValidation(panel, ctx) {
       return;
     }
     const runs = result.data?.runs || [];
+    const wanted = ctx.takeRun?.() || selected;
+    // A run asked for by id but older than the newest 50 is fetched on its own and
+    // listed first, rather than silently showing another run (R88).
+    if (wanted && !runs.some((run) => run.id === wanted)) {
+      const own = await send(`/backtests/${encodeURIComponent(wanted)}`);
+      if (mine !== seq) return;
+      if (own.ok && own.data?.id) runs.unshift(own.data);
+    }
     if (!runs.length) {
       panel.replaceChildren(emptyState("No backtests yet. Run one from the New deployment wizard."));
       return;
     }
-    const wanted = ctx.takeRun?.() || selected;
     selected = runs.some((run) => run.id === wanted) ? wanted : runs[0].id;
     const host = el("div", "quant-report-host");
     const picker = selectField({
@@ -373,7 +409,7 @@ export function createValidation(panel, ctx) {
       label: "Backtest run",
       options: runs.map((run) => [
         run.id,
-        `${run.deployment_name} v${run.version} · ${formatDate(run.created_at, { time: false })} · ${run.verdict ? humanize(run.verdict) : humanize(run.status)}`,
+        `${run.deployment_name} v${run.version} · ${formatDate(run.created_at, { time: false })} · ${run.verdict ? humanize(run.verdict) : humanize(run.status)}${run.mode && run.mode !== "single" ? ` · ${modeLabel(run.mode)}` : ""}`,
       ]),
       value: selected,
       onChange: (value) => {

@@ -139,7 +139,7 @@ async def preregister(ctx: Ctx, deployment_id) -> dict:
 
 
 async def seed_run(version_id, snapshot_id, config_hash: str, *, status: str = "succeeded",
-                   verdict: Optional[str] = "validated", sensitivity=None,
+                   verdict: Optional[str] = "validated", sensitivity=None, diagnostics=None,
                    created_at: Optional[datetime] = None) -> uuid.UUID:
     run_id = uuid.uuid4()
     now = created_at or datetime.now(timezone.utc)
@@ -147,7 +147,8 @@ async def seed_run(version_id, snapshot_id, config_hash: str, *, status: str = "
         db.add(QuantBacktestRun(
             id=run_id, deployment_version_id=uuid.UUID(str(version_id)), snapshot_id=uuid.UUID(str(snapshot_id)),
             config_hash=config_hash,
-            status=status, verdict=verdict, sensitivity=sensitivity, start_date=date(2012, 1, 3),
+            status=status, verdict=verdict, sensitivity=sensitivity, diagnostics=diagnostics,
+            start_date=date(2012, 1, 3),
             end_date=date(2023, 11, 30), metrics={"sharpe": 0.61, "cagr": 0.07}, created_at=now, updated_at=now,
             finished_at=now if status != "running" else None,
         ))

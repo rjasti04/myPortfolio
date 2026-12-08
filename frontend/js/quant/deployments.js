@@ -37,6 +37,7 @@ import {
   keyValue,
   loading,
   message,
+  sensitivityLabel,
   sentenceList,
   stageBadge,
   verdictBadge,
@@ -118,7 +119,15 @@ export function createDeployments(panel, ctx) {
     body.appendChild(
       facts([
         ["Stop-loss", risk.stop_loss_pct === null || risk.stop_loss_pct === undefined ? "Off" : fmtPct(risk.stop_loss_pct)],
-        ["Trailing stop", risk.trailing_stop_kind ? `${humanize(risk.trailing_stop_kind)} ${show(risk.trailing_stop_value)}` : "Off"],
+        [
+          "Trailing stop",
+          // A percentage stop prints as the stop-loss does; an ATR one as a multiple (R89).
+          risk.trailing_stop_kind === "pct"
+            ? `Percentage, ${fmtPct(risk.trailing_stop_value)}`
+            : risk.trailing_stop_kind === "atr"
+              ? `ATR multiple, ${show(risk.trailing_stop_value)} × ATR(20)`
+              : "Off",
+        ],
         ["Re-entry cooldown", `${show(risk.reentry_cooldown_sessions)} sessions`],
         ["Cooldown after a losing stop", `${show(risk.losing_stop_cooldown_sessions)} sessions`],
         ["Stops checked at", humanize(risk.stop_check)],
@@ -166,7 +175,10 @@ export function createDeployments(panel, ctx) {
       body.appendChild(emptyState("No backtest of the current version yet."));
     } else {
       const labels = el("div", "quant-badges");
-      labels.append(verdictBadge(run.verdict, "Verdict"), badge(`Sensitivity: ${humanize(run.sensitivity_status)}`, "muted", "sliders"));
+      labels.append(
+        run.sensitivity_status === "none" && !run.verdict ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run.verdict, "Verdict"),
+        badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders")
+      );
       body.appendChild(labels);
       body.appendChild(metricFacts(run.metrics));
       const open = button("Open the validation report", { iconName: "circle-check" });
@@ -195,7 +207,9 @@ export function createDeployments(panel, ctx) {
       if (!result.ok) return refuse(slot, result);
       announce(done);
       ctx.invalidate?.("overview");
-      showDetail(result.data, mine);
+      // The pressed button is gone with the redraw: focus goes to the detail's title, as
+      // openDetail does, not to <body> (R89).
+      showDetail(result.data, mine)?.focus();
       loadList(mine);
     };
     const row = el("div", "quant-actions");
@@ -223,19 +237,28 @@ export function createDeployments(panel, ctx) {
     row.append(shadow, activate);
     body.appendChild(row);
 
-    const reason = input("text", { name: "reason", maxLength: 500, autocomplete: "off" });
-    const pause = button("Pause", { iconName: "pause" });
-    pause.addEventListener("click", () =>
-      act(pause, {
-        path: "pause",
-        json: reason.value.trim() ? { reason: reason.value.trim() } : {},
-        confirm: { title: `Pause ${dep.name}?`, body: "It stops trading and keeps its positions until it is resumed.", confirmLabel: "Pause", destructive: false },
-        done: `${dep.name} paused.`,
-      })
-    );
-    const pauseRow = el("div", "quant-field-row");
-    pauseRow.append(field("Pause reason (optional)", reason), pause);
-    body.appendChild(pauseRow);
+    // The server pauses only a running deployment (shadow or paper): anywhere else the
+    // button could only end in a refusal (R89).
+    if (dep.stage === "shadow" || dep.stage === "paper") {
+      const reason = input("text", { name: "reason", maxLength: 500, autocomplete: "off" });
+      const pause = button("Pause", { iconName: "pause" });
+      pause.addEventListener("click", () =>
+        act(pause, {
+          path: "pause",
+          json: reason.value.trim() ? { reason: reason.value.trim() } : {},
+          confirm: {
+            title: `Pause ${dep.name}?`,
+            body: `It stops trading and keeps its positions. ${dep.stage === "paper" ? "Activate it on paper" : "Start it in shadow"} again to resume.`,
+            confirmLabel: "Pause",
+            destructive: false,
+          },
+          done: `${dep.name} paused.`,
+        })
+      );
+      const pauseRow = el("div", "quant-field-row");
+      pauseRow.append(field("Pause reason (optional)", reason), pause);
+      body.appendChild(pauseRow);
+    }
 
     const stops = el("div", "quant-actions");
     const hold = button("Stop and hold", { variant: "danger", iconName: "stop-circle" });

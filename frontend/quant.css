@@ -161,6 +161,13 @@
   grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
 }
 
+/* An open P1 alert: the error ink. admin.css's "live" tone is the green pulse
+   of a live visitor count, which read as "all clear" (R89). */
+.admin-kpi--danger .admin-kpi-icon {
+  color: var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+}
+
 /* A row header (a gate, a limit) names its row; admin.css styles every th
    as a small-caps column heading on a tinted cell. */
 .quant-shell .admin-table tbody th {
@@ -1104,9 +1111,31 @@
     align-self: stretch;
   }
 
-  /* At a phone's width the 640-unit chart draws its axis at about 6px. */
-  .quant-svg:not(.quant-heat, .quant-tornado) .quant-axis {
+  /* At a phone's width the 640-unit chart draws its axis at about 6px. The
+     tornado too, now its labels sit above the bars (R91). */
+  .quant-svg:not(.quant-heat) .quant-axis {
     font-size: calc(var(--text-xs) * 1.5);
+  }
+
+  /* admin.css stacks a table row into a grid of labelled cells, but has no
+     rule for a row header: a gate's or a limit's name sat in one narrow
+     column with a rule under it. It heads its row instead, full width. */
+  .quant-shell .admin-table tbody th {
+    grid-column: 1 / -1;
+    padding: 0;
+    text-align: start;
+    border: 0;
+  }
+
+  .quant-gates .quant-note {
+    grid-column: 1 / -1;
+  }
+
+  /* A third of a phone is narrower than "Not applicable": the badge wraps
+     inside its cell rather than running over the next one (R91). */
+  .quant-shell .admin-table .admin-badge {
+    max-width: 100%;
+    white-space: normal;
   }
 
   .quant-kv-row {

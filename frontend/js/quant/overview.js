@@ -188,7 +188,8 @@ export function createOverview(panel, ctx) {
         value: String(data.open_alerts ?? 0),
         hint: `${data.open_p1_alerts ?? 0} P1`,
         iconName: "triangle-exclamation",
-        tone: data.open_p1_alerts ? "live" : "",
+        // A danger tone while a P1 is open; the "live" tone is admin.css's green pulse (R89).
+        tone: data.open_p1_alerts ? "danger" : "",
         onClick: () => ctx.openTab("alerts"),
         action: "Open the alert inbox",
       })
