@@ -201,6 +201,37 @@ describe('site default theme', () => {
       assert.equal(document.body.classList.contains('dark-theme'), false);
     });
 
+    it('revalidates rather than reusing a browser-cached answer from before a Save', async () => {
+      let mode;
+      respond = (url, options) => {
+        mode = options?.cache;
+        return ok(RECORD);
+      };
+      await siteTheme.loadSiteTheme();
+      assert.equal(mode, 'no-cache');
+    });
+
+    it('repaints an open tab when another tab changes or removes the default', async () => {
+      await siteTheme.loadSiteTheme();
+      assert.equal(accentFill(), '');
+
+      // Another tab (the admin's Save) wrote the cache; this tab only hears the event.
+      const palette = cacheRecord();
+      window.dispatchEvent(new window.StorageEvent('storage', { key: KEY }));
+      assert.equal(document.body.classList.contains('dark-theme'), true);
+      assert.equal(accentFill(), palette.dark['--accent-fill']);
+
+      // An unrelated key leaves the paint alone.
+      localStorage.removeItem(KEY);
+      window.dispatchEvent(new window.StorageEvent('storage', { key: 'unrelated' }));
+      assert.equal(accentFill(), palette.dark['--accent-fill']);
+
+      // The admin's Reset removed it.
+      window.dispatchEvent(new window.StorageEvent('storage', { key: KEY }));
+      assert.equal(accentFill(), '');
+      assert.equal(document.body.classList.contains('dark-theme'), false);
+    });
+
     it('never repaints over the visitor\'s own mode and palette', async () => {
       const own = paletteModule.getDerivedPalette('#C02645', '#2ECDA7', '#6366F1');
       localStorage.setItem('theme', 'light');

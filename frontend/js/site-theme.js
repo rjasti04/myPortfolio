@@ -2,8 +2,8 @@
  * The site default theme: the admin's palette and light/dark mode, which every
  * visitor wears until they choose their own (ADR-033).
  *
- * `GET /api/theme` is anonymous and cacheable, and it is fetched AFTER first
- * paint, never before it: a blocking request would cost first paint, which
+ * `GET /api/theme` is anonymous, and it is fetched AFTER first paint, never
+ * before it: a blocking request would cost first paint, which
  * outranks this feature. The answer is cached in `localStorage`
  * (`rj_theme_default`), and theme-bootstrap.js paints that cache before first
  * paint on the next visit. Precedence lives in the readers - theme.js for the
@@ -84,7 +84,10 @@ export function applySiteTheme(body) {
 export async function syncSiteTheme() {
   if (!isApiConfigured()) return false;
   try {
-    const response = await fetch(`${API_BASE}/theme`);
+    // `no-cache`: revalidate rather than reuse the browser's copy. The answer is
+    // `max-age=300`, and a copy from before the admin's Save would otherwise
+    // overwrite the fresh `rj_theme_default` that Save just stored.
+    const response = await fetch(`${API_BASE}/theme`, { cache: "no-cache" });
     if (!response.ok) return false;
     return applySiteTheme(await response.json());
   } catch {
@@ -92,11 +95,27 @@ export async function syncSiteTheme() {
   }
 }
 
+let watchingOtherTabs = false;
+
 /**
- * Fetch the default once the document has loaded, without blocking anything.
- * Never rejects.
+ * Repaint when another tab changes the cached default - the admin's Save or
+ * Reset, or another page's fetch - so open tabs follow without a reload.
+ * `key === null` is `localStorage.clear()`.
+ */
+function watchOtherTabs() {
+  if (watchingOtherTabs || typeof window === "undefined") return;
+  watchingOtherTabs = true;
+  window.addEventListener("storage", (event) => {
+    if (event.key === SITE_THEME_KEY || event.key === null) reapplyStoredTheme();
+  });
+}
+
+/**
+ * Fetch the default once the document has loaded, without blocking anything,
+ * and follow changes other tabs make to it. Never rejects.
  */
 export function loadSiteTheme() {
+  watchOtherTabs();
   if (typeof document !== "undefined" && document.readyState === "loading") {
     return new Promise((resolve) => {
       document.addEventListener("DOMContentLoaded", () => resolve(syncSiteTheme()), { once: true });
