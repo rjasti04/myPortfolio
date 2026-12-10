@@ -8,6 +8,8 @@ CI's `workflow-lint` proves the YAML parses; nothing else would notice a restart
 import re
 from pathlib import Path
 
+import yaml
+
 DEPLOY = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "deploy.yml"
 GUARD = re.compile(r"""if \[ -n "\$\(systemctl list-unit-files hunter-worker\.service --no-legend 2>/dev/null\)" \]; then""")
 RESTART = "systemctl restart hunter-worker.service"
@@ -59,3 +61,70 @@ def test_the_health_loop_waits_for_the_worker_but_never_fails_the_deploy():
     text = "\n".join(lines)
     for forbidden in ("/etc/systemd/system/hunter-worker", "worker.env", "hunter-worker.service.d"):
         assert forbidden not in text, forbidden
+
+
+def _deploy_job() -> dict:
+    workflow = yaml.safe_load(DEPLOY.read_text(encoding="utf-8"))
+    return workflow["jobs"]["deploy"]
+
+
+def _step_by_name(name: str) -> dict:
+    steps = _deploy_job()["steps"]
+    return next(step for step in steps if step.get("name") == name)
+
+
+def test_pip_step_and_job_timeouts():
+    job = _deploy_job()
+    install_step = _step_by_name("Install Dependencies and Run Migrations")
+    rollback_step = _step_by_name("Roll Back Failed Deployment")
+
+    assert install_step["timeout-minutes"] == 15
+    assert rollback_step["timeout-minutes"] == 15
+
+    total_step_minutes = sum(step.get("timeout-minutes", 0) for step in job["steps"])
+    assert total_step_minutes == 62
+    assert job["timeout-minutes"] == 65
+    assert job["timeout-minutes"] >= total_step_minutes
+
+
+def test_pip_install_enforces_hashes_and_binary_wheels():
+    for step_name in ("Install Dependencies and Run Migrations", "Roll Back Failed Deployment"):
+        script = _step_by_name(step_name)["run"]
+        assert '"$APP_DIR/.venv/bin/pip" install' in script
+        assert "--require-hashes" in script
+        assert "--only-binary=:all:" in script
+        assert '-r "$APP_DIR/server/requirements.txt"' in script
+
+
+def test_install_step_uses_requirements_sha256_stamp():
+    script = _step_by_name("Install Dependencies and Run Migrations")["run"]
+    assert 'STAMP_FILE="$APP_DIR/.venv/.requirements.sha256"' in script
+    assert 'REQ_HASH="$(sha256sum "$APP_DIR/server/requirements.txt"' in script
+    assert '[ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$REQ_HASH" ]' in script
+
+    clear_pos = script.index('rm -f "$STAMP_FILE"')
+    pip_pos = script.index('"$APP_DIR/.venv/bin/pip" install')
+    write_pos = script.index('printf \'%s\\n\' "$REQ_HASH" > "$STAMP_FILE"')
+    alembic_pos = script.index('"$APP_DIR/.venv/bin/alembic" upgrade head')
+    assert clear_pos < pip_pos < write_pos < alembic_pos
+
+
+def test_remote_pip_install_has_bounded_timeout():
+    for step_name in ("Install Dependencies and Run Migrations", "Roll Back Failed Deployment"):
+        script = _step_by_name(step_name)["run"]
+        assert 'timeout --kill-after=30 14m "$APP_DIR/.venv/bin/pip" install' in script
+
+
+def test_rollback_cleans_orphan_pip_and_uses_stamp():
+    script = _step_by_name("Roll Back Failed Deployment")["run"]
+    kill_pos = script.index('pkill -f "$APP_DIR/.venv/bin/pip"')
+    rsync_pos = script.index('rsync -a --delete "$SNAP/server/" "$APP_DIR/server/"')
+    clear_pos = script.index('rm -f "$STAMP_FILE"')
+    pip_pos = script.index('"$APP_DIR/.venv/bin/pip" install')
+    write_pos = script.index('printf \'%s\\n\' "$REQ_HASH" > "$STAMP_FILE"')
+    restart_pos = script.index("sudo systemctl restart fastapi.service")
+
+    assert kill_pos < rsync_pos < clear_pos < pip_pos < write_pos < restart_pos
+    assert 'pgrep -f "$APP_DIR/.venv/bin/pip"' in script
+    assert 'pkill -9 -f "$APP_DIR/.venv/bin/pip"' in script
+    assert '[ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$REQ_HASH" ]' in script

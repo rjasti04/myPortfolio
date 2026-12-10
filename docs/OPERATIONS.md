@@ -91,7 +91,7 @@ Two workflow files share one definition of the checks:
                         one at a time
                         tip-of-main check → download + verify the release
                         → SSH key → snapshot → verify sources
-                        → rsync server/ and dist/ → pip install --require-hashes
+                        → rsync server/ and dist/ → pip install (if lock changed, --require-hashes --only-binary=:all:)
                         → alembic upgrade head → restart → health → smoke
                                │ failure or cancellation after the snapshot
                                ▼
@@ -407,7 +407,7 @@ the job's `if:`; a failed, cancelled or still-running `ci`, `build` or
 | Verify sources | Refuses if `server/` or `release/dist/` has fewer than 5 files, or if `index.html`, `assets/` or `.htaccess` is missing from the release | `rsync --delete` mirrors the source: an empty source doesn't fail, it **deletes the destination** — and one of them is Apache's document root |
 | rsync `server/` | Excludes `.venv`, `venv`, `__pycache__`, `.env*`, `.git` | `.env*` exclusion is why a deploy can never clobber host configuration |
 | rsync `release/dist/` → web root | `--rsync-path="sudo rsync"` | Ships the verified build output, not the source tree |
-| Install + migrate | `pip install --require-hashes` then `alembic upgrade head` | Same hash-checked lock CI tested. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
+| Install + migrate (15 min) | Compare `server/requirements.txt` SHA-256 against `.venv/.requirements.sha256`; skip `pip` on a match, else clear the stamp, run `timeout --kill-after=30 14m pip install --require-hashes --only-binary=:all:`, write the stamp on exit 0; then `alembic upgrade head` | Skips a redundant reconcile when the lock is unchanged and clears the stamp first so an interrupted install never looks current. `--only-binary=:all:` refuses slow sdist compilation on EC2 while `--require-hashes` enforces the lock CI tested; the 14 min remote `timeout` stops `pip` cleanly on the host before Actions' 15 min step timeout kills `ssh`. `alembic/env.py` loads `.env` itself, since an SSH command does not inherit systemd's environment |
 | Configure & restart | Write Apache `AllowOverride All` config, test syntax (`httpd -t`), restart `fastapi.service` and `httpd`, then `hunter-worker.service` | The worker restarts last because it talks to the broker the API serves, and only if `systemctl list-unit-files` knows the unit, so a deploy made before the worker was set up stays green. The deploy never installs or updates the unit, its drop-in or `worker.env` (see [Set up the Hunter worker](#set-up-the-hunter-worker)) |
 | **Health probe** | `fastapi.service` and `httpd` active; then, if the worker's unit is installed, up to 15 rounds of "active, and still active 2 s later"; then up to 12 × 5 s polls of `HEALTH_CHECK_URL` for `"status":"ok"` | A restart returning 0 only means systemd accepted the unit. An import-time failure — a missing `JWT_SECRET`, say — exits after systemd has reported success, leaving the site down behind a green checkmark. The worker is automation, not the site: one that will not stay active is a `::warning::` with the last 40 lines of its journal, never a failure, and nothing is rolled back for it. A job it held is settled by the lease reaper when the lease expires |
 | **Smoke test** | `GET /` is 200 · the served `sw.js` cache version matches what this run built · `GET /api/health` is 200 · extensionless app routes resolve · `GET /regex` is 301 (**warning only**) | `/health` only runs `SELECT 1`. It cannot tell you whether Apache is serving the new frontend, or whether the `/api` prefix still routes — the two things a deploy is most likely to break. `/regex` is defined only by `.htaccess`, so a 301 there shows its headers and redirects are live. That check is a warning because rolling back cannot fix a host that ignores `.htaccess`; promote it once a deploy shows 301. Read-only; nothing writes to production data |
@@ -491,21 +491,29 @@ A hang counts as a failure. Every deploy step that can take more than seconds
 carries its own `timeout-minutes`, sized to its worst case, and a step timeout
 fails the step. A hang in `rsync` or `alembic upgrade` used to be bounded only
 by the job timeout, which cancels the job instead, so `failure()` stayed false
-and the half-deployed release was left in place. The budgets, and the sum that has
-to fit inside the job timeout with the rollback's own, are in a comment above
-the job's `timeout-minutes`. A deploy cancelled by hand part-way through rolls
-back for the same reason.
+and the half-deployed release was left in place. `Install Dependencies and Run
+Migrations` and `Roll Back Failed Deployment` each carry `timeout-minutes: 15`,
+and the step budgets sum to 62 min inside the job's `timeout-minutes: 65` (the
+full breakdown sits in a comment above it). A deploy cancelled by hand part-way
+through rolls back for the same reason.
 
 1. Resolve `deploy-backups/current` → the newest snapshot.
-2. `rsync -a --delete` the snapshot's `server/` and `html/` back.
-3. Reinstall the snapshot's pinned dependencies.
-4. Restart `fastapi.service` and `httpd`, then `hunter-worker.service` where its
-   unit is installed. A snapshot holds `server/` and the web root only, so the
-   installed unit, its drop-in and `worker.env` are not rolled back.
-5. Print the recorded pre-deploy Alembic revision and the remaining rollback
+2. Terminate any lingering `.venv/bin/pip` process from an interrupted deploy
+   (`pkill -f`, up to 10 s `pgrep` wait, then `pkill -9`) before touching code
+   or `.venv`.
+3. `rsync -a --delete` the snapshot's `server/` and `html/` back.
+4. Reconcile `.venv` against the restored `server/requirements.txt`: skip `pip`
+   when its SHA-256 already matches `.venv/.requirements.sha256`, otherwise clear
+   the stamp, run `timeout --kill-after=30 14m pip install --require-hashes
+   --only-binary=:all:`, and write the stamp on exit 0.
+5. Restart `fastapi.service` and `httpd`, then `hunter-worker.service` and
+   `quant-worker.service` (`--no-block`) where their units are installed. A
+   snapshot holds `server/` and the web root only, so an installed unit, its
+   drop-in and `worker.env` are not rolled back.
+6. Print the recorded pre-deploy Alembic revision and the remaining rollback
    points.
-6. A follow-up step polls the health URL up to 6 × 5 s and fails loudly if
-   service is not restored. The worker is not part of that confirmation.
+7. A follow-up step (3 min) polls the health URL up to 6 × 5 s and fails loudly
+   if service is not restored. The workers are not part of that confirmation.
 
 **The database is deliberately NOT downgraded.** `alembic downgrade` can drop
 columns and lose rows. The consequence is a rule: **migrations must stay
@@ -522,7 +530,7 @@ Ten timestamped snapshots are retained.
 | :--- | :--- |
 | `/var/www/html/` | The deployed `dist/`, served by Apache |
 | `/home/<EC2_USERNAME>/fastapi/server/` | The API source |
-| `/home/<EC2_USERNAME>/fastapi/.venv/` | Python virtualenv (`pip`, `alembic`) |
+| `/home/<EC2_USERNAME>/fastapi/.venv/` | Python virtualenv (`pip`, `alembic`, `.requirements.sha256` lock stamp) |
 | `/home/<EC2_USERNAME>/fastapi/.env` | Service configuration — **never touched by a deploy** |
 | `/home/<EC2_USERNAME>/deploy-backups/` | Timestamped snapshots, `current` symlink |
 
@@ -1015,8 +1023,10 @@ Quick command reference for manually launching, stopping, restarting, inspecting
 ### Deploy without CI
 
 Not recommended — it skips every gate. If unavoidable, follow the same order:
-snapshot, build, verify sources are non-empty, rsync, install with
-`--require-hashes`, `alembic upgrade head`, restart, probe health.
+snapshot, build, verify sources are non-empty, rsync, clear
+`.venv/.requirements.sha256`, install with `--require-hashes
+--only-binary=:all:`, write the new SHA-256 stamp, `alembic upgrade head`,
+restart, probe health.
 
 ### Roll back further than one release
 
@@ -1025,9 +1035,12 @@ ls -1d ~/deploy-backups/20*/ | sort -r      # available snapshots
 SNAP=~/deploy-backups/<stamp>
 rsync -a --delete "$SNAP/server/" ~/fastapi/server/
 sudo rsync -a --delete "$SNAP/html/" /var/www/html/
-~/fastapi/.venv/bin/pip install --require-hashes -r ~/fastapi/server/requirements.txt
+rm -f ~/fastapi/.venv/.requirements.sha256
+~/fastapi/.venv/bin/pip install --require-hashes --only-binary=:all: -r ~/fastapi/server/requirements.txt
+sha256sum ~/fastapi/server/requirements.txt | awk '{print $1}' > ~/fastapi/.venv/.requirements.sha256
 sudo systemctl restart fastapi.service httpd
-sudo systemctl restart hunter-worker.service   # only where the worker is set up
+sudo systemctl restart hunter-worker.service            # only where the worker is set up
+sudo systemctl restart --no-block quant-worker.service  # only where the worker is set up
 cat "$SNAP/alembic-revision"                # schema revision at that point
 ```
 

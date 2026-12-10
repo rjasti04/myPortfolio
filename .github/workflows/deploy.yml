@@ -179,11 +179,11 @@ jobs:
     # rollback. The job budget is the sum, plus the few seconds of checkout
     # and setup:
     #   tip 1 + download 3 + verify 2 + snapshot 5 + backend 3 + frontend 3
-    #   + install/migrate 8 + restart 3 + health 6 + smoke 3 = 37,
-    #   then rollback 8 + confirm 3 = 48.
+    #   + install/migrate 15 + restart 3 + health 6 + smoke 3 = 44,
+    #   then rollback 15 + confirm 3 = 62.
     # Health is 6 because its probe loop alone can run 12 x (10 s + 5 s) = 3 min,
     # after up to a minute each for the Hunter and Quant worker checks.
-    timeout-minutes: 50
+    timeout-minutes: 65
 
     # Serialises deploys. Two merges in quick succession previously ran two
     # `rsync --delete` passes and two `alembic upgrade head` invocations against
@@ -384,15 +384,27 @@ jobs:
             release/dist/ "$EC2_USER@$EC2_HOST:$WEB_ROOT/"
 
       - name: Install Dependencies and Run Migrations
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           ssh "$EC2_USER@$EC2_HOST" bash -se -- "$REMOTE_APP_DIR" <<'REMOTE'
           set -euo pipefail
           APP_DIR="$1"
+          STAMP_FILE="$APP_DIR/.venv/.requirements.sha256"
+          REQ_HASH="$(sha256sum "$APP_DIR/server/requirements.txt" | awk '{print $1}')"
 
-          # Same hash-checked lock CI tested against.
-          "$APP_DIR/.venv/bin/pip" install --require-hashes \
-            -r "$APP_DIR/server/requirements.txt"
+          # Same hash-checked lock CI tested against. Skip pip when the lock
+          # already matches what is installed; clear the stamp before installing
+          # so an interrupted run never looks current, and bound remote pip with
+          # timeout so a slow install exits cleanly before Actions kills ssh.
+          if [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$REQ_HASH" ]; then
+            echo "requirements.txt unchanged ($REQ_HASH) - skipping pip install"
+          else
+            rm -f "$STAMP_FILE"
+            timeout --kill-after=30 14m "$APP_DIR/.venv/bin/pip" install \
+              --require-hashes --only-binary=:all: \
+              -r "$APP_DIR/server/requirements.txt"
+            printf '%s\n' "$REQ_HASH" > "$STAMP_FILE"
+          fi
 
           # An SSH command does not inherit the environment systemd gives the
           # service. alembic/env.py loads .env directly via python-dotenv,
@@ -613,7 +625,7 @@ jobs:
       # with the release before them (expand now, contract in a later deploy).
       - name: Roll Back Failed Deployment
         if: (failure() || cancelled()) && env.DEPLOY_SNAPSHOT == 'ok'
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           echo "::warning::Deployment failed - restoring the previous release"
           ssh "$EC2_USER@$EC2_HOST" bash -se -- "$REMOTE_APP_DIR" "$WEB_ROOT" <<'REMOTE'
@@ -628,13 +640,34 @@ jobs:
             ls -1d "$BACKUP_DIR"/20*/ 2>/dev/null | sort -r | head -10 || true
             exit 1
           fi
+
+          # If an earlier SSH session dropped or was cancelled mid-install, stop
+          # the orphaned pip before restoring code or reconciling .venv.
+          if pkill -f "$APP_DIR/.venv/bin/pip" 2>/dev/null; then
+            echo "Stopped lingering pip process from failed deploy; waiting for exit"
+            for _ in $(seq 1 10); do
+              pgrep -f "$APP_DIR/.venv/bin/pip" >/dev/null 2>&1 || break
+              sleep 1
+            done
+            pkill -9 -f "$APP_DIR/.venv/bin/pip" 2>/dev/null || true
+          fi
+
           echo "Restoring from $SNAP"
 
           rsync -a --delete "$SNAP/server/" "$APP_DIR/server/"
           sudo rsync -a --delete "$SNAP/html/" "$WEB_ROOT/"
 
-          "$APP_DIR/.venv/bin/pip" install --require-hashes \
-            -r "$APP_DIR/server/requirements.txt"
+          STAMP_FILE="$APP_DIR/.venv/.requirements.sha256"
+          REQ_HASH="$(sha256sum "$APP_DIR/server/requirements.txt" | awk '{print $1}')"
+          if [ -f "$STAMP_FILE" ] && [ "$(cat "$STAMP_FILE")" = "$REQ_HASH" ]; then
+            echo "requirements.txt matches installed stamp ($REQ_HASH) - skipping pip install"
+          else
+            rm -f "$STAMP_FILE"
+            timeout --kill-after=30 14m "$APP_DIR/.venv/bin/pip" install \
+              --require-hashes --only-binary=:all: \
+              -r "$APP_DIR/server/requirements.txt"
+            printf '%s\n' "$REQ_HASH" > "$STAMP_FILE"
+          fi
 
           sudo systemctl restart fastapi.service
           sudo systemctl restart httpd

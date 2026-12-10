@@ -215,7 +215,7 @@ run against a real build.
 
 ## Backend tests
 
-`tests/backend/` — 148 files, 2,106 test functions (653 unit, 1,137 integration, 215 in `quant/`, 101 top level).
+`tests/backend/` — 156 files, 2,237 test functions (658 unit, 1,137 integration, 341 in `quant/`, 101 top level).
 
 ### `unit/`
 
@@ -268,7 +268,7 @@ run against a real build.
 | `test_hunter_citations.py` | 10 | **The citation check (R115).** A quote found after whitespace and case folding is kept; an invented quote, a wrong source id or a quote outside 8-300 characters is dropped and counted |
 | `test_hunter_sponsors_parse.py` | 10 | **The sponsor parser (R116).** Both Employer Data Hub layouts, an LCA file with non-H-1B rows, each wage unit annualised, and an unknown layout refused |
 | `test_hunter_translate_check.py` | 17 | **The translation check (R120).** Locale number forms, a dropped or invented number, a translated employer name, a URL, and the denser-script length bands |
-| `test_deploy_workflow.py` | 3 | **`deploy.yml` keeps a deploy made before the operator's setup green (R90).** Read as text: every `systemctl restart hunter-worker.service` (the deploy's and the rollback's) sits inside the `systemctl list-unit-files hunter-worker.service` guard and comes after the API's own restart; the health loop is bounded, runs only where the unit is installed, ends in a warning and the journal rather than an `exit`, and the workflow never installs the unit, its drop-in or its env file |
+| `test_deploy_workflow.py` | 8 | **`deploy.yml` keeps a deploy made before the operator's setup green (R90) and bounds remote `pip` installs and rollbacks (2026-12-09 spec, R1-R5).** Read as text and parsed YAML: every `systemctl restart hunter-worker.service` (the deploy's and the rollback's) sits inside the `systemctl list-unit-files hunter-worker.service` guard and comes after the API's own restart; the health loop is bounded, runs only where the unit is installed, ends in a warning and the journal rather than an `exit`, and the workflow never installs the unit, its drop-in or its env file; `Install Dependencies and Run Migrations` and `Roll Back Failed Deployment` each carry `timeout-minutes: 15` inside the job's `timeout-minutes: 65` (above the 62 min step sum); both remote `pip install` calls run under `timeout --kill-after=30 14m` with `--require-hashes --only-binary=:all:`, guarded by `.venv/.requirements.sha256` (cleared before install, written only after exit 0); and rollback kills any orphaned `.venv/bin/pip` (`pkill -f` / `pgrep` / `pkill -9`) before restoring the snapshot |
 
 ### `integration/`
 
