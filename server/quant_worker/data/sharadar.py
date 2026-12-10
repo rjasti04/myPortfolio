@@ -137,9 +137,9 @@ CASH_ETF_TICKER = "BIL"
 
 # --- corporate actions (R10, R15) ---------------------------------------------
 
-# ACTIONS `action` codes. To confirm (§20): the delisting-reason codes are the
-# least certain vendor detail in this file.
+# ACTIONS `action` codes. Confirmed against live SHARADAR/ACTIONS export.
 MERGER_ACTIONS = frozenset({"acquisitionby", "mergerto", "mergerfrom"})
+NO_CONTRA_TICKERS = frozenset({"", "N/A"})
 PERFORMANCE_DELIST_ACTIONS = frozenset({"bankruptcyliquidation", "regulatorydelisting"})
 # Generic or voluntary delistings carry no reason; they fall to "unknown",
 # which takes the performance rate anyway (Shumway 1997).
@@ -234,8 +234,7 @@ def normalise_tickers(raw: pl.DataFrame) -> pl.DataFrame:
 
 
 def normalise_actions(raw: pl.DataFrame) -> pl.DataFrame:
-    frame = _select(raw, ACTIONS_COLUMNS)
-    return frame.with_columns(
+    frame = _select(raw, ACTIONS_COLUMNS).with_columns(
         _date("date"),
         _text("action").str.to_lowercase(),
         _text("ticker"),
@@ -243,6 +242,22 @@ def normalise_actions(raw: pl.DataFrame) -> pl.DataFrame:
         # A null key never joins; the lake stores "no contra" as "".
         _text("contraticker").fill_null(""),
     )
+    # Sharadar ACTIONS emits one row per private-entity acquirer (`contraname`)
+    # in consortium buyouts, all with `contraticker = "N/A"`. Dropping `contraname`
+    # collapses those into identical rows: deduplicate exact rows across all
+    # actions, and collapse consortium `acquisitionby` rows with no public
+    # contra-ticker to one deterministic row (preferring non-null / largest value)
+    # so `duplicate_keys` still catches genuine conflicts on splits/dividends.
+    frame = frame.unique(maintain_order=True)
+    consortium = (pl.col("action") == "acquisitionby") & pl.col("contraticker").str.to_uppercase().is_in(NO_CONTRA_TICKERS)
+    if frame.filter(consortium).height:
+        acquisitions = (
+            frame.filter(consortium)
+            .sort("value", descending=True, nulls_last=True, maintain_order=True)
+            .unique(subset=("date", "action", "ticker", "contraticker"), keep="first", maintain_order=True)
+        )
+        frame = pl.concat([frame.filter(~consortium), acquisitions], how="vertical")
+    return frame
 
 
 def normalise_sf1(raw: pl.DataFrame) -> pl.DataFrame:

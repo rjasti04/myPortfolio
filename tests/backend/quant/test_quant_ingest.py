@@ -826,3 +826,52 @@ def test_calendar_offsets():
     assert cal.shift(dt.date(2024, 1, 6), -1) == dt.date(2024, 1, 4)  # a Saturday: from Friday's session
     assert cal.window(dt.date(2024, 1, 3), 5) == (dt.date(2024, 1, 1), dt.date(2024, 1, 2), dt.date(2024, 1, 3))
     assert cal.sessions_since(dt.date(2024, 1, 1), dt.date(2024, 1, 3)) == 2
+
+
+def test_normalise_actions_deduplicates_consortium_buyouts_but_preserves_conflicts():
+    raw = pl.DataFrame(
+        [
+            # 1. Exact duplicate consortium buyout rows differing only in dropped `contraname`
+            {"date": "2021-08-03", "action": "acquisitionby", "ticker": "PROS", "value": "562.6", "contraticker": "N/A", "contraname": "Buyer A"},
+            {"date": "2021-08-03", "action": "acquisitionby", "ticker": "PROS", "value": "562.6", "contraticker": "N/A", "contraname": "Buyer B"},
+            # 2. Consortium buyout rows with differing/null values and no public contra-ticker
+            {"date": "2023-04-14", "action": "acquisitionby", "ticker": "CIH", "value": None, "contraticker": "n/a", "contraname": "Buyer C"},
+            {"date": "2023-04-14", "action": "acquisitionby", "ticker": "CIH", "value": "85.7", "contraticker": "n/a", "contraname": "Buyer D"},
+            {"date": "2023-04-15", "action": "acquisitionby", "ticker": "BLANK", "value": "10.0", "contraticker": None, "contraname": "Buyer E"},
+            {"date": "2023-04-15", "action": "acquisitionby", "ticker": "BLANK", "value": "25.5", "contraticker": "", "contraname": "Buyer F"},
+            # 3. Acquisitionby rows with distinct public contra-tickers stay distinct
+            {"date": "2022-05-01", "action": "acquisitionby", "ticker": "TGTX", "value": "12.0", "contraticker": "MSFT", "contraname": "Microsoft"},
+            {"date": "2022-05-01", "action": "acquisitionby", "ticker": "TGTX", "value": "12.0", "contraticker": "GOOG", "contraname": "Alphabet"},
+            # 4. Conflicting split rows must NOT be collapsed (remain detectable as duplicate_keys)
+            {"date": "2024-02-01", "action": "split", "ticker": "SPLT", "value": "2.0", "contraticker": "", "contraname": ""},
+            {"date": "2024-02-01", "action": "split", "ticker": "SPLT", "value": "3.0", "contraticker": "", "contraname": ""},
+        ],
+        schema=dict.fromkeys(("date", "action", "ticker", "value", "contraticker", "contraname"), pl.String),
+    )
+    norm = sharadar.normalise_actions(raw)
+
+    assert norm.filter(pl.col("ticker") == "PROS").height == 1
+    cih = norm.filter(pl.col("ticker") == "CIH")
+    assert cih.height == 1 and cih["value"][0] == 85.7
+    blank = norm.filter(pl.col("ticker") == "BLANK")
+    assert blank.height == 1 and blank["value"][0] == 25.5
+    assert set(norm.filter(pl.col("ticker") == "TGTX")["contraticker"].to_list()) == {"MSFT", "GOOG"}
+    assert norm.filter(pl.col("ticker") == "SPLT").height == 2
+
+    empty = sharadar.normalise_actions(raw.head(0))
+    assert empty.height == 0 and empty.columns == list(sharadar.ACTIONS_COLUMNS)
+
+
+@pytest.mark.asyncio
+async def test_backfill_passes_with_consortium_acquisitionby_rows(tmp_path, quant_db):
+    s = bdays(dt.date(2023, 3, 6), 5)
+    vendor = one_stock_vendor(s)
+    vendor.tables["actions"].extend([
+        {"date": s[2].isoformat(), "action": "acquisitionby", "ticker": "ZZZ", "value": "562.6", "contraticker": "N/A"},
+        {"date": s[2].isoformat(), "action": "acquisitionby", "ticker": "ZZZ", "value": "562.6", "contraticker": "N/A"},
+        {"date": s[2].isoformat(), "action": "acquisitionby", "ticker": "ZZZ", "value": "562.6", "contraticker": "N/A"},
+    ])
+    result = await run_ingest("backfill", vendor, tmp_path, quant_db, s[-1])
+    assert result.status == "passed"
+    assert not any(i["code"] == "duplicate_keys" for i in result.issues)
+    assert result.row_counts["actions"] == 1
