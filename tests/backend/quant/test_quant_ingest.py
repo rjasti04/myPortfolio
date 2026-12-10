@@ -553,7 +553,7 @@ async def test_fetch_failure_writes_a_failed_snapshot(tmp_path, quant_db):
 @pytest.mark.asyncio
 async def test_fetch_egress_is_allowlisted(tmp_path):
     vendor = Vendor()
-    vendor.link_host = "s3.amazonaws.com"  # unconfirmed export host: refused
+    vendor.link_host = "s3.amazonaws.com"  # arbitrary S3 host outside BULK_EXPORT_HOSTS: refused
     async with fetch.NasdaqDataLinkClient(API_KEY, transport=vendor.transport(), sleep=_no_sleep) as client:
         with pytest.raises(fetch.FetchError) as info:
             await client.export("tickers", tmp_path)
@@ -578,6 +578,11 @@ async def test_fetch_egress_is_allowlisted(tmp_path):
     ("https://data.nasdaq.com:abc/x", False),
     ("http://data.nasdaq.com/x", False),
     ("https://data.nasdaq.com.evil.example/x", False),
+    ("https://aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com/export/SHARADAR/TICKERS/x.zip", True),
+    ("https://aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com:443/x.zip", True),
+    ("https://aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com:8443/x.zip", False),
+    ("http://aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com/x.zip", False),
+    ("https://aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com.evil.example/x", False),
 ])
 def test_fetch_url_check_requires_the_default_port(url, allowed):
     if allowed:
@@ -585,6 +590,30 @@ def test_fetch_url_check_requires_the_default_port(url, allowed):
     else:
         with pytest.raises(fetch.FetchError):
             fetch._check_url(url)
+
+
+@pytest.mark.asyncio
+async def test_fetch_allows_confirmed_bulk_export_host_without_forwarding_api_key(tmp_path):
+    vendor = Vendor()
+    vendor.link_host = "aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com"
+    vendor.ticker(199059, "AAPL", dt.date(2020, 1, 2), dt.date(2024, 1, 2))
+    download_urls: list[str] = []
+
+    def recording_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == vendor.link_host:
+            download_urls.append(str(request.url))
+        return vendor.handler(request)
+
+    async with fetch.NasdaqDataLinkClient(
+        API_KEY, transport=httpx.MockTransport(recording_handler), sleep=_no_sleep
+    ) as client:
+        csv_path = await client.export("tickers", tmp_path)
+
+    assert csv_path.exists() and csv_path.stat().st_size > 0
+    assert "AAPL" in csv_path.read_text()
+    assert vendor.hosts == ["data.nasdaq.com", "aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com"]
+    assert len(download_urls) == 1
+    assert "api_key" not in download_urls[0] and API_KEY not in download_urls[0]
 
 
 @pytest.mark.asyncio

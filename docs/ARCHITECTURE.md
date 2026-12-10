@@ -117,7 +117,7 @@ never touch the broker; their book is the backtest re-run over the same days.
 The broker client is built only when `QUANT_PAPER_TRADING_ENABLED` is on in
 the worker's environment and both paper keys are set, and its host is an enum
 whose one member is `paper-api.alpaca.markets`. A PostgreSQL advisory lock
-keeps it to one instance; its only egress is `data.nasdaq.com` and that paper
+keeps it to one instance; its only egress is `data.nasdaq.com`, its bulk-export S3 host (`aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com`), and that paper
 host. It holds no SMTP credential: the API's `quant-alert-watcher` emails the
 alerts it raises. The admin drives it from `/quant.html`, a
 standalone staff page over the admin-only `/api/quant` router, which answers

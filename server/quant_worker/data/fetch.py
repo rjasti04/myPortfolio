@@ -5,15 +5,16 @@ One export is: ask the datatable for `qopts.export=true` (with the daily
 download the zip from the link the API returns, and extract its one CSV.
 
 Egress rules, all enforced here:
-- https only, on port 443, and only to `ALLOWED_HOSTS`. The bulk-export download host is
-  not confirmed (§20), so `BULK_EXPORT_HOSTS` is empty until it is: a link to
-  any other host is refused, and so is a redirect to one (redirects are
-  followed by hand, never by httpx).
+- https only, on port 443, and only to `ALLOWED_HOSTS`. `BULK_EXPORT_HOSTS` holds
+  the confirmed Nasdaq Data Link export host
+  (`aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com`): a link to any other
+  host is refused, and so is a redirect to one (redirects are followed by hand,
+  never by httpx).
 - The API key goes only to the datatables endpoint, as the `api_key` query
-  parameter the vendor documents (to confirm, §20), never to the download
-  host. It is never logged and never in an exception message: `FetchError`
-  carries the dataset and a status, nothing from the URL. httpx's own request
-  log line includes the query string, so its logger is held at WARNING.
+  parameter, never to the download host. It is never logged and never in an
+  exception message: `FetchError` carries the dataset and a status, nothing from
+  the URL. httpx's own request log line includes the query string, so its logger
+  is held at WARNING.
 - Every request has a timeout; 429, 5xx and transport errors are retried a
   bounded number of times with exponential backoff (Retry-After honoured up
   to the cap).
@@ -39,14 +40,14 @@ from server.quant_worker.data.sharadar import DATATABLES
 logger = logging.getLogger(__name__)
 
 NASDAQ_API_HOST = "data.nasdaq.com"
-# The host the export link points at. To confirm (§20) before the first real
-# backfill: until then every download is refused, by design.
-BULK_EXPORT_HOSTS: frozenset[str] = frozenset()
+# Confirmed against a live SHARADAR/TICKERS bulk-export response: presigned S3
+# URLs point at this host, `file.status` is "fresh", and the key goes as `api_key`.
+BULK_EXPORT_HOSTS: frozenset[str] = frozenset({"aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com"})
 ALLOWED_HOSTS = frozenset({NASDAQ_API_HOST}) | BULK_EXPORT_HOSTS
 DATATABLES_URL = f"https://{NASDAQ_API_HOST}/api/v3/datatables/{{code}}.json"
-API_KEY_PARAM = "api_key"  # to confirm (§20)
+API_KEY_PARAM = "api_key"
 EXPORT_PARAMS = {"qopts.export": "true"}
-FRESH_STATUS = "fresh"  # `datatable_bulk_download.file.status`. To confirm (§20).
+FRESH_STATUS = "fresh"
 
 REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 DOWNLOAD_TIMEOUT = httpx.Timeout(600.0, connect=10.0)

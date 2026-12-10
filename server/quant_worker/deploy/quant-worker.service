@@ -53,7 +53,7 @@ RestartPreventExitStatus=78
 
 # --- Egress -------------------------------------------------------------------
 # Worker-only hosts: data.nasdaq.com plus the vendor's bulk-export host
-# (unconfirmed, intent §20), and from PR 4 paper-api.alpaca.markets. systemd
+# (aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com), and from PR 4 paper-api.alpaca.markets. systemd
 # filters by IP, not by name, so the host allowlist is enforced in code by each
 # client (the data layer's fetcher; PR 4's broker client). What this unit holds
 # is the floor: no instance metadata service (169.254.169.254), no loopback, no

@@ -1904,12 +1904,12 @@ only writable path and the default `QUANT_DATA_DIR`. `MemoryMax=2G`,
 `CPUQuota=100%` and `Nice=10` are starting points; size them so a backtest
 leaves the API, PostgreSQL and the Hunter worker their share.
 
-**4. Load the data.** The vendor's bulk-export download host is not confirmed
-yet, so `BULK_EXPORT_HOSTS` in `server/quant_worker/data/fetch.py` is empty and
-the fetcher refuses every export link, redirects included: **until a developer
-adds the confirmed host there and it ships, every `--backfill` and `--daily`
-ends in a `failed` snapshot (`fetch_failed`)**. The T-bill load needs no
-download and works now.
+**4. Load the data.** `BULK_EXPORT_HOSTS` in `server/quant_worker/data/fetch.py`
+allows `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` (the presigned S3
+export host returned by `data.nasdaq.com`), and any link or redirect to
+another host is refused (`fetch_failed`). If Nasdaq Data Link rotates its
+export bucket hostname, update `BULK_EXPORT_HOSTS` and deploy before running an
+ingest. The T-bill load needs no download.
 
 The first loads are one-shot CLI runs. They take the same advisory lock as the
 service (a second holder exits 75 with "stop quant-worker first"), so run them

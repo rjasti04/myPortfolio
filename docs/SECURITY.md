@@ -1709,7 +1709,7 @@ host outside `ALLOWED_HOSTS`, redirects included:
 | Host | Why | Status |
 | :--- | :--- | :--- |
 | `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
-| The vendor's bulk-export download host | The export link the datatables API returns | Not yet confirmed, so `BULK_EXPORT_HOSTS` is empty and every such link is refused |
+| `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` | The presigned bulk-export link the datatables API returns (`BULK_EXPORT_HOSTS`); never receives the API key | Live |
 | `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set and a deployment is in the paper book |
 
 Redirects are followed by hand and each hop is held to the same allowlist.
@@ -1719,9 +1719,8 @@ The key never reaches the download host, a log line or an exception:
 request has a timeout and bounded retries, only port 443 is accepted,
 `Retry-After` is clamped (a non-finite value falls back to the default
 backoff), and free disk is checked - the expected size plus 1 GiB - before each
-download and extraction. Until the export host is confirmed
-and added to `BULK_EXPORT_HOSTS`, every real backfill or daily download is
-refused and ends in a `failed` snapshot.
+download and extraction. Any link or redirect to a host outside
+`ALLOWED_HOSTS` is refused and ends in a `failed` snapshot.
 
 systemd filters by IP, not name, so the host allowlist lives in code. The unit
 holds the floor: `IPAddressDeny` covers instance metadata (`169.254.0.0/16`),
