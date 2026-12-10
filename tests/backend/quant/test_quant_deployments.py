@@ -19,7 +19,7 @@ from server.models.quant._base import PORTFOLIO_LIMIT_KEYS
 from server.quant_worker.alloc import policy
 from server.quant_worker.catalog import registry
 from server.schemas.quant import RiskThresholdsIn
-from server.services.quant import presets, tickers
+from server.services.quant import deployments, presets, tickers
 from tests.backend.hunter_helpers import db_session
 from tests.backend.quant.quant_api_helpers import (
     BASE,
@@ -448,17 +448,24 @@ def test_ramp_policy():
 
 @pytest.mark.asyncio
 async def test_ramp(async_client, monkeypatch):
-    """`/activate` writes `state.ramp` once; a re-activation keeps the worker's progress, and
-    `/shadow` and `/stop` never touch it."""
+    """`/activate` writes `state.ramp` once using the New York session date (R86); a re-activation
+    keeps the worker's progress, and `/shadow` and `/stop` never touch it."""
+    evening = datetime(2026, 12, 2, 2, 0, tzinfo=timezone.utc)  # 2026-12-01 21:00 ET
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return evening.astimezone(tz) if tz else evening.replace(tzinfo=None)
+
+    monkeypatch.setattr(deployments, "datetime", Frozen)
     ctx = await setup(async_client, monkeypatch)
     d = await ready(ctx)
     shadowed = (await async_client.post(f"{BASE}/deployments/{d['id']}/shadow", headers=ctx.headers)).json()
     assert shadowed["ramp"] is None
     assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
     active = (await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)).json()
-    today = datetime.now(timezone.utc).date().isoformat()
-    assert active["ramp"] == {"fraction": 0.25, "started_on": today, "last_step_on": None}
-    progressed = {"ramp": {"fraction": 0.5, "started_on": today, "last_step_on": today}, "worker_key": 1}
+    assert active["ramp"] == {"fraction": 0.25, "started_on": "2026-12-01", "last_step_on": None}
+    progressed = {"ramp": {"fraction": 0.5, "started_on": "2026-12-01", "last_step_on": "2026-12-31"}, "worker_key": 1}
     await set_deployment(d["id"], state=progressed)
     paused = await async_client.post(f"{BASE}/deployments/{d['id']}/pause", headers=ctx.headers)
     assert paused.json()["status"] == "paused" and paused.json()["paused_by"] == "owner"
