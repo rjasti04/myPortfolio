@@ -1501,12 +1501,15 @@ saved-themes section of [FRONTEND.md](FRONTEND.md) for why that boundary is
 where it is. Covered by `theme-library-update.test.js`, which drives the real
 panel.
 
-### `site-theme.js` (106 lines)
+### `site-theme.js` (125 lines)
 
 The site default theme's client (ADR-033). `loadSiteTheme()` waits for
 `DOMContentLoaded` if the document is still loading, then runs `syncSiteTheme()`:
-one `GET {API_BASE}/theme` (`API_BASE` from `analytics.js`; skipped when
-`isApiConfigured()` is false), never before first paint and never rejecting. Called
+one `GET {API_BASE}/theme` with `cache: "no-cache"`, so a browser copy from before
+an admin Save cannot overwrite the fresh cache (`API_BASE` from `analytics.js`;
+skipped when `isApiConfigured()` is false), never before first paint and never
+rejecting. It also adds one `storage` listener, so an open tab repaints through
+`reapplyStoredTheme()` when another tab changes or removes `rj_theme_default`. Called
 by `main.js` (through `boot`), `admin.js` and `hunter/hunter.js`.
 `parseSiteTheme(body)` validates every field - each colour by `isHexColor`, `mode`
 in `light`, `dark` or null - and returns the record, `null` for `{"theme": null}`,
