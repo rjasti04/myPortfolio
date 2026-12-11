@@ -42,13 +42,15 @@ When tasked with verifying or updating `README.md`, perform the following audits
 1. **Frontend Structure & Metrics**:
    - Check `frontend/styles.css` line count and region count using:
      ```bash
-     wc -l frontend/styles.css && grep -c '#region' frontend/styles.css
+     wc -l frontend/styles.css && grep -c '^/\* #region' frontend/styles.css
      ```
-   - Verify that new standalone pages (e.g., `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `admin.html`, `privacy.html`) and modules under `frontend/js/` (e.g., `app-shared/`, `arcade/`, `cron/`, `crypto/`, `diff/`, `json/`, `terminal/`) are documented in the layout tree.
+     Anchor the region grep: an unanchored `'#region'` also matches a comment that
+     mentions the word, and counts one more block than the file has.
+   - Verify that the standalone pages (`ls frontend/*.html`: e.g. `arcade.html`, `cron.html`, `crypto.html`, `diff.html`, `json.html`, `admin.html`, `privacy.html`, `hunter.html`, `quant.html`) and the module folders under `frontend/js/` (`ls -d frontend/js/*/`: e.g. `app-shared/`, `arcade/`, `cron/`, `crypto/`, `diff/`, `json/`, `terminal/`, `hunter/`, `quant/`) are documented in the layout tree.
    - Ensure the tech stack frontend summary accurately reflects styling, backdrops, and self-hosted fonts without claiming retired technologies (such as animated 2D canvas backdrops).
 
 2. **Backend & Migrations**:
-   - Count Alembic revisions in `server/alembic/versions/*.py` to ensure the layout comment matches disk reality (e.g., `server/alembic/ # Migrations (15 revisions, single head)`).
+   - Count Alembic revisions in `server/alembic/versions/*.py` (`ls server/alembic/versions/*.py | wc -l`) and make the layout comment's count match disk reality; it is shaped `server/alembic/ # Migrations (<n> revisions, single head; …)`.
    - Ensure `server/` packages and dependencies match actual modules.
 
 3. **Test Suites**:

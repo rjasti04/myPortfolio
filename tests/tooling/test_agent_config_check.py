@@ -16,10 +16,12 @@ uninstall, and a hook that did not come from .claude/hooks/ are each an error.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -64,9 +66,20 @@ def write_skill(tmp_path: Path, name: str, origin: str | None) -> None:
 
 
 def write_install_state(tmp_path: Path) -> None:
+    """What the installer records: one copy-file operation, with the content digest,
+    for every skill directory present when it is called. The destination is an
+    absolute path from another machine, as in the real file."""
+    operations = []
+    skills = tmp_path / ".claude" / "skills"
+    for skill_file in sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []:
+        operations.append({
+            "kind": "copy-file",
+            "destinationPath": f"/elsewhere/repo/.claude/skills/{skill_file.parent.name}/SKILL.md",
+            "contentSha256": hashlib.sha256(skill_file.read_bytes()).hexdigest(),
+        })
     d = tmp_path / ".claude" / "ecc"
     d.mkdir(parents=True, exist_ok=True)
-    d.joinpath("install-state.json").write_text("{}", encoding="utf-8")
+    d.joinpath("install-state.json").write_text(json.dumps({"operations": operations}), encoding="utf-8")
 
 
 def test_repository_passes_its_own_validator():
@@ -76,7 +89,8 @@ def test_repository_passes_its_own_validator():
                  "check_readonly_guard", "check_workflow_gate", "check_model_pin",
                  "check_tier_skills", "check_mirror_drift", "check_antigravity_config",
                  "check_templates",
-                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc"]:
+                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc",
+                 "check_permission_allow", "check_verifier_context", "check_antigravity_agents"]:
         getattr(module, name)(errors)
     assert errors == []
 
@@ -97,22 +111,26 @@ def test_prohibited_paths_still_rejected(checker, tmp_path, name):
     assert len(errors) == 1 and name.split("/")[-1] in errors[0]
 
 
-def test_missing_rules_file_is_an_error(checker, tmp_path):
+RULES = ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md",
+         "python-async.md", "design-system.md", "orchestration.md", "quant-worker.md")
+
+
+@pytest.mark.parametrize("absent", RULES)
+def test_missing_rules_file_is_an_error(checker, tmp_path, absent):
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md",
-                 "design-system.md", "orchestration.md"):
-        d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
+    for name in RULES:
+        if name != absent:
+            d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
-    assert len(errors) == 1 and "python-async.md" in errors[0]
+    assert len(errors) == 1 and absent in errors[0]
 
 
 def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
     d = rules_dir(tmp_path)
-    d.joinpath("navigation.md").write_text("# no frontmatter\n", encoding="utf-8")
-    for name in ("reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
-                 "design-system.md", "orchestration.md"):
+    for name in RULES:
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
+    d.joinpath("navigation.md").write_text("# no frontmatter\n", encoding="utf-8")
     errors = []
     checker.check_rules(errors)
     assert len(errors) == 1 and "paths" in errors[0]
@@ -120,12 +138,26 @@ def test_rules_file_without_paths_frontmatter_is_an_error(checker, tmp_path):
 
 def test_well_formed_rules_pass(checker, tmp_path):
     d = rules_dir(tmp_path)
-    for name in ("navigation.md", "reference-docs.md", "database.md", "hunter-worker.md", "python-async.md",
-                 "design-system.md", "orchestration.md"):
+    for name in RULES:
         d.joinpath(name).write_text(RULE_FILE, encoding="utf-8")
     errors = []
     checker.check_rules(errors)
     assert errors == []
+
+
+def test_every_rule_path_glob_matches_a_tracked_file():
+    """A glob that matches nothing never loads its rule: renamed directories
+    leave a rule silently inert (2026-12-11-claude-setup-audit-fixes R14/R15)."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.splitlines()
+    module = load_checker()
+    for rule in sorted((ROOT / ".claude" / "rules").glob("*.md")):
+        fm, _ = module.parse_frontmatter(rule)
+        for glob in fm.get("paths", []):
+            # Gitignore semantics: `**/` also matches no directory at all.
+            pattern = (re.escape(glob).replace(r"\*\*/", "\0").replace(r"\*\*", ".*")
+                       .replace(r"\*", "[^/]*").replace("\0", "(?:.*/)?"))
+            assert any(re.fullmatch(pattern, path) for path in tracked), f"{rule.name}: {glob} matches nothing"
 
 
 def test_unlisted_skill_directory_is_rejected(checker, tmp_path):
@@ -154,6 +186,65 @@ def test_vendored_skill_without_origin_marker_is_rejected(checker, tmp_path):
     errors = []
     checker.check_vendored_ecc(errors)
     assert len(errors) == 1 and "origin: ECC" in errors[0]
+
+
+def vendored_tree(checker, tmp_path: Path) -> Path:
+    """Every listed skill present and recorded; returns the first vendored file."""
+    for name in checker.PROJECT_SKILLS:
+        write_skill(tmp_path, name, None)
+    for name in checker.VENDORED_ECC_SKILLS:
+        write_skill(tmp_path, name, "ECC")
+    write_install_state(tmp_path)
+    return tmp_path / ".claude" / "skills" / checker.VENDORED_ECC_SKILLS[0] / "SKILL.md"
+
+
+def test_untouched_vendored_skills_match_their_recorded_digests(checker, tmp_path):
+    vendored_tree(checker, tmp_path)
+    errors = []
+    checker.check_vendored_ecc(errors)
+    assert errors == []
+
+
+def test_hand_edited_vendored_skill_is_rejected_even_with_its_marker(checker, tmp_path):
+    """The marker survives most edits; the digest is what ECC's upgrade compares."""
+    skill = vendored_tree(checker, tmp_path)
+    skill.write_text(skill.read_text(encoding="utf-8") + "\nA local tweak.\n", encoding="utf-8")
+
+    errors = []
+    checker.check_vendored_ecc(errors)
+    assert len(errors) == 1 and "contentSha256" in errors[0] and skill.parent.name in errors[0]
+
+
+def test_crlf_checkout_of_a_vendored_skill_still_matches(checker, tmp_path):
+    """A Windows clone with autocrlf rewrites line endings, not content."""
+    skill = vendored_tree(checker, tmp_path)
+    skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))
+
+    errors = []
+    checker.check_vendored_ecc(errors)
+    assert errors == []
+
+
+def test_vendored_skill_missing_from_the_install_state_is_rejected(checker, tmp_path):
+    """A hand-copied skill has no operation for the uninstaller or the upgrade to follow."""
+    skill = vendored_tree(checker, tmp_path)
+    state = tmp_path / ".claude" / "ecc" / "install-state.json"
+    data = json.loads(state.read_text(encoding="utf-8"))
+    data["operations"] = [op for op in data["operations"] if f"/{skill.parent.name}/" not in op["destinationPath"]]
+    state.write_text(json.dumps(data), encoding="utf-8")
+
+    errors = []
+    checker.check_vendored_ecc(errors)
+    assert len(errors) == 1 and "records no copy-file operation" in errors[0]
+
+
+def test_the_repository_install_state_matches_the_vendored_files():
+    """The real tree: every vendored skill is recorded, and unchanged since install."""
+    module = load_checker()
+    state = json.loads((ROOT / ".claude/ecc/install-state.json").read_text(encoding="utf-8"))
+    errors = []
+    module.check_ecc_digests(state, module.VENDORED_ECC_SKILLS, errors)
+    assert errors == []
 
 
 def test_install_state_without_vendored_skills_is_rejected(checker, tmp_path):
@@ -642,6 +733,131 @@ def test_unpermitted_plugin_is_rejected(checker, tmp_path):
     errors = []
     checker.check_plugins(errors)
     assert len(errors) == 1 and "hyperframes@claude-plugins-official" in errors[0]
+
+
+@pytest.mark.parametrize("plugin,settings_extra,ok", [
+    ("frontend-design@claude-plugins-official", {}, True),
+    ("frontend-design@anthropic-plugin-directory", {}, False),
+    ("frontend-design@anthropic-plugin-directory",
+     {"extraKnownMarketplaces": {"anthropic-plugin-directory": {"source": {"source": "github", "repo": "o/r"}}}},
+     True),
+])
+def test_an_enabled_plugin_needs_a_marketplace_a_clone_can_resolve(checker, tmp_path, monkeypatch,
+                                                                    plugin, settings_extra, ok):
+    """R27: `true` from an undeclared marketplace loads nothing on a fresh clone."""
+    monkeypatch.setattr(checker, "PERMITTED_PROJECT_PLUGINS", {plugin})
+    write_settings(tmp_path, {"enabledPlugins": {plugin: True}, **settings_extra})
+    errors = []
+    checker.check_plugins(errors)
+    assert (errors == []) is ok, errors
+    if not ok:
+        assert len(errors) == 1 and "extraKnownMarketplaces" in errors[0]
+
+
+def test_a_disabled_plugin_from_any_marketplace_passes(checker, tmp_path):
+    """A project `false` switches off a user-scope plugin; it needs no source."""
+    write_settings(tmp_path, {"enabledPlugins": {"superpowers@anthropic-plugin-directory": False}})
+    errors = []
+    checker.check_plugins(errors)
+    assert errors == []
+
+
+EXACT_ALLOW = ["Bash(npm run lint)", "Bash(npm test)", "Bash(python3 scripts/check_docs.py --fix --show-tokens)"]
+
+
+def test_exact_allow_rules_pass(checker, tmp_path):
+    write_settings(tmp_path, {"permissions": {"allow": EXACT_ALLOW}})
+    errors = []
+    checker.check_permission_allow(errors)
+    assert errors == []
+
+
+@pytest.mark.parametrize("rule", [
+    "Bash(pytest *)",
+    "Bash(npm run:*)",
+    "Bash(PYTHONPATH=. pytest)",
+    "Bash(npm test && rm -rf dist)",
+    "Bash(npm test; curl example.com)",
+    "Bash(npm test $(id))",
+    "Read(**)",
+    "WebFetch",
+])
+def test_a_broad_allow_rule_is_rejected(checker, tmp_path, rule):
+    """R28: a wildcard, an env-var prefix or another tool widens what runs unasked."""
+    write_settings(tmp_path, {"permissions": {"allow": [*EXACT_ALLOW, rule]}})
+    errors = []
+    checker.check_permission_allow(errors)
+    assert len(errors) == 1 and repr(rule) in errors[0]
+
+
+def test_the_verifier_must_start_without_claude_md(checker, tmp_path):
+    """R32: the flag keeps the orchestrator's instructions out of the verdict."""
+    write_role_agent(tmp_path, "verifier", extra="omitClaudeMd: true\n")
+    errors = []
+    checker.check_verifier_context(errors)
+    assert errors == []
+    write_role_agent(tmp_path, "verifier")
+    checker.check_verifier_context(errors)
+    assert len(errors) == 1 and "omitClaudeMd" in errors[0]
+
+
+STUB_TOOLS = "tools:\n  - view_file\n  - grep_search\n"
+WRITE_TOOL = "  - replace_file_content\n"
+
+
+def write_stub(checker, tmp_path: Path, name: str, *, description: str = "x", tools: str = STUB_TOOLS,
+               body: str | None = None) -> None:
+    d = tmp_path / checker.ANTIGRAVITY_AGENTS
+    d.mkdir(parents=True, exist_ok=True)
+    text = body if body is not None else checker.ANTIGRAVITY_STUB_BODY.format(name=name)
+    d.joinpath(f"{name}.md").write_text(
+        f'---\nname: {name}\ndescription: "{description}"\n{tools}---{text}', encoding="utf-8")
+
+
+def stub_errors(checker) -> list[str]:
+    errors = []
+    checker.check_antigravity_agents(errors)
+    return errors
+
+
+def test_matching_stubs_pass(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_role_agent(tmp_path, "data-implementer", read_only=False)
+    write_stub(checker, tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "data-implementer", tools=STUB_TOOLS + WRITE_TOOL)
+    assert stub_errors(checker) == []
+
+
+def test_a_missing_or_extra_stub_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "old-reviewer")
+    errors = stub_errors(checker)
+    assert len(errors) == 2
+    assert any("api-reviewer.md is missing" in e for e in errors)
+    assert any("old-reviewer.md has no .claude/agents" in e for e in errors)
+
+
+def test_a_stub_whose_description_drifted_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "api-reviewer", description="something older")
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "'description' differs" in errors[0]
+
+
+def test_a_stub_that_restates_the_contract_is_rejected(checker, tmp_path):
+    """R40: the drift was gate lists a stub restated; the body is fixed text."""
+    write_role_agent(tmp_path, "api-reviewer")
+    body = checker.ANTIGRAVITY_STUB_BODY.format(name="api-reviewer") + "\n3. Run `npm test`.\n"
+    write_stub(checker, tmp_path, "api-reviewer", body=body)
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "ANTIGRAVITY_STUB_BODY" in errors[0]
+
+
+def test_a_read_only_agents_stub_may_not_write(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "api-reviewer", tools=STUB_TOOLS + WRITE_TOOL)
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "read-only" in errors[0]
 
 
 def test_pre_compact_hook_executes_cleanly():

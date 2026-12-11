@@ -71,6 +71,14 @@ BLOCKED = [
     "npm instal lodash",
     "npm uninstall lodash",
     "npm update lodash",
+    # npm audit fix rewrites the lock (and package.json with --force).
+    "npm audit fix",
+    "npm audit fix --force",
+    "npm --prefix . audit fix",
+    "npm audit --omit=dev fix",
+    # An option's value as its own word comes before `fix` (security review).
+    "npm audit --audit-level high fix",
+    "npm audit --omit dev fix",
     # An opaque writer that names a lockfile may have written it.
     "python3 -c \"open('package-lock.json', 'w')\"",
     "python3 -m pip install -r server/requirements.txt && python3 -c \"open('server/requirements.txt', 'w')\"",
@@ -83,6 +91,10 @@ ALLOWED = [
     "npm test",
     "npm run lint",
     "npm --prefix . ci",
+    "npm audit",
+    "npm audit --omit=dev",
+    "npm audit --audit-level high",
+    "npm run audit",
     "pip -q install -r server/requirements.txt",
     "python3 -X utf8 -m pip install -r server/requirements.txt",
     "pip install -r server/requirements.txt",
@@ -112,6 +124,31 @@ def test_an_ad_hoc_install_or_lockfile_write_is_blocked(command: str) -> None:
 def test_the_sanctioned_commands_still_run(command: str) -> None:
     result = run(command)
     assert result.returncode == 0, f"{command!r}: blocked, stderr={result.stderr.strip()}"
+
+
+@pytest.mark.parametrize("command", ["npm install left-pad", "yarn add left-pad"])
+def test_an_ad_hoc_install_is_told_to_run_npm_install(command: str) -> None:
+    """R36: `npm ci` installs the lock as it stands and fails once package.json
+    no longer matches it, so it is not the step after editing package.json."""
+    result = run(command)
+    assert result.returncode == 2
+    assert "Edit package.json first, then run 'npm install'." in result.stderr
+    assert "npm ci" not in result.stderr
+
+
+@pytest.mark.parametrize("command,message", [
+    ("python3 -c \"print(open('package-lock.json').read())\"", "cannot tell whether"),
+    ("bash -c 'cat package-lock.json'", "cannot tell whether"),
+    ("cp /tmp/x package-lock.json", "Writing package-lock.json from the shell is prohibited"),
+    ("echo '{}' > package-lock.json", "Writing package-lock.json from the shell is prohibited"),
+])
+def test_an_opaque_mention_and_a_known_write_say_different_things(command: str, message: str) -> None:
+    """R37: both are refused, but only the known write is called a write."""
+    result = run(command)
+    assert result.returncode == 2, result.stderr
+    assert message in result.stderr
+    if message == "cannot tell whether":
+        assert "Read tool or grep" in result.stderr
 
 
 def test_guard_ignores_malformed_payload() -> None:

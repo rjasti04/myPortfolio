@@ -6288,11 +6288,11 @@ body:not(.dark-theme) .home-name .hero-char:not(.is-hovered) {
 }
 
 body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-valid, .user-valid-fallback) {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%2334d399' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%2334d399' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
 }
 
 body.dark-theme .input-wrapper input:not(:placeholder-shown):is(:user-invalid, .user-invalid-fallback) {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://w3.org/2000/svg' fill='%23fb7185' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23fb7185' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='%23fb7185' viewBox='-2 -2 7 7'%3e%3cpath stroke='%23fb7185' stroke-width='1.5' d='M0 0l3 3m0-3L0 3'/%3e%3c/svg%3e");
 }
 
 .input-icon {

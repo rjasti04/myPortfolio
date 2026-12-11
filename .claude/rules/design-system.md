@@ -36,9 +36,9 @@ proposals: never `@import` it.
 When building or updating UI through JavaScript modules (`frontend/js/**/*.js`):
 1. **Reuse Component Factories**: Do not build ad-hoc DOM structures. Use established component helpers:
    - **Dropdowns / Selects**: `select(options, value, { name })` in `hunter-api.js`, `selectField(id, label, options, current)` in `admin-ui.js`, or the `.admin-combo` pattern in `admin-theme.js`.
-   - **Form Fields**: `field(label, control, { hint, action })` in `hunter-api.js`, `textField()` / `selectField()` in `admin-ui.js`, or paired `<label for="...">` structures.
-   - **Buttons**: Standard button helpers (`btn()` in `admin-ui.js`, `button()` in `hunter-api.js`) or `.btn`, `.btn.btn-outline`, `.home-btn--solid`, `.home-btn--outline`, `.admin-btn`, `.hunter-btn` classes with minimum `44px` (`var(--min-touch-target)`) touch targets.
-   - **Cards & Notifications**: `card()`, `message()`, `announce()` in `hunter-api.js` or standard `.admin-card` / `.act-card` containers.
+   - **Form Fields**: `field(label, control, { hint, action })` in `hunter-api.js`, `field(label, control, { hint })` in `quant/dom.js`, `textField()` / `selectField()` in `admin-ui.js`, or paired `<label for="...">` structures.
+   - **Buttons**: Standard button helpers (`btn()` in `admin-ui.js`, `button()` in `hunter-api.js`, `button()` in `quant/dom.js`, which builds `.admin-btn`) or `.btn`, `.btn.btn-outline`, `.home-btn--solid`, `.home-btn--outline`, `.admin-btn`, `.hunter-btn` classes with minimum `44px` (`var(--min-touch-target)`) touch targets.
+   - **Cards & Notifications**: `card()`, `message()`, `announce()` in `hunter-api.js`, `message()` / `announce()` in `quant/dom.js` (its `card()` is `admin-ui.js`'s), or standard `.admin-card` / `.act-card` containers.
 2. **Prohibit Unstyled Native Selects**: Never render an unstyled native `<select>` dropdown in user-facing UI. Any user-facing dropdown must be a custom Liquid Glass combobox (`.hunter-select-wrap` or `.admin-combo`) with an anchored floating listbox popover.
    - The native `<select>` must exist solely as an accessible, hidden form control (`class="hunter-input sr-only"` or `class="admin-select sr-only"`), maintaining strict two-way value and `change` event synchronization. `scripts/check_ui_standards.py` fails CI on any `<select>` without `sr-only`.
 3. **DOM Sanitization (ADR-001)**: User-controlled or API data injected into the DOM must pass through `DOMPurify.sanitize()`.
@@ -111,8 +111,8 @@ Never apply `backdrop-filter` indiscriminately. `frontend/tests/liquid-glass.tes
   `body`, not `:root`. One built from a token `body.dark-theme` redefines is
   redeclared there.
 - Colour and elevation tokens get a `body.dark-theme` value. The SPA and staff
-  consoles (`admin.css`, `hunter.css`) switch dark mode via `body.dark-theme`,
-  **never** `[data-theme="dark"]`.
+  consoles (`admin.css`, `hunter.css`, and `quant.css`, which layers on `admin.css`)
+  switch dark mode via `body.dark-theme`, **never** `[data-theme="dark"]`.
 - Renaming a colour token also edits `clearCustomPalette` in
   `js/theme-palette.js`.
 - Changing a token: edit `styles.css`, then Part 1 of `tokens.css` in the same

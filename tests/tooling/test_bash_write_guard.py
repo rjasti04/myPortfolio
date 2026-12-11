@@ -98,12 +98,32 @@ VENV_BLOCKED = [
     ("venv-reachable grep", "grep -r 'async def' ."),
     ("venv-reachable grep on server", "grep -rn 'FastAPI' server"),
     ("venv-reachable find", "find . -name '*.py'"),
+    # A pattern holding `=` is still the pattern, so `.` is still the root.
+    ("pattern with = over .", "grep -rn 'a=b' ."),
+    ("env prefix and pattern with =", "LC_ALL=C grep -rn 'a=b' server"),
+    # `.` after a cd is the directory the cd reached.
+    ("cd server then search .", "cd server && grep -rn 'FastAPI' ."),
+    # A cd that may not have taken effect is not followed: a subshell's ends
+    # with it, one on the right of a pipe runs in a subshell, and after `;` the
+    # search runs where the command began if the cd failed (security review).
+    ("subshell cd then search .", "(cd /tmp) && grep -r x ."),
+    ("failed cd then search .", "cd /nonexistent 2>/dev/null; grep -r x ."),
+    ("piped cd then search .", "cd /tmp | true; grep -r x ."),
+    ("cd chain broken by ;", "cd docs && grep -rn x . ; grep -rn y ."),
+    ("cd after a pipe", "true | cd docs && grep -rn x ."),
 ]
 
 VENV_ALLOWED = [
     ("excluded grep", "grep -r 'async def' . --exclude-dir=.venv"),
     ("scoped grep", "grep -rn 'FastAPI' server/routes"),
     ("scoped find", "find frontend -name '*.js'"),
+    # The audit's false positive: `=` in the pattern made `server/models` read
+    # as the pattern and the search as one over `.`.
+    ("pattern with =", "grep -rn 'schema=quant' server/models"),
+    ("pattern with = and quotes", 'grep -rn \'"schema": *"quant"\' server/models'),
+    ("cd elsewhere then search .", "cd docs && grep -rn 'Quant' ."),
+    ("cd and search inside a subshell", "(cd docs && grep -rn 'Quant' .)"),
+    ("absolute cd then search .", "cd /tmp && grep -r x ."),
 ]
 
 
@@ -186,6 +206,35 @@ def test_tracked_migrations_are_immutable(template: str) -> None:
     assert "immutable" in result.stderr
 
 
+@pytest.mark.parametrize("template", [
+    "cd server/alembic/versions && sed -i 's/a/b/' {name}",
+    "cd server/alembic && sed -i 's/a/b/' versions/{name}",
+    "cd server && rm alembic/versions/{name}",
+    "pushd server/alembic/versions && echo x > {name}",
+    "cd server/alembic/versions\nperl -pi -e 's/a/b/' {name}",
+    "cd server/alembic/versions; cd ..; sed -i 's/a/b/' versions/{name}",
+    "cd ./server//alembic/versions/ && tee {name} < /dev/null",
+])
+def test_a_cd_into_the_migrations_is_followed(template: str) -> None:
+    """The audit's bypass: a relative path after `cd` was read from the root."""
+    name = Path(tracked_migration()).name
+    result = run(GUARD, template.format(name=name))
+    assert result.returncode == 2, f"migration write after cd not blocked: {template}"
+    assert "immutable" in result.stderr
+    assert "cd server && PYTHONPATH=.. alembic revision --autogenerate" in result.stderr
+
+
+@pytest.mark.parametrize("command", [
+    "cd server/alembic/versions && ls",
+    "cd server/alembic/versions && git log --oneline -3 -- .",
+    "cd server && PYTHONPATH=.. alembic heads",
+    "cd /tmp && sed -i 's/a/b/' notes.txt",
+])
+def test_reading_or_writing_elsewhere_after_a_cd_is_allowed(command: str) -> None:
+    result = run(GUARD, command)
+    assert result.returncode == 0, f"blocked: {command}: {result.stderr.strip()}"
+
+
 # A read-only search whose *pattern* spells a guarded path touches nothing. The
 # guard refused these for as long as it existed, which meant the deny list could
 # not be grepped, audited or documented from the shell -- and the refusal arrived
@@ -242,6 +291,65 @@ def test_search_exemption_does_not_reach_write_targets() -> None:
     """The pattern is exempt; a redirection or a tee in the same command is not."""
     assert run(GUARD, f"grep -rn '{SECRET}' docs/ > {SECRET}").returncode == 2
     assert run(GUARD, f"grep -rn 'x' docs/ | tee {SECRET}").returncode == 2
+
+
+# Key material and the workers' environment files beyond .env*
+# (2026-12-11-claude-setup-audit-fixes R3). A *.pem or *.key word is refused only
+# when the file exists: `item.key` in a one-liner carries the suffix too.
+@pytest.fixture
+def project_with_keys(tmp_path: Path) -> Path:
+    for rel in ("id_rsa", "certs/x.pem", "tls.key", "docs/notes.md",
+                "server/quant_worker/deploy/worker.env", f"{SECRET}.example"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x\n", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("command", [
+    "cat id_rsa",
+    "cat ~/.ssh/id_ed25519",
+    "cat certs/x.pem",
+    "cat tls.key",
+    "cat server/quant_worker/deploy/worker.env",
+    "cat /etc/quant-worker/worker.env",
+    "cat /etc/hunter-worker/worker.env",
+    "ls /etc/quant-worker",
+    "cat ~/.aws/credentials",
+    'cat "$HOME/.aws/config"',
+    "cd /etc/quant-worker && cat worker.env",
+    # Security review: a key outside the project, a glob over keys in the tree
+    # or under home, and the SSH directory itself.
+    "cat /etc/ssl/private/site.key",
+    "cat ~/certs/x.pem",
+    'cat "$HOME/certs/x.pem"',
+    "cat certs/*.pem",
+    "cat *.key",
+    "cat ~/certs/*.pem",
+    "cat ~/.ssh/id_*",
+    "ls ~/.ssh",
+])
+def test_key_files_and_worker_env_files_are_refused(project_with_keys: Path, command: str) -> None:
+    result = run(GUARD, command, root=project_with_keys)
+    assert result.returncode == 2, f"{command!r}: expected a block, got {result.returncode}"
+    assert "holds live credentials" in result.stderr
+
+
+@pytest.mark.parametrize("command", [
+    f"cat {SECRET}.example",
+    "python3 -c \"print(item.key)\"",
+    "jq -r '.key' docs/notes.md",
+    "cat missing.pem",
+    "grep -n 'id_rsa' docs/notes.md",
+    "cat server/quant_worker/deploy/quant-worker.service",
+    "ls /etc/",
+    # A key glob that matches nothing in the tree reads nothing.
+    "cat docs/*.pem",
+    "grep -rn '/etc/ssl/private/site.key' docs",
+])
+def test_names_that_only_look_like_keys_are_allowed(project_with_keys: Path, command: str) -> None:
+    result = run(GUARD, command, root=project_with_keys)
+    assert result.returncode == 0, f"{command!r}: blocked, stderr={result.stderr.strip()}"
 
 
 # Weekly audit 20261122-S4: a glob named no path to the mention scan, and only

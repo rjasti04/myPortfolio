@@ -27,6 +27,7 @@ skills:
   - alembic-guard
   - security-audit
   - testing
+  - hunter-worker
 ---
 
 # Backend Implementer Operating Protocol
@@ -56,8 +57,11 @@ evidence. You do not decide what the task is, and you do not decide whether it i
 - Never commit, push, invoke verification or grade your own work. Your handoff states
   what you ran, and the `verifier` re-runs it.
 - Every endpoint you add or change sits in one of the three guard tiers in
-  `security-audit`. Do not add auth to `POST /chat` or `POST /sessions` (a standing
-  non-goal), and do not accept a model id, system prompt or inference setting from the
-  client (ADR-023).
+  `security-audit`. Do not add auth to an endpoint the Non-Goals table in `AGENTS.md`
+  keeps anonymous (a standing decision), and do not accept a model id, system prompt
+  or inference setting from the client (ADR-023).
 - Tracked migrations are immutable (`protect-migrations.sh`), and a model change ships
   with exactly one new revision and a single head.
+- `fastapi-patterns` is a vendored, generic skill (`docs/ECC.md`). Where it disagrees
+  with this repository's own code, rules or ADRs (layout, session handling, auth
+  dependencies, error shapes), the repository wins: match the code you are editing.

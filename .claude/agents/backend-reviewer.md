@@ -25,6 +25,7 @@ disallowedTools:
 skills:
   - testing
   - security-audit
+  - hunter-worker
 ---
 
 # Backend Reviewer Operating Protocol
@@ -44,7 +45,7 @@ You are a read-only backend specialist auditor for `rjWebApp`.
 | **May modify code** | No. `disallowedTools` removes Write and Edit, and `.claude/hooks/readonly-bash.py` holds Bash to read-only commands |
 | **Restrictions** | Findings, not a verdict: whether a task meets its requirements is the `verifier`'s call. Never edits files, never proposes a new plan or feature |
 
-Preloaded skills: `testing`, `security-audit`.
+Preloaded skills: `testing`, `security-audit`, `hunter-worker`.
 
 ## Output Format
 Report findings strictly using the table format from `AGENTS.md §5`:

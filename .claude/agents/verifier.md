@@ -7,14 +7,15 @@ description: Independent, read-only verifier. Re-runs the quality gates and retu
 # (AGENTS.md §2). scripts/check_agent_config.py holds both.
 model: claude-opus-5-5
 effort: medium
-# Verification has to run in a clean context, and loading .claude/CLAUDE.md
-# (which imports AGENTS.md) broke that promise: the counts in
-# .claude/rules/navigation.md are exactly what this agent exists to re-derive
-# from the repo, and an agent told they are authoritative is a weaker check on
-# whether they still match. The `testing` skill below carries the commands, which
-# is the only part of that prose this agent needs. `verify` is not preloaded: it
-# is the orchestrator's side of the loop (briefing this agent, acting on its
-# verdict), and an agent reading it would be told to invoke itself.
+# omitClaudeMd keeps .claude/CLAUDE.md, and the AGENTS.md it imports, out of
+# this agent's starting context: it judges the tree against the request and the
+# spec, not against the orchestrator's own instructions. It is no clean room: a
+# path-scoped rule still loads when the agent reads a file that rule covers, so
+# any figure a rule quotes is re-derived from the repo, never taken as given.
+# The `testing` skill below carries the commands, the only part of that prose
+# this agent needs. `verify` is not preloaded: it is the orchestrator's side of
+# the loop (briefing this agent, acting on its verdict), and an agent reading it
+# would be told to invoke itself.
 omitClaudeMd: true
 maxTurns: 45
 tools:
@@ -107,10 +108,23 @@ python3 scripts/check_ui_standards.py
 # 3. Hash & Documentation Drift Checks (if docs, CSS, HTML, or JS modules modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
+
+# 4. Generated copies (if content/resume.json, the resume generator or its outputs,
+#    or the backdrop and its traces modified)
+python3 scripts/generate_resume.py --check
+python3 scripts/check_backdrop_traces.py
+
+# 5. Agent configuration (if .claude/ or .agents/ modified)
+python3 scripts/check_agent_config.py
+PYTHONPATH=. pytest tests/tooling
 ```
 
-Agent configuration (`.claude/`, `.agents/`) adds `python3 scripts/check_agent_config.py`
-and the tooling tests: `PYTHONPATH=. pytest tests/tooling`.
+A model, migration or worker-grant change adds the Database gate from the `testing`
+skill §2: `alembic check`, `python3 scripts/check_hunter_worker_grants.py` and
+`python3 scripts/check_quant_worker_grants.py`. All three need a live Postgres with
+migrations applied and both worker roles created, and the read-only Bash guard does
+not let you run the grant scripts. Report them as not run, with that reason; CI runs
+them.
 
 ## Verification Report
 

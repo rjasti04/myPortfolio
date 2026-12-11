@@ -32,3 +32,35 @@ paths = [
   # Not in CI's checkout; listed so a local `gitleaks dir .` is usable.
   '''^(node_modules|\.venv|server/\.venv|dist)/''',
 ]
+
+# Key shapes gitleaks' defaults do not anchor on, kept in step with
+# .claude/hooks/_secret_patterns.py (tests/tooling/test_secret_scan_config.py
+# holds the two to the same three rules). RE2 has no lookaround, so the borders
+# are \b here, and the hook's "mixes letters and digits" test is an entropy floor.
+[[rules]]
+id = "alpaca-api-key-id"
+description = "Alpaca API key id (Quant paper trading, ADR-035)"
+regex = '''\b(PK[A-Z0-9]{18})\b'''
+secretGroup = 1
+keywords = ["pk"]
+
+[[rules]]
+id = "rapidapi-key"
+description = "RapidAPI key by its msh/jsn shape (Hunter JSearch, ADR-034)"
+regex = '''\b([0-9a-f]{8,12}msh[0-9a-f]{12,18}p1[0-9a-f]{4,14}jsn[0-9a-f]{8,14})\b'''
+secretGroup = 1
+keywords = ["msh"]
+
+[[rules]]
+id = "worker-api-key-assignment"
+description = "A value assigned to a Quant or Hunter worker key (variable, config field or Alpaca header)"
+regex = '''(?i:NASDAQ_(?:DATA_LINK_)?API_KEY|(?:QUANT_)?ALPACA_(?:KEY_ID|SECRET_KEY)|HUNTER_JOB_SEARCH_API_KEY|APCA-API-(?:KEY-ID|SECRET-KEY))["'\]]*[ \t]*(?::[ \t]*[A-Za-z_][\w.\[\]]*[ \t]*=[ \t]*["']?|[:=][ \t]*["']?|,[ \t]*["'])([A-Za-z0-9/+_\-]{16,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["nasdaq_", "alpaca_key_id", "alpaca_secret_key", "hunter_job_search_api_key", "apca-api-"]
+# RE2 has no lookahead, so the write guard's "mixes letters and digits" test is
+# this allowlist instead: a value with no digit, or no letter, is a name or a
+# placeholder (`GOOGLE_OAUTH_CLIENT_SECRET`, `your-nasdaq-data-link-api-key`).
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^[^0-9]*$''', '''^[^A-Za-z]*$''']

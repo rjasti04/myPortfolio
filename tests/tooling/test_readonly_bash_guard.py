@@ -47,6 +47,9 @@ def load_guard():
 
 
 REFUSED = [
+    # These need a live PostgreSQL; a verifier reports them as not run.
+    ("hunter grant check", "python3 scripts/check_hunter_worker_grants.py"),
+    ("quant grant check", "python3 scripts/check_quant_worker_grants.py"),
     ("sed -i", "sed -i 's/a/b/' docs/API.md"),
     ("sed -n -i cluster", "sed -ni 's/a/b/p' docs/API.md"),
     ("sed w command", "sed -n 's/a/b/w out.txt' docs/API.md"),
@@ -123,6 +126,10 @@ VERIFIER_GATES = [
     "npm test",
     "python3 scripts/check_csp_hashes.py",
     "python3 scripts/check_docs.py --show-tokens",
+    "python3 scripts/check_ui_standards.py",
+    "python3 scripts/generate_resume.py --check",
+    "python3 scripts/check_backdrop_traces.py",
+    "python3 scripts/check_agent_config.py",
 ]
 
 ALLOWED = [
@@ -172,7 +179,7 @@ def test_read_only_agent_is_refused(label: str, command: str) -> None:
 
 @pytest.mark.parametrize("command", VERIFIER_GATES)
 def test_verifier_gates_are_allowed(command: str) -> None:
-    """The seven commands verifier.md tells it to run, verbatim."""
+    """The commands verifier.md tells it to run, verbatim."""
     assert command in (ROOT / ".claude/agents/verifier.md").read_text(encoding="utf-8")
     result = run(command, agent="verifier")
     assert result.returncode == 0, result.stderr.strip()

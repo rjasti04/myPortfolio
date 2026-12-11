@@ -57,8 +57,23 @@ HIGH_RISK = [
     (".github/workflows/", "CI/CD"),
     (".claude/hooks/", "agent guardrails"),
     (".claude/settings.json", "agent guardrails"),
+    (".claude/agents/", "agent definitions"),
+    # The worker units carry the sandboxing (IPAddressDeny, the env scrub's
+    # inputs), and the ignore files keep every .env out of a container build.
+    ("server/hunter_worker/deploy/", "worker deployment"),
+    ("server/quant_worker/deploy/", "worker deployment"),
+    (".containerignore", "worker deployment"),
+    (".dockerignore", "worker deployment"),
+    ("frontend/.htaccess", "CSP/security headers"),
 ]
 PLAN_DIRS = (".claude/intents/", ".claude/specs/")
+
+# The CSP meta tag each standalone page carries. A change to it is a security
+# change whatever else the file holds; a change elsewhere in the page is not.
+CSP_META = re.compile(
+    r"<meta\b[^>]*http-equiv\s*=\s*[\"']Content-Security-Policy[\"'][^>]*>",
+    re.IGNORECASE | re.DOTALL,
+)
 
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".sh"}
 VENDORED = ("frontend/vendor/",)
@@ -133,11 +148,35 @@ def code_churn(root: Path, base: str, untracked: set[str]) -> int:
     return total
 
 
-def high_risk(paths: set[str]) -> list[str]:
+def csp_tags(text: str) -> list[str]:
+    return [" ".join(m.split()) for m in CSP_META.findall(text)]
+
+
+def csp_changed(root: Path, base: str, paths: set[str]) -> bool:
+    """True when a page's CSP meta tag differs from the one at `base`."""
+    for rel in sorted(paths):
+        if not (rel.startswith("frontend/") and rel.endswith(".html")):
+            continue
+        try:
+            now = (root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            now = ""
+        try:
+            before = git(root, "show", f"{base}:{rel}")
+        except subprocess.CalledProcessError:
+            before = ""
+        if csp_tags(now) != csp_tags(before):
+            return True
+    return False
+
+
+def high_risk(paths: set[str], root: Path | None = None, base: str | None = None) -> list[str]:
     reasons: list[str] = []
     for prefix, label in HIGH_RISK:
         if label not in reasons and any(p.startswith(prefix) for p in paths):
             reasons.append(label)
+    if root is not None and base is not None and csp_changed(root, base, paths):
+        reasons.append("Content-Security-Policy")
     if any(p.startswith(PLAN_DIRS) and not p.endswith(".gitkeep") for p in paths):
         reasons.append("intent/spec written")
     if (any(p.startswith("frontend/") and is_code(p) for p in paths)
@@ -284,7 +323,7 @@ def on_stop(payload: dict, root: Path) -> int:
     paths = tracked | untracked
     if not paths:
         return 0
-    reasons = high_risk(paths)
+    reasons = high_risk(paths, root, base)
     churn = code_churn(root, base, untracked)
     if not reasons and churn <= TRIVIAL_CODE_LINES:
         return 0

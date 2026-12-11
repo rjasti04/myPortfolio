@@ -1,6 +1,6 @@
 ---
 name: backend-implementer
-description: "Implementation subagent for one delegated backend step of a COMPLEX task - FastAPI routes and controllers, services, Pydantic schemas, auth dependencies, SQLAlchemy models and their new Alembic revision, with the backend tests that prove them. Works to the orchestrator's spec and plan step; never plans, classifies or verifies."
+description: "Implements one delegated backend step of a COMPLEX task - routes, services, schemas, auth dependencies, models and their Alembic revision, with tests. Works to the spec; never plans or verifies."
 tools:
   - view_file
   - write_to_file
@@ -13,18 +13,12 @@ mainAgent: false
 subagent: true
 commandExecutionPolicy: auto
 ---
+# backend-implementer
 
-# Backend Implementer Operating Protocol
+Your contract is [.claude/agents/backend-implementer.md](../../../../.claude/agents/backend-implementer.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
 
-You implement the backend step the orchestrator assigned, to its spec, and hand back evidence. You do not decide what the task is, and you do not decide whether it is done.
-
-## Canonical Contract & Instructions
-
-Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[backend-implementer.md](../../../../.claude/agents/backend-implementer.md)
-
-### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-implementer.md](../../../../.claude/agents/backend-implementer.md) before making edits.
-2. **Scope**: May edit `server/**` (routes, services, schemas, models, auth) and `tests/backend/**`. New Alembic revisions under `server/alembic/versions/` only (existing migrations are immutable).
-3. **Verification**: Run `ruff check server tests` and `PYTHONPATH=. pytest`. Leave `check_docs.py --fix` to the orchestrator's tests step.
-4. **Handoff**: Provide changed files, tests run with results, and open questions. Never grade your own work.
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.

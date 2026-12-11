@@ -51,7 +51,7 @@ When tasked with verifying or updating documentation in `docs/`, map the touched
    - Ensure table names, column definitions, index names, foreign keys, and migration revision counts accurately reflect the current schema.
 
 3. **Backend Structure & Services (`docs/BACKEND.md`)**:
-   - Check against `server/` packages (`controllers/`, `services/`, `models/`, `repositories/`, `auth/`, `schemas/`, `config/`).
+   - Check against `server/` packages (`routes/`, `controllers/`, `services/`, `models/`, `schemas/`, `auth/`, `middlewares/`, `db/`, `config/`, `utils/`, and the two workers, `hunter_worker/` and `quant_worker/`).
    - Document new service patterns, data streaming pipelines (e.g. Kafka stream service/simulator), Bedrock chat integrations, or password screening integrations.
 
 4. **Configuration & Environment Variables (`docs/CONFIGURATION.md`)**:
@@ -81,11 +81,22 @@ When tasked with verifying or updating documentation in `docs/`, map the touched
 
 10. **Security Architecture (`docs/SECURITY.md`)**:
     - Check against auth policies, CSRF/CORS protections, rate limit rules, CSP directives, and input sanitization practices.
+    - Its `## Hunter` and `## Quant` sections follow `server/hunter_worker/`, `server/quant_worker/` and their routes and deploy units.
 
-11. **Documentation Index (`docs/README.md`)**:
+11. **Quant (`docs/QUANT.md` & `docs/quant-deployments.md`)**:
+    - Check against `server/quant_worker/`, `server/services/quant/`, `server/routes/quant_routes.py` and `frontend/js/quant/`.
+    - `QUANT.md` explains the worker and each strategy template; `quant-deployments.md` walks the `/quant.html` deployment wizard step by step, so a changed field, default or limit moves both.
+
+12. **Architecture Overview (`docs/ARCHITECTURE.md`)**:
+    - Check against the repo map, the request lifecycle and how the tiers interact; a new package, process or outside service changes it.
+
+13. **Vendored ECC skills (`docs/ECC.md`)**:
+    - Check against `.claude/skills/{accessibility,context-budget,fastapi-patterns}/` and `.claude/ecc/install-state.json`; an upgrade or removal changes its version, digests and the list of what was refused.
+
+14. **Documentation Index (`docs/README.md`)**:
     - If any new doc file is introduced under `docs/` (or removed), update the Map and Task index tables in `docs/README.md`.
 
-12. **Post-Update Drift Check**:
+15. **Post-Update Drift Check**:
     - Always run `python3 scripts/check_docs.py --fix --show-tokens` to re-synchronize derived line counts and token metrics across `.claude/rules/reference-docs.md`, `docs/JAVASCRIPT.md`, and `docs/TESTING.md`.
     - Run `python3 scripts/check_agent_config.py` to ensure agent configuration invariants remain satisfied.
 

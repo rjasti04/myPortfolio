@@ -169,7 +169,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
-│   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
+│   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests (test_gate_parity.py: CI script gates vs verifier.md and the testing skill; test_auto_lint.py, test_pre_compact.py for those hooks)
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
 ├── scripts/                     # build.mjs, CSP hash check, docs drift check, worker-grant checks, font vendoring, image helpers, broker labs & SQL queries
@@ -190,7 +190,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 ├── .claude/                     # Claude Code configuration & agent orchestration
 │   ├── CLAUDE.md                # Claude Code entry point (imports @../AGENTS.md)
 │   ├── REVIEW.md                # Multi-agent review protocol and structured findings criteria
-│   ├── settings.json            # Permissions deny-list, pinned model, hook wiring, enabled plugins
+│   ├── settings.json            # Permissions (exact-command gate allow list, deny-list), pinned model, hook wiring, enabled plugins
 │   ├── settings.local.json      # Per-machine overrides (enabled MCP servers)
 │   ├── agents/                  # Implementer, reviewer and verifier subagents (AGENTS.md §2 roles)
 │   │   ├── backend-implementer.md  # Delegated backend/database step of a COMPLEX task
@@ -220,7 +220,8 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── fastapi-patterns/    # Vendored ECC skill: FastAPI patterns, schemas, DI, testing
 │   │   ├── accessibility/       # Vendored ECC skill: WCAG 2.2 AA accessibility guidelines
 │   │   ├── context-budget/      # Vendored ECC skill: Context window consumption auditing
-│   │   └── verify/              # Verification loop: brief the verifier, fix → re-verify until PASS
+│   │   ├── verify/              # Verification loop: brief the verifier, fix → re-verify until PASS
+│   │   └── weekly-audit/        # Weekly Audit routine: claim the day, read-only audit of main, report + phase specs, audit PR
 │   ├── rules/                   # On-demand path-scoped agent rules
 │   │   ├── database.md          # PostgreSQL table schemas, migration invariants, and worker grants
 │   │   ├── design-system.md     # Design token rules and styling constraints
@@ -228,6 +229,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── navigation.md        # Context-efficient navigation and large-file grep map
 │   │   ├── orchestration.md     # COMPLEX task routing, subagent roster, and verification loop
 │   │   ├── python-async.md      # Structured async concurrency, session lifecycle, and cancellation safety
+│   │   ├── quant-worker.md      # Quant worker switches, process boundary, exit codes, quant_worker role and egress hosts
 │   │   └── reference-docs.md    # Documentation token costs and heading map
 │   ├── templates/               # Standardized templates for feature development
 │   │   ├── intent.md            # Feature requirements capture template
@@ -276,7 +278,7 @@ From the first prompt to the final change, each part fires at a fixed point:
 | **Skills** | `.claude/skills/*/SKILL.md` | When a description matches the task, or when invoked; subagents preload their own |
 | **Hooks** | `.claude/hooks/*`, wired in `settings.json` | On session, prompt, tool-call, subagent, stop and compaction events |
 | **Subagents** | `.claude/agents/*.md` | When the orchestrator delegates a step, review or verification |
-| **Plugins** | `enabledPlugins` in `settings.json` | `rj-mods` (local) hooks in at session start; the official plugins act only when invoked |
+| **Plugins** | `enabledPlugins` in `settings.json` | The enabled plugins all come from `claude-plugins-official` and act only when invoked |
 
 **1. Session and prompt lifecycle** — classify the task, set effort, route by tier.
 
@@ -290,9 +292,7 @@ flowchart TD
     C2 --> D
     D --> E{{"UserPromptSubmit"}}
     E --> E1["tier-carry.py<br/>re-states the task's last tier"]
-    E --> E2["rj-mods Cache Tax<br/>cold-cache warning"]
     E1 --> F["Orchestrator classifies the task<br/>AGENTS.md §2"]
-    E2 --> F
     F --> G["Invoke tier-trivial / tier-small / tier-complex<br/>sets this turn's effort"]
     G --> H{Tier}
     H -->|TRIVIAL| T["Edit directly → lightweight pass"]
@@ -312,20 +312,18 @@ orchestrator and in every subagent.
 flowchart LR
     M["Model requests a tool call<br/>(orchestrator or subagent)"] --> P{{"PreToolUse"}}
     P -->|Write / Edit| P1["protect-migrations<br/>protect-spa-egress<br/>protect-secrets"]
-    P -->|Bash| P2["protect-bash-writes · readonly-bash · protect-lockfiles<br/>(credential writes; asks before live alembic)<br/>+ rj-mods blast radius"]
-    P -->|Read| P3["rj-mods read guard<br/>refuses whole-file reads of navigation.md files"]
+    P -->|Bash| P2["protect-bash-writes · readonly-bash · protect-lockfiles<br/>(credential writes; asks before live alembic)"]
     P1 --> D1{"exit 2?"}
     P2 --> D1
-    P3 --> D1
     D1 -->|yes| BLK["Blocked: reason returned to the model"]
-    D1 -->|no| R["Tool runs<br/>(permissions deny-list applies first)"]
+    D1 -->|no| R["Tool runs<br/>(permissions deny-list applies first;<br/>allow-listed gate commands skip the prompt)"]
     R --> Q{{"PostToolUse"}}
-    Q -->|Write / Edit| Q1["verify-csp · verify-docs · auto-lint<br/>+ rj-mods CSP helper"]
+    Q -->|Write / Edit| Q1["verify-csp · verify-docs · auto-lint"]
     Q -->|Bash| Q2["verify-bash-edits"]
     Q1 --> D2{"exit 2?"}
     Q2 --> D2
     D2 -->|yes| FIX["Gate output returned: the model fixes it"]
-    D2 -->|no| NEXT["Result enters the transcript<br/>(rj-mods secret scrubber redacts first)"]
+    D2 -->|no| NEXT["Result enters the transcript"]
     BLK --> M
     FIX --> M
     NEXT --> M
@@ -362,7 +360,7 @@ flowchart TD
 - `{{ }}` hexagons are hook events. Exit code 2 blocks a `PreToolUse` call, or returns a `PostToolUse` gate's output to the model.
 - `protect-secrets.py` refuses a Write, Edit or NotebookEdit that puts a credential-shaped value (the shapes in `_secret_patterns.py`) into a tracked file outside the test directories; `protect-bash-writes.py` refuses the same in a command that writes a non-test tracked file or publishes its own text (a commit message, a `gh` body, a diff handed to `git apply`), and answers `alembic upgrade|downgrade|stamp` with an "ask" decision so the owner confirms a live migration (the offline `--sql` form runs unprompted). Both shell rules live in `_shell_rules.py`, which Antigravity's guard imports too.
 - `PreCompact` runs `pre-compact.py`, which snapshots the branch, tier and active intent/spec to `.claude/scratch/compact-state.md` before the context is compacted.
-- `rj-mods` (`~/claude-mods/rj-mods`) adds blast radius, secret scrubber, Cache Tax, read guard, CSP helper, `/gates` and a gate ledger. The official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked.
+- The enabled official plugins (`playwright`, `pyright-lsp`, `code-simplifier`, `frontend-design`, `session-report`) act only when invoked. A plugin enabled in a user's own settings, such as the owner's local `rj-mods`, may add hooks on that machine; the project does not enable it.
 - Antigravity runs `.agents/hooks.json` plus mirrored `.agents/rules/` and `.agents/skills/`; its guard (`.agents/hooks/pre_tool_guard.py`) reads the same credential patterns for file edits and denies live `alembic upgrade|downgrade|stamp` with a reason. Codex and Amazon Q read `AGENTS.md` directly.
 
 ---

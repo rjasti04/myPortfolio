@@ -29,6 +29,7 @@ Rules for asynchronous backend code across FastAPI, SQLAlchemy, aiokafka, and Be
       # perform transactional unit
   ```
 - **FastAPI Endpoints**: Use FastAPI's dependency injection (`Depends(get_db)`) to bind session lifecycle to request lifetime.
+- **Workers are the exception to `AsyncSessionLocal`**: the Hunter and Quant workers run under their own least-privilege roles, so each builds its own engine with `db.session_factory(url)` (`server/hunter_worker/db.py`, `server/quant_worker/db.py`) and passes that factory into its jobs. `AsyncSessionLocal` binds the API's `DATABASE_URL` and role; never import it in `server/hunter_worker/` or `server/quant_worker/`.
 
 ## 4. Offloading Blocking Operations
 - **CPU & Blocking I/O**: Do not execute synchronous file I/O, heavy cryptography, or synchronous blocking client SDK calls directly on the event loop. Offload with `await asyncio.to_thread(func, *args)`.

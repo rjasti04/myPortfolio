@@ -42,6 +42,8 @@ DOCS_COVERED = [
     "frontend/js/*/*.js",
     "frontend/tests/*.test.js",
     "scripts/tests/*.test.js",
+    "server/services/hunter/question_catalog.json",
+    ".claude/specs/2026-10-03-hunter.catalog.json",
 ]
 
 

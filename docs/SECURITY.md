@@ -654,15 +654,46 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   20261122-S4 and its security review). It is a tripwire for the agent, not a boundary - a name built
   at run time is not something a reading of the command text can follow.
   `.antigravityignore` must ignore `.env*` and carve `!.env.example` back out.
-- **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds six
-  vendor-prefixed shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16
+- **Key material and worker credentials.** The same `Read`/`Edit` deny list
+  covers `**/*.pem`, `**/*.key`, `**/id_rsa*`, `**/id_ed25519*`,
+  `**/id_ecdsa*`, `**/id_dsa*`, `**/worker.env`, `//etc/hunter-worker/**`,
+  `//etc/quant-worker/**`, `~/.aws/**` and `~/.ssh/**`. From the shell
+  `protect-bash-writes.py` refuses `*.pem`,
+  `*.key`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*` and `worker.env`
+  when the file exists in the tree - `item.key` in a one-liner carries the
+  suffix too, so the name alone is not enough - and `/etc/hunter-worker/`,
+  `/etc/quant-worker/`, `~/.aws`, anything under `~/.ssh`, and a `*.pem` or
+  `*.key` path outside the project wherever they are named. A key glob is
+  refused when it matches a file in the tree or names keys outside it, and
+  passes when it matches nothing in the tree, as does a single-quoted grep
+  pattern naming such a path. Beside the deny list, `permissions.allow`
+  pre-approves eleven exact gate commands (`npm test`, `ruff check server tests`,
+  the `check_*.py` scripts and the like), each a `Bash(...)` rule with no
+  wildcard and no env-var prefix, which `check_agent_config.py` enforces; every
+  `PreToolUse` hook still runs on them first.
+- **Locks and installs.** `Edit` is denied on `server/requirements.txt` and
+  `server/requirements-dev.txt`, the hash-pinned locks `uv pip compile`
+  regenerates (ADR-021). `protect-lockfiles.py` refuses ad-hoc package installs,
+  shell writes to the npm lock or a requirements file, and `npm audit fix` in
+  any position or form, which rewrites the lock; `npm audit` and `npm run audit`
+  run. A refused install is told to edit `package.json` and run `npm install`,
+  and a lockfile named only inside opaque code such as `python3 -c` is refused
+  as a write the guard cannot rule out, pointing to `Read` or `grep`.
+- **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds nine
+  shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16
   characters), a private key block, a GitHub token, a Slack token, an Anthropic
-  API key and a Bedrock API key - with no entropy heuristic. Every guard reads
+  API key, a Bedrock API key, an Alpaca API key id, a RapidAPI key (by its
+  `msh`/`jsn` markers), and a worker API key assignment - a Quant or Hunter
+  key's env name, its worker config field or Alpaca's key-id/secret request
+  header, matched case-insensitively and given, on one line, by `=` or `:`, an
+  environ item, a type annotation or a setenv-style call, a value of 16 or more
+  characters that mixes letters and digits, so a placeholder or a config read
+  passes - with no entropy heuristic. Every guard reads
   that one list: `protect-secrets.py` (Claude Code `PreToolUse` on `Write`,
   `Edit` and `NotebookEdit`), and, through `.claude/hooks/_shell_rules.py`,
   `protect-bash-writes.py` and `.agents/hooks/pre_tool_guard.py` for both tools'
-  shells; Antigravity's guard reads it for file edits too. For `Edit` and
-  multi-edits `protect-secrets.py` also scans the file as it will read after the
+  shells; Antigravity's guard reads it for file edits too. For `Edit`
+  `protect-secrets.py` also scans the file as it will read after the
   replacements and refuses what the edit adds, so a key cannot be assembled from
   a prefix already on disk (Antigravity's guard still scans the new text only).
   On the shell path the
@@ -696,7 +727,15 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   absolute home-directory path.
 - **The wide net.** The guards are a tripwire for the obvious paste; CI's
   `secret-scan` job runs gitleaks' full rule set over every pull request's tree
-  (`docs/OPERATIONS.md`, "`secret-scan`").
+  (`docs/OPERATIONS.md`, "`secret-scan`"). `.gitleaks.toml` adds exactly three
+  rules to the defaults, mirroring the last three shapes above, which gitleaks
+  does not anchor on. RE2 has no lookahead, so the worker-key rule carries a
+  rule-level allowlist (`regexTarget = "secret"`) that drops a value with no
+  digit or no letter; `test_secret_scan_config.py` holds the two lists together.
+- **SPA origins.** The `Write`/`Edit` and Bash guards refuse a `//host` in an
+  SPA file unless `.claude/hooks/spa-egress.json` lists it (ADR-016). Its W3C
+  entry is `www.w3.org`, not the bare apex, and only for the SVG namespace in
+  `data:` URIs, which loads nothing.
 
 ---
 

@@ -41,6 +41,26 @@ TOKENS = [
     ("slack-bot", "Slack token", "xo" + "xb-" + "123456789012-abcdefghijkl"),
     ("anthropic", "Anthropic API key", "sk-" + "ant-" + "api03-" + "A" * 24),
     ("bedrock", "Bedrock API key", "AB" + "SK" + "QmVkcm9ja0FQSUtleS1leGFtcGxl"),
+    ("alpaca-key-id", "Alpaca API key id", "P" + "K" + "TESTFAKE" + "0123456789"),
+    ("rapidapi", "RapidAPI key",
+     "0123456789" + "msh" + "0123456789abcde" + "p1" + "abcdef012345" + "jsn" + "0123456789ab"),
+    ("nasdaq-assignment", "worker API key assignment",
+     "NASDAQ_DATA_LINK_API_KEY=" + "Fake0Key1For2Tests3Only"),
+    ("alpaca-secret-assignment", "worker API key assignment",
+     'QUANT_ALPACA_SECRET_KEY: "' + "Fake0Secret1For2Tests3Only4abcdef" + '"'),
+    ("jsearch-assignment", "worker API key assignment",
+     "HUNTER_JOB_SEARCH_API_KEY = '" + "a1b2c3d4e5f6a7b8c9d0" + "'"),
+    # Security review: the forms the first rule missed. Each token starts at the
+    # name, where the match (and so the masked prefix) starts: the text before it
+    # - `os.environ["`, `monkeypatch.setenv("`, `{"` - is not part of it.
+    ("environ-item-assignment", "worker API key assignment",
+     'QUANT_ALPACA_SECRET_KEY"] = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("setenv-call", "worker API key assignment",
+     'QUANT_ALPACA_KEY_ID", "' + "Fake0KeyId1For2Tests3" + '"'),
+    ("annotated-config-field", "worker API key assignment",
+     'alpaca_secret_key: str = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("alpaca-header", "worker API key assignment",
+     'APCA-API-SECRET-KEY": "' + "Fake0Secret1For2Tests3" + '"'),
 ]
 AWS = TOKENS[0][2]
 
@@ -95,14 +115,6 @@ def test_edit_replacement_text_is_checked() -> None:
     assert "AWS access key id" in result.stderr
 
 
-def test_every_edit_in_a_batch_is_checked() -> None:
-    result = run({"file_path": str(ROOT / "server/main.py"),
-                  "edits": [{"old_string": "a", "new_string": "b"},
-                            {"old_string": "c", "new_string": f"token = '{AWS}'"}]},
-                 tool="Edit")
-    assert result.returncode == 2
-
-
 # Weekly audit 20261122-S3: an Edit's new_string was scanned alone, so a key
 # could be assembled from a prefix already in the file and a body added later.
 def _project_with(tmp_path: Path, rel: str, text: str) -> Path:
@@ -126,15 +138,6 @@ def test_a_deletion_that_joins_a_key_is_refused(tmp_path: Path) -> None:
     target = _project_with(tmp_path, "docs/NOTES.md", "AK" + "IA" + "<gap>" + BODY + "\n")
     result = run({"file_path": str(target), "old_string": "<gap>", "new_string": ""},
                  root=tmp_path, tool="Edit")
-    assert result.returncode == 2, result.stderr
-
-
-def test_a_multiedit_that_assembles_a_key_is_refused(tmp_path: Path) -> None:
-    target = _project_with(tmp_path, "server/x.py", "A = 'one'\nB = 'two'\n")
-    result = run({"file_path": str(target), "edits": [
-        {"old_string": "'one'", "new_string": "'AK" + "IA"},
-        {"old_string": "\nB = 'two'", "new_string": BODY + "'"},
-    ]}, root=tmp_path, tool="MultiEdit")
     assert result.returncode == 2, result.stderr
 
 
@@ -237,6 +240,20 @@ HARMLESS = [
     ("a short token-like word", "ghp_short and xoxb-1 and sk-ant-x\n"),
     ("a public key block", "-----BEGIN PUBLIC KEY-----\n"),
     ("a certificate", "-----BEGIN CERTIFICATE-----\n"),
+    ("an empty worker key", "NASDAQ_DATA_LINK_API_KEY=\n"),
+    ("placeholder worker keys", "QUANT_ALPACA_KEY_ID=<paper key id>\nQUANT_ALPACA_SECRET_KEY=changeme\n"),
+    ("a word-only placeholder", "NASDAQ_DATA_LINK_API_KEY=your-nasdaq-data-link-api-key\n"),
+    ("the settings read of a key",
+     'HUNTER_JOB_SEARCH_API_KEY = SecretStr(_env_text("HUNTER_JOB_SEARCH_API_KEY"))\n'),
+    ("an Alpaca-shaped id inside a longer run", "blob = 'X" + "P" + "K" + "TESTFAKE0123456789X'\n"),
+    # The worker's own code names every key and assigns none (quant_worker/).
+    ("the config fields",
+     "    alpaca_key_id: Optional[str] = field(default=None, repr=False)\n"
+     "    alpaca_secret_key: Optional[str] = field(default=None, repr=False)\n"),
+    ("the config read", '        alpaca_secret_key=_text(environ, "QUANT_ALPACA_SECRET_KEY"),\n'),
+    ("the header names", 'KEY_ID_HEADER = "APCA-API-KEY-ID"\nSECRET_KEY_HEADER = "APCA-API-SECRET-KEY"\n'),
+    ("keys passed on", "broker = alpaca.AlpacaPaperBroker(cfg.alpaca_key_id, cfg.alpaca_secret_key)\n"),
+    ("an empty environ item", 'os.environ["QUANT_ALPACA_SECRET_KEY"] = ""\n'),
 ]
 
 

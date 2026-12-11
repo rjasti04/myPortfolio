@@ -69,4 +69,5 @@ Relay the verifier's report. It covers:
 - outstanding issues;
 - the final status.
 
-During verification `check_docs.py` runs as `--show-tokens`, never `--fix`.
+During verification `check_docs.py` runs as `--show-tokens`, never `--fix`, and the
+final response quotes that table (`AGENTS.md` §6).

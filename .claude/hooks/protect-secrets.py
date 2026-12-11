@@ -5,8 +5,8 @@
 Nothing stopped one *writing* a key it had been handed - pasted into a prompt,
 echoed by a tool, copied out of a log - into source, a fixture or a doc, where it
 is one `git push` from public. This checks the text about to be written against
-the shapes in `_secret_patterns.py` - and, for Edit and MultiEdit, the file as it
-will read once the replacements are applied, so a key cannot be assembled from
+the shapes in `_secret_patterns.py` - and, for Edit, the file as it will read
+once the replacement is applied, so a key cannot be assembled from
 a prefix already on disk and a body added by an edit (weekly audit 20261122-S3).
 Only findings the edit *adds* count there; one already in the file is left to
 CI's gitleaks job rather than blocking every unrelated edit to that file.
@@ -53,21 +53,15 @@ def new_text(tool_input: dict) -> str:
     """What the call would put on disk: Write's content, Edit's replacement, or a
     notebook cell's new source."""
     pieces = [tool_input.get("content"), tool_input.get("new_string"), tool_input.get("new_source")]
-    for edit in tool_input.get("edits") or []:
-        if isinstance(edit, dict):
-            pieces.append(edit.get("new_string"))
     return "\n".join(p for p in pieces if isinstance(p, str) and p)
 
 
 def edits_of(tool_input: dict) -> list[tuple[str, str, bool]]:
-    """(old, new, replace_all) for an Edit or each edit of a MultiEdit."""
-    found = []
-    candidates = [tool_input, *(e for e in tool_input.get("edits") or [] if isinstance(e, dict))]
-    for edit in candidates:
-        old, new = edit.get("old_string"), edit.get("new_string")
-        if isinstance(old, str) and isinstance(new, str) and old:
-            found.append((old, new, bool(edit.get("replace_all"))))
-    return found
+    """(old, new, replace_all) for an Edit; empty for any other tool."""
+    old, new = tool_input.get("old_string"), tool_input.get("new_string")
+    if isinstance(old, str) and isinstance(new, str) and old:
+        return [(old, new, bool(tool_input.get("replace_all")))]
+    return []
 
 
 def resulting_text(tool_input: dict, target: Path) -> tuple[str, str] | None:

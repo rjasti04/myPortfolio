@@ -102,6 +102,12 @@ def test_docs_only_change_ends_the_turn(repo):
     (".github/workflows/ci.yml", "CI/CD"),
     (".claude/hooks/x.py", "agent guardrails"),
     (".claude/specs/2026-10-01-x.md", "intent/spec written"),
+    (".claude/agents/verifier.md", "agent definitions"),
+    ("server/hunter_worker/deploy/hunter-worker.service", "worker deployment"),
+    ("server/quant_worker/deploy/quant-worker.service", "worker deployment"),
+    (".containerignore", "worker deployment"),
+    (".dockerignore", "worker deployment"),
+    ("frontend/.htaccess", "CSP/security headers"),
 ])
 def test_high_risk_change_is_sent_back(repo, rel, reason):
     fire(repo, "SessionStart")
@@ -109,6 +115,45 @@ def test_high_risk_change_is_sent_back(repo, rel, reason):
     result = stop(repo)
     assert result.returncode == 2, result.stderr
     assert reason in result.stderr and "verify" in result.stderr
+
+
+PAGE = """<!DOCTYPE html>
+<html><head>
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'{extra}">
+<title>{title}</title>
+</head><body></body></html>
+"""
+
+
+def page(repo: Path, extra: str = "", title: str = "t") -> None:
+    path = repo / "frontend/index.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(PAGE.format(extra=extra, title=title), encoding="utf-8")
+
+
+def test_a_csp_change_is_sent_back(repo):
+    page(repo)
+    commit(repo, "page")
+    fire(repo, "SessionStart")
+    page(repo, extra=" https://cdn.example.invalid")
+    result = stop(repo)
+    assert result.returncode == 2 and "Content-Security-Policy" in result.stderr
+
+
+def test_a_page_edit_that_leaves_the_csp_alone_is_not_high_risk(repo):
+    page(repo)
+    commit(repo, "page")
+    fire(repo, "SessionStart")
+    page(repo, title="a new title")
+    assert stop(repo).returncode == 0
+
+
+def test_a_new_page_with_a_csp_is_sent_back(repo):
+    fire(repo, "SessionStart")
+    page(repo)
+    result = stop(repo)
+    assert result.returncode == 2 and "Content-Security-Policy" in result.stderr
 
 
 def test_frontend_plus_backend_code_is_sent_back(repo):

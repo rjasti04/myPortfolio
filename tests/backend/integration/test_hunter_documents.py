@@ -665,9 +665,15 @@ async def test_a_variant_of_the_running_experiment_cannot_be_deleted(async_clien
 
 @pytest.mark.asyncio
 async def test_deleting_a_document_clears_phase3_references(async_client, bedrock):
+    # Each step says what it got. This failed once, in a parallel run whose output
+    # kept only the test's name, and did not fail again in thousands of reruns
+    # (spec 2026-12-11 R42), so the next failure has to explain itself.
     account = await make_account(async_client, "docs-phase3-refs")
-    first = (await _upload(async_client, account, PDF_BYTES)).json()
-    second = (await _upload(async_client, account, PDF_BYTES, name="other.pdf")).json()
+    uploads = [await _upload(async_client, account, PDF_BYTES),
+               await _upload(async_client, account, PDF_BYTES, name="other.pdf")]
+    for upload in uploads:
+        assert upload.status_code == 201, upload.text
+    first, second = (upload.json() for upload in uploads)
     doc_id = uuid.UUID(first["id"])
     experiment_id = await _experiment(account.user_id, [first["id"], second["id"]], status="stopped", winner=doc_id)
     async with db_session() as db:
@@ -680,10 +686,15 @@ async def test_deleting_a_document_clears_phase3_references(async_client, bedroc
         await db.commit()
         translation_id = translation.id
     response = await async_client.delete(f"/api/hunter/documents/{first['id']}", headers=account.headers)
-    assert response.status_code == 204
+    assert response.status_code == 204, response.text
     async with db_session() as db:
-        assert (await db.get(HunterResumeExperiment, experiment_id)).winner_document_id is None
-        assert (await db.get(HunterTranslation, translation_id)).source_document_id is None
+        experiment = await db.get(HunterResumeExperiment, experiment_id)
+        assert experiment is not None, "the stopped experiment row is gone"
+        assert experiment.winner_document_id is None, f"winner still {experiment.winner_document_id}"
+        stored = await db.get(HunterTranslation, translation_id)
+        assert stored is not None, "the translation row is gone"
+        assert stored.source_document_id is None, f"source still {stored.source_document_id}"
+        assert await db.get(HunterDocument, doc_id) is None, "the document survived its 204"
 
 
 @pytest.mark.asyncio

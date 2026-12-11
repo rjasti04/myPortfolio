@@ -2,6 +2,8 @@
 paths:
   - server/models/**
   - server/alembic/**
+  - server/db/**
+  - scripts/check_*_grants.py
   - docs/DATABASE.md
 ---
 
@@ -22,6 +24,9 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - `audit_events`: Security and operational audit trail.
    - `user_recovery_codes`: Single-use 2FA recovery codes, HMAC-SHA256 hashes only (key derived from `JWT_SECRET`), cascade-deleted with the user.
    - `contact_messages`: Contact-form submissions (third-party PII: no IP, no session or user link), read by the admin only, purged after 365 days by `contact-retention`.
+   - `ip_locations`: Cached GeoJS lookups for the admin Visitors tab (behind `IP_GEOLOCATION_ENABLED`; `server/services/geoip_service.py`).
+   - `site_theme`: The site's one saved default theme, served by the anonymous `GET /theme` (ADR-033).
+   - `site_theme_preset`: The admin's saved-theme library; never changes what `GET /theme` serves.
 
 2. **Dedicated `hunter` Schema** (ADR-027):
    - 31 tables defined under `server/models/hunter/` representing job applications, ATS syncs, message threads, credentials, and company tracking.

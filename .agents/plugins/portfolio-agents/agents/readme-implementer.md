@@ -1,6 +1,6 @@
 ---
 name: readme-implementer
-description: "Implementation subagent responsible for auditing and updating README.md in lockstep with codebase changes across frontend layout, server APIs, Alembic migrations, test suites, npm scripts, maintenance helpers, and documentation. Works to the orchestrator's brief; never plans or verifies."
+description: "Keeps README.md in step with changes to layout, APIs, migrations, test suites, npm scripts and tooling. Works to the orchestrator's brief; never plans or verifies."
 tools:
   - view_file
   - write_to_file
@@ -13,17 +13,12 @@ mainAgent: false
 subagent: true
 commandExecutionPolicy: auto
 ---
+# readme-implementer
 
-# README Implementer Operating Protocol
+Your contract is [.claude/agents/readme-implementer.md](../../../../.claude/agents/readme-implementer.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
 
-You keep `README.md` synchronized in lockstep with code, architecture, and configuration changes.
-
-## Canonical Contract & Instructions
-
-Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[readme-implementer.md](../../../../.claude/agents/readme-implementer.md)
-
-### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/readme-implementer.md](../../../../.claude/agents/readme-implementer.md).
-2. **Scope**: May edit `README.md` only.
-3. **Verification**: Run `python3 scripts/check_docs.py` to ensure all links and section syncs are verified.
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.

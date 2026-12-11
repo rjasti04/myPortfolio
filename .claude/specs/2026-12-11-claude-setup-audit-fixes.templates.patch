@@ -1,0 +1,53 @@
+diff --git a/.claude/templates/spec.md b/.claude/templates/spec.md
+--- a/.claude/templates/spec.md
++++ b/.claude/templates/spec.md
+@@ -29,9 +29,10 @@
+ ## 1. Architectural Impact & Component Overview
+ - **Impacted Layers**:
+   - [ ] Frontend SPA (`frontend/js/`, `frontend/index.html`, `frontend/styles.css`)
+-  - [ ] Backend API (`server/routers/`, `server/services/`, `server/auth/`)
++  - [ ] Backend API (`server/routes/`, `server/controllers/`, `server/services/`, `server/auth/`)
+   - [ ] Database Schema (`server/models/`, `server/alembic/versions/`)
+   - [ ] Hunter worker (`server/hunter_worker/`) or extension (`extension/hunter/`)
++  - [ ] Quant worker (`server/quant_worker/`, `server/services/quant/`, `frontend/js/quant/`)
+   - [ ] CI/CD & Deploy (`.github/workflows/ci.yml`, `.github/workflows/deploy.yml`)
+   - [ ] Docs & README (`docs/`, `README.md`)
+   - [ ] Agent config (`.claude/`, `.agents/`, `AGENTS.md`)
+@@ -41,7 +42,7 @@
+ 
+ ## 2. API Contract & Schemas
+ - **Route**: `[METHOD] /api/[path]`
+-- **Authentication / guard tier**: `get_current_user` (Bearer JWT) | staff/admin role | Deliberately Anonymous (justify against `docs/SECURITY.md`; see `security-audit`)
++- **Authentication / guard tier**: `get_current_user` (account, Bearer JWT) | `require_admin` / `require_superuser` (staff) | `require_step_up(...)` on top of staff (a sensitive staff action) | `require_session_access` (session capability) | Deliberately Anonymous (justify against `docs/SECURITY.md`; see `security-audit`)
+ - **Request Model**:
+   ```python
+   # Pydantic v2 Schema
+@@ -59,7 +60,7 @@
+ 
+ ## 3. Database Schema & Migration Plan
+ - **Model Modifications**:
+-  - Table: `[table_name]` in `server/models/[file].py` (schema `public` | `hunter`)
++  - Table: `[table_name]` in `server/models/[file].py` (schema `public` | `hunter` | `quant`)
+   - Columns / Constraints: [New columns are nullable or carry a server default.]
+ - **Migration Strategy** (`alembic-guard`):
+   - Local creation: `PYTHONPATH=. alembic revision --autogenerate -m "..."`
+@@ -73,7 +74,7 @@
+ ## 4. Frontend Implementation & DOM Contract
+ - **Module Structure**: Pure ES module under `frontend/js/[module].js` exported functions.
+ - **State Management**: Scoped module state or session storage; no external state management libraries.
+-- **DOM Sanitization**: Any user-controlled strings injected into innerHTML must pass through `DOMPurify.sanitize()`.
++- **DOM Sanitization**: User-controlled or API text goes in with `textContent`, or through `escapeHTML()` (`frontend/js/utils.js`) before it reaches an HTML string; rendered Markdown (`marked`) passes through `DOMPurify.sanitize()`.
+ - **Styling**: Vanilla CSS tokens in `frontend/styles.css` matching `docs/DESIGN.md`.
+ - **Accessibility**: Keyboard path, focus handling and contrast (WCAG 2.2 AA).
+ 
+diff --git a/.claude/templates/intent.md b/.claude/templates/intent.md
+--- a/.claude/templates/intent.md
++++ b/.claude/templates/intent.md
+@@ -52,6 +52,7 @@
+ - [ ] **Backend API** (`server/`): `ruff check server tests` && `PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55`
+ - [ ] **Database** (`server/models/`, `server/alembic/`): `PYTHONPATH=. alembic check` (from `server/`)
+ - [ ] **Hunter worker / extension** (`server/hunter_worker/`, `extension/hunter/`): backend gates above
++- [ ] **Quant worker** (`server/quant_worker/`, `server/services/quant/`): backend gates above; a grant or schema change adds the Database gate
+ - [ ] **CI/CD** (`.github/workflows/`): always COMPLEX; the orchestrator owns it
+ - [ ] **Agent config** (`.claude/`, `.agents/`, `AGENTS.md`): `python3 scripts/check_agent_config.py`
+ - [ ] **Docs / Hashes** (`docs/`, `README.md`, `frontend/index.html`): `python3 scripts/check_csp_hashes.py` && `python3 scripts/check_docs.py`

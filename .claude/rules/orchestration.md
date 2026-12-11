@@ -10,8 +10,9 @@ paths:
 # Orchestration Detail - COMPLEX Work and the Verification Loop
 
 `AGENTS.md` §2 keeps the tier table and the rules every task needs. This file holds
-the detail that matters once a task writes an intent or spec, briefs an agent, or
-runs `verify`, so it loads with those files rather than on every session.
+the detail COMPLEX work needs. It loads when a file under its `paths:` is read or
+edited - an intent, a spec, an agent definition, or the `intent-planner` or `verify`
+skill - rather than on every session.
 
 ## Model and effort
 

@@ -7,6 +7,8 @@ command before it runs:
     live_migration()    would it migrate a live database?
     secret_exposure()   would it keep or publish a credential-shaped value?
     is_secret()         is this path a file that holds live credentials?
+    is_outside_secret() is this token one outside the project (/etc, ~/.aws, ~/.ssh)?
+    outside_secret_word() a word, a glob included, that names one of those
 
 They first had an implementation each, and the second one was a regular
 expression over the first word of the command: `timeout 60 alembic upgrade head`,
@@ -24,8 +26,8 @@ import re
 from pathlib import Path
 
 from _bash_targets import (  # noqa: E402 - the hooks directory is put on sys.path by the caller
-    PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
-    strip_heredocs, tokenize,
+    KEY_NAMES, KEY_PREFIXES, KEY_SUFFIXES, PREFIXES, REDIRECTS, expand, normalize, parse,
+    pattern_words, segments, strip_heredocs, tokenize,
 )
 from _secret_patterns import is_exempt_path, scan
 
@@ -48,11 +50,68 @@ def is_secret(rel: str) -> bool:
     This and `glob_mentions` are a tripwire for the agent, not a boundary: a
     command that builds the name at run time (a variable, `printf`, `shopt -s
     dotglob`) is not something a reading of its text can follow.
+
+    Key material counts too (2026-12-11-claude-setup-audit-fixes R3): a
+    `*.pem` or `*.key` file, an SSH private key (`id_rsa*` and its kin) and a
+    worker's `worker.env`, the names settings.json denies to Read and Edit.
     """
     name = Path(rel).name
     if name in SECRET_EXEMPT:
         return False
-    return name.startswith(".env")
+    return (name.startswith(".env") or name in KEY_NAMES or name.startswith(KEY_PREFIXES)
+            or (name.endswith(KEY_SUFFIXES) and not name.startswith(".")))
+
+
+def is_key_file(rel: str) -> bool:
+    """Judged by suffix alone, which a word such as `item.key` in a one-liner
+    also has: the shell guard refuses these only when the file exists."""
+    name = Path(rel).name
+    return name.endswith(KEY_SUFFIXES) and not name.startswith(".")
+
+
+# Outside the project, where a repo-relative check never looks: the workers'
+# environment files (`EnvironmentFile=` in both deploy units) and the AWS CLI's
+# credentials, the paths settings.json denies as //etc/... and ~/.aws/**.
+OUTSIDE_SECRET_DIRS = ("/etc/hunter-worker", "/etc/quant-worker")
+# The AWS CLI's credentials and SSH's private keys: every file in either is one.
+CREDENTIAL_DIRS = (".aws", ".ssh")
+AWS_DIRS = tuple(f"{home}/{d}" for home in ("~", "$HOME", "${HOME}") for d in CREDENTIAL_DIRS)
+
+
+def is_outside_secret(token: str) -> bool:
+    """Is this raw command token a credential file outside the project?"""
+    tok = token.strip("'\"")
+    # Any `.aws` or `.ssh` directory: the mention scan drops `$`, so
+    # "$HOME/.aws/x" arrives as "HOME/.aws/x".
+    if tok in AWS_DIRS or any(f"/{d}/" in tok or tok.endswith(f"/{d}") for d in CREDENTIAL_DIRS):
+        return True
+    if not tok.startswith(("/", "~", "$")):
+        return False
+    if any(tok == d or tok.startswith(d + "/") for d in OUTSIDE_SECRET_DIRS):
+        return True
+    # By name alone here, a glob's name included (`*.pem` ends in `.pem`): an
+    # absolute or home path is not the `item.key` word a one-liner carries.
+    name = Path(tok).name
+    return name not in SECRET_EXEMPT and (name.startswith(".env") or name in KEY_NAMES
+                                          or name.startswith(KEY_PREFIXES)
+                                          or name.endswith(KEY_SUFFIXES))
+
+
+def outside_secret_word(command: str) -> str | None:
+    """A word of the command that names a credential file outside the project.
+
+    The mention scan reads path-shaped text, and `*` is not a path character,
+    so `~/certs/*.pem` reached `is_outside_secret` as `~/certs/` and `.pem`
+    (security review). These are the shell's own words instead, a glob kept
+    whole, with single-quoted text dropped as `secret_glob` drops it.
+    """
+    text = SINGLE_QUOTED.sub(" ", strip_heredocs(command))
+    for fragment in FRAGMENT.findall(text):
+        # FRAGMENT stops at `$`, so `$HOME/x` arrives as `HOME/x`.
+        word = "~" + fragment[fragment.index("/"):] if fragment.startswith(("HOME/", "{HOME}/")) else fragment
+        if is_outside_secret(word):
+            return word
+    return None
 
 
 GLOB_CHARS = "*?["
@@ -65,9 +124,10 @@ def glob_mentions(command: str, root: Path) -> set[str]:
     characters, so `cat .e*v` and `cat ./.[e]nv` named no path at all and read
     the secret unasked (20261122-S4). Each word with a glob character is
     expanded against the tree instead - but only one whose last component
-    starts with a literal dot, because that is the only kind the shell lets
-    match a dotfile (`ls *` never lists `.env`), and a search pattern is left
-    alone as `parse` leaves it.
+    could name a secret (`_could_name_secret`): a literal leading dot, the only
+    kind the shell lets match a dotfile (`ls *` never lists `.env`), or a key
+    glob such as `*.pem` or `id_*`. A search pattern is left alone as `parse`
+    leaves it.
     """
     try:
         tokens = tokenize(strip_heredocs(command))
@@ -80,9 +140,19 @@ def glob_mentions(command: str, root: Path) -> set[str]:
         word.replace("**", "*") for segment in segments(tokens) for word in segment
         if any(c in word for c in GLOB_CHARS)
         and word not in pattern_only
-        and word.rstrip("/").rsplit("/", 1)[-1].startswith(".")
+        and _could_name_secret(word.rstrip("/").rsplit("/", 1)[-1])
     )[:MAX_GLOB_WORDS]
     return resolve_all(set(words), root)
+
+
+def _could_name_secret(last: str) -> bool:
+    """A glob's last component that can match a dotfile or key material.
+
+    A dotfile needs the literal dot (`ls *` never lists `.env`). A key glob
+    such as `*.pem` or `id_*` is expanded too; what it matches is then judged
+    by `is_secret`, and a key suffix only when the file exists (security review).
+    """
+    return last.startswith((".", "id_")) or last.endswith(KEY_SUFFIXES)
 
 
 # More glob words than this in one command are not expanded against the tree;
@@ -255,6 +325,27 @@ PYTHON = re.compile(r"python[0-9.]*|py")
 PYTHON_VALUE_OPTS = ("-X", "-W")
 
 
+def python_module(args: list[str]) -> tuple[str, list[str]]:
+    """`python [-X v] [-W v] -m mod args` (or the glued `-mmod`) as (mod, args).
+
+    ("", []) when the interpreter runs no module: a script, stdin, or `-c` code,
+    which ends the options - what follows it is the code's own argv. The one
+    copy every guard reads, so `-m` cannot mean one thing to one hook and
+    another to the next.
+    """
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        arg = args[j]
+        if arg == "-m":
+            return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
+        if arg.startswith("-m"):
+            return arg[2:], args[j + 1:]
+        if arg in ("-c", "-"):
+            return "", []
+        j += 2 if arg in PYTHON_VALUE_OPTS else 1
+    return "", []
+
+
 def live_migration(command: str, depth: int = 0) -> str | None:
     """The alembic subcommand this command would run against a live database.
 
@@ -277,11 +368,9 @@ def live_migration(command: str, depth: int = 0) -> str | None:
                 return found
             continue
         if PYTHON.fullmatch(name):
-            j = 0
-            while j < len(args) and args[j].startswith("-") and args[j] != "-m":
-                j += 2 if args[j] in PYTHON_VALUE_OPTS else 1
-            if [a.lower() for a in args[j:j + 2]] == ["-m", "alembic"]:
-                name, args = "alembic", args[j + 2:]
+            module, rest = python_module(args)
+            if module.lower() == "alembic":
+                name, args = "alembic", rest
         if name == "eval" or name in SHELLS:
             inner = " ".join(args) if name == "eval" else next(
                 (args[i + 1] for i, a in enumerate(args[:-1])
