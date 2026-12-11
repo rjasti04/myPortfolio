@@ -245,6 +245,28 @@ def segments(tokens: list[str]) -> list[list[str]]:
     return [s for s in out if s]
 
 
+def separated(tokens: list[str]) -> list[tuple[str, list[str], str]]:
+    """Each non-empty segment with the splitters either side ("" at the ends).
+
+    `segments` drops them, and a `cd` means different things by them: `cd x &&
+    cmd` runs cmd in x or not at all, while after `;`, `||`, a newline, a pipe or
+    a closing `)` cmd may run where the command began.
+    """
+    out: list[tuple[str, list[str], str]] = []
+    before, current = "", []
+    for tok in tokens:
+        if tok in SPLITTERS:
+            if current:
+                out.append((before, current, tok))
+                current = []
+            before = tok
+        else:
+            current.append(tok)
+    if current:
+        out.append((before, current, ""))
+    return out
+
+
 def _utility(segment: list[str]) -> tuple[str, list[str]]:
     """Utility name and its operands, stepping over env assignments/wrappers."""
     i = 0

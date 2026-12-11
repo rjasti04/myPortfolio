@@ -7,7 +7,8 @@ command before it runs:
     live_migration()    would it migrate a live database?
     secret_exposure()   would it keep or publish a credential-shaped value?
     is_secret()         is this path a file that holds live credentials?
-    is_outside_secret() is this token one outside the project (/etc, ~/.aws)?
+    is_outside_secret() is this token one outside the project (/etc, ~/.aws, ~/.ssh)?
+    outside_secret_word() a word, a glob included, that names one of those
 
 They first had an implementation each, and the second one was a regular
 expression over the first word of the command: `timeout 60 alembic upgrade head`,
@@ -72,23 +73,45 @@ def is_key_file(rel: str) -> bool:
 # environment files (`EnvironmentFile=` in both deploy units) and the AWS CLI's
 # credentials, the paths settings.json denies as //etc/... and ~/.aws/**.
 OUTSIDE_SECRET_DIRS = ("/etc/hunter-worker", "/etc/quant-worker")
-AWS_DIRS = ("~/.aws", "$HOME/.aws", "${HOME}/.aws")
+# The AWS CLI's credentials and SSH's private keys: every file in either is one.
+CREDENTIAL_DIRS = (".aws", ".ssh")
+AWS_DIRS = tuple(f"{home}/{d}" for home in ("~", "$HOME", "${HOME}") for d in CREDENTIAL_DIRS)
 
 
 def is_outside_secret(token: str) -> bool:
     """Is this raw command token a credential file outside the project?"""
     tok = token.strip("'\"")
-    # Any `.aws` directory: the mention scan drops `$`, so "$HOME/.aws/x"
-    # arrives as "HOME/.aws/x".
-    if "/.aws/" in tok or tok.endswith("/.aws") or tok in AWS_DIRS:
+    # Any `.aws` or `.ssh` directory: the mention scan drops `$`, so
+    # "$HOME/.aws/x" arrives as "HOME/.aws/x".
+    if tok in AWS_DIRS or any(f"/{d}/" in tok or tok.endswith(f"/{d}") for d in CREDENTIAL_DIRS):
         return True
     if not tok.startswith(("/", "~", "$")):
         return False
     if any(tok == d or tok.startswith(d + "/") for d in OUTSIDE_SECRET_DIRS):
         return True
+    # By name alone here, a glob's name included (`*.pem` ends in `.pem`): an
+    # absolute or home path is not the `item.key` word a one-liner carries.
     name = Path(tok).name
     return name not in SECRET_EXEMPT and (name.startswith(".env") or name in KEY_NAMES
-                                          or name.startswith(KEY_PREFIXES))
+                                          or name.startswith(KEY_PREFIXES)
+                                          or name.endswith(KEY_SUFFIXES))
+
+
+def outside_secret_word(command: str) -> str | None:
+    """A word of the command that names a credential file outside the project.
+
+    The mention scan reads path-shaped text, and `*` is not a path character,
+    so `~/certs/*.pem` reached `is_outside_secret` as `~/certs/` and `.pem`
+    (security review). These are the shell's own words instead, a glob kept
+    whole, with single-quoted text dropped as `secret_glob` drops it.
+    """
+    text = SINGLE_QUOTED.sub(" ", strip_heredocs(command))
+    for fragment in FRAGMENT.findall(text):
+        # FRAGMENT stops at `$`, so `$HOME/x` arrives as `HOME/x`.
+        word = "~" + fragment[fragment.index("/"):] if fragment.startswith(("HOME/", "{HOME}/")) else fragment
+        if is_outside_secret(word):
+            return word
+    return None
 
 
 GLOB_CHARS = "*?["
@@ -101,9 +124,10 @@ def glob_mentions(command: str, root: Path) -> set[str]:
     characters, so `cat .e*v` and `cat ./.[e]nv` named no path at all and read
     the secret unasked (20261122-S4). Each word with a glob character is
     expanded against the tree instead - but only one whose last component
-    starts with a literal dot, because that is the only kind the shell lets
-    match a dotfile (`ls *` never lists `.env`), and a search pattern is left
-    alone as `parse` leaves it.
+    could name a secret (`_could_name_secret`): a literal leading dot, the only
+    kind the shell lets match a dotfile (`ls *` never lists `.env`), or a key
+    glob such as `*.pem` or `id_*`. A search pattern is left alone as `parse`
+    leaves it.
     """
     try:
         tokens = tokenize(strip_heredocs(command))
@@ -116,9 +140,19 @@ def glob_mentions(command: str, root: Path) -> set[str]:
         word.replace("**", "*") for segment in segments(tokens) for word in segment
         if any(c in word for c in GLOB_CHARS)
         and word not in pattern_only
-        and word.rstrip("/").rsplit("/", 1)[-1].startswith(".")
+        and _could_name_secret(word.rstrip("/").rsplit("/", 1)[-1])
     )[:MAX_GLOB_WORDS]
     return resolve_all(set(words), root)
+
+
+def _could_name_secret(last: str) -> bool:
+    """A glob's last component that can match a dotfile or key material.
+
+    A dotfile needs the literal dot (`ls *` never lists `.env`). A key glob
+    such as `*.pem` or `id_*` is expanded too; what it matches is then judged
+    by `is_secret`, and a key suffix only when the file exists (security review).
+    """
+    return last.startswith((".", "id_")) or last.endswith(KEY_SUFFIXES)
 
 
 # More glob words than this in one command are not expanded against the tree;

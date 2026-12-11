@@ -46,11 +46,18 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
      re.compile(r"(?<![A-Za-z0-9])[0-9a-f]{8,12}msh[0-9a-f]{12,18}p1[0-9a-f]{4,14}"
                 r"jsn[0-9a-f]{8,14}(?![A-Za-z0-9])")),
     # The worker keys with no vendor prefix (a Nasdaq Data Link key, an Alpaca
-    # secret), caught by the variable they are read from. The value has to mix
-    # letters and digits, so `<key>`, `changeme` and `SecretStr(...)` pass.
+    # secret), caught by the name they are held under: the environment variable,
+    # the config field (`alpaca_secret_key`) or Alpaca's header, in any case. The
+    # name may be followed by a closing quote or `]` (`os.environ["…"] = …`), a
+    # type annotation (`: str = …`) or a comma and a quote (`setenv("…", "…")`),
+    # all on one line: a list of names (`"QUANT_ALPACA_KEY_ID",` then the next
+    # line) is not an assignment. The value has to mix letters and digits, so
+    # `<key>`, `changeme`, `field(...)` and `SecretStr(...)` pass.
     ("worker API key assignment",
-     re.compile(r"(?:NASDAQ_DATA_LINK_API_KEY|QUANT_ALPACA_(?:KEY_ID|SECRET_KEY)"
-                r"|HUNTER_JOB_SEARCH_API_KEY)[\"']?\s*[:=]\s*[\"']?"
+     re.compile(r"(?i:NASDAQ_(?:DATA_LINK_)?API_KEY|(?:QUANT_)?ALPACA_(?:KEY_ID|SECRET_KEY)"
+                r"|HUNTER_JOB_SEARCH_API_KEY|APCA-API-(?:KEY-ID|SECRET-KEY))"
+                r"[\"'\]]*[ \t]*(?::[ \t]*[A-Za-z_][\w.\[\]]*[ \t]*=[ \t]*[\"']?"
+                r"|[:=][ \t]*[\"']?|,[ \t]*[\"'])"
                 r"(?=[A-Za-z0-9/+_-]*[0-9])(?=[A-Za-z0-9/+_-]*[A-Za-z])[A-Za-z0-9/+_-]{16,}")),
 ]
 

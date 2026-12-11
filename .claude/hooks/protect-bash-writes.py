@@ -34,11 +34,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from _bash_targets import (  # noqa: E402
         DIR_CHANGERS, REDIRECTS, _search_operands, _utility, next_dir, normalize, parse,
-        rebase, segments, strip_heredocs, tokenize,
+        rebase, separated, strip_heredocs, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        glob_mentions, is_key_file, is_outside_secret, is_secret, live_migration, resolve_all,
-        secret_exposure, secret_glob,
+        glob_mentions, is_key_file, is_outside_secret, is_secret, live_migration,
+        outside_secret_word, resolve_all, secret_exposure, secret_glob,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -171,6 +171,29 @@ def migration_confirmation(command: str) -> None:
     }}))
 
 
+def _search_roots(name: str, args: list[str]) -> list[str]:
+    """The directories a recursive search walks; [] for anything else."""
+    if name not in SEARCHERS:
+        return []
+    operands = _search_operands(name, args)
+    if name in ("find", "du"):
+        return operands or ["."]
+    recursive = any(
+        a == "--recursive" or a == "--dereference-recursive"
+        or (a.startswith("-") and not a.startswith("--") and ("r" in a or "R" in a))
+        for a in args
+    )
+    if not recursive and name != "rgrep":
+        return []
+    pattern_given = any(a.startswith(("-e", "-f", "--regexp", "--file")) for a in args)
+    return (operands if pattern_given else operands[1:]) or ["."]
+
+
+def _reaches_venv(path: str, root: Path) -> bool:
+    rel = normalize(path, root)
+    return rel is not None and rel.rstrip("/") in VENV_REACHABLE
+
+
 def check_venv_search(command: str, root: Path) -> None:
     """AGENTS.md's '--exclude-dir=.venv' rule, as an actual guarantee."""
     if ".venv" in command:
@@ -183,34 +206,24 @@ def check_venv_search(command: str, root: Path) -> None:
         return
     # Heredoc bodies are text being written, not commands: once line breaks
     # split segments, a body line reading `find . -name x` looked like a search.
+    #
+    # A `cd` is followed only where it must have taken effect: chained by `&&`,
+    # and not the right-hand side of a pipe, which runs in a subshell. After `;`,
+    # `||`, `&`, a newline or a closing `)`, a later search may run where the
+    # command began, so it is judged from both places, as on main.
     cwd: str | None = ""
-    for segment in segments(tokenize(strip_heredocs(command))):
+    certain = True
+    for before, segment, after in separated(tokenize(strip_heredocs(command))):
         clean = [t for t in segment if t not in REDIRECTS]
         name, args = _utility(clean)
         if name in DIR_CHANGERS:
             cwd, _ = next_dir(cwd, name, args)
+            sound = after == "&&" and before not in ("|", "|&")
+            certain = sound and (certain or (cwd or "").startswith("/"))
             continue
-        if name not in SEARCHERS:
-            continue
-        operands = _search_operands(name, args)
-        if name == "find":
-            roots = operands or ["."]
-        elif name == "du":
-            roots = operands or ["."]
-        else:
-            recursive = any(
-                a == "--recursive" or a == "--dereference-recursive"
-                or (a.startswith("-") and not a.startswith("--") and ("r" in a or "R" in a))
-                for a in args
-            )
-            if not recursive and name != "rgrep":
-                continue
-            pattern_given = any(a.startswith(("-e", "-f", "--regexp", "--file")) for a in args)
-            roots = (operands if pattern_given else operands[1:]) or ["."]
-
-        for candidate in roots:
-            rel = normalize(rebase(candidate, cwd), root)
-            if rel is not None and rel.rstrip("/") in VENV_REACHABLE:
+        for candidate in _search_roots(name, args):
+            places = {rebase(candidate, cwd)} if certain else {candidate, rebase(candidate, cwd)}
+            if any(_reaches_venv(place, root) for place in places):
                 die(
                     f"Error: `{name}` over `{candidate}` descends into server/.venv/ "
                     "(thousands of dependency files) and takes minutes.",
@@ -218,6 +231,9 @@ def check_venv_search(command: str, root: Path) -> None:
                     "or use the ripgrep-backed Grep/Glob tools, which skip it already.",
                     "See .claude/rules/navigation.md.",
                 )
+        # Past anything but `&&`, the next command runs even if a `cd` failed.
+        if after != "&&" and cwd:
+            certain = False
 
 
 def main() -> int:
@@ -267,8 +283,10 @@ def main() -> int:
                 "Reading it through Bash is the same disclosure. Use "
                 "docs/CONFIGURATION.md for what a variable means, or ask the owner.",
             )
-    # Outside the project: the workers' environment files and ~/.aws.
-    for tok in sorted(mentioned_raw):
+    # Outside the project: the workers' environment files, ~/.aws, ~/.ssh and
+    # key files, named as a path or as a glob.
+    word = outside_secret_word(command)
+    for tok in sorted(mentioned_raw) + ([word] if word else []):
         if is_outside_secret(tok):
             die(
                 f"Error: {tok} holds live credentials and is denied to Read/Edit/Write.",

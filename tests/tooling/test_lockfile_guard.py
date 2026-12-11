@@ -76,6 +76,9 @@ BLOCKED = [
     "npm audit fix --force",
     "npm --prefix . audit fix",
     "npm audit --omit=dev fix",
+    # An option's value as its own word comes before `fix` (security review).
+    "npm audit --audit-level high fix",
+    "npm audit --omit dev fix",
     # An opaque writer that names a lockfile may have written it.
     "python3 -c \"open('package-lock.json', 'w')\"",
     "python3 -m pip install -r server/requirements.txt && python3 -c \"open('server/requirements.txt', 'w')\"",
@@ -90,6 +93,7 @@ ALLOWED = [
     "npm --prefix . ci",
     "npm audit",
     "npm audit --omit=dev",
+    "npm audit --audit-level high",
     "npm run audit",
     "pip -q install -r server/requirements.txt",
     "python3 -X utf8 -m pip install -r server/requirements.txt",

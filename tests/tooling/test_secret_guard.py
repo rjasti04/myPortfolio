@@ -50,6 +50,17 @@ TOKENS = [
      'QUANT_ALPACA_SECRET_KEY: "' + "Fake0Secret1For2Tests3Only4abcdef" + '"'),
     ("jsearch-assignment", "worker API key assignment",
      "HUNTER_JOB_SEARCH_API_KEY = '" + "a1b2c3d4e5f6a7b8c9d0" + "'"),
+    # Security review: the forms the first rule missed. Each token starts at the
+    # name, where the match (and so the masked prefix) starts: the text before it
+    # - `os.environ["`, `monkeypatch.setenv("`, `{"` - is not part of it.
+    ("environ-item-assignment", "worker API key assignment",
+     'QUANT_ALPACA_SECRET_KEY"] = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("setenv-call", "worker API key assignment",
+     'QUANT_ALPACA_KEY_ID", "' + "Fake0KeyId1For2Tests3" + '"'),
+    ("annotated-config-field", "worker API key assignment",
+     'alpaca_secret_key: str = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("alpaca-header", "worker API key assignment",
+     'APCA-API-SECRET-KEY": "' + "Fake0Secret1For2Tests3" + '"'),
 ]
 AWS = TOKENS[0][2]
 
@@ -252,6 +263,14 @@ HARMLESS = [
     ("the settings read of a key",
      'HUNTER_JOB_SEARCH_API_KEY = SecretStr(_env_text("HUNTER_JOB_SEARCH_API_KEY"))\n'),
     ("an Alpaca-shaped id inside a longer run", "blob = 'X" + "P" + "K" + "TESTFAKE0123456789X'\n"),
+    # The worker's own code names every key and assigns none (quant_worker/).
+    ("the config fields",
+     "    alpaca_key_id: Optional[str] = field(default=None, repr=False)\n"
+     "    alpaca_secret_key: Optional[str] = field(default=None, repr=False)\n"),
+    ("the config read", '        alpaca_secret_key=_text(environ, "QUANT_ALPACA_SECRET_KEY"),\n'),
+    ("the header names", 'KEY_ID_HEADER = "APCA-API-KEY-ID"\nSECRET_KEY_HEADER = "APCA-API-SECRET-KEY"\n'),
+    ("keys passed on", "broker = alpaca.AlpacaPaperBroker(cfg.alpaca_key_id, cfg.alpaca_secret_key)\n"),
+    ("an empty environ item", 'os.environ["QUANT_ALPACA_SECRET_KEY"] = ""\n'),
 ]
 
 

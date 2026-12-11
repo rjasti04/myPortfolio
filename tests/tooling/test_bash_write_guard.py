@@ -103,6 +103,14 @@ VENV_BLOCKED = [
     ("env prefix and pattern with =", "LC_ALL=C grep -rn 'a=b' server"),
     # `.` after a cd is the directory the cd reached.
     ("cd server then search .", "cd server && grep -rn 'FastAPI' ."),
+    # A cd that may not have taken effect is not followed: a subshell's ends
+    # with it, one on the right of a pipe runs in a subshell, and after `;` the
+    # search runs where the command began if the cd failed (security review).
+    ("subshell cd then search .", "(cd /tmp) && grep -r x ."),
+    ("failed cd then search .", "cd /nonexistent 2>/dev/null; grep -r x ."),
+    ("piped cd then search .", "cd /tmp | true; grep -r x ."),
+    ("cd chain broken by ;", "cd docs && grep -rn x . ; grep -rn y ."),
+    ("cd after a pipe", "true | cd docs && grep -rn x ."),
 ]
 
 VENV_ALLOWED = [
@@ -114,6 +122,8 @@ VENV_ALLOWED = [
     ("pattern with =", "grep -rn 'schema=quant' server/models"),
     ("pattern with = and quotes", 'grep -rn \'"schema": *"quant"\' server/models'),
     ("cd elsewhere then search .", "cd docs && grep -rn 'Quant' ."),
+    ("cd and search inside a subshell", "(cd docs && grep -rn 'Quant' .)"),
+    ("absolute cd then search .", "cd /tmp && grep -r x ."),
 ]
 
 
@@ -308,6 +318,16 @@ def project_with_keys(tmp_path: Path) -> Path:
     "cat ~/.aws/credentials",
     'cat "$HOME/.aws/config"',
     "cd /etc/quant-worker && cat worker.env",
+    # Security review: a key outside the project, a glob over keys in the tree
+    # or under home, and the SSH directory itself.
+    "cat /etc/ssl/private/site.key",
+    "cat ~/certs/x.pem",
+    'cat "$HOME/certs/x.pem"',
+    "cat certs/*.pem",
+    "cat *.key",
+    "cat ~/certs/*.pem",
+    "cat ~/.ssh/id_*",
+    "ls ~/.ssh",
 ])
 def test_key_files_and_worker_env_files_are_refused(project_with_keys: Path, command: str) -> None:
     result = run(GUARD, command, root=project_with_keys)
@@ -323,6 +343,9 @@ def test_key_files_and_worker_env_files_are_refused(project_with_keys: Path, com
     "grep -n 'id_rsa' docs/notes.md",
     "cat server/quant_worker/deploy/quant-worker.service",
     "ls /etc/",
+    # A key glob that matches nothing in the tree reads nothing.
+    "cat docs/*.pem",
+    "grep -rn '/etc/ssl/private/site.key' docs",
 ])
 def test_names_that_only_look_like_keys_are_allowed(project_with_keys: Path, command: str) -> None:
     result = run(GUARD, command, root=project_with_keys)

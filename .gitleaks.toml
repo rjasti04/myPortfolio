@@ -53,8 +53,14 @@ keywords = ["msh"]
 
 [[rules]]
 id = "worker-api-key-assignment"
-description = "A value assigned to a Quant or Hunter worker key variable"
-regex = '''(?:NASDAQ_DATA_LINK_API_KEY|QUANT_ALPACA_(?:KEY_ID|SECRET_KEY)|HUNTER_JOB_SEARCH_API_KEY)["']?\s*[:=]\s*["']?([A-Za-z0-9/+_\-]{16,})'''
+description = "A value assigned to a Quant or Hunter worker key (variable, config field or Alpaca header)"
+regex = '''(?i:NASDAQ_(?:DATA_LINK_)?API_KEY|(?:QUANT_)?ALPACA_(?:KEY_ID|SECRET_KEY)|HUNTER_JOB_SEARCH_API_KEY|APCA-API-(?:KEY-ID|SECRET-KEY))["'\]]*[ \t]*(?::[ \t]*[A-Za-z_][\w.\[\]]*[ \t]*=[ \t]*["']?|[:=][ \t]*["']?|,[ \t]*["'])([A-Za-z0-9/+_\-]{16,})'''
 secretGroup = 1
 entropy = 3.5
-keywords = ["nasdaq_data_link_api_key", "quant_alpaca_key_id", "quant_alpaca_secret_key", "hunter_job_search_api_key"]
+keywords = ["nasdaq_", "alpaca_key_id", "alpaca_secret_key", "hunter_job_search_api_key", "apca-api-"]
+# RE2 has no lookahead, so the write guard's "mixes letters and digits" test is
+# this allowlist instead: a value with no digit, or no letter, is a name or a
+# placeholder (`GOOGLE_OAUTH_CLIENT_SECRET`, `your-nasdaq-data-link-api-key`).
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^[^0-9]*$''', '''^[^A-Za-z]*$''']

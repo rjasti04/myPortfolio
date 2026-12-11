@@ -76,7 +76,12 @@ PLANTED_WORKER_KEYS = [
     ("rapidapi-key", 'KEY = "' + "0123456789" + "msh" + "0123456789abcde" + "p1"
      + "abcdef012345" + "jsn" + "0123456789ab" + '"'),
     ("worker-api-key-assignment", "NASDAQ_DATA_LINK_API_KEY=" + "Fake0Key1For2Tests3Only"),
+    # Security review: an environ item, a typed config field and Alpaca's header.
+    ("worker-api-key-assignment", 'os.environ["QUANT_ALPACA_SECRET_KEY"] = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("worker-api-key-assignment", 'alpaca_secret_key: str = "' + "Fake0Secret1For2Tests3" + '"'),
+    ("worker-api-key-assignment", '{"APCA-API-SECRET-KEY": "' + "Fake0Secret1For2Tests3" + '"}'),
 ]
+PLANTED_IDS = [f"{rule_id}-{i}" for i, (rule_id, _line) in enumerate(PLANTED_WORKER_KEYS)]
 
 
 def test_config_extends_the_default_rules() -> None:
@@ -250,8 +255,7 @@ def test_a_planted_credential_fails_the_scan_without_being_printed(tmp_path: Pat
     assert PLANTED_SECRET not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("rule_id,line", PLANTED_WORKER_KEYS,
-                         ids=[k[0] for k in PLANTED_WORKER_KEYS])
+@pytest.mark.parametrize("rule_id,line", PLANTED_WORKER_KEYS, ids=PLANTED_IDS)
 def test_a_planted_worker_key_fails_the_scan(rule_id: str, line: str, tmp_path: Path) -> None:
     gitleaks = binary("GITLEAKS_BIN", "gitleaks")
     shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")

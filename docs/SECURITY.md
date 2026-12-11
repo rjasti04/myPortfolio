@@ -661,7 +661,11 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   `*.key`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*` and `worker.env`
   when the file exists in the tree - `item.key` in a one-liner carries the
   suffix too, so the name alone is not enough - and `/etc/hunter-worker/`,
-  `/etc/quant-worker/` and `~/.aws` wherever they are named.
+  `/etc/quant-worker/`, `~/.aws`, anything under `~/.ssh`, and a `*.pem` or
+  `*.key` path outside the project wherever they are named. A key glob is
+  refused when it matches a file in the tree or names keys outside it, and
+  passes when it matches nothing in the tree, as does a single-quoted grep
+  pattern naming such a path.
 - **Locks and installs.** `Edit` is denied on `server/requirements.txt` and
   `server/requirements-dev.txt`, the hash-pinned locks `uv pip compile`
   regenerates (ADR-021). `protect-lockfiles.py` refuses ad-hoc package installs,
@@ -672,10 +676,12 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16
   characters), a private key block, a GitHub token, a Slack token, an Anthropic
   API key, a Bedrock API key, an Alpaca API key id, a RapidAPI key (by its
-  `msh`/`jsn` markers), and a worker API key assignment
-  (`NASDAQ_DATA_LINK_API_KEY`, `QUANT_ALPACA_KEY_ID`/`QUANT_ALPACA_SECRET_KEY` or
-  `HUNTER_JOB_SEARCH_API_KEY` given a value that mixes letters and digits, so a
-  placeholder passes) - with no entropy heuristic. Every guard reads
+  `msh`/`jsn` markers), and a worker API key assignment - a Quant or Hunter
+  key's env name, its worker config field or Alpaca's key-id/secret request
+  header, matched case-insensitively and given, on one line, by `=` or `:`, an
+  environ item, a type annotation or a setenv-style call, a value of 16 or more
+  characters that mixes letters and digits, so a placeholder or a config read
+  passes - with no entropy heuristic. Every guard reads
   that one list: `protect-secrets.py` (Claude Code `PreToolUse` on `Write`,
   `Edit` and `NotebookEdit`), and, through `.claude/hooks/_shell_rules.py`,
   `protect-bash-writes.py` and `.agents/hooks/pre_tool_guard.py` for both tools'
@@ -716,7 +722,9 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   `secret-scan` job runs gitleaks' full rule set over every pull request's tree
   (`docs/OPERATIONS.md`, "`secret-scan`"). `.gitleaks.toml` adds exactly three
   rules to the defaults, mirroring the last three shapes above, which gitleaks
-  does not anchor on; `test_secret_scan_config.py` holds the two lists together.
+  does not anchor on. RE2 has no lookahead, so the worker-key rule carries a
+  rule-level allowlist (`regexTarget = "secret"`) that drops a value with no
+  digit or no letter; `test_secret_scan_config.py` holds the two lists together.
 - **SPA origins.** The `Write`/`Edit` and Bash guards refuse a `//host` in an
   SPA file unless `.claude/hooks/spa-egress.json` lists it (ADR-016). Its W3C
   entry is `www.w3.org`, not the bare apex, and only for the SVG namespace in

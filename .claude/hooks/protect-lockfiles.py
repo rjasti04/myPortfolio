@@ -146,8 +146,10 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
             if packages:
                 return (f"Direct '{name} {sub} {' '.join(packages)}' is prohibited. "
                         "Edit package.json first, then run 'npm install' or 'npm ci'.")
-        if sub == "audit" and [a for a in rest if not a.startswith("-")][:1] == ["fix"]:
+        if sub == "audit" and "fix" in [a for a in rest if not a.startswith("-")]:
             # It rewrites package-lock.json, and with --force package.json too.
+            # Any position: an option's value written as its own word
+            # (`--audit-level high fix`) comes before it otherwise.
             return (f"'{name} audit fix' rewrites package-lock.json and is prohibited. "
                     "Read 'npm run audit', bump the package in package.json, then run "
                     "'npm install'.")
