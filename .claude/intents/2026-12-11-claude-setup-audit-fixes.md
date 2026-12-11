@@ -1,7 +1,7 @@
 # Intent: Fix the Claude Code setup audit's High and Medium findings
 
 **Date**: 2026-12-11
-**Status**: Implemented, except D3's task edit (spec R23(b)): blocked until the owner pastes spec §8 into the Weekly Audit task
+**Status**: Implemented
 **Companion spec**: `.claude/specs/2026-12-11-claude-setup-audit-fixes.md`
 
 ## 1. Problem & Persona Context
@@ -110,7 +110,7 @@ at HEAD:
 | :--- | :--- | :--- |
 | **D1.** Template fixes ship as `.claude/specs/2026-12-11-claude-setup-audit-fixes.templates.patch`; the owner applies it with `git apply` | Lifting the deny rule for one session, or deferring | The deny rule and `protect-bash-writes.py` protect the templates on purpose. A patch keeps that protection, and `git apply --check` proves it applies |
 | **D2.** AGENTS.md sheds domain detail to `.claude/rules/hunter-worker.md`, the new `quant-worker.md`, `navigation.md` and the `testing` skill, leaving a one-line pointer to each destination | Keeping AGENTS.md as is; splitting it per tool | Claude and Antigravity get the moved text from `.claude/` and `.agents/rules`. Codex reads only AGENTS.md (`.codex/AGENTS.md` is a stub), so it follows the pointers. That costs one extra read per topic, and in return every session loads about 25% less |
-| **D3.** The Weekly Audit prompt moves into a `weekly-audit` project skill. The scheduled task's prompt is shortened to "invoke the `weekly-audit` skill" **only if the owner approves that outward change**, and it stays disabled. The owner approved; the platform then refused the edit (agents may change only tasks they created), so the spec's §8 holds the prompt for the owner to paste | Leaving the prompt outside the repo; re-enabling the task | A prompt in the repo is versioned, reviewed and checked by `check_agent_config.py`. A fresh-clone run only finds the skill once it is on `main`, so re-enabling is the owner's call after merge |
+| **D3.** The Weekly Audit prompt moves into a `weekly-audit` project skill. The scheduled task's prompt is shortened to "invoke the `weekly-audit` skill" **only if the owner approves that outward change**, and it stays disabled. The owner approved; the platform then refused the edit (agents may change only tasks they created), so the spec's §8 holds the prompt, which the owner pasted on 2026-12-11 | Leaving the prompt outside the repo; re-enabling the task | A prompt in the repo is versioned, reviewed and checked by `check_agent_config.py`. A fresh-clone run only finds the skill once it is on `main`, so re-enabling is the owner's call after merge |
 | **D4.** The `styles.css:6291,6295` fix ships on this branch | A separate frontend PR | After R9, `protect-spa-egress.sh` refuses the next edit to a file that still holds `http://w3.org/`, so the two have to land together |
 | **D5.** `check_docs.py --fix` belongs to the tests step, before `verify`, and the final response quotes the verifier's `--show-tokens` table | Keeping AGENTS.md's "after completing any task" timing | `orchestration.md:61`: any edit after a PASS voids it, `--fix` included |
 | **D6.** One gate-parity test (`tests/tooling/test_gate_parity.py`) ties CI's script gates, `verifier.md` and the `readonly-bash.py` allowlist together | Fixing the three lists by hand only | H1 and the CI drift are the same failure: three lists with nothing checking them against each other |
