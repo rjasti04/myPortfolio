@@ -491,8 +491,9 @@ post-2011 evidence for it is thin.
 
 ## Configuring a deployment
 
-The `/quant.html` page drives every step below. The same calls are available on
-`/api/quant` (admin only, `QUANT_ENABLED` on).
+The `/quant.html` page drives every step below (see [`quant-deployments.md`](quant-deployments.md)
+for a Step 1–10 field reference and starting suggestions per template). The same
+calls are available on `/api/quant` (admin only, `QUANT_ENABLED` on).
 
 ### 1. Create it
 

@@ -1843,22 +1843,36 @@ no Hunter key. The variables are in `docs/CONFIGURATION.md` ("The Quant
 worker's environment"), the grants in `docs/DATABASE.md` ("The `quant_worker`
 role") and the reasons in `docs/SECURITY.md`, "Quant". Polars, DuckDB and
 NumPy arrive with the deploy's hash-checked install of the runtime lock;
-everything below is an operator step.
+everything below is an operator step. Co-hosting Quant with PostgreSQL and
+FastAPI needs an **AVX2-capable CPU** (Polars), **≥ 4 GiB RAM** (e.g.
+`t3.medium` / `t3a.medium`; a 512 MiB `t2.nano` OOM-freezes the host), and
+**≥ 25–30 GiB disk** (with ≥ 15 GiB free before the first backfill).
 
 **1. The database role, before the migration.** A DBA creates it, as for
 `hunter_worker`; revision `c5d6e7f8a9b0` grants the role its matrix only if it
-exists when the revision runs:
+exists when the revision runs (and `d6e7f8a9b0c1` grants `quant.instruments`):
 
 ```sql
 CREATE ROLE quant_worker LOGIN PASSWORD '<a generated password>';
+-- PostgreSQL 14 and older only (where PUBLIC has CREATE on schema public):
+-- REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ```
 
 No other attribute and no membership: the worker exits 78 at start if its
 `current_user` is not `quant_worker` or the role belongs to another role, and
-`scripts/check_quant_worker_grants.py` fails such a role. Created after the
-revision ran, run the revision's `GRANT` block by hand
-(`server.db.quant_worker_grants.guarded_block(grant_statements())` renders it),
-then run the CI script against the host's database to confirm it.
+`scripts/check_quant_worker_grants.py` fails such a role. Inside `psql`, use
+`\dn` and `\dt quant.*` (plain `\d` lists `public` only). If you created
+`quant_worker` *after* the Quant migrations already ran, render both the initial
+and `GRANTED_LATER` grants and pipe them into your database as a DBA, then
+confirm with the CI script against the host's database:
+
+```bash
+~/fastapi/.venv/bin/python -c "
+import sys; sys.path.insert(0, '/home/<user>/fastapi')
+from server.db.quant_worker_grants import GRANTED_LATER, grant_statements, guarded_block, table_grant_statements
+print(guarded_block(grant_statements() + table_grant_statements(GRANTED_LATER)) + ';')
+" | sudo -u postgres psql -d <database> -v ON_ERROR_STOP=1
+```
 
 **2. The system user and the environment file.** The unit template's header
 carries the same commands:
@@ -1869,10 +1883,26 @@ sudo install -d -m 0750 -o root -g quant-worker /etc/quant-worker
 sudo install -m 0600 -o root -g root /dev/null /etc/quant-worker/worker.env
 ```
 
+`/etc/quant-worker` stays `0750` (`root:quant-worker`) and `worker.env` stays
+`0600` (`root:root`); edit or inspect it with `sudo` rather than relaxing
+permissions.
+
 ```dotenv
-QUANT_DATABASE_URL=postgresql+asyncpg://quant_worker:<password>@<database host>:5432/<database>
+QUANT_DATABASE_URL=postgresql+asyncpg://quant_worker:<password>@127.0.0.1:5432/<database>
 NASDAQ_DATA_LINK_API_KEY=<key>
 ```
+
+Three traps in `worker.env`:
+- **Percent-encode URL-reserved characters** in `<password>` (especially `@` →
+  `%40`): SQLAlchemy's URL parser splits on the first `@`, so a raw `@` turns
+  the rest of the string into a bogus hostname (`socket.gaierror: [Errno -2]`).
+- **Use `127.0.0.1`, not `localhost`**, for a local PostgreSQL server when
+  `allow.conf` only allows `127.0.0.1/32` (avoids IPv6 `::1` refusal).
+- **No spaces around `=`** (lines like `KEY= value` break shell sourcing).
+  `NASDAQ_DATA_LINK_API_KEY` comes from Nasdaq Data Link
+  (https://data.nasdaq.com/account/api, with a Sharadar Core US Equities / Equity
+  Bundle subscription) and is optional to start the service loop (required only
+  for `--backfill` and `--daily`).
 
 systemd reads the file as root before it drops privileges. Never point
 `EnvironmentFile=` at the API's `.env`: `JWT_SECRET`, `SMTP_PASSWORD`,
@@ -1885,7 +1915,10 @@ systemd reads the file as root before it drops privileges. Never point
 then give it the two addresses it may reach on the private network. The unit
 denies instance metadata, loopback and every private range, and systemd
 filters by IP, so without this drop-in the worker cannot reach the database or
-DNS and stops (fail closed):
+DNS and stops (fail closed). On EC2, check `grep nameserver /etc/resolv.conf`
+for the VPC DNS resolver (typically `<vpc-base>+2`, e.g. `10.0.0.2/32`); if
+`hunter-worker` already runs against the same database on this host, copy its
+`/etc/systemd/system/hunter-worker.service.d/allow.conf`:
 
 ```bash
 sed -e 's|__APP_DIR__|/home/<user>/fastapi|g' \
@@ -1899,6 +1932,12 @@ EOF
 sudo systemctl daemon-reload && sudo systemctl enable --now quant-worker
 ```
 
+To expose `/api/quant` and `/quant.html` (and start the API's
+`quant-alert-watcher`), set `QUANT_ENABLED=true` in the **API's** actual
+`EnvironmentFile` (check `systemctl cat fastapi | grep -i EnvironmentFile` — e.g.
+`/etc/environment` or `~/fastapi/.env` — never `worker.env`) and run
+`sudo systemctl restart fastapi`.
+
 `StateDirectory=quant` creates `/var/lib/quant` (`0700`, the worker's), the
 only writable path and the default `QUANT_DATA_DIR`. `MemoryMax=2G`,
 `CPUQuota=100%` and `Nice=10` are starting points; size them so a backtest
@@ -1909,18 +1948,38 @@ allows `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` (the presigned S3
 export host returned by `data.nasdaq.com`), and any link or redirect to
 another host is refused (`fetch_failed`). If Nasdaq Data Link rotates its
 export bucket hostname, update `BULK_EXPORT_HOSTS` and deploy before running an
-ingest. The T-bill load needs no download.
+ingest.
+
+Run **`ingest --backfill` first, then `ingest --tbill`**. Every snapshot builds
+on the newest passed snapshot and runs `validate()`, which requires price
+tables — running `--tbill` onto an empty lake fails with `no_price_data` and
+does not advance `CURRENT`.
 
 The first loads are one-shot CLI runs. They take the same advisory lock as the
 service (a second holder exits 75 with "stop quant-worker first"), so run them
 inside the unit's own sandbox by swapping its `ExecStart` for one run, as the
-Hunter spike does:
+Hunter spike does. Because `--backfill` loads the full Sharadar CSVs (~17M+ rows
+in `SEP`) as strings before normalizing, it peaks above the steady-state
+`MemoryMax=2G` / `MemorySwapMax=0` cgroup limit and triggers `CONSTRAINT_MEMCG`
+OOM-kill; on a 4 GiB host, back it with a temporary 4 GiB swapfile and a
+one-shot memory override (`MemoryMax=3G`, `MemorySwapMax=4G`,
+`POLARS_MAX_THREADS=1`) that keeps ~700 MiB free for PostgreSQL, FastAPI and
+SSH. Right after US market close (~16:30–18:00 ET), Nasdaq may return
+`file.status = "regenerating"` for `SHARADAR/SEP` — `export_link()` polls
+quietly every 15 s (up to 30 min) with near-zero CPU, so wait rather than
+restarting.
 
 ```bash
+# Optional temporary 4 GiB swap on a 4 GiB EC2 host for the one-time backfill:
+# sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+
 sudo systemctl stop quant-worker
 sudo tee /etc/systemd/system/quant-worker.service.d/once.conf >/dev/null <<'EOF'
 [Service]
 Restart=no
+MemoryMax=3G
+MemorySwapMax=4G
+Environment=POLARS_MAX_THREADS=1
 ExecStart=
 ExecStart=/home/<user>/fastapi/.venv/bin/python -m server.quant_worker ingest --backfill
 EOF
@@ -1928,15 +1987,20 @@ sudo systemctl daemon-reload && sudo systemctl start quant-worker
 while systemctl is-active --quiet quant-worker; do sleep 5; done
 sudo journalctl -u quant-worker.service -n 20 --no-pager -o cat   # quant_ingest_done: {...}
 sudo systemctl show quant-worker -p ExecMainStatus                 # the exit code
-sudo rm /etc/systemd/system/quant-worker.service.d/once.conf
+sudo rm -f /etc/systemd/system/quant-worker.service.d/once.conf
 sudo systemctl daemon-reload && sudo systemctl start quant-worker
 ```
+
+Because `quant-worker.service` is enabled, leaving `once.conf` on disk across a
+reboot re-runs the one-shot on boot — always remove `once.conf` and run
+`systemctl daemon-reload` as soon as the run finishes (and optionally
+`sudo swapoff /swapfile && sudo rm -f /swapfile`).
 
 | Subcommand | What it does |
 | :--- | :--- |
 | `ingest --backfill` | The full export of every Sharadar dataset (SEP, SFP, SF1, DAILY, TICKERS, ACTIONS) into a new lake version. Run it first: a daily ingest with no passed snapshot fails `no_base_version` |
 | `ingest --daily` | TICKERS in full, the rest rows with `lastupdated` on or after the base snapshot's session, so vendor corrections land |
-| `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
+| `ingest --tbill <CSV>` | FRED's `DTB3` CSV (`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3`), the 3-month T-bill spliced before BIL. Run **after** `--backfill` passes: stage it inside `/var/lib/quant` (`sudo install -m 0600 -o quant-worker -g quant-worker /tmp/DTB3.csv /var/lib/quant/DTB3.csv`), run it via `once.conf`, then remove both `once.conf` and the staged CSV. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
 | `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
 | `run` (or no subcommand) | The worker loop the unit runs |
 
@@ -1955,8 +2019,15 @@ version shares every unchanged file with its base), `manifests/<snapshot id>.jso
 never moves it) and `tmp/`. Every write is a temp file and `os.replace`. Each
 ingest prunes to the newest five manifests plus `CURRENT` and deletes files no
 kept manifest names; downloads go to `<QUANT_DATA_DIR>/downloads/` and are
-removed when the ingest ends. Budget a few GB for the full history and a
-backfill's downloads.
+removed when the ingest ends. During a full backfill, all six extracted CSVs
+(~7–8 GB) sit under `downloads/` alongside the Parquet lake (~2 GB) and the
+1 GiB `DISK_MARGIN_BYTES` safety margin — ensure **≥ 15 GiB free** before
+starting. If an OOM-kill (`SIGKILL`) aborts an ingest, its `finally` block
+cannot clean up `downloads/`; because `/var/lib/quant` is mode `0700`
+(`quant-worker`), an unprivileged shell cannot expand `*` globs before `sudo`,
+so inspect with `sudo find /var/lib/quant/downloads -maxdepth 3 -ls` and remove
+with `sudo rm -rf /var/lib/quant/downloads` (and `sudo rm -rf /var/lib/quant/lake`
+only while no `CURRENT` passed snapshot exists yet).
 
 **Reading a snapshot.** Every ingest writes one `quant.data_snapshots` row, and
 the newest row (by `session_date`, then `created_at`) gates trading: while it
@@ -2071,15 +2142,22 @@ QUANT_ALPACA_SECRET_KEY=<paper secret>
 QUANT_PAPER_TRADING_ENABLED=true
 ```
 
-Set the env ceilings too (`QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`,
-`QUANT_MAX_GROSS`; `docs/CONFIGURATION.md`): they bind under whatever the page
-allows. With the worker's flag off or either key unset the worker never builds
-a broker client; a paper deployment is then skipped each cycle with one P2
-(`worker:paper_disabled`).
+Set optional defense-in-depth env ceilings if you want a host-level backstop
+(`QUANT_MAX_ORDER_NOTIONAL` and `QUANT_MAX_DAILY_NOTIONAL` in dollars, plus
+`QUANT_MAX_GROSS` as a fraction of equity, e.g. `1.0`; `docs/CONFIGURATION.md`):
+they bind under whatever the page allows, so leave them unset/commented to let
+`/quant.html` limits govern, or size the dollar ceilings ≥ your target account
+capital (e.g. `100000` for a \$100k Alpaca paper account, matching
+`total_capital_cap` and `allocated_capital`; new paper deployments still start
+at a 25% ramp). With the worker's flag off or either key unset the worker never
+builds a broker client; a paper deployment is then skipped each cycle with one
+P2 (`worker:paper_disabled`).
 
 **2. Arm paper.** Both flags are needed (CB12): `QUANT_PAPER_TRADING_ENABLED=true`
-in the worker's file (step 1) **and** in the API's environment (restart
-`fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
+in `/etc/quant-worker/worker.env` (step 1) **and** in the API's actual
+`EnvironmentFile` (check `systemctl cat fastapi | grep -i EnvironmentFile`, e.g.
+`/etc/environment` or `~/fastapi/.env`; never place Alpaca keys there), then
+restart `fastapi.service`, which lets `POST /quant/deployments/{id}/activate` move a
 deployment to `paper`. Activation spends a step-up and refuses until the
 readiness list is empty (`docs/API.md`). A paper deployment trades
 `exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
