@@ -44,3 +44,6 @@ dist/
 
 # External video compositions and render cache
 portfolio-intro/
+
+# UI review sweep output (scripts/ui-review.mjs): screenshots and report.json.
+ui-review/
