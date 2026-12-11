@@ -11,20 +11,24 @@
   --border: #e2e8f0;
   --border-focus: #0284c7;
   --text: #0f172a;
-  --text-muted: #64748b;
+  /* 4.6:1 on --bg-subtle; #64748b was 4.34:1 there. */
+  --text-muted: #617087;
 
-  --primary: #0284c7;
-  --primary-hover: #0369a1;
+  /* 5.9:1 with white ink; #0284c7 was 4.1:1. */
+  --primary: #0369a1;
+  --primary-hover: #075985;
   --primary-soft: rgba(2, 132, 199, 0.12);
 
   --accent-crypto: #0d9488;
-  --accent-encoder: #6366f1;
+  /* 6.3:1 on white; #6366f1 was 4.47:1. */
+  --accent-encoder: #4f46e5;
   --accent-encoder-soft: rgba(99, 102, 241, 0.12);
 
   --color-success: #10b981;
   --on-success: #0f172a;
   --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  /* 6.5:1 on white; #ef4444 was 3.76:1 as text. */
+  --color-error: #b91c1c;
   --error-bg: rgba(239, 68, 68, 0.08);
 
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -878,7 +882,8 @@ body {
 .hasher-chip:focus-visible,
 .text-input:focus-visible,
 .hash-input:focus-visible,
-.field-output:focus-visible {
+.field-output:focus-visible,
+.code-area:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -1026,27 +1031,35 @@ body {
 }
 
 /* Responsive Breakpoints */
-@media (max-width: 960px) {
+/* One row left the brand ~100px above 1280px: the title wrapped to two lines
+   and its tag to three. Share, Apps and Clear go icon-only (each keeps its
+   aria-label and title); Clear shows its label again for the "Confirm?" step. */
+@media (min-width: 1281px) {
+  #share-link-btn .action-label,
+  .app-switcher-trigger .action-label,
+  #privacy-clear-all-btn:not(.is-confirming) .action-label {
+    display: none;
+  }
+
+  #share-link-btn,
+  .app-switcher-trigger,
+  #privacy-clear-all-btn:not(.is-confirming) {
+    min-width: 40px;
+    padding: 0.5rem;
+  }
+}
+
+/* The header goes two-tier: brand and actions on one row, tabs beneath.
+   1280, as app-chrome.css: one row overflowed the viewport below it. */
+@media (max-width: 1280px) {
   :root,
   [data-theme="dark"] {
-    /* Two-tier header below this width. */
-    --header-h: 88px;
-  }
-  .main-content {
-    padding: 1.5rem 1rem 3rem;
-  }
-  .panel-container {
-    gap: 1.25rem;
-    padding: 0.25rem 0 1.5rem;
-  }
-  .workspace {
-    gap: 1.25rem;
-  }
-  .card {
-    padding: 1.25rem;
+    /* Measured: 44px bar, 54px tab row, padding, gap and border. 88px
+       predated the 44px tabs and sat the sticky rail under the header. */
+    --header-h: 121px;
   }
   .app-header {
-    min-height: 88px;
+    min-height: var(--header-h);
   }
   .header-container {
     flex-direction: column;
@@ -1132,6 +1145,22 @@ body {
     justify-content: center;
     gap: 0.35rem;
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 960px) {
+  .main-content {
+    padding: 1.5rem 1rem 3rem;
+  }
+  .panel-container {
+    gap: 1.25rem;
+    padding: 0.25rem 0 1.5rem;
+  }
+  .workspace {
+    gap: 1.25rem;
+  }
+  .card {
+    padding: 1.25rem;
   }
 }
 

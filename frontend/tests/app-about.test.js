@@ -135,9 +135,10 @@ test("/diff's j and k are registered through the shortcuts table, not bound twic
   assert.match(main, /workbench\.stepChange\(1\)/);
 });
 
-test("the brand names now stand alone below 960px, where the tag is hidden", () => {
+// The two-tier header moved from 960px to 1280px in the 2026-12-11 UI/UX fixes.
+test("the brand names now stand alone below 1280px, where the tag is hidden", () => {
   const chrome = read("app-chrome.css");
-  assert.match(chrome, /@media \(max-width: 960px\)[\s\S]*?\.brand-tag \{\s*display: none;/);
+  assert.match(chrome, /@media \(max-width: 1280px\)[\s\S]*?\.brand-tag \{\s*display: none;/);
 
   for (const [app, title] of [["diff", "Diff Checker"], ["cron", "Cron &amp; Regex"]]) {
     const brand = doc(`${app}.html`).querySelector(".brand-title").textContent.trim();

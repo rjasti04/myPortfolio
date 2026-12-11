@@ -57,6 +57,22 @@ export function getErrorMessage(errorData, fallback) {
   return fallback;
 }
 
+// What fetch() rejects with when no response came back at all, per engine:
+// Chromium, Firefox, Safari, and React Native / older WebKit.
+const NETWORK_FAILURE = /failed to fetch|networkerror|load failed|network request failed/i;
+
+/**
+ * The line an auth form shows for a thrown error. A dropped connection used to
+ * reach the visitor as the engine's own words ("Failed to fetch"); it now says
+ * what happened. Anything else keeps its message, or the caller's fallback.
+ */
+export function errorMessageFor(err, fallback) {
+  if (err instanceof TypeError && NETWORK_FAILURE.test(err.message || '')) {
+    return "Couldn't reach the server. Check your connection and try again.";
+  }
+  return err?.message || fallback;
+}
+
 export async function loginUser(identifier, password) {
   try {
     const cleanIdent = typeof identifier === 'string' ? identifier.trim() : identifier;

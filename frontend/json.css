@@ -15,7 +15,8 @@
   --border: #e2e8f0;
   --border-focus: #7c3aed;
   --text: #0f172a;
-  --text-muted: #64748b;
+  /* 4.6:1 on --bg-subtle; #64748b was 4.34:1 there. */
+  --text-muted: #617087;
 
   --primary: #7c3aed;
   --primary-hover: #6d28d9;
@@ -31,7 +32,8 @@
   --color-success: #10b981;
   --on-success: #0f172a;
   --color-warning: #d97706;
-  --color-error: #ef4444;
+  /* 6.5:1 on white; #ef4444 was 3.76:1 as text. */
+  --color-error: #b91c1c;
   --error-bg: rgb(239 68 68 / 8%);
   --warn-bg: rgb(217 119 6 / 10%);
   --success-bg: rgb(16 185 129 / 10%);
@@ -157,7 +159,9 @@ body {
 .tree-row:focus-visible,
 .tree-toggle:focus-visible,
 .path-chip:focus-visible,
-.dropzone:focus-visible {
+.dropzone:focus-visible,
+.text-input:focus-visible,
+.code-area:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -834,27 +838,18 @@ body {
   }
 }
 
-@media (max-width: 960px) {
+/* The header goes two-tier: brand and actions on one row, tabs beneath.
+   1280, as app-chrome.css: one row overflowed the viewport below it. */
+@media (max-width: 1280px) {
   :root,
   [data-theme="dark"] {
-    --header-h: 88px;
-  }
-
-  .main-content {
-    padding: 1.5rem 1rem 3rem;
-    gap: 1.25rem;
-  }
-
-  .panel-container {
-    gap: 1.25rem;
-  }
-
-  .card {
-    padding: 1.25rem;
+    /* Measured: 44px bar, 54px tab row, padding, gap and border. 88px
+       predated the 44px tabs and sat the sticky rail under the header. */
+    --header-h: 121px;
   }
 
   .app-header {
-    min-height: 88px;
+    min-height: var(--header-h);
   }
 
   .header-container {
@@ -934,6 +929,21 @@ body {
     font-size: 0.82rem;
     scroll-snap-align: center;
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 960px) {
+  .main-content {
+    padding: 1.5rem 1rem 3rem;
+    gap: 1.25rem;
+  }
+
+  .panel-container {
+    gap: 1.25rem;
+  }
+
+  .card {
+    padding: 1.25rem;
   }
 }
 

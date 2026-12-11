@@ -77,18 +77,39 @@ export function loadLazyModule(importer, init) {
 
 // Lazy-load chat module on first interaction
 let chatLoaded = false;
+let chatReady = false;
 let chatModulePromise = null;
 
 function loadChatModule() {
   if (chatLoaded) return chatModulePromise;
   chatLoaded = true;
-  chatModulePromise = loadLazyModule(() => import("./chat.js"), (module) => module.initChat()).catch(err => {
+  chatModulePromise = loadLazyModule(() => import("./chat.js"), (module) => {
+    module.initChat();
+    chatReady = true;
+  }).catch(err => {
     chatLoaded = false;
     chatModulePromise = null;
     console.warn('Chat module failed to load:', err);
     return null;
   });
   return chatModulePromise;
+}
+
+/**
+ * The chat toggle's own click handler is attached by initChat(), so the click
+ * that triggers the lazy import lands before there is anything to open the
+ * widget: the visitor used to have to click a second time. This listener runs
+ * once, loads the module, then replays that first click. If the module was
+ * already up (the AI page loads it), the real handler opens the chat and this
+ * one stays out of the way.
+ */
+export function wireLazyChatToggle(toggle, loadChat, isReady) {
+  toggle?.addEventListener('click', () => {
+    if (isReady()) return;
+    void loadChat().then((module) => {
+      if (module && toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+    });
+  }, { once: true });
 }
 
 // Lazy-load activity dashboard when the user opens it
@@ -239,28 +260,27 @@ document.addEventListener("DOMContentLoaded", () => {
   // BUG FIX ROOT CAUSE: Lazy-loading click listeners on document run on every click event in the viewport forever.
   // We wrap them with AbortController signals to abort them once the respective module has loaded successfully.
   const chatClickController = new AbortController();
-  const loadChat = () => {
-    void loadChatModule().then(module => {
-      if (module) {
-        try {
-          chatClickController.abort();
-        } catch (e) {}
-      }
-    });
-  };
+  const loadChat = () => loadChatModule().then(module => {
+    if (module) {
+      try {
+        chatClickController.abort();
+      } catch (e) {}
+    }
+    return module;
+  });
 
-  chatToggle?.addEventListener('click', loadChat, { once: true });
+  wireLazyChatToggle(chatToggle, loadChat, () => chatReady);
 
   document.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('[data-target="ai"], a[href="#ai"]')) {
-      loadChat();
+      void loadChat();
     }
   }, { capture: true, signal: chatClickController.signal });
 
   const ensureChatForActiveAiSection = () => {
     if (aiSection?.classList.contains('active') || window.location.hash === '#ai') {
-      loadChat();
+      void loadChat();
     }
   };
 

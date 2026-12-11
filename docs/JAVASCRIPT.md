@@ -48,7 +48,7 @@ capability token, and `trackEvent`. Anything talking to the API imports from it.
 
 ## Entry points
 
-### `main.js` (436 lines)
+### `main.js` (456 lines)
 
 Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
 
@@ -79,6 +79,12 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   **import** (not a throwing `init`, and not while `navigator.onLine` is false)
   fires `rj:stale-build`, which shows the update banner; `activity.js` fires the
   same event for the owner panel's chunk.
+- `wireLazyChatToggle(toggle, loadChat, isReady)` (exported) binds the chat
+  button's one-shot loader. The button's own handler is attached by
+  `initChat()`, so the click that triggers the import used to land before
+  anything could open the widget; once the module resolves this replays that
+  first click, unless the chat was already up (the AI page loads it) or the
+  import failed.
 - The header palette panel is lazy too. `theme-customizer.js` (~58 KB of panel
   UI most visitors never open) is no longer imported statically; the palette
   engine first paint needs stays eager in `theme-palette.js`. The memoised
@@ -248,7 +254,7 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (841 lines)
+### `admin-overview.js` (847 lines)
 
 `createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
@@ -285,7 +291,9 @@ in full for `test_frontend_api_contract.py`. Only the latest window may paint
 (`loadSeq`): a slower 1-year query used to land after a 7-day one and sit under
 the pressed 7-day button (C14). A failed panel renders a `role="alert"` card
 with Retry, never zeroes - zeroes would report a measurement nobody took
-(`docs/review/uiux.md` finding 19). Any 401/403 clears the tab and calls
+(`docs/review/uiux.md` finding 19). `load()` resolves `false` when every panel
+failed, and the KPI tiles' hints then read "Couldn't load" when the overview
+panel failed. Any 401/403 clears the tab and calls
 `onDenied`. The admin overview URL adds `compare=true` (the public twin never
 does), and `formatDelta(current, previous, window)` turns the `previous` block
 into the Sessions, Distinct IPs and Events tiles' delta line - "+12% vs previous
@@ -575,7 +583,7 @@ stale session and starting a fresh one.
 count, reason, ok, at}` to `onTelemetry` subscribers. `serverMs` is parsed from
 the `Server-Timing: app;dur=…` header; `networkMs` is the remainder.
 
-### `auth.js` (605 lines)
+### `auth.js` (621 lines)
 
 Token storage and every authenticated call.
 
@@ -586,6 +594,7 @@ Token storage and every authenticated call.
 | `getTokenSubject()` | The `sub` (account id) in the stored access token, or `null` - decoded, not verified. It only labels which chat rows in this browser belong to which account; the server still authorises every read |
 | `readTokenClaim(token, name)` | A string claim from any JWT's payload, or `null`. It uses the same decoder as `getTokenSubject` and does not verify the token. It is display-only and authorises nothing; `auth-ui.js` uses it to read a magic-link token's `hint` |
 | `getErrorMessage(errorData, fallback)` | Normalises FastAPI's string / array `detail` shapes |
+| `errorMessageFor(err, fallback)` | The text a form shows for a caught error: a fetch network `TypeError` ("Failed to fetch", "NetworkError…", "Load failed", "Network request failed") becomes "Couldn't reach the server. Check your connection and try again."; otherwise `err.message`, else `fallback`. Every error line in `auth-ui.js` goes through it |
 | `loginUser`, `registerUser`, `logoutUser` | Credential flows. `registerUser` returns the server's message and signs **nobody** in — the address has to be confirmed first, and the answer is the same whether or not it already had an account. `logoutUser` sends the refresh token in the body and no bearer, so an expired access token no longer stops the server-side revocation; it ends this device's session only |
 | `setup2FA`, `enable2FA(pw, code)`, `disable2FA(pw, code)`, `verify2FA` | TOTP enrolment, teardown and challenge. Enable and disable both re-authenticate with the password. `enable2FA` resolves to `{message, recovery_codes}` - the only time the codes are sent; `disable2FA` and `verify2FA` accept a recovery code in place of the TOTP |
 | `regenerateRecoveryCodes(pw, code)` | `POST /auth/2fa/recovery-codes` with the password and a 6-digit TOTP (never a recovery code); resolves to `{recovery_codes}`, the new set. The old set stops working |
@@ -683,7 +692,7 @@ reset or magic-link token, and this payload is persisted.
 
 ## Feature modules
 
-### `chat.js` (2,873 lines, lazy)
+### `chat.js` (2,889 lines, lazy)
 
 `export function initChat({ apiConfigured = isApiConfigured } = {})` — one
 large initialiser driving **two surfaces** from the same state: the floating
@@ -724,7 +733,7 @@ Internals worth knowing:
 | Busy composer | `setInputState()` sets `readOnly`, not `disabled`, and puts `aria-busy` on the two message lists - the live regions the reply is being re-rendered into - rather than on the field. Both send buttons swap their `aria-label` along with their `title` ("Stop generating" / "Send message"), because the markup's static label outranks a title. The visitor is almost always focused in the composer when they press Enter, and disabling the focused element drops focus to `<body>`; both submit handlers already guard on `isGenerating`, so Enter cannot re-send. The refocus after a turn is gated on `#ai` still being the active section |
 | Modality | The widget is a `modal.js` layer. `setChatOpen()`, the single writer of the open state, calls `pushLayer(widget, {trap: dialog, onEscape, onNavigate})` on open — `.chat-widget` is the layer and `#chat-dialog` the Tab trap — and `removeLayer(widget)` on close, and sets `aria-modal` itself. While it is open the stack makes `#main-content` and the site header `inert` while `#chat-toggle-btn` stays reachable; Escape (from the stack, top layer only) closes the chat and focuses the toggle; a route change, back and forward included, closes it through `onNavigate` without moving focus into it. The chat's own document `keydown` handler for Escape and Tab is gone. `body.chat-open` paints a scrim that takes pointer events; before the trap a mouse already found it modal while Tab walked out into a page the visitor could no longer click. Click-outside closes it only when the click is outside the widget, is not inside another `[role="dialog"]` / `[role="alertdialog"]`, and the chat is the top layer (`isTopLayer`) — so a click in the auth modal or a confirm opened over the chat no longer closes the chat beneath it, and one Escape there closes only that dialog. The `#ai` sidebar's Escape handler stands down when the event is `defaultPrevented` or any layer is open (`hasOpenLayer()`), so Escape in a confirm over the drawer closes only the confirm. It focuses the composer directly on open — it used to wait on a `transitionend` that never fires, because the global `.hidden` utility is `display: none !important` and an element leaving `display: none` runs no transition |
 | Destructive actions | Deleting one conversation and clearing all history both go through `confirmAction` from `confirm-dialog.js`. Delete used to ask nothing while Clear All called the browser's blocking `confirm()` |
-| Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. `syncChatStatus()` keeps both `#chat-status` and `#ai-topbar-status` synced to `Online`, `Offline` or `Unavailable` (`data-state` + label) from `navigator.onLine` and the injected `apiConfigured()`, updated on `online`/`offline`. `syncWidgetStarters(hasMessages)` shows the widget's three `#chat-widget-starters` `.chat-widget-starter-chip` buttons (`data-prompt`) only when the thread is empty (clicking one submits via the widget composer), while `#widget-expand-ai-btn` closes the widget, calls `navigateToSection('ai')`, and focuses `#ai-page-input`. The conversation row `.session-dropdown-menu` carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open, `ArrowDown`/`ArrowUp`/`Home`/`End` roving focus across `[role="menuitem"]` children (`A11Y-7`), and `Escape` returning focus |
+| Accessibility | `announceToScreenReader` writes to the page's permanent `#route-announcer` (clearing it first, then setting the text on the next frame), and a finished reply is announced once as "Response received". A reply cut off at the server's ceiling says so in visible text ("Cut off at the length limit"), not in a tooltip. `syncChatStatus()` keeps both `#chat-status` and `#ai-topbar-status` synced to `Online`, `Offline` or `Unavailable` (`data-state` + label) from `navigator.onLine` and the injected `apiConfigured()`, updated on `online`/`offline`; a send whose request got no response also reads `Unavailable` until a later request gets any response or `online` fires. `syncWidgetStarters(hasMessages)` shows the widget's three `#chat-widget-starters` `.chat-widget-starter-chip` buttons (`data-prompt`) only when the thread is empty (clicking one submits via the widget composer), while `#widget-expand-ai-btn` closes the widget, calls `navigateToSection('ai')`, and focuses `#ai-page-input`. The conversation row `.session-dropdown-menu` carries `aria-haspopup`, a synced `aria-expanded`, `role="menu"`/`"menuitem"`, focus moved in on open, `ArrowDown`/`ArrowUp`/`Home`/`End` roving focus across `[role="menuitem"]` children (`A11Y-7`), and `Escape` returning focus |
 
 ### `activity.js` (1,568 lines, lazy)
 
@@ -779,14 +788,15 @@ grouped rows (`PAGE_SIZE = 20`), and the session bar's one layout decision:
 chain fits between the session pill and Refresh, and sets `data-chain-inline`
 so the chain drops to its own row below 1280px only when it does not.
 
-### `app-activity.js` (189 lines, lazy)
+### `app-activity.js` (194 lines, lazy)
 
 `showAppActivity()` - the Activity section's App activity tab: the admin page's
 Overview, mounted with `createOverview` over the `/analytics/app/*` routes,
 accessible to all visitors without requiring authentication. The admin page's Visitors
 and Users tabs have no counterpart. It carries the admin page's reporting window
 (7, 30, 90 days or a year; figures on screen for the chosen window are not
-refetched) and a refresh with its "Updated" time. Its city panel asks for the
+refetched) and a refresh with its "Updated" time, cleared when the latest load
+painted no panel. Its city panel asks for the
 nearest whole-week window (`placeWindow`: 30 days as 28, 90 as 91, a year as
 364), the only windows the public twin answers, and the card's meta names it;
 a custom range is sent as it is and the card explains the refusal. `admin.css` is linked from

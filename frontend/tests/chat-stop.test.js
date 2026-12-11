@@ -365,5 +365,56 @@ describe('Chat Stop and busy state', () => {
         else delete globalThis.navigator;
       }
     });
+
+    /* UI/UX review 2026-12-11: the header kept saying "Online" right under a
+       "Could not reach the assistant" card. */
+    it('says Unavailable after a send that got no response, until one does', async () => {
+      const vendor = (name) => fs.readFileSync(new URL(`../vendor/${name}`, import.meta.url), 'utf8');
+      const libs = new JSDOM('<!DOCTYPE html>', { runScripts: 'outside-only' });
+      libs.window.eval(vendor('purify.min.js'));
+      libs.window.eval(vendor('marked.min.js'));
+      global.DOMPurify = libs.window.DOMPurify;
+      global.marked = libs.window.marked;
+      let mode = 'down';
+      handlers['/chat/stream'] = async () => {
+        if (mode === 'down') throw new TypeError('Failed to fetch');
+        if (mode === 'error') return { ok: false, status: 500, json: async () => ({}) };
+        return { ok: true, status: 200, body: sseBody(['data: {"text": "ok"}', 'data: [DONE]']) };
+      };
+      try {
+        initChat();
+        await settle();
+        const status = document.getElementById('chat-status');
+        assert.equal(status.textContent, 'Online');
+
+        submit('hello?');
+        await settle();
+        assert.match(transcript().textContent, /Could not reach the assistant/);
+        assert.equal(status.dataset.state, 'unavailable');
+        assert.equal(status.textContent, 'Unavailable');
+
+        // A server error is an answer: the assistant is reachable again.
+        mode = 'error';
+        submit('hello again');
+        await settle();
+        assert.equal(status.dataset.state, 'online', 'any response clears the flag');
+
+        mode = 'down';
+        submit('and again');
+        await settle();
+        assert.equal(status.dataset.state, 'unavailable');
+        dom.window.dispatchEvent(new dom.window.Event('online'));
+        assert.equal(status.dataset.state, 'online', 'coming back online clears it too');
+
+        mode = 'up';
+        submit('last one');
+        await settle();
+        assert.equal(status.textContent, 'Online');
+      } finally {
+        delete global.DOMPurify;
+        delete global.marked;
+        libs.window.close();
+      }
+    });
   });
 });

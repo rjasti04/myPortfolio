@@ -347,7 +347,15 @@ const SKIP_DIRS = new Set(["tests"]);
    2 KiB, plus 4 KiB): 506. None of it is on the critical path - the Inbox ships
    in the staff-only /admin entry - so CRITICAL_BUDGETS_KIB is unchanged. CSS
    stays inside 370 (measured 368.8). */
-const BUDGETS_KIB = { js: 506, css: 370 };
+/* CSS raised 370 -> 378 for the UI/UX review fixes (2026-12-11,
+   .claude/specs/2026-12-11-uiux-review-fixes.md): the chat button's page-end
+   clearance, focus rings on the app fields that had none, the app headers'
+   1280px two-tier move, /cron's rail cue and touch-sized chips, and the
+   tab-row scroll fade. The base already sat at 369.8 KiB, so no fix fit;
+   these took it to 372.3 KiB. Same rule (round up to the next 2 KiB, plus
+   4 KiB): 378. JS stays inside 506 (measured 504.9); the critical-path
+   ceilings are unchanged (226.3 KiB JS, 227.6 KiB CSS). */
+const BUDGETS_KIB = { js: 506, css: 378 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
