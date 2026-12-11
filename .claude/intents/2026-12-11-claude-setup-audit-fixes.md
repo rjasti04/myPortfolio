@@ -1,7 +1,7 @@
 # Intent: Fix the Claude Code setup audit's findings (High, Medium and Low)
 
 **Date**: 2026-12-11
-**Status**: Approved (R27-R43, the Low findings and the flaky test, owner's "Go ahead" on 2026-12-11; R1-R26 Implemented)
+**Status**: Implemented (R1-R44; the Low findings and the flaky test approved by the owner's "Go ahead" on 2026-12-11, R44 from the step 24 security review)
 **Companion spec**: `.claude/specs/2026-12-11-claude-setup-audit-fixes.md`
 
 ## 1. Problem & Persona Context
@@ -100,7 +100,7 @@ at HEAD:
   - Making `check_docs.py` assert that the reference tables are complete.
   - Editing the vendored ECC skills.
   - Re-enabling the Weekly Audit scheduled task.
-  - Any change to application behaviour beyond the CSS fix (R42 changed only its test, D16).
+  - Any change to application behaviour beyond the CSS fix (R42 changed only the test harness and its test, D16).
 
 ## 4. Constraints
 - **Standing decisions**:
@@ -143,7 +143,8 @@ at HEAD:
 | **D13.** The ten Antigravity agent files stay pointer stubs, rebuilt from one template: frontmatter `name`/`description` equal the `.claude/agents/` original, the body links the contract and maps tool names, and restates no gate or scope. `check_agent_config.py` checks the set, the template and that read-only agents carry no write tool | Copying each full contract into the stub | The contracts name Claude Code tools and preloaded skills Antigravity lacks; the drift was in gate lists the stubs restated, so the fix is to stop restating them |
 | **D14.** `protect-lockfiles.py` still refuses a lockfile named inside opaque code (`python3 -c`), but says it cannot tell whether the command writes it and points to `Read`/grep | Allowing opaque reads | An opaque segment can write as easily as read; only the message was wrong |
 | **D15.** CI's existing Postgres step also runs `tests/backend/integration/test_hunter_broker_pg.py` | A new job | The step already has the migrated database and `HUNTER_TEST_PG_URL`; the broker test needs nothing else |
-| **D16.** R42 is fixed where the root cause is, after it is found (systematic-debugging Phase 1). *Outcome:* no cause reproduced (spec §9), so the test's assertions now report what they got and check the document is gone, and nothing is guessed at | Marking the test flaky or retrying it; changing the delete path on a guess | A retry hides a real race in either the test or the delete path, and a fix nobody can show failing first fixes nothing |
+| **D16.** R42 is fixed where the root cause is, after it is found (systematic-debugging Phase 1). *Outcome:* the cause reproduced in a loaded parallel run (spec §9): a query cancelled in flight makes SQLAlchemy invalidate the test engine's one `StaticPool` connection, SQLite drops the in-memory database with it, and every later test on that xdist worker, this one included, fails with "no such table". The fix is in `tests/backend/conftest.py`: a named shared-cache database held open by an anchor connection, proven by a test that fails on the old URL. The test's step-by-step assertions stay | Marking the test flaky or retrying it; changing the delete path on a guess; finding and changing every test that cancels a query | A retry hides a real race; the delete path was never at fault; cancelling a query is ordinary behaviour for a worker's timeout or a dropped stream, so the harness must survive it rather than each test avoid it |
+| **D17.** The step 24 security review's findings in code this work wrote or rewrote are fixed here (R44): `-m` inside a Python option cluster, wrapper long options that take a value, the word after a non-`env` wrapper, the read-only line the stub rewrite dropped, a displaced comment. The out-of-diff Medium (the read-only guard lets an agent run code it placed outside the repository) and pinning the allow list go to the owner | Fixing every finding now; reporting all of them and fixing none | The first group sits in `_shell_rules.py`, which R38 made the one copy every guard reads, and in R40's stubs, so shipping R38 and R40 without them ships the gaps with a claim of closure. The out-of-diff Medium changes what every read-only agent may run (redirect targets, `cd`, test paths) and needs its own design |
 
 ## 6. Assumptions
 - The finding list and line numbers are the ones verified in this session on HEAD

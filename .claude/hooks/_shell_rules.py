@@ -242,13 +242,16 @@ WRAPPER_VALUE_OPTS: dict[str, set[str]] = {
     "sudo": {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C",
              "--close-from", "-D", "--chdir", "-r", "--role", "-t", "--type", "-U", "--other-user"},
     "doas": {"-u", "-C"},
-    "env": {"-u", "--unset", "-C", "--chdir"},
+    # Long options are listed only when their value is required: an optional
+    # one (xargs --max-lines, --replace, --eof) binds only as `--opt=value`.
+    "env": {"-u", "--unset", "-C", "--chdir", "-a", "--argv0"},
     "nice": {"-n", "--adjustment"},
     "ionice": {"-c", "--class", "-n", "--classdata", "-p", "--pid"},
     "timeout": {"-s", "--signal", "-k", "--kill-after"},
-    "xargs": {"-n", "-L", "-P", "-s", "-I", "-E", "-d", "-a"},
+    "xargs": {"-n", "-L", "-P", "-s", "-I", "-E", "-d", "-a", "--arg-file", "--delimiter",
+              "--max-args", "--max-procs", "--max-chars", "--process-slot-var"},
     "watch": {"-n", "--interval"},
-    "stdbuf": {"-i", "-o", "-e"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
     "time": {"-f", "--format", "-o", "--output"},
     "exec": {"-a"},
     "command": set(),
@@ -322,7 +325,7 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 RUNNERS = {"uv", "poetry", "pipenv", "pdm", "hatch"}
 PYTHON = re.compile(r"python[0-9.]*|py")
 # The interpreter's options that take a value, stepped over to reach `-m`.
-PYTHON_VALUE_OPTS = ("-X", "-W")
+PYTHON_VALUE_OPTS = ("-X", "-W", "--check-hash-based-pycs")
 
 
 def python_module(args: list[str]) -> tuple[str, list[str]]:
@@ -332,17 +335,31 @@ def python_module(args: list[str]) -> tuple[str, list[str]]:
     which ends the options - what follows it is the code's own argv. The one
     copy every guard reads, so `-m` cannot mean one thing to one hook and
     another to the next.
+
+    A single-dash word is read as CPython reads it, one flag at a time, so `-m`
+    is found inside a cluster (`-Im pip`, `-Impip`, `-sm pip`): `c` or `m` ends
+    the options, and `X` or `W` takes the rest of the word, or else the next one.
     """
     j = 0
-    while j < len(args) and args[j].startswith("-"):
+    while j < len(args) and args[j].startswith("-") and args[j] != "-":
         arg = args[j]
-        if arg == "-m":
-            return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
-        if arg.startswith("-m"):
-            return arg[2:], args[j + 1:]
-        if arg in ("-c", "-"):
-            return "", []
-        j += 2 if arg in PYTHON_VALUE_OPTS else 1
+        if arg == "--":
+            return "", []  # what follows is the script
+        if arg.startswith("--"):
+            j += 2 if arg in PYTHON_VALUE_OPTS else 1
+            continue
+        for k, flag in enumerate(arg[1:], start=2):
+            if flag == "c":
+                return "", []
+            if flag == "m":
+                if arg[k:]:
+                    return arg[k:], args[j + 1:]
+                return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
+            if f"-{flag}" in PYTHON_VALUE_OPTS:
+                j += 1 if arg[k:] else 2
+                break
+        else:
+            j += 1
     return "", []
 
 

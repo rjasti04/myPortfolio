@@ -806,10 +806,11 @@ WRITE_TOOL = "  - replace_file_content\n"
 
 
 def write_stub(checker, tmp_path: Path, name: str, *, description: str = "x", tools: str = STUB_TOOLS,
-               body: str | None = None) -> None:
+               body: str | None = None, read_only: bool = True) -> None:
     d = tmp_path / checker.ANTIGRAVITY_AGENTS
     d.mkdir(parents=True, exist_ok=True)
-    text = body if body is not None else checker.ANTIGRAVITY_STUB_BODY.format(name=name)
+    note = checker.ANTIGRAVITY_READ_ONLY_NOTE if read_only else ""
+    text = body if body is not None else checker.ANTIGRAVITY_STUB_BODY.format(name=name) + note
     d.joinpath(f"{name}.md").write_text(
         f'---\nname: {name}\ndescription: "{description}"\n{tools}---{text}', encoding="utf-8")
 
@@ -824,7 +825,7 @@ def test_matching_stubs_pass(checker, tmp_path):
     write_role_agent(tmp_path, "api-reviewer")
     write_role_agent(tmp_path, "data-implementer", read_only=False)
     write_stub(checker, tmp_path, "api-reviewer")
-    write_stub(checker, tmp_path, "data-implementer", tools=STUB_TOOLS + WRITE_TOOL)
+    write_stub(checker, tmp_path, "data-implementer", tools=STUB_TOOLS + WRITE_TOOL, read_only=False)
     assert stub_errors(checker) == []
 
 
@@ -858,6 +859,16 @@ def test_a_read_only_agents_stub_may_not_write(checker, tmp_path):
     write_stub(checker, tmp_path, "api-reviewer", tools=STUB_TOOLS + WRITE_TOOL)
     errors = stub_errors(checker)
     assert len(errors) == 1 and "read-only" in errors[0]
+
+
+@pytest.mark.parametrize("agent_read_only", [True, False])
+def test_the_read_only_note_belongs_on_read_only_stubs_alone(checker, tmp_path, agent_read_only):
+    """Antigravity runs no readonly-bash.py, so a read-only stub must say it is
+    read-only, and a stub for an agent that may write must not."""
+    write_role_agent(tmp_path, "api-reviewer", read_only=agent_read_only)
+    write_stub(checker, tmp_path, "api-reviewer", read_only=not agent_read_only)
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "ANTIGRAVITY_READ_ONLY_NOTE" in errors[0]
 
 
 def test_pre_compact_hook_executes_cleanly():

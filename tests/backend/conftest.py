@@ -1,4 +1,6 @@
+import atexit
 import os
+import sqlite3
 os.environ.setdefault("TESTING", "true")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("AWS_REGION", "us-east-1")
@@ -28,8 +30,22 @@ from server.db.schemas import HUNTER_SCHEMA, QUANT_SCHEMA
 # assigns 12. Hashes stored at cost 12 still verify: bcrypt reads cost from the hash.
 security.BCRYPT_ROUNDS = 4
 
-DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:?cache=shared")
+# SQLite drops an in-memory database when its last connection closes. The engine
+# below holds one connection (StaticPool), and SQLAlchemy closes it - invalidates
+# it - whenever a query is cancelled in flight: a worker's timeout, a heartbeat
+# that cancels a job, a dropped stream. On a loaded parallel run that took the
+# schema with it, and every later test on that xdist worker failed with "no such
+# table" (spec 2026-12-11-claude-setup-audit-fixes R42). So the database is a
+# named shared-cache one, and MEMORY_DB_ANCHOR holds it open for the process: an
+# invalidation now costs the one in-flight transaction, never the schema.
+# (The old `:memory:?cache=shared` shared nothing: without `uri=true` SQLAlchemy
+# drops the parameter and opens a private `:memory:`.)
+MEMORY_DB = "file:rjwebapp_tests?mode=memory&cache=shared"
+DATABASE_URL = os.getenv("TEST_DATABASE_URL", f"sqlite+aiosqlite:///{MEMORY_DB}&uri=true")
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
+if DATABASE_URL.endswith(f"{MEMORY_DB}&uri=true"):
+    MEMORY_DB_ANCHOR = sqlite3.connect(MEMORY_DB, uri=True, check_same_thread=False)
+    atexit.register(MEMORY_DB_ANCHOR.close)
 
 if IS_SQLITE:
     # SQLite has no schemas, so Hunter's `hunter.*` and Quant's `quant.*`

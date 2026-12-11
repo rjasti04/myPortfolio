@@ -42,6 +42,11 @@ BLOCKED = [
     "python -m pip install requests",
     "python3 -m pip install requests",
     "server/.venv/bin/python3 -m pip install requests",
+    # `-m` inside a short-option cluster (security review, 2026-12-11).
+    "python3 -Im pip install requests",
+    "python3 -Impip install requests",
+    "python3 -sm pip install requests",
+    "xargs --arg-file cat pip install requests",
     "uv pip install requests",
     "uv run pip install requests",
     "sudo pip install requests",

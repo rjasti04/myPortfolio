@@ -75,6 +75,8 @@ def test_every_wrapper_readonly_bash_allows_has_a_shared_table() -> None:
     ("timeout", ["10", "cat", "x"]),
     ("timeout", ["-k", "5", "--signal", "TERM", "10", "cat", "x"]),
     ("xargs", ["-n", "1", "-P", "2", "cat"]),
+    ("xargs", ["--arg-file", "list", "--max-procs", "2", "cat"]),
+    ("env", ["--argv0", "name", "cat", "x"]),
     ("exec", ["-a", "name", "cat", "x"]),
 ])
 def test_unwrap_steps_options_as_command_words_does(wrapper: str, args: list[str]) -> None:
@@ -82,12 +84,31 @@ def test_unwrap_steps_options_as_command_words_does(wrapper: str, args: list[str
     assert READONLY.unwrap(wrapper, args) == [name, *rest]
 
 
-@pytest.mark.parametrize("wrapper", ["nice", "xargs", "nohup", "exec"])
+@pytest.mark.parametrize("command", [
+    "xargs --arg-file cat rm -rf x",
+    "xargs --delimiter cat rm x",
+    "env -a cat rm x",
+    "env --argv0 cat rm x",
+])
+def test_a_long_option_value_is_not_read_as_the_command(command: str) -> None:
+    """A wrapper's long option that takes a value as the next word (security
+    review, 2026-12-11): the value was judged as the command, so `cat` passed
+    and `rm` ran."""
+    assert READONLY.refusal(command, ROOT) is not None
+    assert _shell_rules.live_migration(command.replace("rm -rf x", "alembic upgrade head")
+                                       .replace("rm x", "alembic upgrade head")) == "upgrade"
+
+
+@pytest.mark.parametrize("wrapper", ["nice", "xargs", "nohup", "exec", "timeout 5"])
 def test_an_assignment_after_another_wrapper_is_its_command(wrapper: str) -> None:
     """Only env reads `NAME=value` as an assignment; to the rest it is the
-    program, and readonly-bash keeps judging it as one (stricter than
-    command_words, on purpose)."""
-    assert READONLY.unwrap(wrapper, ["X=./run.sh", "cat"]) == ["X=./run.sh", "cat"]
+    program, and readonly-bash judges it as one (stricter than command_words,
+    on purpose). It used to strip the word and judge `cat` instead."""
+    name, *options = wrapper.split()
+    assert READONLY.unwrap(name, [*options, "X=./run.sh", "cat"]) == ["X=./run.sh", "cat"]
+    assert READONLY.refusal(f"{wrapper} X=./run.sh cat", ROOT) is not None
+    assert READONLY.refusal(f"{wrapper} A=b cat", ROOT) is not None
+    assert READONLY.refusal("env A=b cat docs/API.md", ROOT) is None
 
 
 @pytest.mark.parametrize("args,expected", [
@@ -100,6 +121,16 @@ def test_an_assignment_after_another_wrapper_is_its_command(wrapper: str) -> Non
     (["-", "-m", "pip"], ("", [])),
     (["scripts/check_docs.py", "-m", "x"], ("", [])),
     (["-m"], ("", [])),
+    # A short-option cluster, read one flag at a time as CPython does.
+    (["-Im", "pip", "install", "x"], ("pip", ["install", "x"])),
+    (["-Impip", "install", "x"], ("pip", ["install", "x"])),
+    (["-sm", "alembic", "upgrade"], ("alembic", ["upgrade"])),
+    (["-Xdev", "-Wignore", "-m", "pip"], ("pip", [])),
+    (["-Xm", "-m", "pip"], ("pip", [])),
+    (["-Ic", "code", "-m", "pip"], ("", [])),
+    (["-cimport os", "-m", "pip"], ("", [])),
+    (["--check-hash-based-pycs", "always", "-m", "pip"], ("pip", [])),
+    (["--", "-m", "pip"], ("", [])),
 ])
 def test_python_module(args: list[str], expected: tuple[str, list[str]]) -> None:
     assert _shell_rules.python_module(args) == expected
@@ -109,4 +140,5 @@ def test_live_migration_reads_a_glued_module_flag() -> None:
     """The shared parser also reads `-malembic`, which `live_migration`'s own
     loop did not."""
     assert _shell_rules.live_migration("python3 -malembic upgrade head") == "upgrade"
+    assert _shell_rules.live_migration("python3 -Im alembic upgrade head") == "upgrade"
     assert _shell_rules.live_migration("python3 -m alembic upgrade head --sql") is None

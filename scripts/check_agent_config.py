@@ -1145,7 +1145,8 @@ SHARED_RULE_READERS = {
     ".claude/hooks/protect-bash-writes.py": ["_shell_rules"],
     ".agents/hooks/pre_tool_guard.py": ["_secret_patterns", "_shell_rules"],
 }
-# Every Claude Code tool that puts text into a file.
+
+
 def check_verifier_context(errors):
     """The verifier starts without CLAUDE.md and the AGENTS.md it imports.
 
@@ -1178,6 +1179,13 @@ Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_sear
 `Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
 `Edit` → `replace_file_content` or `multi_replace_file_content`.
 """
+# A read-only agent's stub adds this. Under Claude Code `readonly-bash.py` holds a
+# read-only agent to reading; Antigravity runs no such guard, and its stubs keep
+# `run_command`, so the stub itself has to say so.
+ANTIGRAVITY_READ_ONLY_NOTE = """
+You are read-only: never modify code. The contract's `readonly-bash.py` guard does not
+run under Antigravity, so use `run_command` only to read.
+"""
 
 
 def _listed(fm, key):
@@ -1200,17 +1208,19 @@ def check_antigravity_agents(errors):
         for key in ("name", "description"):
             if stub.get(key, "").strip('"') != original.get(key, "").strip('"'):
                 errors.append(f"{rel}: '{key}' differs from .claude/agents/{name}.md.")
-        if body != ANTIGRAVITY_STUB_BODY.format(name=name):
-            errors.append(
-                f"{rel}: the body is not the stub template in scripts/check_agent_config.py "
-                "(ANTIGRAVITY_STUB_BODY); it must point at the contract and restate nothing."
-            )
         read_only = not {"Write", "Edit"} & set(_listed(original, "tools")) and {"Write", "Edit"} <= set(
             _listed(original, "disallowedTools"))
+        if body != ANTIGRAVITY_STUB_BODY.format(name=name) + (ANTIGRAVITY_READ_ONLY_NOTE if read_only else ""):
+            errors.append(
+                f"{rel}: the body is not the stub template in scripts/check_agent_config.py "
+                "(ANTIGRAVITY_STUB_BODY, plus ANTIGRAVITY_READ_ONLY_NOTE for a read-only agent); "
+                "it must point at the contract and restate nothing."
+            )
         if read_only and ANTIGRAVITY_WRITE_TOOLS & set(_listed(stub, "tools")):
             errors.append(f"{rel}: .claude/agents/{name}.md is read-only, so its stub may not list a write tool.")
 
 
+# Every Claude Code tool that puts text into a file.
 SECRET_GUARD_TOOLS = {"Write", "Edit", "NotebookEdit"}
 
 

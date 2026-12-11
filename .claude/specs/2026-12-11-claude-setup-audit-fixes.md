@@ -1,7 +1,7 @@
 # Technical Specification: Claude Code setup audit fixes
 
 **Date**: 2026-12-11
-**Status**: Approved (R27-R43, owner's "Go ahead" 2026-12-11); R1-R26 Implemented
+**Status**: Implemented (R1-R44; R27-R43 approved by the owner's "Go ahead" 2026-12-11, R42 amended after diagnosis, R44 from the step 24 security review)
 **Related Intent**: `.claude/intents/2026-12-11-claude-setup-audit-fixes.md`
 **Target Audience**: Work Sample / Owner
 
@@ -56,8 +56,9 @@ Each R-ID is one observable outcome with a deterministic check.
 | R39 | **L11.** `docs/ECC.md` gives the three vendored skills' always-loaded descriptions as about 250 tokens (991 characters ÷ 4), not ~120 | `grep -n '250 tokens' docs/ECC.md` ≥ 1 |
 | R40 | **L13 (D13).** Each `.claude/agents/<name>.md` has exactly one `.agents/plugins/portfolio-agents/agents/<name>.md`, and no stub lacks an original. A stub's frontmatter `name` and `description` equal the original's; its body is §9's template rendered for that name and restates no gate or scope; a read-only original (no `Edit`/`Write` tool) has no Antigravity write tool. `check_agent_config.py` enforces all four | `test_agent_config_check.py`: a missing stub, an extra stub, a changed description, a body that differs from the template and a write tool on a reviewer stub each fail. `check_agent_config.py` passes on the tree |
 | R41 | **L16 (D15).** CI's "Prove the hunter_worker Guards Refuse" step also runs `tests/backend/integration/test_hunter_broker_pg.py` | `grep -n 'test_hunter_broker_pg.py' .github/workflows/ci.yml` ≥ 1 inside that step. Where a local PostgreSQL can be started, the file passes against a migrated scratch database; otherwise reported as not run |
-| R42 | **Flaky test (D16).** *Amended after diagnosis, owner told why:* the one failure (round 1) did not reproduce in the runs §9 lists, and its output kept only the test's name, so no root cause can be shown and none is guessed at. The test is not retried, skipped or weakened. Instead each of its steps reports what it got (upload and delete bodies, which row kept which reference), and it also asserts the document is gone after the 204, so the next failure, in CI's full traceback, names its cause. §9 records what was ruled out | `PYTHONPATH=. pytest tests/backend/integration/test_hunter_documents.py` passes; the test's asserts carry messages and the new document assertion; the full suite with `-n auto` passes in three consecutive runs |
-| R43 | All gates pass and the docs follow R27-R42: `docs/TESTING.md` (changed test files and counts, the CI step), `docs/SECURITY.md` (the allow list beside the deny list, the lockfile message), `README.md` (the plugins row and hook diagram no longer present `rj-mods` as project-enabled) | Layer gates below. `check_docs.py` passes. `grep -n 'permissions.allow\|allow list' docs/SECURITY.md` ≥ 1 |
+| R42 | **Flaky test (D16).** *Amended twice, owner told why.* The parallel-run failure has a cause, found in a loaded run (§9): a query cancelled in flight makes SQLAlchemy invalidate the test engine's one `StaticPool` connection, SQLite drops the in-memory database with it, and every later test on that xdist worker, this one included, fails with "no such table". The old `:memory:?cache=shared` URL never enabled shared cache. (a) `tests/backend/conftest.py` uses a named shared-cache in-memory database (`uri=true`) and keeps an anchor connection open for the process, so an invalidation loses the in-flight transaction and never the schema. (b) `tests/backend/integration/test_shared_database.py` cancels an in-flight query on the shared engine, asserts the connection was invalidated, and asserts the schema survived; with `TEST_DATABASE_URL` set to the old URL it fails, and the R42 test after it fails with "no such table". (c) The R42 test keeps its step-by-step assertions. It is not retried, skipped or weakened | `PYTHONPATH=. pytest tests/backend/integration/test_shared_database.py tests/backend/integration/test_hunter_documents.py` passes; with `TEST_DATABASE_URL='sqlite+aiosqlite:///:memory:?cache=shared'` the first fails; the full suite with `-n auto` passes in three consecutive runs |
+| R43 | All gates pass and the docs follow R27-R42 and R44: `docs/TESTING.md` (changed test files and counts, the CI step), `docs/SECURITY.md` (the allow list beside the deny list, the lockfile message), `README.md` (the plugins row and hook diagram no longer present `rj-mods` as project-enabled) | Layer gates below. `check_docs.py` passes. `grep -n 'permissions.allow\|allow list' docs/SECURITY.md` ≥ 1 |
+| R44 | **Step 24 security review, in this work's own code (D17).** (a) `_shell_rules.python_module` reads a short-option cluster one flag at a time, as CPython does: `-Im pip`, `-Impip` and `-sm pip` are module runs, `c` (`-Ic`, a glued `-cCODE`) and `--` end the options, `X`/`W` take the rest of the word or else the next one, and `--check-hash-based-pycs` takes a value. (b) `WRAPPER_VALUE_OPTS` lists the long options whose value is required and may be the next word: xargs `--arg-file`, `--delimiter`, `--max-args`, `--max-procs`, `--max-chars`, `--process-slot-var`; env `-a`/`--argv0`; stdbuf `--input`/`--output`/`--error`. (c) `readonly-bash.py` judges the first word after a wrapper as the program it runs, so `xargs A=b cat` is refused while `env A=b cat …` still reads. (d) A read-only agent's Antigravity stub ends with §9's read-only note and a writable agent's does not; `check_agent_config.py` enforces it | `test_shell_tables.py`: the cluster and long-option `python_module`/`unwrap` cases, `xargs --arg-file cat rm -rf x` and `env -a cat rm x` refused and read by `live_migration`, an assignment after `nice`/`xargs`/`nohup`/`exec`/`timeout` refused. `test_lockfile_guard.py`: `python3 -Im pip install`, `-Impip`, `-sm` and `xargs --arg-file cat pip install` refused. `test_agent_config_check.py`: `test_the_read_only_note_belongs_on_read_only_stubs_alone`. `check_agent_config.py` passes |
 
 ### Moved content (R10)
 | Block in AGENTS.md (`32c70fc`) | Destination | Left in AGENTS.md |
@@ -90,7 +91,8 @@ Each R-ID is one observable outcome with a deterministic check.
   - **Agents.** Six definitions.
   - **Validator.** `check_agent_config.py`.
   - **Tests.** Three new tooling test files and edits to seven existing ones.
-  - **R27-R43.** `settings.json` (`enabledPlugins`, `permissions.allow`); hooks `auto-lint.py`, `verify-csp.sh`, `verify-docs.sh`, `protect-lockfiles.py`, `protect-secrets.py`, `_shell_rules.py`, `readonly-bash.py`; `check_agent_config.py`; the `orchestration` rule; the `intent-planner`, `frontend-module`, `alembic-guard` and `review` skills; `backend-implementer.md`, `verifier.md` and the ten Antigravity stubs; `design-system.md`; AGENTS.md §4; `ci.yml`'s Postgres step; the flaky test's root cause.
+  - **R27-R43.** `settings.json` (`enabledPlugins`, `permissions.allow`); hooks `auto-lint.py`, `verify-csp.sh`, `verify-docs.sh`, `protect-lockfiles.py`, `protect-secrets.py`, `_shell_rules.py`, `readonly-bash.py`; `check_agent_config.py`; the `orchestration` rule; the `intent-planner`, `frontend-module`, `alembic-guard` and `review` skills; `backend-implementer.md`, `verifier.md` and the ten Antigravity stubs; `design-system.md`; AGENTS.md §4; `ci.yml`'s Postgres step; the flaky test's root cause, fixed in the backend test harness (`tests/backend/conftest.py`, new `tests/backend/integration/test_shared_database.py`).
+  - **R44.** `_shell_rules.py`, `readonly-bash.py`, `check_agent_config.py` and the six read-only Antigravity stubs.
 
 ---
 
@@ -120,6 +122,7 @@ None. R6 makes the migration guard stricter and R15 updates `database.md`'s tabl
 - [x] `security-reviewer` scheduled (step 13): secret denies, secret patterns, `.gitleaks.toml`, shell guards, egress allowlist, `workflow-gate` and `security-audit` / `security-reviewer` content.
 - [x] Step 13 outcome: no Critical or High. Fixed on this branch: fork PRs steering the unattended audit (Medium, R23); `npm audit … fix` past a separated option value (R5); the venv search guard trusting a `cd` that may not have run (R6); key files outside the project, key globs and `~/.ssh` from the shell (R3); worker-key assignment forms the rule missed (R4). The reviewer's `settings.json` additions (`Read`/`Edit` of `~/.ssh/**`, `**/id_ecdsa*`, `**/id_dsa*`) were held back at first: a permission change a subagent proposes goes to the owner, not into the file. The owner approved them on 2026-12-11, and they landed as R26.
 - [x] `security-reviewer` scheduled again (step 24) for R27-R43: the allow list, the plugin change, every hook change (R34-R38) and the validator rules.
+- [x] Step 24 outcome: no Critical or High. Fixed on this branch as R44 (D17): `-m` inside a Python option cluster and wrapper long options that take a value (both Medium, both older than this work but now in the one shared parser); an assignment word after a non-`env` wrapper, the read-only line the stub rewrite dropped, and a comment the validator change displaced (Low). Left for the owner, in §9: the read-only guard lets an agent run code it put outside the repository (Medium, outside this diff); pinning `permissions.allow` to an exact set; the allow list's auto-accept trade-off.
 
 ---
 
@@ -160,8 +163,9 @@ Every R-ID maps to the test or gate that proves it. The `verifier` checks agains
 | R36, R37 | `test_lockfile_guard.py`, `test_secret_guard.py` | `PYTHONPATH=. pytest tests/tooling/test_lockfile_guard.py tests/tooling/test_secret_guard.py` |
 | R38 | `test_shell_tables.py` (new) and every existing guard test | `PYTHONPATH=. pytest tests/tooling` |
 | R41 | grep; optional local Postgres run | `grep -n 'test_hunter_broker_pg.py' .github/workflows/ci.yml`; `HUNTER_TEST_PG_URL=… PYTHONPATH=. pytest tests/backend/integration/test_hunter_broker_pg.py` when PostgreSQL runs |
-| R42 | the test file; repeated parallel runs | `PYTHONPATH=. pytest tests/backend/integration/test_hunter_documents.py`; `PYTHONPATH=. pytest -n auto -q -p no:cacheprovider` three times |
+| R42 | the harness test, the test file; repeated parallel runs | `PYTHONPATH=. pytest tests/backend/integration/test_shared_database.py tests/backend/integration/test_hunter_documents.py`; the same with the old `TEST_DATABASE_URL` fails; `PYTHONPATH=. pytest -n auto -q -p no:cacheprovider` three times |
 | R43 | all layer gates | below |
+| R44 | `test_shell_tables.py`, `test_lockfile_guard.py`, `test_agent_config_check.py`; the validator | `PYTHONPATH=. pytest tests/tooling/test_shell_tables.py tests/tooling/test_lockfile_guard.py tests/tooling/test_agent_config_check.py`; `python3 scripts/check_agent_config.py` |
 
 Layer gates (run once, after the last edit):
 
@@ -215,7 +219,9 @@ Ordered steps; all edits are sequential, so the shared test files never have two
 | 22 | `.github/workflows/ci.yml` | orchestrator | R41 |
 | 23 | `docs/ECC.md`, `docs/TESTING.md`, `docs/SECURITY.md` (`docs-implementer`); `README.md` (`readme-implementer`) | `docs-implementer`; `readme-implementer` | R39, R43 |
 | 24 | — | `security-reviewer` | — |
-| 25 | both documents' `Status:` to `Implemented`; the gates; `python3 scripts/check_docs.py --fix --show-tokens`; then `verify` until PASS; commit and push | orchestrator; `verifier` | all |
+| 25 | `.claude/hooks/_shell_rules.py`, `readonly-bash.py`; `scripts/check_agent_config.py`; the six read-only `.agents/plugins/portfolio-agents/agents/*.md` stubs; `tests/tooling/test_shell_tables.py`, `test_lockfile_guard.py`, `test_agent_config_check.py`; then `docs/TESTING.md`'s counts (`docs-implementer`) | orchestrator; `docs-implementer` | R44 |
+| 26 | `tests/backend/conftest.py` (anchored shared-cache database); new `tests/backend/integration/test_shared_database.py`; then `docs/CONFIGURATION.md` (`TEST_DATABASE_URL`'s default) and `docs/TESTING.md` (the engine paragraph, the new file's row and the counts) by `docs-implementer` | orchestrator; `docs-implementer` | R42 |
+| 27 | both documents' `Status:` to `Implemented`; the gates; `python3 scripts/check_docs.py --fix --show-tokens`; then `verify` until PASS; commit and push | orchestrator; `verifier` | all |
 
 `performance-reviewer` is not dispatched: the only shipped change is two characters in each of two CSS data URIs, so the bundle size does not move. `npm test` still enforces the budget.
 
@@ -247,7 +253,7 @@ This run is unattended: nobody can answer questions. Post the skill's §6 "Finis
 
 ---
 
-## 9. Low Findings, Allow List and Flaky-Test Record (R27-R43)
+## 9. Low Findings, Allow List, Review Follow-ups and Flaky-Test Record (R27-R44)
 
 ### Allow list (R28)
 
@@ -290,6 +296,15 @@ Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_sear
 `Edit` → `replace_file_content` or `multi_replace_file_content`.
 ```
 
+A read-only agent's stub (its original has no `Write` or `Edit` and disallows both) adds
+this note after the template (R44 d). Antigravity runs no `readonly-bash.py`, and the
+stubs keep `run_command`, so the stub itself says it may only read:
+
+```markdown
+You are read-only: never modify code. The contract's `readonly-bash.py` guard does not
+run under Antigravity, so use `run_command` only to read.
+```
+
 ### Audit Low findings → requirements
 
 | Low | Finding | Outcome |
@@ -311,38 +326,86 @@ Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_sear
 | L15 | venv paths denied to the verifier | Does not reproduce: the verifier ran `server/.venv/bin/pytest` in all five rounds |
 | L16 | CI never runs `test_hunter_broker_pg.py` | R41 |
 
+### Security review follow-ups (R44) and what goes to the owner
+
+- **Fixed here (D17):** see R44. One departure from the reviewer's list: xargs
+  `--max-lines` is not a value option. GNU getopt binds an *optional* value only as
+  `--max-lines=N`, so `xargs --max-lines 5 cat` runs `5`. Listing it would make the
+  guards judge `cat` instead. The same holds for `--replace` and `--eof`.
+- **For the owner, not fixed (Medium, outside this diff):** a read-only agent may
+  redirect onto any absolute path outside the repository, and then run code from there:
+  `cd /tmp && npm test`, `node --test /tmp/x.test.js` and `pytest /tmp/test_x.py` all
+  pass `readonly-bash.py`. Its docstring says it is not a sandbox, but these run code the
+  agent wrote. Closing it means narrowing redirect targets to `/dev/null` and
+  `/dev/std*`, refusing a `cd` out of the root, and keeping test paths inside the repo,
+  which changes what every reviewer and the verifier may run.
+- **For the owner (Low):** `check_agent_config.py` checks the *shape* of each
+  `permissions.allow` entry, so `Bash(rm -rf .)` would pass it. Pinning the list to a
+  `PERMITTED_ALLOW_RULES` set, as `PERMITTED_PROJECT_PLUGINS` pins plugins, would make a
+  new entry a reviewed script change.
+- **Accepted trade-off (Low):** the allow list runs `npm test`, `npm run lint` and the
+  listed `scripts/check_*.py` commands without a prompt, so in `acceptEdits` or auto
+  mode an auto-accepted edit to `package.json`'s `scripts` or to one of those scripts
+  runs unprompted on the next gate. The hooks still run first on every Bash call. The
+  owner reviews `package.json` and `scripts/` in the diff as before.
+
 ### Flaky test (R42)
 
-**Observed once.** Round 1's verifier ran the full suite (`pytest -n auto --cov=server`,
-5,409 tests) while an earlier run of its own may still have been going, and piped it to
-`tail`. The test failed (`1 failed, 5408 passed`). The summary line kept only the node
-id: pytest drops the message when the id is longer than the line. So there is no
-traceback. The file alone then passed (49).
+**The cause, found.** After the security review the full suite ran (`-n auto
+--cov=server`) while other pytest runs loaded the machine. It ended `18 failed, 50
+errors`, every one on xdist worker `gw3` and every one `no such table` (`users`,
+`deployments`, `site_theme_preset`): from some point on, that worker's database had no
+schema. The mechanism, reproduced first in a scratch script and then as a test:
 
-**Not reproduced since:**
+1. The test engine is `StaticPool`: one DBAPI connection that every session shares.
+2. When a query is cancelled in flight (a worker's timeout, a heartbeat cancelling a
+   job, a dropped stream), SQLAlchemy treats the `CancelledError` as an exit exception
+   and invalidates the connection, which closes it.
+3. SQLite drops an in-memory database when its last connection closes. The URL's
+   `?cache=shared` changed nothing: without `uri=true` SQLAlchemy drops the parameter
+   and opens a private `:memory:` (`create_connect_args` returns `[':memory:']`).
+4. The pool's next connection opens a new, empty database. `setup_db` is
+   session-scoped, so nothing recreates the schema, and every later test on that
+   worker fails. Which test cancels in flight depends on timing, so it shows only
+   under load and moves between runs. That is the "fails in parallel, passes alone"
+   the owner saw.
+
+**The fix (R42 a, b).** The conftest's default URL names a shared-cache in-memory
+database (`file:rjwebapp_tests?mode=memory&cache=shared`, `uri=true`), and
+`MEMORY_DB_ANCHOR`, a plain `sqlite3` connection, holds it open for the process. An
+invalidation now costs the one in-flight transaction; the schema and every committed
+row stay. The anchor runs no statement, so it holds no table lock. `TEST_DATABASE_URL`
+still overrides the URL, and the anchor opens only for the default.
+`test_shared_database.py` cancels a query on the shared engine once it is executing,
+asserts the connection was invalidated (so it cannot pass vacuously), and asserts the
+schema is there. Run with `TEST_DATABASE_URL='sqlite+aiosqlite:///:memory:?cache=shared'`
+(the old harness), it fails with "the cancelled query took the schema with it", and
+44 of the 49 `test_hunter_documents.py` tests after it, R42's among them, fail with
+`no such table: users`. With the fix, all 50 pass.
+
+**Not fully explained.** Round 1's failure was `1 failed, 5408 passed`, and a lost
+schema fails every later database test on its worker, so that one run may have been
+something else, or the test may have been its worker's last database test. Its output
+kept only the test's name. The step-by-step assertions below stay, so a failure of
+another kind would name itself.
+
+**Earlier runs that did not reproduce it** (before the cause was known):
 
 | Run | Result |
 | :--- | :--- |
 | `tests/backend` with `-n auto` | 4,486 passed |
 | The full suite with `-n auto --cov=server`, alone | 5,409 passed |
-| Two full `-n auto --cov` runs at once, 20 s apart (round 1's conditions) | the target passed in both |
+| Two full `-n auto --cov` runs at once, 20 s apart | the target passed in both |
 | The test 80 times in one process, with three cores busy | 80 passed |
-| Four shards of the whole suite, the target run straight after every other test | about 5,400 runs, 0 failures |
+| Four shards of the whole suite, the target straight after every other test | about 5,400 runs, 0 failures |
+| Two `tests/backend -n auto` runs at once, with a probe logging every `StaticPool` invalidation | 4,486 passed each, no invalidation |
 
-**Ruled out:**
-- **State left by any single earlier test.** The shard runs put the target after each
-  one in turn.
-- **CPU contention alone.** The loaded repeats and the concurrent runs both passed.
-- **Another engine on the shared database.** Every other test engine is a private
-  `sqlite+aiosqlite://` or a file, never the `:memory:?cache=shared` URL.
-- **A second session inside the request.** No middleware opens one, and FastAPI caches
-  `get_db` per request.
-- **A garbage-collected session rolling back the shared `StaticPool` connection.** That
-  emits an SQLAlchemy warning. The failing run's two warnings are the same two
-  `ResourceWarning`s every run shows.
+**Ruled out along the way:** state left by any single earlier test (the shard runs);
+another engine on the shared database (every other test engine is private, and none
+disposes the shared one); a second session inside the request; a garbage-collected
+session rolling back the shared connection (that warns, and the failing run did not).
 
-**What changed.** The test's steps now report what they got. It also asserts the
-document row is gone after the 204: a delete whose commit committed nothing, the one
-mechanism the shared connection allows (`tests/backend/conftest.py`,
-`serial_discovery_polls`), would fail there by name. CI prints full tracebacks, so the
-next failure, if there is one, shows its cause.
+**The test's own assertions (R42 c).** Its steps report what they got, and it asserts
+the document row is gone after the 204: a delete whose commit committed nothing, the
+one mechanism a shared connection allows (`serial_discovery_polls`), would fail there
+by name.

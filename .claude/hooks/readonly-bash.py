@@ -501,7 +501,7 @@ def unwrap(name: str, args: list[str]) -> list[str] | None:
         refuse("`time -o` writes a file")
     i = 0
     # Only env reads `NAME=value` as an assignment. To nice, xargs or timeout it
-    # is the command, so it is left for check_segment to judge.
+    # is the program to run, and check_command judges it as one.
     while i < len(args) and (args[i].startswith("-") or (name == "env" and ASSIGNMENT.fullmatch(args[i]))):
         if name == "env" and args[i].startswith(("-S", "--split-string")):
             refuse("`env -S` splits a string into a command that cannot be checked")
@@ -541,8 +541,10 @@ def check_command(words: list[str], root: Path) -> None:
     name = Path(head).name or head
     if name in WRAPPERS:
         inner = unwrap(name, args)
+        # A wrapper execs its first word as a program: no shell reads it, so
+        # an assignment or keyword there is a file name, not syntax to strip.
         if inner:
-            check_segment(inner, root)
+            check_command(inner, root)
         return
     if name in READERS:
         return
