@@ -1,7 +1,7 @@
 # Intent: Fix the Claude Code setup audit's High and Medium findings
 
 **Date**: 2026-12-11
-**Status**: Implemented
+**Status**: Implemented, except D3's task edit (spec R23(b)): blocked until the owner pastes spec §8 into the Weekly Audit task
 **Companion spec**: `.claude/specs/2026-12-11-claude-setup-audit-fixes.md`
 
 ## 1. Problem & Persona Context
