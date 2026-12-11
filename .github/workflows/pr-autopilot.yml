@@ -1,0 +1,141 @@
+name: PR Autopilot
+
+# The PR Lifecycle Orchestrator (docs/AUTOPILOT.md, ADR-036). Each run is one
+# level-triggered reconcile: it re-reads a pull request's facts from GitHub,
+# compares them with the ledger comment it keeps on that pull request, and takes
+# the next step: rerun a transient failure, dispatch the remediation agent,
+# update the branch, or merge. Events only say *when* to look; a lost or
+# repeated event costs nothing, and the six-hourly sweep picks up anything
+# missed. No state lives in a job, so a cancelled or failed run loses nothing.
+#
+# Off unless the repository variable PR_AUTOPILOT_MODE is `observe` (record
+# what it would do) or `on`. It manages only same-repository pull requests into
+# main that a user with write access labelled `autopilot`, and merges only
+# with `autopilot:merge`.
+#
+# Security model:
+# - Every trigger here runs main's copy of this file and checks out only main's
+#   scripts/pr_autopilot and .github/pr-autopilot.json. No pull request code is
+#   checked out or executed in this workflow.
+# - The reconcile job holds only GITHUB_TOKEN. The merge job is the one place a
+#   write credential (a GitHub App installation token, minted per run with
+#   contents and pull-requests write only) exists, behind the `pr-autopilot`
+#   environment, which must be restricted to main.
+on:
+  workflow_run:
+    workflows: [CI, PR Autopilot Wake]
+    types: [completed]
+  pull_request_target:
+    branches: [main]
+    types: [labeled, unlabeled, synchronize, reopened, ready_for_review, closed]
+  issues:
+    types: [labeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request to reconcile (blank reconciles every managed one)
+        required: false
+        default: ''
+      reason:
+        description: Why this run was started (shown in the run list only)
+        required: false
+        default: ''
+
+permissions: {}
+
+# One reconcile at a time across the repository, never cancelled: a queued run
+# re-reads everything, so the latest pending run supersedes older pending ones.
+concurrency:
+  group: pr-autopilot
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: 'Autopilot: Reconcile'
+    if: >-
+      (vars.PR_AUTOPILOT_MODE == 'observe' || vars.PR_AUTOPILOT_MODE == 'on')
+      && (
+        (github.event_name == 'workflow_run'
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && (github.event.workflow_run.name != 'PR Autopilot Wake' || github.event.workflow_run.conclusion == 'success')
+          && (github.event.workflow_run.event == 'pull_request'
+            || github.event.workflow_run.event == 'pull_request_review'
+            || github.event.workflow_run.event == 'pull_request_review_comment'))
+        || (github.event_name == 'pull_request_target'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && (contains(github.event.pull_request.labels.*.name, 'autopilot')
+            || github.event.label.name == 'autopilot'))
+        || (github.event_name == 'issues' && github.event.label.name == 'autopilot')
+        || github.event_name == 'push'
+        || github.event_name == 'schedule'
+        || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write # rerun failed CI jobs; dispatch the agent workflow
+      checks: read
+      issues: write # the ledger and summary comments
+      pull-requests: write # reviews and review threads; comments on pull requests
+    outputs:
+      privileged: ${{ steps.reconcile.outputs.privileged }}
+    steps:
+      - name: Check Out the Orchestrator (main)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/pr_autopilot
+            .github/pr-autopilot.json
+          sparse-checkout-cone-mode: false
+
+      - name: Reconcile
+        id: reconcile
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_AUTOPILOT_MODE: ${{ vars.PR_AUTOPILOT_MODE }}
+          INPUT_PR: ${{ inputs.pr }}
+        run: PYTHONPATH=scripts python3 -P -m pr_autopilot reconcile --pr "$INPUT_PR"
+
+  merge:
+    name: 'Autopilot: Merge'
+    needs: reconcile
+    if: needs.reconcile.outputs.privileged != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds the App credentials. Restrict this environment to the main branch.
+    environment: pr-autopilot
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Check Out the Orchestrator (main)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/pr_autopilot
+            .github/pr-autopilot.json
+          sparse-checkout-cone-mode: false
+
+      # Decides again from fresh facts and performs only a merge or a branch
+      # update. If anything else is due now, it does nothing.
+      - name: Merge and Update Branches
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_AUTOPILOT_MODE: ${{ vars.PR_AUTOPILOT_MODE }}
+          AUTOPILOT_APP_ID: ${{ vars.AUTOPILOT_APP_ID }}
+          AUTOPILOT_APP_PRIVATE_KEY: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          AUTOPILOT_TOKEN: ${{ secrets.AUTOPILOT_TOKEN }}
+          PRIVILEGED_PRS: ${{ needs.reconcile.outputs.privileged }}
+        run: PYTHONPATH=scripts python3 -P -m pr_autopilot reconcile --privileged --prs "$PRIVILEGED_PRS"

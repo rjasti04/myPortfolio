@@ -1,0 +1,125 @@
+"""The patch guard (scripts/pr_autopilot/guard.py).
+
+An agent's patch reaches a branch only through this check, run in the agent
+job and again, authoritatively, in the publish job. These cases pin what no
+configuration can relax: forbidden paths, path escapes, symlinks, submodules,
+binaries, deleted tests, and any added line that turns CI green by not
+checking. Spec R9.
+"""
+
+from __future__ import annotations
+
+import pytest
+from autopilot_support import ROOT
+from pr_autopilot import config
+from pr_autopilot.guard import check_patch, check_with_config, glob_to_regex, parse_patch
+
+CFG = config.load(ROOT / ".github" / "pr-autopilot.json")
+
+
+def diff(path: str, added: list[str], removed: list[str] | None = None, *, header: str = "") -> str:
+    body = [f"-{line}" for line in removed or []] + [f"+{line}" for line in added]
+    return (f"diff --git a/{path} b/{path}\n{header}index 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n"
+            f"@@ -1,{len(removed or [])} +1,{len(added)} @@\n" + "\n".join(body) + "\n")
+
+
+def remediate(text: str):
+    return check_with_config(text, CFG, "remediate")
+
+
+def test_a_plain_fix_passes():
+    result = remediate(diff("server/services/chat.py", ["    return a * b"], ["    return a + b"]))
+    assert result.ok, result.violations
+    assert result.files == ["server/services/chat.py"]
+
+
+@pytest.mark.parametrize("path", [
+    ".github/workflows/ci.yml", ".github/pr-autopilot.json", "scripts/pr_autopilot/decide.py", "AGENTS.md",
+    ".claude/settings.json", ".claude/hooks/workflow-gate.py", "package-lock.json", "server/requirements.txt",
+    "server/alembic/versions/0042_x.py", ".gitleaks.toml", "scripts/check_docs.py", "ruff.toml", ".eslintrc.json",
+])
+def test_forbidden_paths_are_refused(path):
+    result = remediate(diff(path, ["x = 1"]))
+    assert not result.ok
+    assert any("forbidden path" in v for v in result.violations)
+
+
+@pytest.mark.parametrize("line, reason", [
+    ("@pytest.mark.skip(reason='later')", "Python test"),
+    ("    pytest.skip('flaky')", "Python test"),
+    ("it.only('renders', () => {})", "JavaScript test"),
+    ("test.skip('renders', () => {})", "JavaScript test"),
+    ("import os  # noqa: F401", "lint or type"),
+    ("// eslint-disable-next-line no-unused-vars", "lint or type"),
+    ("x: int = 'a'  # type: ignore", "lint or type"),
+    ("subprocess.call(cmd, shell=True)  # nosec", "security"),
+    ("token = 'abc'  # gitleaks:allow", "security"),
+    ("    continue-on-error: true", "gate"),
+    ("npm test || true", "gate"),
+    ("if x:  # pragma: no cover", "gate"),
+])
+def test_suppressions_are_refused_in_remediation(line, reason):
+    result = remediate(diff("server/services/chat.py", [line]))
+    assert not result.ok
+    assert any(reason in v for v in result.violations), result.violations
+
+
+def test_moving_an_existing_suppression_is_not_adding_one():
+    result = remediate(diff("server/a.py", ["import os  # noqa: F401", "x = 2"], ["import os  # noqa: F401", "x = 1"]))
+    assert result.ok, result.violations
+
+
+def test_suppressions_are_flagged_not_refused_in_development():
+    result = check_with_config(diff("server/services/chat.py", ["@pytest.mark.skip(reason='needs a db')"]), CFG, "develop")
+    assert result.ok
+    assert result.flags and "Python test" in result.flags[0]
+
+
+def test_deleting_a_test_is_refused_in_remediation():
+    patch = ("diff --git a/tests/backend/test_chat.py b/tests/backend/test_chat.py\ndeleted file mode 100644\n"
+             "index 1111111..0000000\n--- a/tests/backend/test_chat.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-def test_x(): pass\n")
+    result = remediate(patch)
+    assert any("may not delete a test" in v for v in result.violations)
+
+
+def test_symlink_submodule_and_binary_are_refused():
+    symlink = "diff --git a/link b/link\nnew file mode 120000\nindex 0000000..1111111\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+/etc/passwd\n"
+    submodule = "diff --git a/vendor/x b/vendor/x\nnew file mode 160000\nindex 0000000..1111111\n--- /dev/null\n+++ b/vendor/x\n@@ -0,0 +1 @@\n+Subproject commit 1111111\n"
+    binary = "diff --git a/img.png b/img.png\nindex 1111111..2222222 100644\nGIT binary patch\nliteral 3\nKcmZQz0000\n"
+    assert any("symbolic link" in v for v in remediate(symlink).violations)
+    assert any("submodule" in v for v in remediate(submodule).violations)
+    assert any("binary" in v for v in remediate(binary).violations)
+
+
+@pytest.mark.parametrize("path", ["../outside.py", "server/../../etc/x", ".git/hooks/pre-commit", "server/.git/config"])
+def test_path_escapes_are_refused(path):
+    result = check_patch(diff(path, ["x"]), mode="develop", forbidden=[], max_bytes=10**6, max_files=10)
+    assert any("unsafe path" in v for v in result.violations)
+
+
+def test_size_file_count_and_empty_limits():
+    many = "".join(diff(f"server/f{i}.py", ["x = 1"]) for i in range(5))
+    assert any("5 files" in v for v in check_patch(many, mode="develop", forbidden=[], max_bytes=10**6, max_files=4).violations)
+    assert any("bytes" in v for v in check_patch(many, mode="develop", forbidden=[], max_bytes=100, max_files=10).violations)
+    assert check_patch("", mode="develop", forbidden=[], max_bytes=100, max_files=10).violations == ["the patch is empty"]
+
+
+def test_rename_checks_both_paths():
+    patch = ("diff --git a/server/a.py b/.github/workflows/a.yml\nsimilarity index 100%\n"
+             "rename from server/a.py\nrename to .github/workflows/a.yml\n")
+    [entry] = parse_patch(patch)
+    assert (entry.old_path, entry.new_path) == ("server/a.py", ".github/workflows/a.yml")
+    assert not remediate(patch).ok
+
+
+@pytest.mark.parametrize("pattern, path, matches", [
+    ("server/alembic/**", "server/alembic/versions/x.py", True),
+    ("server/requirements*", "server/requirements-dev.txt", True),
+    ("scripts/check_*.py", "scripts/sub/check_x.py", False),
+    (".github/**", ".github/workflows/ci.yml", True),
+    ("**/secrets.py", "server/config/secrets.py", True),
+    ("deploy/", "deploy/apache/site.conf", True),
+    ("AGENTS.md", "docs/AGENTS.md", False),
+])
+def test_glob_semantics(pattern, path, matches):
+    assert (glob_to_regex(pattern).fullmatch(path) is not None) is matches

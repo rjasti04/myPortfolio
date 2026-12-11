@@ -1,0 +1,34 @@
+name: PR Autopilot Wake
+
+# A relay, nothing more. Review events start workflows from the pull request's
+# merge ref, so the orchestrator cannot listen for them itself without running
+# a branch's copy of its own definition. This job has no token permissions, no
+# secrets and no checkout; when it completes, `workflow_run` starts main's PR
+# Autopilot, which re-reads the pull request's reviews and threads from GitHub.
+# Resolving a review thread starts no workflow at all (Actions has no trigger
+# for it), so a resolution alone is picked up by the next event, the six-hourly
+# sweep, or a manual `workflow_dispatch` of PR Autopilot.
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+jobs:
+  wake:
+    name: 'Autopilot: Wake'
+    if: >-
+      (vars.PR_AUTOPILOT_MODE == 'observe' || vars.PR_AUTOPILOT_MODE == 'on')
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'autopilot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Signal the Orchestrator
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "Review activity on #${PR_NUMBER}; PR Autopilot reconciles it when this run completes."

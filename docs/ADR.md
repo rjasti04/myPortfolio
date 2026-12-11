@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**036** — append the record at the end of the file and add its row above. The
+**037** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -53,6 +53,7 @@ superseded` section, and cut the body back to a summary.
 | 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
 | 034 | Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS | Accepted |
 | 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Accepted |
+| 036 | PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches | Accepted |
 
 ---
 
@@ -1580,3 +1581,92 @@ starving the API on the one EC2 host.
 - Paper P&L is never treated as evidence of edge and paper fills never calibrate
   the cost table: at Sharpe 0.3–0.6, telling a dead strategy from an unlucky one
   takes about three years.
+
+---
+
+## ADR-036: PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches
+
+**Status**: Accepted
+
+### Context
+
+Every pull request here goes through the same loop by hand: open it, wait for
+CI, read a failed job's log, fix the cause, push, wait again, merge. Most of the
+waiting is mechanical, and much of the fixing is too: a lint rule, a stale doc
+count, a test the change broke. Claude Code can do the fixing, but an agent that
+opens a pull request and exits leaves the loop to a human, and an agent trusted
+to drive the whole loop would hold a write credential while executing branch
+code, decide for itself whether a check counts, and could "fix" CI by skipping a
+test.
+
+The repository's constraints shape the answer: GitHub Actions is the only
+runtime; `main` has no branch protection (a free private repository cannot add
+rulesets); events raised with `GITHUB_TOKEN` start no workflow, so a fix pushed
+with it would never rerun CI and a merge made with it would never reach
+`deploy.yml`; and a job can be cancelled at any time.
+
+### Decision
+
+Split the work by what it needs to be trusted with:
+
+- **The orchestrator is deterministic Python** (`scripts/pr_autopilot/`, stdlib
+  only). It never calls a model. Each run is a level-triggered reconcile: read
+  the pull request's facts from GitHub, read its ledger, decide, act. Its
+  decisions are pure functions of those inputs.
+- **State lives in a ledger comment** on the pull request (or task issue),
+  written by `github-actions[bot]`: a readable audit table plus a JSON state
+  block. Only that author's comment is read.
+- **Agents only write patches.** The Development Agent and the CI Remediation
+  Agent are Claude Code, headless, in a job with a read-only token. A guard
+  checks the patch, main's validation commands re-run the work, and a separate
+  publish job, which executes nothing from the branch, re-checks everything and
+  pushes one fast-forward commit with a GitHub App token.
+- **Failures are classified by rule, not by model.** Infrastructure failures
+  are rerun with exponential backoff and never edited; a flaky test gets one
+  rerun; a security finding blocks for a human; everything else gets at most
+  three remediation attempts per opt-in.
+- **CI results are bound to the head SHA.** An older green run is never
+  evidence for a newer commit, and the merge is a REST call carrying that SHA.
+- **Merging needs a label.** The `autopilot` label opts a pull request in;
+  `autopilot:merge` authorises the merge; either counts only when its latest
+  application was by a user with write access. Approval-required paths need a
+  human approval as well. The autopilot never approves and never pushes `main`.
+- **Off by default.** `PR_AUTOPILOT_MODE` is `off`, `observe` (record what it
+  would do) or `on`.
+
+### Rationale
+
+- A deterministic orchestrator is testable state by state: every rule in the
+  specification has a test with no network, and a scripted agent drives the
+  whole lifecycle against a real git remote in the test suite.
+- Level-triggered reconciliation makes lost, repeated and out-of-order events
+  harmless, and makes the orchestration survive any job ending: the next event,
+  or the six-hourly sweep, reconciles from the same facts.
+- Keeping the model out of state, credentials and merge decisions means a
+  prompt injected through a CI log or an issue body can at worst produce a bad
+  patch, which the guard, the validation step and CI each judge independently.
+- An App token is the one credential whose pushes and merges start workflows,
+  and it is minted per job with `contents` and `pull-requests` only, so GitHub
+  itself refuses any push that touches `.github/workflows/`.
+- A comment needs no database, no extra service and no repository write, and it
+  is readable by the people the audit trail is for.
+
+### Consequences
+
+- An owner must create a GitHub App (or a fine-grained PAT as the fallback), the
+  `pr-autopilot` environment restricted to `main`, its secrets, and the mode
+  variable before anything runs (`docs/AUTOPILOT.md`).
+- Actions minutes: a reconcile is about thirty seconds per CI completion on a
+  labelled pull request, and an agent run includes a full dependency install.
+  The private repository pays for both; `observe` mode costs only the reconcile.
+- The agent job runs the branch's own tests with the Anthropic key in its
+  environment. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps it out of the agent's
+  tool subprocesses, but code that runs as the same user can still read it, so
+  anyone who can push a branch a maintainer labels can reach the key. Forks are
+  refused for this reason.
+- The ledger is bookkeeping, not a gate: a write-access user can forge one with
+  a branch workflow, but every merge condition is re-read from GitHub.
+- Without branch protection, the autopilot's merge gate is the only gate on an
+  automatic merge. The gate is conservative (all checks green on the head, no
+  requested changes or unresolved threads, up to date with `main`), and a human
+  applies the merge label.

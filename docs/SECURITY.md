@@ -700,6 +700,45 @@ with the repository's `.env` on disk. These hooks hold the line around it;
 
 ---
 
+## PR Autopilot
+
+PR Autopilot (ADR-036) lets an agent push to, and merge, a pull request, so it
+adds trust boundaries that `ci.yml` does not have; the full model is
+[`AUTOPILOT.md`](AUTOPILOT.md#security-model). `ci.yml` is unchanged: it still
+runs untrusted pull request code with no secrets.
+
+- **Only `main`'s code holds a token.** The reconciler (`pr-autopilot.yml`)
+  sparse-checks-out `main`'s `scripts/pr_autopilot/` and
+  `.github/pr-autopilot.json`; `pull_request_target` never checks out the pull
+  request. Its `reconcile` job holds only `GITHUB_TOKEN`; the GitHub App key
+  lives in the `pr-autopilot` environment, restricted to `main`, and reaches
+  only the `merge` and `publish` jobs.
+- **The agent cannot write.** The `agent` job runs Claude Code with a read-only
+  `GITHUB_TOKEN` and `ANTHROPIC_API_KEY` alone (scrubbed from its subprocesses
+  by `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`) and produces a patch artifact. A
+  separate `publish` job re-validates the repository, pull request number,
+  branch and head SHA, re-applies the path guard, and only then pushes with the
+  App token.
+- **Merges are exact and never privileged.** A merge goes through the REST API
+  with the head `sha` the gate checked, so a push in between fails it. It never
+  approves, never bypasses branch protection, never pushes to `main`, and never
+  edits workflows, lockfiles, lint configuration or `scripts/check_*.py`. A
+  security-finding failure (gitleaks, the CSP hash check, the audits) is never
+  remediated; the pull request goes to `BLOCKED`.
+- **The label is the trust gate.** Only a same-repository pull request labelled
+  `autopilot` by a user with write access is managed; `autopilot:merge`
+  authorises the merge, and `autopilot:hold` or `PR_AUTOPILOT_MODE=off` stops
+  it.
+- **Residual risk: the Anthropic key.** The agent job runs a model over
+  repository content while holding `ANTHROPIC_API_KEY`, so a prompt injection in
+  that content could exfiltrate the key or spend its budget, and code the
+  agent runs as the runner user can read it from the agent process, so anyone
+  who can push a branch a maintainer then labels can reach it. It is bounded by
+  `--max-budget-usd`, by the secret being scoped to the `pr-autopilot`
+  environment, and by refusing fork pull requests.
+
+---
+
 ## Supply chain
 
 - **Hash-pinned Python locks.** `server/requirements*.txt` are `uv pip compile
@@ -722,7 +761,9 @@ with the repository's `.env` on disk. These hooks hold the line around it;
 - **`pip-audit`** checks the production lock, blocking, in `backend-check` and
   the weekly audit.
 - **Actions are pinned to commit SHAs**, with the release in a comment and
-  Dependabot moving them, and every workflow's token is `contents: read`.
+  Dependabot moving them, and every workflow's token is `contents: read`,
+  except PR Autopilot's, whose jobs are granted only what each needs
+  ([PR Autopilot](#pr-autopilot)).
 - **gitleaks** scans every pull request's tree (`secret-scan`), built from
   source at a pinned version that the Go checksum database verifies. Dependabot
   does not track it.
@@ -1966,5 +2007,12 @@ Before merging anything that touches these areas:
       ship a revision that grants or revokes the difference; a new status move
       for the worker goes in the guard trigger in the same revision.
       `scripts/check_quant_worker_grants.py` runs in CI.
+- [ ] **Touching `.github/workflows/pr-autopilot*.yml`,
+      `.github/pr-autopilot.json` or `scripts/pr_autopilot/`?** The reconciler
+      still runs only `main`'s code and never checks out the pull request, the
+      `agent` job still holds no write credential, and `publish` and `merge`
+      still check the repository, pull request, branch and head SHA before
+      they push or merge. `test_pr_autopilot_workflows.py` and
+      `test_pr_autopilot_guard.py` must still pass.
 - [ ] Run `ruff check server tests`, `PYTHONPATH=. pytest`, `npm run lint`,
       `npm test`.
