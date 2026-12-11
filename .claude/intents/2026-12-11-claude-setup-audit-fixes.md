@@ -73,7 +73,10 @@ at HEAD:
     - the `.agents/plugins/portfolio-agents/agents/*.md` divergence;
     - CI's missing `test_hunter_broker_pg.py` run;
     - the `protect-lockfiles` false positive on reads inside `python -c`.
-  - **Any `.github/workflows/` change**, including adding `check_ui_standards.py` to CI.
+  - **Any `.github/workflows/` change.** None is needed for `check_ui_standards.py`: CI's
+    pytest step collects `tests/tooling/test_ui_standards.py`, whose
+    `test_real_repo_passes_ui_standards` runs the checker on the tree, so
+    `.claude/rules/design-system.md`'s "fails CI" is accurate and stays as it is.
   - Making `check_docs.py` assert that the reference tables are complete.
   - Editing the vendored ECC skills.
   - Re-enabling the Weekly Audit scheduled task.
