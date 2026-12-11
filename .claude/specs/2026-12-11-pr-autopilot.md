@@ -24,7 +24,7 @@ Each R-ID is one observable outcome with a deterministic check. Test files are u
 | R9 | A PR waiting for approval or for the merge label resumes and merges on the next reconcile after the approval or label arrives | T: `::test_approval_arrival_resumes_merge` |
 | R10 | State persists in one ledger comment and round-trips exactly: <ul><li>only a comment by `github-actions[bot]` carrying the marker is trusted, and a forged one is ignored;</li><li>`--` cannot close the JSON block;</li><li>the rendered comment stays under GitHub's 65,536-character limit</li></ul> | T: `test_pr_autopilot_ledger.py` |
 | R11 | The guard refuses: <ul><li>forbidden paths, symlinks, submodules, binary patches and oversize patches;</li><li>in remediation, added lines that skip or disable tests or suppress lint and security findings, unless an equal number is removed;</li></ul> In development, suppression lines are flagged and the PR then needs an approval | T: `test_pr_autopilot_guard.py` |
-| R12 | Publish applies a patch only when the remote branch tip equals the SHA the fix was made for. It pushes fast-forward only, never with force, and the commit carries the `Autopilot-*` trailers | T: `test_pr_autopilot_lifecycle.py::test_publish_refuses_when_branch_moved`, `::test_publish_commit_has_trailers` |
+| R12 | Publish applies a patch only when the remote branch tip equals the SHA the fix was made for. It pushes fast-forward only, never with force, and the commit carries the `Autopilot-*` trailers | T: `test_pr_autopilot_lifecycle.py::test_publish_refuses_when_branch_moved`, `::test_publish_commit_has_trailers_agent_text_cannot_forge`, and the trailer assertions on the pushed commit in `::test_failing_check_is_diagnosed_fixed_pushed_rerun_and_merged` |
 | R13 | End to end, over a real git remote: a deliberately failing check is diagnosed and fixed; the fix is pushed and the check reruns green on the new SHA; the PR is merged. The ledger then records the task id, PR, branch, every SHA, the CI run ids, the classification, the root cause, the files changed, the attempt count, the final CI status and the merge status | T: `test_pr_autopilot_lifecycle.py::test_failing_check_is_diagnosed_fixed_pushed_rerun_and_merged` |
 | R14 | Workflows meet these structural rules: <ul><li>least-privilege `permissions` on every job, with `permissions: {}` at the top;</li><li>no privileged job checks out PR code;</li><li>the agent job has no write scope;</li><li>every `uses:` is pinned to a 40-hex SHA;</li><li>every job is gated on `vars.PR_AUTOPILOT_MODE`;</li><li>the wake relay has `permissions: {}`;</li><li>secrets appear only in the jobs that use them;</li><li>fork PRs are excluded;</li><li>the triggers name the real `CI` workflow</li></ul> | T: `test_pr_autopilot_workflows.py` |
 | R15 | The App JWT is RS256 and verifies against the public key. The installation-token request is scoped to this repository and never asks for `workflows` | T: `test_pr_autopilot_apptoken.py` |
@@ -44,7 +44,7 @@ Each R-ID is one observable outcome with a deterministic check. Test files are u
   - [ ] Backend API (`server/routers/`, `server/services/`, `server/auth/`)
   - [ ] Database Schema (`server/models/`, `server/alembic/versions/`)
   - [ ] Hunter worker (`server/hunter_worker/`) or extension (`extension/hunter/`)
-  - [x] CI/CD & Deploy: three new workflows and a config file. `ci.yml` and `deploy.yml` are unchanged
+  - [x] CI/CD & Deploy: three new workflows and a config file. `ci.yml` is unchanged; `deploy.yml` changes in one place: its release build no longer restores the npm cache (R22)
   - [x] Docs & README (`docs/`, `README.md`)
   - [x] Agent config (`.claude/skills/pr-autopilot/`, `.agents/skills/pr-autopilot/`, `scripts/check_agent_config.py`, `AGENTS.md` one line)
 - **Components**:
@@ -190,7 +190,7 @@ Every R-ID maps to the test or gate that proves it. The `verifier` checks agains
 | R9 | `test_pr_autopilot_decide.py::test_approval_arrival_resumes_merge` | decide file |
 | R10 | `tests/tooling/test_pr_autopilot_ledger.py` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_ledger.py -q` |
 | R11 | `tests/tooling/test_pr_autopilot_guard.py` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_guard.py -q` |
-| R12 | `test_pr_autopilot_lifecycle.py::test_publish_refuses_when_branch_moved`, `::test_publish_commit_has_trailers` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_lifecycle.py -q` |
+| R12 | `test_pr_autopilot_lifecycle.py::test_publish_refuses_when_branch_moved`, `::test_publish_commit_has_trailers_agent_text_cannot_forge`, and the trailer assertions on the pushed commit in `::test_failing_check_is_diagnosed_fixed_pushed_rerun_and_merged` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_lifecycle.py -q` |
 | R13 | `test_pr_autopilot_lifecycle.py::test_failing_check_is_diagnosed_fixed_pushed_rerun_and_merged` | lifecycle file |
 | R14 | `tests/tooling/test_pr_autopilot_workflows.py` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_workflows.py -q` |
 | R15 | `tests/tooling/test_pr_autopilot_apptoken.py` | `PYTHONPATH=. pytest tests/tooling/test_pr_autopilot_apptoken.py -q` |

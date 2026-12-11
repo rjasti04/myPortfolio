@@ -268,6 +268,14 @@ def test_failing_check_is_diagnosed_fixed_pushed_rerun_and_merged(world):
         "DIAGNOSING", "CI_RETRYING", "CI_PASSED", "MERGING", "MERGED"]
     for hop in ledger.history[1:]:
         assert allowed(State(hop["from"]), State(hop["to"]))
+    # The audit trail: task, branch, every SHA with its CI runs, and the remediation's evidence.
+    assert ledger.task_id == "pr-7" and ledger.branch == "feature/mul"
+    runs = {entry["sha"]: {c["run"] for c in entry["ci"]} for entry in ledger.shas}
+    assert runs[head] == {100} and 101 in runs[fix]
+    [remediation] = ledger.remediations
+    assert remediation["root_cause"] == "mul() added its operands instead of multiplying them."
+    assert remediation["classification"] == "application_code_defect"
+    assert remediation["files"] == ["app/calc.py"] and remediation["run_id"] == 900
     [summary] = [c for c in gh.comments[7] if SUMMARY_MARKER in c["body"]]
     assert "merged" in summary["body"] and "Remediation attempts:** 1" in summary["body"]
     assert len(gh.ledger_comments(7)) == 1 and gh.ledger_comments(7)[0]["user"]["login"] == BOT
