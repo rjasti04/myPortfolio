@@ -656,8 +656,9 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   `.antigravityignore` must ignore `.env*` and carve `!.env.example` back out.
 - **Key material and worker credentials.** The same `Read`/`Edit` deny list
   covers `**/*.pem`, `**/*.key`, `**/id_rsa*`, `**/id_ed25519*`,
-  `**/worker.env`, `//etc/hunter-worker/**`, `//etc/quant-worker/**` and
-  `~/.aws/**`. From the shell `protect-bash-writes.py` refuses `*.pem`,
+  `**/id_ecdsa*`, `**/id_dsa*`, `**/worker.env`, `//etc/hunter-worker/**`,
+  `//etc/quant-worker/**`, `~/.aws/**` and `~/.ssh/**`. From the shell
+  `protect-bash-writes.py` refuses `*.pem`,
   `*.key`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*` and `worker.env`
   when the file exists in the tree - `item.key` in a one-liner carries the
   suffix too, so the name alone is not enough - and `/etc/hunter-worker/`,
