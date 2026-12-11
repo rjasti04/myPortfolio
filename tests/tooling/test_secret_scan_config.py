@@ -19,6 +19,7 @@ The planted credential is assembled at run time, as in test_secret_guard.py.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -60,13 +61,44 @@ def allowlist_paths() -> list[re.Pattern[str]]:
 # --- the configuration -----------------------------------------------------------
 
 
+# The rules this config adds to gitleaks' defaults, and the name each one has in
+# .claude/hooks/_secret_patterns.py: the CI scan and the write guards catch the
+# same worker keys (2026-12-11-claude-setup-audit-fixes R4).
+EXTRA_RULES = {
+    "alpaca-api-key-id": "Alpaca API key id",
+    "rapidapi-key": "RapidAPI key",
+    "worker-api-key-assignment": "worker API key assignment",
+}
+
+# A value of each shape, assembled at run time like PLANTED_ID.
+PLANTED_WORKER_KEYS = [
+    ("alpaca-api-key-id", 'ALPACA_ID = "' + "P" + "K" + "TESTFAKE" + "0123456789" + '"'),
+    ("rapidapi-key", 'KEY = "' + "0123456789" + "msh" + "0123456789abcde" + "p1"
+     + "abcdef012345" + "jsn" + "0123456789ab" + '"'),
+    ("worker-api-key-assignment", "NASDAQ_DATA_LINK_API_KEY=" + "Fake0Key1For2Tests3Only"),
+]
+
+
 def test_config_extends_the_default_rules() -> None:
     """Without `useDefault` a config file *replaces* gitleaks' rules with its own,
-    and this one defines none: the scan would pass on anything."""
+    and the three it adds would then be the whole scan."""
     data = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     assert data["extend"]["useDefault"] is True
-    assert "rules" not in data
+    assert {rule["id"] for rule in data.get("rules", [])} == set(EXTRA_RULES)
     assert allowlist_paths(), "the allowlist is empty; the baseline fixtures would fail the job"
+
+
+def test_the_extra_rules_match_the_write_guards() -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_secret_patterns", ROOT / ".claude/hooks/_secret_patterns.py")
+    patterns = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(patterns)
+    names = {name for name, _ in patterns.PATTERNS}
+    assert set(EXTRA_RULES.values()) <= names
+    for rule_id, value in PLANTED_WORKER_KEYS:
+        found = {rule for rule, _, _ in patterns.scan(value)}
+        assert EXTRA_RULES[rule_id] in found, f"the write guards miss {rule_id}"
 
 
 EXEMPT = [
@@ -216,6 +248,36 @@ def test_a_planted_credential_fails_the_scan_without_being_printed(tmp_path: Pat
     assert result.returncode == 1, result.stdout + result.stderr
     assert PLANTED_ID not in result.stdout + result.stderr
     assert PLANTED_SECRET not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("rule_id,line", PLANTED_WORKER_KEYS,
+                         ids=[k[0] for k in PLANTED_WORKER_KEYS])
+def test_a_planted_worker_key_fails_the_scan(rule_id: str, line: str, tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")
+    planted = tmp_path / "server" / "quant_worker"
+    planted.mkdir(parents=True)
+    (planted / "leak.py").write_text(line + "\n", encoding="utf-8")
+    report = tmp_path.parent / f"{tmp_path.name}-report.json"
+    result = subprocess.run(
+        [gitleaks, "dir", ".", "--config", ".gitleaks.toml", "--no-banner", "--redact",
+         "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", str(report)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    findings = json.loads(report.read_text(encoding="utf-8"))
+    assert rule_id in {f["RuleID"] for f in findings}
+
+
+def test_placeholder_worker_keys_pass_the_scan(tmp_path: Path) -> None:
+    gitleaks = binary("GITLEAKS_BIN", "gitleaks")
+    shutil.copy2(CONFIG, tmp_path / ".gitleaks.toml")
+    (tmp_path / "worker.env.example").write_text(
+        "NASDAQ_DATA_LINK_API_KEY=<key>\nQUANT_ALPACA_KEY_ID=<paper key id>\n"
+        "QUANT_ALPACA_SECRET_KEY=changeme\nHUNTER_JOB_SEARCH_API_KEY=\n",
+        encoding="utf-8",
+    )
+    assert scan(gitleaks, tmp_path).returncode == 0
 
 
 def test_an_inline_allow_comment_does_not_clear_a_finding(tmp_path: Path) -> None:

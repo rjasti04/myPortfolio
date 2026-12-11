@@ -33,11 +33,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # main()'s guard, so its failure is kept here and acted on there (20260928-CS3).
 try:
     from _bash_targets import (  # noqa: E402
-        REDIRECTS, _operands, _utility, normalize, parse, segments,
-        strip_heredocs, tokenize,
+        DIR_CHANGERS, REDIRECTS, _search_operands, _utility, next_dir, normalize, parse,
+        rebase, segments, strip_heredocs, tokenize,
     )
     from _shell_rules import (  # noqa: E402
-        glob_mentions, is_secret, live_migration, resolve_all, secret_exposure, secret_glob,
+        glob_mentions, is_key_file, is_outside_secret, is_secret, live_migration, resolve_all,
+        secret_exposure, secret_glob,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -182,12 +183,16 @@ def check_venv_search(command: str, root: Path) -> None:
         return
     # Heredoc bodies are text being written, not commands: once line breaks
     # split segments, a body line reading `find . -name x` looked like a search.
+    cwd: str | None = ""
     for segment in segments(tokenize(strip_heredocs(command))):
         clean = [t for t in segment if t not in REDIRECTS]
         name, args = _utility(clean)
+        if name in DIR_CHANGERS:
+            cwd, _ = next_dir(cwd, name, args)
+            continue
         if name not in SEARCHERS:
             continue
-        operands = _operands(args)
+        operands = _search_operands(name, args)
         if name == "find":
             roots = operands or ["."]
         elif name == "du":
@@ -204,7 +209,7 @@ def check_venv_search(command: str, root: Path) -> None:
             roots = (operands if pattern_given else operands[1:]) or ["."]
 
         for candidate in roots:
-            rel = normalize(candidate, root)
+            rel = normalize(rebase(candidate, cwd), root)
             if rel is not None and rel.rstrip("/") in VENV_REACHABLE:
                 die(
                     f"Error: `{name}` over `{candidate}` descends into server/.venv/ "
@@ -253,10 +258,20 @@ def main() -> int:
     # Secrets: reading one from the shell is as bad as writing it, and the
     # permissions deny list in settings.json only covers Read/Edit/Write. A
     # glob that names one counts too (`cat .e*v`; 20261122-S4).
+    # A *.pem or *.key word counts only when that file exists: `item.key` in a
+    # one-liner has the suffix too (2026-12-11-claude-setup-audit-fixes R3).
     for rel in sorted(mentioned | glob_mentions(command, root)):
-        if is_secret(rel):
+        if is_secret(rel) and (not is_key_file(rel) or (root / rel).is_file()):
             die(
                 f"Error: {rel} holds live credentials and is denied to Read/Edit/Write.",
+                "Reading it through Bash is the same disclosure. Use "
+                "docs/CONFIGURATION.md for what a variable means, or ask the owner.",
+            )
+    # Outside the project: the workers' environment files and ~/.aws.
+    for tok in sorted(mentioned_raw):
+        if is_outside_secret(tok):
+            die(
+                f"Error: {tok} holds live credentials and is denied to Read/Edit/Write.",
                 "Reading it through Bash is the same disclosure. Use "
                 "docs/CONFIGURATION.md for what a variable means, or ask the owner.",
             )
@@ -274,7 +289,8 @@ def main() -> int:
     for rel in sorted(at_risk & immutable):
         die(
             f"Error: Migration {rel} is already tracked by git and immutable.",
-            "Add a new revision instead: server/.venv/bin/alembic revision -m '<change>'.",
+            "Add a new revision instead: "
+            "cd server && PYTHONPATH=.. alembic revision --autogenerate -m '<change>'.",
             "Refer to .claude/skills/alembic-guard/SKILL.md 1 for migration rules.",
         )
 

@@ -189,7 +189,8 @@ def check_reference_table(text: str, rep: Report, src: Path) -> None:
     """
     where = src.relative_to(ROOT).as_posix()
     for line in text.splitlines():
-        row = re.match(r"^\| `((?:docs/)?[A-Z]+\.md)` \| ~([\d,]+) \|", line)
+        # docs/quant-deployments.md and docs/design-system.md are lower-case.
+        row = re.match(r"^\| `((?:docs/)?[A-Za-z][A-Za-z-]*\.md)` \| ~([\d,]+) \|", line)
         if not row:
             continue
         name, claimed_tokens = row.groups()

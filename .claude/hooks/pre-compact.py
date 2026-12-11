@@ -4,7 +4,7 @@
 Registered under PreCompact in .claude/settings.json.
 Captures:
 - Git branch & short status (modified, staged, untracked)
-- Active intent and spec files (.claude/intents/ & .claude/specs/)
+- The intent and spec files this branch changed (.claude/intents/ & .claude/specs/)
 - Current task tier (from transcript if available)
 
 Saves snapshot to .claude/scratch/compact-state.md and prints a plain-text
@@ -86,6 +86,36 @@ def get_latest_file(directory: Path) -> str:
     return files[0].name
 
 
+PLAN_DIRS = (".claude/intents", ".claude/specs")
+DEFAULT_BRANCHES = ("origin/main", "main", "origin/master", "master")
+
+
+def branch_plans(root: Path) -> list[str]:
+    """Intent and spec files this branch changed: committed since it left the
+    default branch, or changed in the working tree.
+
+    The newest file on disk is not the task in progress: most intents are
+    finished work, and their `Status:` lines are free text that often still
+    reads "in implementation". What this branch touched is the evidence.
+    The weekly audit's own output under routine/ is left out.
+    """
+    base = ""
+    for ref in DEFAULT_BRANCHES:
+        base = run_git(root, "merge-base", "HEAD", ref)
+        if base:
+            break
+    changed: set[str] = set()
+    if base:
+        changed.update(run_git(root, "diff", "--name-only", "--no-renames", base, "--",
+                               *PLAN_DIRS).splitlines())
+    changed.update(run_git(root, "ls-files", "--others", "--exclude-standard", "--",
+                           *PLAN_DIRS).splitlines())
+    return sorted(
+        rel for rel in changed
+        if rel.endswith(".md") and "/routine/" not in rel and (root / rel).is_file()
+    )
+
+
 def run_git(root: Path, *args: str) -> str:
     try:
         res = subprocess.run(
@@ -115,8 +145,15 @@ def main() -> int:
 
     tier = find_last_tier(payload.get("transcript_path")) or "Unclassified"
 
-    latest_intent = get_latest_file(root / ".claude" / "intents")
-    latest_spec = get_latest_file(root / ".claude" / "specs")
+    plans = branch_plans(root)
+    if plans:
+        plan_line = "Intent/spec changed on this branch: " + ", ".join(plans)
+    else:
+        plan_line = (
+            "Intent/spec changed on this branch: none (newest on disk: "
+            f"{get_latest_file(root / '.claude' / 'intents')} / "
+            f"{get_latest_file(root / '.claude' / 'specs')}, not necessarily in progress)"
+        )
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -129,8 +166,7 @@ def main() -> int:
         f"- **Timestamp**: `{now_iso}`\n"
         f"- **Git Branch**: `{branch}`\n"
         f"- **Task Tier**: `{tier}`\n"
-        f"- **Latest Intent**: `{latest_intent}`\n"
-        f"- **Latest Spec**: `{latest_spec}`\n\n"
+        f"- **{plan_line}**\n\n"
         f"## Working Tree Status (`git status --short`)\n\n"
         f"```\n{status if status else '(working directory clean)'}\n```\n"
     )
@@ -147,7 +183,7 @@ def main() -> int:
     additional_context = (
         f"pre-compact: Session snapshot saved to .claude/scratch/compact-state.md.\n"
         f"Branch: {branch} | Tier: {tier}\n"
-        f"Active Intent: {latest_intent} | Active Spec: {latest_spec}\n"
+        f"{plan_line}\n"
         f"Working tree status:\n{status_summary}"
     )
 

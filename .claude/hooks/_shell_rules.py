@@ -7,6 +7,7 @@ command before it runs:
     live_migration()    would it migrate a live database?
     secret_exposure()   would it keep or publish a credential-shaped value?
     is_secret()         is this path a file that holds live credentials?
+    is_outside_secret() is this token one outside the project (/etc, ~/.aws)?
 
 They first had an implementation each, and the second one was a regular
 expression over the first word of the command: `timeout 60 alembic upgrade head`,
@@ -24,8 +25,8 @@ import re
 from pathlib import Path
 
 from _bash_targets import (  # noqa: E402 - the hooks directory is put on sys.path by the caller
-    PREFIXES, REDIRECTS, expand, normalize, parse, pattern_words, segments,
-    strip_heredocs, tokenize,
+    KEY_NAMES, KEY_PREFIXES, KEY_SUFFIXES, PREFIXES, REDIRECTS, expand, normalize, parse,
+    pattern_words, segments, strip_heredocs, tokenize,
 )
 from _secret_patterns import is_exempt_path, scan
 
@@ -48,11 +49,46 @@ def is_secret(rel: str) -> bool:
     This and `glob_mentions` are a tripwire for the agent, not a boundary: a
     command that builds the name at run time (a variable, `printf`, `shopt -s
     dotglob`) is not something a reading of its text can follow.
+
+    Key material counts too (2026-12-11-claude-setup-audit-fixes R3): a
+    `*.pem` or `*.key` file, an SSH private key (`id_rsa*` and its kin) and a
+    worker's `worker.env`, the names settings.json denies to Read and Edit.
     """
     name = Path(rel).name
     if name in SECRET_EXEMPT:
         return False
-    return name.startswith(".env")
+    return (name.startswith(".env") or name in KEY_NAMES or name.startswith(KEY_PREFIXES)
+            or (name.endswith(KEY_SUFFIXES) and not name.startswith(".")))
+
+
+def is_key_file(rel: str) -> bool:
+    """Judged by suffix alone, which a word such as `item.key` in a one-liner
+    also has: the shell guard refuses these only when the file exists."""
+    name = Path(rel).name
+    return name.endswith(KEY_SUFFIXES) and not name.startswith(".")
+
+
+# Outside the project, where a repo-relative check never looks: the workers'
+# environment files (`EnvironmentFile=` in both deploy units) and the AWS CLI's
+# credentials, the paths settings.json denies as //etc/... and ~/.aws/**.
+OUTSIDE_SECRET_DIRS = ("/etc/hunter-worker", "/etc/quant-worker")
+AWS_DIRS = ("~/.aws", "$HOME/.aws", "${HOME}/.aws")
+
+
+def is_outside_secret(token: str) -> bool:
+    """Is this raw command token a credential file outside the project?"""
+    tok = token.strip("'\"")
+    # Any `.aws` directory: the mention scan drops `$`, so "$HOME/.aws/x"
+    # arrives as "HOME/.aws/x".
+    if "/.aws/" in tok or tok.endswith("/.aws") or tok in AWS_DIRS:
+        return True
+    if not tok.startswith(("/", "~", "$")):
+        return False
+    if any(tok == d or tok.startswith(d + "/") for d in OUTSIDE_SECRET_DIRS):
+        return True
+    name = Path(tok).name
+    return name not in SECRET_EXEMPT and (name.startswith(".env") or name in KEY_NAMES
+                                          or name.startswith(KEY_PREFIXES))
 
 
 GLOB_CHARS = "*?["

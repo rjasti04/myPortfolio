@@ -41,6 +41,15 @@ TOKENS = [
     ("slack-bot", "Slack token", "xo" + "xb-" + "123456789012-abcdefghijkl"),
     ("anthropic", "Anthropic API key", "sk-" + "ant-" + "api03-" + "A" * 24),
     ("bedrock", "Bedrock API key", "AB" + "SK" + "QmVkcm9ja0FQSUtleS1leGFtcGxl"),
+    ("alpaca-key-id", "Alpaca API key id", "P" + "K" + "TESTFAKE" + "0123456789"),
+    ("rapidapi", "RapidAPI key",
+     "0123456789" + "msh" + "0123456789abcde" + "p1" + "abcdef012345" + "jsn" + "0123456789ab"),
+    ("nasdaq-assignment", "worker API key assignment",
+     "NASDAQ_DATA_LINK_API_KEY=" + "Fake0Key1For2Tests3Only"),
+    ("alpaca-secret-assignment", "worker API key assignment",
+     'QUANT_ALPACA_SECRET_KEY: "' + "Fake0Secret1For2Tests3Only4abcdef" + '"'),
+    ("jsearch-assignment", "worker API key assignment",
+     "HUNTER_JOB_SEARCH_API_KEY = '" + "a1b2c3d4e5f6a7b8c9d0" + "'"),
 ]
 AWS = TOKENS[0][2]
 
@@ -237,6 +246,12 @@ HARMLESS = [
     ("a short token-like word", "ghp_short and xoxb-1 and sk-ant-x\n"),
     ("a public key block", "-----BEGIN PUBLIC KEY-----\n"),
     ("a certificate", "-----BEGIN CERTIFICATE-----\n"),
+    ("an empty worker key", "NASDAQ_DATA_LINK_API_KEY=\n"),
+    ("placeholder worker keys", "QUANT_ALPACA_KEY_ID=<paper key id>\nQUANT_ALPACA_SECRET_KEY=changeme\n"),
+    ("a word-only placeholder", "NASDAQ_DATA_LINK_API_KEY=your-nasdaq-data-link-api-key\n"),
+    ("the settings read of a key",
+     'HUNTER_JOB_SEARCH_API_KEY = SecretStr(_env_text("HUNTER_JOB_SEARCH_API_KEY"))\n'),
+    ("an Alpaca-shaped id inside a longer run", "blob = 'X" + "P" + "K" + "TESTFAKE0123456789X'\n"),
 ]
 
 

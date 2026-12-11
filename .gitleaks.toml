@@ -32,3 +32,29 @@ paths = [
   # Not in CI's checkout; listed so a local `gitleaks dir .` is usable.
   '''^(node_modules|\.venv|server/\.venv|dist)/''',
 ]
+
+# Key shapes gitleaks' defaults do not anchor on, kept in step with
+# .claude/hooks/_secret_patterns.py (tests/tooling/test_secret_scan_config.py
+# holds the two to the same three rules). RE2 has no lookaround, so the borders
+# are \b here, and the hook's "mixes letters and digits" test is an entropy floor.
+[[rules]]
+id = "alpaca-api-key-id"
+description = "Alpaca API key id (Quant paper trading, ADR-035)"
+regex = '''\b(PK[A-Z0-9]{18})\b'''
+secretGroup = 1
+keywords = ["pk"]
+
+[[rules]]
+id = "rapidapi-key"
+description = "RapidAPI key by its msh/jsn shape (Hunter JSearch, ADR-034)"
+regex = '''\b([0-9a-f]{8,12}msh[0-9a-f]{12,18}p1[0-9a-f]{4,14}jsn[0-9a-f]{8,14})\b'''
+secretGroup = 1
+keywords = ["msh"]
+
+[[rules]]
+id = "worker-api-key-assignment"
+description = "A value assigned to a Quant or Hunter worker key variable"
+regex = '''(?:NASDAQ_DATA_LINK_API_KEY|QUANT_ALPACA_(?:KEY_ID|SECRET_KEY)|HUNTER_JOB_SEARCH_API_KEY)["']?\s*[:=]\s*["']?([A-Za-z0-9/+_\-]{16,})'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["nasdaq_data_link_api_key", "quant_alpaca_key_id", "quant_alpaca_secret_key", "hunter_job_search_api_key"]

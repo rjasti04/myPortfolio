@@ -16,7 +16,7 @@ page and CI cannot drift apart silently.
 | `.claude/skills/fastapi-patterns/` | `fastapi-patterns` | Nothing in `.claude/` teaches FastAPI implementation. The `backend-reviewer` agent *audits* a diff; this covers Pydantic v2 schemas, dependency injection, async route design, the service layer, and testing with httpx + pytest — the exact stack in `server/` |
 | `.claude/skills/accessibility/` | `accessibility` | WCAG 2.2 Level AA, framework-agnostic. Accessibility is a stated top-three priority in `AGENTS.md` and had no skill at all. ECC's other a11y skill, `frontend-a11y`, is React-specific and was rejected |
 | `.claude/skills/context-budget/` | `context-budget` | `.claude/rules/navigation.md` budgets context per *file*. This budgets it per loaded *component* — agents, skills, rules, MCP servers — which is the axis that moves when configuration changes |
-| `.claude/ecc/install-state.json` | — | ECC's own manifest. It is what makes the install reversible: uninstall removes only the paths recorded in it |
+| `.claude/ecc/install-state.json` | — | ECC's own manifest. It is what makes the install reversible: uninstall removes only the paths recorded in it. Its `copy-file` operations also carry each vendored `SKILL.md`'s `contentSha256`, which `check_agent_config.py` holds the files to |
 
 All three are single self-contained `SKILL.md` files with no external tooling, MCP server
 or `~/.claude/` dependency. They load **on demand**: only their `description` line is
@@ -61,9 +61,17 @@ side a directory belongs to. Two mechanisms supply that instead.
 - **The project protects itself from ECC.** `check_vendored_ecc()` in
   `scripts/check_agent_config.py` closes the set of skill directories, requires each
   vendored one to keep the `origin: ECC` frontmatter marker the installer wrote, and
-  requires every configured hook to run a script from `.claude/hooks/`. A fourth ECC
-  skill, a hand-edited vendored file, or a third-party hook under a valid event name is a
-  CI failure. `tests/tooling/test_agent_config_check.py` pins all four cases.
+  requires every configured hook to run a script from `.claude/hooks/`. Its
+  `check_ecc_digests()` then requires a `copy-file` operation in install-state.json for
+  every vendored skill, and the skill's `SKILL.md` to hash (sha256) to that operation's
+  `contentSha256` - on the raw bytes or after CRLF→LF normalisation, so a Windows
+  `autocrlf` clone passes. A fourth ECC skill, a vendored skill missing from the
+  install-state, a hand-edited vendored file (marker kept or not), or a third-party hook
+  under a valid event name is a CI failure. `tests/tooling/test_agent_config_check.py`
+  pins each: the unlisted skill and the lost marker, untouched skills passing, a hand
+  edit refused despite its marker, a CRLF checkout still matching, an unrecorded skill
+  refused, the repository's real install-state matching the vendored files, and the
+  foreign hook.
 
 **Never hand-edit a vendored `SKILL.md`.** The installer compares content digests, so a
 local edit either blocks the next upgrade or is silently replaced.

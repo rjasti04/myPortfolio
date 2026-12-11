@@ -17,9 +17,13 @@ Routes are registered two ways, and grepping for only the first misses every
 one registered the second way:
 
 ```bash
-grep -rn --exclude-dir=.venv -E '@router\.(get|post|put|patch|delete)' server/routes
+grep -rn --exclude-dir=.venv --include='*.py' -E '[a-z_]*router\.(get|post|put|patch|delete)\(' server/routes
 grep -rn --exclude-dir=.venv 'add_api_route' server/routes
 ```
+
+The first recipe has no leading `@` on purpose: routers are named `router`,
+`admin_router`, `app_router` and `callback_router`, and the public analytics
+twins are wrapped as `@_public(app_router.get(...))`.
 
 `session_routes.py`, `system_routes.py` and `event_routes.py` use
 `router.add_api_route(...)`, so their handlers - and the dependencies that guard
@@ -30,7 +34,7 @@ them - live in `server/controllers/`, not next to the route.
 | Tier | Dependency | Guards |
 | :--- | :--- | :--- |
 | Account | `get_current_user` (`server/auth/dependencies.py`) | Anything reading or writing a user's own data |
-| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`), and every `/hunter` route on `hunter_routes.router` and the other Hunter routers (`require_superuser` on each router), except the two OAuth callbacks on `callback_router` (see below) |
+| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`); every `/hunter` route on `hunter_routes.router` and the other Hunter routers (`require_superuser` on each router), except the two OAuth callbacks on `callback_router` (see below); and every `/quant` route (`server/routes/quant_routes.py:84`: `quant_enabled` then `require_admin` on the router), where activating a deployment also takes a step-up (`require_step_up("quant_activate", gate=require_admin)`, `:197`) |
 | Session capability | `require_session_access` (`server/auth/session_token.py`) | `PATCH /sessions/{id}/heartbeat`, `PATCH /sessions/{id}/end`, `GET /sessions/{id}`, `/events*` - an HMAC token issued once at session creation, because these exist to track anonymous visitors and cannot require a login |
 
 A new endpoint that touches user or session state must sit in one of these three.
@@ -47,7 +51,15 @@ is the exact bug `require_session_access` was introduced to close.
   `/register`, `/verify-email`, `/resend-verification`, `/login`, `/refresh`,
   `/2fa/verify`, `/magic-link/request`, `/magic-link/verify`, `/forgot-password`,
   `/reset-password`.
-- `POST /contact`.
+- `POST /contact` (`server/routes/contact_routes.py`), the visitor contact form,
+  bounded by its own hourly limit (`CONTACT_RATE_LIMIT_PER_HOUR`,
+  `server/middlewares/rate_limit.py`).
+- The public analytics twins on `app_router`, `GET /analytics/app/*`
+  (`server/routes/analytics_routes.py`): the overview, funnel, locations and llm
+  aggregates the admin page serves under `require_superuser`, answered from a
+  one-minute cache. They return aggregates only; `ip-activity` and `errors` have
+  no public twin, and a change that adds one, or adds an address or a path to a
+  twin's payload, does not belong on this router.
 - `GET /theme` (`server/routes/theme_routes.py`, ADR-033): the site's default
   theme, read-only and non-sensitive, needed before a visitor could sign in. The
   writes are `PUT`/`DELETE /admin/theme`, admin-only; a change that adds a write, or user data, to the `GET`
@@ -90,6 +102,12 @@ minimum enforced by `server/config/settings.py`.
 
 ## 5. Security Checklist
 - [ ] No hardcoded passwords, tokens, or private keys.
-- [ ] No third-party network egress added (only `formsubmit.co` contact form fallback is allowed).
+- [ ] No third-party origin added to the SPA (ADR-016): the browser loads nothing from
+      another origin, and the contact form's `formsubmit.co` fallback is its one
+      sanctioned egress. The server's own outbound hosts are a separate, listed set:
+      Amazon Bedrock, `api.pwnedpasswords.com` (HIBP), `get.geojs.io` (behind
+      `IP_GEOLOCATION_ENABLED`) and the Kafka brokers, plus each worker's hosts in
+      `.claude/rules/hunter-worker.md` and `.claude/rules/quant-worker.md`. A new
+      server-side host is a reviewed change to that list, not a silent addition.
 - [ ] No request schema accepts a model id, a system prompt or an inference setting from the client (ADR-023). `test_chat_request_carries_nothing_the_server_owns` pins the chat request's fields and roles.
 - [ ] Python ruff lint passes: `ruff check server tests`.

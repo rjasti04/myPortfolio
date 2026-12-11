@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """PostToolUse hook running targeted linter checks on modified files.
 
-When a Python file in server/ or tests/ is edited, runs `ruff check`.
+When a Python file in server/, tests/ or scripts/ is edited, runs `ruff check`.
 When a JavaScript file in frontend/ or scripts/ is edited, runs `eslint`.
+
+Each linter is the project's own copy first (node_modules/.bin/eslint,
+server/.venv/bin/ruff) and one on PATH only as a fallback. A global ESLint can be
+a different major version from the one package.json pins, and then this hook and
+`npm run lint` disagree about the same file.
 
 Exit 2 returns the linter output to the model so issues can be fixed immediately.
 Exit 0 allows the turn to continue cleanly.
@@ -16,6 +21,14 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+def resolve_tool(name: str, root: Path, local_rel: str) -> str | None:
+    """The project-local binary if it exists, else the one on PATH, else None."""
+    local = root / local_rel
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    return shutil.which(name)
 
 
 def main() -> int:
@@ -50,9 +63,7 @@ def main() -> int:
 
     # Python linting
     if rel.endswith(".py") and (rel.startswith("server/") or rel.startswith("tests/") or rel.startswith("scripts/")):
-        ruff_bin = shutil.which("ruff")
-        if not ruff_bin and (root / "server/.venv/bin/ruff").exists():
-            ruff_bin = str(root / "server/.venv/bin/ruff")
+        ruff_bin = resolve_tool("ruff", root, "server/.venv/bin/ruff")
         if ruff_bin:
             cmd = [ruff_bin, "check", rel]
             res = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
@@ -63,9 +74,7 @@ def main() -> int:
 
     # JavaScript linting
     elif rel.endswith(".js") and (rel.startswith("frontend/") or rel.startswith("scripts/")):
-        eslint_bin = shutil.which("eslint")
-        if not eslint_bin and (root / "node_modules/.bin/eslint").exists():
-            eslint_bin = str(root / "node_modules/.bin/eslint")
+        eslint_bin = resolve_tool("eslint", root, "node_modules/.bin/eslint")
         if eslint_bin:
             cmd = [eslint_bin, "--no-ignore", rel]
             res = subprocess.run(cmd, cwd=root, capture_output=True, text=True)

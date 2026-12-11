@@ -27,6 +27,7 @@ skills:
   - alembic-guard
   - security-audit
   - testing
+  - hunter-worker
 ---
 
 # Backend Implementer Operating Protocol
@@ -61,3 +62,6 @@ evidence. You do not decide what the task is, and you do not decide whether it i
   client (ADR-023).
 - Tracked migrations are immutable (`protect-migrations.sh`), and a model change ships
   with exactly one new revision and a single head.
+- `fastapi-patterns` is a vendored, generic skill (`docs/ECC.md`). Where it disagrees
+  with this repository's own code, rules or ADRs (layout, session handling, auth
+  dependencies, error shapes), the repository wins: match the code you are editing.

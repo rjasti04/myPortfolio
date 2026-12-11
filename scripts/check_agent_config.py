@@ -8,6 +8,7 @@ the vendored-ECC boundary comply with repository standards.
 """
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -48,6 +49,7 @@ PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
     "intent-planner", "kafka-stream", "security-audit", "testing", "review",
     "verify", "tier-trivial", "tier-small", "tier-complex", "systematic-debugging",
+    "weekly-audit",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill
@@ -656,6 +658,7 @@ def check_rules(errors):
         "python-async.md",
         "design-system.md",
         "orchestration.md",
+        "quant-worker.md",
     ]
     for name in expected_rules:
         rule_file = rules_dir / name
@@ -732,9 +735,11 @@ def check_vendored_ecc(errors):
             )
         else:
             try:
-                json.loads(state_file.read_text(encoding="utf-8"))
+                state = json.loads(state_file.read_text(encoding="utf-8"))
             except Exception as e:
                 errors.append(f"{state_file} is invalid JSON: {e}")
+            else:
+                check_ecc_digests(state, installed, errors)
     elif state_file.exists():
         errors.append(
             f"{state_file} exists but no vendored ECC skill does. Run "
@@ -761,6 +766,55 @@ def check_vendored_ecc(errors):
                             f".claude/hooks/: {cmd[:60]!r}. Hooks in this repo are "
                             "project-owned; ECC hooks are deliberately not installed."
                         )
+
+
+def _ecc_relative(destination):
+    """The install-state's absolute destinationPath, as a path under .claude/.
+
+    The installer recorded the machine it ran on (`/home/user/myPortfolio/.claude/...`),
+    so only the part after the last `/.claude/` names the file in this checkout.
+    """
+    marker = "/.claude/"
+    text = str(destination).replace("\\", "/")
+    return text.rsplit(marker, 1)[1] if marker in text else None
+
+
+def check_ecc_digests(state, installed, errors):
+    """Each vendored file still has the bytes the installer wrote.
+
+    The `origin: ECC` marker only catches an edit that removes it. ECC's upgrade
+    path compares `contentSha256` to decide whether a file is still its own, so
+    any hand edit, marker kept or not, strands the skill. A CRLF checkout is
+    compared after normalising line endings, so a Windows clone does not fail.
+    """
+    recorded = {}
+    for op in state.get("operations", []):
+        if not isinstance(op, dict) or op.get("kind") != "copy-file":
+            continue
+        rel = _ecc_relative(op.get("destinationPath", ""))
+        if rel:
+            recorded[rel] = op.get("contentSha256")
+
+    for name in installed:
+        rel = f"skills/{name}/SKILL.md"
+        expected = recorded.get(rel)
+        if not expected:
+            errors.append(
+                f".claude/ecc/install-state.json records no copy-file operation for "
+                f".claude/{rel}; reinstall it with ecc-universal rather than copying it."
+            )
+            continue
+        path = ROOT / ".claude" / rel
+        if not path.is_file():
+            continue  # check_vendored_ecc already reported the missing file.
+        data = path.read_bytes()
+        digests = {hashlib.sha256(data).hexdigest(), hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()}
+        if expected not in digests:
+            errors.append(
+                f"Vendored ECC skill .claude/{rel} no longer matches the contentSha256 in "
+                ".claude/ecc/install-state.json: it was edited by hand. Revert it, or "
+                "upgrade through the installer (docs/ECC.md)."
+            )
 
 
 PERMITTED_PROJECT_PLUGINS = {

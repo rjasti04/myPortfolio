@@ -107,10 +107,23 @@ python3 scripts/check_ui_standards.py
 # 3. Hash & Documentation Drift Checks (if docs, CSS, HTML, or JS modules modified)
 python3 scripts/check_csp_hashes.py
 python3 scripts/check_docs.py --show-tokens
+
+# 4. Generated copies (if content/resume.json, the resume generator or its outputs,
+#    or the backdrop and its traces modified)
+python3 scripts/generate_resume.py --check
+python3 scripts/check_backdrop_traces.py
+
+# 5. Agent configuration (if .claude/ or .agents/ modified)
+python3 scripts/check_agent_config.py
+PYTHONPATH=. pytest tests/tooling
 ```
 
-Agent configuration (`.claude/`, `.agents/`) adds `python3 scripts/check_agent_config.py`
-and the tooling tests: `PYTHONPATH=. pytest tests/tooling`.
+A model, migration or worker-grant change adds the Database gate from the `testing`
+skill §2: `alembic check`, `python3 scripts/check_hunter_worker_grants.py` and
+`python3 scripts/check_quant_worker_grants.py`. All three need a live Postgres with
+migrations applied and both worker roles created, and the read-only Bash guard does
+not let you run the grant scripts. Report them as not run, with that reason; CI runs
+them.
 
 ## Verification Report
 

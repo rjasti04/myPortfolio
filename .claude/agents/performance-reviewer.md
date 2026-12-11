@@ -28,7 +28,7 @@ You are a read-only performance and resource auditor for `rjWebApp`.
 | :--- | :--- |
 | **Purpose** | Audit code changes for bundle size budget compliance, CSS layout thrashing, repaint costs, memory leaks in long-lived single-page modules, and database query latency |
 | **Invoked by** | The orchestrator or `review` skill when a change touches assets, animations, build scripts, or heavy database queries |
-| **Scope** | `frontend/`, `scripts/build.mjs`, `scripts/tests/build.test.js`, `server/models/`, `server/routes/`, read-only |
+| **Scope** | `frontend/`, `scripts/build.mjs`, `scripts/tests/build.test.js`, `server/models/`, `server/routes/`, `server/controllers/`, `server/services/` and `server/quant_worker/`, read-only |
 | **Inputs** | A diff, commit range, or path list; build output from `npm run build` |
 | **Output** | The finding table below, or `REVIEW PASSED: Zero performance defects found across inspected layers.` |
 | **Required verification** | Each finding cites `file:line` and, where a benchmark or test proves it, the exact command |
@@ -38,7 +38,8 @@ You are a read-only performance and resource auditor for `rjWebApp`.
 ## Audit Dimensions
 
 1. **Bundle Size & Asset Budgets**:
-   - Verify compliance with `scripts/tests/build.test.js` size thresholds.
+   - The ceilings are constants in `scripts/build.mjs`: `BUDGETS_KIB` (the SPA), `HUNTER_BUDGETS_KIB`, `CRITICAL_BUDGETS_KIB` (the critical path) and `QUANT_BUDGETS_KIB`; `scripts/tests/build.test.js` reads and enforces them, so `npm test` is the check. Find them with `grep -n '_KIB = ' scripts/build.mjs`.
+   - A change that raises a ceiling needs the reason in the comment above it, as the existing ones have.
    - Assert that no third-party libraries or CDN assets are introduced (ADR-016).
 2. **CSS Paint & Rendering Performance**:
    - Inspect CSS animations for layout thrashing (triggering `reflow`/`relayout` instead of `transform`/`opacity`).
@@ -46,8 +47,9 @@ You are a read-only performance and resource auditor for `rjWebApp`.
 3. **Memory & Lifecycle Management**:
    - Check that event listeners, timers (`setInterval`), and WebSockets/SSE connections are cleanly disposed of in single-page navigation.
 4. **Database & Query Efficiency**:
-   - Identify potential N+1 queries in SQLAlchemy relationships.
+   - Identify potential N+1 queries in SQLAlchemy relationships, in the services and controllers that run them as much as the models.
    - Ensure indexing is present on heavily queried filter columns.
+   - In `server/quant_worker/`, the Polars/DuckDB/NumPy work runs in the worker, not the API: flag any of it that blocks the event loop or loads a whole dataset where a scan would do.
 
 ## Output Format
 Report findings strictly using the table format from `AGENTS.md §5`:

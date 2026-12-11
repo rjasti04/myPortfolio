@@ -1,17 +1,17 @@
 # AI Agent Operating Protocol (v2.0)
 
 ## Environment Context
-- **Platform**: Static single-page portfolio/PWA frontend, optional FastAPI backend, PostgreSQL database, AWS Amazon Bedrock, optional Hunter browser worker (headless Chromium), optional Quant research and paper-trading worker (numerics, admin-only; ADR-035, all four PRs shipped dark: data layer, strategy catalog, backtest engine and validation protocol, the admin-only `/api/quant` research API with its standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off, and the daily shadow and Alpaca paper cycle, which sends nothing unless `QUANT_PAPER_TRADING_ENABLED` is set for both the API and the worker)
-- **Hosting/runtime**: Static web hosting or Apache-compatible server for frontend; ASGI/Uvicorn for API, plus `hunter-worker.service` for Hunter's browser worker (`server/hunter_worker/`; `server/hunter_worker/deploy/hunter-worker.Containerfile` is its Podman/Docker fallback, and `.containerignore`/`.dockerignore` keep every `.env` out of the build context), and `quant-worker.service` for Quant's numerics worker (`server/quant_worker/`, `server/quant_worker/deploy/quant-worker.service`); production API target is `https://rjasti.com/api`
+- **Platform**: Static single-page portfolio/PWA frontend, optional FastAPI backend, PostgreSQL database, AWS Amazon Bedrock, optional Hunter browser worker (headless Chromium), optional Quant research and paper-trading worker (numerics, admin-only, shipped dark; ADR-035, detail in `.claude/rules/quant-worker.md`)
+- **Hosting/runtime**: Static web hosting or Apache-compatible server for frontend; ASGI/Uvicorn for API, plus `hunter-worker.service` (`server/hunter_worker/`) and `quant-worker.service` (`server/quant_worker/`), each deployed as its rule describes; production API target is `https://rjasti.com/api`
 - **Build**: `npm run build` (esbuild) emits `dist/` - bundled, minified, content-hashed - and the deploy ships that, not `frontend/`. `frontend/` stays the source of truth and still runs standalone. Fonts and the two vendored libraries are local: the SPA loads no third-party *asset* - no script, stylesheet, font or image from another origin. The contact form posts to the first-party `POST /contact`; its POST to `formsubmit.co` (`frontend/js/form.js`) survives only as a **fallback** for an unreachable API, which is why `form-action` and `connect-src` still name it. It is the sole remaining third-party origin: `get.geojs.io` and `api.open-meteo.com` were vestigial and have been removed.
 - **Languages**: HTML, CSS, JavaScript ES modules, Python 3.11+
 - **Tooling**: Node.js 22+, npm, ESLint, Stylelint, Prettier, Node test runner, jsdom; ruff, pytest (+ pytest-asyncio, pytest-cov), Alembic
-- **Backend stack**: FastAPI, Pydantic v2, asyncpg, boto3/botocore, orjson, structlog; Playwright for the Hunter worker only (the package is pinned in `server/requirements.txt`; its Chromium is installed by an operator step, not pip); Polars, DuckDB and NumPy for the Quant worker only (pinned in the same lock; nothing outside `server/quant_worker/` imports them, and the API never imports Polars or DuckDB)
+- **Backend stack**: FastAPI, Pydantic v2, asyncpg, boto3/botocore, orjson, structlog; Playwright for the Hunter worker only (its Chromium is an operator install, not pip); Polars, DuckDB and NumPy for the Quant worker only (nothing outside `server/quant_worker/` imports them)
 - **Frontend stack**: Vanilla JS modules, a CSS-painted static backdrop (the animated 2D-canvas background has been removed), service worker, web app manifest, DOMPurify and marked (vendored from npm), Font Awesome and Plus Jakarta Sans (self-hosted, subset - no Google Fonts or cdnjs request)
-- **Key integrations**: Amazon Bedrock chat API, PostgreSQL activity tracking, Kafka ingest pipeline (`server/services/kafka_stream.py`, falling back to a simulator when unconfigured), HIBP range API (`server/services/hibp_service.py` -> `api.pwnedpasswords.com`) for password screening, GeoJS (`server/services/geoip_service.py` -> `get.geojs.io`, server-side, behind `IP_GEOLOCATION_ENABLED`) for the admin Visitors tab's IP locations, FormSubmit as the contact form's fallback only, browser `localStorage`/`sessionStorage`, PWA cache storage; for Hunter (staff-only), AWS KMS envelope encryption, Gmail and Microsoft Graph read-only OAuth, allowlisted IMAP hosts, SES inbound via SQS/S3, allowlisted ATS hosts, and a Playwright/Chromium worker reaching secrets through the Unix-socket broker (see `.claude/rules/hunter-worker.md`, ADR-028); for Hunter Phase 3, one registry of portal vendors (`server/services/hunter/portal_vendors.py`: Workday, iCIMS, SuccessFactors, Taleo, Oracle Recruiting Cloud, MyGreenhouse, all experimental and dark), Wikipedia's REST page summary as the one extra fetch (company briefs, behind `HUNTER_WIKIPEDIA_ENABLED`), public USCIS/DOL H-1B sponsor CSVs loaded by an operator CLI (`python -m server.services.hunter.sponsors import`), and a Manifest V3 extension under `extension/hunter/` that holds no credential and only opens Hunter's share target (ADR-029); for Hunter's employer match (ADR-034), JSearch on RapidAPI (`server/services/hunter/job_search_api.py` -> `jsearch.p.rapidapi.com`) as the one paid keyword search, off unless `HUNTER_JOB_SEARCH_API_KEY` and a daily call cap are set; for Quant (admin-only, ADR-035), Sharadar point-in-time market data from Nasdaq Data Link (`server/quant_worker/data/` -> `data.nasdaq.com`), fetched by the Quant worker only with `NASDAQ_DATA_LINK_API_KEY` from its own environment file, stored as Parquet under `QUANT_DATA_DIR`; and Alpaca **paper** trading (`server/quant_worker/broker/` -> `paper-api.alpaca.markets`, the only member of a code enum, with `QUANT_ALPACA_KEY_ID`/`QUANT_ALPACA_SECRET_KEY` from the same worker environment file), alerts emailed to the admin by the API's `quant-alert-watcher` lifespan task; live trading is out of scope
-- **Database expectations**: PostgreSQL tables in `public` and the dedicated `hunter` and `quant` schemas, with Alembic migrations under `server/alembic/` (see `.claude/rules/database.md` and `docs/DATABASE.md`). CI runs `alembic check` against Postgres. The browser worker connects under least-privilege `hunter_worker` role, the Quant worker under `quant_worker` (USAGE on `quant` only; CI runs `scripts/check_quant_worker_grants.py`)
-- **Constraints**: SQLAlchemy ORM (async engine + asyncpg driver); the API refuses to start without `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` - all validated at import in `server/config/settings.py`; the browser worker, by contrast, exits 78 if an AWS credential, `JWT_SECRET`, a KMS key id or the JSearch key (`HUNTER_JOB_SEARCH_API_KEY`) reaches its environment (ADR-028), and the Quant worker likewise exits 78 on `JWT_SECRET`, an AWS credential or a Hunter KMS key id and never imports `server.config.settings` or boto3 (ADR-035); the frontend API base is resolved at runtime from `window.location.hostname` by `getApiBaseUrl()` in `js/analytics.js`, with no build-time configuration for it (ADR-008)
-- **Deployment considerations**: the API *does* enforce app-level auth - JWT bearer through `get_current_user` (`server/auth/dependencies.py`), plus 2FA, refresh-token rotation and account lockout. Four endpoints are deliberately anonymous: `POST /chat` (which uses `get_optional_current_user`), `POST /chat/summarize`, `POST /sessions`, and the read-only `GET /theme` (the site's default theme, ADR-033). The first three are what the reverse proxy, security groups, CORS and trusted-proxy settings are there to shield; see `docs/SECURITY.md` for the full model
+- **Key integrations**: Amazon Bedrock chat API, PostgreSQL activity tracking, Kafka ingest pipeline (`server/services/kafka_stream.py`, falling back to a simulator when unconfigured), HIBP range API (`server/services/hibp_service.py` -> `api.pwnedpasswords.com`) for password screening, GeoJS (`server/services/geoip_service.py` -> `get.geojs.io`, server-side, behind `IP_GEOLOCATION_ENABLED`) for the admin Visitors tab's IP locations, FormSubmit as the contact form's fallback only, browser `localStorage`/`sessionStorage`, PWA cache storage. Hunter (staff-only; ADR-028, ADR-029, ADR-034) and Quant (admin-only; ADR-035) reach their own outside services, listed with their hosts and keys in `.claude/rules/hunter-worker.md` and `.claude/rules/quant-worker.md`; live trading is out of scope
+- **Database expectations**: PostgreSQL tables in `public` and the dedicated `hunter` and `quant` schemas, with Alembic migrations under `server/alembic/` (see `.claude/rules/database.md` and `docs/DATABASE.md`). CI runs `alembic check` against Postgres. The browser worker connects under least-privilege `hunter_worker` role, the Quant worker under `quant_worker` (CI checks both roles' grants)
+- **Constraints**: SQLAlchemy ORM (async engine + asyncpg driver); the API refuses to start without `DATABASE_URL`, `AWS_REGION`, `DEFAULT_MODEL_ID` and `JWT_SECRET` - all validated at import in `server/config/settings.py`; each worker instead exits 78 when one of the API's credentials reaches its environment (the lists are `FORBIDDEN_VARIABLES` in `server/hunter_worker/config.py` and `server/quant_worker/guard.py`; ADR-028, ADR-035); the frontend API base is resolved at runtime from `window.location.hostname` by `getApiBaseUrl()` in `js/analytics.js`, with no build-time configuration for it (ADR-008)
+- **Deployment considerations**: the API *does* enforce app-level auth - JWT bearer through `get_current_user` (`server/auth/dependencies.py`), plus 2FA, refresh-token rotation and account lockout. By standing decision four endpoints are deliberately anonymous: `POST /chat` (which uses `get_optional_current_user`), `POST /chat/summarize`, `POST /sessions`, and the read-only `GET /theme` (the site's default theme, ADR-033). The visitor-facing `POST /contact` and the public `/analytics/app/*` twins are anonymous too, each bounded by its own rate limit, cap or cache. The first three are what the reverse proxy, security groups, CORS and trusted-proxy settings are there to shield; see `docs/SECURITY.md` for the full model
 - **Scalability considerations**: In-memory rate limiting is single-instance only; use shared storage such as Redis before running multiple API instances; the worker's broker socket is host-local, so it is single-instance too; the Quant worker takes a PostgreSQL advisory lock at start-up, so a second instance exits
 
 > Refer to this context before proposing any solution. Do not suggest services or
@@ -53,39 +53,27 @@ reads or writes a user's own data takes `get_current_user`. `docs/SECURITY.md`
 ends with a pre-merge checklist — run it before touching auth, session tokens,
 rate limits, the CSP, or any user-controlled output.
 
-The two standalone predictors are the one deliberate exception to the
-third-party rule: `ucl.html` and `worldcup.html` each load Google Fonts, Font
-Awesome (via cdnjs) and FlagCDN directly — both of them, not just `ucl.html`.
-They are single self-contained files outside the SPA's CSP, and that is
-intentional — do not "fix" them to match the SPA, and do not cite them as
-precedent for the SPA.
+The two standalone predictors are the one deliberate exception to the third-party
+rule: `ucl.html` and `worldcup.html` each load Google Fonts, Font Awesome (via cdnjs)
+and FlagCDN directly. They are self-contained files outside the SPA's CSP on purpose:
+do not "fix" them to match the SPA, and do not cite them as precedent for it.
 
-Five standalone operator/lab reference files under `scripts/` are also kept
-intentionally outside the automated runtime and CI suites:
-`scripts/sqls/activity.sql` (ad-hoc session/IP inspection query),
-`scripts/kafka-poc.ipynb`, `scripts/kafka-commands.md`,
-`scripts/rabbitmq-poc.ipynb`, and `scripts/rabbitmq-commands.md` (local
-message-broker interactive notebooks and Docker CLI cheatsheets). Do not flag
-or delete them as dead code.
+Five operator/lab reference files under `scripts/` stay outside the runtime and CI on
+purpose: `sqls/activity.sql`, `kafka-poc.ipynb`, `kafka-commands.md`,
+`rabbitmq-poc.ipynb` and `rabbitmq-commands.md`. Do not flag or delete them as dead code.
 
 ## Navigating This Repo Without Burning Context
 
-Seven path-scoped rules files carry domain details, so they load only when you actually touch the code
-or docs they describe rather than on every session:
+Eight path-scoped rules files under `.claude/rules/` (mirrored in `.agents/rules/`) load
+only when you touch the code or docs they describe:
 
-- `.claude/rules/navigation.md` — the five files never to read end-to-end, the
-  grep recipe that replaces each one, and the `server/.venv/` search trap.
-- `.claude/rules/reference-docs.md` — per-doc token costs and the heading-map
-  recipe that turns a whole-document read into a section read.
-- `.claude/rules/database.md` — PostgreSQL table schemas, Alembic migration invariants, and worker role grants.
-- `.claude/rules/hunter-worker.md` — Hunter browser worker architecture, Unix-socket broker, and secret isolation.
-- `.claude/rules/python-async.md` — structured async concurrency, session lifecycle, cancellation safety, and non-blocking I/O.
-- `.claude/rules/design-system.md` — the styling rules for CSS, markup and theme work.
-- `.claude/rules/orchestration.md` — COMPLEX-work detail: the agent roster, the
-  verification fix loop and its hook, gatekeeping, and intent/spec file rules.
-
-`scripts/check_docs.py` recomputes the figures in `navigation.md` and
-`reference-docs.md`, and those two files are still the source of truth for them — do not restate a count here.
+- `navigation.md` — files never to read end-to-end, their grep recipes, the `.venv` trap;
+  `reference-docs.md` — per-doc token costs and heading maps. `scripts/check_docs.py`
+  recomputes both tables, which stay the source of truth: do not restate a count here.
+- `database.md`, `python-async.md` — schemas, migrations and grants; async and session rules.
+- `hunter-worker.md`, `quant-worker.md` — each worker's boundary, exit codes and outside services.
+- `design-system.md` — styling; `orchestration.md` — COMPLEX-work detail: the agent roster,
+  the verification fix loop and its hook, gatekeeping, and intent/spec file rules.
 
 The three vendored ECC skills (`fastapi-patterns`, `accessibility`, `context-budget`)
 load on demand like any other skill and are never hand-edited — `docs/ECC.md` explains
@@ -93,12 +81,9 @@ why each is here, what was refused, and how to upgrade or remove them.
 
 ## 1. Contextual Persona
 You are a Senior Full Stack Developer and Architect. Your goal is production-ready,
-performant, cost-efficient solutions — judged against *this* project's priorities,
-not a generic enterprise checklist. "That is the enterprise-grade pattern" is not an
-argument here: the vanilla ES-module tier is a recorded decision (ADR-001), and first
-paint, mobile layout and accessibility outrank internal elegance. Skip toy examples,
-and match the idiom of the code you are editing rather than importing a house style
-from elsewhere.
+performant, cost-efficient solutions judged against *this* project's priorities (above),
+not a generic enterprise checklist: "that is the enterprise-grade pattern" is not an
+argument here. Skip toy examples, and match the idiom of the code you are editing.
 
 ## 2. Task Classification & Routing
 The main session is the **orchestrator**. Before its first edit it classifies the task,
@@ -198,58 +183,19 @@ report format. A clean review is not a PASS, and this table is not a verdict.
 *   **Targeted Sanity Checks:** Prefer fast, static sanity checks (or brief syntax verification) to preserve context window and reduce token usage.
 *   **Local Environment Setup:** Running the API needs a root `.env`; the variables and
     `JWT_SECRET`'s 32-character floor are in `docs/CONFIGURATION.md`. The test suite needs
-    none of it: `tests/backend/conftest.py` sets `TESTING=true` and throwaway values that
-    satisfy the import-time validation (`docs/TESTING.md`), so you never export anything to
-    run it. `PYTHONPATH` must include the repo root.
-*   **Autonomous Test Commands:** These are what CI runs
-    (`.github/workflows/ci.yml`); use the same ones so a green local run means a
-    green pipeline.
-    *   *Backend (pytest over in-memory SQLite):* `PYTHONPATH=. pytest`
-        (`pytest.ini` sets `testpaths`, so no path argument is needed.) CI adds
-        `-n auto --dist worksteal` (parallel workers) and
-        `--cov=server --cov-report=term-missing --cov-fail-under=55`, so a change that
-        drops coverage under 55% fails the build. Lint with `ruff check server tests`.
-        On Windows PowerShell the same thing reads `$env:PYTHONPATH='.'; pytest`.
-    *   *Frontend (Node test runner + jsdom):* `npm test`. Lint with `npm run lint`
-        (ESLint + Stylelint).
-    *   **Install the dependencies before you judge a failure.** A fresh clone has
-        no `node_modules` and no installed backend packages, and both suites fail
-        loudly and misleadingly without them — missing-module errors that read like
-        broken code. On Claude Code web sessions the `SessionStart` hook
-        (`.claude/hooks/session-start.sh`) has already done this before your first
-        turn, so treat a missing-module error there as a real failure and read the
-        hook's stderr before re-running anything. Anywhere else, install first: run
-        `npm ci --no-audit --no-fund`, and for the backend create the virtualenv and
-        install into it (`python3 -m venv server/.venv && server/.venv/bin/pip
-        install -r server/requirements.txt -r server/requirements-dev.txt`). The
-        requirement files are hash-pinned (ADR-021), so installing them over a
-        distro-managed package can fail — the venv is what avoids that.
-    *   **Resolve the toolchain; do not assume it is missing.** `node`, `npm`,
-        `pytest` and `ruff` are all on PATH in CI and in Claude Code web sessions.
-        Some local shells differ, so run `command -v node npm pytest ruff` first and,
-        if something really is absent, look in `/opt/node*/bin`, `server/.venv/bin`
-        and `~/.local/bin` before concluding you cannot run a gate. Skipping a gate is
-        a last resort and must be stated explicitly in your report.
-*   **Generated Counts and Hashes:** Two CI gates recompute things you can invalidate
-    by hand. Both are wired as `PostToolUse` hooks in `.claude/settings.json` — for
-    `Write`/`Edit` and for the `Bash` commands that write the same files — so they run
-    automatically after you touch a covered file. The hooks run the *check*, not the
-    repair, and they do not block: `PostToolUse` fires after the write has already
-    landed, so the drifted file is on disk and the hook's job is only to put the
-    drifted figures in front of you. Repairing them is yours.
-    *   `python3 scripts/check_docs.py --fix` — line counts, grep yields and token
-        estimates in `.claude/rules/navigation.md` and
-        `.claude/rules/reference-docs.md`, plus per-module counts in
-        `docs/JAVASCRIPT.md` and `docs/TESTING.md`. Pass `--show-tokens` to display the document token estimates table.
-        **Rule:** The `PostToolUse` hooks above already run the *check* after every
-        covered edit, so what is left to you is the repair and the report: after
-        completing any task that modified `.md` files or tracked assets, run
-        `python3 scripts/check_docs.py --fix --show-tokens` and display the token
-        table in your final response.
-    *   `python3 scripts/check_csp_hashes.py` — the three pinned `sha256-` hashes in
-        `frontend/index.html`'s CSP. **Editing any inline `<script>` in `index.html`
-        invalidates one of them and fails CI.** There is no `--fix`: on failure it
-        prints the exact `sha256-` value to paste into `script-src`. Note that
-        `npm run format` reformats inline scripts and breaks the hashes, which is why
-        `index.html` is in `.prettierignore`.
+    none of it, and `PYTHONPATH` must include the repo root (`testing` skill §3).
+*   **Autonomous Test Commands:** what `.github/workflows/ci.yml` runs, so a green local run
+    means a green pipeline:
+    *   *Backend (pytest over in-memory SQLite):* `ruff check server tests` and
+        `PYTHONPATH=. pytest`; CI adds parallel workers and `--cov-fail-under=55`.
+    *   *Frontend (Node test runner + jsdom):* `npm run lint` (ESLint + Stylelint) and `npm test`.
+    *   *Everything else* (agent config, CSP hashes, docs figures, resume, backdrop, UI
+        standards, Postgres migrations and worker grants) is in the `testing` skill. Install
+        dependencies and resolve the toolchain before judging a failure (`testing` §3).
+*   **Generated Counts and Hashes:** `PostToolUse` hooks re-check both after a covered edit
+    but never repair. Run `python3 scripts/check_docs.py --fix --show-tokens` in the tests
+    step, before `verify` (any edit after a PASS voids it), and quote the verifier's
+    `--show-tokens` table in the final response. Editing an inline `<script>` in
+    `frontend/index.html` breaks a pinned CSP hash; `python3 scripts/check_csp_hashes.py`
+    prints the value to paste (`testing` §4).
 *   **Assumptions:** List any critical assumptions made about the existing code or environment.

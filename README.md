@@ -169,7 +169,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
-│   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
+│   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests (test_gate_parity.py: CI script gates vs verifier.md and the testing skill; test_auto_lint.py, test_pre_compact.py for those hooks)
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
 ├── scripts/                     # build.mjs, CSP hash check, docs drift check, worker-grant checks, font vendoring, image helpers, broker labs & SQL queries
@@ -220,7 +220,8 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── fastapi-patterns/    # Vendored ECC skill: FastAPI patterns, schemas, DI, testing
 │   │   ├── accessibility/       # Vendored ECC skill: WCAG 2.2 AA accessibility guidelines
 │   │   ├── context-budget/      # Vendored ECC skill: Context window consumption auditing
-│   │   └── verify/              # Verification loop: brief the verifier, fix → re-verify until PASS
+│   │   ├── verify/              # Verification loop: brief the verifier, fix → re-verify until PASS
+│   │   └── weekly-audit/        # Weekly Audit routine: claim the day, read-only audit of main, report + phase specs, audit PR
 │   ├── rules/                   # On-demand path-scoped agent rules
 │   │   ├── database.md          # PostgreSQL table schemas, migration invariants, and worker grants
 │   │   ├── design-system.md     # Design token rules and styling constraints
@@ -228,6 +229,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── navigation.md        # Context-efficient navigation and large-file grep map
 │   │   ├── orchestration.md     # COMPLEX task routing, subagent roster, and verification loop
 │   │   ├── python-async.md      # Structured async concurrency, session lifecycle, and cancellation safety
+│   │   ├── quant-worker.md      # Quant worker switches, process boundary, exit codes, quant_worker role and egress hosts
 │   │   └── reference-docs.md    # Documentation token costs and heading map
 │   ├── templates/               # Standardized templates for feature development
 │   │   ├── intent.md            # Feature requirements capture template

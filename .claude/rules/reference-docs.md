@@ -40,6 +40,8 @@ whole doc only when you genuinely need all of it.
 | `docs/OPERATIONS.md` | ~35,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (65 headings) |
 | `docs/TESTING.md` | ~62,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (20 headings) |
 | `docs/QUANT.md` | ~9,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
+| `docs/quant-deployments.md` | ~9,000 | filling in a step of the `/quant.html` deployment wizard, or choosing a template's starting values | `grep -n '^#\{2,3\} '` (63 headings) |
+| `docs/design-system.md` | ~17,000 | you need where a token or pattern is used, or a known styling defect by its ID (`BTN-2`, `FRM-1`) | `grep -n '^#\{2,3\} '` (29 headings) |
 | `docs/ADR.md` | ~21,500 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-55) first, then `sed -n` the one ADR you need |
 | `docs/ECC.md` | ~3,000 | you are adding, upgrading or removing a vendored Everything Claude Code skill, or want to know why the rest of ECC was refused | `grep -n '^## '` (6 headings) |
 | `docs/COMMANDS.md` | ~2,500 | you need local development commands for running services, seeding data, or migrations | Small enough to read whole |

@@ -16,6 +16,7 @@ hold.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 from pathlib import Path
@@ -109,6 +110,53 @@ def _is_operand(arg: str) -> bool:
     return not arg.startswith("-") and "=" not in arg.split("/")[0]
 
 
+def _search_operands(name: str, args: list[str]) -> list[str]:
+    """Operands of a utility, where a search pattern may contain `=`.
+
+    `_is_operand` drops a word with `=` before its first `/` because, ahead of
+    the utility, that is an env assignment (`FOO=1 cmd`) and, after it, usually
+    an option value. A grep or rg pattern is neither: `grep -rn 'a=b' server`
+    has two operands, and dropping the pattern made `server` read as the
+    pattern and the search as one over `.`.
+    """
+    if name in SEARCH_ONLY:
+        return [a for a in args if not a.startswith("-")]
+    return [a for a in args if _is_operand(a)]
+
+
+# `cd` and `pushd` move the directory later commands resolve paths against;
+# `popd` returns to one this parser no longer knows.
+DIR_CHANGERS = {"cd", "pushd", "popd"}
+
+
+def next_dir(cwd: str | None, name: str, args: list[str]) -> tuple[str | None, bool]:
+    """Directory after a `cd`/`pushd`/`popd`, relative to where the command began.
+
+    Returns (directory, unreadable). The directory is "" for the start, an
+    absolute path for an absolute `cd`, and None once it is unknown: home, `cd -`,
+    `popd`, or a destination built from a variable or a command substitution,
+    which is also reported as unreadable.
+    """
+    dest = [a for a in args if not a.startswith("-")]
+    if name == "popd" or not dest or dest[0] in ("-", "~") or dest[0].startswith("~"):
+        return None, False
+    if "$" in dest[0] or "`" in dest[0]:
+        return None, True
+    if dest[0].startswith("/"):
+        return posixpath.normpath(dest[0]), False
+    if cwd is None:
+        return None, False
+    return posixpath.normpath(posixpath.join(cwd, dest[0])), False
+
+
+def rebase(token: str, cwd: str | None) -> str:
+    """A relative path token as seen from the start, after a `cd` to `cwd`."""
+    bare = token.strip("'\"")
+    if not cwd or not bare or bare.startswith(("/", "~", "$", "-")):
+        return token
+    return posixpath.normpath(posixpath.join(cwd, bare))
+
+
 def strip_heredocs(command: str) -> str:
     """Drop heredoc bodies, keeping the command lines around them.
 
@@ -130,10 +178,24 @@ def strip_heredocs(command: str) -> str:
     return "\n".join(out)
 
 
+# Key material by file name, wherever it sits; settings.json denies the same
+# names to Read and Edit. `_shell_rules.is_secret` decides; these only make a
+# bare `cat id_rsa` count as naming a path at all.
+KEY_SUFFIXES = (".pem", ".key")
+KEY_PREFIXES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
+KEY_NAMES = ("worker.env",)
+
+
+def secret_named(name: str) -> bool:
+    return (name.startswith(SECRET_PREFIX) or name in KEY_NAMES
+            or name.startswith(KEY_PREFIXES)
+            or (name.endswith(KEY_SUFFIXES) and not name.startswith(".")))
+
+
 def path_candidates(command: str) -> set[str]:
     """Every path-shaped substring of a command, heredoc bodies excluded."""
     return {tok for tok in PATHLIKE.findall(command)
-            if "/" in tok or Path(tok).name.startswith(SECRET_PREFIX)}
+            if "/" in tok or secret_named(Path(tok).name)}
 
 
 def tokenize(command: str) -> list[str]:
@@ -248,7 +310,7 @@ def _pattern_indexes(name: str, args: list[str]) -> set[int]:
         # after it is a file to read.
         if not explicit:
             for i, arg in enumerate(args):
-                if _is_operand(arg):
+                if not arg.startswith("-"):
                     pattern_idx.add(i)
                     break
     return pattern_idx
@@ -316,7 +378,16 @@ def parse(command: str) -> tuple[set[str], set[str], bool]:
     for m in re.finditer(r"(?:^|[\s;&|])\d?>{1,2}\s*([^\s;|&<>()]+)", command):
         targets.add(m.group(1))
 
+    # Where a `cd` earlier in the command left later segments. Paths they name
+    # are recorded both as written (from the start) and rebased onto that
+    # directory, so `cd server/alembic/versions && sed -i … 0001_x.py` names
+    # the tracked migration. Keeping both stays over-inclusive across subshells,
+    # whose `cd` the segment list cannot scope.
+    cwd: str | None = ""
+    rebased: set[str] = set()
+    mentioned_rebased: set[str] = set()
     for segment in segments(tokens):
+        seg_targets: set[str] = set()
         # Redirections are positional and exact, so reading them off never makes
         # a command opaque. Pull them out before looking for the utility.
         clean: list[str] = []
@@ -327,14 +398,28 @@ def parse(command: str) -> tuple[set[str], set[str], bool]:
                 continue
             if tok in REDIRECTS:
                 if i + 1 < len(segment):
-                    targets.add(segment[i + 1])
+                    seg_targets.add(segment[i + 1])
                     skip = True
                 continue
             clean.append(tok)
+        targets.update(seg_targets)
+        if cwd:
+            rebased.update(rebase(t, cwd) for t in seg_targets)
 
         name, args = _utility(clean)
         if not name:
             continue
+        if name in DIR_CHANGERS:
+            cwd, unreadable = next_dir(cwd, name, args)
+            opaque = opaque or unreadable
+            continue
+        if cwd:
+            patterns = _pattern_indexes(name, args)
+            rebased_mentions = {rebase(a, cwd) for i, a in enumerate(args)
+                                if i not in patterns and not a.startswith("-")}
+        else:
+            rebased_mentions = set()
+        before = set(targets)
         operands = _operands(args)
 
         # `xargs` runs its utility on words read from stdin, so its operands
@@ -360,6 +445,9 @@ def parse(command: str) -> tuple[set[str], set[str], bool]:
             opaque = True
         elif name in OPAQUE:
             opaque = True
+        if cwd:
+            rebased.update(rebase(t, cwd) for t in targets - before)
+            mentioned_rebased.update(rebased_mentions)
 
     # Drop path-shaped text that exists only as a read-only search pattern. The
     # mention-level check stays otherwise untouched: it is the right conservative
@@ -367,6 +455,8 @@ def parse(command: str) -> tuple[set[str], set[str], bool]:
     # is unambiguous only for the utilities in SEARCH_ONLY.
     in_pattern, elsewhere = _split_search_patterns(tokens)
     mentioned -= in_pattern - elsewhere
+    targets |= rebased
+    mentioned |= mentioned_rebased
 
     return {t for t in targets if t}, mentioned | targets, opaque
 

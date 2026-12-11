@@ -25,6 +25,8 @@ these files the number here has to move with it.
 | `frontend/index.html` | 2,843 | ~44,000 | `grep -n '<section id=' frontend/index.html` for the 8-section map. |
 | `frontend/js/chat.js` | 2,873 | ~32,000 | One large `initChat()` from line 74; almost nothing is top-level. Map it with `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/chat.js` (60 hits). |
 | `frontend/js/auth-ui.js` | 2,046 | ~27,000 | Same shape — one `initAuthUI()`. Use `grep -nE '^\s{2,6}(async )?function \w+' frontend/js/auth-ui.js` (18 hits). |
+| `server/services/hunter/question_catalog.json` | 8,436 | ~72,500 | Hunter's question catalog. `grep -n '"key": "' server/services/hunter/question_catalog.json` lists every question's key and line (the file's own `count` field gives the total); then `sed -n` the one object. |
+| `.claude/specs/2026-10-03-hunter.catalog.json` | 10,844 | ~85,000 | The research input the catalog above was built from. Same recipe; read it only to re-derive a question. |
 
 `server/.venv/`, **once you have created one locally**, holds thousands of
 dependency files, far more than the repository's own. It is gitignored, so ripgrep-backed

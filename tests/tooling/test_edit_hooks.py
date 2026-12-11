@@ -112,6 +112,11 @@ EGRESS_CASES = [
     ("comment without a space", "//TODO fix", False),
     ("double slash inside a path", "a//b.c", False),
     ("loopback with a port", "http://localhost:8000/api", False),
+    # An inline SVG's namespace is the one W3C host on the list. The bare apex
+    # was listed instead, and the two dark-theme input icons that used it never
+    # decoded (2026-12-11-claude-setup-audit-fixes R9).
+    ("svg namespace", "xmlns='http://www.w3.org/2000/svg'", False),
+    ("svg namespace without www", "xmlns='http://w3.org/2000/svg'", True),
 ]
 
 

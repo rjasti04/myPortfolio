@@ -17,7 +17,8 @@ agent in `agent_type`.
 
 Read-only is derived, not listed: an agent whose `disallowedTools` removes both
 Write and Edit has declared it, which is the same criterion
-scripts/check_agent_config.py enforces for the four. With no `agent_type`, or
+scripts/check_agent_config.py enforces for every
+`*-reviewer` and the verifier. With no `agent_type`, or
 any other agent, this exits 0 at once, so the main session is never judged.
 
 The policy is an allow-list. A command passes only if everything in it is named
@@ -104,9 +105,13 @@ NPM_READERS = {"test", "t", "tst", "ls", "list", "ll", "la", "view", "v", "info"
 
 # Repository scripts that only read. check_docs.py rewrites with --fix, and
 # generate_resume.py writes unless it is given --check.
+# check_hunter_worker_grants.py and check_quant_worker_grants.py stay off: they
+# need a live PostgreSQL, so a verifier reports them as not run.
+# tests/tooling/test_gate_parity.py holds this set to verifier.md's gate list.
 PY_SCRIPTS = {"scripts/check_agent_config.py", "scripts/check_backdrop_traces.py",
               "scripts/check_csp_hashes.py", "scripts/check_docs.py",
-              "scripts/verify_images.py", "scripts/generate_resume.py"}
+              "scripts/check_ui_standards.py", "scripts/verify_images.py",
+              "scripts/generate_resume.py"}
 
 ALEMBIC_READERS = {"check", "current", "history", "heads", "branches", "show"}
 # These rewrite the version table and the schema of whatever database .env names,

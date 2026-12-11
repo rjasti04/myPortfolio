@@ -98,3 +98,15 @@ def test_an_anchor_that_matches_twice_is_reported_not_guessed(check_docs, tmp_pa
     assert applied == 0
     assert stuck == ["doc.md: `(18 headings)` matches 2 places; not rewritten"]
     assert target.read_text(encoding="utf-8") == "(18 headings) and again (18 headings)\n"
+
+
+def test_a_lower_case_doc_row_is_checked_too(check_docs, tmp_path):
+    """docs/quant-deployments.md and docs/design-system.md were in no table, and
+    the row pattern read only upper-case names, so adding them would have left
+    their figures unchecked (2026-12-11-claude-setup-audit-fixes R16)."""
+    _doc(tmp_path, "quant-deployments", 5)
+    src = _table(check_docs, tmp_path, [("quant-deployments", 4, 99_500)])
+    applied, stuck, problems = _fix(check_docs, src)
+    assert (applied, stuck, len(problems)) == (1, [], 2)
+    assert "(5 headings)" in _claimed(src, "quant-deployments")
+    assert _fix(check_docs, src) == (0, [], [])
