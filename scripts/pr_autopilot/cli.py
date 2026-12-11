@@ -43,7 +43,8 @@ SUCCESS = {"remediate": "fixed", "develop": "implemented"}
 AGENT_OUTCOMES = {"fixed", "implemented", "not_code_fixable", "gave_up"}
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|CREDENTIAL", re.IGNORECASE)
 # "Fixes #12" in a merged pull request closes issue 12; agent text must not.
-CLOSING_RE = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=\s*:?\s+(?:[\w.-]+/[\w.-]+)?#\d)")
+CLOSING_RE = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
+                        r"(?=\s*:?\s+(?:(?:[\w.-]+/[\w.-]+)?#\d|https?://\S+/(?:issues|pull)/\d))")
 TIMESTAMP_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 FOOTER = "\n\n<sub>Posted by PR Autopilot.</sub>"
 
@@ -302,7 +303,7 @@ def _prepare_remediation(inputs: dict, cfg: Config, gh: GitHub, rt: Runtime, rep
     if entry is None or entry["status"] != "dispatched":
         raise Refused("superseded", "the ledger holds no open dispatch for this attempt; only the orchestrator dispatches")
     run = gh.get(f"{gh.r}/actions/runs/{ci_run}")
-    if run.get("head_sha") != sha or not str(run.get("path", "")).endswith(f"/{cfg.ci_workflow}"):
+    if run.get("head_sha") != sha or run.get("path") != f".github/workflows/{cfg.ci_workflow}":
         raise Refused("guard_rejected", f"CI run {ci_run} is not a {cfg.ci_workflow} run for {sha[:7]}")
     ci_attempt = int(run.get("run_attempt") or 1)
     known = {j["job"]: j for j in (ledger.diagnosis(run_key(ci_run, ci_attempt)) or {}).get("jobs", [])}

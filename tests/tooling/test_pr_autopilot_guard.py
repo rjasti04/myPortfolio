@@ -214,3 +214,20 @@ def test_the_staged_view_reports_modes_and_binaries(tmp_path):
     result = check_with_config(canonical, CFG, "remediate", staged)
     assert any("symbolic links" in v for v in result.violations)
     assert any("binary changes" in v for v in result.violations)
+
+
+@pytest.mark.parametrize("path", [
+    ".npmrc", "frontend/.npmrc", "sitecustomize.py", "usercustomize.py", ".coveragerc", "server/.coveragerc",
+    ".gitattributes", "CLAUDE.md", "server/CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "frontend/AGENTS.md",
+    ".mcp.json", "server/ruff.toml", "pyproject.toml", "frontend/.eslintrc.json", "tests/backend/conftest.py",
+])
+def test_files_tools_load_by_convention_are_gated(path):
+    """Config a tool picks up without being named can disable a gate or steer a later agent.
+
+    Forbidden to both agents, except `conftest.py`, which development may need
+    for new fixtures; there it is approval-required, so a human reviews it.
+    """
+    for mode in ("remediate",) if path.endswith("conftest.py") else ("remediate", "develop"):
+        result = check_with_config(diff(path, ["x"]), CFG, mode)
+        assert any(v.startswith(f"{path}: forbidden") for v in result.violations), (mode, result.violations)
+    assert any(glob_to_regex(p).fullmatch(path) for p in CFG.merge["approval_required_paths"])

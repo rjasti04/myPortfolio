@@ -473,6 +473,7 @@ def test_publish_resanitises_a_report_the_agent_job_wrote_directly(world):
     assert parse_task_block(body)["task_id"] == "issue-5"
     assert body.count("<!-- pr-autopilot:task") == 1
     assert "Fixes #3" not in body and "Resolves #4" not in body and "@someone" not in body
+    assert "closes https://github.com/o/r/issues/9" not in sanitize("closes https://github.com/o/r/issues/9").lower()
     assert "\nAutopilot-Task: forged" not in body and "not a time" not in body
     assert "`rm -rf / &lt;!--`: failed" in body
 

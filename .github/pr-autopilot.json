@@ -115,7 +115,6 @@
       "extension/**",
       ".claude/**",
       ".agents/**",
-      "AGENTS.md",
       "docs/SECURITY.md",
       ".github/**",
       "scripts/pr_autopilot/**",
@@ -136,7 +135,16 @@
       "**/package.json",
       "**/package-lock.json",
       "server/requirements*",
-      "**/conftest.py"
+      "**/conftest.py",
+      "**/.npmrc",
+      "**/sitecustomize.py",
+      "**/usercustomize.py",
+      "**/.coveragerc",
+      "**/.gitattributes",
+      "**/CLAUDE.md",
+      "**/CLAUDE.local.md",
+      "**/AGENTS.md",
+      ".mcp.json"
     ]
   },
   "guard": {
@@ -152,7 +160,6 @@
         ".claude/templates/**",
         ".claude/CLAUDE.md",
         ".agents/**",
-        "AGENTS.md",
         ".containerignore",
         ".dockerignore",
         "server/alembic/**",
@@ -175,7 +182,16 @@
         "**/package.json",
         "**/package-lock.json",
         "server/requirements*",
-        "**/conftest.py"
+        "**/conftest.py",
+        "**/.npmrc",
+        "**/sitecustomize.py",
+        "**/usercustomize.py",
+        "**/.coveragerc",
+        "**/.gitattributes",
+        "**/CLAUDE.md",
+        "**/CLAUDE.local.md",
+        "**/AGENTS.md",
+        ".mcp.json"
       ],
       "develop": [
         ".github/**",
@@ -203,7 +219,16 @@
         "**/stylelint.config.*",
         "**/.prettierrc*",
         "**/.prettierignore",
-        "**/package-lock.json"
+        "**/package-lock.json",
+        "**/.npmrc",
+        "**/sitecustomize.py",
+        "**/usercustomize.py",
+        "**/.coveragerc",
+        "**/.gitattributes",
+        "**/CLAUDE.md",
+        "**/CLAUDE.local.md",
+        "**/AGENTS.md",
+        ".mcp.json"
       ]
     }
   },

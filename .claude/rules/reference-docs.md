@@ -14,7 +14,7 @@ in order ("add or change an API endpoint" -> `API.md` -> `BACKEND.md` ->
 `SECURITY.md#checklist-for-changes`). The table below is for budgeting the read
 once you know which doc you want.
 
-**These docs are also too big to read whole.** Together they are ~415,000
+**These docs are also too big to read whole.** Together they are ~415,500
 tokens, and every one is cleanly sectioned. Get the heading map first, then
 pull only the section you need:
 
@@ -38,7 +38,7 @@ whole doc only when you genuinely need all of it.
 | `docs/CONFIGURATION.md` | ~14,000 | adding or interpreting an environment variable | `grep -n '^## '` (19 headings), or just grep the variable name |
 | `docs/SECURITY.md` | ~39,000 | touching auth, session tokens, rate limits, the CSP, or any user-controlled output - it ends with a pre-merge checklist | `grep -n '^## '` (22 headings) |
 | `docs/OPERATIONS.md` | ~34,500 | changing CI/CD, diagnosing a deploy, or running a manual procedure | `grep -n '^#\{2,3\} '` (66 headings) |
-| `docs/TESTING.md` | ~64,000 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (20 headings) |
+| `docs/TESTING.md` | ~64,500 | writing tests, or checking whether something is actually covered | `grep -n '^#\{2,3\} '` (20 headings) |
 | `docs/QUANT.md` | ~9,500 | configuring a Quant deployment or explaining what a strategy template does | `grep -n '^#\{2,3\} '` (18 headings) |
 | `docs/AUTOPILOT.md` | ~6,500 | setting up, operating or recovering PR Autopilot, or changing its policy or workflows | `grep -n '^#\{2,3\} '` (13 headings) |
 | `docs/ADR.md` | ~23,000 | you want to know why a decision was made and whether it still holds | Read the status table at the top (lines 1-55) first, then `sed -n` the one ADR you need |

@@ -213,7 +213,11 @@ head commit**:
    earlier commit does not carry over to the autopilot's fix on top of it.
    `approval_required_paths` covers the gates themselves: `.github/`, this
    package, `scripts/check_*.py`, lint, test and secret-scan configuration,
-   `conftest.py`, manifests, lockfiles and requirements.
+   `conftest.py`, manifests, lockfiles and requirements, files tools load by
+   convention (`.npmrc`, `sitecustomize.py`, `.coveragerc`, `.gitattributes`),
+   and agent instructions (`CLAUDE.md`, `AGENTS.md` at any depth,
+   `.mcp.json`). Both agents are forbidden all of these, except that the
+   Development Agent may add a `conftest.py`, which then needs an approval.
 7. `autopilot:merge` is applied by a trusted user and is on the pull request,
    and `autopilot:hold` is not.
 

@@ -212,7 +212,7 @@ def list_agent_runs(gh: GitHub, cfg: Config) -> list[AgentRun]:
     for run in data.get("workflow_runs", []):
         # Only the default branch's copy of the workflow: anyone with Actions
         # write could dispatch a branch's copy with a look-alike run name.
-        if run.get("head_branch") != cfg.base_branch or not (run.get("path") or "").endswith(cfg.agent_workflow):
+        if run.get("head_branch") != cfg.base_branch or run.get("path") != f".github/workflows/{cfg.agent_workflow}":
             continue
         match = AGENT_TITLE.match(run.get("display_title") or "")
         if not match:
