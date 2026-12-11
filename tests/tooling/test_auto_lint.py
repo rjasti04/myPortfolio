@@ -67,3 +67,43 @@ def test_a_non_executable_local_file_is_skipped(tmp_path: Path,
     if os.access(local, os.X_OK):  # running as root ignores the mode bits
         pytest.skip("this user can execute any file")
     assert auto_lint.resolve_tool("eslint", root, "node_modules/.bin/eslint") == str(on_path)
+
+
+# R34 (D11): the hook lints what CI lints, read from package.json, not a second list.
+@pytest.mark.parametrize("rel,linter", [
+    ("server/routes/x.py", "ruff"),
+    ("tests/tooling/x.py", "ruff"),
+    ("scripts/optimize_images.py", None),
+    (".claude/hooks/x.py", None),
+    ("frontend/main.js", "eslint"),
+    ("frontend/js/quant/dom.js", "eslint"),
+    ("extension/hunter/background.js", "eslint"),
+    ("scripts/build.mjs", "eslint"),
+    ("scripts/tests/build.test.js", "eslint"),
+    ("frontend/js/vendor/x.js", None),
+    ("frontend/vendor/purify.min.js", None),
+    ("frontend/styles.css", "stylelint"),
+    ("frontend/quant.css", "stylelint"),
+    ("frontend/styles/tokens.css", "stylelint"),
+    ("docs/x.css", None),
+    ("README.md", None),
+])
+def test_each_file_gets_the_linter_ci_runs_on_it(rel: str, linter: str | None) -> None:
+    found = auto_lint.linter_for(rel, ROOT)
+    assert (found[0] if found else None) == linter
+
+
+@pytest.mark.parametrize("pattern,rel,matches", [
+    ("frontend/*.js", "frontend/a.js", True),
+    ("frontend/*.js", "frontend/js/a.js", False),
+    ("frontend/**/*.css", "frontend/a.css", True),
+    ("frontend/**/*.css", "frontend/x/y/a.css", True),
+    ("frontend/**/*.css", "docs/a.css", False),
+])
+def test_star_stays_in_its_segment(pattern: str, rel: str, matches: bool) -> None:
+    assert auto_lint.glob_matches(pattern, rel) is matches
+
+
+def test_no_package_json_means_no_node_linter(tmp_path: Path) -> None:
+    assert auto_lint.linter_for("frontend/main.js", tmp_path) is None
+    assert auto_lint.linter_for("server/a.py", tmp_path) == ("ruff", "server/.venv/bin/ruff")

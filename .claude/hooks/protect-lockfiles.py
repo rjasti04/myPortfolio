@@ -42,7 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from _bash_targets import parse  # noqa: E402
     from _shell_rules import (  # noqa: E402
-        PYTHON, RUNNERS, SHELLS, command_segments, command_words, paths, resolve_all,
+        PYTHON, RUNNERS, SHELLS, command_segments, command_words, paths, python_module,
+        resolve_all,
     )
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
@@ -61,7 +62,6 @@ NPM_VALUE_OPTS = {"--prefix", "-C", "--workspace", "-w", "--userconfig", "--cach
 PIP_GLOBAL_VALUE_OPTS = {"--python", "--log", "--proxy", "--retries", "--timeout", "--exists-action",
                          "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--use-feature",
                          "--use-deprecated"}
-PYTHON_VALUE_OPTS = {"-X", "-W", "-c"}
 # pip install options that take a value; the value is not a package.
 PIP_VALUE_OPTS = {"-c", "--constraint", "-t", "--target", "--prefix", "--root", "-i",
                   "--index-url", "--extra-index-url", "-f", "--find-links", "--python-version",
@@ -144,8 +144,10 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
         if sub in NPM_INSTALLERS:
             packages = [a for a in rest if not a.startswith("-")]
             if packages:
+                # Not `npm ci`: it installs the lock as it stands, and fails once
+                # package.json no longer matches it.
                 return (f"Direct '{name} {sub} {' '.join(packages)}' is prohibited. "
-                        "Edit package.json first, then run 'npm install' or 'npm ci'.")
+                        "Edit package.json first, then run 'npm install'.")
         if sub == "audit" and "fix" in [a for a in rest if not a.startswith("-")]:
             # It rewrites package-lock.json, and with --force package.json too.
             # Any position: an option's value written as its own word
@@ -156,11 +158,11 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
         return None
     if name == "yarn":
         if args and args[0] == "add":
-            return "Direct 'yarn add' is prohibited. Edit package.json first, then run 'npm ci'."
+            return "Direct 'yarn add' is prohibited. Edit package.json first, then run 'npm install'."
         return None
 
     if PYTHON.fullmatch(name):
-        name, args = _python_module(args)
+        name, args = python_module(args)
     elif name == "uv" and args[:1] == ["pip"]:
         name, args = "pip", args[1:]
     if PIP.fullmatch(name):
@@ -170,23 +172,11 @@ def unsafe_segment(words: list[str], depth: int = 0) -> str | None:
     return None
 
 
-def _python_module(args: list[str]) -> tuple[str, list[str]]:
-    """`python3 [-X v] [-W v] -m mod args` (or the glued `-mmod`) as (mod, args)."""
-    j = 0
-    while j < len(args) and args[j].startswith("-"):
-        if args[j] == "-m":
-            return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
-        if args[j].startswith("-m") and len(args[j]) > 2:
-            return args[j][2:], args[j + 1:]
-        j += 2 if args[j] in PYTHON_VALUE_OPTS else 1
-    return "", []
-
-
 def _installs_only_requirements(words: list[str]) -> bool:
     """Is this segment a pip install of the project's requirement files only?"""
     name, args = command_words(words)
     if PYTHON.fullmatch(name):
-        name, args = _python_module(args)
+        name, args = python_module(args)
     elif name == "uv" and args[:1] == ["pip"]:
         name, args = "pip", args[1:]
     if not PIP.fullmatch(name):
@@ -195,8 +185,9 @@ def _installs_only_requirements(words: list[str]) -> bool:
     return sub == "install" and _pip_install(rest) is None
 
 
-def lockfile_written(command: str, root: Path) -> str | None:
-    """A lockfile this command writes, by `_shell_rules.paths()`.
+def lockfile_written(command: str, root: Path) -> tuple[str, bool] | None:
+    """(a lockfile this command may write, whether it is only named in opaque
+    code), by `_shell_rules.paths()`.
 
     `paths()` counts every path an opaque command mentions as written, and
     `python3 -m pip` is opaque - so the sanctioned `python3 -m pip install -r
@@ -210,7 +201,7 @@ def lockfile_written(command: str, root: Path) -> str | None:
     explicit = resolve_all(targets, root)
     for lockfile in LOCKFILES:
         if lockfile in explicit:
-            return lockfile
+            return lockfile, False
     for words in command_segments(command):
         segment = shlex.join(words)
         if not parse(segment)[2] or _installs_only_requirements(words):
@@ -220,7 +211,7 @@ def lockfile_written(command: str, root: Path) -> str | None:
             # `package-lock.json` has no slash, so the shared scanner does not
             # take it for a path; in an opaque segment its name is enough.
             if lockfile in mentioned or lockfile in segment:
-                return lockfile
+                return lockfile, True
     return None
 
 
@@ -248,11 +239,18 @@ def main() -> int:
             "rather than running it unchecked.")
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    lockfile = lockfile_written(command, root)
-    if lockfile:
-        die(f"Writing {lockfile} from the shell is prohibited. Regenerate it with its "
-            "tool instead: 'npm install' for package-lock.json, 'uv pip compile' for "
-            "the requirement files.")
+    found = lockfile_written(command, root)
+    if found:
+        lockfile, opaque = found
+        regenerate = ("Regenerate it with its tool instead: 'npm install' for "
+                      "package-lock.json, 'uv pip compile' for the requirement files.")
+        if opaque:
+            # Still refused: code the guard cannot read writes as easily as it reads.
+            die(f"This command names {lockfile} inside code the guard cannot read "
+                "(python -c, a shell string, eval), so it cannot tell whether the "
+                f"command writes it. To read {lockfile}, use the Read tool or grep. "
+                f"To change it: {regenerate}")
+        die(f"Writing {lockfile} from the shell is prohibited. {regenerate}")
 
     violation = unsafe_command(command)
     if violation:

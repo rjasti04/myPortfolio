@@ -55,7 +55,7 @@ give, and one needed no change.
 | 8 | No skill uses `paths:` | **Rejected** — actively prohibited by `check_agent_config.py`, for a recorded reason the docs confirm |
 | 9 | Hook-event allowlist closed at 9 of 33 | **Fixed** — widened to all 33 (not inverted; reasoning below) |
 | 10 | Unbounded auditors | **Fixed** — `maxTurns` ceiling on all four agents; `effort` left alone |
-| 11 | `allowed-tools` unused on `testing`/`verify` | **Blocked** — needs owner approval, see below |
+| 11 | `allowed-tools` unused on `testing`/`verify` | **Superseded** (2026-12-11) by the exact `permissions.allow` list, see below |
 | 12 | `navigation.md` scopes itself to a denied file | **Fixed** — entry dropped |
 | 13 | Bash secret guard matches a token inside a search pattern | **Fixed** — exemption is positional and read-only-utility-only |
 
@@ -380,7 +380,12 @@ measured run. `effort` is untouched, as the finding advises.
 
 ### 11. `allowed-tools` is unused on the two skills that exist to run commands
 
-**Status: Blocked — needs the owner's approval.** No change made.
+**Status: Superseded (2026-12-11).** No `allowed-tools` was added. On the owner's
+approval, `.claude/settings.json` gained a `permissions.allow` list naming the gate
+commands exactly (`.claude/specs/2026-12-11-claude-setup-audit-fixes.md` R28). It
+covers every turn, where `allowed-tools` covers only the turn that invokes the skill,
+and `check_agent_config.py` refuses a wildcard or env-prefixed entry. The original
+finding follows.
 
 | Attribute | Detail |
 | :--- | :--- |

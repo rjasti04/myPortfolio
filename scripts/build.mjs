@@ -347,7 +347,7 @@ const SKIP_DIRS = new Set(["tests"]);
    2 KiB, plus 4 KiB): 506. None of it is on the critical path - the Inbox ships
    in the staff-only /admin entry - so CRITICAL_BUDGETS_KIB is unchanged. CSS
    stays inside 370 (measured 368.8). */
-const BUDGETS_KIB = { js: 506, css: 370 };
+const BUDGETS_KIB = { js: 1, css: 1 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named

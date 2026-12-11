@@ -1,6 +1,6 @@
 ---
 name: docs-implementer
-description: "Implementation subagent responsible for auditing and keeping markdown documentation in docs/ (excluding docs/review/) synchronized in lockstep with codebase changes across API contracts, schemas, configuration, architecture, tests, and operations. Works to the orchestrator's brief; never plans or verifies."
+description: "Keeps docs/ (not docs/review/) in step with code changes to API contracts, schemas, configuration, architecture, tests and operations. Works to the orchestrator's brief; never plans or verifies."
 tools:
   - view_file
   - write_to_file
@@ -13,17 +13,12 @@ mainAgent: false
 subagent: true
 commandExecutionPolicy: auto
 ---
+# docs-implementer
 
-# Docs Implementer Operating Protocol
+Your contract is [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
 
-You keep repository documentation in `docs/` synchronized in lockstep with code changes.
-
-## Canonical Contract & Instructions
-
-Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[docs-implementer.md](../../../../.claude/agents/docs-implementer.md)
-
-### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/docs-implementer.md](../../../../.claude/agents/docs-implementer.md).
-2. **Scope**: May edit `docs/*.md` (excluding `docs/review/` which is immutable historical audit records).
-3. **Verification**: Run `python3 scripts/check_docs.py` to ensure counts, headings, and token budgets remain accurate.
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.

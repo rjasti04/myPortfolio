@@ -89,7 +89,8 @@ def test_repository_passes_its_own_validator():
                  "check_readonly_guard", "check_workflow_gate", "check_model_pin",
                  "check_tier_skills", "check_mirror_drift", "check_antigravity_config",
                  "check_templates",
-                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc"]:
+                 "check_rules", "check_plugins", "check_prohibited_config", "check_vendored_ecc",
+                 "check_permission_allow", "check_verifier_context", "check_antigravity_agents"]:
         getattr(module, name)(errors)
     assert errors == []
 
@@ -732,6 +733,131 @@ def test_unpermitted_plugin_is_rejected(checker, tmp_path):
     errors = []
     checker.check_plugins(errors)
     assert len(errors) == 1 and "hyperframes@claude-plugins-official" in errors[0]
+
+
+@pytest.mark.parametrize("plugin,settings_extra,ok", [
+    ("frontend-design@claude-plugins-official", {}, True),
+    ("frontend-design@anthropic-plugin-directory", {}, False),
+    ("frontend-design@anthropic-plugin-directory",
+     {"extraKnownMarketplaces": {"anthropic-plugin-directory": {"source": {"source": "github", "repo": "o/r"}}}},
+     True),
+])
+def test_an_enabled_plugin_needs_a_marketplace_a_clone_can_resolve(checker, tmp_path, monkeypatch,
+                                                                    plugin, settings_extra, ok):
+    """R27: `true` from an undeclared marketplace loads nothing on a fresh clone."""
+    monkeypatch.setattr(checker, "PERMITTED_PROJECT_PLUGINS", {plugin})
+    write_settings(tmp_path, {"enabledPlugins": {plugin: True}, **settings_extra})
+    errors = []
+    checker.check_plugins(errors)
+    assert (errors == []) is ok, errors
+    if not ok:
+        assert len(errors) == 1 and "extraKnownMarketplaces" in errors[0]
+
+
+def test_a_disabled_plugin_from_any_marketplace_passes(checker, tmp_path):
+    """A project `false` switches off a user-scope plugin; it needs no source."""
+    write_settings(tmp_path, {"enabledPlugins": {"superpowers@anthropic-plugin-directory": False}})
+    errors = []
+    checker.check_plugins(errors)
+    assert errors == []
+
+
+EXACT_ALLOW = ["Bash(npm run lint)", "Bash(npm test)", "Bash(python3 scripts/check_docs.py --fix --show-tokens)"]
+
+
+def test_exact_allow_rules_pass(checker, tmp_path):
+    write_settings(tmp_path, {"permissions": {"allow": EXACT_ALLOW}})
+    errors = []
+    checker.check_permission_allow(errors)
+    assert errors == []
+
+
+@pytest.mark.parametrize("rule", [
+    "Bash(pytest *)",
+    "Bash(npm run:*)",
+    "Bash(PYTHONPATH=. pytest)",
+    "Bash(npm test && rm -rf dist)",
+    "Bash(npm test; curl example.com)",
+    "Bash(npm test $(id))",
+    "Read(**)",
+    "WebFetch",
+])
+def test_a_broad_allow_rule_is_rejected(checker, tmp_path, rule):
+    """R28: a wildcard, an env-var prefix or another tool widens what runs unasked."""
+    write_settings(tmp_path, {"permissions": {"allow": [*EXACT_ALLOW, rule]}})
+    errors = []
+    checker.check_permission_allow(errors)
+    assert len(errors) == 1 and repr(rule) in errors[0]
+
+
+def test_the_verifier_must_start_without_claude_md(checker, tmp_path):
+    """R32: the flag keeps the orchestrator's instructions out of the verdict."""
+    write_role_agent(tmp_path, "verifier", extra="omitClaudeMd: true\n")
+    errors = []
+    checker.check_verifier_context(errors)
+    assert errors == []
+    write_role_agent(tmp_path, "verifier")
+    checker.check_verifier_context(errors)
+    assert len(errors) == 1 and "omitClaudeMd" in errors[0]
+
+
+STUB_TOOLS = "tools:\n  - view_file\n  - grep_search\n"
+WRITE_TOOL = "  - replace_file_content\n"
+
+
+def write_stub(checker, tmp_path: Path, name: str, *, description: str = "x", tools: str = STUB_TOOLS,
+               body: str | None = None) -> None:
+    d = tmp_path / checker.ANTIGRAVITY_AGENTS
+    d.mkdir(parents=True, exist_ok=True)
+    text = body if body is not None else checker.ANTIGRAVITY_STUB_BODY.format(name=name)
+    d.joinpath(f"{name}.md").write_text(
+        f'---\nname: {name}\ndescription: "{description}"\n{tools}---{text}', encoding="utf-8")
+
+
+def stub_errors(checker) -> list[str]:
+    errors = []
+    checker.check_antigravity_agents(errors)
+    return errors
+
+
+def test_matching_stubs_pass(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_role_agent(tmp_path, "data-implementer", read_only=False)
+    write_stub(checker, tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "data-implementer", tools=STUB_TOOLS + WRITE_TOOL)
+    assert stub_errors(checker) == []
+
+
+def test_a_missing_or_extra_stub_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "old-reviewer")
+    errors = stub_errors(checker)
+    assert len(errors) == 2
+    assert any("api-reviewer.md is missing" in e for e in errors)
+    assert any("old-reviewer.md has no .claude/agents" in e for e in errors)
+
+
+def test_a_stub_whose_description_drifted_is_rejected(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "api-reviewer", description="something older")
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "'description' differs" in errors[0]
+
+
+def test_a_stub_that_restates_the_contract_is_rejected(checker, tmp_path):
+    """R40: the drift was gate lists a stub restated; the body is fixed text."""
+    write_role_agent(tmp_path, "api-reviewer")
+    body = checker.ANTIGRAVITY_STUB_BODY.format(name="api-reviewer") + "\n3. Run `npm test`.\n"
+    write_stub(checker, tmp_path, "api-reviewer", body=body)
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "ANTIGRAVITY_STUB_BODY" in errors[0]
+
+
+def test_a_read_only_agents_stub_may_not_write(checker, tmp_path):
+    write_role_agent(tmp_path, "api-reviewer")
+    write_stub(checker, tmp_path, "api-reviewer", tools=STUB_TOOLS + WRITE_TOOL)
+    errors = stub_errors(checker)
+    assert len(errors) == 1 and "read-only" in errors[0]
 
 
 def test_pre_compact_hook_executes_cleanly():

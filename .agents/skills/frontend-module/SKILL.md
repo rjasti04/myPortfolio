@@ -32,6 +32,6 @@ rather than the numbers in any prose copy - including this one.
 
 ## 4. Verification Checklist
 - [ ] Linters pass: `npm run lint` (ESLint + Stylelint).
-- [ ] JSDOM tests pass: `npm test`.
-- [ ] Build succeeds: `npm run build` (esbuild emits `dist/`).
+- [ ] JSDOM tests pass: `npm test`. It also builds `dist/` with esbuild and enforces the size
+      budget (`scripts/tests/build.test.js`), so the build needs no step of its own.
 - [ ] No new third-party CDN URLs introduced.

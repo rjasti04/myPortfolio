@@ -382,7 +382,10 @@ against production. This job closes that gap:
    `HUNTER_TEST_PG_URL` at the job's own `postgres:16` and
    `HUNTER_TEST_PG_ROLE=hunter_worker`. Step 7 says what the role holds; this
    runs the statements the worker issues, and the ones it must not, under
-   `SET ROLE hunter_worker`, so a regression in the trigger SQL fails here. It is
+   `SET ROLE hunter_worker`, so a regression in the trigger SQL fails here. The
+   same step runs `tests/backend/integration/test_hunter_broker_pg.py`, which
+   needs no role: two broker calls on separate connections, which the suite's
+   shared SQLite connection cannot model. It is
    last because it seeds rows. The suite's own database stays SQLite.
 
 ---

@@ -666,13 +666,19 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   `*.key` path outside the project wherever they are named. A key glob is
   refused when it matches a file in the tree or names keys outside it, and
   passes when it matches nothing in the tree, as does a single-quoted grep
-  pattern naming such a path.
+  pattern naming such a path. Beside the deny list, `permissions.allow`
+  pre-approves eleven exact gate commands (`npm test`, `ruff check server tests`,
+  the `check_*.py` scripts and the like), each a `Bash(...)` rule with no
+  wildcard and no env-var prefix, which `check_agent_config.py` enforces; every
+  `PreToolUse` hook still runs on them first.
 - **Locks and installs.** `Edit` is denied on `server/requirements.txt` and
   `server/requirements-dev.txt`, the hash-pinned locks `uv pip compile`
   regenerates (ADR-021). `protect-lockfiles.py` refuses ad-hoc package installs,
   shell writes to the npm lock or a requirements file, and `npm audit fix` in
   any position or form, which rewrites the lock; `npm audit` and `npm run audit`
-  run.
+  run. A refused install is told to edit `package.json` and run `npm install`,
+  and a lockfile named only inside opaque code such as `python3 -c` is refused
+  as a write the guard cannot rule out, pointing to `Read` or `grep`.
 - **Writing credentials.** `.claude/hooks/_secret_patterns.py` holds nine
   shapes - an AWS access key id (`AKIA` or `ASIA` followed by 16
   characters), a private key block, a GitHub token, a Slack token, an Anthropic
@@ -686,8 +692,8 @@ with the repository's `.env` on disk. These hooks hold the line around it;
   that one list: `protect-secrets.py` (Claude Code `PreToolUse` on `Write`,
   `Edit` and `NotebookEdit`), and, through `.claude/hooks/_shell_rules.py`,
   `protect-bash-writes.py` and `.agents/hooks/pre_tool_guard.py` for both tools'
-  shells; Antigravity's guard reads it for file edits too. For `Edit` and
-  multi-edits `protect-secrets.py` also scans the file as it will read after the
+  shells; Antigravity's guard reads it for file edits too. For `Edit`
+  `protect-secrets.py` also scans the file as it will read after the
   replacements and refuses what the edit adds, so a key cannot be assembled from
   a prefix already on disk (Antigravity's guard still scans the new text only).
   On the shell path the

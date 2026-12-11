@@ -22,12 +22,14 @@ description: Use for /review, PR review or audit requests: delegates to frontend
 When `/review` is invoked:
 
 ## 1. Context & Scope Determination
-1. Read `.claude/REVIEW.md` for team review policy and severity definitions.
+1. Read `.claude/REVIEW.md` for team review policy. Severities are the four in `AGENTS.md` §5.
 2. Determine impacted layers based on `git diff` or changed files.
 3. Select relevant specialist subagents in `.claude/agents/`:
    - `frontend-reviewer` (if `frontend/` files changed)
    - `backend-reviewer` (if `server/` or `tests/backend/` changed)
-   - `security-reviewer` (if auth, API routes, permissions, secrets, or dependencies changed)
+   - `security-reviewer` (if auth, session tokens, rate limits, the CSP, secrets or
+     user-controlled output changed, as `AGENTS.md` §2 lists, or API routes, permissions
+     or dependencies)
    - `docs-reviewer` (if `docs/` or `README.md` changed)
    - `performance-reviewer` (if bundle sizes, CSS animations, caching, or database queries changed)
 

@@ -49,6 +49,9 @@ try:
     from _bash_targets import (  # noqa: E402
         SUBSTITUTION, normalize, segments, strip_heredocs, tokenize,
     )
+    # How each wrapper's options are read is shared with the other guards;
+    # which wrappers this one lets through (WRAPPERS, below) is its own policy.
+    from _shell_rules import PYTHON_VALUE_OPTS, WRAPPER_OPERANDS, WRAPPER_VALUE_OPTS  # noqa: E402
     PARSER_ERROR = None
 except Exception as exc:  # noqa: BLE001
     PARSER_ERROR = exc
@@ -390,7 +393,7 @@ def check_python(args: list[str], root: Path) -> None:
                 refuse("`python -c` runs code that cannot be checked")
             if "m" in a[1:]:
                 refuse("a module run from a short-option cluster cannot be checked")
-            i += 2 if a in ("-W", "-X") else 1
+            i += 2 if a in PYTHON_VALUE_OPTS else 1
             continue
         if a.startswith("--"):
             i += 1
@@ -485,41 +488,25 @@ CONDITIONAL = {
 
 
 def unwrap(name: str, args: list[str]) -> list[str] | None:
-    """The command a wrapper runs, or None when it runs nothing."""
-    i = 0
+    """The command a wrapper runs, or None when it runs nothing.
+
+    Options are stepped over as `_shell_rules.command_words` steps them, from the
+    same tables; what is refused here is this guard's own policy.
+    """
     if name == "command":
         if args[:1] in (["-v"], ["-V"]):
             return None
         return args[1:] if args[:1] == ["-p"] else args
-    if name == "env":
-        while i < len(args):
-            a = args[i]
-            if a.startswith(("-S", "--split-string")):
-                refuse("`env -S` splits a string into a command that cannot be checked")
-            if a in ("-u", "--unset", "-C", "--chdir"):
-                i += 2
-            elif a.startswith("-") or ASSIGNMENT.fullmatch(a):
-                i += 1
-            else:
-                break
-    elif name == "time":
-        if any(a in ("-o", "--output") or a.startswith("--output=") for a in args):
-            refuse("`time -o` writes a file")
-        while i < len(args) and args[i].startswith("-"):
-            i += 1
-    elif name == "nice":
-        while i < len(args) and args[i].startswith("-"):
-            i += 2 if args[i] == "-n" else 1
-    elif name == "timeout":
-        while i < len(args) and args[i].startswith("-"):
-            i += 2 if args[i] in ("-s", "--signal", "-k", "--kill-after") else 1
-        i += 1  # the duration
-    elif name == "xargs":
-        while i < len(args) and args[i].startswith("-"):
-            i += 2 if args[i] in ("-n", "-L", "-P", "-s", "-I", "-E", "-d", "-a") else 1
-    elif name == "exec":
-        while i < len(args) and args[i].startswith("-"):
-            i += 2 if args[i] == "-a" else 1
+    if name == "time" and any(a in ("-o", "--output") or a.startswith("--output=") for a in args):
+        refuse("`time -o` writes a file")
+    i = 0
+    # Only env reads `NAME=value` as an assignment. To nice, xargs or timeout it
+    # is the command, so it is left for check_segment to judge.
+    while i < len(args) and (args[i].startswith("-") or (name == "env" and ASSIGNMENT.fullmatch(args[i]))):
+        if name == "env" and args[i].startswith(("-S", "--split-string")):
+            refuse("`env -S` splits a string into a command that cannot be checked")
+        i += 2 if args[i] in WRAPPER_VALUE_OPTS[name] else 1
+    i += WRAPPER_OPERANDS.get(name, 0)
     return args[i:] or None
 
 

@@ -1,11 +1,11 @@
 # Technical Specification: Claude Code setup audit fixes
 
 **Date**: 2026-12-11
-**Status**: Implemented
+**Status**: Approved (R27-R43, owner's "Go ahead" 2026-12-11); R1-R26 Implemented
 **Related Intent**: `.claude/intents/2026-12-11-claude-setup-audit-fixes.md`
 **Target Audience**: Work Sample / Owner
 
-Line numbers are at HEAD `32c70fc`. Re-read each cited line before editing it.
+Line numbers are at HEAD `32c70fc` for R1-R26 and `729e241` for R27-R43. Re-read each cited line before editing it.
 "Mirror" means the byte-identical copy under `.agents/`, as `check_agent_config.py:578-615` requires.
 
 ---
@@ -41,6 +41,23 @@ Each R-ID is one observable outcome with a deterministic check.
 | R24 | `pre-compact.py` stops calling the newest intent/spec on disk "Active". It names the intent and spec files this branch changed (committed since `git merge-base HEAD origin/main`, falling back to `main`, or changed in the working tree), skipping `routine/`. With none, it says so and names the newest files as "not necessarily in progress". *Amended at implementation: `Status:` lines proved free text ("Approved — in implementation" on finished work), so they cannot decide what is active* | New `tests/tooling/test_pre_compact.py`: a branch that changed an intent names it; a branch that changed none says "none" and never prints "Active Intent"; a `routine/` file is skipped |
 | R25 | All gates pass and the docs follow. `docs/TESTING.md` lists the new tooling tests. `docs/SECURITY.md` describes the new deny rules, secret patterns and guard behaviour where it already describes them. `README.md`'s tree shows `weekly-audit/` and `quant-worker.md` | Layer gates below. `check_docs.py` passes. `grep -n 'weekly-audit\|quant-worker.md' README.md` ≥ 1 each |
 | R26 | **Owner-approved 2026-12-11** (the security review's Low #2). `.claude/settings.json`'s `permissions.deny` adds `Read` and `Edit` of `~/.ssh/**`, `**/id_ecdsa*` and `**/id_dsa*`, beside the existing key-material rules and before the `.env` carve-out. `docs/SECURITY.md`'s "Key material and worker credentials" bullet lists them with the rest of that deny list | The file parses as JSON. `grep -cF -e 'Read(~/.ssh/**)' -e 'Edit(~/.ssh/**)' -e 'Read(**/id_ecdsa*)' -e 'Edit(**/id_ecdsa*)' -e 'Read(**/id_dsa*)' -e 'Edit(**/id_dsa*)' .claude/settings.json` → 6. No tracked file is named `id_ecdsa*` or `id_dsa*`. `check_agent_config.py` passes |
+| R27 | **L1 (D8).** `settings.json` `enabledPlugins` enables `frontend-design@claude-plugins-official` in place of `@anthropic-plugin-directory`, no longer lists `rj-mods@rj-mods`, and keeps all 15 `false` entries. `check_agent_config.py` fails a `true` entry whose marketplace (after the `@`) is neither `claude-plugins-official` nor a key of `extraKnownMarketplaces` | `test_agent_config_check.py`: a `true` entry from an undeclared marketplace fails, the same entry `false` passes, and one declared in `extraKnownMarketplaces` passes. `check_agent_config.py` passes on the tree. `grep -c 'rj-mods@rj-mods' .claude/settings.json` → 0; the `enabledPlugins` object holds 15 `false` values |
+| R28 | **L2 (D9).** `settings.json` has a `permissions.allow` array equal to §9's list: each entry `Bash(<command>)`, no `*`, no `VAR=` prefix. `check_agent_config.py` fails an allow entry with a `*` or an env-var prefix, and one that is not a `Bash(...)` rule. If the harness refuses the edit, R28 is reported Blocked with the refusal, not worked around | `test_agent_config_check.py`: a wildcard rule, a `PYTHONPATH=.`-prefixed rule and a non-Bash rule each fail; §9's list passes. The verifier compares `settings.json`'s array with §9 entry by entry |
+| R29 | **L12 (D10).** `docs/review/claude-setup.md` row 11 and its §11 status say the `allowed-tools` proposal is closed as superseded by R28, with the reason | `grep -n 'Superseded\|R28' docs/review/claude-setup.md` shows row 11 and §11; no "Blocked — needs the owner's approval" line remains for #11 |
+| R30 | **L4.** `orchestration.md` (and its separate copy `.agents/rules/orchestration.md`) says it loads when a file under its `paths:` is read or edited, and names those files; it no longer says it loads when a task "briefs an agent, or runs `verify`" | `grep -c 'briefs an agent' .claude/rules/orchestration.md .agents/rules/orchestration.md` → 0 each. `cmp` of the two copies succeeds. `check_agent_config.py` passes |
+| R31 | **L6.** Skill bodies are corrected, mirrors identical. (a) `intent-planner`: a routine phase spec under `.claude/specs/routine/` has its matching intent under `.claude/intents/routine/`, written by `weekly-audit`, and neither is a model for feature work. (b) `frontend-module`: the checklist's build item says `npm test` builds `dist/` and enforces the budget; no separate `npm run build` item. (c) `alembic-guard`: a Hunter/Quant item says a new `hunter` or `quant` table goes in exactly one of the grant sets of `server/db/worker_grants.py` or `server/db/quant_worker_grants.py`, that a later quant revision's tables go in `GRANTED_LATER` and render with `table_grant_statements`, and that CI checks with `scripts/check_hunter_worker_grants.py` and `check_quant_worker_grants.py`. (d) `review`: severities are AGENTS.md §5's four, and `security-reviewer` is picked for AGENTS.md §2's list (auth, session tokens, rate limits, the CSP, secrets, user-controlled output) plus API routes and dependencies | `grep -c 'They have no intent' .claude/skills/intent-planner/SKILL.md` → 0. `grep -c 'npm run build' .claude/skills/frontend-module/SKILL.md` → 0. `grep -c 'GRANTED_LATER\|quant_worker_grants' .claude/skills/alembic-guard/SKILL.md` ≥ 2. `grep -c 'severity definitions' .claude/skills/review/SKILL.md` → 0 and `grep -n 'user-controlled output' .claude/skills/review/SKILL.md` ≥ 2. `check_agent_config.py` passes |
+| R32 | **L7.** `backend-implementer.md` points at AGENTS.md's Non-Goals table for the deliberately anonymous endpoints instead of naming two of the four. `verifier.md`'s `omitClaudeMd` comment states what the flag does (CLAUDE.md and the AGENTS.md it imports stay out of the agent's initial context; path-scoped rules still load when it reads a matching file) and no longer cites `navigation.md`. `check_agent_config.py` fails when `verifier.md`'s frontmatter lacks `omitClaudeMd: true` | `test_agent_config_check.py`: a verifier without the flag fails. `grep -c 'POST /chat. or .POST /sessions' .claude/agents/backend-implementer.md` → 0. `grep -c 'navigation.md' .claude/agents/verifier.md` → 0 |
+| R33 | **L8.** `design-system.md` names the Quant console's helpers in `frontend/js/quant/dom.js` (`button()` builds `.admin-btn`, `field()`, `message()`, `announce()`) beside the admin and Hunter ones, and its dark-mode line covers `quant.css`, which layers on `admin.css`. AGENTS.md §4's first bullet is an editing rule (change the lines that need it; never rewrite a large file whole) rather than a demand for diff-format replies. AGENTS.md stays ≤ 200 lines and ≤ 19,500 bytes | `grep -c 'quant/dom.js' .claude/rules/design-system.md` ≥ 1, `grep -c 'quant.css' .claude/rules/design-system.md` ≥ 1. `grep -c 'Provide standard git-style diffs' AGENTS.md` → 0. `wc -l -c AGENTS.md` |
+| R34 | **L9, auto-lint (D11).** `auto-lint.py` runs ruff on `.py` files under `server/` and `tests/` only; ESLint on a file that one of `package.json`'s `lint:js` globs matches (read from `package.json`, `*` never crossing a `/`); Stylelint on a file the `lint:css` glob matches (`**` crossing directories). Each resolves the project-local binary first, as R2 does | `test_auto_lint.py`: `scripts/optimize_images.py` gets no linter; `server/a.py` and `tests/b.py` get ruff; `extension/hunter/x.js`, `scripts/build.mjs`, `scripts/tests/a.test.js` and `frontend/js/quant/a.js` get ESLint; `frontend/js/vendor/x.js` gets none; `frontend/quant.css` and `frontend/styles/tokens.css` get Stylelint |
+| R35 | **L9, jq.** `verify-csp.sh` and `verify-docs.sh` exit 2 with a message naming `jq` when `jq` is missing, as the two PreToolUse guards do, instead of exiting 127 and skipping their check silently | `test_edit_hooks.py`: both hooks, run with a `PATH` lacking `jq`, exit 2 and print `jq` |
+| R36 | **L9, messages (D12).** `protect-lockfiles.py`'s refusals of `npm install <pkg>` and `yarn add` say "Edit package.json first, then run 'npm install'" (`npm ci` installs from the lock and fails when `package.json` no longer matches it). `protect-secrets.py` no longer handles a `MultiEdit` `edits` list, and its docstring names the tools it is registered for | `test_lockfile_guard.py` asserts both messages. `grep -c 'MultiEdit' .claude/hooks/protect-secrets.py tests/tooling/test_secret_guard.py` → 0. `test_secret_guard.py` passes |
+| R37 | **L14 (D14).** A lockfile named only inside an opaque segment (`python3 -c "print(open('package-lock.json').read())"`) is still refused, with a message that says the guard cannot tell whether the command writes it and points to `Read` or `grep`. A known write (`cp x package-lock.json`, `> package-lock.json`) keeps the "Writing … is prohibited" message | `test_lockfile_guard.py`: both cases refused, each with its own message |
+| R38 | **L10.** One parser for `python [options] -m module`: `_shell_rules.python_module()`, used by `live_migration` and `protect-lockfiles.py`, where `-X`/`-W` take a value and `-c` ends the options. `readonly-bash.py`'s `unwrap` steps wrapper options with `_shell_rules.WRAPPER_VALUE_OPTS` and `WRAPPER_OPERANDS` and keeps its own policy (which wrappers it allows, `command -v`, refusing `env -S` and `time -o`); `check_python` uses `_shell_rules.PYTHON_VALUE_OPTS` | The existing guard tests pass unchanged. New `test_shell_tables.py`: no hook but `_shell_rules.py` assigns `PYTHON_VALUE_OPTS` or a wrapper option table (AST scan), and for each wrapper `readonly-bash` allows, `unwrap` returns what `command_words` leaves over a case table |
+| R39 | **L11.** `docs/ECC.md` gives the three vendored skills' always-loaded descriptions as about 250 tokens (991 characters ÷ 4), not ~120 | `grep -n '250 tokens' docs/ECC.md` ≥ 1 |
+| R40 | **L13 (D13).** Each `.claude/agents/<name>.md` has exactly one `.agents/plugins/portfolio-agents/agents/<name>.md`, and no stub lacks an original. A stub's frontmatter `name` and `description` equal the original's; its body is §9's template rendered for that name and restates no gate or scope; a read-only original (no `Edit`/`Write` tool) has no Antigravity write tool. `check_agent_config.py` enforces all four | `test_agent_config_check.py`: a missing stub, an extra stub, a changed description, a body that differs from the template and a write tool on a reviewer stub each fail. `check_agent_config.py` passes on the tree |
+| R41 | **L16 (D15).** CI's "Prove the hunter_worker Guards Refuse" step also runs `tests/backend/integration/test_hunter_broker_pg.py` | `grep -n 'test_hunter_broker_pg.py' .github/workflows/ci.yml` ≥ 1 inside that step. Where a local PostgreSQL can be started, the file passes against a migrated scratch database; otherwise reported as not run |
+| R42 | **Flaky test (D16).** *Amended after diagnosis, owner told why:* the one failure (round 1) did not reproduce in the runs §9 lists, and its output kept only the test's name, so no root cause can be shown and none is guessed at. The test is not retried, skipped or weakened. Instead each of its steps reports what it got (upload and delete bodies, which row kept which reference), and it also asserts the document is gone after the 204, so the next failure, in CI's full traceback, names its cause. §9 records what was ruled out | `PYTHONPATH=. pytest tests/backend/integration/test_hunter_documents.py` passes; the test's asserts carry messages and the new document assertion; the full suite with `-n auto` passes in three consecutive runs |
+| R43 | All gates pass and the docs follow R27-R42: `docs/TESTING.md` (changed test files and counts, the CI step), `docs/SECURITY.md` (the allow list beside the deny list, the lockfile message), `README.md` (the plugins row and hook diagram no longer present `rj-mods` as project-enabled) | Layer gates below. `check_docs.py` passes. `grep -n 'permissions.allow\|allow list' docs/SECURITY.md` ≥ 1 |
 
 ### Moved content (R10)
 | Block in AGENTS.md (`32c70fc`) | Destination | Left in AGENTS.md |
@@ -62,7 +79,7 @@ Each R-ID is one observable outcome with a deterministic check.
   - [ ] Backend API: no `server/` change
   - [ ] Database Schema
   - [ ] Hunter worker or extension: no code change (rules and skills only)
-  - [ ] CI/CD & Deploy: `.gitleaks.toml` changes and is read by CI; no workflow change
+  - [x] CI/CD & Deploy: `.gitleaks.toml` changes and is read by CI; R41 adds one test file to an existing `ci.yml` step
   - [x] Docs & README (`docs/ECC.md`, `docs/TESTING.md`, `docs/SECURITY.md`, `README.md`, `REVIEW.md`)
   - [x] Agent config (`.claude/`, `.agents/`, `AGENTS.md`, `scripts/check_agent_config.py`, `tests/tooling/`)
 - **Components**:
@@ -73,6 +90,7 @@ Each R-ID is one observable outcome with a deterministic check.
   - **Agents.** Six definitions.
   - **Validator.** `check_agent_config.py`.
   - **Tests.** Three new tooling test files and edits to seven existing ones.
+  - **R27-R43.** `settings.json` (`enabledPlugins`, `permissions.allow`); hooks `auto-lint.py`, `verify-csp.sh`, `verify-docs.sh`, `protect-lockfiles.py`, `protect-secrets.py`, `_shell_rules.py`, `readonly-bash.py`; `check_agent_config.py`; the `orchestration` rule; the `intent-planner`, `frontend-module`, `alembic-guard` and `review` skills; `backend-implementer.md`, `verifier.md` and the ten Antigravity stubs; `design-system.md`; AGENTS.md §4; `ci.yml`'s Postgres step; the flaky test's root cause.
 
 ---
 
@@ -101,6 +119,7 @@ None. R6 makes the migration guard stricter and R15 updates `database.md`'s tabl
 - [x] Inline script modifications accounted for in CSP hashes: N/A. `index.html` is untouched; `check_csp_hashes.py` still runs.
 - [x] `security-reviewer` scheduled (step 13): secret denies, secret patterns, `.gitleaks.toml`, shell guards, egress allowlist, `workflow-gate` and `security-audit` / `security-reviewer` content.
 - [x] Step 13 outcome: no Critical or High. Fixed on this branch: fork PRs steering the unattended audit (Medium, R23); `npm audit … fix` past a separated option value (R5); the venv search guard trusting a `cd` that may not have run (R6); key files outside the project, key globs and `~/.ssh` from the shell (R3); worker-key assignment forms the rule missed (R4). The reviewer's `settings.json` additions (`Read`/`Edit` of `~/.ssh/**`, `**/id_ecdsa*`, `**/id_dsa*`) were held back at first: a permission change a subagent proposes goes to the owner, not into the file. The owner approved them on 2026-12-11, and they landed as R26.
+- [x] `security-reviewer` scheduled again (step 24) for R27-R43: the allow list, the plugin change, every hook change (R34-R38) and the validator rules.
 
 ---
 
@@ -134,6 +153,15 @@ Every R-ID maps to the test or gate that proves it. The `verifier` checks agains
 | R24 | `test_pre_compact.py` (new) | `PYTHONPATH=. pytest tests/tooling/test_pre_compact.py` |
 | R25 | all layer gates | below |
 | R26 | JSON parse + grep + validator | `python3 -m json.tool .claude/settings.json`; the grep in R26's check; `python3 scripts/check_agent_config.py` |
+| R27, R28, R32, R40 | `test_agent_config_check.py`; validator; §9 comparison | `PYTHONPATH=. pytest tests/tooling/test_agent_config_check.py`; `python3 scripts/check_agent_config.py` |
+| R29, R30, R31, R33, R39 | greps; mirror identity | as in each check; `python3 scripts/check_agent_config.py`; `wc -l -c AGENTS.md` |
+| R34 | `test_auto_lint.py` | `PYTHONPATH=. pytest tests/tooling/test_auto_lint.py` |
+| R35 | `test_edit_hooks.py` | `PYTHONPATH=. pytest tests/tooling/test_edit_hooks.py` |
+| R36, R37 | `test_lockfile_guard.py`, `test_secret_guard.py` | `PYTHONPATH=. pytest tests/tooling/test_lockfile_guard.py tests/tooling/test_secret_guard.py` |
+| R38 | `test_shell_tables.py` (new) and every existing guard test | `PYTHONPATH=. pytest tests/tooling` |
+| R41 | grep; optional local Postgres run | `grep -n 'test_hunter_broker_pg.py' .github/workflows/ci.yml`; `HUNTER_TEST_PG_URL=… PYTHONPATH=. pytest tests/backend/integration/test_hunter_broker_pg.py` when PostgreSQL runs |
+| R42 | the test file; repeated parallel runs | `PYTHONPATH=. pytest tests/backend/integration/test_hunter_documents.py`; `PYTHONPATH=. pytest -n auto -q -p no:cacheprovider` three times |
+| R43 | all layer gates | below |
 
 Layer gates (run once, after the last edit):
 
@@ -180,6 +208,14 @@ Ordered steps; all edits are sequential, so the shared test files never have two
 | 15 | — | `verify` → `verifier` (fix → re-verify until PASS) | all |
 | 16 | commit and push to `claude/trusting-cori-5mnnoy` (no edits after the PASS) | orchestrator | — |
 | 17 | after the owner's approval: `.claude/settings.json` (orchestrator), then `docs/SECURITY.md`'s key-material bullet (`docs-implementer`); then steps 14-16 again | orchestrator; `docs-implementer` | R26 |
+| 18 | flaky test: diagnose (systematic-debugging Phase 1) and record it in §9; no cause reproduced, so the test's assertions report what they got (`tests/backend/integration/test_hunter_documents.py`) | orchestrator | R42 |
+| 19 | `.claude/settings.json` (`enabledPlugins`, `permissions.allow`); `scripts/check_agent_config.py` (plugin, allow-list, `omitClaudeMd` and stub rules); `tests/tooling/test_agent_config_check.py`; the ten `.agents/plugins/portfolio-agents/agents/*.md` | orchestrator | R27, R28, R32 (validator), R40 |
+| 20 | `.claude/hooks/auto-lint.py`, `verify-csp.sh`, `verify-docs.sh`, `protect-lockfiles.py`, `protect-secrets.py`, `_shell_rules.py`, `readonly-bash.py`; `tests/tooling/test_auto_lint.py`, `test_edit_hooks.py`, `test_lockfile_guard.py`, `test_secret_guard.py`, new `test_shell_tables.py` | orchestrator | R34-R38 |
+| 21 | `.claude/rules/orchestration.md`, `.agents/rules/orchestration.md`, `.claude/rules/design-system.md`; `intent-planner`, `frontend-module`, `alembic-guard`, `review` skills and mirrors; `.claude/agents/backend-implementer.md`, `verifier.md`; `AGENTS.md` §4; `docs/review/claude-setup.md` | orchestrator | R29-R33 |
+| 22 | `.github/workflows/ci.yml` | orchestrator | R41 |
+| 23 | `docs/ECC.md`, `docs/TESTING.md`, `docs/SECURITY.md` (`docs-implementer`); `README.md` (`readme-implementer`) | `docs-implementer`; `readme-implementer` | R39, R43 |
+| 24 | — | `security-reviewer` | — |
+| 25 | both documents' `Status:` to `Implemented`; the gates; `python3 scripts/check_docs.py --fix --show-tokens`; then `verify` until PASS; commit and push | orchestrator; `verifier` | all |
 
 `performance-reviewer` is not dispatched: the only shipped change is two characters in each of two CSS data URIs, so the bundle size does not move. `npm test` still enforces the budget.
 
@@ -208,3 +244,105 @@ Before anything else:
 
 This run is unattended: nobody can answer questions. Post the skill's §6 "Finish with" as this session's final reply.
 ```
+
+---
+
+## 9. Low Findings, Allow List and Flaky-Test Record (R27-R43)
+
+### Allow list (R28)
+
+Exact commands only. Everything else still prompts, and every hook still runs first.
+
+```json
+"allow": [
+  "Bash(npm run lint)",
+  "Bash(npm test)",
+  "Bash(ruff check server tests)",
+  "Bash(python3 scripts/check_docs.py)",
+  "Bash(python3 scripts/check_docs.py --show-tokens)",
+  "Bash(python3 scripts/check_docs.py --fix --show-tokens)",
+  "Bash(python3 scripts/check_csp_hashes.py)",
+  "Bash(python3 scripts/check_agent_config.py)",
+  "Bash(python3 scripts/check_ui_standards.py)",
+  "Bash(python3 scripts/generate_resume.py --check)",
+  "Bash(python3 scripts/check_backdrop_traces.py)"
+]
+```
+
+`PYTHONPATH=. pytest …` is not listed: an env-var prefix is matched only for variables
+Claude Code knows to be safe, and `pytest` arguments vary (D9).
+
+### Antigravity stub template (R40)
+
+Frontmatter: the stub's own (`tools`, `mainAgent`, `subagent`, `commandExecutionPolicy`),
+with `name` and `description` copied from `.claude/agents/<name>.md`. Body, with `<name>`
+substituted:
+
+```markdown
+# <name>
+
+Your contract is [.claude/agents/<name>.md](../../../../.claude/agents/<name>.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
+
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.
+```
+
+### Audit Low findings → requirements
+
+| Low | Finding | Outcome |
+| :--- | :--- | :--- |
+| L1 | `enabledPlugins` names marketplaces a clone cannot resolve | R27 |
+| L2 | No `permissions.allow` | R28 |
+| L3 | Generated counts in prose | Closed by R12 (D5) |
+| L4 | `orchestration.md` describes when it loads wrongly | R30 |
+| L5 | `pre-compact.py` "Active Intent" | Closed by R24 |
+| L6 | Skill inaccuracies (`intent-planner`, `frontend-module`, `alembic-guard`, `review`) | R31 |
+| L7 | Agent definitions (`backend-implementer`, `verifier`) | R32 |
+| L8 | `design-system.md` omits Quant; AGENTS.md §4 demands diff-format replies | R33 |
+| L9 | Hook defects: auto-lint scope, `jq` checks, lockfile advice, dead `MultiEdit` branch | R34, R35, R36 |
+| L10 | Duplicated shell-parsing tables | R38 |
+| L11 | `docs/ECC.md` token figure | R39 (the other counts closed by R1, R22) |
+| L12 | `allowed-tools` on `testing`/`verify` | R29, superseded by R28 |
+| L13 | Antigravity agent stubs drift | R40 |
+| L14 | Misleading lockfile refusal for opaque reads | R37 |
+| L15 | venv paths denied to the verifier | Does not reproduce: the verifier ran `server/.venv/bin/pytest` in all five rounds |
+| L16 | CI never runs `test_hunter_broker_pg.py` | R41 |
+
+### Flaky test (R42)
+
+**Observed once.** Round 1's verifier ran the full suite (`pytest -n auto --cov=server`,
+5,409 tests) while an earlier run of its own may still have been going, and piped it to
+`tail`. The test failed (`1 failed, 5408 passed`). The summary line kept only the node
+id: pytest drops the message when the id is longer than the line. So there is no
+traceback. The file alone then passed (49).
+
+**Not reproduced since:**
+
+| Run | Result |
+| :--- | :--- |
+| `tests/backend` with `-n auto` | 4,486 passed |
+| The full suite with `-n auto --cov=server`, alone | 5,409 passed |
+| Two full `-n auto --cov` runs at once, 20 s apart (round 1's conditions) | the target passed in both |
+| The test 80 times in one process, with three cores busy | 80 passed |
+| Four shards of the whole suite, the target run straight after every other test | about 5,400 runs, 0 failures |
+
+**Ruled out:**
+- **State left by any single earlier test.** The shard runs put the target after each
+  one in turn.
+- **CPU contention alone.** The loaded repeats and the concurrent runs both passed.
+- **Another engine on the shared database.** Every other test engine is a private
+  `sqlite+aiosqlite://` or a file, never the `:memory:?cache=shared` URL.
+- **A second session inside the request.** No middleware opens one, and FastAPI caches
+  `get_db` per request.
+- **A garbage-collected session rolling back the shared `StaticPool` connection.** That
+  emits an SQLAlchemy warning. The failing run's two warnings are the same two
+  `ResourceWarning`s every run shows.
+
+**What changed.** The test's steps now report what they got. It also asserts the
+document row is gone after the 204: a delete whose commit committed nothing, the one
+mechanism the shared connection allows (`tests/backend/conftest.py`,
+`serial_discovery_polls`), would fail there by name. CI prints full tracebacks, so the
+next failure, if there is one, shows its cause.

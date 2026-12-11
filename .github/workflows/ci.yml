@@ -603,11 +603,13 @@ jobs:
       # worker issues (and the ones it must not) as `SET ROLE hunter_worker`, so a
       # regression in the trigger SQL cannot ship green. Last, because it seeds rows.
       # The suite's own SQLite database is untouched: only HUNTER_TEST_PG_URL is PostgreSQL.
+      # test_hunter_broker_pg.py (R98) needs the same database and no role: two broker
+      # calls on separate connections, which the shared SQLite connection cannot model.
       - name: Prove the hunter_worker Guards Refuse
         timeout-minutes: 5
         run: |
           pip install --require-hashes -r server/requirements-dev.txt
-          pytest tests/backend/integration/test_hunter_worker_pg.py -q -p no:cacheprovider
+          pytest tests/backend/integration/test_hunter_worker_pg.py tests/backend/integration/test_hunter_broker_pg.py -q -p no:cacheprovider
         env:
           PYTHONPATH: .
           TESTING: 'true'

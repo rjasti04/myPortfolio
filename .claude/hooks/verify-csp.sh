@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Without jq the read below exits 127, which Claude Code shows nobody, and
+# the CSP-hash check is skipped in silence. Exit 2 puts the reason in front of the model.
+command -v jq >/dev/null 2>&1 || { echo "Error: ${0##*/} needs jq to read the edit; install jq, or the CSP-hash check never runs." >&2; exit 2; }
+
 # Read file path passed from tool input or response
 FILE_PATH=$(jq -r '.tool_input.file_path // .tool_response.filePath // .tool_input.path // empty')
 

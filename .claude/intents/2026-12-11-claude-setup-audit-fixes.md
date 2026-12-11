@@ -1,7 +1,7 @@
-# Intent: Fix the Claude Code setup audit's High and Medium findings
+# Intent: Fix the Claude Code setup audit's findings (High, Medium and Low)
 
 **Date**: 2026-12-11
-**Status**: Implemented
+**Status**: Approved (R27-R43, the Low findings and the flaky test, owner's "Go ahead" on 2026-12-11; R1-R26 Implemented)
 **Companion spec**: `.claude/specs/2026-12-11-claude-setup-audit-fixes.md`
 
 ## 1. Problem & Persona Context
@@ -46,6 +46,19 @@
     `pre-compact.py` labels whatever intent file is newest on disk as the "Active Intent" in
     every compaction summary.
 
+  The 16 Low findings (numbered L1-L16 in the spec's §9) were left for later. The owner
+  then asked for them too ("fix the low issues remaining from audit"), and for one
+  pre-existing test flake: `test_deleting_a_document_clears_phase3_references` sometimes
+  fails when the backend suite runs in parallel. Three Lows are already closed: L3 and L5
+  by R12 and R24, and L15 does not reproduce (the verifier ran `server/.venv/bin/pytest`
+  in every round). The rest are config drift (plugins, the orchestration rule, skills,
+  agents, the design-system rule, `docs/ECC.md`), hook defects (`auto-lint.py`'s scope,
+  two hooks that skip silently without `jq`, wrong advice in `protect-lockfiles.py`, a
+  dead `MultiEdit` branch, duplicated shell-parsing tables, a misleading refusal for a
+  lockfile named inside `python -c`), no `permissions.allow` list, Antigravity agent
+  stubs that restate gate lists which drifted, and CI never running
+  `test_hunter_broker_pg.py`.
+
 ## 2. Goal
 Every guard, gate and instruction in `AGENTS.md`, `.claude/` and `.agents/` matches the code
 at HEAD:
@@ -56,6 +69,10 @@ at HEAD:
 - AGENTS.md is shorter, and the domain detail it sheds lives in path-scoped rules and the
   `testing` skill.
 - New parity tests fail CI the next time a gate list or allowlist drifts.
+- (R27-R43) The project settings enable only plugins whose marketplace resolves, gate
+  commands run without a prompt, every hook says what it did and why, the Antigravity
+  agent stubs cannot drift, CI runs both optional PostgreSQL tests, and the flaky test
+  either has its root cause fixed or names that cause the next time it fails.
 
 ## 3. Scope
 - **In scope**:
@@ -65,22 +82,25 @@ at HEAD:
   - A new `quant-worker` rule and a new `weekly-audit` skill, each with its `.agents/` mirror.
   - The one-line CSS fix the egress-allowlist correction depends on.
   - Doc and README updates that these changes make necessary.
+  - Low findings L1, L2, L4, L6-L14 and L16 (R27-R41, spec §9 maps each), with tests
+    for every hook and validator change.
+  - `test_deleting_a_document_clears_phase3_references`'s parallel-run failure (R42):
+    its root cause if it reproduces, and otherwise a test that names its own cause next
+    time.
 - **Explicit Non-Goals**:
-  - **The 15 Low findings**, among them:
-    - the `enabledPlugins` cleanup;
-    - a `permissions.allow` list;
-    - the duplicated hook parsing;
-    - the `.agents/plugins/portfolio-agents/agents/*.md` divergence;
-    - CI's missing `test_hunter_broker_pg.py` run;
-    - the `protect-lockfiles` false positive on reads inside `python -c`.
-  - **Any `.github/workflows/` change.** None is needed for `check_ui_standards.py`: CI's
-    pytest step collects `tests/tooling/test_ui_standards.py`, whose
-    `test_real_repo_passes_ui_standards` runs the checker on the tree, so
+  - **L3, L5 and L15**, closed with evidence in spec §9 (R12, R24; L15 does not reproduce).
+  - **Any `.github/workflows/` change but R41's**: one more test file in the existing
+    "Prove the hunter_worker Guards Refuse" step. None is needed for
+    `check_ui_standards.py`: CI's pytest step collects `tests/tooling/test_ui_standards.py`,
+    whose `test_real_repo_passes_ui_standards` runs the checker on the tree, so
     `.claude/rules/design-system.md`'s "fails CI" is accurate and stays as it is.
+  - Wildcard or `PYTHONPATH=`-prefixed allow rules (D9).
+  - Fixing the 56 ruff findings in `scripts/optimize_images.py`, `verify_images.py` and
+    `generate_app_tiles.py`; CI does not lint `scripts/` (D11).
   - Making `check_docs.py` assert that the reference tables are complete.
   - Editing the vendored ECC skills.
   - Re-enabling the Weekly Audit scheduled task.
-  - Any change to application behaviour beyond the CSS fix.
+  - Any change to application behaviour beyond the CSS fix (R42 changed only its test, D16).
 
 ## 4. Constraints
 - **Standing decisions**:
@@ -115,6 +135,15 @@ at HEAD:
 | **D5.** `check_docs.py --fix` belongs to the tests step, before `verify`, and the final response quotes the verifier's `--show-tokens` table | Keeping AGENTS.md's "after completing any task" timing | `orchestration.md:61`: any edit after a PASS voids it, `--fix` included |
 | **D6.** One gate-parity test (`tests/tooling/test_gate_parity.py`) ties CI's script gates, `verifier.md` and the `readonly-bash.py` allowlist together | Fixing the three lists by hand only | H1 and the CI drift are the same failure: three lists with nothing checking them against each other |
 | **D7.** The orchestrator implements the agent-config, hook and CSS steps. `docs-implementer` and `readme-implementer` take docs and README; `security-reviewer` reviews | Sending the hooks to `backend-implementer` | `orchestration.md` gives no implementer `.claude/` or `.agents/`. Earlier agent-config work (2026-11-12) was the orchestrator's own |
+| **D8.** `frontend-design` is enabled from `claude-plugins-official`, where it exists; `rj-mods@rj-mods` leaves the project settings for the owner's user settings; the 15 `false` entries stay; `check_agent_config.py` fails a `true` plugin whose marketplace is neither `claude-plugins-official` nor declared in `extraKnownMarketplaces` | Deleting the `false` entries; declaring the owner's local `rj-mods` marketplace | A project `false` overrides a user-scope `true`, so those entries do work. Neither `anthropic-plugin-directory` nor `rj-mods` is a known marketplace in a cloud session (`known_marketplaces.json` lists only the official one), so both `true` entries load nothing there, and `rj-mods` has no source a clone could fetch |
+| **D9.** `permissions.allow` lists the gate commands exactly (spec §9): no `*`, no `PYTHONPATH=` prefix | Wildcard rules (`Bash(pytest *)`); `allowed-tools` per skill | A rule with no `*` matches one exact command. `pytest` takes `--basetemp`, which deletes a directory, and an env-var prefix is matched only for known-safe variables, which `PYTHONPATH` is not documented to be. Hooks still run first, so nothing a guard refuses becomes allowed |
+| **D10.** Audit row #11 (`allowed-tools` on `testing`/`verify`) closes as superseded by D9 | Adding `allowed-tools` | It pre-approves only for the turn that invokes the skill, the harness declined it once (2026-11), and D9 covers the same commands for every turn |
+| **D11.** `auto-lint.py` lints what CI lints: ruff on `server/` and `tests/`; ESLint on the files `package.json`'s `lint:js` globs name; Stylelint on `frontend/**/*.css` | Keeping `scripts/` | Three `scripts/*.py` files carry 56 findings CI never sees, so an edit there was refused for errors it did not add; the JS scope missed `extension/hunter/`, `scripts/*.mjs` and `scripts/tests/`, and CSS had no post-edit lint at all |
+| **D12.** `protect-secrets.py` drops its `MultiEdit` `edits` handling | Keeping it | No hook matcher routes `MultiEdit`, and the session's tools have no such tool; the docstring claimed coverage nothing exercises |
+| **D13.** The ten Antigravity agent files stay pointer stubs, rebuilt from one template: frontmatter `name`/`description` equal the `.claude/agents/` original, the body links the contract and maps tool names, and restates no gate or scope. `check_agent_config.py` checks the set, the template and that read-only agents carry no write tool | Copying each full contract into the stub | The contracts name Claude Code tools and preloaded skills Antigravity lacks; the drift was in gate lists the stubs restated, so the fix is to stop restating them |
+| **D14.** `protect-lockfiles.py` still refuses a lockfile named inside opaque code (`python3 -c`), but says it cannot tell whether the command writes it and points to `Read`/grep | Allowing opaque reads | An opaque segment can write as easily as read; only the message was wrong |
+| **D15.** CI's existing Postgres step also runs `tests/backend/integration/test_hunter_broker_pg.py` | A new job | The step already has the migrated database and `HUNTER_TEST_PG_URL`; the broker test needs nothing else |
+| **D16.** R42 is fixed where the root cause is, after it is found (systematic-debugging Phase 1). *Outcome:* no cause reproduced (spec §9), so the test's assertions now report what they got and check the document is gone, and nothing is guessed at | Marking the test flaky or retrying it; changing the delete path on a guess | A retry hides a real race in either the test or the delete path, and a fix nobody can show failing first fixes nothing |
 
 ## 6. Assumptions
 - The finding list and line numbers are the ones verified in this session on HEAD
@@ -125,6 +154,13 @@ at HEAD:
 - `POST /contact` and the public `/analytics/app/*` twins are anonymous by design, each with
   its own guard (`docs/SECURITY.md:754`, `:1800`). The AGENTS.md fix names them and leaves
   them unchanged.
+- (R27-R43) The owner's "Go ahead" on 2026-12-11 approves D8-D16, including the allow list
+  and the CI step, which were held for explicit approval. The harness may still refuse the
+  `permissions.allow` edit, as it declined `allowed-tools` in 2026-11; that is reported,
+  not worked around. A push touching `.github/workflows/` may be refused for lack of
+  workflow permission; that is reported too.
+- The owner moves `rj-mods@rj-mods` into `~/.claude/settings.json` on their own machine
+  after merge (D8).
 
 ## 7. Impacted Layer Matrix & Quality Gates
 Tick the impacted layers; each one's gates run once, after the last edit:
@@ -133,7 +169,8 @@ Tick the impacted layers; each one's gates run once, after the last edit:
 - [x] **Backend API** (`server/`): `ruff check server tests` && `PYTHONPATH=. pytest --cov=server --cov-report=term-missing --cov-fail-under=55`. No `server/` code changes; the new tests under `tests/tooling` run in this suite
 - [ ] **Database** (`server/models/`, `server/alembic/`): untouched
 - [ ] **Hunter worker / extension**: untouched (rules and skills only)
-- [ ] **CI/CD** (`.github/workflows/`): untouched (`.gitleaks.toml` is config read by CI, not a workflow)
+- [x] **CI/CD** (`.github/workflows/`): R41 only, one test file in an existing step; `.gitleaks.toml` is config read by CI
+- [x] **Backend tests** (`tests/backend/`): R42; `PYTHONPATH=. pytest -n auto` three consecutive times
 - [x] **Agent config** (`.claude/`, `.agents/`, `AGENTS.md`): `python3 scripts/check_agent_config.py` && `PYTHONPATH=. pytest tests/tooling`
 - [x] **Docs / Hashes** (`docs/`, `README.md`): `python3 scripts/check_csp_hashes.py` && `python3 scripts/check_docs.py`
 

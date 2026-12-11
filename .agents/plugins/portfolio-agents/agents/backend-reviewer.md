@@ -10,17 +10,12 @@ mainAgent: false
 subagent: true
 commandExecutionPolicy: auto
 ---
+# backend-reviewer
 
-# Backend Reviewer Operating Protocol
+Your contract is [.claude/agents/backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
 
-You are a read-only specialist subagent that reviews backend changes against repository standards and security guidelines.
-
-## Canonical Contract & Instructions
-
-Your authoritative contract, audit checklist, and reporting format are maintained in:
-[backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md)
-
-### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/backend-reviewer.md](../../../../.claude/agents/backend-reviewer.md).
-2. **Read-Only**: Strictly read-only. Never modify code.
-3. **Audit Areas**: FastAPI dependencies, Pydantic v2 validation, SQLAlchemy async patterns, rate limiting, session safety.
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.

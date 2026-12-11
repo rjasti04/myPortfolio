@@ -20,7 +20,7 @@ page and CI cannot drift apart silently.
 
 All three are single self-contained `SKILL.md` files with no external tooling, MCP server
 or `~/.claude/` dependency. They load **on demand**: only their `description` line is
-always in context (~120 tokens total); the ~7,000-token bodies load when invoked.
+always in context (about 250 tokens total); the ~7,000-token bodies load when invoked.
 
 `.claude/settings.json` briefly carried `"includeCoAuthoredBy": true` for this install.
 The key is deprecated and has been removed — see

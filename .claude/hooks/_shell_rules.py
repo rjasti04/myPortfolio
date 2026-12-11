@@ -325,6 +325,27 @@ PYTHON = re.compile(r"python[0-9.]*|py")
 PYTHON_VALUE_OPTS = ("-X", "-W")
 
 
+def python_module(args: list[str]) -> tuple[str, list[str]]:
+    """`python [-X v] [-W v] -m mod args` (or the glued `-mmod`) as (mod, args).
+
+    ("", []) when the interpreter runs no module: a script, stdin, or `-c` code,
+    which ends the options - what follows it is the code's own argv. The one
+    copy every guard reads, so `-m` cannot mean one thing to one hook and
+    another to the next.
+    """
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        arg = args[j]
+        if arg == "-m":
+            return (args[j + 1] if j + 1 < len(args) else ""), args[j + 2:]
+        if arg.startswith("-m"):
+            return arg[2:], args[j + 1:]
+        if arg in ("-c", "-"):
+            return "", []
+        j += 2 if arg in PYTHON_VALUE_OPTS else 1
+    return "", []
+
+
 def live_migration(command: str, depth: int = 0) -> str | None:
     """The alembic subcommand this command would run against a live database.
 
@@ -347,11 +368,9 @@ def live_migration(command: str, depth: int = 0) -> str | None:
                 return found
             continue
         if PYTHON.fullmatch(name):
-            j = 0
-            while j < len(args) and args[j].startswith("-") and args[j] != "-m":
-                j += 2 if args[j] in PYTHON_VALUE_OPTS else 1
-            if [a.lower() for a in args[j:j + 2]] == ["-m", "alembic"]:
-                name, args = "alembic", args[j + 2:]
+            module, rest = python_module(args)
+            if module.lower() == "alembic":
+                name, args = "alembic", rest
         if name == "eval" or name in SHELLS:
             inner = " ".join(args) if name == "eval" else next(
                 (args[i + 1] for i, a in enumerate(args[:-1])

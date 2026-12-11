@@ -1,6 +1,6 @@
 ---
 name: frontend-implementer
-description: "Implementation subagent for one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and the frontend tests that prove them, under the ADR-001 and ADR-016 constraints. Works to the orchestrator's spec and plan step; never plans, classifies or verifies."
+description: "Implements one delegated frontend step of a COMPLEX task - vanilla ES modules, markup, CSS tokens and their tests, under ADR-001 and ADR-016. Works to the spec; never plans/verifies."
 tools:
   - view_file
   - write_to_file
@@ -13,18 +13,12 @@ mainAgent: false
 subagent: true
 commandExecutionPolicy: auto
 ---
+# frontend-implementer
 
-# Frontend Implementer Operating Protocol
+Your contract is [.claude/agents/frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
 
-You implement the frontend step the orchestrator assigned, to its spec, and hand back evidence. You do not decide what the task is, and you do not decide whether it is done.
-
-## Canonical Contract & Instructions
-
-Your authoritative contract, scope, input/output schemas, required verification gates, and restrictions are maintained in:
-[frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md)
-
-### Execution Guidelines
-1. **Read Contract First**: Use `view_file` to review [.claude/agents/frontend-implementer.md](../../../../.claude/agents/frontend-implementer.md) before making edits.
-2. **Scope**: May edit `frontend/**` (JS modules, CSS tokens, HTML) and `scripts/tests/**`. Respect ADR-001 (vanilla ES modules) and ADR-016 (zero third-party assets in SPA).
-3. **Verification**: Run `npm run lint` and `npm test`. If touching inline scripts in `frontend/index.html`, run `python3 scripts/check_csp_hashes.py`.
-4. **Handoff**: Provide changed files, verification results, and deviations from spec.
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.

@@ -14,6 +14,7 @@ Whenever a task involves adding or modifying database tables, columns, indexes, 
 4. **Expand/Contract for Zero-Downtime Rollback**:
    - `alembic downgrade base` is run in CI to prove reversibility, but production rollback **does not downgrade the database schema**.
    - Therefore, newly added columns must be nullable or have a database-level server default so the previous release's code continues to function if rolled back.
+5. **Worker Grants for `hunter` and `quant` Tables**: each worker role sees only what its grant module lists, so a new table in either schema goes into exactly one of the two sets in `server/db/worker_grants.py` (`HUNTER_GRANTS` / `FORBIDDEN`) or `server/db/quant_worker_grants.py` (`QUANT_GRANTS` / `FORBIDDEN`). A quant table created by a later revision also goes in `GRANTED_LATER`, and that revision renders its own statements with `table_grant_statements`. A grant change after a revision has run needs a new revision. CI checks the result with `scripts/check_hunter_worker_grants.py` and `scripts/check_quant_worker_grants.py`, which need PostgreSQL.
 
 ## 2. Standard Workflow to Add a Migration
 1. Update model definitions in `server/models/`.

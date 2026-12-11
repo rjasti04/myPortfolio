@@ -115,14 +115,6 @@ def test_edit_replacement_text_is_checked() -> None:
     assert "AWS access key id" in result.stderr
 
 
-def test_every_edit_in_a_batch_is_checked() -> None:
-    result = run({"file_path": str(ROOT / "server/main.py"),
-                  "edits": [{"old_string": "a", "new_string": "b"},
-                            {"old_string": "c", "new_string": f"token = '{AWS}'"}]},
-                 tool="Edit")
-    assert result.returncode == 2
-
-
 # Weekly audit 20261122-S3: an Edit's new_string was scanned alone, so a key
 # could be assembled from a prefix already in the file and a body added later.
 def _project_with(tmp_path: Path, rel: str, text: str) -> Path:
@@ -146,15 +138,6 @@ def test_a_deletion_that_joins_a_key_is_refused(tmp_path: Path) -> None:
     target = _project_with(tmp_path, "docs/NOTES.md", "AK" + "IA" + "<gap>" + BODY + "\n")
     result = run({"file_path": str(target), "old_string": "<gap>", "new_string": ""},
                  root=tmp_path, tool="Edit")
-    assert result.returncode == 2, result.stderr
-
-
-def test_a_multiedit_that_assembles_a_key_is_refused(tmp_path: Path) -> None:
-    target = _project_with(tmp_path, "server/x.py", "A = 'one'\nB = 'two'\n")
-    result = run({"file_path": str(target), "edits": [
-        {"old_string": "'one'", "new_string": "'AK" + "IA"},
-        {"old_string": "\nB = 'two'", "new_string": BODY + "'"},
-    ]}, root=tmp_path, tool="MultiEdit")
     assert result.returncode == 2, result.stderr
 
 

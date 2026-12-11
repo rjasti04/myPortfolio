@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Without jq the read below exits 127, which Claude Code shows nobody, and
+# the check_docs.py check is skipped in silence. Exit 2 puts the reason in front of the model.
+command -v jq >/dev/null 2>&1 || { echo "Error: ${0##*/} needs jq to read the edit; install jq, or the check_docs.py check never runs." >&2; exit 2; }
+
 FILE_PATH=$(jq -r '.tool_input.file_path // .tool_response.filePath // .tool_input.path // empty')
 
 if [ -z "$FILE_PATH" ]; then

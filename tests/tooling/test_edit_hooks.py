@@ -77,6 +77,17 @@ def test_guard_refuses_when_jq_is_missing(guard: str, tmp_path: Path) -> None:
     assert "jq" in result.stderr
 
 
+@pytest.mark.parametrize("hook", ["verify-csp.sh", "verify-docs.sh"])
+def test_verify_hook_reports_a_missing_jq(hook: str, tmp_path: Path) -> None:
+    """R35: a PostToolUse check that cannot read its input says so (exit 2),
+    rather than exiting 127, which nobody sees, and skipping the check."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    result = run_hook(hook, edit("frontend/index.html"), path=str(bindir))
+    assert result.returncode == 2, f"exit {result.returncode}: {result.stderr.strip()}"
+    assert "jq" in result.stderr
+
+
 @pytest.mark.parametrize("guard", GUARDS)
 def test_guard_refuses_input_it_cannot_parse(guard: str) -> None:
     result = run_hook(guard, "not json")

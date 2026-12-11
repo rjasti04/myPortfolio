@@ -821,10 +821,16 @@ PERMITTED_PROJECT_PLUGINS = {
     "playwright@claude-plugins-official",
     "pyright-lsp@claude-plugins-official",
     "code-simplifier@claude-plugins-official",
-    "frontend-design@anthropic-plugin-directory",
+    "frontend-design@claude-plugins-official",
     "session-report@claude-plugins-official",
-    "rj-mods@rj-mods",
 }
+# The marketplace every clone knows without being told. Any other one a `true`
+# entry names has to be declared in `extraKnownMarketplaces`, or the plugin loads
+# nothing outside the machine that happens to have it: `frontend-design` was
+# enabled from `anthropic-plugin-directory` and `rj-mods` from a local `rj-mods`
+# marketplace, and a cloud session knew neither. A `false` entry needs no source:
+# it switches off a plugin enabled at user scope, which project settings outrank.
+BUILT_IN_MARKETPLACES = {"claude-plugins-official"}
 
 VALID_ANTIGRAVITY_HOOK_EVENTS = {
     "SessionStart",
@@ -918,6 +924,7 @@ def check_plugins(errors):
     except Exception:
         return
     plugins = data.get("enabledPlugins", {})
+    declared = BUILT_IN_MARKETPLACES | set(data.get("extraKnownMarketplaces") or {})
     for plugin, enabled in plugins.items():
         if enabled and plugin not in PERMITTED_PROJECT_PLUGINS:
             errors.append(
@@ -925,6 +932,38 @@ def check_plugins(errors):
                 "PERMITTED_PROJECT_PLUGINS. Multi-skill plugins inject unbudgeted "
                 "always-loaded context. Disable it or explicitly permit it in "
                 "scripts/check_agent_config.py."
+            )
+        marketplace = plugin.rpartition("@")[2] if "@" in plugin else ""
+        if enabled and marketplace not in declared:
+            errors.append(
+                f"Plugin '{plugin}' is enabled from marketplace '{marketplace}', which is "
+                "neither claude-plugins-official nor declared in extraKnownMarketplaces, "
+                "so a fresh clone cannot load it. Enable it in your user settings instead, "
+                "or declare its marketplace's source."
+            )
+
+
+# `permissions.allow` pre-approves a command for every session on every clone, so
+# each entry names one exact command (spec 2026-12-11 §9). A `*` lets arguments
+# through that were never reviewed - pytest's `--basetemp` deletes a directory -
+# and an environment assignment in front is matched only for variables Claude
+# Code knows to be harmless. So an entry is a plain word list: letters, digits,
+# spaces and `./_-`, which also keeps out `=`, `;`, `&`, `|`, `$`, quotes and
+# backticks. Hooks still run first either way.
+ALLOW_RULE = re.compile(r"Bash\([A-Za-z0-9 ./_-]+\)")
+
+
+def check_permission_allow(errors):
+    settings_file = ROOT / ".claude" / "settings.json"
+    try:
+        data = json.loads(settings_file.read_text(encoding="utf-8"))
+    except Exception:
+        return  # check_settings already reported it.
+    for rule in (data.get("permissions") or {}).get("allow") or []:
+        if not isinstance(rule, str) or not ALLOW_RULE.fullmatch(rule):
+            errors.append(
+                f"permissions.allow entry {rule!r} is not one exact Bash command: no '*', "
+                "no 'VAR=' prefix, and no tool but Bash."
             )
 
 
@@ -1107,6 +1146,71 @@ SHARED_RULE_READERS = {
     ".agents/hooks/pre_tool_guard.py": ["_secret_patterns", "_shell_rules"],
 }
 # Every Claude Code tool that puts text into a file.
+def check_verifier_context(errors):
+    """The verifier starts without CLAUDE.md and the AGENTS.md it imports.
+
+    It judges the tree against the request and the spec, not against the
+    orchestrator's instructions, and the flag is what keeps those out.
+    """
+    verifier = ROOT / ".claude" / "agents" / "verifier.md"
+    if verifier.exists() and parse_frontmatter(verifier)[0].get("omitClaudeMd") != "true":
+        errors.append(
+            ".claude/agents/verifier.md must set 'omitClaudeMd: true': the verifier judges "
+            "the tree from the request and the spec, not from the orchestrator's instructions."
+        )
+
+
+# The Antigravity copies of the agents are pointers, not copies: the contracts
+# name Claude Code's tools and preloaded skills, which Antigravity lacks. Each one
+# used to restate gates and scope as well, and those lists drifted from the
+# contracts they pointed at, so the body is now fixed text and says nothing a
+# contract can contradict.
+ANTIGRAVITY_AGENTS = ".agents/plugins/portfolio-agents/agents"
+ANTIGRAVITY_WRITE_TOOLS = {"write_to_file", "replace_file_content", "multi_replace_file_content"}
+ANTIGRAVITY_STUB_BODY = """
+# {name}
+
+Your contract is [.claude/agents/{name}.md](../../../../.claude/agents/{name}.md). Read it
+with `view_file` before anything else. It is authoritative; this file only maps it onto
+Antigravity's tools, and restates none of its scope, gates or rules.
+
+Tool names in the contract map as: `Read` → `view_file`, `Grep` → `grep_search`,
+`Glob` → `list_dir`, `Bash` → `run_command`, `Write` → `write_to_file`,
+`Edit` → `replace_file_content` or `multi_replace_file_content`.
+"""
+
+
+def _listed(fm, key):
+    value = fm.get(key, [])
+    return [value] if isinstance(value, str) else value
+
+
+def check_antigravity_agents(errors):
+    originals = {p.stem: p for p in (ROOT / ".claude" / "agents").glob("*.md")}
+    stub_dir = ROOT / ANTIGRAVITY_AGENTS
+    stubs = {p.stem: p for p in stub_dir.glob("*.md")} if stub_dir.is_dir() else {}
+    for name in sorted(set(originals) - set(stubs)):
+        errors.append(f"{ANTIGRAVITY_AGENTS}/{name}.md is missing; every .claude/agents file needs its Antigravity stub.")
+    for name in sorted(set(stubs) - set(originals)):
+        errors.append(f"{ANTIGRAVITY_AGENTS}/{name}.md has no .claude/agents/{name}.md to point at.")
+    for name in sorted(set(originals) & set(stubs)):
+        original, _ = parse_frontmatter(originals[name])
+        stub, body = parse_frontmatter(stubs[name])
+        rel = f"{ANTIGRAVITY_AGENTS}/{name}.md"
+        for key in ("name", "description"):
+            if stub.get(key, "").strip('"') != original.get(key, "").strip('"'):
+                errors.append(f"{rel}: '{key}' differs from .claude/agents/{name}.md.")
+        if body != ANTIGRAVITY_STUB_BODY.format(name=name):
+            errors.append(
+                f"{rel}: the body is not the stub template in scripts/check_agent_config.py "
+                "(ANTIGRAVITY_STUB_BODY); it must point at the contract and restate nothing."
+            )
+        read_only = not {"Write", "Edit"} & set(_listed(original, "tools")) and {"Write", "Edit"} <= set(
+            _listed(original, "disallowedTools"))
+        if read_only and ANTIGRAVITY_WRITE_TOOLS & set(_listed(stub, "tools")):
+            errors.append(f"{rel}: .claude/agents/{name}.md is read-only, so its stub may not list a write tool.")
+
+
 SECRET_GUARD_TOOLS = {"Write", "Edit", "NotebookEdit"}
 
 
@@ -1170,6 +1274,9 @@ def main():
     check_templates(errors)
     check_rules(errors)
     check_plugins(errors)
+    check_permission_allow(errors)
+    check_verifier_context(errors)
+    check_antigravity_agents(errors)
     check_prohibited_config(errors)
     check_vendored_ecc(errors)
     check_mcp_servers(errors)

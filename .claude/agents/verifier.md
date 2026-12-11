@@ -7,14 +7,15 @@ description: Independent, read-only verifier. Re-runs the quality gates and retu
 # (AGENTS.md §2). scripts/check_agent_config.py holds both.
 model: claude-opus-5-5
 effort: medium
-# Verification has to run in a clean context, and loading .claude/CLAUDE.md
-# (which imports AGENTS.md) broke that promise: the counts in
-# .claude/rules/navigation.md are exactly what this agent exists to re-derive
-# from the repo, and an agent told they are authoritative is a weaker check on
-# whether they still match. The `testing` skill below carries the commands, which
-# is the only part of that prose this agent needs. `verify` is not preloaded: it
-# is the orchestrator's side of the loop (briefing this agent, acting on its
-# verdict), and an agent reading it would be told to invoke itself.
+# omitClaudeMd keeps .claude/CLAUDE.md, and the AGENTS.md it imports, out of
+# this agent's starting context: it judges the tree against the request and the
+# spec, not against the orchestrator's own instructions. It is no clean room: a
+# path-scoped rule still loads when the agent reads a file that rule covers, so
+# any figure a rule quotes is re-derived from the repo, never taken as given.
+# The `testing` skill below carries the commands, the only part of that prose
+# this agent needs. `verify` is not preloaded: it is the orchestrator's side of
+# the loop (briefing this agent, acting on its verdict), and an agent reading it
+# would be told to invoke itself.
 omitClaudeMd: true
 maxTurns: 45
 tools:

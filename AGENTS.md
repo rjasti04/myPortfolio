@@ -144,7 +144,7 @@ when the tier is not obvious:
 *   **Trade-off Analysis:** When presenting options, provide a 1-sentence "Cost vs. Performance" or "Speed vs. Maintenance" comparison.
 
 ## 4. Interaction Efficiency (Strict)
-*   **Code Diffs Only:** Never rewrite an entire 500-line file. Provide standard git-style diffs or specific function updates.
+*   **Targeted Edits:** Change only the lines that need it; never rewrite a whole large file. A reply that shows code shows the changed function or a diff, not the file.
 *   **Zero Fluff:** Omit conversational filler ("I'd be happy to...").
 *   **Markdown Formatting:** Use clear headers, bold key terms, and triple-backtick code blocks for readability in the IDE.
 
