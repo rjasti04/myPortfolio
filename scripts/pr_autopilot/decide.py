@@ -84,12 +84,16 @@ def iso(value: datetime) -> str:
     return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _latest_trusted(events: list[LabelEvent], label: str) -> LabelEvent | None:
+def _latest_trusted(events: list[LabelEvent], label: str, labels: set[str] | None = None) -> LabelEvent | None:
     """The label's current trusted application, or None if absent or untrusted.
 
     Only the latest event for the label matters: if it was removed, or last
-    applied by someone without write access, the label does not count.
+    applied by someone without write access, the label does not count. When
+    the item's current `labels` are given, the label must also be among them,
+    so an event list cut short by paging cannot keep a removed label alive.
     """
+    if labels is not None and label not in labels:
+        return None
     mine = [e for e in events if e.label == label]
     if not mine:
         return None
@@ -186,7 +190,7 @@ def _decide_pr(snap: PRSnapshot, ledger: Ledger | None, cfg: Config, now: str, *
     led.branch = snap.head_ref
     led.updated_at = now
     decision = Decision(led)
-    hold = _latest_trusted(snap.label_events, HOLD_LABEL) is not None
+    hold = HOLD_LABEL in snap.labels or _latest_trusted(snap.label_events, HOLD_LABEL) is not None
     w = _Walk(decision, now, observe=(mode == "observe"), hold=hold)
 
     if led.current == State.MERGED:
@@ -202,7 +206,7 @@ def _decide_pr(snap: PRSnapshot, ledger: Ledger | None, cfg: Config, now: str, *
     if led.current == State.FAILED:
         w.go(State.PR_CREATED, "Reopened.")
 
-    opt_in = _latest_trusted(snap.label_events, LABEL)
+    opt_in = _latest_trusted(snap.label_events, LABEL, snap.labels)
     if opt_in is None:
         w.go(State.BLOCKED, f"The {LABEL} label was not applied by a user with write access, so the autopilot will not act.",
              [f"A maintainer must (re)apply the {LABEL} label."])
@@ -421,7 +425,7 @@ def _gate(snap: PRSnapshot, led: Ledger, cfg: Config, now: str, w: _Walk, run: R
         w.go(State.WAITING_FOR_REVIEW, f"Needs {needed} approval(s), has {len(approvals)}{why}.",
              ["A maintainer other than the author must approve; the autopilot never approves."])
         return decision
-    if merge["require_merge_label"] and _latest_trusted(snap.label_events, MERGE_LABEL) is None:
+    if merge["require_merge_label"] and _latest_trusted(snap.label_events, MERGE_LABEL, snap.labels) is None:
         w.go(State.WAITING_FOR_REVIEW, f"All checks pass. Add the {MERGE_LABEL} label to authorise the merge.",
              [f"A maintainer applies {MERGE_LABEL} to authorise an automatic merge."])
         return decision
@@ -431,7 +435,7 @@ def _gate(snap: PRSnapshot, led: Ledger, cfg: Config, now: str, w: _Walk, run: R
 
     prior = led.merge if led.merge.get("sha") == sha and led.merge.get("epoch") == led.epoch else {}
     if prior.get("status") in ("no_credential", "refused"):
-        relabel = _latest_trusted(snap.label_events, MERGE_LABEL)
+        relabel = _latest_trusted(snap.label_events, MERGE_LABEL, snap.labels)
         if not (relabel and prior.get("at") and relabel.at > prior["at"]):
             w.go(State.BLOCKED, f"The merge of {short(sha)} was not possible ({prior['status']}): "
                                 f"{prior.get('error') or 'no write credential is configured'}"[:600],
@@ -512,6 +516,15 @@ def _failure(snap: PRSnapshot, led: Ledger, cfg: Config, now: str, w: _Walk, run
         diag["note"] = "flaky test failed again on rerun: treated as deterministic"
 
     # A deterministic failure: one remediation per commit, within the budget.
+    if not snap.author_trusted:
+        # The agent job runs the branch's code with the Anthropic key and in the
+        # default branch's cache scope, so only an author with write access (or
+        # a configured bot, such as the autopilot's own App) gets one.
+        diag["decision"] = "blocked"
+        w.go(State.BLOCKED, f"CI fails on {short(sha)}, and the autopilot only remediates pull requests opened by a "
+                            f"user with write access or a configured bot, not by {snap.author or 'an unknown author'}.",
+             ["Fix the failure by hand and push; the merge gate still applies once CI passes."])
+        return decision
     counted = [r for r in led.in_epoch(led.remediations) if r["status"] in COUNTED]
     for_sha = [r for r in led.in_epoch(led.remediations) if r["for_sha"] == sha]
     attempt = len(counted) + 1
@@ -561,14 +574,19 @@ def _decide_task(snap: TaskSnapshot, ledger: Ledger | None, cfg: Config, now: st
     led = ledger.copy() if ledger else Ledger.new("task", snap.number, now, task_id=f"issue-{snap.number}")
     led.updated_at = now
     decision = Decision(led)
-    hold = _latest_trusted(snap.label_events, HOLD_LABEL) is not None
+    hold = HOLD_LABEL in snap.labels or _latest_trusted(snap.label_events, HOLD_LABEL) is not None
     w = _Walk(decision, now, observe=(mode == "observe"), hold=hold)
 
-    opt_in = _latest_trusted(snap.label_events, LABEL)
+    opt_in = _latest_trusted(snap.label_events, LABEL, snap.labels)
     if opt_in is None:
         w.go(State.BLOCKED, f"The {LABEL} label was not applied by a user with write access; no task was started.",
              [f"A maintainer must apply the {LABEL} label."])
         decision.managed = False
+        return decision
+    if not snap.author_trusted:
+        w.go(State.BLOCKED, f"Issue #{snap.number} was opened by {snap.author or 'an unknown user'}, who lacks write "
+                            "access; the development agent only takes a task written by a trusted author.",
+             ["A maintainer opens a new issue with the task, and labels that one."])
         return decision
     if led.epoch is None or opt_in.at > led.epoch:
         if led.epoch is not None and led.current in (State.FAILED, State.BLOCKED):
@@ -624,7 +642,7 @@ def _decide_task(snap: TaskSnapshot, ledger: Ledger | None, cfg: Config, now: st
     if entry and entry["status"] not in ("dispatch_lost", "dispatch_failed"):
         return decision  # already finished for this epoch
     attempt = len([d for d in dispatches if d["status"] not in ("dispatch_lost", "dispatch_failed")]) + 1
-    automerge = _latest_trusted(snap.label_events, MERGE_LABEL) is not None
+    automerge = _latest_trusted(snap.label_events, MERGE_LABEL, snap.labels) is not None
     action = Action("dispatch_develop", {"issue": snap.number, "attempt": attempt, "automerge": automerge})
     if led.current not in (State.TASK_RECEIVED,):
         w.go(State.TASK_RECEIVED, f"Task issue-{snap.number} received from {opt_in.actor}.")

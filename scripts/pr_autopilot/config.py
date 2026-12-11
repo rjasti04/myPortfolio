@@ -56,7 +56,7 @@ DEFAULTS: dict[str, Any] = {
         "method": "squash",
         "required_approvals": 0,
         "require_merge_label": True,
-        "require_approval_on_head": False,
+        "require_approval_on_head": True,
         "block_on_unresolved_threads": True,
         "require_up_to_date": True,
         "max_branch_updates": 5,

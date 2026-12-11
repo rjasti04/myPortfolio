@@ -4,7 +4,9 @@
   "ci_workflow": "ci.yml",
   "agent_workflow": "pr-autopilot-agent.yml",
   "orchestrator_workflow": "pr-autopilot.yml",
-  "trusted_bots": ["github-actions[bot]"],
+  "trusted_bots": [
+    "github-actions[bot]"
+  ],
   "required_checks": [
     "Verify Agent Configuration",
     "Lint Workflows (actionlint)",
@@ -15,7 +17,9 @@
   ],
   "checks": {
     "Verify Agent Configuration": {
-      "validate": ["python3 scripts/check_agent_config.py"]
+      "validate": [
+        "python3 scripts/check_agent_config.py"
+      ]
     },
     "Lint Workflows (actionlint)": {
       "remediate": false
@@ -71,7 +75,12 @@
     "Verify Circuit Backdrop Flow Traces": "test_failure",
     "Install Pinned Backend Dependencies": "dependency_or_build"
   },
-  "app_paths": ["server/", "frontend/", "scripts/", "extension/"],
+  "app_paths": [
+    "server/",
+    "frontend/",
+    "scripts/",
+    "extension/"
+  ],
   "max_remediation_attempts": 3,
   "max_transient_retries": 3,
   "max_dispatch_retries": 2,
@@ -88,7 +97,7 @@
     "method": "squash",
     "required_approvals": 0,
     "require_merge_label": true,
-    "require_approval_on_head": false,
+    "require_approval_on_head": true,
     "block_on_unresolved_threads": true,
     "require_up_to_date": true,
     "max_branch_updates": 5,
@@ -107,7 +116,27 @@
       ".claude/**",
       ".agents/**",
       "AGENTS.md",
-      "docs/SECURITY.md"
+      "docs/SECURITY.md",
+      ".github/**",
+      "scripts/pr_autopilot/**",
+      "scripts/check_*.py",
+      ".gitleaks*",
+      "**/ruff.toml",
+      "**/.ruff.toml",
+      "**/pyproject.toml",
+      "**/pytest.ini",
+      "**/setup.cfg",
+      "**/tox.ini",
+      "**/.eslintrc*",
+      "**/eslint.config.*",
+      "**/.stylelintrc*",
+      "**/stylelint.config.*",
+      "**/.prettierrc*",
+      "**/.prettierignore",
+      "**/package.json",
+      "**/package-lock.json",
+      "server/requirements*",
+      "**/conftest.py"
     ]
   },
   "guard": {
@@ -124,22 +153,29 @@
         ".claude/CLAUDE.md",
         ".agents/**",
         "AGENTS.md",
-        "scripts/pr_autopilot/**",
-        "scripts/check_*.py",
-        ".gitleaks.toml",
-        ".gitleaksignore",
-        ".eslintrc.json",
-        ".stylelintrc.json",
-        ".prettierignore",
-        "ruff.toml",
-        "pytest.ini",
         ".containerignore",
         ".dockerignore",
         "server/alembic/**",
-        "package.json",
-        "package-lock.json",
+        "deploy/**",
+        "scripts/pr_autopilot/**",
+        "scripts/check_*.py",
+        ".gitleaks*",
+        "**/ruff.toml",
+        "**/.ruff.toml",
+        "**/pyproject.toml",
+        "**/pytest.ini",
+        "**/setup.cfg",
+        "**/tox.ini",
+        "**/.eslintrc*",
+        "**/eslint.config.*",
+        "**/.stylelintrc*",
+        "**/stylelint.config.*",
+        "**/.prettierrc*",
+        "**/.prettierignore",
+        "**/package.json",
+        "**/package-lock.json",
         "server/requirements*",
-        "deploy/**"
+        "**/conftest.py"
       ],
       "develop": [
         ".github/**",
@@ -148,14 +184,26 @@
         ".claude/templates/**",
         ".agents/hooks/**",
         ".agents/hooks.json",
-        "scripts/pr_autopilot/**",
-        ".gitleaks.toml",
-        ".gitleaksignore",
         ".containerignore",
         ".dockerignore",
-        "package-lock.json",
         "server/requirements*.txt",
-        "deploy/**"
+        "deploy/**",
+        "scripts/pr_autopilot/**",
+        "scripts/check_*.py",
+        ".gitleaks*",
+        "**/ruff.toml",
+        "**/.ruff.toml",
+        "**/pyproject.toml",
+        "**/pytest.ini",
+        "**/setup.cfg",
+        "**/tox.ini",
+        "**/.eslintrc*",
+        "**/eslint.config.*",
+        "**/.stylelintrc*",
+        "**/stylelint.config.*",
+        "**/.prettierrc*",
+        "**/.prettierignore",
+        "**/package-lock.json"
       ]
     }
   },

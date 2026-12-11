@@ -78,7 +78,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.PR_AUTOPILOT_MODE == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment: pr-autopilot
+    # Its own environment, holding only ANTHROPIC_API_KEY: this job runs the
+    # branch's code, so the App key (in `pr-autopilot`) must never share a job
+    # or an environment with it. Restrict this environment to main as well.
+    environment: pr-autopilot-agent
     permissions:
       contents: read
       actions: read # the failed CI run's job logs
@@ -111,21 +114,20 @@ jobs:
           path: work
           persist-credentials: false
 
+      # No `cache:` on either setup action. This run is dispatched on main, so
+      # any cache it saved would land in main's scope, which every branch's CI
+      # restores; the branch code it runs must not be able to seed one.
       - name: Setup Node.js
         if: steps.prepare.outputs.proceed == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: 'npm'
-          cache-dependency-path: work/package-lock.json
 
       - name: Setup Python
         if: steps.prepare.outputs.proceed == 'true'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: work/server/requirements*.txt
 
       # The same pinned installs as CI, so the agent and the validation step
       # see what CI will see.

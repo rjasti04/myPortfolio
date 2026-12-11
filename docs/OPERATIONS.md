@@ -183,9 +183,13 @@ through `deploy.yml`.
 
 - **Off by default.** Nothing runs until the repository variable
   `PR_AUTOPILOT_MODE` is `observe` (record what it would do) or `on`.
-- **Setup** (the GitHub App, the `pr-autopilot` environment restricted to
-  `main`, `ANTHROPIC_API_KEY`, `AUTOPILOT_APP_PRIVATE_KEY`, `AUTOPILOT_APP_ID`):
-  [`AUTOPILOT.md`](AUTOPILOT.md#one-time-setup).
+- **Setup** (the GitHub App; the `pr-autopilot-agent` environment with
+  `ANTHROPIC_API_KEY` and the `pr-autopilot` environment with
+  `AUTOPILOT_APP_PRIVATE_KEY` and `AUTOPILOT_APP_ID`, both restricted to
+  `main`): [`AUTOPILOT.md`](AUTOPILOT.md#one-time-setup).
+- **The release build restores no cache.** `deploy.yml`'s `build` job runs
+  `npm ci` from the registry because the autopilot's agent job runs branch
+  code on `main`'s cache scope.
 - **Emergency stop.** Set `PR_AUTOPILOT_MODE` to `off`, or add `autopilot:hold`
   to a single pull request. What to do after a bad push or merge:
   [`AUTOPILOT.md`](AUTOPILOT.md#recovery).

@@ -31,9 +31,9 @@ from .apptoken import writer_factory
 from .classify import classify_job
 from .config import LABEL, MERGE_LABEL, MODES, Config
 from .execute import Reconciler, utcnow
-from .github import GitHub, GitHubError, event_targets, failed_jobs, load_ledger, managed_targets
+from .github import GitHub, GitHubError, Trust, event_targets, failed_jobs, load_ledger, managed_targets
 from .gitops import GitError, Superseded, commit_message, make_patch, publish_branch, publish_fix, run_validation
-from .guard import check_with_config
+from .guard import GuardResult, Staged, check_with_config
 from .model import TRAILER_RE, encode_json_block, parse_task_block, run_key
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +42,9 @@ SHA_RE = re.compile(r"[0-9a-f]{40}")
 SUCCESS = {"remediate": "fixed", "develop": "implemented"}
 AGENT_OUTCOMES = {"fixed", "implemented", "not_code_fixable", "gave_up"}
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|CREDENTIAL", re.IGNORECASE)
+# "Fixes #12" in a merged pull request closes issue 12; agent text must not.
+CLOSING_RE = re.compile(r"(?i)\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=\s*:?\s+(?:[\w.-]+/[\w.-]+)?#\d)")
+TIMESTAMP_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 FOOTER = "\n\n<sub>Posted by PR Autopilot.</sub>"
 
 
@@ -180,7 +183,8 @@ def sanitize(text: Any, limit: int = 4000) -> str:
     text = str(text or "")[:limit]
     text = text.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
     text = TRAILER_RE.sub(lambda m: "> " + m.group(0), text)
-    return re.sub(r"@(?=[A-Za-z0-9])", "@​", text)
+    text = CLOSING_RE.sub(lambda m: m.group(1)[0] + "\u200b" + m.group(1)[1:], text)
+    return re.sub(r"@(?=[A-Za-z0-9])", "@\u200b", text)
 
 
 def text_list(value: Any, limit: int = 30) -> list[str]:
@@ -189,6 +193,41 @@ def text_list(value: Any, limit: int = 30) -> list[str]:
     if not isinstance(value, list):
         return []
     return [sanitize(v, 500) for v in value[:limit] if isinstance(v, (str, int, float))]
+
+
+TEXT_FIELDS = {"summary": 4000, "root_cause": 2000, "title": 120, "commit_subject": 72, "classification": 60}
+LIST_FIELDS = ("changes", "tests_added", "known_limitations", "risks", "expected_behavior")
+
+
+def clean_report(report: dict) -> dict:
+    """The agent job's report, re-sanitised by the job that publishes it.
+
+    The agent job runs the branch's code, which can write its report artifact
+    directly, so nothing it sanitised is taken on trust: every field bound for
+    a commit, a pull request or the ledger is cleaned again here.
+    """
+    clean = dict(report)
+    for key, limit in TEXT_FIELDS.items():
+        clean[key] = sanitize(report.get(key), limit)
+    for key in LIST_FIELDS:
+        clean[key] = text_list(report.get(key))
+    clean["validation"] = [
+        {"command": sanitize(v.get("command"), 200), "passed": v.get("passed") is True,
+         "exit_code": v.get("exit_code") if isinstance(v.get("exit_code"), int) else None}
+        for v in (report.get("validation") if isinstance(report.get("validation"), list) else [])[:20]
+        if isinstance(v, dict)
+    ]
+    stamps = report.get("timestamps") if isinstance(report.get("timestamps"), dict) else {}
+    clean["timestamps"] = {k: v for k, v in stamps.items()
+                           if k in ("received_at", "prepared_at", "implementing_at", "validation_at")
+                           and isinstance(v, str) and TIMESTAMP_RE.fullmatch(v)}
+    clean["files"], clean["guard"] = [], None  # set from this job's own guard run
+    return clean
+
+
+def trusted_author(gh: GitHub, cfg: Config, login: str | None) -> bool:
+    """A human with write access, or a configured bot: whose text may become an agent's task."""
+    return Trust(gh, cfg)(login)
 
 
 def _ledger_entry(gh: GitHub, cfg: Config, number: int, match: Callable[[dict], bool], kind: str,
@@ -299,6 +338,10 @@ def _prepare_develop(inputs: dict, cfg: Config, gh: GitHub, rt: Runtime, report_
             raise Refused("superseded", f"issue #{number} is closed")
         if LABEL not in {label["name"] for label in issue.get("labels", [])}:
             raise Refused("superseded", f"the {LABEL} label was removed from issue #{number}")
+        author = (issue.get("user") or {}).get("login")
+        if not trusted_author(gh, cfg, author):
+            raise Refused("guard_rejected", f"issue #{number} was opened by {author or 'an unknown user'}, who lacks "
+                                            "write access; an agent only takes its task from a trusted author")
         _, entry = _ledger_entry(gh, cfg, number, lambda e: e["attempt"] == attempt, "task", rt.sleep)
         if entry is None or entry["status"] != "dispatched":
             raise Refused("superseded", "the ledger holds no open dispatch for this attempt; only the orchestrator dispatches")
@@ -308,6 +351,9 @@ def _prepare_develop(inputs: dict, cfg: Config, gh: GitHub, rt: Runtime, report_
         source = f"issue #{number} ({issue.get('html_url', '')})"
     else:
         number = None
+        actor = rt.env.get("GITHUB_ACTOR")
+        if not trusted_author(gh, cfg, actor):
+            raise Refused("guard_rejected", f"{actor or 'an unknown user'} dispatched this task without write access")
         task_id = f"run-{rt.env.get('GITHUB_RUN_ID', '0')}"
         task = inputs["task"]
         title = task.splitlines()[0][:100] if task else "task"
@@ -514,6 +560,16 @@ def pr_body(report: dict, task_block: dict, validation: list[dict], issue: int |
     return "\n".join(parts).strip() + "\n"
 
 
+def _verifier(report: dict, cfg: Config, mode: str) -> Callable[[str, list[Staged]], None]:
+    """The authoritative guard, run on git's own record of the staged change before anything is committed."""
+    def verify(text: str, staged: list[Staged]) -> None:
+        result: GuardResult = check_with_config(text, cfg, mode, staged)  # this job's config is the default branch's
+        report["guard"], report["files"] = result.to_dict(), result.files
+        if not result.ok:
+            raise Refused("guard_rejected", "Guard rejected the staged change: " + "; ".join(result.violations)[:1500])
+    return verify
+
+
 def _publish_remediation(report: dict, patch: str, inputs: dict, cfg: Config, gh: GitHub, rt: Runtime) -> dict:
     number, sha = inputs["pr"], inputs["head_sha"]
     pr = gh.get(f"{gh.r}/pulls/{number}")
@@ -540,7 +596,7 @@ def _publish_remediation(report: dict, patch: str, inputs: dict, cfg: Config, gh
     )
     new_sha = publish_fix(remote=rt.remote(), branch=branch, expected_sha=sha, patch=patch, message=message,
                           author=cfg.agent["commit_author"], token=writer.token, workdir=rt.state_dir() / "publish",
-                          base_branch=cfg.base_branch)
+                          base_branch=cfg.base_branch, verify=_verifier(report, cfg, "remediate"))
     return {"sha": new_sha, "branch": branch, "pr": number}
 
 
@@ -550,8 +606,12 @@ def _publish_develop(report: dict, patch: str, inputs: dict, cfg: Config, gh: Gi
         issue = gh.get(f"{gh.r}/issues/{issue_number}")
         if issue.get("state") != "open" or LABEL not in {label["name"] for label in issue.get("labels", [])}:
             raise Refused("superseded", f"issue #{issue_number} is closed or no longer labelled")
+        if not trusted_author(gh, cfg, (issue.get("user") or {}).get("login")):
+            raise Refused("guard_rejected", f"issue #{issue_number}'s author lacks write access")
         task_id, title = f"issue-{issue_number}", issue.get("title", "")
     else:
+        if not trusted_author(gh, cfg, rt.env.get("GITHUB_ACTOR")):
+            raise Refused("guard_rejected", "the dispatching user lacks write access")
         task_id = f"run-{rt.env.get('GITHUB_RUN_ID', '0')}"
         title = inputs["task"].splitlines()[0][:100] if inputs["task"] else "task"
     branch = develop_branch(task_id, title, inputs["attempt"])
@@ -567,7 +627,7 @@ def _publish_develop(report: dict, patch: str, inputs: dict, cfg: Config, gh: Gi
                                        "Autopilot-Agent-Run": rt.env.get("GITHUB_RUN_ID", "")})
     new_sha = publish_branch(remote=rt.remote(), base_branch=cfg.base_branch, base_sha=base_sha, branch=branch,
                              patch=patch, message=message, author=cfg.agent["commit_author"], token=writer.token,
-                             workdir=rt.state_dir() / "publish")
+                             workdir=rt.state_dir() / "publish", verify=_verifier(report, cfg, "develop"))
     flags = (report.get("guard") or {}).get("flags") or []
     stamps = report.get("timestamps") or {}
     task_block = {"task_id": task_id, "issue": issue_number, "received_at": stamps.get("received_at"),
@@ -603,11 +663,10 @@ def cmd_publish(args: argparse.Namespace, rt: Runtime) -> int:
     try:
         if report.get("outcome") != SUCCESS[mode] or report.get("attempt") != inputs["attempt"]:
             raise Refused("agent_error", "the agent job's report does not match this dispatch")
-        guard = check_with_config(patch, cfg, mode)  # authoritative: this job's config is the default branch's
+        report = clean_report(report)
+        guard = check_with_config(patch, cfg, mode)  # early refusal; the staged check below is authoritative
         if not guard.ok:
             raise Refused("guard_rejected", "Guard rejected the patch: " + "; ".join(guard.violations)[:1500])
-        report["guard"] = guard.to_dict()
-        report["files"] = guard.files
         publish = _publish_remediation if mode == "remediate" else _publish_develop
         report["published"] = publish(report, patch, inputs, cfg, gh, rt)
         rt.summary(f"Published {report['published']['sha'][:7]} to `{report['published']['branch']}`"

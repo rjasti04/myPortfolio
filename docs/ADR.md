@@ -1653,9 +1653,13 @@ Split the work by what it needs to be trusted with:
 
 ### Consequences
 
-- An owner must create a GitHub App (or a fine-grained PAT as the fallback), the
-  `pr-autopilot` environment restricted to `main`, its secrets, and the mode
-  variable before anything runs (`docs/AUTOPILOT.md`).
+- An owner must create a GitHub App (or a fine-grained PAT as the fallback), two
+  environments restricted to `main` (`pr-autopilot-agent` for the Anthropic key,
+  `pr-autopilot` for the App key, so the job that runs branch code never shares
+  one with the key that can push), their secrets, and the mode variable before
+  anything runs (`docs/AUTOPILOT.md`).
+- The agent job runs on `main`'s cache scope, so it saves no cache and the
+  release build in `deploy.yml` restores none.
 - Actions minutes: a reconcile is about thirty seconds per CI completion on a
   labelled pull request, and an agent run includes a full dependency install.
   The private repository pays for both; `observe` mode costs only the reconcile.

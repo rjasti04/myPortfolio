@@ -12,7 +12,10 @@ from __future__ import annotations
 import pytest
 from autopilot_support import ROOT
 from pr_autopilot import config
-from pr_autopilot.guard import check_patch, check_with_config, glob_to_regex, parse_patch
+import subprocess
+
+from pr_autopilot.gitops import staged_view
+from pr_autopilot.guard import check_patch, check_with_config, glob_to_regex, parse_patch, unquote
 
 CFG = config.load(ROOT / ".github" / "pr-autopilot.json")
 
@@ -123,3 +126,91 @@ def test_rename_checks_both_paths():
 ])
 def test_glob_semantics(pattern, path, matches):
     assert (glob_to_regex(pattern).fullmatch(path) is not None) is matches
+
+
+# ─── Patches git reads differently from a naive parser (security review H1) ──
+
+
+def traditional(path: str, added: list[str], context: list[str] | None = None) -> str:
+    """A unified diff without a `diff --git` header, which `git apply` also accepts."""
+    ctx = context or []
+    old = f"-1,{len(ctx)}" if ctx else "-0,0"
+    src = f"a/{path}" if ctx else "/dev/null"
+    return (f"--- {src}\n+++ b/{path}\n@@ {old} +1,{len(ctx) + len(added)} @@\n"
+            + "".join(f" {line}\n" for line in ctx) + "".join(f"+{line}\n" for line in added))
+
+
+def test_a_patch_with_only_traditional_headers_is_refused():
+    result = remediate(traditional(".gitleaks.toml", ["[allowlist]"]))
+    assert not result.ok and "before its first `diff --git` header" in result.violations[0]
+
+
+def test_a_traditional_header_after_a_git_hunk_is_refused():
+    text = diff("server/services/chat.py", ["    return a * b"], ["    return a + b"]) + traditional(".gitleaks.toml", ["x"])
+    result = remediate(text)
+    assert not result.ok and any("unexpected line after a hunk" in v for v in result.violations)
+
+
+def test_hunks_are_read_for_their_counted_lines():
+    # "--- old" here is a removed line whose text starts with "-- ", not a header.
+    result = remediate(diff("server/services/chat.py", ["-- new"], ["-- old"]))
+    assert result.ok, result.violations
+    [patch] = parse_patch(diff("server/services/chat.py", ["-- new"], ["-- old"]))
+    assert patch.removed == ["-- old"] and patch.added == ["-- new"]
+
+
+@pytest.mark.parametrize("separator", ["\x0c", "\x0b", "\x1c", "\x85", "\u2028"])
+def test_a_line_separator_does_not_hide_a_suppression(separator):
+    result = remediate(diff("server/services/chat.py", [f"x = f(){separator}# noqa"]))
+    assert any("suppresses a lint" in v for v in result.violations)
+
+
+def test_a_quoted_rename_target_is_unquoted_before_matching():
+    text = ('diff --git a/notes.json "b/.github/pr-autopilot.json"\nsimilarity index 100%\n'
+            'rename from notes.json\nrename to ".github/pr-autopilot.json"\n')
+    result = remediate(text)
+    assert any(v.startswith(".github/pr-autopilot.json: forbidden") for v in result.violations)
+
+
+def test_unquote_reads_git_c_quoting():
+    assert unquote('"caf\\303\\251 \\"x\\"\\t"') == 'café "x"\t'
+    assert unquote("plain/path.py") == "plain/path.py"
+
+
+def _git(cwd, *args, stdin: str | None = None) -> str:
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+           "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(cwd), "PATH": "/usr/bin:/bin"}
+    proc = subprocess.run(["git", *args], cwd=cwd, env=env, input=stdin, capture_output=True, text=True, check=True)
+    return proc.stdout
+
+
+def test_the_authoritative_check_reads_gits_staged_view(tmp_path):
+    """Whatever the text parser makes of a patch, publish guards what git staged."""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "server").mkdir()
+    (tmp_path / "server" / "app.py").write_text("x = 1\n")
+    (tmp_path / ".gitleaks.toml").write_text('title = "x"\n')
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "seed")
+    text = (diff("server/app.py", ["x = 2"], ["x = 1"])
+            + traditional(".gitleaks.toml", ["[allowlist]"], context=['title = "x"']))
+    _git(tmp_path, "apply", "--index", "-", stdin=text)  # git accepts the mixed patch
+    canonical, staged = staged_view(tmp_path)
+    assert {(s.path, s.status) for s in staged} == {("server/app.py", "M"), (".gitleaks.toml", "M")}
+    result = check_with_config(canonical, CFG, "remediate", staged)
+    assert any(v.startswith(".gitleaks.toml: forbidden") for v in result.violations)
+
+
+def test_the_staged_view_reports_modes_and_binaries(tmp_path):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "keep.txt").write_text("k\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "seed")
+    (tmp_path / "server").mkdir()
+    (tmp_path / "server" / "link").symlink_to("../keep.txt")
+    (tmp_path / "server" / "blob.bin").write_bytes(b"\x00\x01\x02binary")
+    _git(tmp_path, "add", "-A")
+    canonical, staged = staged_view(tmp_path)
+    result = check_with_config(canonical, CFG, "remediate", staged)
+    assert any("symbolic links" in v for v in result.violations)
+    assert any("binary changes" in v for v in result.violations)

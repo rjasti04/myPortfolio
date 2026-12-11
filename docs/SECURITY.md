@@ -712,13 +712,24 @@ runs untrusted pull request code with no secrets.
   `.github/pr-autopilot.json`; `pull_request_target` never checks out the pull
   request. Its `reconcile` job holds only `GITHUB_TOKEN`; the GitHub App key
   lives in the `pr-autopilot` environment, restricted to `main`, and reaches
-  only the `merge` and `publish` jobs.
+  only the `merge` and `publish` jobs. The Anthropic key lives in a separate
+  `pr-autopilot-agent` environment, so the job that runs branch code never
+  shares one with the key that can push.
 - **The agent cannot write.** The `agent` job runs Claude Code with a read-only
   `GITHUB_TOKEN` and `ANTHROPIC_API_KEY` alone (scrubbed from its subprocesses
   by `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`) and produces a patch artifact. A
   separate `publish` job re-validates the repository, pull request number,
-  branch and head SHA, re-applies the path guard, and only then pushes with the
+  branch and head SHA, re-sanitises the report (branch code can write that
+  artifact), applies the patch, runs the path guard on git's own record of the
+  staged change rather than on the patch text, and only then pushes with the
   App token.
+- **Agents act only for trusted authors.** Remediation runs only on a pull
+  request whose author has write access or is a trusted bot, and the
+  development agent takes a task only from an issue opened (or a dispatch run)
+  by such a user. Reviews count only from write-access people, never a bot,
+  and an approval must be of the head commit.
+- **No cache crosses into a release.** The agent job runs on `main`, so it
+  saves no cache, and `deploy.yml`'s build restores none.
 - **Merges are exact and never privileged.** A merge goes through the REST API
   with the head `sha` the gate checked, so a push in between fails it. It never
   approves, never bypasses branch protection, never pushes to `main`, and never
@@ -734,8 +745,14 @@ runs untrusted pull request code with no secrets.
   that content could exfiltrate the key or spend its budget, and code the
   agent runs as the runner user can read it from the agent process, so anyone
   who can push a branch a maintainer then labels can reach it. It is bounded by
-  `--max-budget-usd`, by the secret being scoped to the `pr-autopilot`
-  environment, and by refusing fork pull requests.
+  `--max-budget-usd`, by the secret being scoped to the `pr-autopilot-agent`
+  environment, by remediating only trusted authors' pull requests, and by
+  refusing fork pull requests.
+- **Residual risk: the App key and caches.** With no branch protection on
+  `main`, the App key can push to `main`; it reaches only the two jobs that
+  run no branch code. Code in the agent job could write main-scoped caches
+  through the runner's own token and skew another pull request's CI, but not
+  a release.
 
 ---
 

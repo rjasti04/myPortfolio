@@ -65,7 +65,7 @@ def ci(run_id: int = 100, *, sha: str = SHA_A, conclusion: str | None = "success
 def snapshot(**overrides) -> PRSnapshot:
     snap = PRSnapshot(repo=REPO, number=7, url=f"https://github.com/{REPO}/pull/7", title="Add a feature",
                       state="open", merged=False, draft=False, head_ref="feature", head_sha=SHA_A, head_repo=REPO,
-                      base_ref="main")
+                      base_ref="main", author=AUTHOR, author_trusted=True)
     snap.labels = {"autopilot", "autopilot:merge"}
     snap.label_events = labelled("autopilot", "autopilot:merge")
     snap.checks = [Check("Backend Lint & Pytest (py3.11)", "completed", "success")]
@@ -96,7 +96,7 @@ def agent_run(run_id: int, *, attempt: int = 1, sha: str = SHA_A, pr: int | None
 
 def task(**overrides) -> TaskSnapshot:
     snap = TaskSnapshot(repo=REPO, number=5, url=f"https://github.com/{REPO}/issues/5", title="Add dark mode",
-                        body="Please add it.", state="open", author=AUTHOR, labels={"autopilot"},
+                        body="Please add it.", state="open", author=AUTHOR, author_trusted=True, labels={"autopilot"},
                         label_events=labelled("autopilot"))
     for key, value in overrides.items():
         setattr(snap, key, value)
@@ -152,9 +152,9 @@ class FakeGitHub:
         return self.pulls[number]
 
     def add_issue(self, number: int, *, title: str = "Add dark mode", body: str = "Please add it.",
-                  labels: tuple[str, ...] = ("autopilot",), labeller: str = MAINTAINER) -> dict:
+                  labels: tuple[str, ...] = ("autopilot",), labeller: str = MAINTAINER, author: str = AUTHOR) -> dict:
         self.issues[number] = {"number": number, "state": "open", "title": title, "body": body, "labels": [],
-                               "user": {"login": AUTHOR}, "html_url": f"https://github.com/{self.repo}/issues/{number}"}
+                               "user": {"login": author}, "html_url": f"https://github.com/{self.repo}/issues/{number}"}
         for name in labels:
             self.label(number, name, labeller)
         return self.issues[number]
@@ -191,7 +191,7 @@ class FakeGitHub:
                  f"attempt-{inputs['attempt']} sha-{inputs.get('head_sha', '')}")
         self.agent[run_id] = {"id": run_id, "display_title": title, "status": status, "conclusion": conclusion,
                               "created_at": self.clock, "html_url": f"https://github.com/{self.repo}/actions/runs/{run_id}",
-                              "head_sha": self.main_sha, "path": ".github/workflows/pr-autopilot-agent.yml",
+                              "head_sha": self.main_sha, "head_branch": "main", "path": ".github/workflows/pr-autopilot-agent.yml",
                               "artifacts": {}, "job": job, "step": step}
         return self.agent[run_id]
 

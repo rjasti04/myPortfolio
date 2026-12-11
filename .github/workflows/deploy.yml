@@ -114,11 +114,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      # No npm cache: a release is built from the registry, never from a
+      # restored cache. Main's cache scope can be written by any job that runs
+      # on main, and PR Autopilot's agent job runs a branch's code there
+      # (docs/AUTOPILOT.md#security-model), so nothing it could have seeded
+      # may reach the artifact that ships.
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: 'npm'
 
       # --no-audit: ci.yml explains why the implicit audit is dead weight.
       - name: Install Dependencies

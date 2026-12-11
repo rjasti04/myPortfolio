@@ -476,3 +476,47 @@ def test_task_without_a_pull_request_fails_and_relabel_retries():
     assert [a.kind for a in retry.actions] == ["dispatch_develop"]
     assert retry.actions[0].params["attempt"] == 1
     assert_history_allowed(retry.ledger)
+
+
+# ─── Who may steer it (security review: H3, M3, L4) ────────────────────────
+
+
+def test_an_untrusted_authors_pull_request_is_never_remediated():
+    snap = snapshot(author="dependabot[bot]", author_trusted=False)
+    decision = decide(failing(snap, ci(100, conclusion="failure"), job()))
+    assert decision.actions == [] and decision.state == State.BLOCKED
+    assert "write access" in decision.ledger.reason and not decision.ledger.remediations
+
+
+def test_an_untrusted_authors_green_pull_request_still_merges_through_the_gate():
+    decision = decide(snapshot(author="dependabot[bot]", author_trusted=False, ci_runs=[ci(100)]))
+    assert [a.kind for a in decision.actions] == ["merge"]
+
+
+def test_a_task_from_an_untrusted_author_is_not_started():
+    decision = decide_task(task(author="outsider", author_trusted=False), None, CFG, T0)
+    assert decision.actions == [] and decision.state == State.BLOCKED
+    assert "write access" in decision.ledger.reason
+
+
+def test_a_label_the_item_no_longer_carries_does_not_count():
+    # The events say autopilot:merge was applied, but it is not on the pull request now.
+    decision = decide(snapshot(labels={"autopilot"}, ci_runs=[ci(100)]))
+    assert decision.actions == [] and decision.state == State.WAITING_FOR_REVIEW
+
+
+def test_a_hold_label_on_the_item_holds_whoever_applied_it():
+    decision = decide(snapshot(labels={"autopilot", "autopilot:merge", "autopilot:hold"}, ci_runs=[ci(100)]))
+    assert decision.actions == [] and decision.state == State.BLOCKED
+
+
+def test_an_approval_of_an_older_commit_does_not_count_by_default():
+    assert config.load(None).merge["require_approval_on_head"] is True
+    cfg = config.load(None, {"required_checks": ["Backend Lint & Pytest (py3.11)"],
+                             "merge": {"approval_required_paths": ["server/auth/**"]}})
+    snap = snapshot(ci_runs=[ci(100)], files=["server/auth/jwt.py"], reviews=[review("rev", "APPROVED", sha=SHA_B)])
+    decision = decide(snap, cfg=cfg)
+    assert decision.actions == [] and "Needs 1 approval(s), has 0" in decision.ledger.reason
+    again = decide(snapshot(ci_runs=[ci(100)], files=["server/auth/jwt.py"],
+                            reviews=[review("rev", "APPROVED", sha=SHA_A)]), cfg=cfg)
+    assert [a.kind for a in again.actions] == ["merge"]

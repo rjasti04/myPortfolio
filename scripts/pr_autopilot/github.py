@@ -178,6 +178,13 @@ class Trust:
         return self.cache[login]
 
 
+def _human_reviewer(trust: Trust, login: str, author: str) -> bool:
+    """A review counts only from a person with write access who is not the author. No bot's review counts,
+    trusted or not: with "Allow GitHub Actions to approve pull requests" on, any branch's workflow could
+    approve as github-actions[bot]."""
+    return bool(login) and not login.endswith("[bot]") and login != author and trust(login)
+
+
 def label_events(gh: GitHub, number: int, trust: Trust) -> list[LabelEvent]:
     events = []
     for event in gh.paged(f"{gh.r}/issues/{number}/events", max_pages=10):
@@ -203,6 +210,10 @@ def list_agent_runs(gh: GitHub, cfg: Config) -> list[AgentRun]:
         raise
     runs = []
     for run in data.get("workflow_runs", []):
+        # Only the default branch's copy of the workflow: anyone with Actions
+        # write could dispatch a branch's copy with a look-alike run name.
+        if run.get("head_branch") != cfg.base_branch or not (run.get("path") or "").endswith(cfg.agent_workflow):
+            continue
         match = AGENT_TITLE.match(run.get("display_title") or "")
         if not match:
             continue
@@ -271,7 +282,7 @@ def ci_runs(gh: GitHub, cfg: Config, sha: str) -> list[Run]:
 UNRESOLVED_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved } } }
+    pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage } } }
   }
 }"""
 
@@ -300,6 +311,7 @@ def pr_snapshot(gh: GitHub, cfg: Config, number: int, *, ledger: Ledger | None, 
     if snap.state != "open" or snap.head_repo != gh.repo:
         return snap
     author = (pr.get("user") or {}).get("login", "")
+    snap.author, snap.author_trusted = author, trust(author)
 
     snap.ci_runs = ci_runs(gh, cfg, head_sha)
     finished = [r for r in snap.ci_runs if r.status == "completed" and r.conclusion not in ("success", "neutral", "skipped")]
@@ -312,15 +324,17 @@ def pr_snapshot(gh: GitHub, cfg: Config, number: int, *, ledger: Ledger | None, 
     checks = sorted(gh.paged(f"{gh.r}/commits/{head_sha}/check-runs", "check_runs", max_pages=3), key=lambda c: c["id"])
     snap.checks = [Check(c["name"], c["status"], c.get("conclusion")) for c in checks]
     snap.reviews = [
-        Review(user=(rv.get("user") or {}).get("login", ""), state=rv.get("state", ""), commit_id=rv.get("commit_id", ""),
-               submitted_at=rv.get("submitted_at") or "", trusted=trust((rv.get("user") or {}).get("login")) and
-               (rv.get("user") or {}).get("login") != author)
+        Review(user=login, state=rv.get("state", ""), commit_id=rv.get("commit_id", ""),
+               submitted_at=rv.get("submitted_at") or "", trusted=_human_reviewer(trust, login, author))
         for rv in gh.paged(f"{gh.r}/pulls/{number}/reviews", max_pages=5)
+        for login in [(rv.get("user") or {}).get("login", "")]
     ]
     owner, name = gh.repo.split("/")
     threads = gh.graphql(UNRESOLVED_QUERY, {"owner": owner, "name": name, "number": number})
-    nodes = threads["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-    snap.unresolved_threads = sum(1 for n in nodes if not n.get("isResolved"))
+    found = threads["repository"]["pullRequest"]["reviewThreads"]
+    snap.unresolved_threads = sum(1 for n in found["nodes"] if not n.get("isResolved"))
+    if (found.get("pageInfo") or {}).get("hasNextPage"):
+        snap.unresolved_threads += 1  # more than one page of threads: unread ones count as unresolved
     snap.files = [f["filename"] for f in gh.paged(f"{gh.r}/pulls/{number}/files", max_pages=30)]
     compare = gh.get(f"{gh.r}/compare/{urllib.parse.quote(cfg.base_branch)}...{head_sha}")
     snap.behind_by = compare.get("behind_by", 0)
@@ -341,6 +355,7 @@ def task_snapshot(gh: GitHub, cfg: Config, number: int, *, ledger: Ledger | None
                         body=issue.get("body") or "", state=issue.get("state", ""),
                         author=(issue.get("user") or {}).get("login", ""),
                         labels={label["name"] for label in issue.get("labels", [])})
+    snap.author_trusted = trust(snap.author)
     snap.label_events = label_events(gh, number, trust)
     pending = bool(ledger and any(d["status"] == "dispatched" for d in ledger.dispatches))
     for run in agent_runs:

@@ -104,11 +104,13 @@ Nothing runs until all of this is done and `PR_AUTOPILOT_MODE` is set.
    Install it on this repository only. Do not grant *Workflows*: without it,
    GitHub refuses any push that touches `.github/workflows/`. The autopilot
    also refuses to request it.
-2. **Create the environment** `pr-autopilot` (Settings → Environments). Under
-   *Deployment branches and tags*, allow `main` only. Then add:
-   - secret `ANTHROPIC_API_KEY`
-   - secret `AUTOPILOT_APP_PRIVATE_KEY`: the App's private key, PEM text
-   - variable `AUTOPILOT_APP_ID`: the App's numeric id
+2. **Create two environments** (Settings → Environments). Under *Deployment
+   branches and tags*, allow `main` only on both. They are separate so that the
+   job which runs a branch's code never shares an environment with the key
+   that can push:
+   - `pr-autopilot-agent`: secret `ANTHROPIC_API_KEY`, nothing else.
+   - `pr-autopilot`: secret `AUTOPILOT_APP_PRIVATE_KEY` (the App's private key,
+     PEM text) and variable `AUTOPILOT_APP_ID` (the App's numeric id).
 
    Fallback, if you do not create an App: secret `AUTOPILOT_TOKEN`, a
    fine-grained PAT for this repository with Contents and Pull requests write.
@@ -118,8 +120,16 @@ Nothing runs until all of this is done and `PR_AUTOPILOT_MODE` is set.
 4. **Set the repository variable** `PR_AUTOPILOT_MODE` (Settings → Variables →
    Actions). Use `observe` first: it writes the ledger with what it *would* do
    and takes no action. Switch to `on` when the plans look right.
-5. **Optional:** add the App's bot login (`<app-slug>[bot]`) to `trusted_bots`
-   in `.github/pr-autopilot.json` if anything else should label as the App.
+5. **Add the App's bot login** (`<app-slug>[bot]`) to `trusted_bots` in
+   `.github/pr-autopilot.json`. The Development Agent's pull requests are
+   authored by the App, and the autopilot only remediates pull requests whose
+   author has write access or is a trusted bot. Skip this with a PAT.
+6. **Leave "Allow GitHub Actions to create and approve pull requests" off**
+   (Settings → Actions → General). No bot's review counts toward the merge
+   gate anyway, but the setting would let any branch's workflow approve.
+7. **Optional, recommended:** if the plan allows rulesets, block direct pushes
+   to `main`. Without one, the App key can push to `main` (see
+   [Residual risks](#security-model)).
 
 ## Using it
 
@@ -136,8 +146,15 @@ Nothing runs until all of this is done and `PR_AUTOPILOT_MODE` is set.
 | Turn it off everywhere | Set `PR_AUTOPILOT_MODE` to `off` |
 
 Only the **latest** application of a label counts, and only if it was applied by
-a user with write access or a bot listed in `trusted_bots`. A label applied by
-anyone else is ignored, and the ledger says so.
+a user with write access or a bot listed in `trusted_bots` and is still on the
+item. A label applied by anyone else is ignored, and the ledger says so.
+`autopilot:hold` is the exception: on the item, it pauses whoever applied it.
+
+Two more trust rules decide whether an agent runs at all. The Remediation Agent
+runs only on a pull request opened by a user with write access or a trusted bot
+(a Dependabot pull request still merges through the gate once CI passes, but a
+failure there is for a human). The Development Agent takes a task only from an
+issue opened by such a user, or from a dispatch by one.
 
 ## Failure handling
 
@@ -189,10 +206,16 @@ head commit**:
    per opt-in) and CI runs again.
 5. No trusted reviewer's standing review requests changes, and no review thread
    is unresolved.
-6. Enough approvals from users other than the author: `required_approvals` (0),
-   or 1 if any file matches `approval_required_paths` or the Development Agent's
-   guard flagged the change.
-7. `autopilot:merge` is applied by a trusted user, and `autopilot:hold` is not.
+6. Enough approvals **of the head commit** (`require_approval_on_head`) from
+   users with write access other than the author, never from a bot:
+   `required_approvals` (0), or 1 if any file matches `approval_required_paths`
+   or the Development Agent's guard flagged the change. An approval of an
+   earlier commit does not carry over to the autopilot's fix on top of it.
+   `approval_required_paths` covers the gates themselves: `.github/`, this
+   package, `scripts/check_*.py`, lint, test and secret-scan configuration,
+   `conftest.py`, manifests, lockfiles and requirements.
+7. `autopilot:merge` is applied by a trusted user and is on the pull request,
+   and `autopilot:hold` is not.
 
 The privileged job then decides again from fresh facts. It merges with
 `PUT /pulls/{n}/merge` carrying that SHA and the configured method (squash), so
@@ -207,18 +230,34 @@ thread, resolves a conflict, disables a check or branch protection, pushes to
 | Boundary | Control |
 | :--- | :--- |
 | Untrusted triggers | `pull_request_target`, `workflow_run` and `issues` run main's workflow file. The orchestrator checks out only `scripts/pr_autopilot` and the policy file from `main`. Forks are refused in the job condition and again in the decisions |
-| Who may steer it | Labels count only from write-access users (checked through the collaborator API) or `trusted_bots`. Review verdicts count only from such users, never the author |
-| Branch code | Runs only in the agent job, whose token is read-only and whose checkouts keep no credentials. `GITHUB_TOKEN` reaches only the *Prepare* step |
-| The Anthropic key | Only in the *Run the Agent* step, behind the `pr-autopilot` environment. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` strips it from the agent's tool subprocesses |
-| Write credentials | Only in `Autopilot: Merge` and `Autopilot: Publish`, behind the environment restricted to `main`. Minted per job with `contents` (and `pull_requests`) write only. `workflows`, `actions`, `administration` and `secrets` are refused in code |
-| The patch | Guarded twice. The publish job's run is authoritative because it runs nothing the agent produced. It verifies the branch tip equals the commit the agent started from, and pushes without force |
-| Prompt injection | CI logs, issue text and titles are fenced as `<untrusted-data>`. A successful injection can at most produce a patch, which the guard, the validation step and CI each judge |
-| Agent text | Report fields are sanitised before they reach a commit or pull request: no HTML comments, no `Autopilot-*` trailers, no @mentions |
-| Dispatch | The agent refuses any dispatch the ledger does not record. A rerun of the agent workflow cannot bypass the budget |
+| Who may steer it | Labels count only from write-access users (checked through the collaborator API) or `trusted_bots`, and only while still on the item. Review verdicts count only from write-access people, never the author and never a bot |
+| Whose text and code an agent touches | Remediation only for pull requests whose author has write access or is a trusted bot; development only from issues opened, or dispatches run, by such a user. Checked when deciding and again in the agent and publish jobs |
+| Branch code | Runs only in the agent job, whose token is read-only and whose checkouts keep no credentials. `GITHUB_TOKEN` reaches only the *Prepare* step. The job saves no cache, and the release build in `deploy.yml` restores none |
+| The Anthropic key | Only in the *Run the Agent* step, in the `pr-autopilot-agent` environment, which holds nothing else. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` strips it from the agent's tool subprocesses |
+| Write credentials | Only in `Autopilot: Merge` and `Autopilot: Publish`, in the `pr-autopilot` environment restricted to `main`, which no job running branch code uses. Minted per job with `contents` (and `pull_requests`) write only. `workflows`, `actions`, `administration` and `secrets` are refused in code |
+| The patch | Guarded twice. The publish job's run is authoritative because it runs nothing the agent produced, and it guards **git's own record of the staged change** (`git diff --cached --raw -z`, after `git apply --index`), not the patch text, so a patch git reads differently cannot smuggle a path past it. It verifies the branch tip equals the commit the agent started from, and pushes without force |
+| Prompt injection | CI logs, issue text and titles are fenced as `<untrusted-data>`. A successful injection is code execution in the agent job: the agent may edit files and run the test commands. What leaves the job is a patch, which the guard, the validation step and CI each judge, and a report, which publish re-sanitises |
+| Agent text | Report fields are sanitised in the agent job and **again in the publish job**, because branch code can write the report artifact directly: no HTML comments, no `Autopilot-*` trailers, no @mentions, no issue-closing keywords. The pull request's task block is the last one in its body, written by publish |
+| Dispatch | The agent refuses any dispatch the ledger does not record. A rerun of the agent workflow cannot bypass the budget. Only runs of the default branch's copy of the agent workflow are read back |
 
 **Residual risks.** Code that runs as the runner user can still read the
 Anthropic key from the agent process. Anyone who can push a branch that a
-maintainer labels can therefore reach it, and this is why forks are refused.
+maintainer labels can therefore reach it, and this is why forks are refused
+and only trusted authors' pull requests are remediated. The spend per run is
+capped by `--max-budget-usd`.
+
+The agent job runs on `main`, so its runtime token can write caches in main's
+scope. With no `cache:` steps it saves none on its own, but code it runs could
+use the runner's cache token directly. Every branch's CI may restore main's
+caches, so such code could skew another pull request's CI. It cannot reach a
+release: `deploy.yml` builds without restoring any cache. Only branch code from
+a write-access author (who could push to `main` anyway, see below) or a
+dependency it pulls in runs there.
+
+The App key can write to `main`. Branch protection would stop that, but the
+plan has none, so the key's blast radius is "a push to `main`, and so a
+deploy". It lives only in the `pr-autopilot` environment, used by two jobs that
+run nothing from a branch.
 
 The ledger is bookkeeping, not a gate. A write-access user could forge one
 through a branch workflow, but every merge condition is re-read from GitHub.
@@ -247,7 +286,8 @@ None of the steps below edit the ledger by hand.
 | `Remediation limit reached (3/3) …` | Three attempts did not fix CI | Fix by hand and push, or re-apply `autopilot` for a fresh budget |
 | `Remediation attempt N could not fix … (not_code_fixable)` | The agent judged the failure out of scope | Read the root cause in the ledger, fix by hand |
 | `Transient failure persisted after 3 rerun(s)` | A registry or GitHub outage | Check githubstatus.com, then rerun CI by hand |
-| `The remediation agent never started after N dispatches` | Agent workflow disabled, or environment secrets missing | Check *PR Autopilot Agent* runs and the `pr-autopilot` environment, then re-apply `autopilot` |
+| `The remediation agent never started after N dispatches` | Agent workflow disabled, or environment secrets missing | Check *PR Autopilot Agent* runs and the `pr-autopilot-agent` and `pr-autopilot` environments, then re-apply `autopilot` |
+| `… the autopilot only remediates pull requests opened by a user with write access …` | A bot or outside author opened the pull request | Fix CI by hand; or, for the App's own pull requests, add its bot login to `trusted_bots` |
 | `CI never started for … after 20 minutes` | The head was pushed with `GITHUB_TOKEN`, or CI is disabled | Push again with a normal credential, or check the CI workflow |
 | `… but no write credential is configured` | App secrets missing | Complete [setup](#one-time-setup), then re-apply `autopilot:merge` |
 | `GitHub refused the merge (405/422): …` | Mergeability or a setting GitHub enforces | Resolve what it reports, then re-apply `autopilot:merge` |

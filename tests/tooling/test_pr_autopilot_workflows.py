@@ -61,8 +61,27 @@ def test_no_expression_is_spliced_into_a_script(name):
 @pytest.mark.parametrize("name", ALL)
 def test_secrets_only_reach_environment_jobs(name):
     for job_id, job in load(name)["jobs"].items():
-        if "secrets." in json.dumps(job):
-            assert job.get("environment") == "pr-autopilot", job_id
+        text = json.dumps(job)
+        if "secrets." in text:
+            assert job.get("environment") in ("pr-autopilot", "pr-autopilot-agent"), job_id
+        # The App key and the Anthropic key never share a job or an environment.
+        if "AUTOPILOT_APP_PRIVATE_KEY" in text or "AUTOPILOT_TOKEN" in text:
+            assert job["environment"] == "pr-autopilot" and "ANTHROPIC_API_KEY" not in text, job_id
+        if "ANTHROPIC_API_KEY" in text:
+            assert job["environment"] == "pr-autopilot-agent", job_id
+
+
+def test_branch_code_cannot_seed_a_cache_a_release_restores():
+    # The agent job runs a branch's code on main's cache scope: it saves no
+    # cache, and the release build restores none.
+    agent = load(AGENT)["jobs"]["agent"]
+    for step in agent["steps"]:
+        assert "cache" not in (step.get("with") or {}), step.get("name")
+        assert not step.get("uses", "").startswith("actions/cache"), step.get("name")
+    build = load("deploy.yml")["jobs"]["build"]
+    for step in build["steps"]:
+        assert "cache" not in (step.get("with") or {}), step.get("name")
+        assert not step.get("uses", "").startswith("actions/cache"), step.get("name")
 
 
 @pytest.mark.parametrize("name", ALL)

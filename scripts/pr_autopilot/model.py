@@ -184,6 +184,8 @@ class PRSnapshot:
     agent_runs: list[AgentRun] = field(default_factory=list)
     task: dict | None = None
     merge_commit_sha: str | None = None
+    author: str = ""
+    author_trusted: bool = False  # write access, or a configured bot: whose branch an agent may run
 
 
 @dataclass
@@ -195,6 +197,7 @@ class TaskSnapshot:
     body: str
     state: str
     author: str
+    author_trusted: bool = False  # whose issue text may become an agent's task
     labels: set[str] = field(default_factory=set)
     label_events: list[LabelEvent] = field(default_factory=list)
     agent_runs: list[AgentRun] = field(default_factory=list)
@@ -349,11 +352,12 @@ def parse_ledger(comments: list[dict], author: str) -> tuple[Ledger | None, int 
 
 
 def parse_task_block(body: str) -> dict | None:
-    match = TASK_BLOCK_RE.search(body or "")
-    if not match:
+    """The block the publish job appends last; any earlier look-alike in the body is ignored."""
+    matches = TASK_BLOCK_RE.findall(body or "")
+    if not matches:
         return None
     try:
-        data = json.loads(match.group(1))
+        data = json.loads(matches[-1])
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
