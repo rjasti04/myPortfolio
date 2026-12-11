@@ -48,6 +48,7 @@ PROJECT_SKILLS = [
     "alembic-guard", "bedrock-eval", "frontend-module", "hunter-worker",
     "intent-planner", "kafka-stream", "security-audit", "testing", "review",
     "verify", "tier-trivial", "tier-small", "tier-complex", "systematic-debugging",
+    "pr-autopilot",
 ]
 
 # ECC (github.com/affaan-m/ECC) is vendored deliberately narrowly: three skill

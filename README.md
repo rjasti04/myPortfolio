@@ -169,15 +169,17 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)
 │   ├── evals/                   # Amazon Bedrock chat persona and prompt regression suites
-│   └── tooling/                 # Hook integrity, CI configuration, and developer tool tests
+│   └── tooling/                 # Hook integrity, CI configuration, developer tool and PR Autopilot (test_pr_autopilot_*.py) tests
 ├── extension/hunter/            # "Send to Hunter" Manifest V3 extension: no credential, opens Hunter's share target; loaded unpacked, not shipped in dist/
 ├── content/                     # Source-of-truth structured data (resume.json)
 ├── scripts/                     # build.mjs, CSP hash check, docs drift check, worker-grant checks, font vendoring, image helpers, broker labs & SQL queries
+│   ├── pr_autopilot/            # PR Autopilot orchestrator (stdlib only; PYTHONPATH=scripts python3 -m pr_autopilot) — see docs/AUTOPILOT.md
 │   ├── sqls/                    # Standalone operator SQL queries (activity.sql)
 │   └── tests/                   # Node suite for build caching, size budgets, CSP and vendored libs
 ├── docs/                        # Documentation set (see index below)
 ├── assets/                      # Generator sources (icon, headshot, landing portrait, paint swipe) — deliberately outside the published web root
-├── .github/workflows/           # ci.yml runs every check; deploy.yml re-runs them on main only if the PR's run didn't cover that tree, then deploys
+├── .github/workflows/           # ci.yml runs every check; deploy.yml re-runs them on main only if the PR's run didn't cover that tree, then deploys; pr-autopilot*.yml run PR Autopilot
+├── .github/pr-autopilot.json    # PR Autopilot policy: required checks, attempt limits, forbidden and approval-required paths, agent budgets
 └── AGENTS.md                    # Single source of truth for AI-agent operating rules
 ```
 
@@ -210,6 +212,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │   ├── hunter-worker/       # Hunter worker broker verification and Playwright procedures
 │   │   ├── intent-planner/      # COMPLEX route: interview, intent + spec, plan review
 │   │   ├── kafka-stream/        # Event streaming pipeline, batch flushing & in-memory queue fallback
+│   │   ├── pr-autopilot/        # Patch-only rules for PR Autopilot's development and CI remediation agents (mirrored in .agents/skills/)
 │   │   ├── review/              # Orchestrator delegating to specialist reviewer subagents
 │   │   ├── security-audit/      # Security pre-merge verification checklist
 │   │   ├── systematic-debugging/ # Root-cause-first debugging protocol (adapted from Superpowers, MIT)
@@ -623,6 +626,11 @@ deploys it. The deploy:
 
 It rolls back automatically on any failure.
 
+PR Autopilot (ADR-036) drives a pull request labelled `autopilot` from CI
+failure to merge through `.github/workflows/pr-autopilot*.yml`; it is off
+unless the repository variable `PR_AUTOPILOT_MODE` is `observe` or `on`. Setup,
+recovery and the security model: [`docs/AUTOPILOT.md`](docs/AUTOPILOT.md).
+
 **→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md)**
 
 ---
@@ -650,6 +658,7 @@ All scripts live in `scripts/` and are maintenance steps, not part of the build.
 | `generate_launch_images.py` | Regenerate the maskable PWA icon and the 17 iOS `apple-touch-startup-image` bitmaps | Pillow |
 | `generate_app_tiles.py` | Re-render raster WebP preview tiles for app shelf items | Pillow |
 | `generate_resume.py` | Generate and check résumé targets (`index.html`, `terminal/registry.js`, `search-index.js`, `resume_context.py`) from `content/resume.json` (`npm run generate:resume`) | stdlib only |
+| `pr_autopilot/` | PR Autopilot orchestrator, run by the `pr-autopilot*.yml` workflows (`PYTHONPATH=scripts python3 -m pr_autopilot <command>`) — see `docs/AUTOPILOT.md` | stdlib only |
 | `serve.py` | Local development HTTP server with dual static & API proxying | stdlib only |
 | `sqls/activity.sql` | Standalone operator SQL query for inspecting recent session counts and activity by IP | `psql` / SQL client |
 | `kafka-poc.ipynb` / `kafka-commands.md` | Standalone Kafka KRaft interactive lab notebook and Docker CLI cheatsheet | Jupyter, `kafka-python`, Docker |
@@ -735,6 +744,7 @@ python -m server.quant_worker cycle --kind post_close|protective|rebalance --dat
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Build, CI/CD, deploy, rollback, runbook |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test suites, how to run them, what each guards |
 | [`docs/ADR.md`](docs/ADR.md) | Architecture decision records |
+| [`docs/AUTOPILOT.md`](docs/AUTOPILOT.md) | PR Autopilot: setup, operation, recovery and security model |
 | [`docs/ECC.md`](docs/ECC.md) | Everything Claude Code vendored skills, boundaries, and upgrade workflow |
 | [`docs/COMMANDS.md`](docs/COMMANDS.md) | Local development commands: services, migrations, Faker data seeding, and quality gates |
 | [`AGENTS.md`](AGENTS.md) | AI-agent operating protocol and context-efficient navigation |

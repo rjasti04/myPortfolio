@@ -69,6 +69,9 @@ Two workflow files share one definition of the checks:
 | `.github/workflows/ci.yml` | Pull requests to `main`, and when called | Every check (see [Quality gates](#quality-gates)) |
 | `.github/workflows/deploy.yml` | Push to `main` | Skips the checks if the pull request's run already covered this exact tree, otherwise calls `ci.yml` on the pushed commit; builds the release; deploys it |
 | `.github/workflows/weekly-audit.yml` | Mondays 04:00 UTC, or by hand | Re-scans an unchanged `main` for newly published advisories |
+| `.github/workflows/pr-autopilot.yml` | A finished CI or Wake run, `pull_request_target`, `issues: labeled`, push to `main`, every six hours, or by hand | PR Autopilot's reconciler: re-reads each `autopilot`-labelled pull request, reruns, dispatches the agent, updates the branch or merges (see [PR Autopilot](#pr-autopilot)) |
+| `.github/workflows/pr-autopilot-wake.yml` | Pull request reviews and review comments (Actions has no trigger for a resolved thread; the six-hourly sweep picks one up) | A no-permission echo job whose completion wakes the reconciler through `workflow_run` |
+| `.github/workflows/pr-autopilot-agent.yml` | `workflow_dispatch` only | Runs the remediation agent for one pull request, publishes its re-guarded patch, then wakes the reconciler |
 
 ```
  pull request ──► ci.yml            the review signal; never deploys
@@ -163,9 +166,33 @@ redirects went with it.
 - **No workflow-level group**, on purpose: on `main` it would cancel a deploy
   part-way through `rsync --delete`.
 
-Every workflow runs with `permissions: contents: read`. Every action is pinned
+Every workflow except PR Autopilot's runs with `permissions: contents: read`;
+those three default to `permissions: {}` and grant each job only what it needs
+(see [`AUTOPILOT.md`](AUTOPILOT.md#security-model)). Every action is pinned
 to a commit SHA, with Dependabot keeping the pins current, and the `actionlint`
 binary is pinned by version and sha256.
+
+### PR Autopilot
+
+PR Autopilot (ADR-036) drives a pull request labelled `autopilot` from a failing
+check to merge; [`AUTOPILOT.md`](AUTOPILOT.md) is the full reference. It runs
+from the three `pr-autopilot*.yml` workflows above, always on `main`'s copy of
+`scripts/pr_autopilot/` and `.github/pr-autopilot.json`, and leaves `ci.yml` and
+`deploy.yml` untouched: its merges land on `main` like any other and deploy
+through `deploy.yml`.
+
+- **Off by default.** Nothing runs until the repository variable
+  `PR_AUTOPILOT_MODE` is `observe` (record what it would do) or `on`.
+- **Setup** (the GitHub App; the `pr-autopilot-agent` environment with
+  `ANTHROPIC_API_KEY` and the `pr-autopilot` environment with
+  `AUTOPILOT_APP_PRIVATE_KEY` and `AUTOPILOT_APP_ID`, both restricted to
+  `main`): [`AUTOPILOT.md`](AUTOPILOT.md#one-time-setup).
+- **The release build restores no cache.** `deploy.yml`'s `build` job runs
+  `npm ci` from the registry because the autopilot's agent job runs branch
+  code on `main`'s cache scope.
+- **Emergency stop.** Set `PR_AUTOPILOT_MODE` to `off`, or add `autopilot:hold`
+  to a single pull request. What to do after a bad push or merge:
+  [`AUTOPILOT.md`](AUTOPILOT.md#recovery).
 
 ---
 
