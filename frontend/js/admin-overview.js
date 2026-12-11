@@ -656,7 +656,9 @@ export function createOverview(
     }
     paint(Object.fromEntries(results.map((result) => [result.key, result])));
     root.removeAttribute("aria-busy");
-    return true;
+    // Failure cards are painted too, but a load where no panel answered is not
+    // fresh data: the caller's "Updated" stamp read as if it were.
+    return results.some((result) => !result.error);
   }
 
   const retry = () => load(requested);
@@ -676,12 +678,16 @@ export function createOverview(
     const previous = overview?.data?.previous || null;
     const delta = (current, key) => (previous ? formatDelta(current, previous[key], requested) : null);
     const drill = onOpenVisitors && canOpenVisitors();
+    // A tile reading "—" over its usual description looked like a quiet
+    // window, not a failed request.
+    const overviewFailed = Boolean(overview?.error);
+    const hintFor = (text) => (overviewFailed ? "Couldn't load" : text);
     kpis.append(
       statTile({
         label: "Sessions",
         iconName: "display",
         value: overview?.data ? formatNumber(overview.data.sessions) : null,
-        hint: "Browser tabs that opened the site",
+        hint: hintFor("Browser tabs that opened the site"),
         delta: overview?.data ? delta(overview.data.sessions, "sessions") : null,
       }),
       statTile({
@@ -690,7 +696,7 @@ export function createOverview(
         value: overview?.data ? formatNumber(overview.data.distinct_ips) : null,
         // Visitors lists anonymous sessions only, so its total is smaller;
         // naming this tile's population is what lets the two disagree honestly.
-        hint: "All sessions, signed in or not",
+        hint: hintFor("All sessions, signed in or not"),
         delta: overview?.data ? delta(overview.data.distinct_ips, "distinct_ips") : null,
         onClick: drill ? () => onOpenVisitors() : null,
         action: drill ? "Open the Visitors tab" : null,
@@ -701,7 +707,7 @@ export function createOverview(
         // The dot pulses only while someone is actually here.
         tone: overview?.data?.active_sessions > 0 ? "live" : "quiet",
         value: overview?.data ? formatNumber(overview.data.active_sessions) : null,
-        hint: "Sessions still sending a heartbeat",
+        hint: hintFor("Sessions still sending a heartbeat"),
       }),
       statTile({
         label: "Events",
@@ -709,7 +715,7 @@ export function createOverview(
         value: events === null ? null : formatNumber(events),
         hint: sessions && events !== null
           ? `${(events / sessions).toFixed(1)} per session`
-          : "Everything the sessions recorded",
+          : hintFor("Everything the sessions recorded"),
         delta: events === null ? null : delta(events, "events"),
       }),
     );

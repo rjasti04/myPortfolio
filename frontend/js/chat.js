@@ -195,12 +195,18 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
   const widgetStartersEl = document.getElementById('chat-widget-starters');
 
   // The widget header said "Online", in green, whatever was true - with no
-  // API configured for this host, and with the device offline.
-  function syncChatStatus() {
+  // API configured for this host, and with the device offline. It also kept
+  // saying it right under a "Could not reach the assistant" card: a send whose
+  // request never got an answer now marks the assistant unavailable until a
+  // later request gets one, or the device comes back online.
+  let assistantUnreachable = false;
+  function syncChatStatus(event) {
+    if (event?.type === 'online') assistantUnreachable = false;
     if (!chatStatusEl && !aiTopbarStatusEl) return;
     let state = 'online';
     if (!apiConfigured()) state = 'unavailable';
     else if (navigator.onLine === false) state = 'offline';
+    else if (assistantUnreachable) state = 'unavailable';
     const label = { online: 'Online', offline: 'Offline', unavailable: 'Unavailable' }[state];
     if (chatStatusEl) {
       chatStatusEl.dataset.state = state;
@@ -2338,6 +2344,7 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
     const owner = isSignedIn() ? getTokenSubject() : null;
     if (owner) session.ownerId = owner;
 
+    let gotResponse = false;
     try {
       const response = await authenticatedFetch(apiUrl, {
         method: 'POST',
@@ -2345,6 +2352,11 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
         body: JSON.stringify({ messages, stream: true, conversation_id: session.conversationId }),
         signal: controller.signal
       });
+      gotResponse = true;
+      if (assistantUnreachable) {
+        assistantUnreachable = false;
+        syncChatStatus();
+      }
 
       if (!response.ok) {
         if (response.status === 401 && !getAuthToken()) {
@@ -2598,6 +2610,10 @@ export function initChat({ apiConfigured = isApiConfigured } = {}) {
       console.error('Chat API Error:', err);
       if (widgetIndicator) widgetIndicator.remove();
       if (aiIndicator) aiIndicator.remove();
+      if (!gotResponse && !err?.userMessage) {
+        assistantUnreachable = true;
+        syncChatStatus();
+      }
 
       // Unmount any active streaming placeholders on error to prevent orphan cursor blocks
       if (widgetMsgEl) {

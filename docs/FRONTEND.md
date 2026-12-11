@@ -697,7 +697,7 @@ Two apps are deliberately outside it, and neither is an oversight:
 | App | Why it is out |
 | :--- | :--- |
 | `/arcade` | It never wore this chrome. Its header is `.masthead` + `.wordmark`, a different component; it shares only `.footer-link`, which it defines itself |
-| `/cron` | It looks like a copy and is not one. It breaks its header to two tiers at **860px** where the others use 960px, drops to its smallest tier at **480px** rather than 430px, sizes its tabs larger and paints its brand icon with a gradient. Adopting the shared file would move two of its breakpoints — a visible change to a shipped page, and a decision for its owner rather than a side effect of a refactor |
+| `/cron` | It looks like a copy and is not one. It breaks its header to two tiers at **860px** where the others use 1280px, drops to its smallest tier at **480px** rather than 430px, sizes its tabs larger and paints its brand icon with a gradient. Adopting the shared file would move two of its breakpoints — a visible change to a shipped page, and a decision for its owner rather than a side effect of a refactor |
 
 `/ucl` and `/worldcup` are single self-contained files outside the SPA's CSP and
 carry their own chrome inline.
@@ -747,9 +747,9 @@ the apps genuinely disagree about where it falls:
 
 | Tier | Width | Chrome | Where it lives |
 | :--- | :--- | :--- | :--- |
-| Desktop | ≥ 1024px | Full labels on every action | `app-chrome.css` |
+| Desktop | ≥ 1281px | Full labels on every action, except that `/crypto` shows Share, Apps and Clear icon-only (Clear shows its label again for its "Confirm?" step) | `app-chrome.css`; the `/crypto` exception in `crypto.css` |
+| Two-tier | ≤ 1280px | Brand and actions on one row, tabs beneath, `--header-h` 121px; every target at least 44x44 (WCAG 2.5.5). Below 1280px one row overflowed the viewport. An overflowing `.mode-tabs` row fades its scrollable edges where `animation-timeline: scroll()` is supported | `app-chrome.css`, restated in each app's own 1280px block — but `/cron` uses **860px** and keeps its own |
 | Tablet | ≤ 1023px | The back link shortens from "Portfolio" to "Back" (`.back-label-long` / `.back-label-short`) | `app-chrome.css` |
-| Two-tier | ≤ 960px | Brand and actions on one row, tabs beneath; every target at least 44x44 (WCAG 2.5.5) | `app-chrome.css` — but `/cron` uses **860px** and keeps its own |
 | Mobile L | ≤ 640px | Action labels drop, leaving icons | `app-chrome.css` |
 | Mobile S | ≤ 430px | Brand subtitle hides, brand icon and title step down | per app — `/json` and `/diff` at 430px, `/crypto` and `/cron` at **480px** |
 
@@ -1101,7 +1101,7 @@ file from an unchanged one.
 | CSS | `styles.css`, `auth-modal.css`, `fonts.css`, `admin.css`, `privacy.css`, `app-chrome.css`, `app-shared.css`, `arcade.css`, `cron.css`, `crypto.css`, `json.css`, `diff.css`, `hunter.css`, `quant.css` bundled and minified, font and image assets emitted as hashed file assets with `url()` references rewritten |
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
-| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 370 KiB CSS**; measured **504.2 KiB JS / 369.8 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
+| `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 378 KiB CSS**; measured **504.9 KiB JS / 372.3 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
 | `js/quant/main.js` | Built the same way for `/quant.html`: one ESM file, no splitting, every byte named `quant-*` and counted against `QUANT_BUDGETS_KIB` (**150 KiB JS / 18 KiB CSS**; measured **149.0 KiB JS / 15.9 KiB CSS**), apart from both the SPA's and Hunter's lines. It bundles its own copies of `auth.js`, `analytics.js`, the theme modules, `admin-ui.js` and `confirm-dialog.js`. The build throws if `quant.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
 

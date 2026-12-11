@@ -423,6 +423,24 @@ describe('Admin overview tab', () => {
     assert.equal(calls.filter((url) => url.includes('days=30')).length, 5);
   });
 
+  /* UI/UX review 2026-12-11: with the API down, App activity stamped
+     "Updated 3:54 PM" over five failure cards, and the tiles read "—" over
+     their usual descriptions, like a quiet window. */
+  it('reports a load where no panel answered as not painted, and says so on the tiles', async () => {
+    respond = () => status(500);
+    const painted = await overview.load(30);
+    assert.equal(painted, false, 'the caller must not stamp failure cards as fresh data');
+    const hints = [...root.querySelectorAll('.admin-kpi-hint')].map((node) => node.textContent);
+    assert.deepEqual(hints, Array(4).fill("Couldn't load"));
+    assert.ok(root.querySelector('.admin-card--error'), 'the panels still show their failure cards');
+
+    // One panel answering is fresh data, and the tiles keep their meaning.
+    const all = serveAll();
+    respond = (url) => (url.includes('/analytics/llm') ? status(500) : all(url));
+    assert.equal(await overview.load(30), true);
+    assert.match(root.querySelector('.admin-kpi-hint').textContent, /Browser tabs/);
+  });
+
   it('asks every panel for the same window', async () => {
     respond = serveAll();
     await overview.load(90);

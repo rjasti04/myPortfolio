@@ -106,6 +106,8 @@ function windowMatches(a, b) {
   return false;
 }
 
+let loadSeq = 0;
+
 /** `force` reloads a window already on screen - the refresh button. */
 async function load({ force = false } = {}) {
   await loadStyles();
@@ -113,8 +115,11 @@ async function load({ force = false } = {}) {
   if (controls) controls.hidden = false;
   if (!force && windowMatches(loadedFor, currentWindow)) return false;
   loadedFor = typeof currentWindow === "object" ? { ...currentWindow } : currentWindow;
+  const seq = ++loadSeq;
   const painted = await overview.load(currentWindow);
-  if (painted) showUpdated(new Date());
+  // A load overtaken by a newer one leaves the stamp to that one. One where
+  // every panel failed clears it rather than dating the failure cards.
+  if (seq === loadSeq) showUpdated(painted ? new Date() : null);
   return painted;
 }
 

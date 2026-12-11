@@ -513,10 +513,10 @@ with different values. arcade has a third, dark-only one.
 | `--surface` | translucent white at 0.92 | opaque `#fff` | Glass becomes solid |
 | `--border` | `hsl(220, 39%, 11%, 0.13)` | `#e2e8f0` | Different edge |
 | `--color-success` | `#047857` / `#34d399` | `#10b981` / `#34d399` | White ink fails on it (APP-1) |
-| `--color-warning` / `--color-error` | `#b45309` / `#be123c` | `#f59e0b` or `#d97706` / `#ef4444` | Different reds and ambers |
+| `--color-warning` / `--color-error` | `#b45309` / `#be123c` | `#f59e0b` or `#d97706` / `#b91c1c` | Different reds and ambers |
 | `--primary` | not defined | one per app: blue (cron), sky (crypto), amber (diff), violet (json) | - |
 | `--font-sans` / `--font-mono` | not tokens | tokens, without `'Jakarta Fallback'` | Layout shift on font swap |
-| `--header-h` | not defined (`--header-height`) | 57px, 88px when the header goes two-tier | - |
+| `--header-h` | not defined (`--header-height`) | 57px, 121px when the header goes two-tier | - |
 
 **Chrome contract.** `app-chrome.css` paints the shared header and footer for
 crypto, json and diff from seven `--chrome-*` tokens each app aliases

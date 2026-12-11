@@ -1768,23 +1768,21 @@
 
     /* Mobile S */
     @media (max-width: 430px) {
-      /* Five actions at a 44px target leave about 110px of bar, so the
-         wordmark takes it and the icon steps aside. */
-      .brand-tag,
-      .brand-icon {
+      /* The Apps menu and four actions at a 44px target left the wordmark
+         about 50px at 375 (an ellipsis after three letters) and none at 320.
+         The hero's heading already names the page, so the brand steps aside:
+         Apps sits left, the actions right. */
+      .header-left {
         display: none;
       }
 
-      .brand-title {
-        font-size: 15px;
-      }
-
-      .brand-wrap {
-        gap: 8px;
-      }
-
       .header-actions {
+        flex: 1 1 auto;
         gap: 4px;
+      }
+
+      .app-switcher {
+        margin-inline-end: auto;
       }
 
       .action-btn {

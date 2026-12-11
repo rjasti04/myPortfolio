@@ -1,4 +1,4 @@
-import { loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, regenerateRecoveryCodes, isTwoFactorCode, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
+import { errorMessageFor, loginUser, registerUser, logoutUser, getAuthToken, authenticatedFetch, isRejectedResponse, requestPasswordReset, resetPassword, changePassword, deleteAccount, setup2FA, enable2FA, disable2FA, verify2FA, regenerateRecoveryCodes, isTwoFactorCode, requestMagicLink, verifyMagicLink, readTokenClaim, verifyEmail, resendVerification, fetchActiveSessions, revokeOtherSessions, revokeSpecificSession, clearTokens, checkUsernameAvailable, changeUsername } from './auth.js';
 import { API_BASE } from './analytics.js';
 import { closeAllDropdowns } from './navigation.js';
 import { bindBackdropDismiss, closeModal, openModal } from './modal.js';
@@ -350,7 +350,7 @@ export async function initAuthUI() {
             if (container) container.hidden = false;
         } catch (e) {
             const errEl = document.getElementById('2fa-enable-error');
-            if (errEl) errEl.textContent = e.message || 'Couldn\'t start 2FA setup. Try again.';
+            if (errEl) errEl.textContent = errorMessageFor(e, 'Couldn\'t start 2FA setup. Try again.');
         }
     });
 
@@ -662,7 +662,7 @@ export async function initAuthUI() {
             window.dispatchEvent(new Event('auth-changed'));
 
         } catch (err) {
-            loginError.textContent = err.message || "Couldn't sign you in. Try again.";
+            loginError.textContent = errorMessageFor(err, "Couldn't sign you in. Try again.");
             // An unconfirmed address is a state the visitor can do something
             // about. Telling them why without offering the fix is how a
             // verification flow becomes a dead end.
@@ -761,7 +761,7 @@ export async function initAuthUI() {
                 }
                 magicLinkForm.reset();
             } catch (err) {
-                if (magicError) magicError.textContent = err.message || 'Couldn\'t send the sign-in link. Try again.';
+                if (magicError) magicError.textContent = errorMessageFor(err, 'Couldn\'t send the sign-in link. Try again.');
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -813,7 +813,7 @@ export async function initAuthUI() {
                 switchTab('login');
                 if (loginError) {
                     loginError.textContent =
-                        `${err.message || 'Invalid 2FA code.'} Sign in again.`;
+                        `${errorMessageFor(err, 'Invalid 2FA code.')} Sign in again.`;
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -862,7 +862,7 @@ export async function initAuthUI() {
                     window.dispatchEvent(new Event('auth-changed'));
                 }, 1500);
             } catch (err) {
-                if (enableError) enableError.textContent = err.message || 'Couldn\'t turn on 2FA. Try again.';
+                if (enableError) enableError.textContent = errorMessageFor(err, 'Couldn\'t turn on 2FA. Try again.');
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -925,7 +925,7 @@ export async function initAuthUI() {
                 window.dispatchEvent(new Event('auth-changed'));
             } catch (err) {
                 if (twoFactorDisableError) {
-                    twoFactorDisableError.textContent = err.message || 'Couldn\'t turn off 2FA. Try again.';
+                    twoFactorDisableError.textContent = errorMessageFor(err, 'Couldn\'t turn off 2FA. Try again.');
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -972,7 +972,7 @@ export async function initAuthUI() {
                 regenToggle.setAttribute('aria-expanded', 'false');
                 showRecoveryCodes(regenWrap, codes, () => regenToggle.focus());
             } catch (err) {
-                regenError.textContent = err.message || 'Couldn\'t make new recovery codes. Try again.';
+                regenError.textContent = errorMessageFor(err, 'Couldn\'t make new recovery codes. Try again.');
             } finally {
                 btn.disabled = false;
             }
@@ -1081,7 +1081,7 @@ export async function initAuthUI() {
                     await loadActiveSessionsUI();
                     showToast('Device signed out.', 'success');
                 } catch (e) {
-                    if (errEl) errEl.textContent = e.message || 'Couldn\'t sign out that device. Try again.';
+                    if (errEl) errEl.textContent = errorMessageFor(e, 'Couldn\'t sign out that device. Try again.');
                     // Without this the row stayed disabled reading "Signing out…"
                     // until the modal was closed and reopened - every other
                     // async handler in this file restores its button.
@@ -1092,7 +1092,7 @@ export async function initAuthUI() {
 
             container.replaceChildren(...sessions.map((session) => buildSessionRow(session, onRevoke)));
         } catch (e) {
-            if (errEl) errEl.textContent = e.message || 'Couldn\'t load your devices. Try again.';
+            if (errEl) errEl.textContent = errorMessageFor(e, 'Couldn\'t load your devices. Try again.');
             note('Couldn\'t load your devices.');
         }
     }
@@ -1113,7 +1113,7 @@ export async function initAuthUI() {
                 await revokeOtherSessions();
                 await loadActiveSessionsUI();
             } catch (e) {
-                if (errEl) errEl.textContent = e.message || 'Couldn\'t sign out your other devices. Try again.';
+                if (errEl) errEl.textContent = errorMessageFor(e, 'Couldn\'t sign out your other devices. Try again.');
             } finally {
                 revokeOthersBtn.disabled = false;
                 revokeOthersBtn.innerHTML = 'Sign out other devices <i class="fas fa-right-from-bracket" aria-hidden="true"></i>';
@@ -1225,7 +1225,7 @@ export async function initAuthUI() {
                 }
 
             } catch (err) {
-                registerError.textContent = err.message || "Couldn't create your account. Try again.";
+                registerError.textContent = errorMessageFor(err, "Couldn't create your account. Try again.");
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1263,7 +1263,7 @@ export async function initAuthUI() {
                 if (navEmail) navEmail.textContent = updatedUser.username || updatedUser.email;
                 window.dispatchEvent(new Event('auth-changed'));
             } catch (err) {
-                if (uError) uError.textContent = err.message || "Couldn't update username. Try again.";
+                if (uError) uError.textContent = errorMessageFor(err, "Couldn't update username. Try again.");
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1293,7 +1293,7 @@ export async function initAuthUI() {
                 forgotSuccess.style.display = 'block';
                 forgotForm.reset();
             } catch (err) {
-                forgotError.textContent = err.message || "Couldn't send the reset link. Try again.";
+                forgotError.textContent = errorMessageFor(err, "Couldn't send the reset link. Try again.");
             } finally {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
@@ -1438,7 +1438,7 @@ export async function initAuthUI() {
                 }, 1500);
             } catch (err) {
                 if (changePwError) {
-                    changePwError.textContent = err.message || "Your password wasn't changed. Try again.";
+                    changePwError.textContent = errorMessageFor(err, "Your password wasn't changed. Try again.");
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1601,7 +1601,7 @@ export async function initAuthUI() {
                 }, 2000);
             } catch (err) {
                 if (resetPwError) {
-                    resetPwError.textContent = err.message || "Your password wasn't changed. Try again, or request a new reset link.";
+                    resetPwError.textContent = errorMessageFor(err, "Your password wasn't changed. Try again, or request a new reset link.");
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1672,7 +1672,7 @@ export async function initAuthUI() {
                 }, 1800);
             } catch (err) {
                 if (deleteAccountError) {
-                    deleteAccountError.textContent = err.message || "Your account wasn't deleted. Try again.";
+                    deleteAccountError.textContent = errorMessageFor(err, "Your account wasn't deleted. Try again.");
                 }
             } finally {
                 btn.innerHTML = originalText;
@@ -1701,7 +1701,7 @@ export async function initAuthUI() {
             } catch (e) {
                 if (modal) openAuthModal('login');
                 if (loginError) {
-                    loginError.textContent = e.message || 'Couldn\'t confirm that email address. Request a new confirmation link.';
+                    loginError.textContent = errorMessageFor(e, 'Couldn\'t confirm that email address. Request a new confirmation link.');
                 }
             }
             // Strip the token from the address bar either way: it is a
@@ -1752,7 +1752,7 @@ export async function initAuthUI() {
                 }
             } catch (e) {
                 switchTab('login');
-                if (loginError) loginError.textContent = e.message || "This sign-in link didn't work. Request a new one.";
+                if (loginError) loginError.textContent = errorMessageFor(e, "This sign-in link didn't work. Request a new one.");
             }
             window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
         })();

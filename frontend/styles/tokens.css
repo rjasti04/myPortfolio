@@ -252,6 +252,12 @@
   --rail-inset-inline: 30px; /* n=2 @styles.css:13522 */
   --rail-gap: 12px; /* n=1 @styles.css:13811 */
   --scroll-to-top-size: 50px; /* n=3 @styles.css:13523 */
+
+  /* Fixed chrome: the chat button and the page-end room kept clear of it -
+     styles.css:485-490 (added 2026-12-11, after the 48871ad snapshot) */
+  --chat-fab-size: 60px; /* n=2 @styles.css:9693 */
+  --chat-fab-offset: 116px; /* n=1 @styles.css:9683 */
+  --chat-fab-clearance: calc(var(--chat-fab-offset) + var(--chat-fab-size) + var(--space-lg)); /* n=2 @styles.css:14755 */
 }
 
 /* ---- Block 2 of 14: @media (width <=640px) :root - styles.css:500-504 - 1 token ---- */

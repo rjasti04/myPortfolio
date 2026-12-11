@@ -11,22 +11,26 @@
   --border: #e2e8f0;
   --border-focus: #3b82f6;
   --text: #0f172a;
-  --text-muted: #64748b;
+  /* 4.6:1 on --bg-subtle; #64748b was 4.34:1 there. */
+  --text-muted: #617087;
 
   --primary: #3b82f6;
   --primary-hover: #2563eb;
   --primary-soft: rgba(59, 130, 246, 0.12);
 
-  --accent-cron: #059669;
+  /* 5.5:1 on white, and with white ink on it; #059669 was 3.77:1. */
+  --accent-cron: #047857;
   --accent-cron-soft: rgba(5, 150, 105, 0.12);
-  --accent-regex: #8b5cf6;
+  /* 5.7:1 on white; #8b5cf6 was 4.23:1. */
+  --accent-regex: #7c3aed;
   --accent-regex-soft: rgba(139, 92, 246, 0.12);
   --accent-soft-border: rgba(5, 150, 105, 0.3);
 
   --color-success: #10b981;
   --on-success: #0f172a;
   --color-warning: #f59e0b;
-  --color-error: #ef4444;
+  /* 6.5:1 on white; #ef4444 was 3.76:1 as text. */
+  --color-error: #b91c1c;
   --error-bg: rgba(239, 68, 68, 0.08);
 
   /* Syntax Token Colors (Light) */
@@ -440,6 +444,17 @@ body {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+
+  /* The pinned rail scrolls on its own, and its cut-off last trigger was the
+     only sign of it. A shadow at its foot now says there is more: the cover
+     layer scrolls with the content (local) and hides it at the end, or when
+     everything fits. */
+  .rail-card {
+    background:
+      linear-gradient(transparent, var(--surface) 75%) center bottom / 100% 2.5rem no-repeat local,
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 22%, transparent), transparent) center bottom / 100% 0.75rem no-repeat scroll,
+      var(--surface);
+  }
 }
 
 /* Visualizer Cards & Containers */
@@ -526,6 +541,12 @@ body {
   background-color: var(--surface);
 }
 
+/* A border tint is not a focus indicator, and forced colours repaint it. */
+.primary-input:focus-visible {
+  outline: 2px solid var(--panel-accent, var(--primary));
+  outline-offset: 2px;
+}
+
 .action-btn-strong {
   background-color: var(--panel-accent, var(--primary));
   border-color: var(--panel-accent, var(--primary));
@@ -578,7 +599,8 @@ body {
   padding: 0.3rem 0.75rem;
   font-size: 0.8rem;
   font-family: inherit;
-  font-weight: 500;
+  /* 500 is not a shipped weight: it rendered as the 400 file. */
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -726,6 +748,7 @@ body {
   flex-wrap: wrap;
 }
 
+/* The builder selects' box: without one the zone read as loose text. */
 .tz-select {
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -734,6 +757,10 @@ body {
   max-width: 100%;
   min-height: 32px;
   width: auto;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
 }
 
 /* 5-Part Cron Interactive Builder */
@@ -920,6 +947,16 @@ body {
   border-color: var(--accent-regex);
 }
 
+/* The shell is the field, so the ring goes round it, not inside it. */
+.regex-literal:has(.primary-input:focus-visible) {
+  outline: 2px solid var(--accent-regex);
+  outline-offset: 2px;
+}
+
+.regex-literal .primary-input:focus-visible {
+  outline: none;
+}
+
 .regex-delim {
   font-family: var(--font-mono);
   font-size: 1.35rem;
@@ -1073,6 +1110,9 @@ body {
 
 .test-text-wrapper:focus-within {
   border-color: var(--accent-regex);
+  /* On the wrapper: its hidden overflow would clip a ring on the textarea. */
+  outline: 2px solid var(--accent-regex);
+  outline-offset: 2px;
 }
 
 .test-backdrop,
@@ -1637,6 +1677,11 @@ mark.match-alt-1 {
      36px with no override anywhere. docs/DESIGN.md floor is 44px. */
   .flag-pill {
     min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The example chips sat at 25px. */
+  .chip-btn {
     min-height: 44px;
   }
 }
