@@ -215,7 +215,7 @@ run against a real build.
 
 ## Backend tests
 
-`tests/backend/` — 156 files, 2,237 test functions (658 unit, 1,137 integration, 341 in `quant/`, 101 top level).
+`tests/backend/` — 157 files, 2,238 test functions (658 unit, 1,138 integration, 341 in `quant/`, 101 top level).
 
 ### `unit/`
 
@@ -336,6 +336,7 @@ run against a real build.
 | `test_hunter_ai_key_routing.py` | 11 | **Every Hunter AI call follows the active key (ADR-030).** Parse, tailoring and the mail fallback run on the active key, and on the System key with none; translating an unparsed resume keeps the key's `ai_key_*` code; every call site forwards the target and no Hunter module calls Bedrock outside those sites; a key call skips the budget and counts on the key, while the profile budget still applies to the System key; a key failure blocks tailoring with its code and is its code on a direct feature; a key that cannot read documents never reaches Bedrock for a parse, and one that will not open fails `ai_key_unreadable` |
 | `test_site_theme.py` | 39 | **The site default theme (R6, R7, ADR-033).** Before a save the anonymous read is `{"theme": null}`, and a bad bearer token does not change that; after the admin saves, everyone reads the lower-cased fields with `Cache-Control: public, max-age=300`; an anonymous write is 401 and anyone but the admin (a superuser included) is 403, for `PUT` and `DELETE`; a bad hex (`red`, `#12345`, `#1234567`, `#12345g`, ...), a bad mode and a missing colour are 422; the read route takes no auth dependency |
 | `test_site_theme_presets.py` | 71 | **The admin's saved themes (spec 2026-11-03, R9-R14).** `site_theme_preset` has its columns, unique `name_key` and mode `CHECK`; every preset route is `require_admin` (anonymous 401, superuser and user 403, a refused delete leaves the row); the list is oldest-first by `created_at` and carries the limit; create stores lower-cased colours and a stripped name, `null` mode is System, bad hex, name (empty, too long, control or format characters) or mode is 422, 40 characters after stripping and Unicode letters pass; a duplicate in any case is 409 `preset_exists` with its id, including one that races the pre-check, and the 25th is 409 `preset_limit`; replace rewrites every field and bumps `updated_at`, a case-only rename of itself is 200, another preset's name is 409, an unknown id 404, a bad body or id 422; delete is 204 and audited once, a bad UUID 422; no preset route touches the published theme |
+| `test_shared_database.py` | 1 | **The suite's in-memory database outlives a cancelled query (R42).** A slow query on the shared engine is cancelled once it is executing; the test asserts the connection was invalidated, so it cannot pass vacuously, and that the schema survived, which the anchor connection in `conftest.py` guarantees |
 
 `test_frontend_api_contract.py` exists because the frontend is a static bundle
 talking to the API over a hardcoded base URL, so nothing but a running browser
@@ -472,7 +473,14 @@ because bcrypt reads the cost from the hash. The event-loop heartbeat test in
 both the override and production's `BCRYPT_ROUNDS = 12`.
 
 It then builds a separate SQLite engine (`StaticPool`, `check_same_thread:
-False`, shared cache) and overrides `get_db`. Two session-scoped fixtures:
+False`) over a named shared-cache in-memory database
+(`file:rjwebapp_tests?mode=memory&cache=shared`, with `uri=true`), which a plain
+`sqlite3` anchor connection holds open for the process when the default URL is
+in use, and overrides `get_db`. A query cancelled in flight makes SQLAlchemy
+invalidate the pool's one connection, and SQLite drops an in-memory database
+with its last connection, so before the anchor every later test on that xdist
+worker failed with "no such table"; now the cancel loses only the in-flight
+transaction (R42). Two session-scoped fixtures:
 
 - `setup_db` — `drop_all` / `create_all` around the session, teardown drops.
 - `async_client` — `httpx.AsyncClient` over `ASGITransport(app=app)`, so requests

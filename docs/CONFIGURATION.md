@@ -535,7 +535,7 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
 | :--- | :--- | :--- |
 | `LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`. Applied by `setup_logging()`, called from `main.py`. `DEBUG` adds a line per ingested event (`broadcasting_event`, `kafka_message_received`, `simulated_event_generated`); at `INFO` the pipeline counters in `GET /system/pipeline` carry those figures |
 | `TESTING` | *(unset)* | `true` disables rate limiting, stops the three background pipeline tasks and Hunter's loops (mail sync, retention, discovery, and the autopilot and broker when enabled) from starting, and lets Hunter seal with a local test key instead of KMS |
-| `TEST_DATABASE_URL` | `sqlite+aiosqlite:///:memory:?cache=shared` | Read by `tests/backend/conftest.py` only |
+| `TEST_DATABASE_URL` | `sqlite+aiosqlite:///file:rjwebapp_tests?mode=memory&cache=shared&uri=true` | Read by `tests/backend/conftest.py` only |
 
 **Never set `TESTING=true` in production.** It disables the rate limiter
 entirely.
