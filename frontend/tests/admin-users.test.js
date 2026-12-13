@@ -325,6 +325,33 @@ describe('Admin users tab', () => {
     assert.match(toast(), /Superuser access revoked for su@example\.com/);
   });
 
+  it('offers a blocked superuser only a full revoke, never a partial one the server would refuse (R11, R19)', async () => {
+    accounts.push(account({
+      id: 'su-2', email: 'paused@example.com', username: 'paused', role: 'superuser', status: 'inactive',
+      is_active: false, superuser_granted_at: '2026-09-02T00:00:00Z', permissions: ['visitor_ips', 'hunter'],
+    }));
+    await users.load();
+    await open('su-2');
+    assert.match(panel().textContent, /Inactive accounts can't be granted access\. Their access can only be revoked in full\./);
+    assert.ok(switches().every((input) => input.disabled), 'no single area can be removed');
+    assert.deepEqual(switches().filter((input) => input.checked).map((input) => input.name), ['visitor_ips', 'hunter']);
+    assert.equal(saveButton().disabled, false);
+    assert.equal(saveButton().textContent, 'Revoke superuser');
+    assert.ok(saveButton().classList.contains('admin-btn--danger'));
+
+    saveButton().click();
+    await tick();
+    const dialog = confirmDialog();
+    assert.match(dialog.textContent, /Removes: Visitor IP activity, Hunter\./);
+    dialog.querySelector('.confirm-modal-confirm').click();
+    await tick();
+    await tick();
+    assert.equal(puts().length, 1);
+    assert.equal(puts()[0].url.pathname, '/api/admin/users/su-2/permissions');
+    assert.deepEqual(JSON.parse(puts()[0].options.body), { permissions: [] });
+    assert.match(toast(), /Superuser access revoked for paused@example\.com/);
+  });
+
   it('sends nothing when the confirmation is cancelled', async () => {
     await users.load();
     await open('user-1');

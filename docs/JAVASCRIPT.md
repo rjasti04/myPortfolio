@@ -332,7 +332,7 @@ reading the figures sit in a `<details>` above the table, one of them that locat
 are approximate, looked up from GeoJS the first time an address appears there, and
 that private and proxy addresses have none.
 
-### `admin-users.js` (646 lines)
+### `admin-users.js` (649 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
 `GET /admin/users` and `PUT /admin/users/{id}/permissions` (ADR-037). The table
@@ -351,7 +351,10 @@ joined and last sign-in; and an "Access" fieldset of five
 and a line on what it exposes (`PERMISSION_INFO`). Opening moves focus into the
 panel; Escape or Close returns it to the opener. The admin's row shows every
 switch on and disabled ("Set by ADMIN_EMAIL"); an unverified, inactive or
-deleted non-superuser shows them disabled with the reason. Save stays disabled
+deleted non-superuser shows them disabled with the reason. Such an account that
+is still a superuser keeps its switches disabled too and offers only "Revoke
+superuser", which sends the empty set, the one set the server accepts for it
+(no partial removal that would end in a 409). Otherwise Save stays disabled
 until the selection differs from the saved set and reads "Make superuser",
 "Revoke superuser" (destructive) or "Save access"; every save asks
 `confirmAction()` with the permissions added and removed - Visitor IP activity

@@ -293,18 +293,21 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
   const who = (user) => (user.username ? `${user.username} (${user.email})` : user.email);
 
   /** Admin: fixed. A blocked non-superuser: nothing grantable. A blocked
-   *  superuser: may only lose access (an empty or smaller set is always
-   *  allowed). Anyone else: editable. */
+   *  superuser: may only lose every area at once, because the server refuses
+   *  any non-empty set for an unverified, inactive or deleted account (R11).
+   *  Anyone else: editable. */
   function panelMode(user) {
     if (user.role === "admin") return { kind: "admin", reason: "Set by ADMIN_EMAIL" };
     const reason = BLOCKED[user.status] || null;
     if (!reason) return { kind: "editable", reason: null };
-    return permissionsOf(user).length ? { kind: "revoke-only", reason } : { kind: "blocked", reason };
+    return permissionsOf(user).length
+      ? { kind: "revoke-only", reason: `${reason}. Their access can only be revoked in full.` }
+      : { kind: "blocked", reason };
   }
 
-  function saveLabel() {
-    if (!saved.length && draft.length) return "Make superuser";
-    if (saved.length && !draft.length) return "Revoke superuser";
+  function saveLabel(next = draft) {
+    if (!saved.length && next.length) return "Make superuser";
+    if (saved.length && !next.length) return "Revoke superuser";
     return "Save access";
   }
 
@@ -394,8 +397,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
       input.name = key;
       input.setAttribute("role", "switch");
       input.checked = mode.kind === "admin" || draft.includes(key);
-      input.disabled =
-        mode.kind === "admin" || mode.kind === "blocked" || (mode.kind === "revoke-only" && !saved.includes(key));
+      input.disabled = mode.kind !== "editable";
       const text = el("span", "admin-switch-text");
       const name = el("span", "admin-switch-name");
       name.append(icon(info.glyph), el("span", "", info.label));
@@ -415,7 +417,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     if (mode.kind !== "admin" && mode.kind !== "blocked") {
       const save = el("button", "admin-btn admin-btn--primary admin-drawer-save");
       save.type = "button";
-      save.addEventListener("click", () => saveAccess());
+      save.addEventListener("click", () => saveAccess(mode.kind === "revoke-only" ? [] : draft));
       actions.appendChild(save);
     }
     panel.append(head, detailsList(user), access, actions);
@@ -435,11 +437,12 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
   function syncSave() {
     const save = drawerHost?.querySelector(".admin-drawer-save");
     if (!save) return;
-    const text = saveLabel();
+    const revokeOnly = Boolean(selected) && panelMode(selected).kind === "revoke-only";
+    const text = revokeOnly ? "Revoke superuser" : saveLabel();
     save.replaceChildren(icon(text === "Revoke superuser" ? "user" : "check"), el("span", "", text));
     save.classList.toggle("admin-btn--primary", text !== "Revoke superuser");
     save.classList.toggle("admin-btn--danger", text === "Revoke superuser");
-    save.disabled = saving || sameSet(saved, draft);
+    save.disabled = saving || (!revokeOnly && sameSet(saved, draft));
   }
 
   function syncExpanded() {
@@ -499,12 +502,12 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
     closePanel();
   }
 
-  async function saveAccess() {
+  async function saveAccess(next = draft) {
     const user = selected;
-    if (!user || saving || sameSet(saved, draft)) return;
-    const added = draft.filter((key) => !saved.includes(key));
-    const removed = saved.filter((key) => !draft.includes(key));
-    const label = saveLabel();
+    if (!user || saving || sameSet(saved, next)) return;
+    const added = next.filter((key) => !saved.includes(key));
+    const removed = saved.filter((key) => !next.includes(key));
+    const label = saveLabel(next);
     const parts = [];
     if (added.length) parts.push(`Adds: ${labelsOf(added)}.`);
     if (removed.length) parts.push(`Removes: ${labelsOf(removed)}.`);
@@ -525,7 +528,7 @@ export function createUsers(root, { onDenied = () => {} } = {}) {
       destructive: label === "Revoke superuser",
     });
     if (!confirmed || selected !== user) return;
-    const body = canonical(draft);
+    const body = canonical(next);
     saving = true;
     syncSave();
     let response;
