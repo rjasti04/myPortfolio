@@ -138,4 +138,8 @@ paper account stay the admin's alone.
   column, which the CHECK refuses, so a grant fails closed (an error, never a
   privilege) until the code rolls forward.
   Quant: a superuser can spend a deployment's single-use holdout. It is audited,
-  and the owner can revoke Quant.
+  and the owner can revoke Quant. The security review (2026-12-13) also accepted two exposures, recorded in
+  `docs/SECURITY.md` Known limitations: a Quant superuser can queue backtests
+  without a per-account cap, and editing a live deployment still rewrites its
+  research-only `universe_kind`/`universe_preset` fields. It found one gap, now
+  closed: shadow from `paused` resumed the deployment, so it is admin-only (R9).

@@ -914,3 +914,41 @@ async def test_global_order_above_daily_refused(async_client, monkeypatch):
     response = await async_client.put(f"{BASE}/limits", json=bad, headers=ctx.headers)
     assert response.status_code == 422 and response.json()["detail"] == "order_above_daily"
     assert (await async_client.get(f"{BASE}/limits", headers=ctx.headers)).json()["limits"] is None
+
+
+# --- Security review (ADR-037): resuming a pause is a trading control ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_research_superuser_cannot_resume_a_paused_deployment(async_client, monkeypatch):
+    """`/shadow` from `paused` lifts the pause and clears who set it and why. For a superuser
+    holding Quant that would undo the admin's /pause (or the worker's kill rule), so it is
+    refused like every admin-only route, and the pause record survives; the admin may resume."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    path = f"{BASE}/deployments/{d['id']}"
+    assert (await async_client.post(f"{path}/shadow", headers=ctx.headers)).status_code == 200
+    paused = await async_client.post(f"{path}/pause", json={"reason": "review"}, headers=ctx.headers)
+    assert paused.status_code == 200
+    researcher = await make_account(async_client, "quant-resume-research", permissions=[Permission.QUANT])
+
+    refused = await async_client.post(f"{path}/shadow", headers=researcher.headers)
+
+    assert refused.status_code == 403 and refused.json()["detail"] == NOT_PERMITTED
+    async with db_session() as db:
+        row = await db.get(QuantDeployment, uuid.UUID(d["id"]))
+        assert row.status == "paused" and row.paused_at is not None and row.pause_reason == "review"
+    resumed = await async_client.post(f"{path}/shadow", headers=ctx.headers)
+    assert resumed.status_code == 200 and resumed.json()["status"] == "shadow"
+
+
+@pytest.mark.asyncio
+async def test_a_research_superuser_may_start_shadow_from_research(async_client, monkeypatch):
+    """The refusal above is about resuming only: shadow from a backtested deployment is research."""
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx)
+    researcher = await make_account(async_client, "quant-shadow-research", permissions=[Permission.QUANT])
+
+    started = await async_client.post(f"{BASE}/deployments/{d['id']}/shadow", headers=researcher.headers)
+
+    assert started.status_code == 200 and started.json()["status"] == "shadow"

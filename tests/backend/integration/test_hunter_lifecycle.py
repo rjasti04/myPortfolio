@@ -318,3 +318,28 @@ async def test_a_claim_racing_the_unscheduling_does_not_roll_back_the_pause_or_t
     await _assert_stopped(account, first, google)
     async with db_session() as db:
         assert (await db.get(HunterApplication, second)).status == "ready_for_review"
+
+
+# --- Security review (ADR-037): a late grant hook cannot unpause an account without Hunter -------
+
+
+@pytest.mark.asyncio
+async def test_a_late_grant_hook_does_not_unpause_an_account_without_hunter(async_client):
+    """Two quick permission changes run their post-commit hooks outside the row lock, so a grant's
+    hook can run after a later removal's. It re-reads the live row and leaves the pause in place."""
+    from server.services.hunter import lifecycle as _lifecycle
+    from tests.backend.hunter_automation_helpers import get_profile, set_profile
+
+    account = await make_account(async_client, "late-grant")
+    await set_profile(account.user_id, paused_at=None, paused_reason=None)
+    async with db_session() as db:
+        await _lifecycle.on_account_inactive(db, account.user_id, reason="superuser_revoked")
+        await db.execute(
+            update(User).where(User.id == account.user_id).values(perm_hunter=False, perm_owner_analytics=True)
+        )
+        await db.commit()
+    async with db_session() as db:
+        await _lifecycle.on_account_active(db, account.user_id)
+
+    profile = await get_profile(account.user_id)
+    assert profile.paused_at is not None and profile.paused_reason == "account_inactive"

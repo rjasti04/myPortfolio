@@ -233,6 +233,19 @@ describe('Quant research access (R24)', () => {
     assert.match(panel.textContent, /stay with the site owner/);
   });
 
+  it('offers no shadow on a paused deployment, because from there it resumes (security review)', async () => {
+    admitResearcher();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ status: 'paused', stage: 'paused', mode: 'shadow', active_version: 1 })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const panel = $('quant-panel-deployments');
+    assert.ok(!byText(panel, 'button', 'Start in shadow'), 'resuming stays with the owner');
+    assert.deepEqual(tradingButtons(panel), []);
+    assert.match(panel.textContent, /paused\. Resuming, activating and stopping stay with the site owner/);
+  });
+
   it('shows limits and budgets as text, with no field or save, and alerts with no Acknowledge', async () => {
     admitResearcher();
     route('GET /api/quant/limits', ok({ limits: { total_capital_cap: 1000, max_order_notional: 100, max_daily_notional: 200, max_active_deployments: 2, account_vol_target: 0.1 }, allocated_total: 0, active_deployments: 0 }));

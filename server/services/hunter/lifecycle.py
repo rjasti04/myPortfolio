@@ -31,6 +31,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.auth import dependencies
+from server.auth.permissions import Permission
 from server.models.hunter import HunterApplication, HunterMailConnection, HunterProfile
 from server.models.user import User
 from server.services.hunter import mail_connect, pipeline
@@ -112,7 +113,19 @@ async def on_account_inactive(db: AsyncSession, user_id, reason: str = INACTIVE)
 
 async def on_account_active(db: AsyncSession, user_id, reason: Optional[str] = None) -> None:
     """The Hunter permission is granted again: lift the pause the lifecycle
-    set, and only that one."""
+    set, and only that one - and only while the account still holds Hunter.
+
+    The hooks run after their caller's commit, outside its row lock, so two
+    quick changes can run them out of order: a removal that committed after
+    this grant may already have run its own hook (security review, ADR-037).
+    Re-reading the live row means a late grant hook cannot unpause an account
+    that no longer holds Hunter. The other order fails closed - a paused
+    profile for an account that holds Hunter, lifted by removing and granting
+    Hunter again."""
+    user = await db.get(User, user_id, populate_existing=True)
+    if user is None or not user.is_active or not dependencies.has_permission(user, Permission.HUNTER):
+        logger.info("hunter_account_active_skipped", user_id=str(user_id))
+        return
     profile = (await db.execute(select(HunterProfile).where(HunterProfile.user_id == user_id))).scalar_one_or_none()
     if profile is not None and profile.paused_reason == INACTIVE:
         profile.paused_at = None

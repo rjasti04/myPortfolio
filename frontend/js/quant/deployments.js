@@ -221,8 +221,15 @@ export function createDeployments(panel, ctx) {
     const shadow = button("Start in shadow", { iconName: "eye" });
     shadow.addEventListener("click", () => act(shadow, { path: "shadow", done: `${dep.name} is running in shadow.` }));
     // Research access (ADR-037): shadow is research; activating, pausing and
-    // stopping are the admin's, so none of those controls is drawn.
+    // stopping are the admin's, so none of those controls is drawn. Nor is
+    // shadow on a paused deployment: from there it resumes, lifting the
+    // owner's or the worker's pause, and the server refuses it (403) - which
+    // this page would otherwise read as access withdrawn.
     if (ctx.research?.()) {
+      if (dep.stage === "paused") {
+        body.append(row, message("This deployment is paused. Resuming, activating and stopping stay with the site owner.", "info"), slot);
+        return node;
+      }
       if ((dep.readiness?.shadow || []).length > 0) {
         shadow.disabled = true;
         shadow.setAttribute("aria-describedby", "quant-detail-ready-shadow");
