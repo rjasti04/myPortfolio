@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-/* R26 (.claude/specs/2026-10-03-hunter.md): /hunter.html admits only the admin
-   and superusers from /auth/me, makes no /hunter request for anyone else,
+/* R26 (.claude/specs/2026-10-03-hunter.md), R22 (2026-12-12-superuser-permissions):
+   /hunter.html admits only the admin and a superuser holding the Hunter
+   permission from /auth/me, makes no /hunter request for anyone else,
    renders server text as text, and writes every API URL in the literal
    `${API_BASE}/hunter/...` form the backend contract test greps for. */
 
@@ -36,6 +37,8 @@ const METRICS = {
   by_source: [], by_master_variant: [],
 };
 
+const ALL = ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter', 'quant'];
+const PERMISSIONS = { admin: ALL, superuser: ['hunter'] };
 const TAB_ORDER = ['pipeline', 'dashboard', 'resumes', 'profile', 'answers', 'searches', 'mail', 'vault'];
 
 describe('Hunter page gate (R26)', () => {
@@ -53,9 +56,9 @@ describe('Hunter page gate (R26)', () => {
   const paths = () => calls.map((call) => call.url.pathname);
   const hunterCalls = () => paths().filter((path) => path.includes('/hunter'));
 
-  const staff = (role, overrides = {}) => (url) => {
+  const staff = (role, overrides = {}, permissions = PERMISSIONS[role] || []) => (url) => {
     const path = url.pathname;
-    if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role, is_totp_enabled: false });
+    if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role, permissions, is_totp_enabled: false });
     if (path.endsWith('/auth/logout')) return ok({});
     if (overrides[path]) return overrides[path](url);
     if (path === '/api/hunter/setup') return ok({ profile_ready: true, profile_missing: [], active_resume: { id: 'd1', name: 'Resume' }, resumes: 1, core_answers: { answered: 14, total: 14, missing: [] }, mail: { connected: true, state: 'active', provider: 'gmail_oauth' }, applications: 1, complete: true });
@@ -160,12 +163,41 @@ describe('Hunter page gate (R26)', () => {
         assert.equal(quant.textContent.trim(), 'Quant');
         assert.equal(quant.previousElementSibling.id, 'nav-hunter-btn');
       } else {
-        assert.equal(quant, null, 'a superuser must not see the Quant link');
+        assert.equal(quant, null, 'a superuser without Quant must not see the Quant link');
       }
-      // R84: the staff nav's Quant link likewise shows for the admin alone.
+      // R84: the staff nav's Quant link likewise shows for Quant holders alone.
       assert.equal($('nav-menu-quant').hidden, role !== 'admin');
+      assert.equal($('nav-menu-hunter').hidden, false, 'this page shows in the staff nav once admitted');
     });
   }
+
+  it('denies a superuser holding every permission but Hunter, with no /hunter request (R22)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'token');
+    respond = staff('superuser', {}, ['owner_analytics', 'client_errors', 'visitor_ips', 'quant']);
+    const admitted = await initHunterPage();
+    await settle();
+    assert.equal(admitted, false);
+    assert.equal(visible('hunter-state-denied'), true);
+    assert.deepEqual(hunterCalls(), []);
+    assert.equal($('nav-menu-hunter').hidden, true);
+  });
+
+  it('links Quant for a superuser holding Hunter and Quant, and the admin page only with an admin-page permission (R22)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'token');
+    respond = staff('superuser', {}, ['hunter', 'quant']);
+    assert.equal(await initHunterPage(), true);
+    await settle();
+    assert.equal($('nav-quant-btn').getAttribute('href'), '/quant.html');
+    assert.equal($('nav-menu-quant').hidden, false);
+    assert.equal(document.getElementById('nav-admin-btn'), null, 'nothing on /admin for this account');
+
+    respond = staff('superuser', {}, ['hunter', 'visitor_ips']);
+    await initHunterPage();
+    await settle();
+    assert.ok($('nav-admin-btn'));
+    assert.equal(document.getElementById('nav-quant-btn'), null);
+    assert.equal($('nav-menu-quant').hidden, true);
+  });
 
   it('renders server-provided text as text, never as markup', async () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'token');
@@ -519,7 +551,8 @@ describe('Hunter page gate (R26)', () => {
     assert.deepEqual(links.map((link) => [link.getAttribute('href'), link.querySelector('.nav-label').textContent]),
       [['/admin', 'Dashboard'], ['/hunter', 'Hunter'], ['/quant', 'Quant'], ['/', 'View site']]);
     assert.deepEqual(links.map((link) => link.getAttribute('aria-current')), [null, 'page', null, null]);
-    assert.deepEqual(links.map((link) => link.hidden), [false, false, true, false]);
+    // Hunter and Quant ship hidden; the gate reveals each for an account holding it (R22).
+    assert.deepEqual(links.map((link) => link.hidden), [false, true, true, false]);
     assert.equal(doc.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
   });
 

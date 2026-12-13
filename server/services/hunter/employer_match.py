@@ -54,7 +54,8 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import set_committed_value
 
-from server.auth.dependencies import resolve_role
+from server.auth.dependencies import has_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.models.hunter import (
     HunterApplication, HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterUserBoard,
@@ -78,7 +79,7 @@ MOVABLE_STATUSES = ("discovered", "needs_input", "queued")
 QUEUED_AFTER_MOVE = ("discovered", "needs_input")
 MAX_CHECKS = 3
 NO_MATCH_RECHECK = timedelta(hours=24)
-# Rows read per posting wanted, so the Python-side staff filter still fills the pass.
+# Rows read per posting wanted, so the Python-side Hunter-permission filter still fills the pass.
 SELECT_WINDOW = 4
 DUPLICATE_POSTING = "duplicate_posting"
 # The one mode in which the match pass switches a late application itself (R14).
@@ -270,7 +271,7 @@ async def select_candidates(db, now: datetime, limit: Optional[int] = None) -> l
     ).all()
     found = []
     for posting, user in rows:
-        if resolve_role(user) not in discovery.STAFF_ROLES:
+        if not has_permission(user, Permission.HUNTER):
             continue
         found.append(Candidate(
             posting.id, posting.user_id, posting.company, posting.company_key or links.company_key(posting.company),

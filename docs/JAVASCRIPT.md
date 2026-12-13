@@ -114,7 +114,7 @@ Wires everything on `DOMContentLoaded` and owns the lazy-loading policy.
   before `register()` resolves, and a handler holding that `null` reloaded
   under the old worker while the new one stayed waiting.
 
-### `auth-ui.js` (2,046 lines)
+### `auth-ui.js` (2,057 lines)
 
 `export const REGISTER_SENT_MESSAGE` — the register panel's success copy, the
 same for a new address and one that already has an account.
@@ -149,11 +149,15 @@ returns focus to the button, and Tab out of it closes it without moving focus.
 Choosing an item closes the panel and focuses the button *before* the item's
 `request-*-modal` event fires, so the dialog returns focus there on close. The
 button's `aria-label` carries the username and is set with `setAttribute`,
-never through the `innerHTML` template. Both staff roles (`admin`,
-`superuser`) get Admin and Hunter (`#nav-admin-btn`, `#nav-hunter-btn`); the
-`admin` role alone also gets Quant (`#nav-quant-btn`, a link to `/quant.html`)
-right after Hunter (R83). The link is a convenience, not the control:
-`/quant.html` asks `/auth/me` again and `/api/quant` enforces `require_admin`.
+never through the `innerHTML` template. The staff links follow the account's
+`permissions` from `/auth/me` (ADR-037): Admin (`#nav-admin-btn`) for the
+`admin` role or a superuser holding `owner_analytics`, `client_errors` or
+`visitor_ips`; Hunter (`#nav-hunter-btn`) for `hunter`; Quant (`#nav-quant-btn`,
+a link to `/quant.html`) for `quant`, right after Hunter. The check is
+`permissions.js`'s `holds`, inlined so the SPA's critical bundle does not import
+the staff pages' permission copy, and the template interpolates only constants.
+The links are a convenience, not the control: each page asks `/auth/me` again
+and the API enforces `require_permission` / `require_admin`.
 The public app switcher still does not list Quant.
 
 A magic-link token is never redeemed on arrival. Before `verifyMagicLink`,
@@ -179,12 +183,15 @@ form; Escape and the close button are deliberate and still close.
 Loaded as its own esbuild entry so the account UI is available without waiting
 for `main.js`.
 
-### `admin.js` (547 lines)
+### `admin.js` (595 lines)
 
 The `/admin` page entry, its own esbuild entry point. `initAdminPage()` is the
 role gate: it asks `/auth/me` before requesting or showing anything, shows the
 sign-in, denied or error state otherwise, and admits the configured `admin` or
-a delegated `superuser`. It re-runs on `auth-changed`, and on a `storage` event
+a `superuser` holding one of `ADMIN_PAGE_PERMISSIONS` (`owner_analytics`,
+`client_errors`, `visitor_ips`). A superuser holding only Hunter and/or Quant
+gets the `#admin-state-empty` state instead of a denial: "Nothing on this page
+for your account", with links to Hunter and Quant as held. It re-runs on `auth-changed`, and on a `storage` event
 that removes the access token or swaps it for another account's, clearing every
 tab first - so signing out here, in another tab, or through a refused refresh
 takes the figures with it, while another tab's routine token refresh for the
@@ -198,22 +205,26 @@ staff pages instead of the portfolio's sections - Dashboard (`/admin`, marked
 `hunter.html` - and drives it with
 the SPA's modules: `initTheme()`, `initThemeCustomizer()` and
 `initHeaderControls()` from `navigation.js`. Only the account menu is rendered
-here - Admin Panel, Back to portfolio, Logout - with the same disclosure and
+here - Admin Panel, Hunter and Quant as held, Back to portfolio, Logout - with the same disclosure and
 keyboard pattern as `auth-ui.js`, because the SPA's menu lives beside dialogs
 this page does not carry. It also calls `loadSiteTheme()` (`site-theme.js`), so
 the admin page wears the site default theme like the SPA.
 
-Quant is the admin's alone (R55): for the `admin` role only, the account menu
-adds a Quant item (`#nav-quant-btn`, `/quant.html`) and `applyRole` reveals the
-staff nav's Quant link (`#nav-menu-quant`, `/quant`, `hidden` in the markup -
-R84). A superuser shares the nav and keeps Hunter but sees neither, and
-`clearPrivateContent` hides both again whenever the gate resets or the admin
-signs out.
+Hunter and Quant links follow the permissions (ADR-037): the account menu adds
+Hunter for `hunter` and Quant (`#nav-quant-btn`, `/quant.html`) for `quant`, and
+`applyRole` reveals the staff nav's Hunter (`#nav-menu-hunter`) and Quant
+(`#nav-menu-quant`, `/quant`) links, both `hidden` in the markup, on the same
+rule - as `hunter.html` and `quant.html` do. `clearPrivateContent` hides both
+again whenever the gate resets or the account signs out.
 
 Six ARIA tabs (roving tabindex; arrows, Home, End) share one row with the
-reporting-window control and a refresh button: Overview and Visitors for both
-roles, Users, Inbox, Theme and Logs for the admin alone (`ADMIN_ONLY_TABS`); a superuser
-never sees those tabs or their panels. Only `WINDOWED_TABS` are passed the
+reporting-window control and a refresh button: Overview for the admin or a
+superuser holding `owner_analytics` or `client_errors`, Visitors for
+`visitor_ips`, Users, Inbox, Theme and Logs for the admin alone
+(`ADMIN_ONLY_TABS`); a superuser never sees an admin-only tab or a tab it holds
+nothing for (`allowedTabs()`). The Overview is created with an `includePanel`
+that requests the four aggregate panels only with `owner_analytics` and the
+errors panel only with `client_errors`. Only `WINDOWED_TABS` are passed the
 reporting window - Users, Inbox, Theme and Logs load without one. Each tab loads when
 first opened and again only when the window it depends on changes, or when the
 refresh button forces it (`loadTab(name, {force})`); the time the open tab last
@@ -254,12 +265,15 @@ Supports two-click range selection (start, then end with hover preview), month n
 disallowing future dates and capping ranges at 365 days. Renders floating under the anchor
 on desktop and as an accessible modal sheet with backdrop on screens <= 640px.
 
-### `admin-overview.js` (847 lines)
+### `admin-overview.js` (872 lines)
 
-`createOverview(root, {onDenied, panels})` - the Overview tab: headline tiles, an
+`createOverview(root, {onDenied, panels, includePanel})` - the Overview tab: headline tiles, an
 events-over-time column chart beside a stacked device split, then event mix,
 paths, visitors by city, client errors and AI usage from the five
-`/admin/analytics/*` routes, open to both staff roles. The Visitors by city card (`visitorsByCityCard`) ranks
+`/admin/analytics/*` routes. `includePanel(key)` is asked on every load, and a
+panel it refuses is neither requested nor drawn - `admin.js` passes one that
+follows the account's permissions (`owner_analytics` for the aggregates,
+`client_errors` for errors); it defaults to every panel. The Visitors by city card (`visitorsByCityCard`) ranks
 places by distinct visitors: `placeParts` names a row by its city, else region,
 else country, and puts the rest of the place and the session count in the detail;
 the header reads "X of Y located", and an `.admin-note` says how many visitors
@@ -305,10 +319,10 @@ tile is a button calling `onOpenVisitors()`; both default off, so the App
 activity mount gets a plain tile. Replaces `owner-analytics.js`; it no longer borrows
 `renderPaths`, whose path buttons are selection toggles that mean nothing here.
 
-### `admin-visitors.js` (268 lines)
+### `admin-visitors.js` (269 lines)
 
 `createVisitors(root, {onDenied})` - the Visitors tab, for the admin and
-superusers, over `GET /admin/analytics/ip-activity`: per address, its approximate
+superusers holding `visitor_ips`, over `GET /admin/analytics/ip-activity`: per address, its approximate
 location (city, region, country as text; "—" when the server has none), first and last
 seen, sessions, events and share, sign-ins and devices, with New, Live and Proxy
 badges, an IP-prefix search, four sort orders and 25-row pages. Its meta line
@@ -318,18 +332,40 @@ reading the figures sit in a `<details>` above the table, one of them that locat
 are approximate, looked up from GeoJS the first time an address appears there, and
 that private and proxy addresses have none.
 
-### `admin-users.js` (381 lines)
+### `admin-users.js` (649 lines)
 
 `createUsers(root, {onDenied})` - the admin-only Users tab over
-`GET /admin/users`: role, status with the lock's end, 2FA, "Signed-in devices"
-(live refresh-token sessions; 0 renders "—" labelled "None"), superuser-since,
-joined and last sign-in, with search, role and status filters and 50-row pages.
-An email truncates to one line with the full address in `title`. Grant ("Make
-superuser…", the quiet button variant) and revoke (danger) go through `confirmAction()` naming the
-consequence, then a toast, a reload and focus back on the row's button. Rows the
-server would refuse (the configured admin; unverified, inactive or deleted
-accounts) show why instead of a button, and a refused change toasts the
-server's own reason.
+`GET /admin/users` and `PUT /admin/users/{id}/permissions` (ADR-037). The table
+has six columns - Account, Role, Access, Status (with the lock's end), 2FA and
+Last sign-in - with search, role, status and Permission filters (each a
+`selectField` combobox; Permission adds `permission=` to the request) and
+50-row pages. Access is one icon chip per held permission, each with a text
+name ("All access" for the admin, "None" for a user). An email truncates to one
+line with the full address in `title`.
+
+Each account cell is a button (`aria-controls`, `aria-expanded`) that opens a
+side panel (`role="dialog"`, labelled by its heading): name and e-mail; role,
+status, superuser since, 2FA, signed-in devices (live refresh-token sessions),
+joined and last sign-in; and an "Access" fieldset of five
+`input[type=checkbox][role=switch]`, each labelled with the permission's name
+and a line on what it exposes (`PERMISSION_INFO`). Opening moves focus into the
+panel; Escape or Close returns it to the opener. The admin's row shows every
+switch on and disabled ("Set by ADMIN_EMAIL"); an unverified, inactive or
+deleted non-superuser shows them disabled with the reason. Such an account that
+is still a superuser keeps its switches disabled too and offers only "Revoke
+superuser", which sends the empty set, the one set the server accepts for it
+(no partial removal that would end in a 409). Otherwise Save stays disabled
+until the selection differs from the saved set and reads "Make superuser",
+"Revoke superuser" (destructive) or "Save access"; every save asks
+`confirmAction()` with the permissions added and removed - Visitor IP activity
+named as exposing full IP addresses - and sends the selection in canonical
+order. 401/403 lands on the tab's denied state; another failure toasts the
+server's `detail` and keeps the edits; success toasts, refreshes the list and
+shows the saved state. Closing with unsaved changes asks to discard them. Above
+1024 px the panel is a Tier A card beside the table; at `adminSheetViewport`
+(`config.js`, ≤ 1024 px) it is a full-screen sheet over a scrim, registered
+with `modal.js`'s layer stack (the existing 1200 z-index layer), with the page
+behind it inert and the scroll locked.
 
 ### `admin-inbox.js` (320 lines)
 
@@ -516,7 +552,7 @@ theme.
 
 ## Core services
 
-### `config.js` (54 lines)
+### `config.js` (56 lines)
 
 Media queries, the contact address, and the bridge from the CSS motion scale
 into JS. **Does not** hold `API_BASE`.
@@ -527,9 +563,25 @@ into JS. **Does not** hold `API_BASE`.
 | `prefersReducedMotion` | `(prefers-reduced-motion: reduce)` |
 | `prefersDarkScheme` | `(prefers-color-scheme: dark)` |
 | `compactViewport` | `(max-width: 1150px)` |
+| `adminSheetViewport` | `(max-width: 1024px)` — where the admin Users tab's side panel becomes a full-screen sheet |
 | `supportsHover` | `(hover: hover) and (pointer: fine)` |
 | `mobileDevice` | `(pointer: coarse) and (max-width: 768px)` — phones only; iPads are 768px+ in portrait and laptops always have a fine pointer |
 | `motionMs(name, fallbackMs)` | A `--motion-*` token as milliseconds, e.g. `motionMs("base", 180)`. Reads the computed value off the root element and caches per token; returns the fallback when the property is absent or unparseable, which is the case under jsdom and before the stylesheet applies. Exists so JS animating alongside CSS reads the scale rather than restating it — see ADR-025 |
+
+### `permissions.js` (63 lines)
+
+The five permissions a superuser can hold (ADR-037), the one source for
+`admin.js`, `admin-users.js`, `hunter/hunter.js` and `quant/main.js` (`auth-ui.js`
+inlines `holds` instead, to keep it out of the SPA's critical bundle). No DOM,
+no storage, no request.
+
+| Export | Purpose |
+| :--- | :--- |
+| `PERMISSIONS` | The five keys in the API's canonical order: `owner_analytics`, `client_errors`, `visitor_ips`, `hunter`, `quant` |
+| `PERMISSION_INFO` | Per key: `label`, a one-line `description` of what it exposes, a Font Awesome `glyph` already in the subset, and `sensitive: true` on `visitor_ips` |
+| `ADMIN_PAGE_PERMISSIONS` | The three that open something on `/admin` itself (Overview, Visitors) |
+| `permissionsOf(user)` | The held set in canonical order: all five for `role: "admin"`, the listed ones for a superuser, `[]` otherwise |
+| `holds(user, key)` · `holdsAny(user, keys)` | The page gates' and menus' question. They decide what is offered, never what is allowed - the server's `require_permission` is the control |
 
 ### `analytics.js` (714 lines)
 
@@ -2107,15 +2159,15 @@ and `hunter-followups.js` hold the pieces Home draws. In the same way
 `hunter-insights.js` is a card Insights draws, and `hunter-ai-keys.js` is the
 "AI model" card Profile draws after its form.
 
-### `hunter.js` (660 lines)
+### `hunter.js` (669 lines)
 
 The page entry. `initHunterPage()` is `admin.js`'s gate, cloned: `/auth/me`
-first, `admin` or `superuser` admitted, anyone else shown the denied state with
-no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
+first, the `admin` or a superuser holding `hunter` admitted (`canUseHunter`),
+anyone else shown the denied state with no `/hunter` request made; a Hunter route answering 401/403 re-runs the gate
 (`refusedByApi`) and lands on denied rather than looping. It renders the
-account menu (Hunter current, Admin Panel beside it, and for the `admin` role
-alone a Quant link, `#nav-quant-btn` to `/quant.html`, right after Hunter -
-R83) and the ten ARIA tabs,
+account menu (Hunter current; Admin Panel for the admin or a holder of an
+`ADMIN_PAGE_PERMISSIONS` entry; a Quant link, `#nav-quant-btn` to `/quant.html`,
+right after Hunter for `quant`) and the ten ARIA tabs,
 in the order `TABS` exports, which the arrow keys follow - the daily tabs Home
 (`#pipeline`), Insights (`#dashboard`), Network (`#network`) and Prep (`#prep`),
 then the setup tabs Resumes, Profile, Answers, Searches, Email (`#mail`) and
@@ -2123,8 +2175,8 @@ Vault - each loading when first opened and again on the refresh button.
 `hunter.html` marks Resumes `data-group-start="setup"`, where `hunter.css` draws
 a divider and a "Setup" label. The header nav is the staff pages' own -
 Dashboard (`/admin`), Hunter (`aria-current="page"`), Quant (`#nav-menu-quant`,
-`/quant`, `hidden` until `applyRole` sees the `admin` role, hidden again by
-`clearPrivateContent` - R84) and View site, under `.nav-menu-subtitle`
+`/quant`, `hidden` until `applyRole` sees the `quant` permission, hidden again by
+`clearPrivateContent`) and View site, under `.nav-menu-subtitle`
 `"Staff navigation"`. The `#hunter-kpi-bar` figures
 describe Home and act as Home quick-filters, so the bar is hidden on every
 other tab. At `(width <= 768px), (orientation: portrait)` a labelled `<select>`,
@@ -3351,12 +3403,19 @@ least `{load, clear}`; `main.js` builds them lazily and hands each the shared
 `ctx`. Dialogs are native `<dialog>`s from `step-up.js`'s `createDialog()`;
 plain confirmations use the site's `confirmAction()` (`confirm-dialog.js`).
 
-### `quant/main.js` (464 lines)
+### `quant/main.js` (506 lines)
 
-The page entry. `initQuantPage()` is Hunter's gate narrowed to the admin:
-`/auth/me` first (signed out → the sign-in state, a failed call → the retry
-state); any role but `admin` → "Quant is not available" with no `/quant`
-request made. It then probes `GET /quant/overview`: a 404 (`QUANT_ENABLED` off)
+The page entry. `initQuantPage()` is Hunter's gate narrowed to the Quant
+permission: `/auth/me` first (signed out → the sign-in state, a failed call →
+the retry state); an account without `quant` → "Quant is not available" with no
+`/quant` request made. The admin gets the whole page. A superuser holding
+`quant` gets research access (ADR-037): `ctx.research()` is true, the
+`#quant-research-note` "Research access" notice shows, and no tab draws a
+trading control - activate, pause, stop, the kill switch, limits, risk, budgets,
+an alert's Acknowledge, or Shadow on a paused deployment; the wizard's budget,
+limits and risk steps show a notice and its launch offers shadow only; step-up
+never opens. The staff nav's Hunter link (`#nav-menu-hunter`) shows only for
+`hunter`. It then probes `GET /quant/overview`: a 404 (`QUANT_ENABLED` off)
 or a 403 reads as the same unavailable state, a 401 as signed out; only a
 `200` shows the shell, and the Overview paints from that answer. A data route
 that later refuses re-runs the gate once (`ctx.onDenied`), landing on
@@ -3373,7 +3432,8 @@ Quant link (`#nav-menu-quant`, `/quant`) current (`aria-current="page"`)
 beside Dashboard, Hunter and View site; the theme, customiser and header controls are the SPA's modules, and
 `loadSiteTheme()` applies the site default theme.
 
-The exported `ctx`: `user()`, `current()` (admitted), `isDenied`, `onDenied`,
+The exported `ctx`: `user()`, `current()` (admitted), `research()` (a
+superuser's research access), `isDenied`, `onDenied`,
 `loadCatalog()` (one shared `GET /quant/catalog`, retried after a failure) and
 `catalog()`, `jobStatus(text)` (the polite `#quant-jobs` region),
 `invalidate(...tabs)`, `openTab`, `openDeployment(id)`, `openRun(id)` (the
@@ -3426,7 +3486,7 @@ nested server JSON - diagnostics, snapshot issues - as text), `sentenceList`,
 `readNumber`, `flagInvalid`, `clearInvalid` and `readAll`, which mark a field
 `aria-invalid` and say why before anything is sent.
 
-### `step-up.js` (227 lines)
+### `step-up.js` (229 lines)
 
 The dialogs and the step-up they share (contract A7). `createDialog({id, title,
 description, onClose, canClose})` is a native `<dialog>` opened with
@@ -3482,7 +3542,7 @@ run asked for by id but older than those 50 is fetched by id and listed
 first. The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,409 lines)
+### `wizard.js` (1,431 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk
@@ -3512,7 +3572,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (419 lines)
+### `deployments.js` (437 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters
@@ -3541,7 +3601,7 @@ kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
 the report of the run it wrote.
 
-### `overview.js` (248 lines)
+### `overview.js` (258 lines)
 
 The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,
@@ -3570,7 +3630,7 @@ twenty, the instrument reference's size and as-of session
 (`quant.instruments`), and the worker's heartbeat with its age. A snapshot's
 issues render generically, as text.
 
-### `limits.js` (280 lines)
+### `limits.js` (317 lines)
 
 The Limits tab: the account-wide dollar limits (`GET`/`PUT /quant/limits`),
 the portfolio limits (`/quant/portfolio-limits`) and the per-deployment risk
@@ -3582,7 +3642,7 @@ account volatility target prints as a yearly percent ("10.0% a year"). Whether a
 step-up is the server's call: the dialog opens only when it answers
 `step_up_required`.
 
-### `alerts.js` (137 lines)
+### `alerts.js` (139 lines)
 
 The Alerts tab: the inbox (`GET /quant/alerts?state=open|all`) and
 acknowledging one with an optional note (`POST /quant/alerts/{id}/ack`; 409

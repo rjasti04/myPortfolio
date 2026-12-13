@@ -1,6 +1,8 @@
 /**
  * The admin page's Overview tab: aggregate traffic and AI usage across every
- * visitor session. Open to the admin and to superusers.
+ * visitor session. Open to the admin and to superusers holding owner
+ * analytics or the client error report (ADR-037); each sees only the panels
+ * they hold, and no other panel is requested.
  *
  * Reads top to bottom as a report: five headline figures, then events over
  * time beside the device split, then what visitors did and where they are,
@@ -9,7 +11,7 @@
  * activity-charts.js gives: a few positioned elements, readable by assistive
  * tech, coloured from tokens so every theme and custom palette carries through.
  *
- * The admin endpoints keep their own server-side gate (`require_superuser`), so
+ * The admin endpoints keep their own server-side gate (`require_permission`), so
  * a 401 or 403 on any of them clears the tab and hands back to admin.js, which
  * re-checks the caller's role. The SPA's App activity tab (app-activity.js)
  * mounts the same report over `panels` of its own, the `/analytics/app` twins,
@@ -619,14 +621,26 @@ function renderPaginatedBars(
  * loads is honoured; when it answers true the Distinct IPs tile becomes a
  * button calling `onOpenVisitors()`. Both default off, which is how the public
  * App activity mount (no Visitors tab) gets a plain tile.
+ *
+ * `includePanel(key)` is asked on every load: a panel it refuses is neither
+ * requested nor drawn. The four aggregates (overview, funnel, locations, llm)
+ * and the errors card are each drawn only when present.
  */
 export function createOverview(
   root,
-  { onDenied = () => {}, panels = PANELS, canOpenVisitors = () => false, onOpenVisitors = null } = {}
+  {
+    onDenied = () => {},
+    panels = PANELS,
+    canOpenVisitors = () => false,
+    onOpenVisitors = null,
+    includePanel = () => true,
+  } = {}
 ) {
   let loadSeq = 0;
   // The window last asked for, so a failed card's Retry asks for it again.
   let requested = 30;
+  // The panel keys the last load asked for; paint draws only these.
+  let shown = new Set();
   // A refresh replaces every figure in place. The region is polite-live so a
   // screen reader hears the new figures, and aria-busy holds that back until
   // the whole tab is painted rather than reading the skeleton (20260928-U1).
@@ -645,7 +659,9 @@ export function createOverview(
     if (!root.childElementCount) root.appendChild(skeleton(6));
     root.dataset.busy = "true";
     root.setAttribute("aria-busy", "true");
-    const results = await Promise.all(panels.map((panel) => fetchPanel(panel, nextWindow)));
+    const wanted = panels.filter((panel) => includePanel(panel.key));
+    shown = new Set(wanted.map((panel) => panel.key));
+    const results = await Promise.all(wanted.map((panel) => fetchPanel(panel, nextWindow)));
     if (seq !== loadSeq) return false;
     root.dataset.busy = "false";
     // A rejected endpoint must not leave partial aggregate data visible.
@@ -662,11 +678,20 @@ export function createOverview(
   }
 
   const retry = () => load(requested);
-  // Asked once: the card exists only on a mount whose panels include it.
-  const showErrors = panels.some((panel) => panel.key === "errors");
 
   function paint({ overview, funnel, locations, llm, errors }) {
     root.replaceChildren();
+    // The headline figures, the trend and the event mix all come from the
+    // overview panel; an account without owner analytics gets none of them.
+    const aggregates = shown.has("overview");
+    if (!aggregates) {
+      if (shown.has("errors")) {
+        root.appendChild(
+          errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry)
+        );
+      }
+      return;
+    }
 
     // --- Headline figures --------------------------------------------------
     const kpis = el("div", "admin-kpis");
@@ -795,8 +820,8 @@ export function createOverview(
     }
     root.appendChild(behaviour);
 
-    // --- What broke for them (staff only) ----------------------------------
-    if (showErrors) {
+    // --- What broke for them (client error report only) --------------------
+    if (shown.has("errors")) {
       root.appendChild(
         errors?.data ? errorsCard(errors.data) : failureCard("Client errors", "triangle-exclamation", retry)
       );

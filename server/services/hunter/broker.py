@@ -9,7 +9,7 @@ in `broker_protocol.OPS`.
 
 Every operation but `ping` names a subject (`{kind, id}`) and its lease token
 and is checked, in this order (R52): the token (constant-time), the lease not
-expired, the status the operation expects, the user active and still staff,
+expired, the status the operation expects, the user active and still holding Hunter,
 the profile neither paused nor suspended. A failure is `lease_invalid`,
 `paused` or `not_staff`, and the worker stops. A reply never carries a value
 for another subject, never a sealed blob, and never a special-category answer
@@ -209,15 +209,18 @@ def _subject_args(args: dict[str, Any]) -> tuple[str, uuid.UUID, Optional[str]]:
 
 
 def is_staff(user: Optional[User]) -> bool:
-    """Active, not deleted, and admin or superuser - the same resolver
-    `require_superuser` uses, read from the live row."""
-    from server.auth.dependencies import resolve_role
+    """Active, not deleted, and holding Hunter - the same check
+    `require_permission(Permission.HUNTER)` makes, read from the live row.
+    The name and the `not_staff` reply code predate ADR-037 and are kept: the
+    worker matches on the code."""
+    from server.auth.dependencies import has_permission
+    from server.auth.permissions import Permission
 
     return (
         user is not None
         and bool(user.is_active)
         and user.deleted_at is None
-        and resolve_role(user) in ("admin", "superuser")
+        and has_permission(user, Permission.HUNTER)
     )
 
 

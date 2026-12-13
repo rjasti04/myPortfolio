@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import update
 
 from server.auth import dependencies as auth_dependencies
+from server.auth.permissions import PERMISSION_COLUMNS, Permission
 from server.db.database import get_db
 from server.main import app
 from server.models.event import UserActivityEvent
@@ -57,7 +58,7 @@ async def _db():
     return gen, await gen.__anext__()
 
 
-async def _headers(async_client, email, *, superuser=False):
+async def _headers(async_client, email, *, superuser=False, permissions=(Permission.CLIENT_ERRORS,)):
     if email not in _REGISTERED:
         await register_verified_account(async_client, email, PASSWORD)
         _REGISTERED.add(email)
@@ -67,7 +68,10 @@ async def _headers(async_client, email, *, superuser=False):
             await db.execute(
                 update(User)
                 .where(User.email == email)
-                .values(superuser_granted_at=datetime.now(timezone.utc))
+                .values(
+                    superuser_granted_at=datetime.now(timezone.utc),
+                    **{PERMISSION_COLUMNS[p]: True for p in permissions},
+                )
             )
             await db.commit()
         finally:
@@ -300,3 +304,18 @@ async def test_an_empty_window_reports_nothing(async_client):
 
     assert response.status_code == 200, response.text
     assert response.json() == {"total": 0, "groups": []}
+
+
+@pytest.mark.asyncio
+async def test_the_report_takes_client_errors_and_nothing_else_opens_it(async_client):
+    """R6: the error report is its own permission (ADR-037). A superuser holding
+    every other one - owner analytics and visitor IPs included - is refused."""
+    others = tuple(p for p in Permission if p is not Permission.CLIENT_ERRORS)
+    headers = await _headers(
+        async_client, f"errors-other-{uuid.uuid4().hex[:8]}@example.com", superuser=True, permissions=others
+    )
+
+    response = await async_client.get(f"{URL}{_day_query(_own_day())}", headers=headers)
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Not permitted."}

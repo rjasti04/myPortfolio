@@ -355,7 +355,16 @@ const SKIP_DIRS = new Set(["tests"]);
    these took it to 372.3 KiB. Same rule (round up to the next 2 KiB, plus
    4 KiB): 378. JS stays inside 506 (measured 504.9); the critical-path
    ceilings are unchanged (226.3 KiB JS, 227.6 KiB CSS). */
-const BUDGETS_KIB = { js: 506, css: 378 };
+/* JS raised 506 -> 518 for superuser permissions (2026-12-13,
+   .claude/specs/2026-12-12-superuser-permissions.md R17-R21; ADR-037): the
+   Users tab's side panel with five permission switches, its discard and
+   confirm flows, the Access column and Permission filter, and the shared
+   permissions.js. Measured 512.3 KiB. Same rule (round up to the next 2 KiB,
+   plus 4 KiB): 518. All of it ships in the staff-only /admin entry; auth-ui.js
+   checks permissions inline rather than importing permissions.js, so the
+   critical path moved 0.2 KiB and CRITICAL_BUDGETS_KIB is unchanged. CSS stays
+   inside 378 (measured 377.6). */
+const BUDGETS_KIB = { js: 518, css: 378 };
 /* Hunter's own ceilings (2026-10-03, .claude/specs/2026-10-03-hunter.md R28).
    /hunter.html is a staff-only page that no visitor loads, so its bytes are
    measured apart and never spend the SPA's headroom above: every asset named
@@ -465,7 +474,12 @@ const isHunterAsset = (rel) => /^hunter-/.test(rel);
    modules, admin-ui.js and confirm-dialog.js. First measured at 144.6 KiB
    JS and 13.2 KiB CSS; each ceiling is that measure rounded up to the next
    2 KiB plus 4 KiB of headroom, Hunter's rule: 150 KiB JS, 18 KiB CSS. */
-const QUANT_BUDGETS_KIB = { js: 150, css: 18 };
+/* JS raised 150 -> 158 for superuser research access (2026-12-13,
+   .claude/specs/2026-12-12-superuser-permissions.md R24; ADR-037): the
+   research flag that leaves trading controls unrendered for a superuser
+   holding Quant, its notice, and the page's copy of permissions.js. Measured
+   152.4 KiB. Same rule: 158. CSS stays inside 18 (measured 15.9). */
+const QUANT_BUDGETS_KIB = { js: 158, css: 18 };
 const isQuantAsset = (rel) => /^quant-/.test(rel);
 
 const hash8 = (contents) =>

@@ -65,6 +65,8 @@ export function createAlerts(panel, ctx) {
       if (alert.note) node.appendChild(el("p", "quant-note", alert.note));
       return node;
     }
+    // Acknowledging is the admin's (ADR-037): research access reads alerts only.
+    if (ctx.research?.()) return node;
     const note = textarea({ name: "note", rows: 2, maxLength: 1000 });
     const ack = button("Acknowledge", { variant: "primary", iconName: "check", label: `Acknowledge: ${alert.title}` });
     const slot = el("div", "quant-msg-slot");

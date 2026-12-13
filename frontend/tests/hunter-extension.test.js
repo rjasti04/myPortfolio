@@ -241,7 +241,7 @@ describe('Hunter page takes the extension\'s share as via "extension" (R103)', (
     dom.window.scrollTo = () => {};
     global.fetch = async (url, init = {}) => {
       const parsed = new URL(String(url));
-      if (parsed.pathname.endsWith('/auth/me')) return ok({ username: 'owner', email: 'o@example.com', role: 'superuser' });
+      if (parsed.pathname.endsWith('/auth/me')) return ok({ username: 'owner', email: 'o@example.com', role: 'superuser', permissions: ['hunter'] });
       if (parsed.pathname === '/api/hunter/links') {
         posts.push(JSON.parse(init.body));
         return ok({ created: true, application_id: 'a1', posting_id: 'p1', status: 'needs_input',

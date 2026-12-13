@@ -1,8 +1,9 @@
 """`/api/hunter/*` - Hunter, the job-application copilot (ADR-027, spec §2.1).
 
-Every route on `router` requires `require_superuser`, set once on the router so
-a route added later cannot ship without it; the role is resolved from the live
-database row on every request (ADR-026). Handlers that need the user declare
+Every route on `router` requires `require_hunter` - the admin, or a superuser
+granted the Hunter permission (ADR-037) - set once on the router so a route
+added later cannot ship without it; the role and the permission are resolved
+from the live database row on every request (ADR-026). Handlers that need the user declare
 the same dependency again, which FastAPI resolves once per request.
 
 `callback_router` carries the two exceptions, the Gmail and Microsoft OAuth
@@ -35,7 +36,8 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import get_current_session_jti, require_superuser
+from server.auth.dependencies import get_current_session_jti, require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.hunter import (
@@ -106,7 +108,10 @@ from server.services.hunter import suggestions as suggestions_service
 from server.services.hunter import vault as vault_service
 from server.services.hunter.step_up import require_step_up
 
-router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+# The Hunter permission (ADR-037). `require_permission` is cached, so this is
+# the same dependency object in every Hunter router and in `require_step_up`.
+require_hunter = require_permission(Permission.HUNTER)
+router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_hunter)])
 callback_router = APIRouter(prefix="/hunter", tags=["Hunter"])
 
 
@@ -123,7 +128,7 @@ def _no_store(response: Response) -> None:
 async def step_up(
     data: StepUpIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -131,7 +136,7 @@ async def step_up(
 
 
 @router.get("/vault/accounts", response_model=PortalAccountsOut)
-async def list_vault_accounts(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_vault_accounts(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await vault_service.list_accounts(db, user)
 
 
@@ -140,7 +145,7 @@ async def create_vault_account(
     data: PortalAccountIn,
     request: Request,
     response: Response,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -168,7 +173,7 @@ async def rotate_vault_secret(
     data: RotateIn,
     request: Request,
     response: Response,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -217,14 +222,14 @@ async def forget_vault_account(
 
 @router.get("/setup", response_model=SetupOut)
 async def get_setup(
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await setup_service.get_setup(db, user)
 
 
 @router.get("/profile", response_model=ProfileOut)
-async def get_profile(response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def get_profile(response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     _no_store(response)
     return profile_service.to_out(await profile_service.get_or_create(db, user))
 
@@ -234,7 +239,7 @@ async def put_profile(
     data: ProfileIn,
     request: Request,
     response: Response,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -247,7 +252,7 @@ async def put_profile(
 @router.get("/catalog", response_model=CatalogOut)
 async def get_catalog(
     regions: Optional[str] = Query(default=None, max_length=200),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     """Questions for the given regions (comma-separated codes); without the
@@ -268,7 +273,7 @@ async def get_catalog(
 
 
 @router.get("/answers", response_model=AnswersOut)
-async def list_answers(response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_answers(response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     _no_store(response)
     return await answers_service.list_answers(db, user)
 
@@ -278,7 +283,7 @@ async def put_answer(
     data: AnswerIn,
     response: Response,
     question_key: str = Path(min_length=1, max_length=120, pattern=r"^[a-z0-9][a-z0-9_:.-]{0,119}$"),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     _no_store(response)
@@ -293,14 +298,14 @@ async def upload_document(
     file: UploadFile = File(...),
     label: Optional[str] = Form(default=None, max_length=120),
     activate: bool = Form(default=False),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await documents_service.upload(db, user, file, label, activate)
 
 
 @router.get("/documents", response_model=DocumentsOut)
-async def list_documents(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_documents(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await documents_service.list_documents(db, user)
 
 
@@ -308,7 +313,7 @@ async def list_documents(user: User = Depends(require_superuser), db: AsyncSessi
 async def download_document(
     document_id: UUID,
     format: Optional[str] = Query(default=None, pattern=r"^(?i:pdf|docx)$"),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     document = await documents_service.owned(db, user.id, document_id)
@@ -346,7 +351,7 @@ async def download_document(
 async def update_target_title(
     data: TargetTitleUpdateIn,
     document_id: UUID,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await documents_service.update_target_title(db, user, document_id, data.target_title)
@@ -356,7 +361,7 @@ async def update_target_title(
 async def rename_document(
     data: DocumentUpdateIn,
     document_id: UUID,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await documents_service.rename(db, user, document_id, data.label)
@@ -364,14 +369,14 @@ async def rename_document(
 
 @router.post("/documents/{document_id}/activate", response_model=DocumentOut)
 async def activate_document(
-    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    document_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await documents_service.activate(db, user, document_id)
 
 
 @router.post("/documents/{document_id}/parse", response_model=DocumentOut)
 async def parse_document(
-    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    document_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     document = await documents_service.owned(db, user.id, document_id)
     if document.kind != "master_resume":
@@ -382,7 +387,7 @@ async def parse_document(
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
-    document_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    document_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     await documents_service.delete(db, user, document_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -392,14 +397,14 @@ async def delete_document(
 
 
 @router.get("/searches", response_model=SearchesOut)
-async def list_searches(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_searches(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await searches_service.list_searches(db, user)
 
 
 @router.post("/searches", response_model=SearchOut, status_code=status.HTTP_201_CREATED)
 async def create_search(
     data: SearchIn,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -411,7 +416,7 @@ async def create_search(
 async def patch_search(
     search_id: UUID,
     data: SearchPatch,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -420,7 +425,7 @@ async def patch_search(
 
 
 @router.delete("/searches/{search_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_search(search_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def delete_search(search_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     await searches_service.remove(db, user, search_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -430,7 +435,7 @@ async def delete_search(search_id: UUID, user: User = Depends(require_superuser)
 
 @router.post("/links", response_model=LinkOut, status_code=status.HTTP_201_CREATED)
 async def submit_link(
-    data: LinkIn, response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: LinkIn, response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """201 for a new posting; 200 with the existing application's status for a
     link Hunter already has."""
@@ -441,14 +446,14 @@ async def submit_link(
 
 
 @router.get("/postings", response_model=PostingsOut)
-async def list_postings(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_postings(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await postings_service.list_postings(db, user)
 
 
 @router.get("/applications", response_model=ApplicationsOut)
 async def list_applications(
     status_filter: Optional[str] = Query(default=None, alias="status", max_length=24),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     if status_filter is not None and status_filter not in APPLICATION_STATUSES:
@@ -458,21 +463,21 @@ async def list_applications(
 
 @router.get("/applications/{application_id}", response_model=ApplicationDetailOut)
 async def get_application(
-    application_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.detail(db, user, application_id)
 
 
 @router.post("/applications/{application_id}/tailor", response_model=ApplicationDetailOut)
 async def tailor_application(
-    application_id: UUID, data: TailorIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: TailorIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.tailor_application(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/outreach", response_model=OutreachDrafts)
 async def generate_outreach(
-    application_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """Generates or regenerates the 3 multi-channel outreach drafts for an application."""
     return await applications_service.generate_application_outreach(db, user, application_id)
@@ -480,14 +485,14 @@ async def generate_outreach(
 
 @router.post("/applications/{application_id}/approve", response_model=ApplicationDetailOut)
 async def approve_application(
-    application_id: UUID, data: ApproveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: ApproveIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.approve(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/employer-switch", response_model=ApplicationDetailOut)
 async def employer_switch(
-    application_id: UUID, data: EmployerSwitchIn, user: User = Depends(require_superuser),
+    application_id: UUID, data: EmployerSwitchIn, user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     """Spec 2026-10-28, R14: a late LinkedIn or Indeed application onto the
@@ -497,35 +502,35 @@ async def employer_switch(
 
 @router.post("/applications/{application_id}/applied", response_model=ApplicationDetailOut)
 async def mark_applied(
-    application_id: UUID, data: AppliedIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: AppliedIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.mark_applied(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/outcome", response_model=ApplicationDetailOut)
 async def record_outcome(
-    application_id: UUID, data: OutcomeIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: OutcomeIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.record_outcome(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/skip", response_model=ApplicationDetailOut)
 async def skip_application(
-    application_id: UUID, data: SkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: SkipIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.skip(db, user, application_id, data)
 
 
 @router.post("/applications/bulk-skip", response_model=BulkSkipOut)
 async def bulk_skip_applications(
-    data: BulkSkipIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: BulkSkipIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.bulk_skip(db, user, data)
 
 
 @router.post("/applications/{application_id}/fetch-jd", response_model=FetchJdOut)
 async def fetch_job_description(
-    application_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """Re-attempts fetching the job description for a stalled application."""
     return await applications_service.fetch_job_description(db, user, application_id)
@@ -534,7 +539,7 @@ async def fetch_job_description(
 @router.post("/enrich", response_model=EnrichOut)
 async def enrich_jobs(
     data: Optional[EnrichIn] = None,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     app_id = data.application_id if data else None
@@ -546,12 +551,12 @@ async def enrich_jobs(
 
 
 @router.get("/mail", response_model=MailStatusOut)
-async def mail_status(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def mail_status(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await mail_connect.get_status(db, user)
 
 
 @router.delete("/mail", status_code=status.HTTP_204_NO_CONTENT)
-async def disconnect_mail(request: Request, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def disconnect_mail(request: Request, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     await mail_connect.disconnect(db, user.id, reason="user", request=request)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -559,7 +564,7 @@ async def disconnect_mail(request: Request, user: User = Depends(require_superus
 
 @router.post("/mail/google/start", response_model=GoogleStartOut)
 async def start_google_oauth(
-    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     response.headers["Cache-Control"] = "no-store"
     return await mail_connect.google_start(db, user, response)
@@ -581,38 +586,38 @@ async def google_oauth_callback(
 
 @router.post("/mail/imap", response_model=MailStatusOut)
 async def connect_imap(
-    data: ImapIn, request: Request, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: ImapIn, request: Request, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await mail_connect.connect_imap(db, user, data, request)
 
 
 @router.post("/mail/forward", response_model=ForwardOut, status_code=status.HTTP_201_CREATED)
 async def issue_forward_address(
-    request: Request, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    request: Request, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await mail_connect.issue_forward(db, user, request)
 
 
 @router.get("/mail/messages", response_model=MailMessagesOut)
-async def list_mail_messages(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_mail_messages(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await mail_sync.list_messages(db, user)
 
 
 @router.get("/suggestions", response_model=SuggestionsOut)
-async def list_suggestions(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def list_suggestions(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     return await suggestions_service.list_suggestions(db, user)
 
 
 @router.post("/suggestions/{suggestion_id}/approve", response_model=SuggestionOut)
 async def approve_suggestion(
-    suggestion_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    suggestion_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await suggestions_service.approve(db, user, suggestion_id)
 
 
 @router.post("/suggestions/{suggestion_id}/decline", response_model=SuggestionOut)
 async def decline_suggestion(
-    suggestion_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    suggestion_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await suggestions_service.decline(db, user, suggestion_id)
 
@@ -625,7 +630,7 @@ async def get_metrics(
     days: int = Query(default=30, ge=1, le=365),
     start_date: Optional[date] = Query(default=None),
     end_date: Optional[date] = Query(default=None),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await metrics_service.metrics(
@@ -638,7 +643,7 @@ async def get_metrics(
 
 @router.post("/mail/microsoft/start", response_model=MicrosoftStartOut)
 async def start_microsoft_oauth(
-    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     response.headers["Cache-Control"] = "no-store"
     return await mail_connect.microsoft_start(db, user, response)

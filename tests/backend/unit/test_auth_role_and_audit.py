@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from server.auth import dependencies
+from server.auth.permissions import ADMIN_PAGE_PERMISSIONS, PERMISSION_COLUMNS, Permission
 from server.services import auth_service
 
 
@@ -19,13 +20,18 @@ from server.services import auth_service
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _user(email="admin@example.com", verified=True, superuser=False):
+def _user(email="admin@example.com", verified=True, superuser=False, permissions=None):
+    """A superuser holds `permissions`, Owner analytics unless told otherwise
+    (the database's CHECK would refuse a grant holding none)."""
     now = datetime.now(timezone.utc)
+    if permissions is None:
+        permissions = (Permission.OWNER_ANALYTICS,) if superuser else ()
     return SimpleNamespace(
         id=uuid.uuid4(),
         email=email,
         email_verified_at=now if verified else None,
         superuser_granted_at=now if superuser else None,
+        **{column: permission in permissions for permission, column in PERMISSION_COLUMNS.items()},
     )
 
 
@@ -103,6 +109,122 @@ async def test_require_admin_allows_verified_admin(monkeypatch):
     user = _user()
     result = await dependencies.require_admin(current_user=user)
     assert result is user
+
+
+# ---------------------------------------------------------------------------
+# Permissions (ADR-037): R1, R2, R5 of the superuser-permissions spec
+# ---------------------------------------------------------------------------
+
+
+def test_the_five_permissions_their_order_and_columns():
+    assert [p.value for p in Permission] == [
+        "owner_analytics", "client_errors", "visitor_ips", "hunter", "quant",
+    ]
+    assert PERMISSION_COLUMNS == {p: f"perm_{p.value}" for p in Permission}
+    assert list(PERMISSION_COLUMNS) == list(Permission)
+    assert ADMIN_PAGE_PERMISSIONS == {
+        Permission.OWNER_ANALYTICS, Permission.CLIENT_ERRORS, Permission.VISITOR_IPS,
+    }
+    from server.models.user import User
+
+    for column in PERMISSION_COLUMNS.values():
+        assert getattr(User, column).property.columns[0].nullable is False
+
+
+def _role_cases():
+    """(label, admin_email, user) for every role, each superuser holding one
+    permission, plus one holding two."""
+    cases = [
+        ("admin", "admin@example.com", _user()),
+        ("user", "admin@example.com", _user(email="other@example.com")),
+        ("unverified-admin", "admin@example.com", _user(verified=False)),
+    ]
+    for permission in Permission:
+        cases.append((f"superuser-{permission.value}", "admin@example.com",
+                      _user(email="other@example.com", superuser=True, permissions=(permission,))))
+    cases.append(("superuser-two", "admin@example.com",
+                  _user(email="other@example.com", superuser=True,
+                        permissions=(Permission.QUANT, Permission.CLIENT_ERRORS))))
+    # The kill switch: the same accounts with ADMIN_EMAIL empty.
+    return cases + [(f"{label}-killswitch", "", user) for label, _, user in cases]
+
+
+@pytest.mark.parametrize("label, admin_email, user", _role_cases(), ids=lambda v: v if isinstance(v, str) else "")
+@pytest.mark.parametrize("permission", list(Permission))
+def test_has_permission_over_role_permission_and_kill_switch(monkeypatch, label, admin_email, user, permission):
+    monkeypatch.setattr(dependencies, "ADMIN_EMAIL", admin_email)
+    stored = getattr(user, PERMISSION_COLUMNS[permission])
+    before = {column: getattr(user, column) for column in PERMISSION_COLUMNS.values()}
+    if not admin_email:
+        expected = False
+    elif label == "admin":
+        expected = True
+    elif label.startswith("superuser"):
+        expected = stored
+    else:
+        expected = False
+    assert dependencies.has_permission(user, permission) is expected
+    # permissions_of agrees, in canonical order.
+    held = dependencies.permissions_of(user)
+    assert held == [p for p in Permission if dependencies.has_permission(user, p)]
+    assert held == sorted(held, key=list(Permission).index)
+    # The kill switch ignores the columns; it never clears them.
+    assert {column: getattr(user, column) for column in PERMISSION_COLUMNS.values()} == before
+
+
+def test_permissions_of_is_everything_for_the_admin_and_nothing_under_the_kill_switch(monkeypatch):
+    monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "admin@example.com")
+    assert dependencies.permissions_of(_user()) == list(Permission)
+    superuser = _user(email="other@example.com", superuser=True,
+                      permissions=(Permission.QUANT, Permission.OWNER_ANALYTICS))
+    assert dependencies.permissions_of(superuser) == [Permission.OWNER_ANALYTICS, Permission.QUANT]
+    monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "")
+    assert dependencies.permissions_of(_user()) == []
+    assert dependencies.permissions_of(superuser) == []
+
+
+def test_require_permission_is_one_dependency_per_permission():
+    for permission in Permission:
+        assert dependencies.require_permission(permission) is dependencies.require_permission(permission)
+    assert len({dependencies.require_permission(p) for p in Permission}) == len(Permission)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("permission", list(Permission))
+async def test_require_permission_passes_holders_and_refuses_everyone_else(monkeypatch, permission):
+    from fastapi import HTTPException
+
+    gate = dependencies.require_permission(permission)
+    monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "admin@example.com")
+    admin = _user()
+    holder = _user(email="holder@example.com", superuser=True, permissions=(permission,))
+    others = _user(email="others@example.com", superuser=True,
+                   permissions=tuple(p for p in Permission if p is not permission))
+    plain = _user(email="plain@example.com")
+    assert await gate(current_user=admin) is admin
+    assert await gate(current_user=holder) is holder
+    for refused in (others, plain):
+        with pytest.raises(HTTPException) as exc:
+            await gate(current_user=refused)
+        assert (exc.value.status_code, exc.value.detail) == (403, "Not permitted.")
+    # Under the kill switch nobody passes, the admin and the holder included.
+    monkeypatch.setattr(dependencies, "ADMIN_EMAIL", "")
+    for refused in (admin, holder):
+        with pytest.raises(HTTPException) as exc:
+            await gate(current_user=refused)
+        assert (exc.value.status_code, exc.value.detail) == (403, "Not permitted.")
+
+
+def test_require_superuser_is_gone():
+    from pathlib import Path
+
+    assert not hasattr(dependencies, "require_superuser")
+    server = Path(__file__).resolve().parents[3] / "server"
+    offenders = [
+        str(path) for path in server.rglob("*.py")
+        if ".venv" not in path.parts and "require_superuser" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
 
 
 # ---------------------------------------------------------------------------

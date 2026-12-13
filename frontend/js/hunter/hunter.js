@@ -2,12 +2,14 @@
  * Hunter page entry point (`/hunter.html`).
  *
  * The gate is admin.js's, cloned: `/auth/me` is asked before anything else,
- * and only the `admin` and `superuser` roles get past it. A signed-out
+ * and only the admin and a superuser holding the Hunter permission get past
+ * it (ADR-037, js/permissions.js). A signed-out
  * visitor gets the sign-in state, any other role the denied state - and in
  * neither case is a single `/hunter` URL requested. Links shared to the page
  * before the answer arrives wait in hunter-share.js and are dropped on a
  * refusal. The server enforces the same rule on every route
- * (`require_superuser`); this is the presentation of that boundary.
+ * (`require_permission(Permission.HUNTER)`); this is the presentation of that
+ * boundary.
  *
  * The tabs are built lazily, each loading when first opened. Every module
  * keeps its state in its own closure: nothing Hunter shows is written to
@@ -36,6 +38,7 @@ import { loadSiteTheme } from "../site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { hunterSidebarViewport } from "../config.js";
 import { el, icon } from "../admin-ui.js";
+import { ADMIN_PAGE_PERMISSIONS, holds, holdsAny } from "../permissions.js";
 import { announce, busy, clearAnnounce, dismissConfirm, guardInvalidSubmits } from "./hunter-api.js";
 import { createShare } from "./hunter-share.js";
 import { createPipeline } from "./hunter-pipeline.js";
@@ -61,7 +64,8 @@ export const TABS = [
   "mail",
   "vault",
 ];
-export const STAFF_ROLES = new Set(["admin", "superuser"]);
+/** The gate: the admin, or a superuser granted Hunter. */
+export const canUseHunter = (user) => holds(user, "hunter");
 
 const TAB_ICONS = {
   pipeline: "table-list",
@@ -209,8 +213,10 @@ function clearPrivateContent() {
   if (who) who.textContent = "";
   const windowPicker = $("hunter-window");
   if (windowPicker) windowPicker.hidden = true;
-  const quantNav = $("nav-menu-quant");
-  if (quantNav) quantNav.hidden = true;
+  for (const id of ["nav-menu-quant", "nav-menu-hunter"]) {
+    const link = $(id);
+    if (link) link.hidden = true;
+  }
 }
 
 // --- Account menu -----------------------------------------------------------
@@ -256,7 +262,7 @@ function renderAccountMenu(user) {
   const strong = el("strong", "", name);
   head.appendChild(strong);
   const items = [];
-  if (STAFF_ROLES.has(user.role)) {
+  if (canUseHunter(user)) {
     const hunter = el("a", "nav-dropdown-item");
     hunter.id = "nav-hunter-btn";
     hunter.href = "/hunter.html";
@@ -266,9 +272,11 @@ function renderAccountMenu(user) {
     admin.id = "nav-admin-btn";
     admin.href = "/admin";
     admin.append(icon("chart-line"), " Admin Panel");
-    items.push(admin, hunter);
-    // Quant is the admin's alone (ADR-035): a superuser never gets the link.
-    if (user.role === "admin") {
+    // The admin page only for an account it has something to show.
+    if (user.role === "admin" || holdsAny(user, ADMIN_PAGE_PERMISSIONS)) items.push(admin);
+    items.push(hunter);
+    // Quant for an account holding it (ADR-037).
+    if (holds(user, "quant")) {
       const quant = el("a", "nav-dropdown-item");
       quant.id = "nav-quant-btn";
       quant.href = "/quant.html";
@@ -574,10 +582,11 @@ function applyRole(user) {
     el("span", "", user.role === "admin" ? "Admin" : "Superuser")
   );
   $("hunter-who").textContent = `Signed in as ${user.username || user.email}`;
-  // Quant is the admin's alone (ADR-035, R84): the staff nav a superuser
-  // shares keeps its link hidden for every other role.
+  // This page's own link, and Quant's for an account holding it (ADR-037).
   const quantNav = $("nav-menu-quant");
-  if (quantNav) quantNav.hidden = user.role !== "admin";
+  if (quantNav) quantNav.hidden = !holds(user, "quant");
+  const hunterNav = $("nav-menu-hunter");
+  if (hunterNav) hunterNav.hidden = false;
 }
 
 export async function initHunterPage() {
@@ -612,7 +621,7 @@ export async function initHunterPage() {
   renderAccountMenu(user);
   const refused = refusedByApi;
   refusedByApi = false;
-  if (!STAFF_ROLES.has(user.role) || refused) {
+  if (!canUseHunter(user) || refused) {
     showState("hunter-state-denied");
     return false;
   }

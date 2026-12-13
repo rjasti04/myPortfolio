@@ -216,3 +216,6 @@ class UserResponse(BaseModel):
     email_verified_at: Optional[datetime.datetime] = None
     # Resolved from configuration + DB on every request; never a JWT claim.
     role: str = "user"
+    # `permissions_of`, in canonical order (ADR-037): what the menus and page
+    # gates show. Empty for a user and for everyone under the kill switch.
+    permissions: list[str] = []

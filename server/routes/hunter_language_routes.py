@@ -2,7 +2,7 @@
 their DOCX rendering, and LinkedIn headline and About drafts (spec §2.1b;
 R119-R121).
 
-Every route on `router` requires `require_superuser`, set once on the router
+Every route on `router` requires `require_hunter`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
 it; `main.py` mounts it under `/api` and at the root like every router.
 
@@ -15,7 +15,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_superuser
+from server.auth.dependencies import require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.hunter_language import (
@@ -29,7 +30,10 @@ from server.services.hunter import linkedin_text as linkedin_service
 from server.services.hunter import translate as translate_service
 from server.services.hunter.documents import DOCX_MIME
 
-router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+# The Hunter permission (ADR-037). `require_permission` is cached, so this is
+# the same dependency object in every Hunter router and in `require_step_up`.
+require_hunter = require_permission(Permission.HUNTER)
+router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_hunter)])
 
 
 def _no_store(response: Response) -> None:
@@ -44,7 +48,7 @@ def _no_store(response: Response) -> None:
 async def list_translations(
     response: Response,
     document_id: Optional[UUID] = Query(default=None),
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     _no_store(response)
@@ -53,7 +57,7 @@ async def list_translations(
 
 @router.post("/translations", response_model=TranslationOut, status_code=201)
 async def create_translation(
-    data: TranslationIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: TranslationIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await translate_service.create(db, user, data)
 
@@ -62,7 +66,7 @@ async def create_translation(
 async def get_translation(
     translation_id: UUID,
     response: Response,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     _no_store(response)
@@ -71,7 +75,7 @@ async def get_translation(
 
 @router.delete("/translations/{translation_id}", status_code=204)
 async def delete_translation(
-    translation_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    translation_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     await translate_service.delete(db, user, translation_id)
     return Response(status_code=204)
@@ -79,7 +83,7 @@ async def delete_translation(
 
 @router.get("/translations/{translation_id}/docx")
 async def translation_docx(
-    translation_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    translation_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     content, filename = await translate_service.docx(db, user, translation_id)
     return Response(
@@ -98,6 +102,6 @@ async def translation_docx(
 
 @router.post("/linkedin-text", response_model=LinkedInTextOut, status_code=201)
 async def create_linkedin_text(
-    data: LinkedInTextIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: LinkedInTextIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await linkedin_service.create(db, user, data)

@@ -213,7 +213,9 @@ export function stepUp(user) {
  *  null when the owner cancels, or when `current()` says the page was cleared. */
 export async function withStepUp(user, request, { current = () => true } = {}) {
   let result = await request();
-  if (result.status === 403 && result.code === "step_up_required") {
+  // Step-up is the admin's (ADR-037): research access never sees the dialog,
+  // and the refusal is returned as it came.
+  if (result.status === 403 && result.code === "step_up_required" && user?.role === "admin") {
     try {
       await stepUp(user);
     } catch (error) {

@@ -16,6 +16,7 @@ from server.auth.dependencies import (
     get_current_session_jti,
     get_current_user,
     get_optional_current_user,
+    permissions_of,
     resolve_role,
 )
 from server.models.user import User
@@ -73,6 +74,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         is_totp_enabled=current_user.is_totp_enabled,
         email_verified_at=current_user.email_verified_at,
         role=resolve_role(current_user),
+        permissions=permissions_of(current_user),
     )
 
 
@@ -98,6 +100,7 @@ async def change_username(
         is_totp_enabled=user.is_totp_enabled,
         email_verified_at=user.email_verified_at,
         role=resolve_role(user),
+        permissions=permissions_of(user),
     )
 
 

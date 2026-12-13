@@ -29,7 +29,8 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import get_current_session_jti, require_superuser
+from server.auth.dependencies import get_current_session_jti, require_permission
+from server.auth.permissions import Permission
 from server.config.settings import HUNTER_STEP_UP_MAX_AGE_SECONDS
 from server.db.database import get_db
 from server.models.token import RefreshToken
@@ -140,14 +141,15 @@ async def spend_step_up(db: AsyncSession, user: User, sid: Optional[str]) -> Non
     await db.commit()
 
 
-def require_step_up(action: str, gate=require_superuser):
+def require_step_up(action: str, gate=require_permission(Permission.HUNTER)):
     """Dependency for a route that always needs a fresh step-up; spends the
     grant through `spend_step_up`. A route that needs one only for some
     requests calls `spend_step_up` itself.
 
-    `gate` is the role dependency the caller must pass first: Hunter's
-    `require_superuser` by default, `require_admin` for Quant (R45), so a
-    superuser holding a grant still cannot spend it on an admin-only action."""
+    `gate` is the dependency the caller must pass first: the Hunter permission
+    by default (the same cached object the Hunter routers use, ADR-037),
+    `require_admin` for Quant (R45), so a superuser holding a grant - or the
+    Quant permission - still cannot spend it on an admin-only action."""
 
     async def dependency(
         user: User = Depends(gate),

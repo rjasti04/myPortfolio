@@ -601,12 +601,12 @@ None has an inline script, so each carries its own CSP with
   tab, which draws the same Overview, switches it on. `noindex`, and absent
   from the sitemap.
 - **`/hunter`** (`hunter.html`, `hunter.css` on top of `admin.css`, the
-  `js/hunter/*` entry) is the staff-only job-application copilot. It wears
+  `js/hunter/*` entry) is the job-application copilot for the admin and superusers granted Hunter (ADR-037). It wears
   `admin.html`'s header control for control, but for which nav link carries
   `aria-current="page"` (`frontend/tests/hunter-gate.test.js` checks): the same
   Dashboard / Hunter / Quant / View site nav, Hunter current, the Quant link
-  hidden unless `js/hunter/hunter.js` admits the `admin` role (R84). It has the same role gate:
-  only `admin` and `superuser` get past `/auth/me`, and nobody else causes a
+  hidden unless the account holds `quant` (`js/permissions.js`). It has the same kind of gate:
+  only the `admin` and a superuser holding `hunter` get past `/auth/me`, and nobody else causes a
   single `/hunter` request. Its ten tabs - the daily Home, Insights, Network and
   Prep, then after a "Setup" divider Resumes, Profile, Answers, Searches, Email
   and Vault - give way to a labelled select (the same two groups as
@@ -631,15 +631,19 @@ None has an inline script, so each carries its own CSP with
   budget line (`HUNTER_BUDGETS_KIB`: **342 KiB of JS** and **60 KiB of CSS**;
   measured **310.3 KiB JS, 59.6 KiB CSS**), so it never spends the SPA's
   headroom.
-  `noindex`, absent from the sitemap, and linked from the account menu for the
-  two staff roles only.
+  `noindex`, absent from the sitemap, and linked from the account menus (and
+  the staff nav's `#nav-menu-hunter` on `/admin` and `/quant`) only for an
+  account holding `hunter`.
 - **`/quant`** (`quant.html`, `quant.css` on top of `admin.css`, the
   `js/quant/main.js` entry) is the admin's Quant research console (ADR-035,
-  R51-R55). It wears the staff header, its Quant link (`#nav-menu-quant`,
+  R51-R55), with research access for superusers granted Quant (ADR-037). It wears the staff header, its Quant link (`#nav-menu-quant`,
   `/quant`) current (`aria-current="page"`) beside Dashboard, Hunter and
   View site, and its
-  gate admits the **admin only**: a superuser, a plain user, a 404 (the feature
-  off) or a 403 all read "Quant is not available", with no data shown. Nine
+  gate admits the **admin and a superuser holding `quant`**: anyone else, a 404
+  (the feature off) or a 403 all read "Quant is not available", with no data
+  shown. For the superuser the page is in research mode - a "Research access"
+  notice and no trading control (activate, pause, stop, kill switch, limits,
+  risk, budgets, alert acknowledgement, step-up). Nine
   ARIA tabs (Overview, New, Deployments, Backtests, Validation, Paper, Data,
   Limits, Alerts). Its CSP is **byte-identical to `hunter.html`'s** -
   `script-src 'self'` with no inline hash, `connect-src 'self'` plus the API
@@ -649,8 +653,8 @@ None has an inline script, so each carries its own CSP with
   script, so `check_csp_hashes.py` is not involved. Charts are hand-drawn SVG
   with a data-table fallback each, coloured from tokens through `quant.css`.
   Built as its own esbuild entry with its own budget line
-  (`QUANT_BUDGETS_KIB`: **150 KiB of JS** and **18 KiB of CSS**; measured
-  **149.0 KiB JS, 15.9 KiB CSS**), so it spends neither the SPA's nor
+  (`QUANT_BUDGETS_KIB`: **158 KiB of JS** and **18 KiB of CSS**; measured
+  **152.5 KiB JS, 15.9 KiB CSS**), so it spends neither the SPA's nor
   Hunter's headroom. `noindex, nofollow` and `no-referrer`; like Hunter it is
   named by none of `sitemap.xml`, `robots.txt`, `sw.js` (never precached) or
   the manifest, and `index.html`'s markup and the public app switcher never
@@ -1102,7 +1106,7 @@ file from an unchanged one.
 | Static | Copied by extension allowlist; `tests/` skipped; `fonts/` and CSS assets skipped (the hashed copies come from the CSS build); vendor scripts, `.htaccess`, `worldcup.html`, `ucl.html` and `arcade.html` copied explicitly. Every other `.html` in `frontend/` (including `cron.html`, `crypto.html` and `json.html`) is discovered by the rewrite pass, so a new standalone page needs no registration here. Images and PDFs ship content-hashed and the pages point at the hashed name; `rjasti_resume.pdf`, `favicon.ico` and every root `*-preview.png` **also** ship un-hashed at their source path (`isStableAlias`), because bookmarks, crawlers and `sitemap.xml` hold those URLs and nothing can rewrite them. Shipped only hashed, all of them 404'd. `.htaccess` serves the aliases `max-age=3600, must-revalidate` |
 | `index.html` | Asset `src`/`href` attributes rewritten to hashed paths. **Inline `<script>` bodies are never touched.** Throws if no reference was rewritten |
 | `js/hunter/hunter.js` | Built separately as one ESM file with no splitting, so every byte `/hunter.html` ships is named `hunter-*` and counted against `HUNTER_BUDGETS_KIB` (**342 KiB JS / 60 KiB CSS**; measured **310.3 KiB JS / 59.6 KiB CSS**) instead of the SPA's `BUDGETS_KIB` (**506 KiB JS / 378 KiB CSS**; measured **504.9 KiB JS / 372.3 KiB CSS**). The build throws if `hunter.html`'s entry or stylesheet is left unrewritten |
-| `js/quant/main.js` | Built the same way for `/quant.html`: one ESM file, no splitting, every byte named `quant-*` and counted against `QUANT_BUDGETS_KIB` (**150 KiB JS / 18 KiB CSS**; measured **149.0 KiB JS / 15.9 KiB CSS**), apart from both the SPA's and Hunter's lines. It bundles its own copies of `auth.js`, `analytics.js`, the theme modules, `admin-ui.js` and `confirm-dialog.js`. The build throws if `quant.html`'s entry or stylesheet is left unrewritten |
+| `js/quant/main.js` | Built the same way for `/quant.html`: one ESM file, no splitting, every byte named `quant-*` and counted against `QUANT_BUDGETS_KIB` (**158 KiB JS / 18 KiB CSS**; measured **152.5 KiB JS / 15.9 KiB CSS**), apart from both the SPA's and Hunter's lines. It bundles its own copies of `auth.js`, `analytics.js`, the theme modules, `admin-ui.js` and `confirm-dialog.js`. The build throws if `quant.html`'s entry or stylesheet is left unrewritten |
 | `sw.js` | `CACHE_NAME` and `PRECACHE_URLS` rewritten from what was actually built. Throws if neither substitution matched |
 
 Two invariants the script protects:

@@ -46,7 +46,8 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import resolve_role
+from server.auth.dependencies import has_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.models.hunter import HunterMailConnection, HunterMailMessage, HunterMailSecret, HunterProfile
 from server.models.one_time_token import OneTimeToken
@@ -351,7 +352,7 @@ async def google_callback(
         return _back("error", "denied")
 
     user = await db.get(User, token_row.user_id)
-    if user is None or not user.is_active or resolve_role(user) not in ("admin", "superuser"):
+    if user is None or not user.is_active or not has_permission(user, Permission.HUNTER):
         return _back("error", "not_permitted")
 
     try:
@@ -504,7 +505,7 @@ async def microsoft_callback(
         return _back("error", "denied")
 
     user = await db.get(User, token_row.user_id)
-    if user is None or not user.is_active or resolve_role(user) not in ("admin", "superuser"):
+    if user is None or not user.is_active or not has_permission(user, Permission.HUNTER):
         return _back("error", "not_permitted")
     if not microsoft_configured():
         return _back("error", "token_exchange_failed")

@@ -2,7 +2,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from server.auth.permissions import Permission
 
 Role = Literal["admin", "superuser", "user"]
 # One status per account, in precedence order: a deleted account is reported as
@@ -31,6 +33,9 @@ class AdminUserItem(BaseModel):
     # Unrevoked, unexpired refresh tokens: the devices signed in right now.
     live_sessions: int
     superuser_granted_at: datetime | None
+    # What the account holds right now, in canonical order (ADR-037): the
+    # admin all five, a user none, and nobody anything under the kill switch.
+    permissions: list[Permission]
 
 
 class AdminUserListResponse(BaseModel):
@@ -40,14 +45,29 @@ class AdminUserListResponse(BaseModel):
     limit: int
 
 
-class SuperuserGrantRequest(BaseModel):
-    enabled: bool
+class PermissionsUpdate(BaseModel):
+    """The whole set an account should hold; an empty list revokes superuser."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    permissions: list[Permission] = Field(max_length=len(Permission))
+
+    @field_validator("permissions")
+    @classmethod
+    def _no_duplicates(cls, value: list[Permission]) -> list[Permission]:
+        # A repeated value is almost certainly a client bug; refuse it rather
+        # than guess what was meant.
+        if len(set(value)) != len(value):
+            raise ValueError("permissions must not repeat a value")
+        return value
 
 
-class SuperuserGrantResponse(BaseModel):
+class PermissionsUpdateResponse(BaseModel):
     user_id: UUID
     role: Role
     superuser_granted_at: datetime | None
+    # Canonical order.
+    permissions: list[Permission]
     changed: bool
 
 

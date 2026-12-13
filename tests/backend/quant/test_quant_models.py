@@ -274,7 +274,10 @@ def test_the_revision_is_the_single_head():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["d6e7f8a9b0c1"]
+    # Quant's revisions are no longer the head: the superuser permissions
+    # revision (spec 2026-12-12) sits on top of them.
+    assert script.get_heads() == ["e8f9a0b1c2d3"]
+    assert script.get_revision("e8f9a0b1c2d3").down_revision == "d6e7f8a9b0c1"
     assert script.get_revision("d6e7f8a9b0c1").down_revision == "c5d6e7f8a9b0"
     assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"
 

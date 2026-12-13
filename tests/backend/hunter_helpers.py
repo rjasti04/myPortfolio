@@ -11,9 +11,10 @@ from datetime import datetime, timezone
 
 import httpx
 import pyotp
-from typing import Optional
+from typing import Iterable, Optional
 from sqlalchemy import select
 
+from server.auth.permissions import PERMISSION_COLUMNS, Permission
 from server.db.database import get_db
 from server.main import app
 from server.models.user import User
@@ -86,12 +87,16 @@ async def login(async_client, email: str, password: str = PASSWORD) -> dict:
 
 
 async def make_account(
-    async_client, label: str = "hunter", role: str = "superuser", monkeypatch=None, enable_totp: bool = True
+    async_client, label: str = "hunter", role: str = "superuser", monkeypatch=None, enable_totp: bool = True,
+    permissions: Optional[Iterable[str]] = None,
 ) -> Account:
     """A verified, signed-in account with the given role.
 
-    `admin` needs `monkeypatch`: the admin is whoever ADMIN_EMAIL names, so the
-    test points it at this account's address for its own duration.
+    A superuser holds `permissions` - Hunter alone unless told otherwise, the
+    one these tests exercise (ADR-037); it must name at least one, as the
+    database's CHECK requires. `admin` needs `monkeypatch`: the admin is
+    whoever ADMIN_EMAIL names, so the test points it at this account's address
+    for its own duration.
     """
     email = unique_email(label)
     await register_verified_account(async_client, email, PASSWORD)
@@ -99,6 +104,8 @@ async def make_account(
         user = await db.scalar(select(User).where(User.email == email))
         if role == "superuser":
             user.superuser_granted_at = datetime.now(timezone.utc)
+            for permission in (Permission.HUNTER,) if permissions is None else permissions:
+                setattr(user, PERMISSION_COLUMNS[Permission(permission)], True)
         await db.commit()
         user_id = user.id
     if role == "admin":

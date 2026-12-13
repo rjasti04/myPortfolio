@@ -761,7 +761,19 @@ export function createWizard(panel, ctx) {
 
   // --- 5. budget and dollar limits -------------------------------------------------------
 
+  /** Research access (ADR-037): limits, budgets and risk are the admin's, so
+   *  those steps say so and move on, with no edit control. */
+  function researchStep(body, actions, text) {
+    body.appendChild(message(text, "info"));
+    const next = button("Continue", { variant: "primary", iconName: "chevron-right" });
+    next.addEventListener("click", () => go(state.step + 1));
+    actions.append(backButton(), next);
+  }
+
   function renderLimits(body, actions, slot) {
+    if (ctx.research?.()) {
+      return researchStep(body, actions, "The site owner sets this deployment's dollar limits and risk budget.");
+    }
     const dep = state.deployment;
     const stored = dep.limits || {};
     const context = el("div", "quant-context");
@@ -886,6 +898,9 @@ export function createWizard(panel, ctx) {
   }
 
   function renderRisk(body, actions, slot) {
+    if (ctx.research?.()) {
+      return researchStep(body, actions, "The site owner sets this deployment's risk thresholds; the defaults apply until then.");
+    }
     const risk = state.deployment.risk || {};
     body.appendChild(
       el(
@@ -1342,8 +1357,15 @@ export function createWizard(panel, ctx) {
     activate.addEventListener("click", () => act(activate, "activate", true));
     const open = button("Open in Deployments", { iconName: "layer-group" });
     open.addEventListener("click", () => ctx.openDeployment?.(deploymentId()));
-    actions.append(backButton(), shadow, activate, open);
-    launch = { shadow, activate };
+    if (ctx.research?.()) {
+      // Shadow is research; activating on paper is the admin's (ADR-037).
+      body.appendChild(message("Activating on paper stays with the site owner.", "info"));
+      actions.append(backButton(), shadow, open);
+      launch = { shadow };
+    } else {
+      actions.append(backButton(), shadow, activate, open);
+      launch = { shadow, activate };
+    }
     gateLaunch();
   }
 

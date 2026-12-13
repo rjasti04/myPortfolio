@@ -2,8 +2,17 @@
 
 How Quant's six strategy templates turn market data into target weights, with
 worked examples, and how to configure, validate and run them. Quant is the
-admin-only research and paper-trading desk ([ADR-035](ADR.md)). This guide is
-for the owner using it. The code reference is
+admin's research and paper-trading desk ([ADR-035](ADR.md)). This guide is
+for the owner using it. A superuser the admin grants **Quant** gets research
+access to the same, single workspace ([ADR-037](ADR.md)): every read, and
+building, editing, pre-registering, backtesting and shadowing deployments,
+including the single-use holdout run, each audited under their own id. The
+trading controls stay the admin's: step-up, activate, pause, stop, resuming a
+paused deployment, every limit, risk threshold and budget, the kill switch and
+acknowledging an alert. For a research-access account the page shows a
+"Research access" notice and draws none of those controls; in the New wizard
+the budget, limits and risk steps show a notice instead, and launch offers
+shadow only. The code reference is
 [`BACKEND.md`](BACKEND.md#quant_worker), the HTTP contract is
 [`API.md`](API.md#quant-), and the operator runbook is
 [`OPERATIONS.md`](OPERATIONS.md#run-quant-paper-trading).
@@ -492,7 +501,7 @@ post-2011 evidence for it is thin.
 ## Configuring a deployment
 
 The `/quant.html` page drives every step below. The same calls are available on
-`/api/quant` (admin only, `QUANT_ENABLED` on).
+`/api/quant` (the admin, or a Quant superuser for research; `QUANT_ENABLED` on).
 
 ### 1. Create it
 
@@ -637,6 +646,8 @@ what the backtest measured.
 1. **`POST …/shadow`** needs a pre-registration and a succeeded backtest of
    the current `config_hash` on a passed snapshot. It re-runs the book daily
    and never touches the broker.
+   Shadowing a `paused` deployment resumes it, which is the admin's alone; a
+   research-access superuser gets 403 and the page does not offer it.
 2. **`POST …/activate`** (always needs a step-up) moves the deployment to
    paper. It also needs:
    - `QUANT_PAPER_TRADING_ENABLED` on for both the API and the worker;

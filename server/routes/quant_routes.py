@@ -3,8 +3,18 @@ intent §14; spec "PR 3 contract").
 
 One router, two router-level guards in this order: `quant_enabled`, so the
 whole surface answers 404 while `QUANT_ENABLED` is off (R43) before any auth is
-consulted, then `require_admin` (R42), so a route added later cannot ship
-without it. The role is read from the live row on every request (ADR-026).
+consulted, then `require_quant` - the admin, or a superuser granted the Quant
+permission (ADR-037, amending R42) - so a route added later cannot ship without
+it. The role and the permission are read from the live row on every request
+(ADR-026).
+
+A Quant superuser gets research access to the owner's one shared workspace:
+every read, plus creating and editing deployments, preregistration, shadow,
+backtests and the holdout run, each recorded under their own id. Every
+trading control keeps a route-level `require_admin` on top: step-up,
+activate (its step-up gate is `require_admin`), pause, stop, the deployment
+and account limits, risk thresholds, budgets, the kill switch and alert
+acknowledgement. A route added later that can move money must take it too.
 
 Step-up (R44, A7): `/activate` always spends a grant (the dependency form,
 gated on `require_admin`, R45); the conditional ones - raising a limit or a
@@ -23,7 +33,8 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import get_current_session_jti, require_admin
+from server.auth.dependencies import get_current_session_jti, require_admin, require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.quant import (
@@ -81,7 +92,11 @@ async def quant_enabled() -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found")
 
 
-router = APIRouter(prefix="/quant", tags=["Quant"], dependencies=[Depends(quant_enabled), Depends(require_admin)])
+# Cached by `require_permission`, so the router-level guard and a research
+# route's `user` parameter are one dependency, resolved once per request.
+require_quant = require_permission(Permission.QUANT)
+
+router = APIRouter(prefix="/quant", tags=["Quant"], dependencies=[Depends(quant_enabled), Depends(require_quant)])
 
 
 # --- step-up, catalog, presets, tickers ---------------------------------------------------------
@@ -139,7 +154,7 @@ async def list_deployments(db: AsyncSession = Depends(get_db)):
 
 @router.post("/deployments", response_model=DeploymentOut, status_code=status.HTTP_201_CREATED)
 async def create_deployment(
-    data: DeploymentCreate, request: Request, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    data: DeploymentCreate, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await deployments.create(db, user, data, request)
 
@@ -151,7 +166,7 @@ async def get_deployment(deployment_id: UUID, db: AsyncSession = Depends(get_db)
 
 @router.patch("/deployments/{deployment_id}", response_model=DeploymentOut)
 async def patch_deployment(
-    deployment_id: UUID, data: DeploymentPatch, request: Request, user: User = Depends(require_admin),
+    deployment_id: UUID, data: DeploymentPatch, request: Request, user: User = Depends(require_quant),
     db: AsyncSession = Depends(get_db),
 ):
     return await deployments.patch(db, user, deployment_id, data, request)
@@ -159,7 +174,7 @@ async def patch_deployment(
 
 @router.put("/deployments/{deployment_id}/preregistration", response_model=DeploymentOut)
 async def put_preregistration(
-    deployment_id: UUID, data: PreregistrationIn, request: Request, user: User = Depends(require_admin),
+    deployment_id: UUID, data: PreregistrationIn, request: Request, user: User = Depends(require_quant),
     db: AsyncSession = Depends(get_db),
 ):
     return await deployments.preregister(db, user, deployment_id, data, request)
@@ -185,7 +200,7 @@ async def put_deployment_risk(
 
 @router.post("/deployments/{deployment_id}/shadow", response_model=DeploymentOut)
 async def shadow_deployment(
-    deployment_id: UUID, request: Request, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    deployment_id: UUID, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await deployments.shadow(db, user, deployment_id, request)
 
@@ -276,7 +291,7 @@ async def set_kill_switch(
 
 @router.post("/backtests", response_model=JobsOut, status_code=status.HTTP_202_ACCEPTED)
 async def request_backtests(
-    data: BacktestRequest, request: Request, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    data: BacktestRequest, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await research.enqueue_backtests(db, user, data, request)
 
@@ -297,7 +312,7 @@ async def get_backtest(run_id: UUID, db: AsyncSession = Depends(get_db)):
 
 @router.post("/backtests/{run_id}/holdout", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
 async def request_holdout(
-    run_id: UUID, request: Request, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    run_id: UUID, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await research.enqueue_holdout(db, user, run_id, request)
 

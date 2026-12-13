@@ -3,9 +3,13 @@
  *
  * Asks `/auth/me` before requesting or showing anything. A signed-out visitor
  * gets the sign-in state and a signed-in user the denied state; only the admin
- * and superusers get the dashboard, and each tab is built for the roles that
- * may see it. The server enforces the same rule on every admin route - this
- * is the presentation of that boundary, not the boundary itself.
+ * and superusers get past it, and each tab is built for the permissions that
+ * may see it (ADR-037, js/permissions.js): Overview for owner analytics or the
+ * client error report, Visitors for visitor IP activity, the rest for the
+ * admin alone. A superuser holding none of those three gets a short "nothing
+ * here" state linking to the pages they do hold. The server enforces the same
+ * rule on every admin route - this is the presentation of that boundary, not
+ * the boundary itself.
  *
  * The page wears a copy of the SPA header (see admin.html), driven by the same
  * modules: theme, theme customiser and the header controls from navigation.js.
@@ -34,6 +38,7 @@ import { createInbox } from "./admin-inbox.js";
 import { createTheme } from "./admin-theme.js";
 import { createLogs } from "./admin-logs.js";
 import { el, icon } from "./admin-ui.js";
+import { ADMIN_PAGE_PERMISSIONS, holds, holdsAny } from "./permissions.js";
 import { createDateRangePicker, formatRangeLabel } from "./date-range-picker.js";
 
 const TABS = ["overview", "visitors", "users", "inbox", "theme", "logs"];
@@ -46,6 +51,8 @@ const WINDOWED_TABS = new Set(["overview", "visitors"]);
 let booted = false;
 let gateSeq = 0;
 let role = null;
+// The gated account: its role and permissions decide every tab and link.
+let account = null;
 let activeTab = "overview";
 let days = 30;
 let customRange = null;
@@ -87,6 +94,10 @@ function getTabs() {
         // that tab is shown to; for anyone else it stays a plain figure.
         canOpenVisitors: () => Boolean(role) && allowedTabs().includes("visitors"),
         onOpenVisitors: () => selectTab("visitors", { focus: true }),
+        // Only the panels this account holds are requested at all: the four
+        // aggregates with owner analytics, the errors with the error report.
+        includePanel: (key) =>
+          holds(account, key === "errors" ? "client_errors" : "owner_analytics"),
       }),
       visitors: createVisitors($("admin-panel-visitors"), { onDenied }),
       users: createUsers($("admin-panel-users"), { onDenied }),
@@ -119,13 +130,17 @@ function clearPrivateContent() {
     loadedAt[name] = null;
   }
   role = null;
+  account = null;
   showUpdated();
   const badge = $("admin-role-badge");
   if (badge) badge.replaceChildren();
   const who = $("admin-who");
   if (who) who.textContent = "";
-  const quant = $("nav-menu-quant");
-  if (quant) quant.hidden = true;
+  for (const id of ["nav-menu-quant", "nav-menu-hunter"]) {
+    const link = $(id);
+    if (link) link.hidden = true;
+  }
+  $("admin-state-empty-links")?.replaceChildren();
 }
 
 // --- Account menu -----------------------------------------------------------
@@ -187,10 +202,8 @@ function renderAccountMenu(user) {
   logout.type = "button";
   logout.id = "nav-logout-btn";
   logout.append(icon("right-from-bracket"), " Logout");
-  // Hunter is staff-only (its router requires a superuser): the link is
-  // offered only to the roles that can use it, as hunter.html's own menu does.
-  // Quant is the admin's alone (R55).
-  const staff = user.role === "admin" || user.role === "superuser";
+  // Hunter and Quant are each offered only to an account holding that
+  // permission (ADR-037), as hunter.html's and quant.html's own menus do.
   const quantLink = el("a", "nav-dropdown-item");
   quantLink.id = "nav-quant-btn";
   quantLink.href = "/quant.html";
@@ -198,8 +211,8 @@ function renderAccountMenu(user) {
   dropdownContainer.append(
     head,
     adminLink,
-    ...(staff ? [hunterLink] : []),
-    ...(user.role === "admin" ? [quantLink] : []),
+    ...(holds(user, "hunter") ? [hunterLink] : []),
+    ...(holds(user, "quant") ? [quantLink] : []),
     home,
     logout
   );
@@ -268,13 +281,24 @@ function renderAccountMenu(user) {
 // --- Tabs and the reporting window ------------------------------------------
 
 function allowedTabs() {
-  return role === "admin" ? TABS : TABS.filter((name) => !ADMIN_ONLY_TABS.has(name));
+  if (!role) return [];
+  if (role === "admin") return TABS;
+  return TABS.filter((name) => {
+    if (ADMIN_ONLY_TABS.has(name)) return false;
+    if (name === "overview") return holdsAny(account, ["owner_analytics", "client_errors"]);
+    return holds(account, "visitor_ips");
+  });
+}
+
+/** The first tab this account may open: Visitors for an IP-only superuser. */
+function firstTab() {
+  return allowedTabs()[0] || "overview";
 }
 
 function tabFromHash() {
   // `#logs?service=httpd` names the tab before the `?`; the rest is the tab's own.
   const name = window.location.hash.replace(/^#/, "").split("?")[0];
-  return allowedTabs().includes(name) ? name : "overview";
+  return allowedTabs().includes(name) ? name : firstTab();
 }
 
 function showUpdated() {
@@ -313,7 +337,7 @@ function loadTab(name, { force = false } = {}) {
 }
 
 function selectTab(name, { focus = false, updateHash = true } = {}) {
-  if (!allowedTabs().includes(name)) name = "overview";
+  if (!allowedTabs().includes(name)) name = firstTab();
   activeTab = name;
   for (const tabName of TABS) {
     const button = $(`admin-tab-${tabName}`);
@@ -453,6 +477,7 @@ function bindRefresh() {
 
 function applyRole(user) {
   role = user.role;
+  account = user;
   const badge = $("admin-role-badge");
   badge.className = `admin-badge admin-badge--${role}`;
   badge.replaceChildren(
@@ -460,15 +485,34 @@ function applyRole(user) {
     el("span", "", role === "admin" ? "Admin" : "Superuser")
   );
   $("admin-who").textContent = `Signed in as ${user.username || user.email}`;
-  // Quant is admin-only (its router requires the admin, R55): the staff nav
-  // a superuser shares keeps its link hidden for every other role (R84).
+  // Hunter and Quant each show for an account holding that permission.
   const quant = $("nav-menu-quant");
-  if (quant) quant.hidden = role !== "admin";
+  if (quant) quant.hidden = !holds(user, "quant");
+  const hunter = $("nav-menu-hunter");
+  if (hunter) hunter.hidden = !holds(user, "hunter");
   for (const name of TABS) {
     $(`admin-tab-${name}`).hidden = !allowedTabs().includes(name);
   }
   // A tab list of one is noise.
   $("admin-tabs").hidden = allowedTabs().length < 2;
+}
+
+/** A superuser whose access is all elsewhere: say so, and link to it. */
+function showNothingHere(user) {
+  const links = $("admin-state-empty-links");
+  const items = [];
+  if (holds(user, "hunter")) items.push(["/hunter.html", "briefcase", "Open Hunter"]);
+  if (holds(user, "quant")) items.push(["/quant.html", "scale-balanced", "Open Quant"]);
+  items.push(["/", "home", "Back to portfolio"]);
+  links?.replaceChildren(
+    ...items.map(([href, glyph, text], index) => {
+      const link = el("a", index === 0 ? "btn" : "btn btn-outline");
+      link.href = href;
+      link.append(icon(glyph), el("span", "", text));
+      return link;
+    })
+  );
+  showState("admin-state-empty");
 }
 
 export async function initAdminPage() {
@@ -509,6 +553,10 @@ export async function initAdminPage() {
   }
 
   applyRole(user);
+  if (user.role !== "admin" && !holdsAny(user, ADMIN_PAGE_PERMISSIONS)) {
+    showNothingHere(user);
+    return;
+  }
   showState("admin-state-content");
   await selectTab(tabFromHash(), { updateHash: false });
 }

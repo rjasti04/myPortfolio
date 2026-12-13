@@ -54,17 +54,17 @@
         </div>
         <!-- The staff pages' own navigation, not the portfolio's sections:
              this page, Hunter, Quant and the way back to the site. Quant is
-             the admin's alone (ADR-035, R84): hidden here, and js/admin.js
-             reveals it for that role and no other, so a superuser sharing
-             this nav never sees it. hunter.html and quant.html carry the
-             same four. -->
+             open to the admin and to superusers granted it (ADR-037), as is
+             Hunter: both ship hidden here, and js/admin.js reveals each for an
+             account holding that permission and no other. hunter.html and
+             quant.html carry the same four. -->
         <div class="nav-menu-links">
           <a href="/admin" class="active" aria-current="page">
             <i class="fas fa-chart-line nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Dashboard</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
-          <a href="/hunter">
+          <a href="/hunter" id="nav-menu-hunter" hidden>
             <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Hunter</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
@@ -300,6 +300,17 @@
           <h1 class="admin-state-title">No access</h1>
           <p class="admin-state-text">This account doesn't have admin access. Only the site owner can grant it.</p>
           <a href="/" class="btn">Back to portfolio</a>
+        </div>
+      </div>
+
+      <!-- A superuser whose access is all on other pages (Hunter, Quant):
+           js/admin.js adds a link to each one the account holds. -->
+      <div class="admin-state" id="admin-state-empty" hidden>
+        <div class="admin-state-card">
+          <span class="admin-state-icon" aria-hidden="true"><i class="fas fa-circle-info"></i></span>
+          <h1 class="admin-state-title">Nothing on this page for your account</h1>
+          <p class="admin-state-text">Your access is on other staff pages.</p>
+          <div class="admin-state-links" id="admin-state-empty-links"></div>
         </div>
       </div>
 

@@ -604,7 +604,7 @@ async def test_a_paused_or_suspended_user_is_not_polled_for(async_client, state)
         else:
             from server.models.user import User
 
-            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None))
+            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None, perm_hunter=False))
         await db.commit()
     vendor = Vendor()
     vendor.routes[f"/v1/boards/{tok}/jobs"] = gh([gh_job(601)])

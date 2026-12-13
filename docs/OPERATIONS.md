@@ -757,7 +757,7 @@ changed: stop approving that vendor's applications until it is fixed.
 | :--- | :--- | :--- |
 | `auto_anomaly` | Three moves in a row out of `submitting`, by the worker or the system (the broker's `submitted`, the reaper's own), with a reason in `adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`, `confirmation_missing`, `captcha_present`, `login_wall` or `portal_login_failed` (a success, or a move with any other reason, such as the worker's `attempts_exhausted` or the reaper's `lease_expired`, resets the run), or any move to `submit_uncertain`. The autopilot's anomaly sweep logs `hunter_auto_paused` (`reason=auto_anomaly` for a run, `reason=submit_uncertain` for a worker's move); a pause the reaper makes logs no such line, and leaves only the `lease_expired` event and the `hunter.worker.submit_uncertain` audit row | The user: `POST /api/hunter/automation/resume` behind a step-up. The autopilot then approves nothing until the user has approved three applications by hand (`warmup_remaining` is 3) |
 | `user` | The user's own Pause | The user's Resume |
-| `account_inactive` | The account lifecycle: soft-deleted, or superuser revoked | A regrant of the role. The user cannot resume it (409 `paused`) |
+| `account_inactive` | The account lifecycle: soft-deleted, the Hunter permission removed (ADR-037), or the `reconcile` CLI below | Granting Hunter again. The user cannot resume it (409 `paused`) |
 
 Only outcomes after the user's last resume count, so a resume is not undone by
 the run that caused the pause. Find the cause in the user's recent
@@ -1821,6 +1821,44 @@ filter does nothing.
 The header aliases were written from the files' published documentation, so
 check a real download with `--dry-run` first; a drifted layout fails as
 `unknown_layout` rather than loading zeros.
+
+### Reconcile Hunter after the permissions migration
+
+Revision `e8f9a0b1c2d3` (ADR-037) clears every superuser grant that predates the
+per-area permissions, with an audit row each. It does not touch Hunter: an
+account it demoted may still hold an unpaused profile, `scheduled` applications
+or a mail connection. Every Hunter route, background job and broker call already
+refuses such an account, but its Gmail grant stays live at Google until the
+lifecycle revokes it. Run this **once, after the deploy that applies
+`e8f9a0b1c2d3`**; it is not a start-up task on purpose, because under a
+mistyped `ADMIN_EMAIL` a sweep would pause the owner's own profile.
+
+1. On the API host, with the API's environment (its `.env` and virtualenv, from
+   the repo root), and `ADMIN_EMAIL` set as in production:
+
+   ```bash
+   python -m server.services.hunter.lifecycle reconcile --dry-run
+   python -m server.services.hunter.lifecycle reconcile
+   ```
+
+   It selects every account not at `ADMIN_EMAIL` (verified or not, so a run can
+   never touch the owner) whose stored `perm_hunter` is false and that still has
+   an unpaused Hunter profile, a `scheduled` application or a mail connection,
+   and runs the account lifecycle on each: profile paused (`account_inactive`),
+   nothing left `scheduled`, the Gmail grant revoked at Google and the mail
+   token deleted. It prints one account id per line - never an address - and
+   `total: N`; `--dry-run` lists the same accounts and acts on none.
+2. Exit **0** after the listing; exit **3** (`admin_email_unset`) when
+   `ADMIN_EMAIL` is empty - the kill switch is on, so it acts on nothing and
+   reads nothing; exit **2** is a usage error.
+3. It is idempotent: a second run should print `total: 0`. An account it lists
+   again had a step fail the first time (the log has a
+   `hunter_lifecycle_failed` line naming the step); re-run it.
+
+A code rollback without a downgrade reads safely against this schema, but the
+previous release's grant route fails on the CHECK
+`ck_users_superuser_permissions` until the code rolls forward, and a downgrade
+does not restore the cleared grants.
 
 ### Add a reviewed consent text
 

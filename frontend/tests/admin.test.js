@@ -17,6 +17,9 @@ const REPORTS = {
 };
 const IP_PAGE = { window_days: 30, total_events: 0, total_ips: 0, offset: 0, limit: 25, sort: 'last_seen', items: [] };
 const USER_PAGE = { items: [], total: 0, offset: 0, limit: 50 };
+const ALL = ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter', 'quant'];
+// What /auth/me reports by role, unless a test names the permissions (ADR-037).
+const PERMISSIONS = { admin: ALL, superuser: ['owner_analytics', 'client_errors', 'visitor_ips'], user: [] };
 
 describe('Admin page', () => {
   let dom;
@@ -29,9 +32,9 @@ describe('Admin page', () => {
   const $ = (id) => document.getElementById(id);
   const visible = (id) => !$(id).hidden;
 
-  const staff = (role, overrides = {}) => (url) => {
+  const staff = (role, overrides = {}, permissions = PERMISSIONS[role] || []) => (url) => {
     const path = url.pathname;
-    if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role });
+    if (path.endsWith('/auth/me')) return ok({ username: 'owner', email: 'owner@example.com', role, permissions });
     if (path.endsWith('/auth/logout')) return ok({});
     if (overrides[path]) return overrides[path](url);
     const report = Object.keys(REPORTS).find((key) => path.endsWith(`/admin/analytics/${key}`));
@@ -233,9 +236,10 @@ describe('Admin page', () => {
     localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
     respond = staff('superuser');
     await initAdminPage();
-    assert.equal($('nav-menu-quant').hidden, true, 'a superuser sees no way in');
+    assert.equal($('nav-menu-quant').hidden, true, 'a superuser without Quant sees no way in');
     assert.equal(document.getElementById('nav-quant-btn'), null);
-    assert.ok($('nav-hunter-btn'), 'while Hunter stays offered to staff');
+    assert.equal(document.getElementById('nav-hunter-btn'), null, 'nor Hunter, without that permission');
+    assert.equal($('nav-menu-hunter').hidden, true);
 
     localStorage.setItem(ACCESS_TOKEN_KEY, 'user-token');
     respond = staff('user');
@@ -251,6 +255,101 @@ describe('Admin page', () => {
     await initAdminPage();
     assert.equal($('nav-menu-quant').hidden, true, 'and none once signed out');
     assert.equal(paths().some((path) => path.includes('/quant')), false, 'the admin page asks Quant nothing');
+  });
+
+  /* R21 (.claude/specs/2026-12-12-superuser-permissions.md): a superuser's tabs,
+     panels and links follow the permissions /auth/me names, and no panel the
+     account lacks is requested at all. */
+  const AGGREGATES = ['overview', 'funnel', 'locations', 'llm'];
+  const analytics = () => paths().filter((path) => path.includes('/admin/analytics/')).map((path) => path.split('/').at(-1));
+
+  it('gives a client-error-only superuser the Overview with the errors panel alone (R21)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser', { '/api/admin/analytics/errors': () => ok({ total: 0, groups: [] }) }, ['client_errors']);
+    dom.window.history.replaceState(null, '', '/admin#visitors');
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-state-content'), true);
+    assert.equal(visible('admin-tab-overview'), true);
+    assert.equal(visible('admin-tab-visitors'), false, 'Visitors needs visitor IP activity');
+    assert.equal(visible('admin-tabs'), false, 'a tab list of one is hidden');
+    assert.deepEqual(analytics(), ['errors'], 'no aggregate panel is requested');
+    const titles = [...$('admin-panel-overview').querySelectorAll('.admin-card-title')].map((node) => node.textContent);
+    assert.deepEqual(titles, ['Client errors']);
+    assert.equal(paths().some((path) => path.endsWith('/ip-activity')), false);
+  });
+
+  it('gives an owner-analytics-only superuser the four aggregates and no errors panel (R21)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser', {}, ['owner_analytics']);
+
+    await initAdminPage();
+    await settle();
+
+    assert.deepEqual(analytics().sort(), [...AGGREGATES].sort());
+    assert.equal(visible('admin-tab-visitors'), false);
+    assert.doesNotMatch($('admin-panel-overview').textContent, /Client errors/);
+    const tile = [...$('admin-panel-overview').querySelectorAll('.admin-kpi')]
+      .find((node) => node.querySelector('.admin-kpi-label').textContent === 'Distinct IPs');
+    assert.notEqual(tile.tagName, 'BUTTON', 'no drill-down to a tab this account lacks');
+  });
+
+  it('gives a visitor-IP-only superuser the Visitors tab alone, and no analytics request (R21)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser', {}, ['visitor_ips']);
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-tab-overview'), false);
+    assert.equal(visible('admin-tab-visitors'), true);
+    assert.equal(visible('admin-panel-visitors'), true, 'it opens on the one tab it has');
+    assert.deepEqual(analytics(), ['ip-activity']);
+    assert.equal(paths().filter((path) => path.endsWith('/ip-activity')).length, 1);
+  });
+
+  it('shows a Hunter-and-Quant superuser "nothing on this page", linking to both (R21)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser', {}, ['hunter', 'quant']);
+
+    await initAdminPage();
+    await settle();
+
+    assert.equal(visible('admin-state-empty'), true);
+    assert.equal(visible('admin-state-content'), false);
+    assert.equal(visible('admin-state-denied'), false);
+    assert.match($('admin-state-empty').textContent, /Nothing on this page for your account/);
+    const links = [...$('admin-state-empty-links').querySelectorAll('a')].map((link) => link.getAttribute('href'));
+    assert.deepEqual(links, ['/hunter.html', '/quant.html', '/']);
+    assert.deepEqual(paths(), ['/api/auth/me'], 'nothing else is requested');
+    assert.equal($('nav-menu-hunter').hidden, false);
+    assert.equal($('nav-menu-quant').hidden, false);
+    assert.ok($('nav-hunter-btn'));
+    assert.ok($('nav-quant-btn'));
+  });
+
+  it('links only what a single-permission superuser holds (R21)', async () => {
+    localStorage.setItem(ACCESS_TOKEN_KEY, 'superuser-token');
+    respond = staff('superuser', {}, ['quant']);
+    await initAdminPage();
+    assert.deepEqual(
+      [...$('admin-state-empty-links').querySelectorAll('a')].map((link) => link.getAttribute('href')),
+      ['/quant.html', '/']
+    );
+    assert.equal($('nav-menu-hunter').hidden, true);
+    assert.equal(document.getElementById('nav-hunter-btn'), null);
+
+    respond = staff('superuser', {}, ['hunter', 'owner_analytics']);
+    await initAdminPage();
+    await settle();
+    assert.equal(visible('admin-state-content'), true);
+    assert.equal($('nav-menu-hunter').hidden, false);
+    assert.equal($('nav-menu-quant').hidden, true);
+    assert.ok($('nav-hunter-btn'));
+    assert.equal(document.getElementById('nav-quant-btn'), null);
+    assert.equal(visible('admin-state-empty'), false);
   });
 
   it('keeps the Theme tab from a superuser, even by address, and asks for no theme route (R10)', async () => {
@@ -540,9 +639,10 @@ describe('Admin page', () => {
         assert.equal(link.dataset.target, undefined, 'nothing routes in place on /admin');
       }
       assert.equal(admin.querySelector('#nav-menu a[href^="/#"]'), null, 'no portfolio section links');
-      // Quant is in the nav a superuser shares, so it ships hidden until the gate names the admin (R84).
+      // Hunter and Quant ship hidden until the gate names an account holding each (R21).
       assert.equal(admin.querySelectorAll('#nav-menu a[href^="/quant"]').length, 1);
       assert.equal(admin.getElementById('nav-menu-quant').hasAttribute('hidden'), true);
+      assert.equal(admin.getElementById('nav-menu-hunter').hasAttribute('hidden'), true);
       assert.equal(admin.getElementById('admin-quant-link'), null, 'no Quant button in the hero (R55)');
     });
 

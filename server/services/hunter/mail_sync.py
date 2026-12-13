@@ -43,7 +43,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import resolve_role
+from server.auth.dependencies import has_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.models.hunter import (
     HunterApplication,
@@ -687,7 +688,7 @@ async def sync_connection(db: AsyncSession, connection: HunterMailConnection, us
 
 
 async def sync_all(db: AsyncSession) -> int:
-    """Every active, polled mailbox whose owner is still staff and not paused."""
+    """Every active, polled mailbox whose owner still holds Hunter and is not paused."""
     rows = (
         await db.execute(
             select(HunterMailConnection, User, HunterProfile)
@@ -705,7 +706,7 @@ async def sync_all(db: AsyncSession) -> int:
     # attribute cannot be lazy-loaded on an async session, so each pass reloads.
     due = [
         (connection.id, user.id) for connection, user, profile in rows
-        if resolve_role(user) in ("admin", "superuser") and (profile is None or profile.paused_at is None)
+        if has_permission(user, Permission.HUNTER) and (profile is None or profile.paused_at is None)
     ]
     total = 0
     for connection_id, user_id in due:
@@ -767,7 +768,7 @@ async def poll_inbound(session_factory: Callable) -> int:
                 async with session_factory() as db:
                     for recipient in receipt.get("recipients") or []:
                         # The same owners `sync_all` polls for: active, not
-                        # deleted, still staff and not paused - so a lifecycle
+                        # deleted, still holding Hunter and not paused - so a lifecycle
                         # hook that failed cannot leave an alias working.
                         row = (
                             await db.execute(
@@ -782,7 +783,7 @@ async def poll_inbound(session_factory: Callable) -> int:
                                 )
                             )
                         ).first()
-                        if row is None or resolve_role(row[1]) not in ("admin", "superuser"):
+                        if row is None or not has_permission(row[1], Permission.HUNTER):
                             continue
                         if row[2] is not None and row[2].paused_at is not None:
                             continue

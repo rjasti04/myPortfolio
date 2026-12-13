@@ -5,8 +5,10 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from server.auth import dependencies as auth_dependencies
+from server.auth.permissions import PERMISSION_COLUMNS, Permission
 from server.db.database import get_db
 from server.main import app
 from server.models.audit_event import AuditEvent
@@ -20,16 +22,18 @@ from tests.backend.helpers import register_verified_account
 ADMIN_EMAIL = "admin-management@example.com"
 PASSWORD = "Str0ngPassw0rd!"
 
-# The only /admin routes a superuser may call. Every other /admin route is
-# admin-only, so a new route is treated as admin-only until it is listed here.
-SUPERUSER_ROUTES = {
-    "/api/admin/analytics/overview",
-    "/api/admin/analytics/funnel",
-    "/api/admin/analytics/locations",
-    "/api/admin/analytics/llm",
-    "/api/admin/analytics/ip-activity",
-    "/api/admin/analytics/errors",
+# The only /admin routes a superuser may call, each with the one permission
+# that opens it (ADR-037). Every other /admin route is admin-only, so a new
+# route is treated as admin-only until it is listed here.
+ROUTE_PERMISSIONS = {
+    "/api/admin/analytics/overview": Permission.OWNER_ANALYTICS,
+    "/api/admin/analytics/funnel": Permission.OWNER_ANALYTICS,
+    "/api/admin/analytics/locations": Permission.OWNER_ANALYTICS,
+    "/api/admin/analytics/llm": Permission.OWNER_ANALYTICS,
+    "/api/admin/analytics/ip-activity": Permission.VISITOR_IPS,
+    "/api/admin/analytics/errors": Permission.CLIENT_ERRORS,
 }
+ALL_PERMISSIONS = [p.value for p in Permission]
 
 
 @pytest.fixture
@@ -69,8 +73,15 @@ async def _update_user(email, **fields):
         await generator.aclose()
 
 
-async def _grant_role(email):
-    return await _update_user(email, superuser_granted_at=datetime.now(timezone.utc))
+async def _grant_role(email, *permissions):
+    """A superuser grant with `permissions` (Owner analytics by default): the
+    CHECK refuses a grant that holds none."""
+    held = set(permissions or (Permission.OWNER_ANALYTICS,))
+    return await _update_user(
+        email,
+        superuser_granted_at=datetime.now(timezone.utc),
+        **{column: permission in held for permission, column in PERMISSION_COLUMNS.items()},
+    )
 
 
 def _parse(value):
@@ -100,32 +111,46 @@ def _admin_routes():
 
 @pytest.mark.asyncio
 async def test_every_admin_route_enforces_the_access_matrix(async_client, admin_configured):
+    """R6: every /admin route x anonymous 401, user 403, admin past the gate, and
+    each single-permission superuser 2xx exactly on the routes its permission
+    opens, 403 everywhere else."""
     routes = sorted(_admin_routes())
     assert len(routes) >= 7, routes
+    assert set(ROUTE_PERMISSIONS) <= {path for _, path in routes}
 
     user_headers = await _login(async_client, _unique("matrix-user"))
-    superuser_email = _unique("matrix-superuser")
-    superuser_headers = await _login(async_client, superuser_email)
-    await _grant_role(superuser_email)
+    superusers = {}
+    for permission in Permission:
+        email = _unique(f"matrix-{permission.value.replace('_', '-')}")
+        superusers[permission] = await _login(async_client, email)
+        await _grant_role(email, permission)
     admin_headers = await _admin_headers(async_client)
 
     for method, path in routes:
         url = path.replace("{user_id}", str(uuid.uuid4()))
-        body = {"json": {"enabled": True}} if method in {"PATCH", "PUT", "POST"} else {}
+        body = {"json": {"permissions": []}} if method in {"PATCH", "PUT", "POST"} else {}
 
         async def call(headers=None, method=method, url=url, body=body):
             return await async_client.request(method, url, headers=headers or {}, **body)
 
         assert (await call()).status_code == 401, (method, path, "anonymous")
         assert (await call(user_headers)).status_code == 403, (method, path, "user")
-        expected_superuser = 403 if path not in SUPERUSER_ROUTES else 200
-        assert (await call(superuser_headers)).status_code == expected_superuser, (
-            method,
-            path,
-            "superuser",
-        )
+        for permission, headers in superusers.items():
+            response = await call(headers)
+            if ROUTE_PERMISSIONS.get(path) is permission:
+                assert 200 <= response.status_code < 300, (method, path, permission, response.text)
+            else:
+                assert response.status_code == 403, (method, path, permission)
+                assert response.json() == {"detail": "Not permitted."}
         # The admin passes the gate; an unknown user id is a 404, not a denial.
         assert (await call(admin_headers)).status_code not in {401, 403}, (method, path, "admin")
+
+
+def test_the_old_superuser_route_is_gone():
+    """R13."""
+    paths = app.openapi()["paths"]
+    assert not any(path.endswith("/superuser") for path in paths)
+    assert "put" in paths["/api/admin/users/{user_id}/permissions"]
 
 
 async def _exists(email):
@@ -144,10 +169,13 @@ async def _admin_headers(async_client):
 async def test_superuser_can_read_analytics_but_not_accounts(async_client, admin_configured):
     email = _unique("delegated")
     headers = await _login(async_client, email)
-    await _grant_role(email)
+
+    await _grant_role(email, Permission.VISITOR_IPS, Permission.OWNER_ANALYTICS)
 
     me = await async_client.get("/api/auth/me", headers=headers)
     assert me.json()["role"] == "superuser"
+    # R14: canonical order, whatever order they were granted in.
+    assert me.json()["permissions"] == ["owner_analytics", "visitor_ips"]
     assert (await async_client.get("/api/admin/analytics/overview", headers=headers)).status_code == 200
     assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 200
     assert (await async_client.get("/api/admin/users", headers=headers)).status_code == 403
@@ -157,14 +185,16 @@ async def test_superuser_can_read_analytics_but_not_accounts(async_client, admin
 async def test_an_empty_admin_email_switches_superusers_off_too(async_client, monkeypatch):
     email = _unique("switched-off")
     headers = await _login(async_client, email)
-    await _grant_role(email)
+    await _grant_role(email, Permission.OWNER_ANALYTICS, Permission.VISITOR_IPS)
     # The configured admin's own token, issued while it was the admin.
     monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", ADMIN_EMAIL)
     owner = await _admin_headers(async_client)
     assert (await async_client.get("/api/admin/contact", headers=owner)).status_code == 200
     monkeypatch.setattr(auth_dependencies, "ADMIN_EMAIL", "")
 
-    assert (await async_client.get("/api/auth/me", headers=headers)).json()["role"] == "user"
+    me = (await async_client.get("/api/auth/me", headers=headers)).json()
+    assert me["role"] == "user" and me["permissions"] == []
+    assert (await async_client.get("/api/auth/me", headers=owner)).json()["permissions"] == []
     assert (await async_client.get("/api/admin/analytics/overview", headers=headers)).status_code == 403
     assert (await async_client.get("/api/admin/analytics/ip-activity", headers=headers)).status_code == 403
     # The contact inbox (third parties' messages) fails closed for both: with
@@ -261,6 +291,27 @@ async def test_user_list_filters_by_status_and_role(async_client, admin_configur
     assert set(await matching("role=superuser")) == {emails["superuser"]}
     assert set(await matching("role=user")) == set(emails.values()) - {emails["superuser"]}
     assert set(await matching("role=admin")) == set()
+    # R10: each item's permissions, and the permission filter.
+    assert {email: everyone[email]["permissions"] for email in emails.values()} == {
+        email: (["owner_analytics"] if name == "superuser" else []) for name, email in emails.items()
+    }
+    assert set(await matching("permission=owner_analytics")) == {emails["superuser"]}
+    assert set(await matching("permission=hunter")) == set()
+    assert (await async_client.get("/api/admin/users?permission=bogus", headers=headers)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_the_admin_holds_every_permission_in_the_list_and_the_filter(async_client, admin_configured):
+    """R10: the admin is listed with all five and matched by every permission."""
+    headers = await _admin_headers(async_client)
+    for permission in ALL_PERMISSIONS:
+        response = await async_client.get(
+            f"/api/admin/users?search={ADMIN_EMAIL}&permission={permission}", headers=headers
+        )
+        assert response.status_code == 200, response.text
+        [item] = response.json()["items"]
+        assert item["email"] == ADMIN_EMAIL and item["role"] == "admin"
+        assert item["permissions"] == ALL_PERMISSIONS
     assert (await async_client.get("/api/admin/users?status=bogus", headers=headers)).status_code == 422
 
 
@@ -287,6 +338,12 @@ async def test_the_role_filter_agrees_with_the_resolver(async_client, monkeypatc
             )
             resolved = {user.id for user in users if auth_dependencies.resolve_role(user) == role}
             assert filtered == resolved, role
+        for permission in Permission:
+            filtered = set(
+                (await db.scalars(select(User.id).where(auth_dependencies.permission_condition(permission)))).all()
+            )
+            held = {user.id for user in users if auth_dependencies.has_permission(user, permission)}
+            assert filtered == held, permission
     finally:
         await generator.aclose()
 
@@ -296,55 +353,109 @@ async def test_the_role_filter_agrees_with_the_resolver(async_client, monkeypatc
 # ---------------------------------------------------------------------------
 
 
+async def _events(subject_id):
+    generator, db = await _db_session()
+    try:
+        return (
+            await db.scalars(
+                select(AuditEvent)
+                .where(
+                    AuditEvent.subject_user_id == subject_id,
+                    AuditEvent.event_type.like("admin_superuser_%"),
+                )
+                .order_by(AuditEvent.id)
+            )
+        ).all()
+    finally:
+        await generator.aclose()
+
+
+async def _stored(user_id):
+    generator, db = await _db_session()
+    try:
+        user = await db.scalar(select(User).where(User.id == user_id))
+        return user.superuser_granted_at, [p.value for p in Permission if getattr(user, PERMISSION_COLUMNS[p])]
+    finally:
+        await generator.aclose()
+
+
 @pytest.mark.asyncio
-async def test_admin_can_grant_and_revoke_superuser_with_audit(async_client, admin_configured):
+async def test_admin_sets_permissions_through_every_branch_with_audit(async_client, admin_configured):
+    """R11: none -> some, unchanged, some -> other some, some -> none."""
     headers = await _admin_headers(async_client)
     target_email = _unique("role-target")
     target_headers = await _login(async_client, target_email)
     target_id = await _update_user(target_email)
+    path = f"/api/admin/users/{target_id}/permissions"
 
-    grant_path = f"/api/admin/users/{target_id}/superuser"
-    granted = await async_client.patch(grant_path, json={"enabled": True}, headers=headers)
+    # None -> some: granted, in canonical order whatever the request's order.
+    granted = await async_client.put(path, json={"permissions": ["quant", "hunter"]}, headers=headers)
     assert granted.status_code == 200, granted.text
-    assert granted.json()["role"] == "superuser"
-    assert granted.json()["changed"] is True
+    body = granted.json()
+    assert body["role"] == "superuser" and body["changed"] is True
+    assert body["permissions"] == ["hunter", "quant"] and body["user_id"] == str(target_id)
+    granted_at = body["superuser_granted_at"]
+    assert granted_at is not None
     # Effective on the target's very next request, with no new sign-in.
-    assert (await async_client.get("/api/auth/me", headers=target_headers)).json()["role"] == "superuser"
+    me = (await async_client.get("/api/auth/me", headers=target_headers)).json()
+    assert me["role"] == "superuser" and me["permissions"] == ["hunter", "quant"]
 
-    repeated = await async_client.patch(grant_path, json={"enabled": True}, headers=headers)
-    assert repeated.status_code == 200
-    assert repeated.json()["changed"] is False
+    # Unchanged: no write, no audit row.
+    repeated = await async_client.put(path, json={"permissions": ["hunter", "quant"]}, headers=headers)
+    assert repeated.status_code == 200 and repeated.json()["changed"] is False
 
-    revoked = await async_client.patch(grant_path, json={"enabled": False}, headers=headers)
+    # Some -> other some: still a superuser, and still since the first grant.
+    changed = await async_client.put(path, json={"permissions": ["visitor_ips"]}, headers=headers)
+    assert changed.status_code == 200
+    assert changed.json()["role"] == "superuser" and changed.json()["permissions"] == ["visitor_ips"]
+    assert _parse(changed.json()["superuser_granted_at"]) == _parse(granted_at)
+
+    # Some -> none: back to a user.
+    revoked = await async_client.put(path, json={"permissions": []}, headers=headers)
     assert revoked.status_code == 200
-    assert revoked.json()["role"] == "user"
-    assert (await async_client.get("/api/auth/me", headers=target_headers)).json()["role"] == "user"
+    assert revoked.json()["role"] == "user" and revoked.json()["permissions"] == []
+    assert revoked.json()["superuser_granted_at"] is None
+    me = (await async_client.get("/api/auth/me", headers=target_headers)).json()
+    assert me["role"] == "user" and me["permissions"] == []
+    assert await _stored(target_id) == (None, [])
 
-    generator, db = await _db_session()
-    try:
-        events = (
-            await db.scalars(
-                select(AuditEvent).where(
-                    AuditEvent.subject_user_id == target_id,
-                    AuditEvent.event_type.in_(
-                        ["admin_superuser_granted", "admin_superuser_revoked"]
-                    ),
-                )
-            )
-        ).all()
-        # One row per change; the repeated grant wrote nothing.
-        assert sorted(event.event_type for event in events) == [
-            "admin_superuser_granted",
-            "admin_superuser_revoked",
-        ]
-        for event in events:
-            assert event.actor_user_id is not None
-            assert event.ip_address
-            assert event.user_agent
-        granted_event = next(e for e in events if e.event_type == "admin_superuser_granted")
-        assert granted_event.details == {"previous_role": "user", "new_role": "superuser"}
-    finally:
-        await generator.aclose()
+    events = await _events(target_id)
+    # One row per change; the repeated set wrote nothing.
+    assert [event.event_type for event in events] == [
+        "admin_superuser_granted",
+        "admin_superuser_permissions_changed",
+        "admin_superuser_revoked",
+    ]
+    for event in events:
+        assert event.actor_user_id is not None
+        assert event.ip_address
+        assert event.user_agent
+    assert [event.details for event in events] == [
+        {"previous_role": "user", "new_role": "superuser",
+         "previous_permissions": [], "new_permissions": ["hunter", "quant"]},
+        {"previous_role": "superuser", "new_role": "superuser",
+         "previous_permissions": ["hunter", "quant"], "new_permissions": ["visitor_ips"]},
+        {"previous_role": "superuser", "new_role": "user",
+         "previous_permissions": ["visitor_ips"], "new_permissions": []},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", [
+    {"permissions": ["hunter", "hunter"]},
+    {"permissions": ["root"]},
+    {"permissions": ALL_PERMISSIONS + ["quant"]},
+    {"permissions": ["hunter"], "enabled": True},
+    {"enabled": True},
+])
+async def test_an_unknown_duplicate_or_extra_value_is_422(async_client, admin_configured, payload):
+    headers = await _admin_headers(async_client)
+    email = _unique("bad-payload")
+    await register_verified_account(async_client, email, PASSWORD)
+    target_id = await _update_user(email)
+    response = await async_client.put(f"/api/admin/users/{target_id}/permissions", json=payload, headers=headers)
+    assert response.status_code == 422, response.text
+    assert await _stored(target_id) == (None, [])
 
 
 @pytest.mark.asyncio
@@ -353,10 +464,12 @@ async def test_grants_are_refused_for_the_admin_and_ineligible_accounts(
 ):
     headers = await _admin_headers(async_client)
     admin_id = await _update_user(ADMIN_EMAIL)
-    self_change = await async_client.patch(
-        f"/api/admin/users/{admin_id}/superuser", json={"enabled": False}, headers=headers
-    )
-    assert self_change.status_code == 409
+    for permissions in ([], ["hunter"]):
+        self_change = await async_client.put(
+            f"/api/admin/users/{admin_id}/permissions", json={"permissions": permissions}, headers=headers
+        )
+        assert self_change.status_code == 409
+        assert self_change.json()["detail"] == "The configured admin account cannot be changed."
 
     now = datetime.now(timezone.utc)
     deleted_email = _unique("ineligible-deleted")
@@ -371,23 +484,43 @@ async def test_grants_are_refused_for_the_admin_and_ineligible_accounts(
     inactive_id = await _update_user(inactive_email, is_active=False)
     unverified_id = await _update_user(unverified_email)
 
-    for target_id in (deleted_id, inactive_id, unverified_id):
-        path = f"/api/admin/users/{target_id}/superuser"
-        assert (await async_client.patch(path, json={"enabled": True}, headers=headers)).status_code == 409
+    for target_id, word in ((deleted_id, "Deleted"), (inactive_id, "Inactive"), (unverified_id, "Unverified")):
+        path = f"/api/admin/users/{target_id}/permissions"
+        refused = await async_client.put(path, json={"permissions": ["hunter"]}, headers=headers)
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == f"{word} accounts cannot be granted superuser access."
         # Revoking can only narrow access, so it is always allowed.
-        assert (await async_client.patch(path, json={"enabled": False}, headers=headers)).status_code == 200
+        assert (await async_client.put(path, json={"permissions": []}, headers=headers)).status_code == 200
 
-    missing = await async_client.patch(
-        f"/api/admin/users/{uuid.uuid4()}/superuser", json={"enabled": True}, headers=headers
+    missing = await async_client.put(
+        f"/api/admin/users/{uuid.uuid4()}/permissions", json={"permissions": ["hunter"]}, headers=headers
     )
     assert missing.status_code == 404
 
 
 @pytest.mark.asyncio
+async def test_the_database_refuses_a_grant_without_permissions_and_a_permission_without_a_grant(
+    async_client, admin_configured
+):
+    """R3: CHECK ck_users_superuser_permissions, both directions."""
+    email = _unique("check-constraint")
+    await register_verified_account(async_client, email, PASSWORD)
+    for fields in (
+        {"superuser_granted_at": datetime.now(timezone.utc)},
+        {"perm_hunter": True},
+    ):
+        with pytest.raises(IntegrityError):
+            await _update_user(email, **fields)
+    assert (await _stored(await _update_user(email)))[1] == []
+
+
+@pytest.mark.asyncio
 async def test_deleting_an_account_clears_its_grant(async_client, admin_configured):
+    """R15: the grant and all five columns go in one write, and the audit row
+    records what was held."""
     email = _unique("deleted-superuser")
     headers = await _login(async_client, email)
-    user_id = await _grant_role(email)
+    user_id = await _grant_role(email, Permission.QUANT, Permission.HUNTER)
     assert (await async_client.get("/api/auth/me", headers=headers)).json()["role"] == "superuser"
 
     deleted = await async_client.request(
@@ -400,23 +533,17 @@ async def test_deleting_an_account_clears_its_grant(async_client, admin_configur
 
     # Signing back in within 30 days reactivates the account - as a user.
     headers = await _login(async_client, email, register=False)
-    assert (await async_client.get("/api/auth/me", headers=headers)).json()["role"] == "user"
+    me = (await async_client.get("/api/auth/me", headers=headers)).json()
+    assert me["role"] == "user" and me["permissions"] == []
+    assert await _stored(user_id) == (None, [])
 
-    generator, db = await _db_session()
-    try:
-        user = await db.scalar(select(User).where(User.id == user_id))
-        assert user.superuser_granted_at is None
-        revoked = (
-            await db.scalars(
-                select(AuditEvent).where(
-                    AuditEvent.subject_user_id == user_id,
-                    AuditEvent.event_type == "admin_superuser_revoked",
-                )
-            )
-        ).all()
-        assert [event.details["reason"] for event in revoked] == ["account_deleted"]
-    finally:
-        await generator.aclose()
+    revoked = [event for event in await _events(user_id) if event.event_type == "admin_superuser_revoked"]
+    assert [event.details for event in revoked] == [{
+        "previous_role": "superuser",
+        "new_role": "user",
+        "reason": "account_deleted",
+        "previous_permissions": ["hunter", "quant"],
+    }]
 
 
 # ---------------------------------------------------------------------------

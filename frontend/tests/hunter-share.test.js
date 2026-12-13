@@ -48,7 +48,9 @@ before(async () => {
   global.fetch = async (url, init = {}) => {
     const parsed = new URL(String(url));
     calls.push({ url: parsed, method: init.method || 'GET', body: init.body });
-    if (parsed.pathname.endsWith('/auth/me')) return ok({ username: 'owner', email: 'o@example.com', role });
+    if (parsed.pathname.endsWith('/auth/me')) {
+      return ok({ username: 'owner', email: 'o@example.com', role, permissions: role === 'superuser' ? ['hunter'] : [] });
+    }
     if (parsed.pathname === '/api/hunter/links') return ok(linkResponse);
     if (parsed.pathname === '/api/hunter/setup') return ok({ profile_ready: true, active_resume: null, resumes: 0, core_answers: { answered: 0, total: 14 }, mail: { connected: false }, applications: 0 });
     if (parsed.pathname === '/api/hunter/applications') return ok({ items: [], counts: {} });

@@ -11,6 +11,8 @@ export const supportsHover = window.matchMedia("(hover: hover) and (pointer: fin
 // iPads are typically 768px+ in portrait; laptops always have a fine pointer.
 export const mobileDevice = window.matchMedia("(pointer: coarse) and (max-width: 768px)");
 export const hunterSidebarViewport = window.matchMedia("(min-width: 1024px) and (orientation: landscape)");
+// The admin Users tab's side panel becomes a full-screen sheet at and below this.
+export const adminSheetViewport = window.matchMedia("(max-width: 1024px)");
 
 /* The motion scale lives in `styles.css`'s token region, and JS that animates
    alongside CSS has to read it rather than restate it: `animations.js` carried

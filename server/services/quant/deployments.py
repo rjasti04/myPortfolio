@@ -35,6 +35,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from server.auth.dependencies import resolve_role
 from server.models.quant import (
     QuantDeployment,
     QuantDeploymentLimits,
@@ -391,6 +392,13 @@ def _clear_pause(d: QuantDeployment) -> None:
 
 async def shadow(db: AsyncSession, user, deployment_id, request: Optional[Request]) -> DeploymentOut:
     d = await common.get_deployment(db, deployment_id, lock=True)
+    if d.status == "paused" and resolve_role(user) != "admin":
+        # Shadow from `paused` lifts the pause and clears who set it and why -
+        # undoing the admin's /pause or the worker's kill rule. That is a
+        # trading control (ADR-037), so a superuser holding Quant may start
+        # shadow only from research, never resume. Refused as the router
+        # refuses every admin-only route, so the answer names nothing.
+        raise HTTPException(status_code=403, detail="Not permitted.")
     version = await current_version(db, d.id)
     ready, _ = await readiness(db, d, version)
     if ready.shadow:

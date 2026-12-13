@@ -70,6 +70,16 @@ export function createOverview(panel, ctx) {
   function killSwitch(controls) {
     const { node, body } = card({ title: "Kill switch", iconName: "stop-circle", className: controls.kill_switch_engaged ? "quant-kill is-engaged" : "quant-kill" });
     const slot = el("div", "quant-msg-slot");
+    // Research access sees the state, never the switch (ADR-037).
+    if (ctx.research?.()) {
+      body.appendChild(
+        controls.kill_switch_engaged
+          ? badge("Engaged: no new orders", "danger", "stop-circle")
+          : badge("Released: trading allowed", "ok", "circle-check")
+      );
+      if (controls.kill_switch_engaged) body.appendChild(facts([["Engaged", formatDate(controls.engaged_at)]]));
+      return node;
+    }
     if (controls.kill_switch_engaged) {
       body.appendChild(badge("Engaged: no new orders", "danger", "stop-circle"));
       body.appendChild(

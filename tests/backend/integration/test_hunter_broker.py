@@ -234,7 +234,7 @@ async def test_an_expired_lease_paused_profile_and_lost_staff_are_refused(async_
         async with db_session() as db:
             await db.execute(update(HunterProfile).where(HunterProfile.user_id == account.user_id)
                              .values(paused_at=None, paused_reason=None))
-            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None))
+            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None, perm_hunter=False))
             await db.commit()
         with pytest.raises(BrokerError) as not_staff:
             await client.call("profile_fields", args)

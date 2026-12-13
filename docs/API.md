@@ -192,7 +192,7 @@ access token.
 | GET | `/auth/username-available` | — | Check if a username is available |
 | PATCH | `/auth/username` | 🔒 | Change the current account's username |
 | POST | `/auth/refresh` | refresh token in body | Rotate the token pair |
-| GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) |
+| GET | `/auth/me` | 🔒 | Current user, with its resolved `role` (`admin`, `superuser` or `user`) and `permissions` - the permissions it holds right now, in canonical order (`owner_analytics`, `client_errors`, `visitor_ips`, `hunter`, `quant`; all five for the admin, `[]` for a user and for everyone under the `ADMIN_EMAIL` kill switch, ADR-037). Every `UserResponse` (`PATCH /auth/username` too) carries it; the login response has no user object |
 | POST | `/auth/logout` | refresh token in body (🔒 fallback) | End this device's session |
 | POST | `/auth/2fa/setup` | 🔒 | Generate a TOTP secret + QR code |
 | POST | `/auth/2fa/enable` | 🔒 | Confirm a code and enable TOTP (password **and** code required); returns the recovery codes |
@@ -904,12 +904,14 @@ not reachable from the browser to delete one by one.
 
 ## Owner analytics 🔒
 
-Aggregate reads across **every** visitor session are gated by
-`require_superuser` (`server/auth/dependencies.py`): the configured admin and
-accounts with an admin-granted superuser flag may read the aggregates. An
+Each route is gated by `require_permission(p)` (`server/auth/dependencies.py`,
+ADR-037): the configured admin, or a superuser the admin granted that
+permission. `overview`, `funnel`, `locations` and `llm` take `owner_analytics`;
+`errors` takes `client_errors`; `ip-activity` takes `visitor_ips`. A missing
+permission is 403 `"Not permitted."`, the same body whichever it is. An
 explicitly empty `ADMIN_EMAIL` denies both roles; unset, it defaults to
-`inboxtorj@gmail.com` (`docs/CONFIGURATION.md`). Raw IP analytics takes the same
-gate; account management remains configured-admin-only through `require_admin`.
+`inboxtorj@gmail.com` (`docs/CONFIGURATION.md`). Account management remains
+configured-admin-only through `require_admin`.
 `tests/backend/integration/test_admin_management.py` generates its auth matrix
 from every `/admin` route in the OpenAPI schema, so a new route without a gate
 fails CI.
@@ -944,7 +946,8 @@ rolling `days` that is a whole number of weeks (a multiple of
 and answers 422 for any other `days` and for any `start_date`/`end_date`,
 before the report runs, so no two public windows differ by less than a week
 (weekly audit 20261122-S1). Otherwise it returns the same payload. They sit outside `/admin` on purpose:
-the generated `/admin` matrix keeps every staff route staff-only. `ip-activity`
+the generated `/admin` matrix holds every `/admin` route to the admin or its
+one permission. `ip-activity`
 and `errors` have no such twin. Being public, the twins answer from an in-process cache: each
 report is computed at most once a minute per set of query parameters - window
 and `limit` - (at most 64
@@ -995,8 +998,9 @@ server cuts it **before** grouping - `name` to 100 characters, `message` to 300,
 differ only past a cap are one group; a missing field reads as `""`. Ties after
 `count` and `last_seen` break on name, message and path, so the order is stable.
 An empty window answers `{total: 0, groups: []}`. Errors: 401 without a token,
-403 for a signed-in user who is neither the configured admin nor a superuser
-(and for every caller when `ADMIN_EMAIL` is empty), 422 for an invalid window
+403 for a signed-in account that is neither the configured admin nor a
+superuser holding `client_errors` (and for every caller when `ADMIN_EMAIL` is
+empty), 422 for an invalid window
 (`days` outside 1–365, a half-given, reversed, future or over-365-day custom
 range). Stack traces and paths are owner diagnostics, not an aggregate, which is
 why the route has no `/analytics/app` twin and the App activity tab neither asks
@@ -1004,20 +1008,26 @@ for nor draws it.
 
 ## Admin user management 🔒
 
-These routes require the configured admin, not a delegated superuser:
+These routes require the configured admin (`require_admin`); no permission
+opens them:
 
 | Route | Returns or changes |
 | :--- | :--- |
-| `GET /admin/users` | Allowlisted fields: identity, `role`, a derived `status` (`deleted` > `inactive` > `unverified` > `locked` > `active`), `is_totp_enabled`, `locked_until` (the later lock, only while in force), `live_sessions` (unrevoked, unexpired refresh tokens) and `superuser_granted_at`. Optional `search` (case-insensitive over email and username; `%` and `_` are literal), `role` (`admin`, `superuser`, `user`), `status`, `offset` 0–1,000,000, `limit` 1–100 (default 25) |
-| `PATCH /admin/users/{user_id}/superuser` | Sets `{"enabled": true}` to grant or `false` to revoke; a request that changes nothing writes nothing and returns `changed: false`. 404 for an unknown id; 409 for the configured admin, and for a grant to an unverified, inactive or deleted account. A revoke is always allowed |
+| `GET /admin/users` | Allowlisted fields: identity, `role`, a derived `status` (`deleted` > `inactive` > `unverified` > `locked` > `active`), `is_totp_enabled`, `locked_until` (the later lock, only while in force), `live_sessions` (unrevoked, unexpired refresh tokens), `superuser_granted_at` and `permissions` (held right now, canonical order: all five for the admin, `[]` for a user). Optional `search` (case-insensitive over email and username; `%` and `_` are literal), `role` (`admin`, `superuser`, `user`), `permission` (one of the five; accounts holding it, the admin included - `permission_condition()`; an unknown value is 422), `status`, `offset` 0–1,000,000, `limit` 1–100 (default 25) |
+| `PUT /admin/users/{user_id}/permissions` | Replaces the account's whole permission set: `{"permissions": [...]}`, at most the five values, no extra field. Returns `{user_id, role, superuser_granted_at, permissions, changed}`. None → some makes it a superuser (sets `superuser_granted_at`); some → another some keeps that date; some → none (`[]`) revokes it. A set equal to the stored one writes nothing and returns `changed: false`. 422 for an unknown or repeated value; 404 for an unknown id; 409 for the configured admin, and for a non-empty set on an unverified, inactive or deleted account. An empty set is always allowed for anyone else |
 
 The list includes soft-deleted rows. Password hashes, TOTP secrets and
 counters, the lockout tallies and token data are never serialized. The `role`
 filter is `role_condition()`, the SQL mirror of `resolve_role()`, and a test
-checks the two agree. Each real grant or revoke writes one `audit_events` row -
-actor, subject, IP address, user agent, previous and new role - in the same
-transaction. Deleting an account clears its grant (with its own audit row), so
-reactivating it within 30 days signs back in as `user`. Effective roles are
+checks the two agree. Each real change writes one `audit_events` row in the same
+transaction - `admin_superuser_granted`, `admin_superuser_permissions_changed`
+or `admin_superuser_revoked` - with actor, subject, IP address, user agent and
+`details` `{previous_role, new_role, previous_permissions, new_permissions}`.
+After the commit, removing `hunter` runs the Hunter lifecycle (paused, nothing
+scheduled, Gmail revoked) and adding it lifts that pause; a change to any other
+permission leaves Hunter alone. `PATCH /admin/users/{user_id}/superuser` no
+longer exists. Deleting an account clears its grant and every permission (with
+its own audit row), so reactivating it within 30 days signs back in as `user`. Effective roles are
 resolved from the live user row on each request, so a change takes effect on
 the target's next request.
 
@@ -1026,7 +1036,7 @@ the target's next request.
 The admin page's Logs tab (`frontend/js/admin-logs.js`) reads the server's
 recent logs through one route, `server/routes/admin_log_routes.py` →
 `server/services/log_service.py`. Its guard is tier 1, `require_admin`: the
-configured admin only, so a delegated superuser gets 403.
+configured admin only, so a superuser gets 403 whatever it holds.
 
 ### `GET /admin/logs` 🔒 → 200
 
@@ -1104,7 +1114,7 @@ The admin page's Inbox tab (`frontend/js/admin-inbox.js`) reads what visitors
 sent through [`POST /contact`](#post-contact--post-contact--200).
 `server/routes/admin_contact_routes.py` → `server/services/contact_service.py`.
 Every route is tier 1, `require_admin`: the configured admin only, so a
-delegated superuser gets 403 - the rows are third parties' names, addresses and
+superuser gets 403 whatever it holds - the rows are third parties' names, addresses and
 messages. A malformed `message_id` is FastAPI's 422; an unknown one is 404
 `{"detail": "Message not found."}`. Each `PATCH` and `DELETE` that finds its
 row writes an [`audit_events`](DATABASE.md#audit_events) row in the same commit
@@ -1131,7 +1141,7 @@ by every visitor who has not chosen their own. `server/routes/theme_routes.py`.
 | Route | Guard | Request / response |
 | :--- | :--- | :--- |
 | `GET /theme` | **Deliberately anonymous** (no auth dependency; the general per-IP rate limit is its guard) | 200 `{mode, primary, secondary, accent, updated_at}` - `mode` is `light`, `dark` or `null` (follow the visitor's system preference), each colour `#rrggbb` lower-case, `updated_at` ISO 8601 - or 200 `{"theme": null}` when no default is saved. Both answers carry `Cache-Control: public, max-age=300` |
-| `PUT /admin/theme` | `require_admin` (the configured admin only) | `{mode, primary, secondary, accent}`: `mode` `light`, `dark` or `null`; each colour must match `^#[0-9a-fA-F]{6}$` and is stored lower-cased. Upserts the single row, sets `updated_by`, writes an `admin_theme_updated` audit event, and returns 200 with the `GET` shape. 401 without a token, 403 for anyone but the admin (a delegated superuser included), 422 for a bad colour or mode |
+| `PUT /admin/theme` | `require_admin` (the configured admin only) | `{mode, primary, secondary, accent}`: `mode` `light`, `dark` or `null`; each colour must match `^#[0-9a-fA-F]{6}$` and is stored lower-cased. Upserts the single row, sets `updated_by`, writes an `admin_theme_updated` audit event, and returns 200 with the `GET` shape. 401 without a token, 403 for anyone but the admin (every superuser included), 422 for a bad colour or mode |
 | `DELETE /admin/theme` | `require_admin` | Removes the row, so every visitor falls back to the built-in theme, and writes `admin_theme_reset`. 204, including when no theme was saved (then nothing is written) |
 | `GET /admin/theme/presets` | `require_admin` | The admin's saved themes, oldest first (`created_at`, then `id`): 200 `{items: [{id, name, mode, primary, secondary, accent, created_at, updated_at}], limit}`, `limit` being `PRESET_LIMIT` (24). `created_by` is never returned |
 | `POST /admin/theme/presets` | `require_admin` | `{name, mode, primary, secondary, accent}`: `name` whitespace-stripped, 1-40 characters, no Unicode category C (control/format) character; `mode` and colours as `PUT /admin/theme`. 201 with one item's shape and an `admin_theme_preset_created` audit event. **409** `{detail, code: "preset_exists", preset_id}` when a theme of that name exists (case-insensitive - `preset_id` lets the client offer to replace it), or `{detail, code: "preset_limit"}` at 24 saved themes. Never touches the published `site_theme` row |
@@ -1146,7 +1156,7 @@ The client fetches `GET /theme` after `DOMContentLoaded` and caches it in
 
 ## Hunter 🔒
 
-Hunter is the staff job-application copilot (ADR-027): a separate page,
+Hunter is the job-application copilot for the admin and superusers granted Hunter (ADR-027, ADR-037): a separate page,
 `/hunter.html`, over ten routers: `server/routes/hunter_routes.py`;
 `hunter_automation_routes.py` (automatic submission: status, consent, pause,
 portal automation, and the unschedule and resolve-uncertain moves);
@@ -1175,10 +1185,11 @@ it: the discovery loop has no switch of its own and runs whatever
 routes: it reaches the API process through a Unix-socket secrets broker, which
 is not HTTP and is not in the OpenAPI schema.
 
-**Gate.** `require_superuser` is set once on each of the ten Hunter routers, so
-a route added later inherits it: anonymous → 401, a regular user → 403, the
-configured admin and delegated superusers → 2xx. The role is read from the live
-user row on every request (ADR-026), and revoking the grant or deleting the
+**Gate.** `require_permission(Permission.HUNTER)` is set once on each Hunter
+router, so a route added later inherits it: anonymous → 401, a regular user and
+a superuser without `hunter` → 403 `"Not permitted."`, the configured admin and
+superusers holding `hunter` → 2xx. Role and permissions are read from the live
+user row on every request (ADR-026), and removing `hunter` or deleting the
 account pauses Hunter (`account_inactive`), returns every `scheduled`
 application to `ready_for_review` and disconnects its mailbox at once. Every
 query is scoped to the caller's `user_id`, so another user's id is **404, never
@@ -1189,7 +1200,7 @@ CI.
 
 | Tier | What it takes |
 | :--- | :--- |
-| **Staff** | `require_superuser` — every route below that is not marked otherwise |
+| **Staff** | `require_permission(Permission.HUNTER)` - the admin or a superuser granted Hunter (the tier keeps its pre-ADR-037 name); every route below that is not marked otherwise |
 | **Step-up** | Staff, plus a grant from `POST /hunter/step-up` on the same session, no older than `HUNTER_STEP_UP_MAX_AGE_SECONDS` (default 300). One grant authorises one action - a reveal, a vault export, a forget, saving a password the user typed, turning an automatic mode on (from a non-automatic one, on the profile or as a search's override) or confirming it, resuming a paused automation, enabling a portal vendor's automation, turning an account's bot access on, or saving your own Bedrock API key - and is spent by it; without one → 403 `step_up_required`. A route that needs one only for some requests checks its other refusals first and spends the grant last |
 | **Cookie-bound** | No bearer token. Only the Gmail and Microsoft OAuth callbacks, each bound to the browser that started the flow |
 
@@ -1542,7 +1553,8 @@ own failure reasons, `confirmation_missing` among them; the page's label map is
 
 ## Quant 🔒
 
-Quant is the admin's research and paper-trading desk (ADR-035): a separate
+Quant is the admin's research and paper-trading desk (ADR-035), with research
+access for superusers granted Quant (ADR-037): a separate
 page, `/quant.html`, over one router, `server/routes/quant_routes.py`, whose
 handlers are thin and whose work is in `server/services/quant/`. Its tables
 live in the `quant` schema (`docs/DATABASE.md`) and its threat model is the
@@ -1557,11 +1569,21 @@ what the worker raises (`docs/BACKEND.md`).
 **Gate.** Two router-level dependencies, in this order:
 `quant_enabled`, which answers **404 `not_found`** on every route while
 `QUANT_ENABLED` is off - before any auth is consulted - and then
-`require_admin`, so every route, including one added later, is admin-only:
-anonymous → 401, a regular user **and a delegated superuser** → 403, the
-configured admin → 2xx. The role is read from the live row on every request
-(ADR-026). `tests/backend/quant/test_quant_routes.py` enumerates every
-`/api/quant` path from the OpenAPI schema, so a route without the gate fails CI.
+`require_permission(Permission.QUANT)`, so every route, including one added
+later, needs Quant: anonymous → 401, a regular user **and a superuser without
+`quant`** → 403 `"Not permitted."`, the configured admin and a superuser holding
+`quant` → past the gate. For that superuser it is research access: every read,
+and creating and editing deployments, pre-registration, shadow, backtests and
+the holdout run (single-use, so they can spend it; audited under their id).
+The trading controls keep a route-level **`require_admin`** on top, so they are
+403 for every superuser: `POST /quant/step-up`, `POST
+/quant/deployments/{id}/activate` (its step-up `gate` is `require_admin`),
+`…/pause`, `…/stop`, `PUT …/limits`, `PUT …/risk`, `PUT /quant/limits`,
+`PUT /quant/portfolio-limits`, `PUT /quant/budgets`, `POST /quant/kill-switch`
+and `POST /quant/alerts/{id}/ack`. Role and permissions are read from the live
+row on every request (ADR-026). `tests/backend/quant/test_quant_routes.py`
+enumerates every `/api/quant` path from the OpenAPI schema, and pins the
+admin-only set as `ADMIN_ONLY`, so a route without the gate fails CI.
 Error `detail`s are bare reason codes, as Hunter's, except ticker validation,
 whose 422 `detail` is `{"code": "ticker_validation_failed", "issues":
 [TickerIssue…]}`. A field error is Pydantic's list with no input echoed.
@@ -1595,7 +1617,7 @@ and readiness and just before the write, so a refused request costs no grant.
 | `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked`, `deployment_stopped` (the row is locked first) |
 | `PUT /quant/deployments/{id}/limits` | `DollarLimitsIn` → `DeploymentOut` | **Conditional:** any value above the stored row (the first set is free) | 422 `order_above_daily`, `position_above_capital`, `above_global_limit` |
 | `PUT /quant/deployments/{id}/risk` | `RiskThresholdsIn` → `DeploymentOut` | **Conditional:** any loosening against the stored row, else the §10 defaults | 422 field bounds. `daily_loss_pct` is a positive magnitude (default 0.05) |
-| `POST /quant/deployments/{id}/shadow` | → `DeploymentOut` | — | 409 the first readiness code |
+| `POST /quant/deployments/{id}/shadow` | → `DeploymentOut` | — | 409 the first readiness code; 403 `"Not permitted."` resuming a `paused` deployment as anyone but the admin |
 | `POST /quant/deployments/{id}/activate` | → `DeploymentOut` | **Always** | 409 the first readiness code. Stores the run's verdict as `activation_label` (shown, not gated), sets `mode = "paper"`, `active_version`, `activated_at`, clears the pause and writes `state.ramp` at the first paper activation, its `started_on` the New York session date |
 | `POST /quant/deployments/{id}/pause` | `PauseIn` (optional) → `DeploymentOut` | — | 409 `invalid_status` (only `shadow` or `paper`) |
 | `POST /quant/deployments/{id}/stop` | `StopIn` → `DeploymentOut` | **Conditional:** `mode = "liquidate"` with `immediate = true` | 409 `invalid_status`; 422 `immediate_needs_liquidate`. Writes `state.stop = {immediate}` |
@@ -1624,7 +1646,10 @@ finished), `limits_missing` (no dollar-limit row, or zero capital),
 `global_limits_missing`, `capital_unavailable` (the paper book's allocated
 capital - `paper`, or `paused` with `mode = paper` - plus this one's exceeds
 `total_capital_cap`) and `max_active_deployments`. `/shadow` is allowed from
-draft, a paused shadow deployment, or shadow on an older version; `/activate`
+draft, a paused shadow deployment, or shadow on an older version - resuming
+a `paused` one lifts the pause, so it is a trading control: 403 `"Not
+permitted."` for anyone but the admin, while a Quant superuser may still shadow
+from draft or backtested or move a running shadow to a newer version; `/activate`
 from draft, shadow, paused, or paper on an older version. `stage` reads
 `backtested` for a draft whose current version has a ready run.
 
@@ -1723,9 +1748,9 @@ Validation errors carry the standard array form:
 | :--- | :--- |
 | 400 | Bad request state — a locked tally on a re-authenticated or 2FA route, spent token, wrong current password on a re-authenticated route, empty or oversized bulk list |
 | 401 | Missing/invalid/expired bearer token, wrong credentials, anonymous free-message limit |
-| 403 | Missing or wrong analytics session token (identical body whether or not the session exists); a staff-only route for a regular user; `step_up_required` on a Hunter action that needs a step-up |
+| 403 | Missing or wrong analytics session token (identical body whether or not the session exists); a permission-gated or admin-only route for an account without it (`"Not permitted."`, whichever permission is missing); `step_up_required` on a Hunter action that needs a step-up |
 | 404 | Unknown session, user, or conversation; another user's Hunter resource |
-| 409 | A state conflict: a superuser grant that cannot apply, or a Hunter compare-and-set, transition or approval refused (`version_conflict`, `invalid_transition`, `snapshot_mismatch`, `l3_claims_unacknowledged`, `phase_unavailable`, `not_scheduled`, `not_uncertain`, `move_not_allowed`, `paused`, `portal_automation_disabled`) |
+| 409 | A state conflict: a permission set that cannot apply (the configured admin as target, or a non-empty set for an unverified, inactive or deleted account), or a Hunter compare-and-set, transition or approval refused (`version_conflict`, `invalid_transition`, `snapshot_mismatch`, `l3_claims_unacknowledged`, `phase_unavailable`, `not_scheduled`, `not_uncertain`, `move_not_allowed`, `paused`, `portal_automation_disabled`) |
 | 413 | Body above `MAX_BODY_BYTES`, or a Hunter resume above 900 KB |
 | 415 | A Hunter resume that is neither PDF nor DOCX by its magic bytes |
 | 422 | Pydantic validation failure, unknown `event_type` on the single-event route, a bulk insert refused by a constraint; a coded Hunter refusal such as `profile_incomplete`, `terms_not_acknowledged`, `portal_consent_required` or `unknown_status` |
@@ -1750,15 +1775,15 @@ endpoint in the left column exists on the backend.
 | `POST /chat/stream` · `POST /chat/summarize` | `chat.js` |
 | All 21 `/auth/*` routes | `auth.js` / `auth-ui.js` |
 | `POST /contact` | `form.js` — tried first; FormSubmit is reached only when this is unreachable or answers 502 |
-| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin and delegated superusers |
-| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and delegated superusers |
-| `GET /admin/users*` | `admin-users.js` on `/admin`; configured admin only |
+| `GET /admin/analytics/{overview,funnel,locations,llm,errors}` | `admin-overview.js` on `/admin`; configured admin, and superusers holding `owner_analytics` (the four aggregates) or `client_errors` (`errors`) - the page requests only the panels the account holds |
+| `GET /admin/analytics/ip-activity` | `admin-visitors.js` on `/admin`; configured admin and superusers holding `visitor_ips` |
+| `GET /admin/users*` · `PUT /admin/users/{user_id}/permissions` | `admin-users.js` on `/admin`; configured admin only |
 | `GET /theme` | `site-theme.js` on the SPA, `/admin` and `/hunter.html` (anonymous); `admin-theme.js` on `/admin` (`no-store`). `/quant.html` loads the site theme too |
 | `PUT /admin/theme` · `DELETE /admin/theme` | `admin-theme.js` on `/admin`; configured admin only |
 | `GET /admin/logs` | `admin-logs.js` on `/admin`; configured admin only |
 | `GET /admin/contact` · `PATCH` / `DELETE /admin/contact/{message_id}` | `admin-inbox.js` on `/admin`; configured admin only |
-| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and delegated superusers. The contract test pins the exact set in `HUNTER_PATHS` |
-| `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin only. The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
+| `/hunter/*` except `GET /hunter/postings` and the two OAuth callbacks | `frontend/js/hunter/*.js` on `/hunter.html`; configured admin and superusers holding `hunter`. The contract test pins the exact set in `HUNTER_PATHS` |
+| `/quant/*` | `frontend/js/quant/*.js` on `/quant.html`; the configured admin, and superusers holding `quant` for everything but the trading controls (`ADMIN_ONLY`). The contract test pins every (method, path) the page sends through `api.js`'s `send()` as `QUANT_CALLS`, and `test_quant_routes.py` holds the gate on every path |
 | `GET /hunter/mail/oauth/google/callback` · `GET /hunter/mail/oauth/microsoft/callback` | — the provider's redirect, not a `fetch` |
 | `POST /events` (single) | — server/API consumers only |
 | `GET /system/pipeline` | — the dashboard reads pipeline health from the SSE `pipeline` channel instead |

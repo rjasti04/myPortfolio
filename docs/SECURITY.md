@@ -819,10 +819,11 @@ The `robots.txt` disallows `/api/`.
 
 ## Owner analytics
 `/admin/analytics/{overview,funnel,locations,llm}` reads across every visitor's
-session and takes `require_superuser`. The configured admin and explicitly
-delegated superusers may see these aggregates. Role resolution reads the live
-user row on each request; it is never trusted from a JWT claim, so a revoke
-takes effect on the target's next request.
+session and takes `require_permission(Permission.OWNER_ANALYTICS)` (ADR-037).
+The configured admin and superusers granted **Owner analytics** may see these
+aggregates. Role and permissions are read from the live user row on each
+request; they are never trusted from a JWT claim, so a revoke takes effect on
+the target's next request.
 
 The same four aggregates are also served at `/analytics/app/*` without
 authentication (no login required), for the SPA's App activity tab. That
@@ -844,8 +845,8 @@ polled over time still shows arrivals and departures, at the cache's minute
 (Known limitations). Staff keep every window on `/admin`. What a week-long window still lets an observer infer is listed
 under "Known limitations". The routes run the same handlers
 behind a different gate (overview's and locations' through a thin wrapper), and they sit outside `/admin`, so the generated matrix
-still holds every `/admin` route to a staff role and the `ADMIN_EMAIL` kill
-switch, which is about roles, does not reach them. `page_path` is
+still holds every `/admin` route to the admin or its one permission, and the
+`ADMIN_EMAIL` kill switch, which is about roles, does not reach them. `page_path` is
 visitor-supplied (≤ 256 characters) and the report sets it with `textContent`,
 so it can put arbitrary words in front of readers but never markup.
 A report not already cached is a windowed scan of up to a year, so the public
@@ -858,16 +859,24 @@ The admin is identified by a **verified** email matching `ADMIN_EMAIL`
 (ADR-026). Unset, it defaults to `inboxtorj@gmail.com` - already public as the
 contact address, and useless to anyone who cannot read that inbox, since an
 unverified account at the address resolves to `user`. Delegated access uses
-`users.superuser_granted_at`. The guard **fails closed**: an explicitly empty
+`users.superuser_granted_at` plus five permission columns (`perm_*`, ADR-037):
+a superuser holds exactly the permissions the admin granted, at least one - a
+CHECK (`ck_users_superuser_permissions`) makes a superuser with none, or a user
+with one, impossible - and the admin holds all five. `has_permission` in
+`server/auth/dependencies.py` is the one predicate every guard, Hunter job and
+page gate asks, and `require_permission(p)` answers the same 403
+`"Not permitted."` whichever permission is missing, so a probing account learns
+nothing about which areas exist. The guard **fails closed**: an explicitly empty
 `ADMIN_EMAIL=` is the kill switch, denying the admin and every superuser, with
-grants kept but ignored until it is set again.
+grants and permission columns kept but ignored until it is set again.
 
 The analytics window is capped at 365 days. The date columns are indexed, but
 a year-long window is still a year-long scan of a table that never shrinks.
 
 `GET /admin/analytics/errors` groups visitors' `client_error` events by name,
 message and path, with counts, distinct sessions, last seen and the newest stack
-head. It takes `require_superuser` and has no `/analytics/app` twin: stack traces
+head. It takes its own permission, **Client error report** (`client_errors`),
+and has no `/analytics/app` twin: stack traces
 and paths are owner diagnostics, so the App activity tab never fetches or draws
 them. Every field is whatever a page POSTed as an event, so the server caps each
 one (name 100, message 300, path 256, stack head 1000 characters) before
@@ -876,9 +885,11 @@ it through `textContent` - a crafted report can put words on the admin page,
 never markup.
 
 `GET /admin/analytics/ip-activity` is more sensitive than those aggregates. It
-takes `require_superuser` as well, so granting superuser grants sight of every
-visitor's full address, and `/privacy` says so; unlike the aggregates it has no
-`/analytics/app` twin, so it never leaves the staff roles. It reads only anonymous
+takes its own permission, **Visitor IP activity** (`visitor_ips`), so only that
+grant - not Owner analytics - shows a superuser every visitor's full address;
+the admin's confirmation names it as exposing full IP addresses, and `/privacy`
+says who can see them. Unlike the aggregates it has no `/analytics/app` twin,
+so it never leaves the admin and that permission's holders. It reads only anonymous
 visitor sessions (`user_sessions.user_id IS NULL`, ADR-015) and returns full
 addresses with first and last seen, session and event counts, devices and
 sign-in counts from `audit_events`. It returns no user agent and no account
@@ -904,24 +915,29 @@ still show. The `locations` report and its public twin read stored rows only
 and send nothing to GeoJS, so the Visitors tab stays the one place an address
 leaves the server; its place names are rendered as text.
 
-`GET /admin/users` and `PATCH /admin/users/{user_id}/superuser` also require
-`require_admin`. The list serializes an explicit allowlist; password hashes,
+`GET /admin/users` and `PUT /admin/users/{user_id}/permissions` also require
+`require_admin`; no permission opens user management. The list serializes an
+explicit allowlist plus each account's held `permissions`; password hashes,
 TOTP secrets and counters, the lockout tallies and token data are excluded -
-only a derived status and when a lock ends. A grant or revoke writes
-`users.superuser_granted_at` and one `audit_events` row (actor, subject, IP,
-user agent, previous and new role) in one transaction. The configured admin
-cannot be changed through the API, and a grant to an unverified, inactive or
-deleted account is refused. Deleting an account clears its grant, so
-reactivation never restores a privilege. Frontend hiding is only
+only a derived status and when a lock ends. The PUT replaces the whole set (an
+empty list revokes): it writes `users.superuser_granted_at`, the five
+permission columns and one `audit_events` row (`admin_superuser_granted`,
+`admin_superuser_permissions_changed` or `admin_superuser_revoked`; actor,
+subject, IP, user agent, previous and new role and permission set) in one
+transaction, and an unchanged set writes nothing. The configured admin cannot
+be changed through the API, and a non-empty set for an unverified, inactive or
+deleted account is refused (409). Deleting an account clears its grant and
+every permission, so reactivation never restores a privilege. Revision
+`e8f9a0b1c2d3` cleared every superuser grant that predated the permissions,
+each with an audit row (actor NULL, reason `permissions_migration`). Frontend hiding is only
 presentation; these route dependencies are the security boundary, and
 `test_admin_management.py` generates its auth matrix from every `/admin` route
 so an ungated one fails CI.
 
 The contact inbox - `GET /admin/contact`, `PATCH` and `DELETE
-/admin/contact/{message_id}` - is also `require_admin`, deliberately not
-`require_superuser`: its rows are third parties' names, addresses and free
-text, and a superuser grant is for the aggregates above, not for strangers'
-messages. The Inbox tab (`admin-inbox.js`) renders every field through
+/admin/contact/{message_id}` - is also `require_admin`, deliberately under no
+permission: its rows are third parties' names, addresses and free text, and a
+superuser's permissions are for the areas above, not for strangers' messages. The Inbox tab (`admin-inbox.js`) renders every field through
 `textContent`, and its Reply link is a fixed `mailto:` scheme with the address
 and subject percent-encoded, so stored input can neither inject markup nor
 change the link's scheme or add a header. Archiving, unarchiving and deleting
@@ -944,22 +960,32 @@ Hunter (ADR-027) is the one part of this service that holds a credential for
 somewhere else: staff users' job-portal passwords, a read-only mailbox token or
 app password, the special-category answers (EEO, veteran, disability) that
 application forms ask for, and - optionally - a user's own Amazon Bedrock API
-key (ADR-030). It is staff-only, and each control below is sized
+key (ADR-030). It is open to the admin and superusers granted Hunter
+(ADR-037) only, and each control below is sized
 to that. With `HUNTER_WORKER_ENABLED` it can also submit applications by driving
 headless Chromium on pages the user does not control (ADR-028): the least
 trusted process in the project, which the worker, broker and database controls
 below keep away from every secret.
 
-**Access.** Every `/hunter` route takes `require_superuser`, set on the router
-so a new route inherits it, and every query is scoped to the caller's
+**Access.** Every `/hunter` route takes `require_permission(Permission.HUNTER)`,
+set on each router so a new route inherits it (the two OAuth callbacks, which
+carry no bearer token, are bound by a transaction cookie, a single-use
+state and PKCE instead, and the connect re-checks the permission), and every query is scoped to the caller's
 `user_id`; another user's id answers 404. The `hunter` tables reference their
 parents through composite `(id, user_id)` foreign keys, so even background code
-cannot attach one user's row to another user's parent. Revoking a superuser
-grant or deleting the account runs `services/hunter/lifecycle.py` at once: the
-profile is paused, nothing stays scheduled, and the Gmail grant is revoked at
-Google before its sealed copy is deleted. The broker re-reads the user on every
-operation, so a worker job for a user who has since lost the role, been
-deactivated or been paused is refused (`not_staff`, `paused`) and stops. `test_hunter_access.py` enumerates
+cannot attach one user's row to another user's parent. Removing the Hunter
+permission (a change to any other permission leaves Hunter alone) or deleting
+the account runs `services/hunter/lifecycle.py` at once: the profile is paused,
+nothing stays scheduled, and the Gmail grant is revoked at Google before its
+sealed copy is deleted; granting Hunter again lifts only that pause. Discovery,
+mail sync, enrichment, the employer match and mail connect each check
+`has_permission(user, HUNTER)` before acting for an account. The broker re-reads
+the user on every operation, so a worker job for a user who has since lost the
+permission, been deactivated or been paused is refused (`not_staff` - the code
+predates ADR-037 - or `paused`) and stops. Accounts left holding Hunter state
+without the permission (the superusers revision `e8f9a0b1c2d3` cleared) are
+stopped by the operator CLI `python -m server.services.hunter.lifecycle
+reconcile` (`docs/OPERATIONS.md`). `test_hunter_access.py` enumerates
 every `/api/hunter` route from the OpenAPI schema, so an ungated one fails CI.
 
 **Sealing.** `services/hunter/vault_crypto.py` is KMS envelope encryption with
@@ -1254,7 +1280,7 @@ broker.py`, one operation at a time.
 - **Bound to a lease.** Every operation but `ping` names its subject (an
   application, or a Workday account) and the live lease token the worker holds,
   checked in order: the token (constant-time), the lease not expired, the
-  status the operation expects, the user active and still staff, the profile
+  status the operation expects, the user active and still holding Hunter (ADR-037), the profile
   neither paused nor suspended. A failure answers `lease_invalid`, `paused` or
   `not_staff`, and the worker stops the job. A reply never carries a value for
   another subject, a sealed blob, or a special-category answer whose mode is not
@@ -1416,7 +1442,7 @@ neither roles nor this attack, and the Python layer enforces the same rules.
   and status; an already-tailored one waits for "Switch to employer site".
   `POST /hunter/applications/{id}/employer-switch`,
   `POST /hunter/applications/{id}/fetch-jd` and
-  `PUT /hunter/portal-automation/autonomous` sit on the `require_superuser`
+  `PUT /hunter/portal-automation/autonomous` sit on the Hunter-permission
   routers and touch only the caller's own rows (another user's id is 404).
 - **Auto-pause.** Three worker outcomes in a row from the anomaly set
   (`adapter_error`, `form_changed`, `page_timeout`, `navigation_blocked`,
@@ -1621,11 +1647,31 @@ worker makes the first rebalance after every activation a dry run (below).
 router-level dependencies, in this order: `quant_enabled`, which answers 404
 `not_found` on every route while `QUANT_ENABLED` is off - before auth is
 consulted, so a disabled deployment does not even reveal that the routes need
-a login - and `require_admin`, so every route, including one added later, is
-the configured admin's alone: a delegated superuser, who may use Hunter, is
-403 here. The role is read from the live row on every request (ADR-026).
+a login - and `require_permission(Permission.QUANT)`, so every route, including
+one added later, is the configured admin's or a superuser's granted Quant
+(ADR-037); anyone else, a superuser holding every other permission included, is
+403. A Quant superuser gets **research access** to the owner's one shared
+workspace: every read, plus creating and editing deployments,
+pre-registration, shadow, backtests and the holdout run, each audited under
+their own id. Every trading control keeps a route-level `require_admin` on top:
+`POST /quant/step-up`, `/activate` (through its step-up `gate`), `/pause`,
+`/stop`, a deployment's `limits` and `risk`, `PUT /quant/limits`,
+`/portfolio-limits` and `/budgets`, `POST /quant/kill-switch` and alert
+acknowledgement - a route added later that can move money must take it too.
+Resuming a paused deployment is a trading control as well: `POST
+/quant/deployments/{id}/shadow` on a `paused` deployment lifts the pause (and
+clears `paused_at`, `paused_by` and `pause_reason`), so the service refuses it
+with 403 `"Not permitted."` for anyone but the admin; a Quant superuser can
+still start shadow from `draft` or `backtested`, or move a running shadow
+deployment to a newer version, and the page offers no Shadow on a paused one
+in research mode. Shadow never starts from `paper` and an edit never moves a paper deployment's
+pinned version, so research writes cannot change trading. One accepted cost:
+the holdout run is single-use, so a Quant superuser can spend a deployment's
+holdout; it is audited, and the admin can revoke Quant. Role and permissions
+are read from the live row on every request (ADR-026).
 `tests/backend/quant/test_quant_routes.py` builds its auth and 404 matrices
-from the OpenAPI schema, so a route without the gate fails CI. Every write
+from the OpenAPI schema - a Quant-only superuser is 403 on exactly its
+`ADMIN_ONLY` set - so a route without the gate fails CI. Every write
 commits an `audit_events` row (`quant.<action>`, ids only); no response
 carries a secret, and a 422 never echoes the request's input.
 
@@ -1644,12 +1690,13 @@ just before the write, so a refused request costs nothing; `/activate` takes
 the dependency form and spends its grant first, so the page enables Activate
 only when the readiness list is empty.
 
-- **The `gate` parameter.** `require_step_up(action, gate=require_superuser)`
-  (`server/services/hunter/step_up.py`) checks a role dependency before it
+- **The `gate` parameter.** `require_step_up(action,
+  gate=require_permission(Permission.HUNTER))`
+  (`server/services/hunter/step_up.py`) checks an access dependency before it
   spends anything. Hunter keeps the default; Quant's `/activate` passes
   `gate=require_admin`, so a superuser holding a grant (taken on
-  `/hunter.html`) still cannot spend it on an admin action - the router's
-  `require_admin` refuses too, but the dependency does not lean on that.
+  `/hunter.html`) - or the Quant permission - still cannot spend it on an
+  admin action.
 - **One grant per session, shared.** `POST /quant/step-up` is Hunter's
   `grant_step_up` with Quant's own audit event (`quant.step_up.granted`) and
   lockout tag (`quant_step_up`): the same password and TOTP re-check under the
@@ -1678,11 +1725,13 @@ third-party origin (ADR-016); `scripts/tests/build.test.js` checks the shipped
 copy. It is `noindex`, `no-referrer`, in neither the sitemap, `robots.txt` nor
 the service worker's precache, and linked only from the staff nav on `/admin`
 and `/hunter.html` (`#nav-menu-quant`), the `/admin` account menu, and the
-account menu on `/` and `/hunter.html` (`#nav-quant-btn`), all rendered for
-the admin role alone. Those links are UI only, never the control: a superuser
-or a user who types the URL meets the page's own gate and the router's
-`require_admin`. Its gate asks `/auth/me` and admits the admin alone; the server enforces
-the same rule regardless. Every owner- or server-supplied string - deployment
+account menu on `/` and `/hunter.html` (`#nav-quant-btn`), each rendered only
+for an account holding Quant (`permissions` from `/auth/me`). Those links are UI
+only, never the control: an account without it who types the URL meets the
+page's own gate and the router's `require_permission`. Its gate asks
+`/auth/me` and admits the admin and a Quant superuser; for the latter the page
+shows a "Research access" notice, draws no trading control and never opens
+step-up. The server enforces the same rule regardless. Every owner- or server-supplied string - deployment
 names, hypotheses, pause reasons, alert titles and notes, diagnostics, run
 errors - is rendered as text: there is no `innerHTML` or other markup sink
 under `frontend/js/quant/` (`frontend/tests/quant-sanitize.test.js`), and
@@ -1851,10 +1900,12 @@ database; there is no KMS envelope for them (ADR-035).
 | In-memory rate limiting | Budgets are per process; N instances means N× the limit | Redis-backed limiter (ADR-012) |
 | `POST /sessions` is unauthenticated | Session tokens are free to mint; each costs a row | Acceptable — the stream cap and chat budgets bound what a token is worth |
 | `GET /api/theme` is unauthenticated | Deliberately anonymous (ADR-033): read-only, non-sensitive config every visitor needs before they could sign in; one primary-key read per call | Acceptable — `Cache-Control: public, max-age=300` and the general per-IP rate limit bound it; the writes (`PUT`/`DELETE /api/admin/theme`) and the saved-theme library (`/api/admin/theme/presets`, which never changes what `GET /api/theme` serves) take `require_admin` |
+| A Quant superuser can spend a deployment's single-use holdout, and queue backtests without a per-account cap | The holdout run counts as research (ADR-037), so a superuser granted Quant can use up the owner's one out-of-sample look at a deployment; backtest and sensitivity jobs queue on the shared worker with no per-account quota. Each request is audited under the caller's id | Accepted - the admin revokes Quant from the Users tab; add a per-account job cap if a grantee floods the queue |
+| Editing a live deployment still rewrites its universe row fields | An edit to a deployment that is already shadow or paper rewrites `universe_kind` / `universe_preset` on its row. Those fields feed only the research `family_key` (how trials are grouped), never trading targets, which come from the pinned `active_version` | Accepted - freeze the fields once a deployment leaves research if the family grouping ever matters for a live one |
 | No CAPTCHA anywhere | Automated registration is possible within the 5/min budget | Add one if abuse appears |
 | No CSRF tokens | Mitigated: the API is JSON + bearer token, and the only cookies, one per analytics session, are `SameSite=Strict`. Login CSRF through a mailed sign-in link is closed separately by the confirmation prompt ("A magic link asks before it signs in") | Revisit if cookie-authenticated state-changing routes are added |
 | No HSTS header | A first plain-HTTP request is possible | Add `Strict-Transport-Security` to `.htaccess` |
-| Account audit log covers sign-ins and admin actions only | `audit_events` records each completed sign-in, each superuser grant or revoke, the admin's site-theme changes and each contact-inbox archive, unarchive or delete; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
+| Account audit log covers sign-ins and admin actions only | `audit_events` records each completed sign-in, each superuser grant, permission change or revoke, the admin's site-theme changes and each contact-inbox archive, unarchive or delete; failed sign-ins, password and 2FA changes are in application logs only | Extend `audit_events` - failure rows must not store the typed address, and must be written for known and unknown addresses alike (S5) |
 | The public city report leaks three coarse signals | Even over a week, `/analytics/app/locations` and its siblings let a poller infer: (a) when a returning visitor - one whose address already has a stored location - arrives, to about the cache's minute, because that place's `sessions` rises in the rolling window; (b) how many addresses were seen only signed in, as public `overview.distinct_ips` (every session) minus `total_visitors` (anonymous sessions) over the same window; (c) that a member of staff has just opened the Visitors tab, when `located_visitors` jumps without `total_visitors`. None reveals an address or an identity | (a) accepted by the owner on 2026-11-14 with the 7-day minimum, now whole-week rolling windows only: windows requested at the same moment cannot be differenced below a week (20261122-S1), but polling the same window over time still reveals arrivals and departures at cache-minute granularity; (b) and (c) are left as they are. Dropping `sessions` from the twin would narrow (a) further |
 | Anyone can keep *password* sign-in locked | Five wrong passwords a quarter-hour, from anywhere, keep the password tally locked | Accepted: the lock is invisible at login, and the emailed sign-in link - with the code tally for a 2FA account - still gets the owner in |
 | A sign-up verification link can confirm someone else's password | An attacker registers the victim's address with a password they know. If the victim clicks "Confirm your email" in the sign-up mail the attacker triggered, despite its "if you did not create an account, ignore this message", the address is confirmed and the attacker's password works. The magic-link path to the same outcome is closed ("A redeemed reset link confirms the address; a magic link does not") | Accepted by the owner 2026-11-06. Remedy: password-bound verification, where `/auth/verify-email` also requires the account password |
@@ -1909,9 +1960,11 @@ Before merging anything that touches these areas:
 - [ ] **New stored field, cookie or third party?** Does the privacy note still
       tell the truth? Every claim on `/privacy` names the code behind it.
 - [ ] **New `/admin` route?** Which gate - `require_admin` or
-      `require_superuser`? A superuser-readable route must be added to
-      `SUPERUSER_ROUTES` in `test_admin_management.py`; anything else is held
-      to admin-only by the generated matrix.
+      `require_permission(p)` for one of the three `/admin` permissions? A
+      permission-gated route must be added to `ROUTE_PERMISSIONS` in
+      `test_admin_management.py`; anything else is held to admin-only by the
+      generated matrix. A new permission is an ADR-037 amendment: the enum, a
+      column, the CHECK and the Users panel all move together.
 - [ ] **Rendering user-controlled text?** Build DOM nodes, or `escapeHTML()`
       first.
 - [ ] **Touched `index.html`?** Run `npm run check:csp`.
@@ -1933,7 +1986,8 @@ Before merging anything that touches these areas:
       `uv pip compile --universal --generate-hashes`.
 - [ ] **Model or schema change?** Ship the Alembic migration; `alembic check`
       gates the deploy.
-- [ ] **New `/hunter` route?** It inherits `require_superuser` from the router;
+- [ ] **New `/hunter` route?** It inherits `require_permission(Permission.HUNTER)`
+      from the router;
       if it reveals, exports or destroys a secret it also needs
       `require_step_up`. A route the page calls goes in `HUNTER_PATHS` in
       `test_frontend_api_contract.py`.

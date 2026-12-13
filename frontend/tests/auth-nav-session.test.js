@@ -72,6 +72,9 @@ describe('Header session handling', () => {
   let signedIn = false;
   let username = 'owner';
   let role = 'user';
+  // What /auth/me reports; null means "by role": the admin all five, others none.
+  let permissions = null;
+  const ALL = ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter', 'quant'];
 
   before(async () => {
     dom = installDom(
@@ -91,6 +94,7 @@ describe('Header session handling', () => {
           json: async () => ({
             id: 'u1', email: 'owner@example.com', username,
             is_totp_enabled: false, is_active: true, role,
+            permissions: permissions ?? (role === 'admin' ? ALL : []),
           }),
         };
       }
@@ -111,6 +115,7 @@ describe('Header session handling', () => {
     signedIn = false;
     username = 'owner';
     role = 'user';
+    permissions = null;
   });
 
   for (const status of [429, 500, 503]) {
@@ -187,8 +192,10 @@ describe('Header session handling', () => {
       }
     });
 
-    it('shows an accessible Admin link to both staff roles only', async () => {
-      for (role of ['admin', 'superuser']) {
+    it('shows an accessible Admin link to the admin and to a superuser with an admin-page permission (R23)', async () => {
+      for (const [who, held] of [['admin', null], ['superuser', ['owner_analytics']], ['superuser', ['client_errors']], ['superuser', ['visitor_ips']]]) {
+        role = who;
+        permissions = held;
         await renderHeader();
         const link = document.getElementById('nav-admin-btn');
         assert.ok(link, `${role} must see the link`);
@@ -197,13 +204,21 @@ describe('Header session handling', () => {
         assert.equal(link.textContent.trim(), 'Admin');
       }
 
+      role = 'superuser';
+      permissions = ['hunter', 'quant'];
+      await renderHeader();
+      assert.equal(document.getElementById('nav-admin-btn'), null, 'nothing on /admin for Hunter and Quant alone');
+
       role = 'user';
+      permissions = null;
       await renderHeader();
       assert.equal(document.getElementById('nav-admin-btn'), null, 'a user must not see the link');
     });
 
-    it('shows the Hunter link beside Admin to both staff roles only', async () => {
-      for (role of ['admin', 'superuser']) {
+    it('shows the Hunter link beside Admin to an account holding Hunter only (R23)', async () => {
+      for (const [who, held] of [['admin', null], ['superuser', ['owner_analytics', 'hunter']]]) {
+        role = who;
+        permissions = held;
         await renderHeader();
         const link = document.getElementById('nav-hunter-btn');
         assert.ok(link, `${role} must see the link`);
@@ -212,12 +227,27 @@ describe('Header session handling', () => {
         assert.equal(link.previousElementSibling.id, 'nav-admin-btn');
       }
 
+      role = 'superuser';
+      permissions = ['owner_analytics', 'client_errors', 'visitor_ips', 'quant'];
+      await renderHeader();
+      assert.equal(document.getElementById('nav-hunter-btn'), null, 'a superuser without Hunter must not see the link');
+
       role = 'user';
+      permissions = null;
       await renderHeader();
       assert.equal(document.getElementById('nav-hunter-btn'), null, 'a user must not see the link');
     });
 
-    it('shows the Quant link right after Hunter to the admin only (R83)', async () => {
+    it('shows Quant alone to a superuser holding Quant alone (R23)', async () => {
+      role = 'superuser';
+      permissions = ['quant'];
+      await renderHeader();
+      assert.ok(document.getElementById('nav-quant-btn'));
+      assert.equal(document.getElementById('nav-admin-btn'), null);
+      assert.equal(document.getElementById('nav-hunter-btn'), null);
+    });
+
+    it('shows the Quant link right after Hunter to the admin, never to an account without Quant (R83, R23)', async () => {
       role = 'admin';
       await renderHeader();
       const link = document.getElementById('nav-quant-btn');
@@ -228,9 +258,11 @@ describe('Header session handling', () => {
       assert.equal(link.previousElementSibling.id, 'nav-hunter-btn');
       assert.equal(link.querySelector('i').getAttribute('aria-hidden'), 'true');
 
-      for (role of ['superuser', 'user']) {
+      for (const [who, held] of [['superuser', ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter']], ['user', null]]) {
+        role = who;
+        permissions = held;
         await renderHeader();
-        assert.equal(document.getElementById('nav-quant-btn'), null, `a ${role} must not see the link`);
+        assert.equal(document.getElementById('nav-quant-btn'), null, `a ${role} without Quant must not see the link`);
       }
     });
 

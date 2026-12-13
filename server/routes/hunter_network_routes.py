@@ -1,7 +1,7 @@
 """`/api/hunter/*` - Hunter Phase 3 contacts: the user's own network, its CSV import, the
 interaction log and fixed-template outreach drafts (spec §2.1b; R109-R112).
 
-Every route on `router` requires `require_superuser`, set once on the router
+Every route on `router` requires `require_hunter`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
 it; `main.py` mounts it under `/api` and at the root like every router.
 
@@ -16,7 +16,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_superuser
+from server.auth.dependencies import require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.hunter_network import (
@@ -33,7 +34,10 @@ from server.schemas.hunter_network import (
 )
 from server.services.hunter import contacts as contacts_service
 
-router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+# The Hunter permission (ADR-037). `require_permission` is cached, so this is
+# the same dependency object in every Hunter router and in `require_step_up`.
+require_hunter = require_permission(Permission.HUNTER)
+router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_hunter)])
 
 
 def _no_store(response: Response) -> None:
@@ -51,7 +55,7 @@ async def list_contacts(
     company_key: Annotated[Optional[str], Query(max_length=200)] = None,
     due: bool = False,
     archived: bool = False,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     _no_store(response)
@@ -60,7 +64,7 @@ async def list_contacts(
 
 @router.post("/contacts", response_model=ContactOut, status_code=status.HTTP_201_CREATED)
 async def create_contact(
-    data: ContactIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: ContactIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await contacts_service.create(db, user, data)
 
@@ -68,14 +72,14 @@ async def create_contact(
 # Declared before `/contacts/{contact_id}` so "import" is never read as an id.
 @router.post("/contacts/import", response_model=ImportOut)
 async def import_contacts(
-    file: UploadFile = File(...), user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    file: UploadFile = File(...), user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await contacts_service.import_csv(db, user, file)
 
 
 @router.get("/contacts/{contact_id}", response_model=ContactOut)
 async def get_contact(
-    contact_id: UUID, response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    contact_id: UUID, response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     _no_store(response)
     return await contacts_service.get_contact(db, user, contact_id)
@@ -85,7 +89,7 @@ async def get_contact(
 async def update_contact(
     contact_id: UUID,
     data: ContactPatch,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await contacts_service.update(db, user, contact_id, data)
@@ -93,7 +97,7 @@ async def update_contact(
 
 @router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_contact(
-    contact_id: UUID, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    contact_id: UUID, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     await contacts_service.delete_contact(db, user, contact_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -104,7 +108,7 @@ async def delete_contact(
 
 @router.get("/contacts/{contact_id}/interactions", response_model=InteractionsOut)
 async def list_interactions(
-    contact_id: UUID, response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    contact_id: UUID, response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     _no_store(response)
     return await contacts_service.list_interactions(db, user, contact_id)
@@ -116,7 +120,7 @@ async def list_interactions(
 async def add_interaction(
     contact_id: UUID,
     data: InteractionIn,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await contacts_service.add_interaction(db, user, contact_id, data)
@@ -127,7 +131,7 @@ async def draft_outreach(
     contact_id: UUID,
     data: DraftIn,
     response: Response,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     _no_store(response)
