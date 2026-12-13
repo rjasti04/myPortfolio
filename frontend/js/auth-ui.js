@@ -1805,26 +1805,37 @@ async function setupNavUI() {
                    were unreachable from a keyboard (WCAG 2.1.1), and the
                    dialog-close focus fallback above called .focus() on a node
                    that cannot take it. */
-                // Both staff roles reach /admin: a superuser sees the traffic
-                // and AI tabs there, the admin sees all of it. The page asks
-                // the API again before it shows anything. Hunter, the job
-                // copilot, is for the same two roles and gates the same way.
-                // Quant, the research workspace, is the admin's alone
-                // (ADR-035, ADR-026): a superuser never gets the link, and
-                // /quant.html asks the API again all the same.
-                const quantItem = user.role === 'admin'
-                    ? `<a href="/quant.html" class="nav-dropdown-item" id="nav-quant-btn">
+                // Each staff link is offered to an account holding what it
+                // opens (ADR-037, js/permissions.js): Admin to the admin and to
+                // a superuser with owner analytics, the client error report or
+                // visitor IP activity; Hunter and Quant to one holding that
+                // permission. Each page asks the API again before it shows
+                // anything. Only constants are interpolated here. The check is
+                // js/permissions.js's `holds`, inlined so the SPA's critical
+                // bundle does not carry the staff pages' permission copy.
+                const held = user.role === 'admin'
+                    ? ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter', 'quant']
+                    : user.role === 'superuser' && Array.isArray(user.permissions) ? user.permissions : [];
+                const holds = (key) => held.includes(key);
+                const staffItems = [
+                    ['owner_analytics', 'client_errors', 'visitor_ips'].some(holds)
+                        ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
+                            <i class="fas fa-chart-line" aria-hidden="true"></i> Admin
+                        </a>`
+                        : '',
+                    holds('hunter')
+                        ? `<a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
+                            <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
+                        </a>`
+                        : '',
+                    holds('quant')
+                        ? `<a href="/quant.html" class="nav-dropdown-item" id="nav-quant-btn">
                             <i class="fas fa-scale-balanced" aria-hidden="true"></i> Quant
                         </a>`
-                    : '';
-                const adminItem = user.role === 'admin' || user.role === 'superuser'
-                    ? `<a href="/admin" class="nav-dropdown-item" id="nav-admin-btn">
-                            <i class="fas fa-chart-line" aria-hidden="true"></i> Admin
-                        </a>
-                        <a href="/hunter.html" class="nav-dropdown-item" id="nav-hunter-btn">
-                            <i class="fas fa-briefcase" aria-hidden="true"></i> Hunter
-                        </a>
-                        ${quantItem}
+                        : '',
+                ].join('');
+                const adminItem = staffItems
+                    ? `${staffItems}
                         <hr class="nav-dropdown-sep">`
                     : '';
                 /* Grouped by what each item does: go somewhere, secure the

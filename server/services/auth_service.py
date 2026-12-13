@@ -5,6 +5,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from fastapi import HTTPException, Request, status, BackgroundTasks
 from typing import Any, Optional
 from server.models.user import User
+from server.auth.permissions import PERMISSION_COLUMNS, Permission
 from server.models.token import RefreshToken
 from server.models.one_time_token import OneTimeToken
 from server.models.password_history import PasswordHistory
@@ -1246,13 +1247,23 @@ async def delete_user_account(
     # Signing back in within 30 days reactivates the account, and it must come
     # back as a plain user: a privilege is re-granted by the admin, never
     # restored as a side effect of logging in.
+    # The grant and all five permission columns clear in the same write: the
+    # CHECK `ck_users_superuser_permissions` refuses one without the other.
     if user.superuser_granted_at is not None:
+        previous_permissions = [p.value for p in Permission if getattr(user, PERMISSION_COLUMNS[p])]
         user.superuser_granted_at = None
+        for column in PERMISSION_COLUMNS.values():
+            setattr(user, column, False)
         db.add(AuditEvent(
             event_type="admin_superuser_revoked",
             actor_user_id=user.id,
             subject_user_id=user.id,
-            details={"previous_role": "superuser", "new_role": "user", "reason": "account_deleted"},
+            details={
+                "previous_role": "superuser",
+                "new_role": "user",
+                "reason": "account_deleted",
+                "previous_permissions": previous_permissions,
+            },
         ))
     db.add(user)
 

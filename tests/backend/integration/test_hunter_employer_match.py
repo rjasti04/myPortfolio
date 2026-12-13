@@ -301,7 +301,7 @@ async def test_selection_skips_an_owner_who_is_paused_or_not_staff(async_client,
             db.add(HunterProfile(user_id=account.user_id, contact_email=account.email, regions=[],
                                  skills_inventory=[], links=[], **values))
         elif state == "not_staff":
-            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None))
+            await db.execute(update(User).where(User.id == account.user_id).values(superuser_granted_at=None, perm_hunter=False))
         else:
             await db.execute(update(User).where(User.id == account.user_id).values(is_active=False))
         await db.commit()

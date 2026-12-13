@@ -60,7 +60,7 @@
             <span class="nav-label">Dashboard</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
           </a>
-          <a href="/hunter">
+          <a href="/hunter" id="nav-menu-hunter" hidden>
             <i class="fas fa-briefcase nav-icon" aria-hidden="true"></i>
             <span class="nav-label">Hunter</span>
             <i class="fas fa-chevron-right nav-arrow" aria-hidden="true"></i>
@@ -333,6 +333,10 @@
              has its own visible region below. -->
         <p class="quant-status" id="quant-status" role="status" aria-live="polite"></p>
         <div class="quant-jobs" id="quant-jobs" role="status" aria-live="polite" aria-label="Job progress"></div>
+        <!-- A superuser granted Quant (ADR-037) works here with research access
+             only: js/quant/main.js fills and shows this, and the tabs draw no
+             trading control for them. -->
+        <div class="quant-research-note" id="quant-research-note" hidden></div>
 
         <div class="admin-nav">
           <div class="admin-tabs" id="quant-tabs" role="tablist" aria-label="Quant sections">

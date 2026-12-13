@@ -3,9 +3,11 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, false, func, not_, or_
 from sqlalchemy.future import select
+from functools import cache
 from typing import Literal, Optional
 from server.db.database import get_db
 from server.models.user import User
+from server.auth.permissions import PERMISSION_COLUMNS, Permission
 from server.auth.security import verify_token
 from server.config.settings import ADMIN_EMAIL
 import structlog
@@ -147,6 +149,39 @@ def role_condition(role: Literal["admin", "superuser", "user"]):
     return not_(or_(is_admin, is_superuser))
 
 
+def has_permission(user: User, permission: Permission) -> bool:
+    """Whether this account holds `permission` right now (ADR-037).
+
+    The admin holds all five; a superuser holds exactly the permissions whose
+    column is true; anyone else holds none. Under the kill switch (empty
+    ADMIN_EMAIL) `resolve_role` makes everyone a user, so nobody holds anything
+    - and the columns are left as they are, to apply again once it is lifted.
+    Read from the live row, like the role, so a revocation takes effect on the
+    next request and the next background pass.
+    """
+    role = resolve_role(user)
+    if role == "admin":
+        return True
+    if role == "superuser":
+        return bool(getattr(user, PERMISSION_COLUMNS[permission]))
+    return False
+
+
+def permissions_of(user: User) -> list[Permission]:
+    """Every permission `has_permission` grants this account, in canonical order."""
+    return [permission for permission in Permission if has_permission(user, permission)]
+
+
+def permission_condition(permission: Permission):
+    """The SQL mirror of `has_permission`, for filtering the user list.
+
+    Includes the admin, who holds every permission. Built from `role_condition`
+    so the kill switch and the admin's verified-address rule stay in one place.
+    """
+    column = getattr(User, PERMISSION_COLUMNS[permission])
+    return or_(role_condition("admin"), and_(role_condition("superuser"), column.is_(True)))
+
+
 async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """Gate for admin-only routes (user list, role management).
 
@@ -158,13 +193,24 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
-async def require_superuser(current_user: User = Depends(get_current_user)) -> User:
-    """Gate for routes open to superusers and the admin (roles are ordered).
+@cache
+def require_permission(permission: Permission):
+    """Gate for a route open to the admin and superusers holding `permission`.
 
-    Fails closed when ADMIN_EMAIL is set empty (the kill switch).
+    Cached, so each permission has exactly one dependency object: a router-level
+    `Depends(require_permission(p))` and a route-level one that returns the user
+    resolve to the same callable, and FastAPI runs it once per request. The 403
+    is the same whichever permission is missing, so a probing account learns
+    nothing about which areas exist. Fails closed under the kill switch.
     """
-    role = resolve_role(current_user)
-    if role not in ("admin", "superuser"):
-        logger.warning("superuser_access_denied", user_id=str(current_user.id))
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
-    return current_user
+
+    async def dependency(current_user: User = Depends(get_current_user)) -> User:
+        if not has_permission(current_user, permission):
+            logger.warning(
+                "permission_denied", user_id=str(current_user.id), permission=permission.value
+            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted.")
+        return current_user
+
+    dependency.__name__ = f"require_permission_{permission.value}"
+    return dependency

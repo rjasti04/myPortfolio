@@ -2,7 +2,7 @@
 resumes, their results, and the periodic retargeting suggestions (spec §2.1b;
 R105-R108).
 
-Every route on `router` requires `require_superuser`, set once on the router
+Every route on `router` requires `require_hunter`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
 it; `main.py` mounts it under `/api` and at the root like every router.
 
@@ -15,7 +15,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_superuser
+from server.auth.dependencies import require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.hunter_insights import (
@@ -29,12 +30,15 @@ from server.schemas.hunter_insights import (
 from server.services.hunter import retarget as retarget_service
 from server.services.hunter import variants as variants_service
 
-router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+# The Hunter permission (ADR-037). `require_permission` is cached, so this is
+# the same dependency object in every Hunter router and in `require_step_up`.
+require_hunter = require_permission(Permission.HUNTER)
+router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_hunter)])
 
 
 @router.get("/experiments", response_model=ExperimentsOut)
 async def list_experiments(
-    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """Newest first, each with its results (R105, R107)."""
     response.headers["Cache-Control"] = "no-store"
@@ -43,7 +47,7 @@ async def list_experiments(
 
 @router.post("/experiments", response_model=ExperimentOut, status_code=201)
 async def create_experiment(
-    data: ExperimentIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    data: ExperimentIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """409 `experiment_active` while one runs; 422 `invalid_variant` unless two
     or three distinct, owned, unarchived masters."""
@@ -52,7 +56,7 @@ async def create_experiment(
 
 @router.get("/experiments/{experiment_id}", response_model=ExperimentOut)
 async def get_experiment(
-    experiment_id: UUID, response: Response, user: User = Depends(require_superuser),
+    experiment_id: UUID, response: Response, user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     response.headers["Cache-Control"] = "no-store"
@@ -61,7 +65,7 @@ async def get_experiment(
 
 @router.post("/experiments/{experiment_id}/stop", response_model=ExperimentOut)
 async def stop_experiment(
-    experiment_id: UUID, data: ExperimentStopIn, user: User = Depends(require_superuser),
+    experiment_id: UUID, data: ExperimentStopIn, user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     """Adopting needs verdict `leader` (409 `no_winner`) and activates it."""
@@ -70,7 +74,7 @@ async def stop_experiment(
 
 @router.get("/insights/retargeting", response_model=RetargetReportOut)
 async def retargeting(
-    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """The newest report, generated first when it is a period old (R108)."""
     response.headers["Cache-Control"] = "no-store"
@@ -79,6 +83,6 @@ async def retargeting(
 
 @router.post("/insights/retargeting/{report_id}/dismiss", response_model=RetargetReportOut)
 async def dismiss_suggestion(
-    report_id: UUID, data: DismissIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    report_id: UUID, data: DismissIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await retarget_service.dismiss(db, user, report_id, data.suggestion_id)

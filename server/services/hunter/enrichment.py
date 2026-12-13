@@ -19,8 +19,8 @@ not already move to the employer's own ATS:
 A title or company the page does not give stays NULL: nothing is invented.
 Transitions are the system's. The sweep runs from `discovery.run_pass`,
 after the employer match, for owners `discovery.interests` would poll -
-active staff whose Hunter profile is neither paused nor suspended and whose
-job checking is on - who also turned auto-fill on. `POST /hunter/enrich` and
+active users holding Hunter whose profile is neither paused nor suspended and
+whose job checking is on - who also turned auto-fill on. `POST /hunter/enrich` and
 `scripts/enrich_hunter_jobs.py` run the same batch for one user.
 """
 
@@ -36,7 +36,8 @@ import structlog
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import resolve_role
+from server.auth.dependencies import has_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.models.hunter import HunterApplication, HunterApplicationEvent, HunterPosting, HunterProfile
 from server.models.user import User
@@ -50,7 +51,6 @@ ENRICH_EVENT = "enrich_attempted"
 THROTTLE_STATUSES = frozenset({403, 429, 999})
 # The job is gone: close the posting.
 GONE_STATUSES = frozenset({404, 410})
-STAFF_ROLES = ("admin", "superuser")
 
 _user_locks: dict[UUID, asyncio.Lock] = {}
 
@@ -261,7 +261,7 @@ async def enrich_batch(
 
 async def owners(db: AsyncSession) -> list[User]:
     """Users the sweep enriches for: auto-fill on, and filtered like
-    `discovery.interests` - active, undeleted staff whose profile is neither
+    `discovery.interests` - active, undeleted users holding Hunter whose profile is neither
     paused nor suspended and whose job checking is not off."""
     rows = (
         await db.execute(
@@ -278,7 +278,7 @@ async def owners(db: AsyncSession) -> list[User]:
             .order_by(User.id)
         )
     ).all()
-    return [user for user, _profile in rows if resolve_role(user) in STAFF_ROLES]
+    return [user for user, _profile in rows if has_permission(user, Permission.HUNTER)]
 
 
 async def auto_enrich_sweep(

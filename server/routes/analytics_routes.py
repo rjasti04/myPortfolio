@@ -17,17 +17,19 @@ live demo of the ingest pipeline, not a report, and the two audiences want
 different things from the same table.
 
 The four aggregate reports - overview, funnel, locations, llm - are served twice.
-Under `/admin/analytics` they take `require_superuser`, as the admin page always
-has. Under `/analytics/app` they are served without authentication, for the SPA's
-App activity tab: the same function and the same payload, so the two can never
-drift. Only the gate differs: the admin route requires superuser while the app
-route is public - and, being public, answers from a one-minute cache (see
-APP_CACHE_TTL_SECONDS). Two twins are narrower than their report: overview's
-never compares, and locations' refuses a window shorter than a week. `ip-activity` takes `require_superuser` too, but has no
-such twin: IP addresses stay on the admin page. `locations` is the one report
-built from them, and it returns places and counts, never an address.
-`errors` is admin-only as well: a visitor's stack traces and paths are
-diagnostics for the owner, not an aggregate for the App activity tab.
+Under `/admin/analytics` they take `require_permission(Permission.OWNER_ANALYTICS)`
+(ADR-037): the admin, or a superuser granted Owner analytics. Under
+`/analytics/app` they are served without authentication, for the SPA's App
+activity tab: the same function and the same payload, so the two can never
+drift. Only the gate differs - and, being public, the app route answers from a
+one-minute cache (see APP_CACHE_TTL_SECONDS). Two twins are narrower than their
+report: overview's never compares, and locations' refuses a window shorter than
+a week. `ip-activity` takes its own permission, Visitor IP activity, and has no
+such twin: IP addresses stay on the admin page, and holding the aggregate
+reports does not show them. `locations` is the one report built from them, and
+it returns places and counts, never an address. `errors` takes Client error
+report: a visitor's stack traces and paths are diagnostics, not an aggregate
+for the App activity tab.
 """
 
 import asyncio
@@ -53,7 +55,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import require_superuser
+from server.auth.dependencies import require_permission
+from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.audit_event import AuditEvent
 from server.models.event import UserActivityEvent
@@ -70,10 +73,14 @@ from server.services import geoip_service
 
 router = APIRouter(prefix="/admin/analytics", tags=["Owner analytics"])
 # The same totals without authentication. Kept off /admin on purpose:
-# test_admin_management.py holds every /admin route to a staff role.
+# test_admin_management.py holds every /admin route to the admin or a permission.
 app_router = APIRouter(prefix="/analytics/app", tags=["App activity"])
 
-STAFF = [Depends(require_superuser)]
+# One guard list per permission (ADR-037). Every route on `router` takes
+# exactly one of these; test_admin_management.py checks the mapping.
+OWNER_ANALYTICS = [Depends(require_permission(Permission.OWNER_ANALYTICS))]
+CLIENT_ERRORS = [Depends(require_permission(Permission.CLIENT_ERRORS))]
+VISITOR_IPS = [Depends(require_permission(Permission.VISITOR_IPS))]
 
 # A year is the longest window offered. `ix_events_created_type` and
 # `ix_user_sessions_started_at` let every panel skip what falls before the
@@ -215,7 +222,7 @@ def _public(route):
     return register
 
 
-@router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=STAFF)
+@router.get("/overview", summary="Sessions, visitors and event mix over a window", dependencies=OWNER_ANALYTICS)
 async def overview(
     days: int = Depends(_window),
     start_date: date | None = Query(default=None),
@@ -325,7 +332,7 @@ async def app_overview(
     return await overview(days=days, start_date=start_date, end_date=end_date, compare=False, db=db)
 
 
-@router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=STAFF)
+@router.get("/funnel", summary="Which paths visitors reach, and where they go next", dependencies=OWNER_ANALYTICS)
 @_public(app_router.get("/funnel", summary="Which paths visitors reach, and where they go next"))
 async def funnel(
     days: int = Depends(_window),
@@ -442,7 +449,7 @@ async def funnel(
     "/locations",
     summary="How many visitors each city accounts for",
     response_model=VisitorLocationsResponse,
-    dependencies=STAFF,
+    dependencies=OWNER_ANALYTICS,
 )
 async def locations(
     days: int = Depends(_window),
@@ -580,7 +587,7 @@ async def app_locations(
     return await locations(days=days, start_date=None, end_date=None, limit=limit, db=db)
 
 
-@router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=STAFF)
+@router.get("/llm", summary="Bedrock token spend and cache efficiency", dependencies=OWNER_ANALYTICS)
 @_public(app_router.get("/llm", summary="Bedrock token spend and cache efficiency"))
 async def llm_usage(
     days: int = Depends(_window),
@@ -676,7 +683,7 @@ def _is_loopback(address: str) -> bool:
         return False
 
 
-@router.get("/ip-activity", response_model=IpActivityResponse, dependencies=STAFF)
+@router.get("/ip-activity", response_model=IpActivityResponse, dependencies=VISITOR_IPS)
 async def ip_activity(
     days: int = Depends(_window),
     start_date: date | None = Query(default=None),
@@ -892,7 +899,7 @@ def _error_field(key: str):
     "/errors",
     response_model=ClientErrorReport,
     summary="Client errors grouped by name, message and path",
-    dependencies=STAFF,
+    dependencies=CLIENT_ERRORS,
 )
 async def client_errors(
     days: int = Depends(_window),

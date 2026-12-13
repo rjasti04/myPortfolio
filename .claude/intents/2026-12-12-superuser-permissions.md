@@ -1,7 +1,7 @@
 # Intent: Superuser access as explicit, per-area permissions
 
 **Date**: 2026-12-12
-**Status**: Draft
+**Status**: Approved
 **Companion spec**: `.claude/specs/2026-12-12-superuser-permissions.md`
 
 ## 1. Problem & Persona Context
@@ -38,7 +38,7 @@ paper account stay the admin's alone.
     Hunter background job.
   - Admin API: the user list exposes and filters by permissions, and
     `PUT /admin/users/{id}/permissions` replaces `PATCH /admin/users/{id}/superuser`.
-  - `/auth/me` (and the login response's user) carries `permissions`.
+  - `/auth/me` (every `UserResponse`) carries `permissions`.
   - Quant opened to superusers holding `quant`: reads plus research writes; every
     trading control stays `require_admin`.
   - The Hunter lifecycle (pause, unschedule, Gmail revoke) runs when Hunter is
@@ -132,7 +132,10 @@ paper account stay the admin's alone.
   verification.
 - **Data / Rollback**: the migration clears existing superuser grants. That is
   deliberate, audited, and not restored on downgrade. Rolling the code back without
-  a downgrade is safe: the old code reads `superuser_granted_at`, which is NULL for
-  everyone the migration touched, and it ignores the new columns.
+  a downgrade reads safely: the old code reads `superuser_granted_at`, which is NULL
+  for everyone the migration touched, and it ignores the new columns. Its grant
+  route cannot write, though: it sets `superuser_granted_at` with no permission
+  column, which the CHECK refuses, so a grant fails closed (an error, never a
+  privilege) until the code rolls forward.
   Quant: a superuser can spend a deployment's single-use holdout. It is audited,
   and the owner can revoke Quant.

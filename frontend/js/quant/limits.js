@@ -255,6 +255,39 @@ export function createLimits(panel, ctx) {
     return node;
   }
 
+  /** Research access (ADR-037): every figure, as text, and no edit control -
+   *  the three PUTs stay the admin's. */
+  function readOnly(global, portfolio, budgets) {
+    const row = global.limits || {};
+    const account = card({ title: "Account-wide limits", iconName: "scale-balanced", meta: global.limits ? null : "Not set" });
+    account.body.appendChild(
+      facts([
+        ["Allocated now", fmtMoney(global.allocated_total)],
+        ["Active deployments", String(global.active_deployments ?? 0)],
+        ["Total capital cap", fmtMoney(row.total_capital_cap)],
+        ["Max per order", fmtMoney(row.max_order_notional)],
+        ["Max traded per day", fmtMoney(row.max_daily_notional)],
+        ["Max active deployments", row.max_active_deployments == null ? "Not set" : String(row.max_active_deployments)],
+        ["Account volatility target", row.account_vol_target == null ? "Not set" : fmtPct(row.account_vol_target)],
+      ])
+    );
+    const limits = card({ title: "Portfolio limits (C2)", iconName: "sliders" });
+    const rows = portfolio.limits || [];
+    limits.body.appendChild(
+      rows.length
+        ? facts(rows.map((item) => [humanize(item.limit_key), `${fmtNum(item.soft ?? item.default_soft, 4)} soft / ${fmtNum(item.hard ?? item.default_hard, 4)} hard${item.is_default ? " (default)" : ""}`]))
+        : emptyState("No portfolio limits reported.")
+    );
+    const budgetCard = card({ title: "Risk budgets", iconName: "layer-group" });
+    const budgetRows = budgets.budgets || [];
+    budgetCard.body.appendChild(
+      budgetRows.length
+        ? facts(budgetRows.map((item) => [item.deployment_name, item.is_default ? "Equal per cluster (default)" : fmtPct(item.budget_vol)]))
+        : emptyState("No deployments to budget.")
+    );
+    return [message("The site owner sets these limits; research access shows them only.", "info"), account.node, limits.node, budgetCard.node];
+  }
+
   async function load() {
     const mine = ++seq;
     panel.replaceChildren(loading());
@@ -267,6 +300,10 @@ export function createLimits(panel, ctx) {
       return;
     }
     const [global, portfolio, budgets] = results.map((result) => result.data || {});
+    if (ctx.research?.()) {
+      panel.replaceChildren(...readOnly(global, portfolio, budgets));
+      return;
+    }
     panel.replaceChildren(globalCard(global), portfolioCard(portfolio), budgetsCard(budgets));
   }
 

@@ -660,6 +660,24 @@ describe('Admin overview tab', () => {
     assert.equal(denied, 1);
   });
 
+  it('requests and draws only the panels includePanel allows (R21)', async () => {
+    respond = serveAll();
+    const errorsOnly = createOverview(root, { includePanel: (key) => key === 'errors' });
+    await errorsOnly.load(30);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/admin\/analytics\/errors/);
+    assert.deepEqual([...root.querySelectorAll('.admin-card-title')].map((n) => n.textContent), ['Client errors']);
+    assert.equal(root.querySelector('.admin-kpis'), null, 'no headline figures without owner analytics');
+
+    calls = [];
+    const aggregatesOnly = createOverview(root, { includePanel: (key) => key !== 'errors' });
+    await aggregatesOnly.load(30);
+    assert.equal(calls.length, 4);
+    assert.equal(calls.some((url) => url.includes('/analytics/errors')), false);
+    assert.doesNotMatch(root.textContent, /Client errors/);
+    assert.match(root.textContent, /AI usage/);
+  });
+
   it('never asks for or draws client errors on the public App activity mount (R11)', async () => {
     // The shape app-activity.js passes: the four anonymous `/analytics/app` twins.
     const base = 'http://localhost:8000';

@@ -220,6 +220,17 @@ export function createDeployments(panel, ctx) {
     }
     const shadow = button("Start in shadow", { iconName: "eye" });
     shadow.addEventListener("click", () => act(shadow, { path: "shadow", done: `${dep.name} is running in shadow.` }));
+    // Research access (ADR-037): shadow is research; activating, pausing and
+    // stopping are the admin's, so none of those controls is drawn.
+    if (ctx.research?.()) {
+      if ((dep.readiness?.shadow || []).length > 0) {
+        shadow.disabled = true;
+        shadow.setAttribute("aria-describedby", "quant-detail-ready-shadow");
+      }
+      row.appendChild(shadow);
+      body.append(row, message("Activating, pausing and stopping stay with the site owner.", "info"), slot);
+      return node;
+    }
     const activate = button("Activate on paper", { variant: "primary", iconName: "paper-plane", note: "Needs re-authentication" });
     activate.addEventListener("click", () => act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` }));
     // Enabled only when nothing blocks it (amendment A11): `/activate` spends

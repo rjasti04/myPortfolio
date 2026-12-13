@@ -1,9 +1,25 @@
-from sqlalchemy import BigInteger, Column, String, Boolean, DateTime, Integer, UUID, func
+from sqlalchemy import BigInteger, CheckConstraint, Column, String, Boolean, DateTime, Integer, UUID, false, func
 from server.db.database import Base
 import uuid
 
+# A superuser holds at least one permission and anyone else holds none
+# (ADR-037). Enforced here rather than only in the admin route so that no
+# write path - a future script, a hand edit - can leave a superuser with
+# nothing or a user quietly holding a permission. Mirrors migration
+# `e8f9a0b1c2d3`; `alembic check` fails if the two drift.
+SUPERUSER_PERMISSIONS_CHECK = (
+    "(superuser_granted_at IS NULL AND NOT (perm_owner_analytics OR perm_client_errors"
+    " OR perm_visitor_ips OR perm_hunter OR perm_quant))"
+    " OR (superuser_granted_at IS NOT NULL AND (perm_owner_analytics OR perm_client_errors"
+    " OR perm_visitor_ips OR perm_hunter OR perm_quant))"
+)
+
+
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(SUPERUSER_PERMISSIONS_CHECK, name="ck_users_superuser_permissions"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String(255), unique=True, index=True, nullable=False)
@@ -35,3 +51,12 @@ class User(Base):
     # same reason email_verified_at is one: it records *when* the grant was made.
     # The admin role comes from configuration (ADMIN_EMAIL), never this column.
     superuser_granted_at = Column(DateTime(timezone=True), nullable=True)
+    # The superuser's permissions (ADR-037), one column per
+    # `server.auth.permissions.Permission`. Read only through `has_permission`,
+    # which also applies the admin and the ADMIN_EMAIL kill switch: the columns
+    # themselves are kept, not cleared, while the kill switch is on.
+    perm_owner_analytics = Column(Boolean, nullable=False, default=False, server_default=false())
+    perm_client_errors = Column(Boolean, nullable=False, default=False, server_default=false())
+    perm_visitor_ips = Column(Boolean, nullable=False, default=False, server_default=false())
+    perm_hunter = Column(Boolean, nullable=False, default=False, server_default=false())
+    perm_quant = Column(Boolean, nullable=False, default=False, server_default=false())

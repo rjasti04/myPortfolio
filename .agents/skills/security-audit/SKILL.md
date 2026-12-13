@@ -30,7 +30,7 @@ them - live in `server/controllers/`, not next to the route.
 | Tier | Dependency | Guards |
 | :--- | :--- | :--- |
 | Account | `get_current_user` (`server/auth/dependencies.py`) | Anything reading or writing a user's own data |
-| Staff | `require_admin` or `require_superuser` (`server/auth/dependencies.py`, both wrap `get_current_user`) | `/admin/*`, including `/admin/analytics/*` (`require_superuser`), and every `/hunter` route on `hunter_routes.router` and the other Hunter routers (`require_superuser` on each router), except the two OAuth callbacks on `callback_router` (see below) |
+| Staff | `require_admin` or `require_permission(Permission.X)` (`server/auth/dependencies.py`, both wrap `get_current_user`; the admin holds every permission, a superuser only those granted, ADR-037) | `/admin/*` (`require_admin`), except `/admin/analytics/*`, which takes `owner_analytics`, `client_errors` (`/errors`) or `visitor_ips` (`/ip-activity`); every `/hunter` route on `hunter_routes.router` and the other Hunter routers (`require_permission(Permission.HUNTER)` on each router), except the two OAuth callbacks on `callback_router` (see below); and `/quant/*` (`require_permission(Permission.QUANT)` on the router, with every trading control keeping a route-level `require_admin`). A new staff route names its permission, or is `require_admin` |
 | Session capability | `require_session_access` (`server/auth/session_token.py`) | `PATCH /sessions/{id}/heartbeat`, `PATCH /sessions/{id}/end`, `GET /sessions/{id}`, `/events*` - an HMAC token issued once at session creation, because these exist to track anonymous visitors and cannot require a login |
 
 A new endpoint that touches user or session state must sit in one of these three.
@@ -65,7 +65,7 @@ is the exact bug `require_session_access` was introduced to close.
   HttpOnly transaction cookie scoped to the callback path, a single-use state
   burned with a compare-and-set, the PKCE verifier, and the account's own
   verified address (`services/hunter/mail_connect.py`, `docs/SECURITY.md`
-  "Hunter"). A new route added to `callback_router` skips `require_superuser`,
+  "Hunter"). A new route added to `callback_router` skips the router's Hunter permission,
   so it needs the same binding or it does not belong there.
 
 **Secret Hygiene**: `JWT_SECRET` is never hardcoded and meets the 32-character

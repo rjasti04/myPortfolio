@@ -12,7 +12,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
 ## Schema Structure
 
 1. **Public Schema Tables**:
-   - `users`: Core user accounts and authentication credentials.
+   - `users`: Core user accounts and authentication credentials, plus the superuser grant (`superuser_granted_at`) and its five permission columns (`perm_owner_analytics`, `perm_client_errors`, `perm_visitor_ips`, `perm_hunter`, `perm_quant`); CHECK `ck_users_superuser_permissions` holds a superuser to at least one and a non-superuser to none (ADR-037).
    - `refresh_tokens`: Active hashed JWT refresh tokens with rotation.
    - `one_time_tokens`: Temporary tokens for password resets and verification.
    - `password_history`: Historical password hashes for reuse prevention.
@@ -28,7 +28,7 @@ Guidelines and schema expectations for PostgreSQL and Alembic in `rjWebApp`.
    - Authoritative reference is `docs/DATABASE.md` (wins if models and docs disagree).
 
 3. **Dedicated `quant` Schema** (ADR-035):
-   - 28 tables defined under `server/models/quant/`: deployments and their immutable versions, limits, risk budgets, the kill switch (`controls`), worker jobs and heartbeats, data snapshots, the `instruments` ticker reference, backtest results, orders, fills, sub-ledgers, NAVs and alerts. Admin-only; created by revision `c5d6e7f8a9b0`, plus `instruments` and the two `deployments` activation columns by `d6e7f8a9b0c1`. A table added in a later revision is granted to `quant_worker` by that revision (`GRANTED_LATER` in `server/db/quant_worker_grants.py`), never by re-rendering the first one.
+   - 28 tables defined under `server/models/quant/`: deployments and their immutable versions, limits, risk budgets, the kill switch (`controls`), worker jobs and heartbeats, data snapshots, the `instruments` ticker reference, backtest results, orders, fills, sub-ledgers, NAVs and alerts. The admin's workspace (research readable and writable by a superuser granted Quant, ADR-037); created by revision `c5d6e7f8a9b0`, plus `instruments` and the two `deployments` activation columns by `d6e7f8a9b0c1`. A table added in a later revision is granted to `quant_worker` by that revision (`GRANTED_LATER` in `server/db/quant_worker_grants.py`), never by re-rendering the first one.
 
 ## Migration Invariants (ADR-014)
 

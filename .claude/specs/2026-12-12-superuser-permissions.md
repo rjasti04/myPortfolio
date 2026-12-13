@@ -1,7 +1,7 @@
 # Technical Specification: Superuser access as explicit, per-area permissions
 
 **Date**: 2026-12-12
-**Status**: Draft
+**Status**: Approved
 **Related Intent**: `.claude/intents/2026-12-12-superuser-permissions.md`
 **Target Audience**: Owner, Work Sample
 
@@ -26,9 +26,9 @@ superuser *P*" means a verified, active superuser whose only permission is *P*.
 | R11 | `PUT /admin/users/{id}/permissions` `{ "permissions": [...] }` (`require_admin`). Unknown or duplicate value → 422; unknown id → 404; target is the configured admin → 409; a non-empty set for an unverified, inactive or deleted account → 409 (today's messages); an empty set is always allowed for a non-admin. Unchanged set → `changed:false`, no audit row. None→some sets `superuser_granted_at` and audits `admin_superuser_granted`; some→other some keeps `superuser_granted_at` and audits `admin_superuser_permissions_changed`; some→none clears it and audits `admin_superuser_revoked`. Every audit row records actor, subject, IP, user agent and `details` `{previous_role,new_role,previous_permissions,new_permissions}`, in the same transaction. Response `{user_id, role, superuser_granted_at, permissions, changed}` | Integration tests, one per branch |
 | R12 | After the PUT commits, removing `hunter` runs `lifecycle.on_account_inactive` and adding it runs `lifecycle.on_account_active`. Any other change runs neither | Integration test with a Hunter profile: pause set and lifted; untouched when only `quant` changes |
 | R13 | `PATCH /admin/users/{id}/superuser` is gone | Test asserts the path is absent from OpenAPI |
-| R14 | `GET /auth/me` and the login response's user carry `permissions` (= `permissions_of`; `[]` under the kill switch) | Integration tests |
+| R14 | `GET /auth/me` (every `UserResponse`) carries `permissions` (= `permissions_of`; `[]` under the kill switch). The login response carries no user object, so it is unchanged (implementation note, 2026-12-13) | Integration tests |
 | R15 | Account deletion clears `superuser_granted_at` and all five columns in one write; its audit row adds `previous_permissions` | Integration test (the CHECK also fails the write if a column is missed) |
-| R16 | `python -m server.services.hunter.lifecycle reconcile [--dry-run]` exits non-zero without acting when `ADMIN_EMAIL` is empty. Otherwise it runs `on_account_inactive` for every non-admin account whose stored columns lack `hunter` and that still has an unpaused Hunter profile, a `scheduled` application or a mail connection. It prints one line per account (id only) and a total; `--dry-run` acts on nothing; a second run finds nobody | Unit/integration test of the reconcile function and the CLI exit codes |
+| R16 | `python -m server.services.hunter.lifecycle reconcile [--dry-run]` exits non-zero (3) without acting when `ADMIN_EMAIL` is empty. Otherwise it runs `on_account_inactive` for every account whose address is not `ADMIN_EMAIL` (verified or not - stricter than the role, so a run can never touch the owner) whose stored columns lack `hunter` and that still has an unpaused Hunter profile, a `scheduled` application or a mail connection. It prints one line per account (id only) and a total; `--dry-run` acts on nothing; a second run finds nobody | Unit/integration test of the reconcile function and the CLI exit codes |
 | R17 | Users tab table columns: Account, Role, Access, Status, 2FA, Last sign-in. Access shows one icon chip per held permission, each with an accessible name ("All access" for the admin, "None" for a user). Filters: search, role, status and a new Permission combobox (`selectField`) that adds `permission=` to the request | `frontend/tests/admin-users.test.js` |
 | R18 | Each row's account cell is a button (`aria-controls`, `aria-expanded`) that opens a side panel: heading (name / e-mail), details (role, status, superuser since, 2FA, signed-in devices, joined, last sign-in), and an "Access" fieldset with five `input[type=checkbox][role=switch]`, each labelled with the permission name and a one-line description of what it exposes. Opening moves focus into the panel; Escape or Close returns focus to the opener. At ≤ 1024 px the panel is a full-screen sheet | `admin-users.test.js` (DOM, focus, Escape) |
 | R19 | Panel states. Admin: all on, disabled, "Set by ADMIN_EMAIL". Unverified, inactive or deleted non-superuser: all disabled with the reason. Otherwise editable. Save is disabled until the set differs from the saved one, and is labelled "Make superuser" (user → some), "Revoke superuser" (some → none, destructive) or "Save access". Every save asks `confirmAction` with the added and removed permissions (Visitor IP activity named as exposing full IP addresses). The PUT body is the selection in canonical order. 401/403 → the tab's denied state; another failure → error toast with the server's `detail`, keeping the edits; success → toast, list refreshed, panel showing the saved state | `admin-users.test.js` (fetch stub asserts method, URL, body) |
@@ -85,7 +85,7 @@ superuser *P*" means a verified, active superuser whose only permission is *P*.
       permissions: list[Permission]   # canonical order
       changed: bool
   ```
-- **Changed**: `GET /api/admin/users`: `AdminUserItem.permissions: list[Permission]`; query `permission: Permission | None`. `GET /api/auth/me` and the login user: `permissions: list[str] = []`.
+- **Changed**: `GET /api/admin/users`: `AdminUserItem.permissions: list[Permission]`; query `permission: Permission | None`. `GET /api/auth/me` (every `UserResponse`): `permissions: list[str] = []`.
 - **Removed**: `PATCH /api/admin/users/{user_id}/superuser`.
 - **Guard changes** (R6, R7, R9): `/admin/analytics/*` per permission; `/hunter/*` → `hunter`; `/quant/*` → `quant` with the admin-only set.
 - **Error Responses**:
@@ -107,7 +107,7 @@ superuser *P*" means a verified, active superuser whose only permission is *P*.
   - One hand-checked revision, `down_revision = "d6e7f8a9b0c1"`: add the columns → `clear_superuser_grants(bind)` (audit rows + clear) → `create_check_constraint` (batch mode under SQLite).
   - Single head: `alembic heads` shows exactly one revision afterwards.
   - Reversibility: `upgrade head -> downgrade -1 -> upgrade head` in CI. Downgrade drops the constraint and the columns; cleared grants are not restored (intent §8).
-  - Production rollback: the old code reads `superuser_granted_at` (NULL for every migrated account) and ignores the new columns, so code rollback without a downgrade is safe.
+  - Production rollback: the old code reads `superuser_granted_at` (NULL for every migrated account) and ignores the new columns, so it reads safely without a downgrade; its grant route fails on the CHECK (closed: an error, never a privilege) until the code rolls forward.
   - The `hunter_worker` and `quant_worker` roles get no new grant; `public.users` stays outside both.
   - Docs: `docs/DATABASE.md` and `.claude/rules/database.md` in the same change.
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import * as harness from './quant-test-helpers.js';
-import { $, OVERVIEW, admitAdmin, fail, ok, route, settle, useQuantDom } from './quant-test-helpers.js';
+import { $, DEPLOYMENT, ID, NOW, OVERVIEW, admitAdmin, byText, fail, ok, route, settle, useQuantDom } from './quant-test-helpers.js';
 
 /* R51 (.claude/specs/2026-11-28-quant.md): /quant.html is standalone - its
    own CSP (connect-src 'self', no third-party origin), noindex, external
@@ -120,8 +120,11 @@ describe('Quant gate (R51, R42-R43)', () => {
     assert.equal($('nav-login-btn').getAttribute('href'), '/');
   });
 
-  it('refuses a superuser before any /quant request: admin only', async () => {
-    route('GET /api/auth/me', ok({ username: 'staff', email: 'staff@example.com', role: 'superuser' }));
+  it('refuses a superuser without Quant before any /quant request (R24)', async () => {
+    route('GET /api/auth/me', ok({
+      username: 'staff', email: 'staff@example.com', role: 'superuser',
+      permissions: ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter'],
+    }));
     await main.initQuantPage();
     assert.deepEqual(shown(), ['quant-state-unavailable']);
     assert.deepEqual(quantCalls(), []);
@@ -141,6 +144,14 @@ describe('Quant gate (R51, R42-R43)', () => {
     await main.initQuantPage();
     assert.deepEqual(shown(), ['quant-state-unavailable']);
     assert.equal($('quant-panel-overview').childElementCount, 0);
+  });
+
+  it('shows the admin no research notice (R24: the admin\'s page is unchanged)', async () => {
+    admitAdmin(OVERVIEW());
+    await main.initQuantPage();
+    await settle();
+    assert.equal($('quant-research-note').hidden, true);
+    assert.ok(byText($('quant-panel-overview'), 'button', 'Engage kill switch'));
   });
 
   it('admits the admin and draws the overview with honest empty states', async () => {
@@ -174,6 +185,92 @@ describe('Quant gate (R51, R42-R43)', () => {
     assert.deepEqual(shown(), ['quant-state-unavailable']);
     assert.equal($('quant-panel-data').childElementCount, 0, 'the refused tab holds nothing');
   });
+
+  /* R24 (.claude/specs/2026-12-12-superuser-permissions.md): a superuser granted
+   Quant gets research access - a notice, and no trading control on any tab. */
+describe('Quant research access (R24)', () => {
+  let main;
+  let stepUp;
+
+  const TRADING = /^(Activate on paper|Pause|Stop and hold|Stop and liquidate|Liquidate now|Engage kill switch|Release kill switch|Save account limits|Save portfolio limits|Save budgets|Acknowledge)$/;
+  const tradingButtons = (root) => [...root.querySelectorAll('button')].filter((button) => TRADING.test(button.textContent.trim()));
+  const admitResearcher = (overview = OVERVIEW()) => {
+    route('GET /api/auth/me', ok({ username: 'staff', email: 'staff@example.com', role: 'superuser', permissions: ['quant'], is_totp_enabled: true }));
+    route('GET /api/quant/overview', ok(overview));
+  };
+
+  before(async () => {
+    main = await import('../js/quant/main.js');
+    stepUp = await import('../js/quant/step-up.js');
+  });
+
+  it('admits a superuser holding Quant, with a Research access notice and no kill switch control', async () => {
+    admitResearcher(OVERVIEW({ controls: { kill_switch_engaged: true, engaged_at: NOW, engaged_by: 'owner', engaged_reason: 'test', released_at: null, updated_at: NOW } }));
+    assert.equal(await main.initQuantPage(), true);
+    await settle();
+    assert.equal($('quant-state-content').hidden, false);
+    assert.equal($('quant-research-note').hidden, false);
+    assert.match($('quant-research-note').textContent, /Research access/);
+    assert.match($('quant-role-badge').textContent, /Superuser/);
+    const overview = $('quant-panel-overview');
+    assert.match(overview.textContent, /Engaged: no new orders/, 'the state is shown');
+    assert.deepEqual(tradingButtons(overview), []);
+    assert.equal($('nav-menu-hunter').hidden, true, 'no Hunter link without Hunter');
+    assert.equal(document.getElementById('nav-admin-btn'), null);
+    assert.equal(document.getElementById('nav-quant-btn').getAttribute('aria-current'), 'page');
+  });
+
+  it('offers shadow but no activate, pause or stop on a deployment', async () => {
+    admitResearcher();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ status: 'shadow', stage: 'shadow', active_version: 1 })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const panel = $('quant-panel-deployments');
+    assert.ok(byText(panel, 'button', 'Start in shadow'));
+    assert.deepEqual(tradingButtons(panel), []);
+    assert.match(panel.textContent, /stay with the site owner/);
+  });
+
+  it('shows limits and budgets as text, with no field or save, and alerts with no Acknowledge', async () => {
+    admitResearcher();
+    route('GET /api/quant/limits', ok({ limits: { total_capital_cap: 1000, max_order_notional: 100, max_daily_notional: 200, max_active_deployments: 2, account_vol_target: 0.1 }, allocated_total: 0, active_deployments: 0 }));
+    route('GET /api/quant/portfolio-limits', ok({ limits: [{ limit_key: 'max_gross', direction: 'max', soft: null, hard: null, default_soft: 1, default_hard: 1.5, is_default: true }] }));
+    route('GET /api/quant/budgets', ok({ account_vol_target: 0.1, budgets: [] }));
+    route('GET /api/quant/alerts', ok({
+      alerts: [{ id: '77777777-7777-4777-8777-777777777777', severity: 'P1', kind: 'heartbeat_stale', source: 'api', deployment_id: null,
+        title: 'Worker heartbeat is stale', detail: null, first_seen_at: NOW, last_seen_at: NOW, occurrences: 1, acknowledged_at: null, note: null }],
+      open_count: 1,
+    }));
+    await main.initQuantPage();
+    main.ctx.openTab('limits');
+    await settle();
+    const limits = $('quant-panel-limits');
+    assert.match(limits.textContent, /Account-wide limits/);
+    assert.equal(limits.querySelector('input, textarea'), null, 'no edit control');
+    assert.deepEqual(tradingButtons(limits), []);
+
+    main.ctx.openTab('alerts');
+    await settle();
+    const alerts = $('quant-panel-alerts');
+    assert.match(alerts.textContent, /Worker heartbeat is stale/);
+    assert.deepEqual(tradingButtons(alerts), []);
+    assert.equal(alerts.querySelector('textarea'), null);
+  });
+
+  it('never opens step-up for research access', async () => {
+    const refusal = { ok: false, status: 403, code: 'step_up_required' };
+    let asked = 0;
+    const result = await stepUp.withStepUp({ role: 'superuser', permissions: ['quant'] }, async () => {
+      asked += 1;
+      return refusal;
+    });
+    assert.equal(result, refusal);
+    assert.equal(asked, 1, 'no retry');
+    assert.equal(document.getElementById('quant-stepup'), null, 'no dialog');
+  });
+});
 });
 
 /* The tab strip and the wizard's steps scroll sideways on a phone. jsdom has

@@ -14,6 +14,7 @@ import pytest_asyncio
 from sqlalchemy import delete, select, update
 
 from server.auth import dependencies as auth_dependencies
+from server.auth.permissions import PERMISSION_COLUMNS
 from server.db.database import get_db
 from server.main import app
 from server.models.audit_event import AuditEvent
@@ -56,7 +57,11 @@ async def _headers(async_client, email, *, superuser=False):
         gen, db = await _db()
         try:
             await db.execute(
-                update(User).where(User.email == email).values(superuser_granted_at=datetime.now(timezone.utc))
+                update(User).where(User.email == email).values(
+                    superuser_granted_at=datetime.now(timezone.utc),
+                    # Every permission: none of them opens the admin-only inbox (ADR-037).
+                    **dict.fromkeys(PERMISSION_COLUMNS.values(), True),
+                )
             )
             await db.commit()
         finally:

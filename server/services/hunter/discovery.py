@@ -56,7 +56,8 @@ from urllib.parse import quote, urlsplit
 import structlog
 from sqlalchemy import and_, exists, func, or_, select, update
 
-from server.auth.dependencies import resolve_role
+from server.auth.dependencies import has_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.models.audit_event import AuditEvent
 from server.models.hunter import HunterBoard, HunterPosting, HunterProfile, HunterSearch, HunterUserBoard
@@ -89,7 +90,6 @@ IDLE_RECHECK = timedelta(minutes=60)
 # The widths of `boards.etag` and `boards.last_modified`.
 BOARD_ETAG_CHARS = 255
 BOARD_LAST_MODIFIED_CHARS = 64
-STAFF_ROLES = ("admin", "superuser")
 # Boards polled at once in a pass (R25).
 POLL_CONCURRENCY = 4
 # The scopes that also poll every board the owner follows unmuted (R23, R24).
@@ -113,7 +113,7 @@ class Interest:
 
 
 async def staff_searches(db, user_id=None) -> list[Interest]:
-    """Unpaused searches of active, undeleted staff users whose Hunter
+    """Unpaused searches of active, undeleted users holding Hunter whose Hunter
     profile is neither paused nor suspended (a user without one yet is
     neither) and whose stored criteria parse. Ordered oldest search first, so
     a job that two searches match is credited to the older one."""
@@ -129,7 +129,7 @@ async def staff_searches(db, user_id=None) -> list[Interest]:
     rows = (await db.execute(query)).all()
     found = []
     for search, user, profile in rows:
-        if resolve_role(user) not in STAFF_ROLES:
+        if not has_permission(user, Permission.HUNTER):
             continue
         if profile is not None and (
             profile.paused_at is not None

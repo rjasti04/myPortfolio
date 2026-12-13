@@ -2,7 +2,9 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { JSDOM } from 'jsdom';
 
-/* The admin page's Users tab: the account list and the superuser grant. */
+/* The admin page's Users tab (R17-R20, .claude/specs/2026-12-12-superuser-permissions.md):
+   the account list with each account's access, the permission filter, and the
+   side panel whose five switches set a superuser's permissions. */
 
 describe('Admin users tab', () => {
   let dom;
@@ -13,10 +15,12 @@ describe('Admin users tab', () => {
   let denied;
   let users;
   let accounts;
+  let sheet = false;
 
   const ok = (body) => ({ ok: true, status: 200, json: async () => body });
   const status = (code, body = {}) => ({ ok: false, status: code, json: async () => body });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const ORDER = ['owner_analytics', 'client_errors', 'visitor_ips', 'hunter', 'quant'];
 
   const account = (overrides = {}) => ({
     id: 'user-1',
@@ -33,22 +37,46 @@ describe('Admin users tab', () => {
     locked_until: null,
     live_sessions: 2,
     superuser_granted_at: null,
+    permissions: [],
     ...overrides,
   });
 
   const serve = (url, options = {}) => {
-    if (url.pathname.endsWith('/superuser')) {
-      const body = JSON.parse(options.body);
-      const target = accounts.find((item) => url.pathname.includes(item.id));
-      target.role = body.enabled ? 'superuser' : 'user';
-      target.superuser_granted_at = body.enabled ? '2026-09-27T00:00:00Z' : null;
-      return ok({ user_id: target.id, role: target.role, changed: true });
+    if (url.pathname.endsWith('/permissions')) {
+      const { permissions } = JSON.parse(options.body);
+      const target = accounts.find((item) => url.pathname.includes(`/${item.id}/`));
+      const before = target.permissions;
+      target.permissions = permissions;
+      target.role = permissions.length ? 'superuser' : 'user';
+      target.superuser_granted_at = permissions.length ? (target.superuser_granted_at || '2026-09-27T00:00:00Z') : null;
+      return ok({
+        user_id: target.id,
+        role: target.role,
+        superuser_granted_at: target.superuser_granted_at,
+        permissions,
+        changed: before.join() !== permissions.join(),
+      });
     }
     return ok({ items: accounts, total: accounts.length, offset: 0, limit: 50 });
   };
 
-  const buttonFor = (id) => root.querySelector(`button[data-user-id="${id}"]`);
+  const opener = (id) => root.querySelector(`button[data-user-id="${id}"]`);
+  const panel = () => document.getElementById('admin-user-panel');
+  const host = () => root.querySelector('.admin-drawer-host');
+  const switches = () => [...panel().querySelectorAll('input[type="checkbox"]')];
+  const toggle = (key) => {
+    const input = panel().querySelector(`input[name="${key}"]`);
+    input.click();
+    return input;
+  };
+  const saveButton = () => panel().querySelector('.admin-drawer-save');
   const confirmDialog = () => document.querySelector('.confirm-modal');
+  const puts = () => calls.filter((call) => call.options.method === 'PUT');
+  const toast = () => document.getElementById('toast-container').textContent;
+  const open = async (id) => {
+    opener(id).click();
+    await tick();
+  };
 
   before(async () => {
     dom = new JSDOM(
@@ -61,6 +89,13 @@ describe('Admin users tab', () => {
     global.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
     global.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
     dom.window.scrollTo = () => {};
+    // config.js reads its breakpoints at import; `sheet` plays the 1024px one.
+    dom.window.matchMedia = (media) => ({
+      media,
+      get matches() { return /max-width: 1024px/.test(media) ? sheet : false; },
+      addEventListener() {},
+      removeEventListener() {},
+    });
     global.fetch = async (url, options = {}) => {
       const parsed = new URL(String(url));
       calls.push({ url: parsed, options });
@@ -76,14 +111,19 @@ describe('Admin users tab', () => {
   });
 
   beforeEach(() => {
+    users?.clear();
     calls = [];
     denied = 0;
+    sheet = false;
     accounts = [
-      account({ id: 'admin-1', email: 'owner@example.com', username: 'owner', role: 'admin', is_totp_enabled: true }),
+      account({ id: 'admin-1', email: 'owner@example.com', username: 'owner', role: 'admin', is_totp_enabled: true, permissions: [...ORDER] }),
       account(),
       account({ id: 'user-2', email: 'new@example.com', username: null, status: 'unverified', email_verified_at: null }),
       account({ id: 'user-3', email: 'gone@example.com', status: 'deleted', deleted_at: '2026-09-20T00:00:00Z', is_active: false }),
-      account({ id: 'user-4', email: 'locked@example.com', status: 'locked', locked_until: '2026-09-27T12:00:00Z' }),
+      account({
+        id: 'su-1', email: 'su@example.com', username: 'su', role: 'superuser',
+        superuser_granted_at: '2026-09-02T00:00:00Z', permissions: ['visitor_ips', 'hunter'],
+      }),
     ];
     respond = serve;
     root = document.getElementById('panel');
@@ -93,123 +133,264 @@ describe('Admin users tab', () => {
     users = createUsers(root, { onDenied: () => { denied += 1; } });
   });
 
-  it('lists accounts with role, status, 2FA and signed-in devices', async () => {
+  it('lists accounts in six columns, with access as named chips (R17)', async () => {
     await users.load();
 
     assert.equal(calls[0].url.pathname, '/api/admin/users');
-    assert.equal(calls[0].url.searchParams.get('limit'), '50');
-    const rows = [...root.querySelectorAll('tbody tr')];
-    assert.equal(rows.length, 5);
-    const cells = (tr) => Object.fromEntries([...tr.children].map((td) => [td.dataset.label, td.textContent.trim()]));
-    const admin = cells(rows[0]);
-    assert.match(admin.Role, /Admin/);
-    assert.match(admin['2FA'], /On/);
-    assert.match(admin['Superuser access'], /Set by ADMIN_EMAIL/);
-    const plain = cells(rows[1]);
-    assert.match(plain.Account, /delegate@example\.com/);
-    assert.match(plain.Status, /Active/);
-    assert.equal(plain['Signed-in devices'], '2');
-    assert.match(cells(rows[2]).Account, /No display name/);
-    assert.match(cells(rows[2])['Superuser access'], /must be verified/);
-    assert.match(cells(rows[3])['Superuser access'], /Deleted accounts/);
-    assert.match(cells(rows[4]).Status, /Locked\s*until/);
-    assert.ok(buttonFor('user-4'), 'a locked account can still be granted');
+    assert.deepEqual(
+      [...root.querySelectorAll('thead th')].map((th) => th.textContent),
+      ['Account', 'Role', 'Access', 'Status', '2FA', 'Last sign-in']
+    );
+    const cell = (id, label) => root.querySelector(`tr[data-key="${id}"] td[data-label="${label}"]`);
+    assert.equal(cell('admin-1', 'Access').textContent.trim(), 'All access');
+    assert.equal(cell('user-1', 'Access').textContent.trim(), 'None');
+    const chips = [...cell('su-1', 'Access').querySelectorAll('.admin-perm-chip')];
+    assert.deepEqual(chips.map((chip) => chip.dataset.permission), ['visitor_ips', 'hunter'], 'canonical order');
+    assert.deepEqual(chips.map((chip) => chip.textContent), ['Visitor IP activity', 'Hunter'], 'each chip has a text name');
+    assert.equal(cell('su-1', 'Access').querySelector('ul').getAttribute('aria-label'), 'Access: Visitor IP activity, Hunter');
+    assert.match(cell('user-3', 'Status').textContent, /Deleted/);
     assert.match(root.textContent, /5 accounts/);
   });
 
-  it('labels the devices column by what it counts, and shows none as a dash (R5)', async () => {
-    accounts = [account({ live_sessions: 0 }), account({ id: 'user-5', email: 'two@example.com', live_sessions: 3 })];
+  it('filters by permission, role and status and searches through the API (R17)', async () => {
     await users.load();
-
-    const heads = [...root.querySelectorAll('thead th')].map((th) => th.textContent);
-    assert.ok(heads.includes('Signed-in devices'));
-    assert.equal(heads.includes('Signed in'), false);
-    const devices = [...root.querySelectorAll('td[data-label="Signed-in devices"]')];
-    assert.equal(devices[0].textContent, '—');
-    const none = devices[0].querySelector('[aria-label]');
-    assert.equal(none.getAttribute('aria-label'), 'None');
-    assert.equal(none.getAttribute('role'), 'img', 'a generic span cannot carry a name on its own');
-    assert.equal(devices[1].textContent, '3');
-    assert.equal(devices[1].querySelector('[aria-label]'), null);
-  });
-
-  it('keeps a long email to one line, with the full address in its title (R11)', async () => {
-    const long = 'a.very.long.address.that.would.wrap@subdomain.example.com';
-    accounts = [account({ email: long })];
-    await users.load();
-    const email = root.querySelector('.admin-account-email');
-    assert.equal(email.textContent, long);
-    assert.equal(email.title, long);
-  });
-
-  it('offers the grant as a quiet button and keeps revoke as danger (R4)', async () => {
-    accounts = [account(), account({ id: 'user-6', email: 'su@example.com', role: 'superuser', superuser_granted_at: '2026-09-02T00:00:00Z' })];
-    await users.load();
-
-    const grant = buttonFor('user-1');
-    assert.ok(grant.classList.contains('admin-btn--quiet'));
-    assert.equal(grant.classList.contains('admin-btn--accent'), false);
-    assert.equal(grant.textContent, 'Make superuser…');
-    const revoke = buttonFor('user-6');
-    assert.ok(revoke.classList.contains('admin-btn--danger'));
-    assert.equal(revoke.textContent, 'Revoke');
-
-    // The confirmation still comes before any request.
-    grant.click();
+    const pick = (id, value) => {
+      const select = root.querySelector(`#${id}`);
+      assert.ok(select.classList.contains('sr-only'), `${id} is the hidden control of a combobox`);
+      select.value = value;
+      select.dispatchEvent(new dom.window.Event('change'));
+    };
+    assert.ok(root.querySelector('#admin-users-permission-trigger[role="combobox"]'));
+    pick('admin-users-permission', 'hunter');
     await tick();
-    assert.ok(confirmDialog().classList.contains('active'));
-    assert.equal(calls.some((call) => call.options.method === 'PATCH'), false);
-    confirmDialog().querySelector('.confirm-modal-cancel').click();
+    pick('admin-users-role', 'superuser');
     await tick();
+    pick('admin-users-status', 'locked');
+    await tick();
+    root.querySelector('#admin-users-search').value = 'dele';
+    root.querySelector('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    await tick();
+
+    const params = calls.at(-1).url.searchParams;
+    assert.equal(params.get('permission'), 'hunter');
+    assert.equal(params.get('role'), 'superuser');
+    assert.equal(params.get('status'), 'locked');
+    assert.equal(params.get('search'), 'dele');
+    assert.equal(params.get('offset'), '0');
   });
 
-  it('grants after confirmation, then says so and restores focus', async () => {
+  it('opens the panel from the account button, and Escape returns focus to it (R18)', async () => {
     await users.load();
-    buttonFor('user-1').click();
+    const button = opener('su-1');
+    assert.equal(button.tagName, 'BUTTON');
+    assert.equal(button.getAttribute('aria-controls'), 'admin-user-panel');
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    assert.equal(host().hidden, true);
+
+    await open('su-1');
+    assert.equal(host().hidden, false);
+    assert.equal(opener('su-1').getAttribute('aria-expanded'), 'true');
+    assert.equal(panel().getAttribute('role'), 'dialog');
+    assert.equal(panel().getAttribute('aria-labelledby'), 'admin-user-panel-title');
+    assert.equal(panel().hasAttribute('aria-modal'), false, 'beside the table it is not modal');
+    assert.ok(panel().contains(document.activeElement), 'focus moved into the panel');
+    assert.equal(document.getElementById('admin-user-panel-title').textContent, 'su');
+    for (const term of ['Role', 'Status', 'Superuser since', '2FA', 'Signed-in devices', 'Joined', 'Last sign-in']) {
+      assert.ok([...panel().querySelectorAll('dt')].some((dt) => dt.textContent === term), term);
+    }
+    const legend = panel().querySelector('fieldset legend');
+    assert.equal(legend.textContent, 'Access');
+    assert.equal(switches().length, 5);
+    for (const input of switches()) {
+      assert.equal(input.getAttribute('role'), 'switch');
+      const label = panel().querySelector(`label[for="${input.id}"]`);
+      assert.ok(label && label.contains(input), 'labelled');
+      assert.ok(document.getElementById(input.getAttribute('aria-describedby')).textContent.length > 10, 'described');
+    }
+    assert.deepEqual(switches().map((input) => input.name), ORDER);
+    assert.match(panel().textContent, /full IP address/);
+
+    panel().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(host().hidden, true);
+    assert.equal(document.activeElement, opener('su-1'));
+    assert.equal(opener('su-1').getAttribute('aria-expanded'), 'false');
+  });
+
+  it('is a modal full-screen sheet at 1024px and below, and Close returns focus (R18)', async () => {
+    sheet = true;
+    await users.load();
+    await open('user-1');
+    assert.equal(panel().getAttribute('aria-modal'), 'true');
+    assert.ok(host().classList.contains('is-sheet'));
+    assert.ok(host().querySelector('.admin-drawer-scrim'));
+    panel().querySelector('.admin-drawer-close').click();
+    await tick();
+    assert.equal(host().hidden, true);
+    assert.equal(document.activeElement, opener('user-1'));
+    assert.equal(document.body.classList.contains('modal-scroll-locked'), false, 'the scroll lock is released');
+  });
+
+  it('shows the admin fixed, a blocked account disabled with the reason, and others editable (R19)', async () => {
+    await users.load();
+
+    await open('admin-1');
+    assert.ok(switches().every((input) => input.checked && input.disabled));
+    assert.match(panel().textContent, /Set by ADMIN_EMAIL/);
+    assert.equal(saveButton(), null);
+
+    await open('user-2');
+    assert.ok(switches().every((input) => !input.checked && input.disabled));
+    assert.match(panel().textContent, /must be verified/);
+    assert.equal(saveButton(), null);
+
+    await open('user-3');
+    assert.match(panel().textContent, /Deleted accounts can't be granted access/);
+    assert.ok(switches().every((input) => input.disabled));
+
+    await open('user-1');
+    assert.ok(switches().every((input) => !input.checked && !input.disabled));
+    assert.equal(saveButton().disabled, true, 'nothing to save yet');
+    assert.equal(saveButton().textContent, 'Save access');
+    toggle('hunter');
+    assert.equal(saveButton().disabled, false);
+    assert.equal(saveButton().textContent, 'Make superuser');
+    toggle('hunter');
+    assert.equal(saveButton().disabled, true, 'back to the saved set');
+  });
+
+  it('labels Save by what it does: revoke is destructive, a change is "Save access" (R19)', async () => {
+    await users.load();
+    await open('su-1');
+    assert.deepEqual(switches().filter((input) => input.checked).map((input) => input.name), ['visitor_ips', 'hunter']);
+    toggle('quant');
+    assert.equal(saveButton().textContent, 'Save access');
+    assert.ok(saveButton().classList.contains('admin-btn--primary'));
+    toggle('quant');
+    toggle('visitor_ips');
+    toggle('hunter');
+    assert.equal(saveButton().textContent, 'Revoke superuser');
+    assert.ok(saveButton().classList.contains('admin-btn--danger'));
+  });
+
+  it('confirms the added permissions, then PUTs the set in canonical order and shows it saved (R19)', async () => {
+    await users.load();
+    await open('user-1');
+    toggle('hunter');
+    toggle('visitor_ips');
+    saveButton().click();
     await tick();
 
     const dialog = confirmDialog();
     assert.ok(dialog.classList.contains('active'), 'the confirm dialog opens');
+    assert.equal(puts().length, 0, 'nothing is sent before the confirmation');
     assert.match(dialog.textContent, /delegate \(delegate@example\.com\)/);
-    assert.match(dialog.textContent, /traffic and AI usage/);
-    // The grant shows every anonymous visitor's full address (docs/SECURITY.md),
-    // so the dialog must say so rather than promise the opposite.
-    assert.match(dialog.textContent, /full IP addresses of anonymous visitors/);
-    assert.doesNotMatch(dialog.textContent, /will not see visitor addresses/);
+    assert.match(dialog.textContent, /Adds: Visitor IP activity, Hunter\./);
+    assert.match(dialog.textContent, /full IP address of every anonymous visitor/);
+    assert.equal(dialog.querySelector('.confirm-modal-confirm').textContent, 'Make superuser');
     dialog.querySelector('.confirm-modal-confirm').click();
     await tick();
+    await tick();
 
-    const patch = calls.find((call) => call.options.method === 'PATCH');
-    assert.equal(patch.url.pathname, '/api/admin/users/user-1/superuser');
-    assert.deepEqual(JSON.parse(patch.options.body), { enabled: true });
-    assert.match(document.getElementById('toast-container').textContent, /delegate@example\.com is now a superuser/);
+    assert.equal(puts().length, 1);
+    const [put] = puts();
+    assert.equal(put.url.pathname, '/api/admin/users/user-1/permissions');
+    assert.deepEqual(JSON.parse(put.options.body), { permissions: ['visitor_ips', 'hunter'] });
+    assert.match(toast(), /delegate@example\.com is now a superuser/);
+    assert.equal(calls.at(-1).url.pathname, '/api/admin/users', 'the list is refreshed');
     const row = root.querySelector('tr[data-key="user-1"]');
     assert.match(row.textContent, /Superuser/);
-    assert.match(buttonFor('user-1').textContent, /Revoke/);
-    assert.equal(document.activeElement, buttonFor('user-1'));
+    assert.equal(row.querySelectorAll('.admin-perm-chip').length, 2);
+    assert.equal(host().hidden, false, 'the panel stays open');
+    assert.deepEqual(switches().filter((input) => input.checked).map((input) => input.name), ['visitor_ips', 'hunter']);
+    assert.equal(saveButton().disabled, true);
+    assert.equal(saveButton().textContent, 'Save access');
   });
 
-  it('does nothing when the confirmation is cancelled', async () => {
+  it('confirms a removal and a revoke by name (R19)', async () => {
     await users.load();
-    buttonFor('user-1').click();
+    await open('su-1');
+    toggle('visitor_ips');
+    toggle('hunter');
+    saveButton().click();
+    await tick();
+    const dialog = confirmDialog();
+    assert.match(dialog.textContent, /Removes: Visitor IP activity, Hunter\./);
+    assert.equal(dialog.querySelector('.confirm-modal-confirm').textContent, 'Revoke superuser');
+    assert.ok(dialog.querySelector('.confirm-modal-confirm').classList.contains('is-destructive'));
+    dialog.querySelector('.confirm-modal-confirm').click();
+    await tick();
+    await tick();
+    assert.deepEqual(JSON.parse(puts()[0].options.body), { permissions: [] });
+    assert.match(toast(), /Superuser access revoked for su@example\.com/);
+  });
+
+  it('sends nothing when the confirmation is cancelled', async () => {
+    await users.load();
+    await open('user-1');
+    toggle('quant');
+    saveButton().click();
     await tick();
     confirmDialog().querySelector('.confirm-modal-cancel').click();
     await tick();
-    assert.equal(calls.some((call) => call.options.method === 'PATCH'), false);
+    assert.equal(puts().length, 0);
+    assert.equal(panel().querySelector('input[name="quant"]').checked, true, 'the edit is kept');
   });
 
-  it("shows the server's reason when a change is refused", async () => {
+  it("shows the server's reason on a refusal and keeps the edits (R19)", async () => {
     await users.load();
-    respond = (url, options) => (options.method === 'PATCH'
+    respond = (url, options) => (options.method === 'PUT'
       ? status(409, { detail: 'Inactive accounts cannot be granted superuser access.' })
       : serve(url, options));
-    buttonFor('user-1').click();
+    await open('user-1');
+    toggle('owner_analytics');
+    saveButton().click();
     await tick();
     confirmDialog().querySelector('.confirm-modal-confirm').click();
     await tick();
 
-    assert.match(document.getElementById('toast-container').textContent, /Inactive accounts cannot/);
-    assert.equal(buttonFor('user-1').disabled, false);
+    assert.match(toast(), /Inactive accounts cannot/);
+    assert.equal(panel().querySelector('input[name="owner_analytics"]').checked, true);
+    assert.equal(saveButton().disabled, false, 'the admin can retry');
+    assert.equal(denied, 0);
+  });
+
+  it('hands back to the denied state when the save is refused with 403 (R19)', async () => {
+    await users.load();
+    respond = (url, options) => (options.method === 'PUT' ? status(403) : serve(url, options));
+    await open('user-1');
+    toggle('quant');
+    saveButton().click();
+    await tick();
+    confirmDialog().querySelector('.confirm-modal-confirm').click();
+    await tick();
+    assert.equal(denied, 1);
+    assert.equal(root.textContent, '');
+  });
+
+  it('asks before discarding unsaved changes; cancelling keeps the panel and the edits (R20)', async () => {
+    await users.load();
+    await open('user-1');
+    toggle('client_errors');
+
+    panel().querySelector('.admin-drawer-close').click();
+    await tick();
+    let dialog = confirmDialog();
+    assert.ok(dialog.classList.contains('active'));
+    assert.match(dialog.textContent, /Discard your changes\?/);
+    dialog.querySelector('.confirm-modal-cancel').click();
+    await tick();
+    assert.equal(host().hidden, false, 'the panel stays');
+    assert.equal(panel().querySelector('input[name="client_errors"]').checked, true, 'and so does the edit');
+
+    panel().dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await tick();
+    dialog = confirmDialog();
+    assert.match(dialog.textContent, /Discard your changes\?/);
+    dialog.querySelector('.confirm-modal-confirm').click();
+    await tick();
+    assert.equal(host().hidden, true);
+    assert.equal(puts().length, 0);
   });
 
   it('steps back a page when a change empties the last page of a filtered list', async () => {
@@ -218,59 +399,43 @@ describe('Admin users tab', () => {
     const last = account({ id: 'user-last', email: 'last@example.com', username: 'last' });
     let matching = [...filler, last];
     respond = (url, options) => {
-      if (options.method === 'PATCH') {
+      if (options.method === 'PUT') {
         matching = filler; // granted, so it no longer matches role=user
-        return ok({ user_id: last.id, role: 'superuser', changed: true });
+        return ok({ user_id: last.id, role: 'superuser', superuser_granted_at: '2026-09-27T00:00:00Z', permissions: ['hunter'], changed: true });
       }
       const offset = Number(url.searchParams.get('offset'));
       return ok({ items: matching.slice(offset, offset + 50), total: matching.length, offset, limit: 50 });
     };
     await users.load();
-    root.querySelector('button[aria-label="Next accounts"], .admin-pager button:last-child').click();
+    root.querySelector('.admin-pager button:last-child').click();
     await tick();
-    assert.ok(buttonFor('user-last'), 'page 2 shows the last matching account');
+    assert.ok(opener('user-last'), 'page 2 shows the last matching account');
 
-    buttonFor('user-last').click();
+    await open('user-last');
+    toggle('hunter');
+    saveButton().click();
     await tick();
     confirmDialog().querySelector('.confirm-modal-confirm').click();
     await tick();
     await tick();
 
     assert.doesNotMatch(root.textContent, /No account matches/);
-    assert.ok(buttonFor('u-0'), 'back on page 1, which still has accounts');
+    assert.ok(opener('u-0'), 'back on page 1, which still has accounts');
     assert.equal(calls.at(-1).url.searchParams.get('offset'), '0');
   });
 
-  it('filters by role and status and searches through the API', async () => {
-    await users.load();
-    const role = root.querySelector('#admin-users-role');
-    role.value = 'superuser';
-    role.dispatchEvent(new dom.window.Event('change'));
-    await tick();
-    const status = root.querySelector('#admin-users-status');
-    status.value = 'locked';
-    status.dispatchEvent(new dom.window.Event('change'));
-    await tick();
-    root.querySelector('#admin-users-search').value = 'dele';
-    root.querySelector('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
-    await tick();
-
-    const params = calls.at(-1).url.searchParams;
-    assert.equal(params.get('role'), 'superuser');
-    assert.equal(params.get('status'), 'locked');
-    assert.equal(params.get('search'), 'dele');
-    assert.equal(params.get('offset'), '0');
-  });
-
-  it('renders account names and emails as text', async () => {
+  it('renders account names and emails as text, in the table and the panel', async () => {
     accounts = [account({ username: '<img src=x onerror=alert(1)>', email: '"><svg onload=alert(1)>@x.com' })];
     await users.load();
+    await open('user-1');
     assert.equal(root.querySelector('img, svg'), null);
     assert.match(root.textContent, /<img src=x/);
+    assert.equal(document.getElementById('admin-user-panel-title').textContent, '<img src=x onerror=alert(1)>');
   });
 
-  it('clears itself and hands back on a refusal', async () => {
+  it('clears itself, panel and all, and hands back on a refusal', async () => {
     await users.load();
+    await open('user-1');
     respond = () => status(403);
     await users.load();
     assert.equal(root.textContent, '');

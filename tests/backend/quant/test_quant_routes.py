@@ -1,4 +1,4 @@
-"""`/api/quant/*`: the guards (R42-R45) and the account-wide controls (step 12c).
+"""`/api/quant/*`: the guards (R42-R45, as amended by ADR-037) and the account-wide controls (step 12c).
 
 R42 and R43 are generated from the app's own OpenAPI document, so a route added later is
 covered without touching this file. R44 runs each risk-increasing action twice - refused
@@ -14,7 +14,8 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-from server.auth.dependencies import require_admin, require_superuser
+from server.auth.dependencies import require_admin, require_permission
+from server.auth.permissions import Permission
 from server.main import app
 from server.models.quant import QuantAlert, QuantDeployment, QuantFill, QuantJob, QuantRiskBudget
 from server.models.token import RefreshToken
@@ -49,7 +50,8 @@ async def _clean_quant(setup_db):
     await reset_quant()
 
 
-def _quant_operations():
+def _templated_operations():
+    """(method, OpenAPI path, concrete path) for every Quant route."""
     out = []
     for path, methods in app.openapi()["paths"].items():
         if not path.startswith(BASE):
@@ -57,8 +59,29 @@ def _quant_operations():
         concrete = path.replace("{deployment_id}", str(uuid.uuid4())).replace("{run_id}", str(uuid.uuid4()))
         concrete = concrete.replace("{job_id}", str(uuid.uuid4())).replace("{alert_id}", str(uuid.uuid4()))
         for method in methods:
-            out.append((method.upper(), concrete))
+            out.append((method.upper(), path, concrete))
     return out
+
+
+def _quant_operations():
+    return [(method, concrete) for method, _path, concrete in _templated_operations()]
+
+
+# Trading controls (superuser-permissions spec R9): admin-only even for a
+# superuser holding Quant, who has research access to everything else.
+ADMIN_ONLY = {
+    ("POST", f"{BASE}/step-up"),
+    ("POST", f"{BASE}/deployments/{{deployment_id}}/activate"),
+    ("POST", f"{BASE}/deployments/{{deployment_id}}/pause"),
+    ("POST", f"{BASE}/deployments/{{deployment_id}}/stop"),
+    ("PUT", f"{BASE}/deployments/{{deployment_id}}/limits"),
+    ("PUT", f"{BASE}/deployments/{{deployment_id}}/risk"),
+    ("PUT", f"{BASE}/limits"),
+    ("PUT", f"{BASE}/portfolio-limits"),
+    ("PUT", f"{BASE}/budgets"),
+    ("POST", f"{BASE}/kill-switch"),
+    ("POST", f"{BASE}/alerts/{{alert_id}}/ack"),
+}
 
 
 async def _call(client, method, path, headers=None):
@@ -74,22 +97,36 @@ def test_every_quant_route_is_listed():
     assert ("POST", f"{BASE}/step-up") in operations
 
 
+def test_the_admin_only_set_names_real_routes():
+    templates = {(method, path) for method, path, _ in _templated_operations()}
+    assert ADMIN_ONLY <= templates
+
+
 @pytest.mark.asyncio
 async def test_auth_matrix(async_client, monkeypatch):
-    """R42: anonymous 401, user 403, superuser 403, admin past the role guard - every route."""
+    """R42 as amended (R9): anonymous 401; a user and a superuser holding every
+    permission but Quant 403; a Quant-only superuser 403 on exactly the trading
+    controls and past the guard everywhere else; the admin past it everywhere."""
     enable(monkeypatch)
     user = await make_account(async_client, "quant-user", role="user")
-    superuser = await make_account(async_client, "quant-super", role="superuser")
+    others = await make_account(
+        async_client, "quant-super-others", permissions=[p for p in Permission if p is not Permission.QUANT]
+    )
+    researcher = await make_account(async_client, "quant-super-research", permissions=[Permission.QUANT])
     admin = await make_account(async_client, "quant-admin", role="admin", monkeypatch=monkeypatch)
     failures = []
-    for method, path in _quant_operations():
+    for method, template, path in _templated_operations():
         anonymous = await _call(async_client, method, path)
         if anonymous.status_code != 401:
             failures.append((method, path, "anonymous", anonymous.status_code))
-        for label, account in (("user", user), ("superuser", superuser)):
+        for label, account in (("user", user), ("superuser without quant", others)):
             response = await _call(async_client, method, path, account.headers)
             if response.status_code != 403 or response.json().get("detail") != NOT_PERMITTED:
                 failures.append((method, path, label, response.status_code))
+        response = await _call(async_client, method, path, researcher.headers)
+        refused = response.status_code == 403 and response.json().get("detail") == NOT_PERMITTED
+        if refused != ((method, template) in ADMIN_ONLY) or response.status_code in (401,) or response.status_code >= 500:
+            failures.append((method, path, "quant superuser", response.status_code))
         response = await _call(async_client, method, path, admin.headers)
         refused = response.status_code == 403 and response.json().get("detail") == NOT_PERMITTED
         if response.status_code == 401 or refused or response.status_code >= 500:
@@ -103,11 +140,15 @@ async def test_auth_matrix(async_client, monkeypatch):
 async def test_disabled_is_404(async_client, monkeypatch):
     """R43: with QUANT_ENABLED off every route is 404 before auth - for anonymous and admin alike."""
     admin = await make_account(async_client, "quant-admin-off", role="admin", monkeypatch=monkeypatch)
+    researcher = await make_account(async_client, "quant-super-off", permissions=[Permission.QUANT])
+    others = await make_account(
+        async_client, "quant-others-off", permissions=[p for p in Permission if p is not Permission.QUANT]
+    )
     from server.config import settings
 
     monkeypatch.setattr(settings, "QUANT_ENABLED", False)
     for method, path in _quant_operations():
-        for headers in ({}, admin.headers):
+        for headers in ({}, admin.headers, researcher.headers, others.headers):
             response = await _call(async_client, method, path, headers)
             assert response.status_code == 404, (method, path, response.status_code)
             assert response.json() == {"detail": "not_found"}
@@ -300,10 +341,12 @@ async def test_refusal_costs_no_grant(async_client, monkeypatch):
 @pytest.mark.asyncio
 async def test_step_up_admin_gate(async_client, monkeypatch):
     """R45: `/activate`'s step-up is gated on `require_admin`. A superuser holding a valid grant
-    is still refused; Hunter's dependency keeps `require_superuser`."""
+    and the Quant permission is still refused; Hunter's dependency defaults to the Hunter permission."""
     ctx = await setup(async_client, monkeypatch)
     d = await ready(ctx)
-    superuser = await make_account(async_client, "quant-super-grant", role="superuser")
+    superuser = await make_account(
+        async_client, "quant-super-grant", permissions=[Permission.HUNTER, Permission.QUANT]
+    )
     assert (await hunter_step_up(async_client, superuser)).status_code == 200
     refused = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=superuser.headers)
     assert refused.status_code == 403 and refused.json()["detail"] == NOT_PERMITTED
@@ -314,7 +357,7 @@ async def test_step_up_admin_gate(async_client, monkeypatch):
     quant_dep = require_step_up("quant_activate", gate=require_admin)
     hunter_dep = require_step_up("reveal")
     assert inspect.signature(quant_dep).parameters["user"].default.dependency is require_admin
-    assert inspect.signature(hunter_dep).parameters["user"].default.dependency is require_superuser
+    assert inspect.signature(hunter_dep).parameters["user"].default.dependency is require_permission(Permission.HUNTER)
 
 
 @pytest.mark.asyncio

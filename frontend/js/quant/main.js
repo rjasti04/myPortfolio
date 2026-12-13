@@ -1,13 +1,20 @@
 /**
  * Quant page entry point (`/quant.html`, ADR-035, R51-R55).
  *
- * The gate is Hunter's, narrowed to the admin: `/auth/me` is asked first,
- * and a signed-out visitor gets the sign-in state. Any role but `admin`, a
- * 403 "Not permitted." or a 404 (the feature switched off) gets the same
- * plain "Quant is not available" state, with no data and no control. Only
- * when `GET /quant/overview` answers does the shell appear. The server
- * enforces the same rule on every route (`require_admin`); this is the
- * presentation of that boundary.
+ * The gate is Hunter's, narrowed to the Quant permission: `/auth/me` is asked
+ * first, and a signed-out visitor gets the sign-in state. An account without
+ * `quant` (js/permissions.js), a 403 "Not permitted." or a 404 (the feature
+ * switched off) gets the same plain "Quant is not available" state, with no
+ * data and no control. Only when `GET /quant/overview` answers does the shell
+ * appear. The server enforces the same rule on every route
+ * (`require_permission(Permission.QUANT)`); this is the presentation of that
+ * boundary.
+ *
+ * The admin gets the whole page. A superuser granted Quant (ADR-037) gets
+ * research access: `ctx.research()` is true, a notice says so, and no tab
+ * draws a trading control - activate, pause, stop, the kill switch, limits,
+ * risk, budgets or an alert's Acknowledge - all of which stay `require_admin`
+ * on the server. Step-up never opens for them (step-up.js).
  *
  * Tabs follow the WAI-ARIA tabs pattern (arrow keys, Home and End, roving
  * tabindex) and load lazily on first selection. Each module keeps its state
@@ -24,7 +31,8 @@ import { loadSiteTheme } from "../site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { isDenied, send, stopPolls } from "./api.js";
 import { dismissStepUp } from "./step-up.js";
-import { el, icon, revealInStrip } from "./dom.js";
+import { el, icon, message, revealInStrip } from "./dom.js";
+import { ADMIN_PAGE_PERMISSIONS, holds, holdsAny } from "../permissions.js";
 import { createOverview } from "./overview.js";
 import { createWizard } from "./wizard.js";
 import { createDeployments } from "./deployments.js";
@@ -65,6 +73,8 @@ function showState(id) {
 export const ctx = {
   user: () => currentUser,
   current: () => admitted,
+  /** True for a superuser's research access: no trading control is drawn. */
+  research: () => Boolean(currentUser) && currentUser.role !== "admin",
   isDenied,
   onDenied: () => {
     refusedByApi = true;
@@ -161,6 +171,13 @@ function clearPrivateContent() {
     if (node) node.textContent = "";
   }
   $("quant-role-badge")?.replaceChildren();
+  const note = $("quant-research-note");
+  if (note) {
+    note.hidden = true;
+    note.replaceChildren();
+  }
+  const hunterNav = $("nav-menu-hunter");
+  if (hunterNav) hunterNav.hidden = true;
 }
 
 // --- Account menu -------------------------------------------------------------------------
@@ -204,21 +221,28 @@ function renderAccountMenu(user) {
   const head = el("p", "nav-dropdown-head", "Signed in as ");
   head.appendChild(el("strong", "", name));
   const items = [];
-  if (user.role === "admin") {
-    const admin = el("a", "nav-dropdown-item");
-    admin.id = "nav-admin-btn";
-    admin.href = "/admin";
-    admin.append(icon("chart-line"), " Admin Panel");
-    const hunter = el("a", "nav-dropdown-item");
-    hunter.id = "nav-hunter-btn";
-    hunter.href = "/hunter.html";
-    hunter.append(icon("briefcase"), " Hunter");
+  // Each link for an account holding what it opens (ADR-037).
+  if (holds(user, "quant")) {
+    if (user.role === "admin" || holdsAny(user, ADMIN_PAGE_PERMISSIONS)) {
+      const admin = el("a", "nav-dropdown-item");
+      admin.id = "nav-admin-btn";
+      admin.href = "/admin";
+      admin.append(icon("chart-line"), " Admin Panel");
+      items.push(admin);
+    }
+    if (holds(user, "hunter")) {
+      const hunter = el("a", "nav-dropdown-item");
+      hunter.id = "nav-hunter-btn";
+      hunter.href = "/hunter.html";
+      hunter.append(icon("briefcase"), " Hunter");
+      items.push(hunter);
+    }
     const quant = el("a", "nav-dropdown-item");
     quant.id = "nav-quant-btn";
     quant.href = "/quant.html";
     quant.setAttribute("aria-current", "page");
     quant.append(icon("scale-balanced"), " Quant");
-    items.push(admin, hunter, quant);
+    items.push(quant);
   }
   const home = el("a", "nav-dropdown-item");
   home.href = "/";
@@ -371,10 +395,27 @@ function bindTabs() {
 // --- The gate ---------------------------------------------------------------------------
 
 function applyRole(user) {
+  const admin = user.role === "admin";
   const badgeNode = $("quant-role-badge");
-  badgeNode.className = "admin-badge admin-badge--admin";
-  badgeNode.replaceChildren(icon("crown"), el("span", "", "Admin"));
+  badgeNode.className = `admin-badge admin-badge--${admin ? "admin" : "superuser"}`;
+  badgeNode.replaceChildren(icon(admin ? "crown" : "shield-halved"), el("span", "", admin ? "Admin" : "Superuser"));
   $("quant-who").textContent = `Signed in as ${user.username || user.email}`;
+  const hunterNav = $("nav-menu-hunter");
+  if (hunterNav) hunterNav.hidden = !holds(user, "hunter");
+  const note = $("quant-research-note");
+  if (note) {
+    note.replaceChildren(
+      ...(admin
+        ? []
+        : [
+            message(
+              "Research access: you can build deployments, run backtests and start shadow runs. Activating, pausing, stopping, the kill switch, limits, risk, budgets and alerts stay with the site owner.",
+              "info"
+            ),
+          ])
+    );
+    note.hidden = admin;
+  }
 }
 
 export async function initQuantPage() {
@@ -409,8 +450,9 @@ export async function initQuantPage() {
   renderAccountMenu(user);
   const refused = refusedByApi;
   refusedByApi = false;
-  // Admin only: a superuser is refused here as the server refuses it.
-  if (user.role !== "admin" || refused) {
+  // The admin, or a superuser granted Quant: anyone else is refused here as
+  // the server refuses them.
+  if (!holds(user, "quant") || refused) {
     showState("quant-state-unavailable");
     return false;
   }

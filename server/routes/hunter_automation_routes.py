@@ -2,7 +2,7 @@
 automation and the application moves that schedule or resolve a submission
 (spec §2.1a; R55, R60, R61, R67, R69, R72, R74, R82).
 
-Every route on `router` requires `require_superuser`, set once on the router
+Every route on `router` requires `require_hunter`, set once on the router
 exactly as in `hunter_routes.py`, so a route added later cannot ship without
 it; `main.py` mounts it under `/api` and at the root like every router.
 """
@@ -13,7 +13,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from server.auth.dependencies import get_current_session_jti, require_superuser
+from server.auth.dependencies import get_current_session_jti, require_permission
+from server.auth.permissions import Permission
 from server.config import settings
 from server.db.database import get_db
 from server.models.user import User
@@ -38,7 +39,10 @@ from server.services.hunter import step_up as step_up_service
 from server.services.hunter.common import PHASE_UNAVAILABLE, conflict, unprocessable, utcnow, write_audit
 from server.services.hunter.lifecycle import INACTIVE
 
-router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_superuser)])
+# The Hunter permission (ADR-037). `require_permission` is cached, so this is
+# the same dependency object in every Hunter router and in `require_step_up`.
+require_hunter = require_permission(Permission.HUNTER)
+router = APIRouter(prefix="/hunter", tags=["Hunter"], dependencies=[Depends(require_hunter)])
 
 
 def _vendors(profile, now) -> list[PortalVendorStatusOut]:
@@ -85,7 +89,7 @@ async def _status(db: AsyncSession, profile) -> AutomationStatusOut:
 
 @router.get("/automation/status", response_model=AutomationStatusOut)
 async def automation_status(
-    response: Response, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    response: Response, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     response.headers["Cache-Control"] = "no-store"
     return await _status(db, await profile_service.get_or_create(db, user))
@@ -95,7 +99,7 @@ async def automation_status(
 async def confirm_automation(
     data: AutomationConfirmIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -114,7 +118,7 @@ async def confirm_automation(
 
 
 @router.post("/automation/pause", response_model=AutomationStatusOut)
-async def pause_automation(user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)):
+async def pause_automation(user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)):
     """Always allowed, no step-up: stopping is never the risky direction."""
     profile = await profile_service.get_or_create(db, user)
     await leases.pause(db, profile, leases.USER_PAUSE)
@@ -125,7 +129,7 @@ async def pause_automation(user: User = Depends(require_superuser), db: AsyncSes
 @router.post("/automation/resume", response_model=AutomationStatusOut)
 async def resume_automation(
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -146,7 +150,7 @@ async def resume_automation(
 async def set_portal_automation(
     data: PortalAutomationIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -178,7 +182,7 @@ async def set_portal_automation(
 async def set_portal_autonomous(
     data: PortalAutonomousIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -215,7 +219,7 @@ async def set_bot_access(
     account_id: UUID,
     data: BotAccessIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     sid: Optional[str] = Depends(get_current_session_jti),
     db: AsyncSession = Depends(get_db),
 ):
@@ -228,7 +232,7 @@ async def set_status_checks(
     account_id: UUID,
     data: StatusChecksIn,
     request: Request,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     """R74's per-account switch."""
@@ -237,7 +241,7 @@ async def set_status_checks(
 
 @router.post("/applications/{application_id}/unschedule", response_model=ApplicationDetailOut)
 async def unschedule_application(
-    application_id: UUID, data: UnscheduleIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: UnscheduleIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.unschedule(db, user, application_id, data)
 
@@ -246,7 +250,7 @@ async def unschedule_application(
 async def resolve_uncertain_application(
     application_id: UUID,
     data: ResolveUncertainIn,
-    user: User = Depends(require_superuser),
+    user: User = Depends(require_hunter),
     db: AsyncSession = Depends(get_db),
 ):
     return await applications_service.resolve_uncertain(db, user, application_id, data)
@@ -254,14 +258,14 @@ async def resolve_uncertain_application(
 
 @router.post("/applications/{application_id}/move", response_model=ApplicationDetailOut)
 async def move_application(
-    application_id: UUID, data: MoveIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: MoveIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     return await applications_service.move(db, user, application_id, data)
 
 
 @router.post("/applications/{application_id}/undo", response_model=ApplicationDetailOut)
 async def undo_application(
-    application_id: UUID, data: UndoIn, user: User = Depends(require_superuser), db: AsyncSession = Depends(get_db)
+    application_id: UUID, data: UndoIn, user: User = Depends(require_hunter), db: AsyncSession = Depends(get_db)
 ):
     """Reverse the latest board move or skip within ten minutes, or 409 `undo_not_available`."""
     return await applications_service.undo(db, user, application_id, data)

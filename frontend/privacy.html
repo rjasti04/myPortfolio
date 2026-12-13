@@ -54,8 +54,8 @@
               used.</li>
             <li>There is no advertising, no third-party analytics or tracking, and nothing is ever sold.</li>
             <li>IP addresses are kept in full and do not expire.</li>
-            <li>Only the site owner and the superusers he appoints see addresses, and only the owner sees accounts and
-              contact form messages. Other signed-in people may see totals, never individual visits.</li>
+            <li>Only the site owner, and anyone he has given visitor IP access, see addresses; only the owner sees
+              accounts and contact form messages. Other signed-in people may see totals, never individual visits.</li>
           </ul>
         </div>
 
@@ -125,7 +125,7 @@
           <h2 id="contact-form">If you use the contact form</h2>
           <p>When you send the contact form, your name, your email address and your message are stored on this site's
             server as well as emailed to me, so a message is not lost if the email goes astray. Only the
-            site owner can read these messages; superusers cannot. No IP address is stored with a message, and it is
+            site owner can read these messages; nobody he grants access to can. No IP address is stored with a message, and it is
             not stored with your visit record or with an account.</p>
           <p>The stored copy is deleted 365 days after it was sent, or sooner if the owner deletes it. The copy
             emailed to me stays in my mailbox.</p>
@@ -145,7 +145,7 @@
           </ul>
         </div>
 
-        <!-- server/routes/hunter_routes.py (require_superuser), server/models/hunter/,
+        <!-- server/routes/hunter_routes.py (require_permission(Permission.HUNTER)), server/models/hunter/,
              server/services/hunter/ (vault_crypto.py, vault.py, answers.py,
              mail_sync.py, mail_rules.py, mail_connect.py, alerts.py, retention.py,
              tailor.py, fetch.py, discovery.py, executors.py, broker.py,
@@ -153,7 +153,7 @@
              server/services/bedrock_service.py, server/hunter_worker/ -->
         <div class="privacy-card">
           <h2 id="hunter">If you use Hunter</h2>
-          <p>Hunter is a job-search tool open only to the site owner and the people he makes superusers. It collects
+          <p>Hunter is a job-search tool open only to the site owner and the people he gives Hunter access. It collects
             nothing from visitors. For the people who use it, it keeps what they give it to apply for jobs:</p>
           <ul>
             <li>their profile, resumes and saved searches, the answers they save for application forms, and each
@@ -244,8 +244,8 @@
               receives only the first five characters of the password's SHA-1 hash, never the password.</li>
             <li><strong>FormSubmit</strong> relays a contact message only when this site's own server cannot be
               reached or cannot send the email. Otherwise the site's server emails your message straight to me.</li>
-            <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner or a
-              superuser sees that address on the admin page, to look up its approximate city, region and country. Once
+            <li><strong>GeoJS</strong> is sent a visitor's IP address, from this site's server, when the owner, or
+              someone he has given visitor IP access, sees that address on the admin page, to look up its approximate city, region and country. Once
               a location is stored with the address it is not sent again. Private and proxy addresses are never
               sent. The stored city is also counted, without the address, in the App activity tab's totals.</li>
           </ul>
@@ -253,7 +253,7 @@
             and scripts are served by this site itself, and no other service is contacted while you browse.</p>
         </div>
 
-        <!-- server/auth/dependencies.py (require_admin, require_superuser,
+        <!-- server/auth/dependencies.py (require_admin, require_permission,
              get_current_user), server/routes/admin_routes.py, analytics_routes.py
              (router, app_router) -->
         <div class="privacy-card">
@@ -261,14 +261,16 @@
           <ul>
             <li><strong>The site owner</strong> can see everything described here, including each IP address with
               its visits, the list of accounts and the messages sent through the contact form.</li>
-            <li><strong>People the owner makes superusers</strong> can see, on the admin page, the visit totals and
-              each IP address with its visits, but not the list of accounts or contact form messages.</li>
+            <li><strong>People the owner makes superusers</strong> see only the areas he grants each of them, one by
+              one: the visit totals and AI usage, the report of errors visitors hit, each IP address with its visits
+              and approximate location (only those given visitor IP access), Hunter for their own job search, or
+              Quant's research tools. None of them can see the list of accounts or contact form messages.</li>
             <li><strong>Anyone who visits</strong>, signed in or not, can see totals only, on the Activity page's App
               activity tab: how many sessions and events, which sections, which devices, and how much the AI chat was
               used, plus roughly how many visitors and visits came from each city, region or country over any period
               of a week or longer. A place is shown with counts, never with an address, though a place with a single
               visitor is still listed, and visits made while signed in are left out of those counts. Nobody but the
-              owner and superusers can see IP addresses, and nobody but the owner can see accounts.</li>
+              owner and people he has given visitor IP access can see IP addresses, and nobody but the owner can see accounts.</li>
           </ul>
         </div>
 
