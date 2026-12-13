@@ -721,7 +721,7 @@ on **Developer mode**, choose **Load unpacked** and pick `extension/hunter/`.
 Then set the Hunter address in the extension's **Options** (the default is
 `https://rjasti.com`).
 
-**→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) ("Load the Hunter extension", "Import sponsor data")**
+**→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md) ("Load the Hunter extension", "Import sponsor data", "Reconcile Hunter after the permissions migration")**
 
 ### Quant operator steps
 

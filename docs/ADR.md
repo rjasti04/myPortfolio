@@ -8,7 +8,7 @@ kept for history) · `Amended` (in force, with the correction noted) ·
 `Proposed` (not implemented).
 
 **Adding one:** take the next free number from the table below — currently
-**037** — append the record at the end of the file and add its row above. The
+**038** — append the record at the end of the file and add its row above. The
 shape is `## ADR-0NN: Title`, `**Status**:`, then `### Context` (the forces in
 play), `### Decision` (what was chosen, in the present tense), `### Rationale`
 (why — ideally with the measurement that settled it) and `### Consequences`
@@ -43,7 +43,7 @@ superseded` section, and cut the body back to a summary.
 | 023 | Server owns the chat persona and its cost ceilings | Accepted |
 | 024 | Design tokens are the styling contract | Accepted |
 | 025 | One motion scale, shared by CSS and JS | Accepted |
-| 026 | Roles for the admin panel | Amended |
+| 026 | Roles for the admin panel | Amended (see ADR-037) |
 | 027 | Hunter, a job-application copilot for staff users | Amended (see ADR-034) |
 | 028 | Hunter's browser worker holds no API credential | Accepted |
 | 029 | Hunter's browser extension holds no credential | Accepted |
@@ -52,8 +52,9 @@ superseded` section, and cut the body back to a summary.
 | 032 | Autonomous mode may auto-submit unverified L3 claims, logged | Accepted |
 | 033 | The site default theme lives in the database and reaches clients through a cached anonymous GET | Accepted |
 | 034 | Hunter finds employers' boards and applies to LinkedIn and Indeed jobs on the employer's ATS | Accepted |
-| 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Accepted |
+| 035 | Quant, an admin-only research and paper-trading workspace in a separate numerics worker | Amended (see ADR-037) |
 | 036 | PR Autopilot: a deterministic orchestrator drives pull requests from task to merge, with agents that only write patches | Accepted |
+| 037 | Superuser access is an explicit set of per-area permissions | Accepted |
 
 ---
 
@@ -688,7 +689,7 @@ ones. JS that animates alongside CSS reads the scale through
 
 ## ADR-026: Roles for the admin panel
 
-**Status**: Amended
+**Status**: Amended (superuser access narrowed to explicit permissions by ADR-037)
 
 ### Context
 One account could read the aggregate analytics: `require_owner` compared the
@@ -748,6 +749,11 @@ drifts from `index.html`.
   shows every visitor's full address, and `/privacy` says so. The user list
   and role changes stay `require_admin`, and the per-IP view still has no
   `/analytics/app` twin.
+- **Amended by ADR-037.** A superuser no longer holds everything staff could
+  see: the admin grants an explicit set of five permissions, `require_superuser`
+  and `PATCH /admin/users/{user_id}/superuser` are gone, and each guard asks for
+  its own permission (`require_permission`). `resolve_role`, the live-row read
+  and the kill switch are unchanged.
 
 ### Consequences
 - After a deploy with neither variable set, a verified `inboxtorj@gmail.com` is
@@ -757,14 +763,14 @@ drifts from `index.html`.
 - Any change to the SPA header has to be made in `admin.html` too; the parity
   test says where.
 - `test_admin_management.py` generates its auth matrix from the OpenAPI schema,
-  so a new `/admin` route is held to admin-only until it is listed as
-  superuser-readable.
+  so a new `/admin` route is held to admin-only until it is mapped to a
+  permission (ADR-037).
 
 ---
 
 ## ADR-027: Hunter, a job-application copilot for staff users
 
-**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029. ADR-034 amends its LinkedIn guest-GET, egress and auto-approval statements for the employer match.
+**Status**: Amended (Phases 1, 2 and 3 implemented; Phase 2's automation and Phase 3's portal vendors dark behind `HUNTER_WORKER_ENABLED` and `HUNTER_PORTAL_AUTOMATION_ENABLED`). The worker is ADR-028; the browser extension is ADR-029. ADR-034 amends its LinkedIn guest-GET, egress and auto-approval statements for the employer match. ADR-037 replaces its staff gate (`require_superuser`, below) with the Hunter permission: the admin, or a superuser granted Hunter.
 
 ### Context
 The owner asked for a tool that does the repeatable work of a job search for
@@ -1485,7 +1491,7 @@ and a keyword search across job sites is a paid service.
 
 ## ADR-035: Quant, an admin-only research and paper-trading workspace in a separate numerics worker
 
-**Status**: Accepted (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. PR 3 is implemented: the deployments, limits and research API under `/api/quant` and the standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off. PR 4 is implemented: the Alpaca paper broker client, the daily trading cycle with its risk layer, reconciliation and circuit breakers, the monthly monitoring job, and the API's alert watcher. Still dark: `QUANT_PAPER_TRADING_ENABLED` is off on both the API and the worker, so no deployment can be activated and no broker client is built, and the first production cycle is `--dry-run`)
+**Status**: Accepted, amended by ADR-037 (superusers granted Quant get research access) (delivered in four PRs, each dark behind its flag. PR 1 is implemented: the `quant` schema and its revision, the `quant_worker` role, the worker skeleton and the data layer. PR 2 is implemented: the six-template catalog, the backtest engine, the validation protocol and the worker's `backtest` and `sensitivity_grid` research jobs, still dark - nothing queues them until PR 3. PR 3 is implemented: the deployments, limits and research API under `/api/quant` and the standalone `/quant.html` page, 404 while `QUANT_ENABLED` is off. PR 4 is implemented: the Alpaca paper broker client, the daily trading cycle with its risk layer, reconciliation and circuit breakers, the monthly monitoring job, and the API's alert watcher. Still dark: `QUANT_PAPER_TRADING_ENABLED` is off on both the API and the worker, so no deployment can be activated and no broker client is built, and the first production cycle is `--dry-run`)
 
 ### Context
 The owner wants to research, validate and paper-trade systematic trend-following
@@ -1510,6 +1516,10 @@ KMS roles and a full-privilege database user. The plan of record is
   amendment to this record.
 - **Admin-only (ADR-026).** Every `/api/quant` route takes router-level
   `require_admin` and returns 404 unless `QUANT_ENABLED`; superusers get nothing.
+  *Amended by ADR-037:* the router gate is now `require_permission(QUANT)`, so a
+  superuser granted Quant gets research access (reads, deployments, backtests,
+  shadow, the holdout run); every trading control and step-up keep a route-level
+  `require_admin`.
   Anything that raises risk (activate, raise a limit, allocation or budget,
   loosen a threshold, release the kill switch, liquidate now) needs step-up;
   anything that lowers it never does. `/quant.html` is a standalone page with its
@@ -1674,3 +1684,92 @@ Split the work by what it needs to be trusted with:
   automatic merge. The gate is conservative (all checks green on the head, no
   requested changes or unresolved threads, up to date with `main`), and a human
   applies the merge label.
+
+---
+
+## ADR-037: Superuser access is an explicit set of per-area permissions
+
+**Status**: Accepted (amends ADR-026 and ADR-035)
+
+### Context
+ADR-026 made "superuser" one switch: `users.superuser_granted_at` and one
+`require_superuser` guard. Granting it handed over everything staff could see at
+once - the owner analytics, the client-error report, every anonymous visitor's
+full IP address, and Hunter - while Quant could not be shared at all, because
+ADR-035 made it admin-only. The owner could not give someone Hunter without also
+showing them visitors' addresses, or show them analytics without Hunter, and the
+Users tab's one "Make superuser… / Revoke" button gave the access model no
+visible place to live. The plan of record is
+`.claude/intents/2026-12-12-superuser-permissions.md`; the requirements are
+`.claude/specs/2026-12-12-superuser-permissions.md`.
+
+### Decision
+- **Five permissions, and nothing else.** `server/auth/permissions.py` defines
+  `Permission`, a `StrEnum` whose order is canonical: `owner_analytics`
+  (the four aggregate reports), `client_errors` (the client-error report),
+  `visitor_ips` (the per-IP Visitors view), `hunter` and `quant`. A superuser
+  holds at least one, chosen by the admin; the admin holds all five; a user
+  holds none. No custom roles, groups or expiry dates.
+- **Stored as five boolean columns on `users`** (`perm_*`, `NOT NULL DEFAULT
+  false`), with `superuser_granted_at` kept as the role marker and the "since"
+  date. The CHECK `ck_users_superuser_permissions` makes a superuser with
+  nothing, or a user with something, impossible in the database itself.
+- **One question everywhere.** `has_permission(user, p)` and `permissions_of`
+  in `server/auth/dependencies.py` read the live row through the unchanged
+  `resolve_role`, so the kill switch (empty `ADMIN_EMAIL`) still leaves nobody
+  holding anything while the columns are kept. `require_permission(p)` is the
+  route guard (one cached dependency per permission, 403 `"Not permitted."`
+  whichever is missing) and `permission_condition(p)` its SQL mirror for the
+  user list. `require_superuser` is gone. The `/admin/analytics` reports take
+  `owner_analytics`, `errors` takes `client_errors`, `ip-activity` takes
+  `visitor_ips`; every other `/admin` route stays `require_admin`. Every
+  `/hunter` route, the Hunter step-up gate, the broker and every Hunter
+  background job ask for `hunter`.
+- **Quant is grantable as research only.** `/quant` takes `quant_enabled` then
+  `require_permission(QUANT)`. Reads and research writes (deployments,
+  pre-registration, shadow, backtests, the holdout run) are open to a Quant
+  superuser in the owner's one shared workspace; step-up, activate, pause, stop,
+  every limit, risk threshold and budget, the kill switch and alert
+  acknowledgement keep a route-level `require_admin`.
+- **One write per change.** `PUT /admin/users/{user_id}/permissions` replaces
+  the whole set (an empty list revokes) and replaces
+  `PATCH /admin/users/{user_id}/superuser`. Its audit row
+  (`admin_superuser_granted`, `admin_superuser_permissions_changed` or
+  `admin_superuser_revoked`) records the previous and new sets in the same
+  transaction. The Hunter lifecycle runs only when `hunter` is removed or added.
+- **Existing superusers start with nothing.** Revision `e8f9a0b1c2d3` audits
+  and clears every grant before adding the CHECK; an operator CLI,
+  `python -m server.services.hunter.lifecycle reconcile`, stops Hunter for
+  accounts left holding its state.
+- **The Users tab shows and edits the set**: an Access column, a Permission
+  filter and a side panel of five switches, a full-screen sheet at 1024 px and
+  below. `GET /auth/me` returns `permissions`, and every page gate and menu
+  link reads it.
+
+### Rationale
+| Decision | Alternative rejected | Why |
+| :--- | :--- | :--- |
+| Five boolean columns plus a CHECK | A `user_permissions` table; a JSON list; a bitmask | Hunter's background jobs check loaded `User` rows synchronously, so columns need no extra query or loader. A table cannot enforce "at least one" across rows, JSON cannot be validated or filtered portably, and a bitmask is opaque |
+| Keep `superuser_granted_at` as the role marker | Derive the role from the columns | `role_condition`, the user-list filter and the "since" date already read it; the CHECK keeps the two in step |
+| Existing superusers start with nothing | Carry over the four areas they saw | The owner's choice. With "at least one permission", nothing means they become users |
+| Hunter clean-up by an operator CLI | An automatic start-up sweep | Under a mistyped `ADMIN_EMAIL` a sweep would pause the owner's own profile and revoke his Gmail grant. Until the CLI runs, every Hunter route, job and broker call already refuses these accounts |
+| `PUT …/permissions` with the whole set | Keep `PATCH …/superuser` and add per-permission PATCHes | One request, one transaction, one audit row; the panel saves the set it shows |
+| Quant research for superusers; trading stays `require_admin` | Read-only; full control | The owner's choice. Shadow never starts from paper, and an edit never moves a paper deployment's pinned version, so research writes cannot change trading |
+| The same 403 body whichever permission is missing | Name the missing permission | It does not tell a probing account which areas exist |
+| A side panel beside the table, a sheet on phones | An inline checkbox matrix; a modal | It stays legible on phones and has room to say what each permission exposes |
+
+### Consequences
+- The migration clears every existing grant, deliberately and audited
+  (`admin_superuser_revoked`, actor NULL, reason `permissions_migration`), and a
+  downgrade does not restore them. Rolling the code back without a downgrade
+  reads safely - the old code reads `superuser_granted_at`, NULL for everyone
+  migrated - but its grant route fails closed on the CHECK until the code rolls
+  forward.
+- The `reconcile` CLI is a one-time post-deploy step (`docs/OPERATIONS.md`).
+- A Quant superuser can spend a deployment's single-use holdout. It is audited
+  under their id, and the admin can revoke Quant.
+- Generated auth matrices over every `/admin`, `/hunter` and `/quant` route in
+  the OpenAPI schema hold each single-permission superuser to its area, so a new
+  route has to be mapped to a permission or stay admin-only.
+- The admin bundle and the Quant page grew (the side panel, research mode), and
+  their build budgets in `scripts/build.mjs` rose with them.

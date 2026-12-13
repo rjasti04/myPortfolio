@@ -120,7 +120,9 @@ whose one member is `paper-api.alpaca.markets`. A PostgreSQL advisory lock
 keeps it to one instance; its only egress is `data.nasdaq.com`, its bulk-export S3 host (`aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com`), and that paper
 host. It holds no SMTP credential: the API's `quant-alert-watcher` emails the
 alerts it raises. The admin drives it from `/quant.html`, a
-standalone staff page over the admin-only `/api/quant` router, which answers
+standalone staff page over the `/api/quant` router - the admin's, with research
+access for a superuser granted Quant and every trading control admin-only
+(ADR-037) - which answers
 404 while `QUANT_ENABLED` is off.
 
 **Degradation** — every backend call is wrapped so that a failure is logged and

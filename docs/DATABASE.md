@@ -89,7 +89,14 @@ signed-in user, which is what `GET /auth/sessions` lists.
 | `totp_failed_attempts` | `INTEGER` | no | The code tally: wrong or replayed TOTP codes. Default `0`; 5 triggers a lock |
 | `totp_locked_until` | `TIMESTAMPTZ` | yes | Code lock: 15 minutes from the fifth failure |
 | `totp_last_step` | `BIGINT` | yes | The 30-second step a code was last accepted for; a code for that step or an earlier one is refused |
-| `superuser_granted_at` | `TIMESTAMPTZ` | yes | When the admin granted superuser access; `NULL` means none. Cleared when the account is deleted. The admin role itself is configuration (`ADMIN_EMAIL`), never a column - ADR-026 |
+| `superuser_granted_at` | `TIMESTAMPTZ` | yes | When the admin granted superuser access; `NULL` means none. Kept while the permission set changes, so it stays the "superuser since" date. Cleared when the account is deleted. The admin role itself is configuration (`ADMIN_EMAIL`), never a column - ADR-026 |
+| `perm_owner_analytics`, `perm_client_errors`, `perm_visitor_ips`, `perm_hunter`, `perm_quant` | `BOOLEAN` | no | The superuser's permissions (ADR-037), one column per value of `Permission` in `server/auth/permissions.py` (`PERMISSION_COLUMNS`). Default `false` (server default `false()`). Only `PUT /admin/users/{user_id}/permissions` sets them; account deletion clears all five with the grant. The admin's are never read - it holds all five by configuration - and under the `ADMIN_EMAIL` kill switch they are kept but ignored |
+
+`ck_users_superuser_permissions` ties the two together: either
+`superuser_granted_at` is `NULL` and every `perm_*` column is false, or it is set
+and at least one is true. A superuser with no permission, or a user holding one,
+is refused by the database itself, so a write that changes one without the
+other fails rather than granting anything.
 
 Failed second factors have their **own** tally. They used to share
 `failed_login_attempts` with passwords, which made a lock from password guesses
@@ -239,12 +246,12 @@ Append-only: nothing updates or deletes a row except the cascade below.
 | :--- | :--- | :--- | :--- |
 | `id` | `BIGINT` | no | PK (`INTEGER` under SQLite, as `user_activity_events`) |
 | `created_at` | `TIMESTAMPTZ` | no | `now()`, indexed |
-| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted`, `admin_superuser_revoked`, `admin_theme_updated`, `admin_theme_reset`, `admin_theme_preset_created`, `admin_theme_preset_updated`, `admin_theme_preset_deleted`, `admin_contact_archived`, `admin_contact_unarchived` or `admin_contact_deleted`; indexed |
+| `event_type` | `VARCHAR(64)` | no | `sign_in`, `admin_superuser_granted`, `admin_superuser_permissions_changed`, `admin_superuser_revoked`, `admin_theme_updated`, `admin_theme_reset`, `admin_theme_preset_created`, `admin_theme_preset_updated`, `admin_theme_preset_deleted`, `admin_contact_archived`, `admin_contact_unarchived` or `admin_contact_deleted`; indexed |
 | `actor_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE SET NULL`: an admin's action outlives the actor's account |
 | `subject_user_id` | `UUID` | yes | FK → `users.id`, `ON DELETE CASCADE`: a purged account takes its own history with it |
 | `ip_address` | `VARCHAR(64)` | yes | The request's client address, through the trusted-proxy reader |
 | `user_agent` | `VARCHAR(512)` | yes | |
-| `details` | `JSONB` | yes | The sign-in method, or the previous and new role (and `reason` when a deletion revoked it) |
+| `details` | `JSONB` | yes | The sign-in method, or a superuser change's `previous_role`, `new_role`, `previous_permissions` and `new_permissions` (a deletion's revoke adds `reason: account_deleted` and only `previous_permissions`; revision `e8f9a0b1c2d3`'s rows carry `reason: permissions_migration`, actor NULL, and no permission lists) |
 
 A `sign_in` row is written where a sign-in completes and mints a token pair -
 password, 2FA and magic link - and never by a refresh, which is why the admin's
@@ -734,7 +741,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Forty-two revisions, a single linear chain, one head (`d6e7f8a9b0c1`). CI asserts exactly one head,
+Forty-three revisions, a single linear chain, one head (`e8f9a0b1c2d3`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -782,7 +789,8 @@ head`).
 | 39 | `a3b4c5d6e7f8` | The [`user_recovery_codes`](#user_recovery_codes) table, single-use 2FA recovery codes, with `ix_user_recovery_codes_user_id` and `user_id` FK → `users.id` `ON DELETE CASCADE`. No grant. Expand only - the previous release never reads it; the downgrade drops the index and the table, and every stored code set with them |
 | 40 | `b4c5d6e7f8a9` | Data only: clears `hunter.profiles.narrative_anchors` on every profile that is not the owner's (ADMIN_EMAIL / OWNER_EMAIL / default, verified) and still holds exactly the pillars `d0e1f2a3b4c5` seeded; anchors a user wrote stay. The column stays nullable, so the previous release runs against it; the downgrade restores nothing |
 | 41 | `c5d6e7f8a9b0` | Quant (ADR-035): the [`quant` schema](#the-quant-schema) and its 27 tables, the seeded `controls` row, and on PostgreSQL the five guard and integrity triggers and the [`quant_worker` grants](#the-quant_worker-role) in a role-exists `DO` block. CI also asserts they landed in `quant` (27 then, 28 with `d6e7f8a9b0c1`) and none shares a name with a `public` or `hunter` table. Every table is new, so the previous release runs against it; the downgrade revokes, drops the triggers, the tables and the schema, without `CASCADE` |
-| 42 | `d6e7f8a9b0c1` | Quant PR 3 (R80, R82): the [`instruments`](#the-quant-schema) table and the `quant_worker` grant on it (SELECT, INSERT, column UPDATE; rendered from `quant_worker_grants` in the role-exists block); `deployments.activation_label` (with `ck_quant_deployments_activation_label`) and `activation_backtest_run_id` (`fk_quant_deployments_activation_backtest_run_id`, `SET NULL`), outside the worker's grant; `deployment_risk.daily_loss_pct` server default `0.05`, stored negatives flipped. Expand-only. The downgrade revokes, drops what it added, restores `-0.05` and flips positives back (head) |
+| 42 | `d6e7f8a9b0c1` | Quant PR 3 (R80, R82): the [`instruments`](#the-quant-schema) table and the `quant_worker` grant on it (SELECT, INSERT, column UPDATE; rendered from `quant_worker_grants` in the role-exists block); `deployments.activation_label` (with `ck_quant_deployments_activation_label`) and `activation_backtest_run_id` (`fk_quant_deployments_activation_backtest_run_id`, `SET NULL`), outside the worker's grant; `deployment_risk.daily_loss_pct` server default `0.05`, stored negatives flipped. Expand-only. The downgrade revokes, drops what it added, restores `-0.05` and flips positives back |
+| 43 | `e8f9a0b1c2d3` | Superuser permissions (ADR-037): five `users.perm_*` booleans (`NOT NULL`, server default `false`); `clear_superuser_grants` writes one `admin_superuser_revoked` audit row per existing grant (actor NULL, `reason: permissions_migration`) and clears it - existing superusers start with nothing; then `ck_users_superuser_permissions` (batch mode under SQLite). No grant for `hunter_worker` or `quant_worker`. The downgrade drops the CHECK and the columns and does **not** restore the cleared grants. The previous release reads safely against this schema, but its grant route fails closed on the CHECK. Post-deploy, run the Hunter `reconcile` CLI once (`docs/OPERATIONS.md`) (head) |
 
 ---
 
@@ -895,7 +903,7 @@ seconds). Growth and lifecycle today:
 | `hunter.boards` | Shared by every user and never deleted; one that fails ten polls in a row gets `disabled_at` and is no longer polled |
 | Worker leases | An expired lease on `hunter.applications` is settled and one on `hunter.portal_accounts` is cleared by the autopilot's reaper (`leases.reap`) |
 | `one_time_tokens` (`hunter_google_oauth`) | An unused OAuth state is deleted once it expires (10 minutes) |
-| Hunter, on account deletion or a superuser revoke | Paused at once (`profiles.paused_reason = account_inactive`), nothing left `scheduled`, the Gmail grant revoked at Google and its token deleted; the rows themselves go with the account's purge |
+| Hunter, on account deletion or the Hunter permission's removal | Paused at once (`profiles.paused_reason = account_inactive`), nothing left `scheduled`, the Gmail grant revoked at Google and its token deleted; the rows themselves go with the account's purge |
 
 If event volume becomes a problem, partitioning `user_activity_events` by
 `created_at` or adding a retention sweep is the natural next step — neither is

@@ -266,13 +266,14 @@ its HTML part and builds `Reply-To` with `formataddr` rather than an f-string.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `ADMIN_EMAIL` | `inboxtorj@gmail.com` | The verified account that holds the admin role. Unset means the default; an explicitly empty value is the kill switch and disables the admin and every delegated superuser |
+| `ADMIN_EMAIL` | `inboxtorj@gmail.com` | The verified account that holds the admin role. Unset means the default; an explicitly empty value is the kill switch and disables the admin and every superuser's permissions |
 | `OWNER_EMAIL` | *(legacy fallback)* | The pre-roles name, read only when `ADMIN_EMAIL` is not set at all; an explicitly empty value is also the kill switch |
 | `IP_GEOLOCATION_ENABLED` | `true` | Whether the Visitors tab (`GET /admin/analytics/ip-activity`) may look up the page's unseen public addresses at GeoJS (`get.geojs.io`). Off → no GeoJS request is made; locations already stored in `ip_locations` are still shown, and unseen addresses show none. `tests/backend/conftest.py` sets it `false`, so no test reaches the network |
 
-The configured admin and admin-granted superusers can read aggregate analytics
-and raw visitor IP activity. Only the configured admin can list users or change
-superuser grants. A delegated grant is stored on the user row and is ignored
+The configured admin can read aggregate analytics, the client-error report and
+raw visitor IP activity; a superuser reads only what the admin granted it from
+five permissions (ADR-037). Only the configured admin can list users or change
+their permissions. A grant is stored on the user row and is ignored
 while `ADMIN_EMAIL` resolves to an empty value; no database role migration is
 required. The default is safe to ship because the match needs a *verified*
 account: registering the address without access to its inbox resolves to
@@ -467,7 +468,7 @@ it.
 
 ## Quant
 
-Quant ([ADR-035](ADR.md)) is admin-only and ships dark. The API reads two flags
+Quant ([ADR-035](ADR.md)) is the admin's (research access is grantable to a superuser, ADR-037) and ships dark. The API reads two flags
 at import, both default off; neither is required to start.
 
 | Variable | Default | Purpose |
