@@ -399,7 +399,7 @@ def test_the_default_ingest_waits_for_the_vendor():
 
 
 @pytest.mark.asyncio
-async def test_a_failed_snapshot_fails_its_ingest_job_so_it_is_retried(factory):
+async def test_a_failed_snapshot_fails_its_ingest_job_so_it_is_retried(factory, tmp_path):
     """The failed `data_snapshots` row is written (signals stay blocked), the
     job is `failed` with a fixed-part error, and the scheduler queues the day's
     ingest again 30 minutes later, up to `INGEST_ATTEMPTS`."""
@@ -411,7 +411,7 @@ async def test_a_failed_snapshot_fails_its_ingest_job_so_it_is_retried(factory):
     async def handler(claimed):
         stop.set()
         # A daily with no passed snapshot behind it: `no_base_version`, nothing fetched.
-        return await ingest.run_job(claimed.payload, data_dir=Path("/nonexistent"), api_key="ndl-secret",
+        return await ingest.run_job(claimed.payload, data_dir=tmp_path, api_key="ndl-secret",
                                     session_factory=factory, code_version="t", expected_session=date(2026, 11, 30))
 
     assert await worker.run(_config(nasdaq_api_key="ndl-secret"), factory, lock=FakeLock(),

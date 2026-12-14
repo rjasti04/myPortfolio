@@ -1877,8 +1877,8 @@ sent before the owner has had one session to read the would-be orders
 (protective exits, which only reduce risk, are never held back). A missing
 `controls` row reads as the kill switch engaged (and the API disarmed): P1
 `worker:controls_missing`, and the batch stops. `controls` is re-read before
-every order, so a switch engaged mid-batch sends no further buy and cancels the
-batch's open buys; an order-sending cycle that stops early with the switch
+every order, so a switch engaged mid-batch sends no further buy and cancels every
+open buy at the broker as soon as it is seen, sells left in the batch or not; an order-sending cycle that stops early with the switch
 engaged still cancels open buys, which needs only the worker's own flag and
 keys. Every per-order and daily dollar cap is held at the order's limit price
 (close × 1.05 for a buy at the deployment layer), not the reference close. A 401/403 from the broker halts all

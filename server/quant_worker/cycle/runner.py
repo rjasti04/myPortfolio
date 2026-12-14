@@ -992,10 +992,12 @@ class Cycle:
                            {"cycle_id": self.id, "unsent": unsent[:20], "lease_lapsed": lapsed})
                 await self._hold_back(held_back)
                 return fail("paper_disarmed")
+            if killed and not self._kill_effects_done:
+                # As soon as the switch is seen, whatever this order's side: open buys at the broker (this
+                # batch's or an earlier cycle's) are cancelled even when only sells remain to be sent.
+                self._kill_effects_done = True
+                await execution.kill_switch_effects(self)
             if killed and order.side == "buy":
-                if not self._kill_effects_done:
-                    self._kill_effects_done = True
-                    await execution.kill_switch_effects(self)  # the buys this batch already sent
                 held_back.add(order.client_order_id)
                 continue
             if order.side == "buy" and buying_power is not None:

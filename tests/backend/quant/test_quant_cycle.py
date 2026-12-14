@@ -989,6 +989,45 @@ async def test_kill_switch_engaged_mid_batch(factory):
 
 
 @pytest.mark.asyncio
+async def test_kill_switch_mid_batch_of_sells_cancels_open_buys(factory):
+    """R93 (PR #384 review): the switch pulled after the first of two sells - the second sell still goes, and
+    an open buy from an earlier cycle is cancelled then, although no buy is left in the batch to trip it."""
+    await snapshot(factory, PREV)
+    a = await deployment(factory, "A", weights={"SPY": 0.0, "QQQ": 0.0}, cash=1000)
+    await hold(factory, a, SPY, "SPY", 10, 100)
+    await hold(factory, a, QQQ, "QQQ", 10, 50)
+    broker = ControlsAfterFirstSubmit(factory, {"kill_switch_engaged": True, "engaged_by": "owner",
+                                                "engaged_at": ENGAGED_AT})
+    broker.set_position("SPY", 10, 100)
+    broker.set_position("QQQ", 10, 50)
+    cid = "qearlierbuy"
+    async with factory() as session:
+        order = QuantOrder(cycle_id="rebalance:2026-01-05", client_order_id=cid, permaticker=SPYC, symbol="SPYC",
+                           side="buy", order_type="limit", intent="rebalance", quantity=Decimal(1),
+                           limit_price=Decimal(10), status="submitted")
+        session.add(order)
+        await session.flush()
+        session.add(QuantOrderAllocation(order_id=order.id, deployment_id=a, quantity=Decimal(1)))
+        await session.commit()
+    placed = await FakeBroker.submit_order(broker, OrderRequest(client_order_id=cid, symbol="SPYC", side="buy",
+                                                                qty=Decimal(1), order_type="limit",
+                                                                limit_price=Decimal(10)))
+    async with factory() as session:
+        row = (await session.execute(select(QuantOrder).where(QuantOrder.client_order_id == cid))).scalar_one()
+        row.broker_order_id = placed.broker_order_id
+        await session.commit()
+    broker.calls.clear()
+    result = await run(factory, broker=broker)
+    assert result["stopped_at"] is None, (result["stopped_at"], result["reason"])
+    sent = submits(broker)
+    assert [r.side for r in sent] == ["sell", "sell"]  # sells still go after the switch
+    assert broker.orders[cid].status == "canceled"
+    assert [args for name, args in broker.calls if name == "cancel_order"] == [(placed.broker_order_id,)]
+    alerts = [x for x in await rows(factory, QuantAlert) if x.incident_key.startswith("worker:kill_switch")]
+    assert [x.severity for x in alerts] == ["P1"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("gate", ["stale_snapshot", "unknown_open_order"])
 async def test_kill_effects_when_cycle_stops(factory, gate):
     """R94: a cycle that stops before submit still cancels open buys while the switch is engaged - at

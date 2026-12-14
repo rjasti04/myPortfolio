@@ -2251,7 +2251,8 @@ Engaging is free and never needs step-up; releasing does. Engaged, every cycle
 drops new buys and internal crosses, cancels open buy orders, and still sends
 sells and protective exits. The worker re-reads the switch before every order,
 so one engaged mid-batch holds back the batch's remaining buys (one
-`kill_switch` blocked risk event) and cancels the buys it already sent; an
+`kill_switch` blocked risk event) and, as soon as it sees the switch, cancels
+every open buy at the broker - even when only sells are left to send; an
 order-sending cycle that stops early at any step still cancels open buys. That
 cancel needs only the worker's flag and keys, not the API's arming. The worker engages it on its own (intraday −7%, a
 −25% drawdown, a cash gap over 0.5% of equity) but never releases it, and
