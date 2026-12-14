@@ -54,7 +54,8 @@ layer; the strategy catalog, backtest engine and validation protocol; the
 Alpaca **paper** trading — the daily cycle, reconciliation, monthly kill
 criteria and emailed alerts) ship it dark — every Quant route answers 404 while
 `QUANT_ENABLED` is off, and no order reaches Alpaca's paper host unless
-`QUANT_PAPER_TRADING_ENABLED` is on and both paper keys are set. Live trading is
+`QUANT_PAPER_TRADING_ENABLED` is `true` (the only value either side accepts)
+for both the API and the worker and both paper keys are set. Live trading is
 out of scope. The admin and any superuser granted the `quant` permission
 (ADR-037) use its research side; deployments, limits and every trading control
 stay admin-only. Both reach `/quant.html` from the account dropdown on `/` and
@@ -151,7 +152,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── services/                # auth, bedrock, chat history, kafka/ingest, hibp, email, contact inbox, 2FA recovery codes; services/hunter/ for Hunter
 │   │                            #   (Phase 3: portal_vendors, variants/abstats, retarget, contacts/outreach, prep, briefs/citations, sponsors, translate, linkedin_text; ai_keys for personal Bedrock keys;
 │   │                            #   employer match: board_registry, board_resolver, employer_match, board_directory, job_search_api)
-│   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task)
+│   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task); limits also runs the `quant-arming` lifespan task, which publishes the API's half of the paper-trading gate
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
 │   ├── quant_worker/            # Quant's numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler; runs ingest, backtest, sensitivity_grid, trading_cycle and monitoring jobs
@@ -167,7 +168,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (43 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, head e8f9a0b1c2d3 adds the superuser `perm_*` columns)
+│   ├── alembic/                 # Migrations (45 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`, head a0b1c2d3e4f5 stops the `quant_worker` role writing them)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)

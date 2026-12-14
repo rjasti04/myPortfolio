@@ -33,6 +33,10 @@ VENDOR_DATASETS = tuple(DATATABLES)
 # The incremental filter a daily ingest sends: rows touched since the previous
 # snapshot's session, so vendor corrections land too. To confirm (§20).
 LAST_UPDATED_FILTER = "lastupdated.gte"
+# Datasets a daily ingest fetches in full and replaces, never filtered by
+# `lastupdated`: TICKERS is the resolver's whole reference, and ACTIONS has no
+# `lastupdated` column, so the vendor rejects the filter (HTTP 400/422).
+FULL_DAILY_DATASETS = frozenset({"tickers", "actions"})
 
 # --- column maps: lake name -> vendor column. All to confirm (§20). -----------
 

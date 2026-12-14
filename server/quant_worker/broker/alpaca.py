@@ -318,6 +318,7 @@ class AlpacaPaperBroker:
             transport=transport,
             timeout=httpx.Timeout(timeout),
             follow_redirects=False,
+            trust_env=False,  # no proxy or CA bundle from the environment sees the keys (R100)
         )
 
     def __repr__(self) -> str:

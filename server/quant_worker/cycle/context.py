@@ -6,7 +6,10 @@ with their active version, `deployment_limits`, `deployment_risk`,
 `risk_budgets` and funding (`allocated_capital` + Σ `capital_movements`
 effective by the session, Q4); `global_limits`; `portfolio_risk_limits`;
 `controls` (a missing row reads as the kill switch engaged, `controls_missing`;
-the worker never inserts it); the latest data snapshot; the paper sub-ledgers
+the worker never inserts it; `api_paper_armed`, the API's half of the paper
+gate, reads false when unset, R95, and counts only while `api_armed_at` is within
+`API_ARMING_LEASE` of the worker's clock, R111 - a stopped API stops refreshing it,
+so the worker disarms within five minutes); the latest data snapshot; the paper sub-ledgers
 (`virtual_positions`, `position_risk_state`); `instruments`.
 
 Writes, each inside the `quant_worker` grants:
@@ -52,6 +55,13 @@ from server.quant_worker.engine.research import VersionInfo
 RUNNING_STATUSES = ("shadow", "paper", "paused")
 WORKER_STATE_KEYS = ("strategy", "risk", "paper", "carry", "shadow")
 WORKER = "worker"
+# How long the API's arming holds after `api_armed_at` (R111). The API refreshes it every
+# minute (`server.services.quant.limits.ARMING_REFRESH_SECONDS`; its ARMING_LEASE_SECONDS
+# is this same value), so a restart does not disarm, and a stopped API disarms in five.
+API_ARMING_LEASE = dt.timedelta(minutes=5)
+# How far ahead of the worker's clock `api_armed_at` may be and still count: the API's clock is
+# not checked against anything, so a lease dated in the future earns only this much slack.
+API_ARMING_SKEW = dt.timedelta(seconds=60)
 ZERO = Decimal(0)
 
 # The `deployment_risk` columns `alloc.risk.thresholds_from_settings` reads.
@@ -191,6 +201,8 @@ class Context:
     kill_switch: bool
     kill_engaged_at: Optional[dt.datetime]
     controls_missing: bool = False  # no `controls` row: read as engaged (fail closed), never inserted
+    api_paper_armed: bool = False  # the API's half of the paper gate (R95) within its lease (R111)
+    api_arming_lapsed: bool = False  # the API armed it, but `api_armed_at` is past the lease (R111)
     ledger: dict[tuple[uuid.UUID, int], LedgerPosition] = field(default_factory=dict)
     risk_rows: dict[tuple[uuid.UUID, int], RiskRow] = field(default_factory=dict)
     instruments: dict[int, InstrumentRow] = field(default_factory=dict)
@@ -255,7 +267,24 @@ def _version_info(version: QuantDeploymentVersion, deployment: QuantDeployment) 
     )
 
 
-async def load_context(session: AsyncSession, session_date: dt.date) -> Context:
+def api_arming(controls: Any, now: dt.datetime) -> tuple[bool, bool]:
+    """(armed, lapsed) from a `controls` row (R95, R111): armed only when `api_paper_armed`
+    is true and `api_armed_at` is at most `API_ARMING_LEASE` behind `now` and at most
+    `API_ARMING_SKEW` ahead of it (a lease dated far ahead cannot outlive a stopped API);
+    lapsed when it was armed but is not fresh. No row, false or NULL: (False, False)."""
+    if controls is None or not controls.api_paper_armed:
+        return False, False
+    at = controls.api_armed_at
+    if at is None:
+        return False, True
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=dt.timezone.utc)
+    fresh = -API_ARMING_SKEW <= now - at <= API_ARMING_LEASE
+    return fresh, not fresh
+
+
+async def load_context(session: AsyncSession, session_date: dt.date, *,
+                       now: Optional[dt.datetime] = None) -> Context:
     deployments_rows = (await session.execute(
         select(QuantDeployment).where(QuantDeployment.status.in_(RUNNING_STATUSES)).order_by(QuantDeployment.name)
     )).scalars().all()
@@ -308,6 +337,7 @@ async def load_context(session: AsyncSession, session_date: dt.date) -> Context:
 
     glob = await session.get(QuantGlobalLimits, 1)
     controls = await session.get(QuantControls, 1)
+    armed, lapsed = api_arming(controls, now or dt.datetime.now(dt.timezone.utc))
     plimits = {r.limit_key: LimitRowView(opt_float(r.soft), opt_float(r.hard), bool(r.enabled))
                for r in (await session.execute(select(QuantPortfolioRiskLimit))).scalars()}
     ctx = Context(
@@ -321,6 +351,8 @@ async def load_context(session: AsyncSession, session_date: dt.date) -> Context:
         kill_switch=bool(controls is None or controls.kill_switch_engaged),
         kill_engaged_at=None if controls is None else controls.engaged_at,
         controls_missing=controls is None,
+        api_paper_armed=armed,
+        api_arming_lapsed=lapsed,
     )
     await load_ledger(session, ctx)
     return ctx

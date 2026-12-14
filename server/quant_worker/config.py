@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping, MutableMapping, Optional
 
-from server.config.env import normalise_database_url
+from server.config.env import flag_value, normalise_database_url
 
 # The variables the worker reads (R4). The isolation test holds this list.
 READS = (
@@ -40,8 +40,9 @@ DEFAULT_DATA_DIR = "/var/lib/quant"
 DEFAULT_POLL_SECONDS = 15
 DEFAULT_HEARTBEAT_SECONDS = 60
 # Local time in America/New_York after which a weekday's daily ingest is queued.
-# Sharadar's daily update time is unconfirmed (intent §20); 18:30 leaves room.
-DEFAULT_INGEST_AT = time(18, 30)
+# 20:00 is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is
+# `data.calendar.VENDOR_READY_TIME`, from which the day's session is expected.
+DEFAULT_INGEST_AT = time(20, 0)
 # `worker_heartbeats.worker_id` and `jobs.claimed_by` are String(128).
 WORKER_ID_MAX = 128
 
@@ -87,7 +88,7 @@ def _int(environ: Mapping[str, str], name: str, default: int, minimum: int = 1) 
 
 
 def _flag(environ: Mapping[str, str], name: str) -> bool:
-    return (_text(environ, name) or "").lower() in ("1", "true", "yes", "on")
+    return flag_value(environ.get(name))  # the API's own reading (R101): only `true` is on
 
 
 def _clock_time(environ: Mapping[str, str], name: str, default: time) -> time:

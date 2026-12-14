@@ -11,6 +11,14 @@ alembic over SSH, without the service's environment.
 
 import os
 import re
+from typing import Optional
+
+
+def flag_value(raw: Optional[str]) -> bool:
+    """The one reading of a boolean environment flag, shared by the API and the Quant
+    worker so the two can never disagree on one value: `true` in any case, surrounding
+    whitespace ignored, is on; anything else (`1`, `yes`, `on`, empty, unset) is off."""
+    return (raw or "").strip().lower() == "true"
 
 
 def required_env(name: str) -> str:

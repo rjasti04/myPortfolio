@@ -219,6 +219,8 @@ async def mismatches(cy, broker_qty: dict[str, Decimal], skip: set[str]) -> list
 async def handle_mismatches(cy, found: list[dict[str, Any]], unknown_actions: set[str]) -> None:
     for item in found:
         symbol, perma = item["symbol"], item["permaticker"]
+        # R99: whoever holds a broken symbol is left out of a post-close's partial update.
+        cy.nav_excluded.update(_holders(cy, perma) if perma is not None else {})
         if symbol in unknown_actions:
             cy.alert(f"worker:unknown_corporate_action:{symbol}", "P1", "unknown_corporate_action",
                      f"{symbol} changed at the broker with no ACTIONS record; the symbol is frozen",
@@ -289,6 +291,7 @@ async def full(cy) -> Optional[str]:
     account = await call(cy, "account")
     cy.account = account
     cash_reason = await reconcile_cash(cy, account, cash_acts, detail)
+    cy.reconcile_cash_reason = cash_reason
     return reason or cash_reason
 
 

@@ -17,7 +17,8 @@ and the same risk functions as the live cycle (`alloc/`, R27).
    |intent| (R40). An order whose symbol has no bar or no volume at i is
    dropped and recomputed at the next signal (A0). The cash leg of the
    session's fills is a safe-asset trade at the 1 bp tier.
-3. *Close*: NAV, weights; then, in A0's priority:
+3. *Close*: a short book pays the day's borrow fee (`costs.borrow_cost`, R108),
+   then NAV, weights; then, in A0's priority:
    - **risk exits**: §10 position stops checked on the close of i become
      protective exits for the open of i+1; a same-session rebalance of that
      symbol is dropped and buys of it stay blocked until re-entry clears (the
@@ -69,10 +70,13 @@ from server.quant_worker.catalog import primitives, registry
 from server.quant_worker.catalog.registry import _canonical, config_hash  # noqa: F401
 from server.quant_worker.catalog.context import OK, Panel, SignalContext
 from server.quant_worker.engine import fills
+from server.quant_worker.engine import costs as cost_table
 from server.quant_worker.engine.costs import CostModel
 from server.quant_worker.engine.result import RoundTrip, SimResult
 
 RISK_REBALANCE_TOLERANCE = 0.05
+# `SimResult.cost_breakdown` keys: the cost table's three trade components and the short borrow (R108).
+COST_COMPONENTS = ("spread", "impact", "fees", "borrow")
 # A ladder or scale event is recorded when the exposure moves at least this much.
 EVENT_SCALE_STEP = 0.05
 TAXABLE = thresholds.TAXABLE
@@ -229,7 +233,7 @@ class _Book:
         self.frictionless = np.zeros(rows)
         self.returns = np.zeros(rows)
         self.costs = np.zeros(rows)
-        self.breakdown = {"spread": np.zeros(rows), "impact": np.zeros(rows), "fees": np.zeros(rows)}
+        self.breakdown = {k: np.zeros(rows) for k in COST_COMPONENTS}
         self.traded = np.zeros(rows)
         self.weights = np.zeros((rows, n))
         self.cash_w = np.zeros(rows)
@@ -370,6 +374,13 @@ class _Book:
         r = i - self.start
         price = np.nan_to_num(marks, nan=0.0)
         values = self.shares * price
+        short = -float(values[values < 0].sum())
+        if short > 0:  # R108: the borrow fee on the short book, accrued at the close
+            fee = cost_table.borrow_cost(short, self.cfg.cost_multiplier)
+            self.cash -= fee
+            self.costs[r] += fee
+            self.cost_carry += fee
+            self.breakdown["borrow"][r] += fee
         nav = self.cash + float(values.sum())
         self.nav[r] = nav
         self.frictionless[r] = nav + self.cost_carry
@@ -761,7 +772,7 @@ def simulate_combined(panel: Panel, configs: Sequence[DeploymentConfig], *,
         start=books[0].start, panel=panel, nav=nav,
         frictionless=np.sum([p.frictionless_nav for p in parts], axis=0),
         costs=np.sum([p.costs for p in parts], axis=0),
-        breakdown={k: np.sum([p.cost_breakdown[k] for p in parts], axis=0) for k in ("spread", "impact", "fees")},
+        breakdown={k: np.sum([p.cost_breakdown[k] for p in parts], axis=0) for k in COST_COMPONENTS},
         weights=values / safe_nav[:, None], cash_w=cash_values / safe_nav, traded=traded,
         initial_nav=float(sum(c.initial_nav for c in configs)), targets={}, signals={}, trips=[], events=events,
         config_hash=combined_hash, components=components,

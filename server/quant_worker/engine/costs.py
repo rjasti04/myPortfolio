@@ -10,6 +10,7 @@ Per trade of |q| dollars in a symbol:
 | Spread floor | stocks only: half the Corwin-Schultz (2012) high-low spread estimate, averaged over the last 21 sessions |
 | Impact | `1.0 · σ_d · √(q / ADV)` of notional; σ_d = σ*/√252 (A0's σ*, `primitives.panel_sigma_star`), ADV = 20-session mean dollar volume (C2's liquidity row), a missing bar counting as 0 |
 | Era | spread and impact ×3 before 2001-04-01, ×2 from 2008-09-01 to 2009-06-30 and from 2020-03-01 to 2020-04-30 (inclusive) |
+| Borrow | a short pays `SHORT_BORROW_BP_YEAR` (100 bp) a year on its absolute value, accrued at each close (÷ 252; R108) |
 | Stress | `cost_multiplier` (1, 2, 3) scales every component |
 | Protective exit | 3× the normal half-spread (R22, `fills.py`) |
 
@@ -50,6 +51,9 @@ STOCK_TIERS: tuple[tuple[int, float], ...] = ((200, 3.0), (500, 6.0), (1000, 12.
 STOCK_BEYOND_BP = 12.0
 SAFE_ASSET_BP = 1.0
 IMPACT_COEFFICIENT = 1.0
+# Pre-declared for liquid ETFs, on the conservative side of general collateral (25-50 bp).
+SHORT_BORROW_BP_YEAR = 100.0
+BORROW_DAYS_PER_YEAR = 252
 ADV_WINDOW = 20
 ETF_MEDIAN_WINDOW = 63
 CS_WINDOW = 21
@@ -63,6 +67,13 @@ ERAS: tuple[tuple[dt.date, dt.date, float], ...] = (
     (dt.date(2020, 3, 1), dt.date(2020, 4, 30), 2.0),
 )
 STRESS_MULTIPLIERS = (1.0, 2.0, 3.0)
+
+
+def borrow_cost(short_value: float, cost_multiplier: float = 1.0) -> float:
+    """One session's borrow fee on a short book worth `short_value` dollars (absolute)."""
+    if not (short_value > 0):
+        return 0.0
+    return float(short_value) * SHORT_BORROW_BP_YEAR * BP / BORROW_DAYS_PER_YEAR * cost_multiplier
 
 
 @dataclass(frozen=True)

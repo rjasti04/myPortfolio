@@ -5,12 +5,13 @@ One ingest, whatever its kind:
 
 1. read the newest passed snapshot (the base) and the held symbols - one
    session;
-2. fetch (backfill: every dataset in full; daily: TICKERS in full, the rest
-   `lastupdated ≥` the base's session so vendor corrections land) or parse the
-   T-bill CSV;
+2. fetch (backfill: every dataset in full; daily: TICKERS and ACTIONS in full
+   (`FULL_DAILY_DATASETS`), the rest `lastupdated ≥` the base's session so
+   vendor corrections land) or parse the T-bill CSV;
 3. in a thread: normalise, resolve tickers to permatickers, write a new lake
-   version on top of the base (backfill replaces, daily merges by key, T-bill
-   replaces its one dataset), validate it, checksum it, diff it against the
+   version on top of the base (backfill replaces, daily merges by key except
+   the full daily datasets, which it replaces; T-bill replaces its one
+   dataset), validate it, checksum it, diff it against the
    base;
 4. insert exactly one `data_snapshots` row - a second session;
 5. only if it passed, point CURRENT at the new version and refresh
@@ -20,6 +21,8 @@ One ingest, whatever its kind:
 A fetch or parse failure still writes a row - `failed`, over an unchanged copy
 of the base - because a missing vendor file must block signals (C3). A missing
 API key is a configuration error: nothing is fetched and no row is written.
+As a job, a failed snapshot then fails the job (`IngestFailed`), so the
+scheduler's retries (`INGEST_ATTEMPTS`, `INGEST_RETRY_AFTER`) apply to it.
 """
 
 from __future__ import annotations
@@ -43,13 +46,14 @@ from server.quant_worker.data.fetch import FetchError, NasdaqDataLinkClient, Sle
 from server.quant_worker.data.lake import LakeVersion, LakeWriter, open_version, prune, set_current
 from server.quant_worker.data.sharadar import (
     DATASETS,
+    FULL_DAILY_DATASETS,
     LAST_UPDATED_FILTER,
     NORMALISERS,
     VENDOR_DATASETS,
     resolve_permaticker,
 )
 from server.quant_worker.data.snapshots import BLOCKING, WARNING, issue
-from server.quant_worker.jobs import JobRejected
+from server.quant_worker.jobs import JobFailed, JobRejected
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +75,21 @@ TBILL_UNREADABLE_DETAIL = "the T-bill CSV could not be read"
 
 class MissingApiKey(RuntimeError):
     """Backfill and daily need NASDAQ_DATA_LINK_API_KEY."""
+
+
+class IngestFailed(JobFailed):
+    """An ingest job whose snapshot failed. Raised only after its `failed` row
+    is written (that row blocks signals); failing the job is what lets the
+    scheduler retry it. The text is built from the snapshot's id, session and
+    fixed issue codes only, so it may be stored in `jobs.error`."""
+
+    def __init__(self, result: "IngestResult"):
+        self.result = result
+        blocking = ", ".join(result.as_dict()["blocking"]) or "none"
+        super().__init__(
+            f"the {result.kind} snapshot {result.snapshot_id} for {result.session_date.isoformat()} "
+            f"failed validation (blocking: {blocking})"
+        )
 
 
 @dataclass(frozen=True)
@@ -146,8 +165,9 @@ async def run_job(
     expected_session: dt.date | None = None,
     sleep: Sleep = asyncio.sleep,
 ) -> dict:
-    """The `ingest` job. A failed snapshot is a result, not an exception: its
-    row is what blocks signals. A missing key or a bad payload raises.
+    """The `ingest` job. A failed snapshot writes its row (what blocks
+    signals) and then raises `IngestFailed`, so the job is `failed` and the
+    scheduler may retry it. A missing key or a bad payload raises too.
 
     Never the T-bill load: a job payload is a row in `quant.jobs`, and a file
     path taken from one would make the worker read whatever the path names.
@@ -166,6 +186,8 @@ async def run_job(
         expected_session=expected_session,
         sleep=sleep,
     )
+    if result.status != snapshots.PASSED:
+        raise IngestFailed(result)
     return result.as_dict()
 
 
@@ -284,7 +306,8 @@ async def _fetch_all(api_key: str, work_dir: Path, since: dt.date | None, *, tra
     paths: dict[str, Path] = {}
     async with NasdaqDataLinkClient(api_key, transport=transport, sleep=sleep) as client:
         for dataset in FETCH_ORDER:
-            filters = None if since is None or dataset == "tickers" else {LAST_UPDATED_FILTER: since.isoformat()}
+            full = since is None or dataset in FULL_DAILY_DATASETS
+            filters = None if full else {LAST_UPDATED_FILTER: since.isoformat()}
             paths[dataset] = await client.export(dataset, work_dir, filters)
     return paths
 
@@ -326,7 +349,7 @@ def _build_version(
                 issues.append(issue("unparseable_rows", WARNING, dataset=dataset, count=bad))
             if unresolved:
                 issues.append(issue("unresolved_ticker_rows", WARNING, dataset=dataset, count=unresolved))
-            if mode == "backfill":
+            if mode == "backfill" or dataset in FULL_DAILY_DATASETS:
                 writer.replace(dataset, frame)
             else:
                 writer.upsert(dataset, frame)

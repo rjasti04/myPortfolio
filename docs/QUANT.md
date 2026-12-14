@@ -98,6 +98,8 @@ internally.
   ETFs. Stocks pay 3, 6 or 12 bp by market-cap rank (1-200, 201-500,
   501-1,000), with half the Corwin-Schultz estimate as a floor.
 - **Impact:** `σ_d · √(q / ADV)`.
+- **Borrow:** a short position pays 100 bp a year on its absolute value,
+  accrued at each close (÷ 252) and charged to cash. Long books pay none.
 - **Era multipliers:** spread and impact are tripled before April 2001 and
   doubled in Sep 2008-Jun 2009 and Mar-Apr 2020.
 - **Stress runs:** every backtest is also re-run at 2× and 3× costs.
@@ -579,7 +581,7 @@ The modes:
 | `single` | The full validation protocol on one version. It queues the ±20% sensitivity grid at low priority, and the verdict waits for the grid |
 | `walk_forward` | Consecutive 12-month out-of-sample windows after a 36-month warm-up |
 | `combined` | Two to ten deployments in one netted book: the correlation and the combined drawdown |
-| holdout (`POST /quant/backtests/{id}/holdout`) | The last 756 sessions (about three years), hidden from every other mode, run **once** per version. A second attempt is refused, and each holdout after the family's first counts as a trial |
+| holdout (`POST /quant/backtests/{id}/holdout`) | The sessions after the latest end date of any finished backtest in the family, to the snapshot's last session - at least 756 (about three years). Every other mode ends 756 sessions before the snapshot's end, and never later than the family's first finished run did, so the boundary stays put as data grows. Run **once** per version: a second attempt is refused, a window shorter than 756 sessions (a run has seen part of it) is refused, and each holdout after the family's first counts as a trial |
 
 The verdict counts **hard gates**. All of them passing gives `validated`,
 exactly one failing gives `unvalidated`, and two or more failing, or PBO
@@ -650,7 +652,10 @@ what the backtest measured.
    research-access superuser gets 403 and the page does not offer it.
 2. **`POST …/activate`** (always needs a step-up) moves the deployment to
    paper. It also needs:
-   - `QUANT_PAPER_TRADING_ENABLED` on for both the API and the worker;
+   - `QUANT_PAPER_TRADING_ENABLED` set to `true` for both the API and the
+     worker (the API republishes its value to the worker every minute as a
+     five-minute lease, so turning it off and restarting every API
+     process - or stopping them - stops the worker sending orders);
    - the kill switch released;
    - a finished verdict;
    - dollar and global limits set;

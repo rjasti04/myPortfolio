@@ -52,6 +52,7 @@ Two independently deployable tiers, plus three external dependencies.
        │    hunter-discovery        │
        │    hunter-autopilot (opt.) │
        │    hunter-broker (opt.)    │
+       │    quant-arming            │
        │    quant-alert-watcher     │
        │      (opt.)                │
        └──┬──────────┬──────────┬───┘
@@ -115,7 +116,10 @@ before it submits it, splits fills back into per-deployment sub-ledgers, and
 reconciles those sub-ledgers against the broker account. Shadow deployments
 never touch the broker; their book is the backtest re-run over the same days.
 The broker client is built only when `QUANT_PAPER_TRADING_ENABLED` is on in
-the worker's environment and both paper keys are set, and its host is an enum
+the worker's environment, both paper keys are set and the API has published
+its own arming to `quant.controls.api_paper_armed` (written at API
+start-up and every 60 s, honoured as a five-minute lease; re-read with the kill
+switch before every order), and its host is an enum
 whose one member is `paper-api.alpaca.markets`. A PostgreSQL advisory lock
 keeps it to one instance; its only egress is `data.nasdaq.com`, its bulk-export S3 host (`aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com`), and that paper
 host. It holds no SMTP credential: the API's `quant-alert-watcher` emails the
@@ -171,6 +175,7 @@ Started in the FastAPI `lifespan` context unless `TESTING=true`:
 | `hunter-discovery` | `discovery.run_discovery` | Poll the shared job boards that saved searches name every `HUNTER_DISCOVERY_INTERVAL_SECONDS` (300), then run the paid keyword search (JSearch, off unless `HUNTER_JOB_SEARCH_API_KEY` and `HUNTER_JOB_SEARCH_CALLS_PER_DAY` are set), the employer match (behind `HUNTER_EMPLOYER_MATCH_ENABLED`) and the LinkedIn enrichment sweep in the same pass; has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | One pass every `HUNTER_AUTOPILOT_INTERVAL_SECONDS` (30): reap expired leases and stale Workday verifications; pause on anomalies; fail closed on a sign-in whose result went unreported for 15 minutes (`unreported_login_sweep`); tailor, auto-approve and schedule within pace; promote verified Workday applications (a row already clicked goes to `awaiting_submission`, never a second run); apply exact portal status suggestions. **Started only when `HUNTER_WORKER_ENABLED` is true** |
 | `hunter-broker` | `broker.serve` | Serve the secrets broker on the Unix socket the worker connects to; **started only when `HUNTER_BROKER_SOCKET` is set** |
+| `quant-arming` | `quant.limits.run_arming_publisher` | At start-up and every 60 s, dark or not: write `quant.controls.api_paper_armed = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` and a fresh `api_armed_at`, the API's half of the paper-trading gate (a five-minute lease to the worker), retrying a failed write after 5, 15, 30 s and then every 60 s, never giving up |
 | `quant-alert-watcher` | `quant.alerts.run_alert_watcher` | Every 60 s: raise the `api:heartbeat` P1 when the Quant worker's heartbeat is over 2 minutes old during market hours, then email the owner the worker's alerts through `send_quant_alert` (P1 at once and every 30 minutes until acknowledged, P2 once, one P3 digest a New York evening); **started only when `QUANT_ENABLED` is true** |
 
 On shutdown all of them are cancelled, the remaining buffer is flushed, in-flight

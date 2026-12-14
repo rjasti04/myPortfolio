@@ -956,7 +956,10 @@ async def test_trial_family_counting(quant_db):
         trials = await research.family_trials(session, info, current_hash=h1)
     # {h1, h2, combined} + 3 offline trials + no holdout beyond the first.
     assert trials.n_trials == 3 + 3 and trials.family_key == "sma_timing|preset:multi_asset"
-    assert trials.trial_sharpe_variance == pytest.approx(np.var([0.7, 0.1, 0.4], ddof=1))
+    # R102: the other hashes' latest Sharpes; the run in hand (h1) adds its own at run time.
+    assert trials.trial_sharpe_variance is None and sorted(trials.sharpes) == [0.1, 0.4]
+    variance, source = trials.variance_with(0.7)
+    assert variance == pytest.approx(np.var([0.7, 0.1, 0.4], ddof=1)) and source == "trials"
     assert trials.detail == {"distinct_configs": 3, "offline_trials": 3, "holdouts": 0, "grid_trials": 0,
                              "versions": 2}
 
@@ -1161,3 +1164,148 @@ def test_drawdown_ladder_with_and_without():
     worse = (out["without"]["calmar"] is not None
              and (out["with"]["calmar"] is None or out["with"]["calmar"] < out["without"]["calmar"]))
     assert out["keep"] == (not worse and out["with"]["longest_underwater"] <= out["without"]["longest_underwater"])
+
+
+# --- Follow-up 2026-12-14: the statistical review's fixes (R102, R104, R105, R107) ---------------------------------
+
+
+def test_trial_variance_includes_the_run():
+    """R102: the run's own Sharpe joins the family's; N > 1 with under two Sharpes leaves the DSR unknown (it fails)."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+
+    def run(trials):
+        out = protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=False,
+                                    family_trials=trials)
+        return out.diagnostics, {g["name"]: g for g in out.gate_results}
+
+    with_family, _ = run(protocol.FamilyTrials(n_trials=3, sharpes=(0.2,)))
+    own = with_family["return_risk"]["sharpe"]
+    assert with_family["trials"]["variance_source"] == "trials"
+    assert with_family["trials"]["trial_sharpe_variance"] == pytest.approx(np.var([0.2, own], ddof=1))
+    assert with_family["significance"]["dsr"] is not None
+    assert with_family["significance"]["dsr"] < with_family["significance"]["psr_zero"]
+
+    unknown, gate = run(protocol.FamilyTrials(n_trials=3))
+    assert unknown["trials"]["variance_source"] is None and unknown["trials"]["trial_sharpe_variance"] is None
+    assert unknown["significance"]["dsr"] is None and unknown["significance"]["expected_max_sharpe"] is None
+    assert gate["dsr"]["applicable"] and not gate["dsr"]["passed"]  # a missing value fails its gate
+
+    single, _ = run(protocol.FamilyTrials(n_trials=1))
+    assert single["significance"]["dsr"] == single["significance"]["psr_zero"]  # nothing to deflate
+
+    declared, _ = run(protocol.FamilyTrials(n_trials=3, trial_sharpe_variance=0.2, sharpes=(9.0,)))
+    assert declared["trials"]["variance_source"] == "declared"
+    assert declared["trials"]["trial_sharpe_variance"] == 0.2
+
+
+def test_grid_supplies_the_trial_variance():
+    """R102: a DSR left unknown by the family is deflated by the grid's default-settings points before the verdict."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+    out = protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=False,
+                                family_trials=protocol.FamilyTrials(n_trials=5))
+    assert out.diagnostics["significance"]["dsr"] is None
+    grid = protocol.run_sensitivity(panel, config, diagnostics=out.diagnostics, preregistration=pre, settings=SMALL)
+    keys = protocol.default_setting_keys(protocol.grid_plan(config, SMALL).configs())
+    expected = protocol.trial_variance(grid.grid["results"][k]["sharpe"] for k in keys)
+    sig = grid.diagnostics["significance"]
+    assert grid.diagnostics["trials"]["variance_source"] == "grid"
+    assert grid.diagnostics["trials"]["trial_sharpe_variance"] == pytest.approx(expected)
+    assert sig["dsr"] is not None and sig["trial_sharpe_variance"] == pytest.approx(expected)
+    sr0 = metrics.expected_max_sharpe(5, expected / metrics.PERIODS_PER_YEAR)
+    assert sig["dsr"] == pytest.approx(metrics.psr(sig["sharpe_period"], sr0, sig["n_obs"], sig["skew"],
+                                                   sig["kurtosis"]))
+    dsr_gate = next(g for g in grid.gate_results if g["name"] == "dsr")
+    assert dsr_gate["value"] == sig["dsr"]
+    # A family that already had a variance keeps it: the grid does not replace it.
+    known = protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=False,
+                                  family_trials=protocol.FamilyTrials(n_trials=5, sharpes=(0.1, 0.3)))
+    again = protocol.run_sensitivity(panel, config, diagnostics=known.diagnostics, preregistration=pre,
+                                     settings=SMALL)
+    assert again.diagnostics["significance"] == known.diagnostics["significance"]
+
+
+def test_pbo_leaves_out_cost_points():
+    """R107: T1's buffer × cost-multiplier heatmap stays in the grid, not in the PBO matrix."""
+    config = DeploymentConfig(name="t1", template="trend_ensemble", members=("A", "B", "C"), start=600)
+    grid = protocol.grid_plan(config, SMALL)
+    configs = grid.configs()
+    keys = protocol.default_setting_keys(configs)
+    costly = [k for k in configs if k not in keys]
+    assert costly and all(configs[k]["settings"]["cost_multiplier"] != 1.0 for k in costly)
+    rng = np.random.default_rng(11)
+    returns = {k: rng.normal(0.0003, 0.01, 400) for k in configs}
+    out = protocol.finish_sensitivity(grid, returns, cash=np.zeros(400), diagnostics={},
+                                      thresholds=protocol.thresholds_from(None), family="trend", settings=SMALL)
+    assert out.pbo["n_configs"] == len(keys) < len(configs)
+    assert out.grid["n_run"] == len(configs)  # the heatmap and the plateau still read every point
+    expected = pbo.cscv(np.column_stack([returns[k][1:] for k in keys]), n_blocks=SMALL.pbo_blocks).as_dict()["pbo"]
+    assert out.pbo["pbo"] == pytest.approx(expected)
+
+
+def test_leave_one_out_counts_a_flat_removal():
+    """R105: a removal that runs but leaves a flat book is a Sharpe of 0 (the gate fails); a refused one is skipped."""
+    panel = panel_from_closes(np.full((40, 3), 50.0), tickers=("A", "B", "C"))
+    config = DeploymentConfig(name="t", template="sma_timing", members=("A", "B", "C"), start=5)
+    seen = []
+
+    def run(cfg, *, finite_only=True):
+        seen.append(finite_only)
+        if "A" not in cfg.members:
+            return math.nan  # everything rode on A
+        if "B" not in cfg.members:
+            return None  # the template refuses this list
+        return 0.8
+
+    out = robustness._leave_one_out(panel, config, run, min_tickers=1)
+    assert out["assets"] == {"A": 0.0, "C": 0.8} and out["flat"] == ["asset:A"] and out["skipped"] == ["asset:B"]
+    assert out["min_sharpe"] == 0.0 and seen == [False, False, False]
+    result = {g.name: g for g in gates.evaluate({"robustness": {"leave_one_out_min_sharpe": out["min_sharpe"]}},
+                                                family="trend")}["leave_one_out"]
+    assert result.applicable and not result.passed
+
+
+@pytest.mark.asyncio
+async def test_holdout_boundary_is_pinned(tmp_path, quant_db):
+    """R104: a newer snapshot does not move the family's boundary; the holdout grows instead."""
+    days, _, version_id, _ = await _world(tmp_path, quant_db)
+    cutoff = days[-1 - research.HOLDOUT_SESSIONS]
+    first = await _backtest(quant_db, tmp_path, version_id, mode="walk_forward")
+    newer = uuid.uuid4()
+    newer_days = _lake(tmp_path, newer, n=1400)
+    await _snapshot(quant_db, newer, newer_days[-1])
+    async with quant_db() as session:
+        info = await research.load_version(session, version_id)
+        window = await research.family_window(session, info)
+    assert window == research.FamilyWindow(pin=cutoff, seen=cutoff)
+    snapshot = research.SnapshotInfo(newer, newer_days[-1])
+    unpinned = await asyncio.to_thread(research.prepare, tmp_path, snapshot, [info])
+    assert unpinned.panel.session_date(unpinned.panel.n_sessions - 1) == newer_days[-1 - research.HOLDOUT_SESSIONS]
+
+    second = await _backtest(quant_db, tmp_path, version_id, mode="walk_forward", snapshot_id=str(newer))
+    async with quant_db() as session:
+        runs = {r.id: r for r in (await session.scalars(select(QuantBacktestRun))).all()}
+    assert runs[uuid.UUID(first["backtest_run_ids"][0])].end_date == cutoff
+    assert runs[uuid.UUID(second["backtest_run_ids"][0])].end_date == cutoff  # cut at the pin, not 100 days later
+    held = await _backtest(quant_db, tmp_path, version_id, mode="holdout", snapshot_id=str(newer))
+    assert held["holdout_start"] == newer_days[newer_days.index(cutoff) + 1].isoformat()
+    assert held["holdout_end"] == newer_days[-1].isoformat()
+
+
+@pytest.mark.asyncio
+async def test_holdout_refused_when_its_window_was_seen(tmp_path, quant_db):
+    """R104: a family run that saw past the snapshot's last 756 sessions leaves no blind holdout."""
+    days, snapshot_id, version_id, digest = await _world(tmp_path, quant_db)
+    async with quant_db() as session:
+        session.add(QuantBacktestRun(deployment_version_id=version_id, snapshot_id=snapshot_id, config_hash=digest,
+                                     status="succeeded", end_date=days[-100], metrics={"sharpe": 0.4},
+                                     finished_at=dt.datetime.now(dt.timezone.utc)))
+        await session.commit()
+    with pytest.raises(jobs.JobRejected) as refused:
+        await _backtest(quant_db, tmp_path, version_id, mode="holdout")
+    assert str(refused.value) == research.R_HOLDOUT_SEEN
+    async with quant_db() as session:
+        assert (await session.scalars(select(QuantHoldoutRun))).first() is None

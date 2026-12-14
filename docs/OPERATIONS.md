@@ -392,7 +392,8 @@ against production. This job closes that gap:
    `search_path` pinned and not owned by the role. Unlike the Hunter script it
    also proves behaviour, in one transaction it always rolls back: under
    `SET LOCAL ROLE quant_worker` the worker can pause a deployment and engage
-   the kill switch and is refused every other status, a release, a write to the
+   the kill switch and is refused every other status, a release, arming paper
+   trading (even through a temporary column grant), a write to the
    owner's tables, an alert acknowledgement, a risk decision, a `DELETE` and a
    read of `public` or `hunter`; a pre-registration is write-once for the admin
    role too; and two connections racing for the advisory lock as the role get
@@ -2000,7 +2001,7 @@ sudo systemctl daemon-reload && sudo systemctl start quant-worker
 | Subcommand | What it does |
 | :--- | :--- |
 | `ingest --backfill` | The full export of every Sharadar dataset (SEP, SFP, SF1, DAILY, TICKERS, ACTIONS) into a new lake version. Run it first: a daily ingest with no passed snapshot fails `no_base_version` |
-| `ingest --daily` | TICKERS in full, the rest rows with `lastupdated` on or after the base snapshot's session, so vendor corrections land |
+| `ingest --daily` | TICKERS and ACTIONS in full, replacing the base's copy (ACTIONS has no `lastupdated`, and the vendor rejects the filter on it), the rest rows with `lastupdated` on or after the base snapshot's session, merged by key, so vendor corrections land |
 | `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
 | `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
 | `run` (or no subcommand) | The worker loop the unit runs |
@@ -2009,8 +2010,12 @@ An ingest exits `0` when its snapshot passed, `1` when it failed (the row is
 written either way), and `78` when `--backfill` or `--daily` runs without
 `NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). After that the service
 queues the daily ingest itself, on weekdays once New York passes
-`QUANT_INGEST_AT` (18:30), keyed per day so it is queued once, and retries a
-failed one at most three times a day, 30 minutes apart. The scheduler knows no
+`QUANT_INGEST_AT` (20:00), keyed per day so it is queued once, and retries a
+failed one at most three times a day, 30 minutes apart. A failed snapshot fails
+its job (`IngestFailed`, naming the snapshot and its blocking codes) after its
+`failed` row is written, so a late vendor file is retried while signals stay
+blocked. A snapshot is `stale` only when its session is behind the expected
+one; bars that arrive before 20:00 do not fail it. The scheduler knows no
 holidays, so a holiday's ingest runs and finds nothing new.
 
 **The lake and its disk.** Everything lives under `<QUANT_DATA_DIR>/lake/`:
@@ -2074,7 +2079,10 @@ snapshot (the one it names, else the latest) and reads that snapshot's lake
 version, so a backtest pinned to a snapshot whose version has been pruned (only
 the newest `KEEP_VERSIONS`, five, are kept) is refused with "the data
 snapshot's lake version has been pruned"; so is a version without a
-pre-registration or a max-drawdown limit, and a second holdout. Refusals land
+pre-registration or a max-drawdown limit, a second holdout, and a holdout whose
+window a run in the family has already seen (fewer than 756 unseen sessions:
+"a backtest in this version's family has seen part of the holdout window").
+Refusals land
 in `jobs.error` as a fixed sentence; everything else goes to the worker log.
 Every `single` backtest queues its own `sensitivity_grid`, the lowest-priority
 kind and the longest: before each grid point it checks for a higher-priority
@@ -2146,7 +2154,36 @@ a broker client; a paper deployment is then skipped each cycle with one P2
 in the worker's file (step 1) **and** in the API's environment (restart
 `fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
 deployment to `paper`. Activation spends a step-up and refuses until the
-readiness list is empty (`docs/API.md`). A paper deployment trades
+readiness list is empty (`docs/API.md`). Write it as `true`: in both files
+`1`, `yes` and `on` read as off. The API's `quant-arming` task also
+publishes `QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` to
+`quant.controls.api_paper_armed`, with a fresh `api_armed_at`, at start-up and
+every 60 s while it runs. The arming is a lease: the worker counts the API as
+armed only while that column is true and `api_armed_at` is at most five minutes
+behind its own clock and at most 60 s ahead of it (`API_ARMING_LEASE`,
+`API_ARMING_SKEW`), and builds no broker otherwise - it is false until the API on
+this code has started once, and a paper deployment is then skipped each cycle
+with one P2 (`worker:paper_disarmed_by_api`, which says so when the lease lapsed). If
+a write fails the API retries after 5, 15 and 30 s, then every 60 s, never
+giving up (`quant_arming_publish_failed`), and logs `quant_arming_lease_lapsed`
+at error once the failures outlast the five-minute lease.
+
+**Disarming.** To stop paper trading from the API side, set
+`QUANT_PAPER_TRADING_ENABLED` (or `QUANT_ENABLED`) off in the API's environment
+and restart `fastapi.service` - every API process: each one publishes, so a
+second process still running on the old environment keeps the lease fresh. The worker re-checks the arming before every
+order, so a batch already sending stops at its next order (`events` row
+`paper_disarmed` listing the unsent orders) and the next cycle sends nothing.
+A `controls` row that vanishes mid-batch stops it too, as `controls_missing`
+(P1).
+Turning the worker's own flag off needs a worker restart instead. **Stopping**
+every API process, or the API failing to write, also disarms: the lease lapses within
+five minutes and the worker sends nothing more; a quick restart does not
+disarm. The `worker:paper_disarmed_by_api` alert is emailed by the API's alert
+watcher, so with the API down it goes out once the API is back. To stop sooner
+with the API down, engage the kill switch directly in `quant.controls` to stop
+new buys (sells and protective exits still go), or stop `quant-worker.service`
+to send nothing at all. A paper deployment trades
 `exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
 completed month whose tracking error stays in band.
 
@@ -2212,7 +2249,12 @@ this; it is the operator's rule. Every cycle stamps its `code_version` on the
 **The kill switch.** `/quant.html`'s Overview, or `POST /api/quant/kill-switch`.
 Engaging is free and never needs step-up; releasing does. Engaged, every cycle
 drops new buys and internal crosses, cancels open buy orders, and still sends
-sells and protective exits. The worker engages it on its own (intraday −7%, a
+sells and protective exits. The worker re-reads the switch before every order,
+so one engaged mid-batch holds back the batch's remaining buys (one
+`kill_switch` blocked risk event) and, as soon as it sees the switch, cancels
+every open buy at the broker - even when only sells are left to send; an
+order-sending cycle that stops early at any step still cancels open buys. That
+cancel needs only the worker's flag and keys, not the API's arming. The worker engages it on its own (intraday −7%, a
 −25% drawdown, a cash gap over 0.5% of equity) but never releases it, and
 **nothing ever liquidates automatically** - the switch included.
 
@@ -2222,7 +2264,11 @@ quant-worker`, so no cycle runs meanwhile) and close the positions from
 Alpaca's own paper dashboard. The next `post_close` will find the ledger and
 the broker disagreeing, pause the deployments holding the closed symbols
 (`reconciliation_mismatch`), freeze those symbols and raise a P1; stop or
-re-shadow those deployments on the page before trading again.
+re-shadow those deployments on the page before trading again. Every other
+deployment still gets that session's NAV row, stops and pause triggers (an
+`events` row `partial_update` names the ones left out); no account row and no
+re-allocation proposal is written for the session, and the cycle still stops
+at `reconcile`.
 
 **Alerts.** The worker writes `quant.alerts`; the API's `quant-alert-watcher`
 (running while `QUANT_ENABLED`) emails them to `ADMIN_EMAIL`. Acknowledge them

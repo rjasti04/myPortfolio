@@ -20,7 +20,9 @@ measure):
   asset class removed (when the list has more than one class). A removal that
   leaves fewer tickers than the template's minimum, or that the template
   refuses (e.g. T3's `top_k <= floor(n/2)`), is listed under `skipped`, not
-  run. `leave_one_out_min_sharpe` is the minimum over what ran - None, which
+  run. A removal that runs but leaves a flat book (a non-finite Sharpe) counts
+  as 0.0 and is listed under `flat` (R105): losing the strategy to one removal
+  is exactly what the gate is for. `leave_one_out_min_sharpe` is the minimum over what ran - None, which
   fails the gate, when nothing could run (a one-ticker list cannot show that
   no single removal flips its Sharpe).
 - **80% subsamples** (factor templates): `subsample_draws` (200) seeded random
@@ -65,13 +67,17 @@ def net_excess_sharpe(result: SimResult, cash: np.ndarray) -> float:
     return metrics.sharpe(np.asarray(result.returns, dtype=float)[1:] - cash[1:])
 
 
-def _runner(panel: Panel, cash: np.ndarray, strategy) -> Callable[[DeploymentConfig], Optional[float]]:
-    def run(config: DeploymentConfig) -> Optional[float]:
+def _runner(panel: Panel, cash: np.ndarray, strategy) -> Callable[..., Optional[float]]:
+    """None when the configuration is refused (`ValueError`); a non-finite Sharpe is None too,
+    unless `finite_only=False`, which returns it as NaN (leave-one-out's flat book, R105)."""
+    def run(config: DeploymentConfig, *, finite_only: bool = True) -> Optional[float]:
         try:
             value = net_excess_sharpe(simulate(panel, config, strategy=strategy), cash)
         except ValueError:
             return None
-        return value if math.isfinite(value) else None
+        if math.isfinite(value):
+            return value
+        return None if finite_only else math.nan
     return run
 
 
@@ -187,35 +193,34 @@ def _sector_variants(config: DeploymentConfig, params: Any, run, base_value: Opt
 
 def _leave_one_out(panel: Panel, config: DeploymentConfig, run, min_tickers: int) -> dict[str, Any]:
     if config.members is None:
-        return {"applicable": False, "assets": {}, "asset_classes": {}, "skipped": [], "min_sharpe": None}
+        return {"applicable": False, "assets": {}, "asset_classes": {}, "skipped": [], "flat": [], "min_sharpe": None}
     members = list(config.members)
     assets: dict[str, Optional[float]] = {}
     classes: dict[str, Optional[float]] = {}
     skipped: list[str] = []
-    for ticker in members:
-        rest = tuple(t for t in members if t != ticker)
+    flat: list[str] = []
+
+    def remove(label: str, rest: tuple[str, ...], into: dict[str, Optional[float]], key: str) -> None:
         if len(rest) < max(1, min_tickers):
-            skipped.append(f"asset:{ticker}")
-            continue
-        value = run(dataclasses.replace(config, members=rest))
-        if value is None:
-            skipped.append(f"asset:{ticker}")
+            skipped.append(label)
+            return
+        value = run(dataclasses.replace(config, members=rest), finite_only=False)
+        if value is None:  # refused by the template
+            skipped.append(label)
+        elif not math.isfinite(value):  # ran, and left a book with no variance: no edge (R105)
+            flat.append(label)
+            into[key] = 0.0
         else:
-            assets[ticker] = value
+            into[key] = value
+
+    for ticker in members:
+        remove(f"asset:{ticker}", tuple(t for t in members if t != ticker), assets, ticker)
     labels = {t: panel.asset_class[panel.column(t)] for t in members}
     if len(set(labels.values())) > 1:
         for label in sorted(set(labels.values())):
-            rest = tuple(t for t in members if labels[t] != label)
-            if len(rest) < max(1, min_tickers):
-                skipped.append(f"class:{label}")
-                continue
-            value = run(dataclasses.replace(config, members=rest))
-            if value is None:
-                skipped.append(f"class:{label}")
-            else:
-                classes[label] = value
+            remove(f"class:{label}", tuple(t for t in members if labels[t] != label), classes, label)
     values = list(assets.values()) + list(classes.values())
-    return {"applicable": True, "assets": assets, "asset_classes": classes, "skipped": skipped,
+    return {"applicable": True, "assets": assets, "asset_classes": classes, "skipped": skipped, "flat": flat,
             "min_sharpe": float(min(values)) if values else None}
 
 

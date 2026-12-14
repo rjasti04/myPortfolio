@@ -153,3 +153,59 @@ def test_cash_like_refused():
     t3 = run("momentum_rotation", t3_panel, int(A0.month_end_indices(t3_panel)[-2]))
     assert t3.weights[6] == 0.0
     np.testing.assert_allclose(t3.weights[:6], [1 / 3, 1 / 3, 1 / 3, 0, 0, 0])
+
+
+# --- Follow-up 2026-12-14: the review's catalog fixes (R103, R106, R109) -------------------------------------------
+
+
+def _split_panel():
+    """Two sessions before a 2:1 split and two after, on the vendor's split-adjusted basis."""
+    from server.quant_worker.catalog.context import panel_from_closes
+
+    split_close = np.array([[50.0], [50.0], [50.0], [50.0]])  # SEP `close`: split-adjusted
+    volume = np.array([[2e6], [2e6], [2e6], [2e6]])  # SEP `volume`: split-adjusted shares
+    panel = panel_from_closes(split_close, volume=volume)
+    panel.close_unadj = np.array([[100.0], [100.0], [50.0], [50.0]])  # as traded: halved by the split
+    panel.close_split = split_close
+    return panel
+
+
+def test_dollar_volume_ignores_a_later_split():
+    """R103: dollars traded before the split are the same $100M a day as after it (close × volume on one basis)."""
+    from server.quant_worker.catalog import primitives
+
+    panel = _split_panel()
+    assert primitives.dollar_volume(panel)[:, 0].tolist() == [1e8] * 4
+    # The old basis - the as-traded close × split-adjusted volume - doubled the pre-split sessions.
+    assert (panel.close_unadj * panel.volume)[:2, 0].tolist() == [2e8, 2e8]
+    # A synthetic panel (no `close_split`) uses its adjusted close.
+    plain = _split_panel()
+    plain.close_split = None
+    plain.cache.clear()
+    assert primitives.dollar_volume(plain)[:, 0].tolist() == [1e8] * 4
+
+
+def test_median_dollar_volume_counts_missing_bars_as_zero():
+    """R106: a session with no bar is $0 in the median (pit's rule); no bar at all stays NaN."""
+    from server.quant_worker.catalog import primitives
+    from server.quant_worker.catalog.context import panel_from_closes
+
+    close = np.full((10, 3), 10.0)
+    close[:7, 0] = np.nan  # 3 bars in 10 sessions
+    close[:, 2] = np.nan  # none
+    panel = panel_from_closes(close, volume=np.full((10, 3), 1e6))
+    out = primitives.median_dollar_volume(panel, 9, window=10)
+    assert out[0] == 0.0  # median of seven zeros and three $10M sessions
+    assert out[1] == 1e7 and np.isnan(out[2])
+
+
+def test_delisted_on_its_last_bar():
+    """R109: DELISTED from the last bar on (A0's "≤ t"), not only after it."""
+    from server.quant_worker.catalog import primitives
+    from server.quant_worker.catalog.context import DELISTED, NEVER, OK, panel_from_closes
+
+    panel = panel_from_closes(np.full((10, 2), 10.0))
+    panel.delist_idx = np.array([6, NEVER], dtype=np.int64)
+    assert primitives.status(panel, 5).tolist() == [OK, OK]
+    assert primitives.status(panel, 6)[0] == DELISTED and primitives.status(panel, 7)[0] == DELISTED
+    assert primitives.status(panel, 9)[1] == OK

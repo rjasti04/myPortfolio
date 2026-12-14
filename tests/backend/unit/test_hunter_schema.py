@@ -460,14 +460,18 @@ def test_the_theme_revision_is_in_the_single_chain():
     (spec 2026-11-19, R12) on that, and the recovery codes' revision
     (spec 2026-11-19, R18) on that, and Quant's revision (spec 2026-11-28, R1)
     on that, and Quant's PR 3 revision (R80, R82) on that, and the superuser
-    permissions revision (spec 2026-12-12, R4) on that, the single head."""
+    permissions revision (spec 2026-12-12, R4) on that, Quant's API arming
+    revision (spec 2026-11-28, R95) on that, and Quant's controls-guard revision
+    (R110) on that, the single head."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["e8f9a0b1c2d3"]
+    assert script.get_heads() == ["a0b1c2d3e4f5"]
+    assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
+    assert script.get_revision("f9a0b1c2d3e4").down_revision == "e8f9a0b1c2d3"
     assert script.get_revision("e8f9a0b1c2d3").down_revision == "d6e7f8a9b0c1"
     assert script.get_revision("d6e7f8a9b0c1").down_revision == "c5d6e7f8a9b0"
     assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"

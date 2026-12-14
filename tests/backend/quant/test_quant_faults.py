@@ -58,6 +58,7 @@ from tests.backend.quant.test_quant_cycle import (
     cycle_database,
     deployment,
     hold,
+    refresh_arming,
     rows,
     sessions_ending,
     snapshot,
@@ -127,6 +128,7 @@ async def go(factory, kind="rebalance", day=DAY, *, broker=None, clock=None, pan
     clock = clock or Clock(at_for(kind) + (day - DAY))
     if isinstance(broker, SyncedBroker):
         broker.source = clock
+    await refresh_arming(factory, clock.at)  # the API's lease, fresh at the cycle's clock (R111)
     return await runner.run_cycle_job(
         {"kind": kind, "session_date": day.isoformat(), "dry_run": False}, cfg=cfg, session_factory=factory,
         code_version="test-1", broker_factory=broker_factory or (lambda: broker),

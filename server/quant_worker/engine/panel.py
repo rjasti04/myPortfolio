@@ -11,8 +11,9 @@ One dense session × symbol panel per backtest job, read once:
   the plain ticker for its live security and becomes `TICKER.<permaticker>`
   for the others, so `Panel.column` stays unambiguous.
 - **Prices** from SEP (stocks) or SFP (funds): P = `close_adj`, U =
-  `close_unadj`, shares `volume`; open, high and low are put on P's basis by
-  the day's `close_adj / close` factor.
+  `close_unadj`, shares `volume`, and `close_split` = `close` (split- but not
+  dividend-adjusted: × volume is the dollars traded, R103); open, high and low
+  are put on P's basis by the day's `close_adj / close` factor.
 - **Cash** C = `data.cash.cash_index` (T-bill spliced onto BIL), carried
   forward over a missing session and back-filled flat before its first value;
   all ones when the lake has no cash series.
@@ -281,6 +282,7 @@ def build_panel(
         tickers=tuple(tickers_out),
         close=close,
         close_unadj=arrays["close_unadj"],
+        close_split=arrays["close"],
         open=arrays["open"] * factor,
         high=arrays["high"] * factor,
         low=arrays["low"] * factor,

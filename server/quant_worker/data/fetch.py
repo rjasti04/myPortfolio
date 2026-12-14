@@ -132,6 +132,7 @@ class NasdaqDataLinkClient:
             transport=transport,
             timeout=REQUEST_TIMEOUT,
             follow_redirects=False,
+            trust_env=False,  # no proxy or CA bundle from the environment sees the key (R100)
             headers={"User-Agent": "quant-worker"},
         )
 

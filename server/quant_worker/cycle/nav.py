@@ -11,7 +11,8 @@ deployment and account triggers (Q4; intent §9-§10; R63-R64 on the cycle side)
   the official close (cash + Σ shares × `close_unadj`; a symbol the panel
   lacks is valued at the broker's price) with `detail.shadow_nav` and
   `detail.shadow_return`; a shadow deployment's row is its shadow book. The
-  day's return leaves out a funding transfer (Q4).
+  day's return leaves out a funding transfer (Q4), and so does the drawdown
+  ladder's `peak_nav`, which moves with the transfer (`next_peak`, R98).
 - **Close-based stops** (§10): `alloc.risk.evaluate_position` on each paper
   holding at the close; the high water and stop levels go to
   `position_risk_state`, a hit is queued in `state.risk.pending_exits` for the
@@ -24,7 +25,11 @@ deployment and account triggers (Q4; intent §9-§10; R63-R64 on the cycle side)
 - **`account_nav_daily`** and the account triggers (§9, R63): equity is the
   ledger's (Σ paper NAVs + the unallocated cash), `broker_equity` the
   broker's; a kill trigger engages the kill switch (P1). The hysteresis state
-  and the action are kept in `detail` for the next rebalance.
+  and the action are kept in `detail` for the next rebalance. Drawdown is from
+  the all-time peak equity (`account_peak`, R97), not the 260-session window.
+- **Partial update** (R99): after a reconciliation break the cycle passes the
+  deployments holding a broken symbol in `cy.nav_excluded`; they keep only
+  their shadow book, and no account row is written while any is left out.
 """
 
 from __future__ import annotations
@@ -36,7 +41,7 @@ from decimal import Decimal
 from typing import Any, Optional
 
 import numpy as np
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 
 from server.models.quant import (
     QuantAccountNavDaily,
@@ -87,6 +92,28 @@ async def account_history(cy) -> list[tuple[dt.date, float, Optional[float], dic
     return [(r[0], float(r[1]), r[2], dict(r[3] or {})) for r in rows][-HISTORY:]
 
 
+async def account_peak(cy) -> Optional[float]:
+    """The highest equity of every stored session before this one (R97): no row limit, so a peak
+    older than `HISTORY` sessions still anchors the drawdown ladder."""
+    async with cy.factory() as session:
+        value = await session.scalar(select(func.max(QuantAccountNavDaily.equity))
+                                     .where(QuantAccountNavDaily.session_date < cy.day))
+    return None if value is None else float(value)
+
+
+def next_peak(risk_state: dict, day: dt.date, nav: float, transfer: float) -> float:
+    """A deployment's peak NAV after this session (R98): the previous peak moved by the session's funding
+    transfer, so a withdrawal is not a loss nor a deposit a gain. `peak_base` keeps the peak this session
+    started from, so a re-run of the same session applies its transfer once."""
+    if risk_state.get("peak_day") == day.isoformat() and "peak_base" in risk_state:
+        base = float(risk_state["peak_base"])
+    else:
+        base = float(risk_state.get("peak_nav") or 0.0)
+    peak = max(base + transfer, nav) if base > 0 else nav
+    risk_state.update({"peak_nav": peak, "peak_base": base, "peak_day": day.isoformat()})
+    return peak
+
+
 def returns_matrix(histories: list[list[tuple]]) -> np.ndarray:
     """Deployments' daily returns aligned by session (NaN where one has none)."""
     days = sorted({row[0] for rows in histories for row in rows})
@@ -100,10 +127,11 @@ def returns_matrix(histories: list[list[tuple]]) -> np.ndarray:
 
 
 def account_inputs(equity: float, history: list[tuple], intraday: Optional[float], dep_returns: np.ndarray,
-                   n_deployments: int) -> account_rules.AccountInputs:
+                   n_deployments: int, *, peak: Optional[float] = None) -> account_rules.AccountInputs:
+    """`peak`: the all-time peak (`account_peak`); `history` alone may be truncated to `HISTORY`."""
     equities = [row[1] for row in history] + [equity]
     rolling = equities[-1] / equities[-22] - 1.0 if len(equities) >= 22 and equities[-22] > 0 else None
-    peak = max(equities) if equities else equity
+    peak = max(equities + ([peak] if peak is not None else []))
     drawdown = equity / peak - 1.0 if peak > 0 else None
     rets = np.asarray([row[2] for row in history if row[2] is not None], dtype=np.float64)
     vol = thresholds.realised_vol(rets, 20)
@@ -211,7 +239,8 @@ async def update_step(cy) -> None:
             cy.alert(f"worker:shadow_failed:{dep.id}", "P2", "shadow_failed",
                      f"The shadow book of {dep.name} could not be computed", {"cycle_id": cy.id})
 
-    paper = [d for d in ctx.paper_book if cy.broker is not None]
+    excluded = cy.nav_excluded if cy.partial_update else set()
+    paper = [d for d in ctx.paper_book if cy.broker is not None and d.id not in excluded]
     broker_prices = {p.symbol: dec(p.current_price or p.lastday_price or p.avg_entry_price)
                      for p in (cy.positions or [])}
     navs: dict[Any, float] = {}
@@ -219,6 +248,12 @@ async def update_step(cy) -> None:
         for dep in running:
             shadow = shadows.get(dep.id)
             history = histories.get(dep.id, [])
+            if dep.id in excluded:  # R99: its sub-ledger is under a reconciliation break
+                if shadow is not None:
+                    ledger.wstate(dep, "shadow").update({k: shadow[k] for k in ("started_on", "last_session", "nav",
+                                                                                 "peak", "initial_nav")})
+                    await ledger.flush_state(session, dep, "shadow")
+                continue
             if dep in paper:
                 cash = ledger.paper_cash(dep)
                 gross, value = ZERO, ZERO
@@ -233,8 +268,7 @@ async def update_step(cy) -> None:
                 transfer = funded - dec(prev[3].get("funded", funded)) if prev else ZERO
                 day_return = float((nav - transfer) / dec(prev[1]) - 1) if prev and prev[1] > 0 else None
                 risk_state = ledger.wstate(dep, "risk")
-                peak = max(float(risk_state.get("peak_nav") or 0.0), float(nav))
-                risk_state["peak_nav"] = peak
+                peak = next_peak(risk_state, cy.day, float(nav), float(transfer))
                 drawdown = thresholds.drawdown(float(nav), peak)
                 navs[dep.id] = float(nav)
                 detail = {"book": "paper", "funded": str(funded), "ramp_fraction": risk_layer.ramp_fraction(dep)}
@@ -260,7 +294,7 @@ async def update_step(cy) -> None:
             await ledger.flush_state(session, dep, "shadow", "risk", "paper")
         await session.commit()
 
-    if paper and cy.account is not None:
+    if paper and cy.account is not None and not excluded:
         await account_update(cy, navs, histories)
 
 
@@ -359,12 +393,13 @@ async def account_update(cy, navs: dict[Any, float], histories: dict) -> None:
     prev = history[-1] if history else None
     day_return = equity / prev[1] - 1.0 if prev and prev[1] > 0 else None
     full_history = history + [(cy.day, equity, day_return, {})]
-    peak = max(row[1] for row in full_history)
+    all_time = await account_peak(cy)
+    peak = max([row[1] for row in full_history] + ([all_time] if all_time is not None else []))
     rets = np.asarray([row[2] for row in full_history if row[2] is not None], dtype=np.float64)
     vol = thresholds.realised_vol(rets, 20)
     paper_ids = [d.id for d in cy.ctx.paper_book]
     matrix = returns_matrix([histories.get(d, []) for d in paper_ids]) if paper_ids else np.zeros((0, 0))
-    inputs = account_inputs(equity, history, None, matrix, len(paper_ids))
+    inputs = account_inputs(equity, history, None, matrix, len(paper_ids), peak=all_time)
     prior = (prev[3].get("account_state") if prev else None) or {}
     action = account_rules.account_actions(inputs, cy.limit_table(), prior)
     gross = sum((abs(dec(p.market_value)) for p in (cy.positions or [])), ZERO)

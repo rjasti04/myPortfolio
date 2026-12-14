@@ -978,3 +978,17 @@ async def test_refresh_alpaca_flags_commits_nothing_on_a_broker_error(instrument
             await assets.refresh_alpaca_flags(session, fake, ["AAA", "BBB"], now=T0)
     rows = await _instrument_rows(factory_)
     assert all(row.alpaca_checked_at is None and row.alpaca_tradable is None for row in rows.values())
+
+
+@pytest.mark.asyncio
+async def test_client_ignores_proxy_environment(monkeypatch):
+    """R100: a proxy or CA bundle in the worker's environment never sees the paper keys."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
+    broker = AlpacaPaperBroker(KEY_ID, SECRET)
+    try:
+        assert broker._client.trust_env is False
+        assert not broker._client._mounts  # no proxy transport was mounted from the environment
+    finally:
+        await broker.aclose()

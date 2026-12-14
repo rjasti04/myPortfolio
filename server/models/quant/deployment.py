@@ -281,7 +281,10 @@ class QuantControls(Base):
     """The kill switch (CB11). One row, seeded by the revision.
 
     The worker may engage it, never release it, and never touch the release
-    columns (grant + trigger, R2/R66).
+    columns (grant + trigger, R2/R66). `api_paper_armed` is the API's half of the
+    paper-trading gate (R95): written by the API at start-up as `QUANT_ENABLED and
+    QUANT_PAPER_TRADING_ENABLED`, read by the worker before every cycle and order,
+    and outside the worker's UPDATE grant. False until the API has written it.
     """
 
     __tablename__ = "controls"
@@ -293,6 +296,8 @@ class QuantControls(Base):
     engaged_reason = Column(String(500), nullable=True)
     released_at = Column(DateTime(timezone=True), nullable=True)
     released_by = user_ref("controls", "released_by")
+    api_paper_armed = Column(Boolean, nullable=False, default=False, server_default=sa.false())
+    api_armed_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(
         DateTime(timezone=True), server_default=sa.func.now(), onupdate=sa.func.now(), nullable=False
     )

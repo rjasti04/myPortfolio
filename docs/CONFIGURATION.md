@@ -474,9 +474,9 @@ at import, both default off; neither is required to start.
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `QUANT_ENABLED` | `false` | The admin research API and page. While off, **every** `/api/quant` route answers 404 `not_found` - the router's first dependency, checked before auth - and `/quant.html` shows "Quant is not available". Read per request (`services/quant/common.quant_enabled()`), so a test or reload sees the current value. Also read once at start-up: only while it is on does `lifespan` start the `quant-alert-watcher` task, which emails the owner (`ADMIN_EMAIL`, over the SMTP settings above) the worker's alerts - so a flip needs a restart for the emails to follow. The worker never reads it |
-| `QUANT_PAPER_TRADING_ENABLED` | `false` | Paper-trading activation, separate from the above. While off, `POST /quant/deployments/{id}/activate` refuses with 409 `paper_trading_disabled` (a readiness code, listed in `readiness.activate`, so the page disables Activate); shadow deployments, backtests and everything else still work. The worker reads its own copy from its environment file, never this module: arming paper trading takes both, this one to let `/activate` put a deployment in the paper book and the worker's to build the broker client at all (CB12) |
+| `QUANT_PAPER_TRADING_ENABLED` | `false` | Paper-trading activation, separate from the above. While off, `POST /quant/deployments/{id}/activate` refuses with 409 `paper_trading_disabled` (a readiness code, listed in `readiness.activate`, so the page disables Activate); shadow deployments, backtests and everything else still work. The worker reads its own copy from its environment file, never this module: arming paper trading takes both, this one to let `/activate` put a deployment in the paper book and the worker's to build the broker client at all (CB12). The API also publishes its half to the worker: at start-up and every 60 s (dark or not) the `quant-arming` lifespan task writes `quant.controls.api_paper_armed = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` and a fresh `api_armed_at`, and the worker sends no order while that column is false or `api_armed_at` is more than five minutes from its clock - so turning either flag off and restarting the API disarms paper trading, the worker stopping at its next order, and stopping the API disarms it within five minutes. The column is false until the API has written it once |
 
-Flags take `1`, `true`, `yes` or `on` (case-insensitive); anything else is off.
+Only `true` (any case, surrounding whitespace ignored) is on; `1`, `yes`, `on` and anything else are off. The API and the Quant worker read every such flag through one parser, `server.config.env.flag_value`, so the same value means the same thing in both files.
 
 ### The Quant worker's environment
 
@@ -511,7 +511,8 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
   environment held. A full-privilege URL left there can never reach the ORM. The
   worker queries through an engine of its own (pool of 3, pre-ping).
 - The database URL, the vendor key and the broker keys are `repr=False`.
-  `jobs.error` holds only the exception type and a fixed sentence; the full
+  `jobs.error` holds only the exception type and a fixed sentence (a failed
+  ingest's names its snapshot, session and blocking issue codes); the full
   error goes to the worker log with every configured secret and any
   `api_key=`-style query credential redacted.
 
@@ -522,10 +523,10 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
 | `QUANT_WORKER_ID` | `quant-worker@<hostname>` | The heartbeat row's key and `jobs.claimed_by`, cut to 128 characters |
 | `QUANT_WORKER_POLL_SECONDS` | `15` | Seconds between claim attempts when nothing is queued; an integer ≥ 1 |
 | `QUANT_HEARTBEAT_SECONDS` | `60` | Seconds between heartbeat upserts; an integer ≥ 5 |
-| `QUANT_INGEST_AT` | `18:30` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest |
+| `QUANT_INGEST_AT` | `20:00` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest. The default is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is the hour from which validation expects the day's session (`VENDOR_READY_TIME`) |
 | `NASDAQ_DATA_LINK_API_KEY` | *(unset)* | Sharadar via Nasdaq Data Link, sent only to `data.nasdaq.com` as the `api_key` query parameter. Unset, the worker still starts, but `ingest --backfill` / `--daily` exit 78 without fetching or writing a snapshot (an `ingest` job fails); `--tbill` needs no key |
 | `QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY` | *(unset)* | Alpaca **paper** keys, sent only to `paper-api.alpaca.markets` in the `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` headers. With either unset, `broker/factory.make_broker` returns nothing: paper deployments are skipped with one P2 (`worker:paper_disabled`) and shadow deployments run as before |
-| `QUANT_PAPER_TRADING_ENABLED` | `false` | The worker's own copy of the paper flag. Off, the Alpaca client is never constructed, a `cycle --dry-run` included; on, with both keys set, a cycle with a deployment in the paper book builds it |
+| `QUANT_PAPER_TRADING_ENABLED` | `false` | The worker's own copy of the paper flag, parsed as the API's (only `true` is on; `1`, `yes` and `on` are off). Off, the Alpaca client is never constructed, a `cycle --dry-run` included; on, with both keys set **and** the API's `controls.api_paper_armed` true with an `api_armed_at` within five minutes of the worker's clock (the lease), a cycle with a deployment in the paper book builds it. A disarmed API skips the paper deployments with one P2 (`worker:paper_disarmed_by_api`) and stops a batch it interrupts (`paper_disarmed`). Cancelling open buys under the kill switch needs only this flag and the keys |
 | `QUANT_MAX_ORDER_NOTIONAL`, `QUANT_MAX_DAILY_NOTIONAL`, `QUANT_MAX_GROSS` | *(unset)* | The env ceilings, the last of the three dollar layers (deployment → global → env; the tightest binds): dollars per order, dollars per session across its cycles, and gross exposure as a fraction of account equity. Unset means no ceiling at this layer; otherwise a positive finite number. A breach refuses the increase, never trims a risk-reducing order |
 
 ---

@@ -12,12 +12,14 @@ winsor bounds) must use data <= t-1 (A1, B1 row 9).
 
 Conventions:
 - `close` is P (split- and dividend-adjusted), `close_unadj` is U; NaN = no bar
-  that session (A0 STALE). `volume` is shares; 0 = HALTED.
+  that session (A0 STALE). `volume` is split-adjusted shares; 0 = HALTED.
+  `close_split` (optional) is the vendor's split-adjusted close, the dollar-volume basis.
 - `cash` is C, the cash index (BIL, spliced with the T-bill before 2007).
 - Symbols are columns, keyed by `permaticker`; `tickers` are for display and
   the A0 tie-break (ticker ascending) only.
 - `delist_idx[s]` is the session index of the last bar of a delisted symbol,
-  or `NEVER`; A0 DELISTED holds from the session after it.
+  or `NEVER`; A0 DELISTED holds from that bar on ("≤ t"), and a position still
+  held is closed out at the session after it.
 """
 
 from __future__ import annotations
@@ -150,7 +152,7 @@ class Panel:
     open: np.ndarray  # adjusted open (protective-exit fills)
     high: np.ndarray  # adjusted (ATR, Corwin-Schultz)
     low: np.ndarray
-    volume: np.ndarray  # shares
+    volume: np.ndarray  # shares (split-adjusted)
     cash: np.ndarray  # C (T,)
     is_etf: np.ndarray  # bool (N,)
     asset_class: tuple[str, ...]  # (N,), one of ASSET_CLASSES
@@ -169,6 +171,9 @@ class Panel:
     factors: Optional[np.ndarray] = None
     rf_monthly: Optional[np.ndarray] = None
     snapshot_id: Optional[str] = None
+    # The vendor's split-adjusted (not dividend-adjusted) close: × volume = dollars traded
+    # (`primitives.dollar_volume`, R103). None for a synthetic panel.
+    close_split: Optional[np.ndarray] = None
     cache: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -194,6 +199,7 @@ class Panel:
         changes.setdefault("high", close.copy())
         changes.setdefault("low", close.copy())
         changes.setdefault("close_unadj", close.copy())
+        changes.setdefault("close_split", None)
         return replace(self, close=close, cache={}, **changes)
 
     def memo(self, key: str, compute):

@@ -3,7 +3,7 @@ from typing import Optional
 
 import structlog
 from pydantic import SecretStr
-from server.config.env import env_int as _env_int, required_env as _required_env
+from server.config.env import env_int as _env_int, flag_value as _flag_value, required_env as _required_env
 from server.utils.ip_utils import parse_proxy_networks
 
 logger = structlog.get_logger(__name__)
@@ -294,7 +294,7 @@ HUNTER_RETENTION_INTERVAL_SECONDS = _env_int("HUNTER_RETENTION_INTERVAL_SECONDS"
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
-    return os.getenv(name, "true" if default else "false").strip().lower() == "true"
+    return _flag_value(os.getenv(name, "true" if default else "false"))
 
 
 def _env_uid(name: str) -> int:

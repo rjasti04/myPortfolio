@@ -46,6 +46,7 @@ from server.services.hunter import discovery as hunter_discovery
 from server.services.hunter import mail_sync as hunter_mail_sync
 from server.services.hunter import retention as hunter_retention
 from server.services.quant import alerts as quant_alerts
+from server.services.quant import limits as quant_limits
 from server.utils.logging_config import setup_logging
 
 # Every module logs through structlog, but nothing ever called this, so the
@@ -94,6 +95,10 @@ async def lifespan(app: FastAPI):
         if settings.HUNTER_BROKER_SOCKET:
             background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
         background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
+        # Quant (ADR-035, R95, R111): keep the API's half of the paper-trading gate
+        # fresh for the worker (a lease, refreshed each minute), dark or not - going
+        # dark, or stopping the API, disarms it.
+        background.append(asyncio.create_task(quant_limits.run_arming_publisher(), name="quant-arming"))
         # Quant (ADR-035, R72), dark until its flag is set: the watcher that
         # emails the owner the worker's alerts and raises its own when the
         # worker's heartbeat stops during market hours.

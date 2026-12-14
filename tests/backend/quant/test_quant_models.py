@@ -21,6 +21,10 @@ REPO = Path(__file__).resolve().parents[3]
 REVISION = REPO / "server/alembic/versions/c5d6e7f8a9b0_quant.py"
 # PR 3 (contract A1, A3, A4): `instruments`, the activation columns, the daily-loss sign.
 PR3_REVISION = REPO / "server/alembic/versions/d6e7f8a9b0c1_quant_instruments.py"
+# Review follow-up 2026-12-14 (R95): the API's half of the paper gate on `controls`.
+ARMING_REVISION = REPO / "server/alembic/versions/f9a0b1c2d3e4_quant_api_arming.py"
+GUARD_REVISION = REPO / "server/alembic/versions/a0b1c2d3e4f5_quant_controls_guard_arming.py"
+ARMING_COLUMNS = {"controls": {"api_paper_armed", "api_armed_at"}}
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -235,7 +239,8 @@ def test_the_revision_round_trips():
     for name, args, _ in calls:
         if name == "create_table":
             columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
-            assert columns == set(models[args[0]].c.keys()) - PR3_COLUMNS.get(args[0], set()), args[0]
+            later = PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
+            assert columns == set(models[args[0]].c.keys()) - later, args[0]
     names = [name for name, _, _ in calls]
     tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
     fk = names.index("create_foreign_key")
@@ -276,7 +281,9 @@ def test_the_revision_is_the_single_head():
     script = ScriptDirectory.from_config(config)
     # Quant's revisions are no longer the head: the superuser permissions
     # revision (spec 2026-12-12) sits on top of them.
-    assert script.get_heads() == ["e8f9a0b1c2d3"]
+    assert script.get_heads() == ["a0b1c2d3e4f5"]
+    assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
+    assert script.get_revision("f9a0b1c2d3e4").down_revision == "e8f9a0b1c2d3"
     assert script.get_revision("e8f9a0b1c2d3").down_revision == "d6e7f8a9b0c1"
     assert script.get_revision("d6e7f8a9b0c1").down_revision == "c5d6e7f8a9b0"
     assert script.get_revision("c5d6e7f8a9b0").down_revision == "b4c5d6e7f8a9"
@@ -384,3 +391,55 @@ def test_the_pr3_revision_round_trips():
     assert dropped_columns == PR3_COLUMNS["deployments"]
     dropped = {args[0] for name, args, _ in calls if name == "drop_constraint"}
     assert dropped == {"fk_quant_deployments_activation_backtest_run_id", "ck_quant_deployments_activation_label"}
+
+
+def test_the_arming_revision_round_trips():
+    """R95: two `controls` columns, the flag NOT NULL with a false server default (fail closed until
+    the API writes it); no grant runs, since the worker's UPDATE on `controls` must not gain them."""
+    module = _revision_module(ARMING_REVISION)
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    added = {args[1].name: (args[1], kwargs) for name, args, kwargs in calls if name == "add_column"}
+    assert set(added) == ARMING_COLUMNS["controls"]
+    assert {args[0] for name, args, _ in calls if name == "add_column"} == {"controls"}
+    assert {kwargs["schema"] for _, kwargs in added.values()} == {"quant"}
+    flag = added["api_paper_armed"][0]
+    assert flag.nullable is False and str(flag.server_default.arg) == str(sa.false())
+    assert added["api_armed_at"][0].nullable is True
+    assert [name for name, _, _ in calls if name == "execute"] == []
+    model = _tables(QUANT_SCHEMA)["controls"]
+    assert model.c.api_paper_armed.nullable is False and model.c.api_armed_at.nullable is True
+    assert not ARMING_COLUMNS["controls"] & set(qg.CONTROLS_UPDATE_COLUMNS)
+
+    calls.clear()
+    module.downgrade()
+    assert {args[1] for name, args, _ in calls if name == "drop_column"} == ARMING_COLUMNS["controls"]
+
+
+def test_the_controls_guard_revision_round_trips():
+    """R110: the worker's controls guard is replaced by the same body plus the arming check; the
+    downgrade restores the first revision's body verbatim. PostgreSQL only; no table or grant changes."""
+    module = _revision_module(GUARD_REVISION)
+    first = _revision_module()
+    assert module.PREVIOUS_GUARD == first.CONTROLS_GUARD
+    assert module.CONTROLS_GUARD == first.CONTROLS_GUARD.replace(
+        "  IF OLD.kill_switch_engaged THEN", module.ARMING_CHECK + "  IF OLD.kill_switch_engaged THEN", 1)
+    assert "api_paper_armed" in module.CONTROLS_GUARD and "api_armed_at" in module.CONTROLS_GUARD
+    assert "SECURITY DEFINER" not in module.CONTROLS_GUARD
+    assert "SET search_path = pg_catalog, pg_temp" in module.CONTROLS_GUARD
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert calls == [("execute", (module.CONTROLS_GUARD,), {})]
+    calls.clear()
+    module.downgrade()
+    assert calls == [("execute", (module.PREVIOUS_GUARD,), {})]
+    # On SQLite (the unit tests' database) neither direction runs anything.
+    calls.clear()
+    sqlite = _Recorder(calls)
+    sqlite.get_context = lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    module.op = sqlite
+    module.upgrade()
+    module.downgrade()
+    assert calls == []
