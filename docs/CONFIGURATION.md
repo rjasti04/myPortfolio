@@ -511,7 +511,8 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
   environment held. A full-privilege URL left there can never reach the ORM. The
   worker queries through an engine of its own (pool of 3, pre-ping).
 - The database URL, the vendor key and the broker keys are `repr=False`.
-  `jobs.error` holds only the exception type and a fixed sentence; the full
+  `jobs.error` holds only the exception type and a fixed sentence (a failed
+  ingest's names its snapshot, session and blocking issue codes); the full
   error goes to the worker log with every configured secret and any
   `api_key=`-style query credential redacted.
 
@@ -522,7 +523,7 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
 | `QUANT_WORKER_ID` | `quant-worker@<hostname>` | The heartbeat row's key and `jobs.claimed_by`, cut to 128 characters |
 | `QUANT_WORKER_POLL_SECONDS` | `15` | Seconds between claim attempts when nothing is queued; an integer ≥ 1 |
 | `QUANT_HEARTBEAT_SECONDS` | `60` | Seconds between heartbeat upserts; an integer ≥ 5 |
-| `QUANT_INGEST_AT` | `18:30` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest |
+| `QUANT_INGEST_AT` | `20:00` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest. The default is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is the hour from which validation expects the day's session (`VENDOR_READY_TIME`) |
 | `NASDAQ_DATA_LINK_API_KEY` | *(unset)* | Sharadar via Nasdaq Data Link, sent only to `data.nasdaq.com` as the `api_key` query parameter. Unset, the worker still starts, but `ingest --backfill` / `--daily` exit 78 without fetching or writing a snapshot (an `ingest` job fails); `--tbill` needs no key |
 | `QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY` | *(unset)* | Alpaca **paper** keys, sent only to `paper-api.alpaca.markets` in the `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` headers. With either unset, `broker/factory.make_broker` returns nothing: paper deployments are skipped with one P2 (`worker:paper_disabled`) and shadow deployments run as before |
 | `QUANT_PAPER_TRADING_ENABLED` | `false` | The worker's own copy of the paper flag, parsed as the API's (only `true` is on; `1`, `yes` and `on` are off). Off, the Alpaca client is never constructed, a `cycle --dry-run` included; on, with both keys set **and** the API's `controls.api_paper_armed` true with an `api_armed_at` within five minutes of the worker's clock (the lease), a cycle with a deployment in the paper book builds it. A disarmed API skips the paper deployments with one P2 (`worker:paper_disarmed_by_api`) and stops a batch it interrupts (`paper_disarmed`). Cancelling open buys under the kill switch needs only this flag and the keys |

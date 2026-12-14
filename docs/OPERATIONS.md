@@ -2001,7 +2001,7 @@ sudo systemctl daemon-reload && sudo systemctl start quant-worker
 | Subcommand | What it does |
 | :--- | :--- |
 | `ingest --backfill` | The full export of every Sharadar dataset (SEP, SFP, SF1, DAILY, TICKERS, ACTIONS) into a new lake version. Run it first: a daily ingest with no passed snapshot fails `no_base_version` |
-| `ingest --daily` | TICKERS in full, the rest rows with `lastupdated` on or after the base snapshot's session, so vendor corrections land |
+| `ingest --daily` | TICKERS and ACTIONS in full, replacing the base's copy (ACTIONS has no `lastupdated`, and the vendor rejects the filter on it), the rest rows with `lastupdated` on or after the base snapshot's session, merged by key, so vendor corrections land |
 | `ingest --tbill <CSV>` | FRED's `DTB3` CSV, the 3-month T-bill spliced before BIL. Copy the file into `/var/lib/quant` first (the only path the sandbox gives the worker) and name it there. Needs no vendor key. CLI-only: a queued `tbill` job is rejected |
 | `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]` | One trading cycle for one session, then a one-line JSON summary; see [Run Quant paper trading](#run-quant-paper-trading) |
 | `run` (or no subcommand) | The worker loop the unit runs |
@@ -2010,8 +2010,12 @@ An ingest exits `0` when its snapshot passed, `1` when it failed (the row is
 written either way), and `78` when `--backfill` or `--daily` runs without
 `NASDAQ_DATA_LINK_API_KEY` (nothing fetched, no row). After that the service
 queues the daily ingest itself, on weekdays once New York passes
-`QUANT_INGEST_AT` (18:30), keyed per day so it is queued once, and retries a
-failed one at most three times a day, 30 minutes apart. The scheduler knows no
+`QUANT_INGEST_AT` (20:00), keyed per day so it is queued once, and retries a
+failed one at most three times a day, 30 minutes apart. A failed snapshot fails
+its job (`IngestFailed`, naming the snapshot and its blocking codes) after its
+`failed` row is written, so a late vendor file is retried while signals stay
+blocked. A snapshot is `stale` only when its session is behind the expected
+one; bars that arrive before 20:00 do not fail it. The scheduler knows no
 holidays, so a holiday's ingest runs and finds nothing new.
 
 **The lake and its disk.** Everything lives under `<QUANT_DATA_DIR>/lake/`:

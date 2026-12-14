@@ -40,8 +40,9 @@ DEFAULT_DATA_DIR = "/var/lib/quant"
 DEFAULT_POLL_SECONDS = 15
 DEFAULT_HEARTBEAT_SECONDS = 60
 # Local time in America/New_York after which a weekday's daily ingest is queued.
-# Sharadar's daily update time is unconfirmed (intent §20); 18:30 leaves room.
-DEFAULT_INGEST_AT = time(18, 30)
+# 20:00 is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is
+# `data.calendar.VENDOR_READY_TIME`, from which the day's session is expected.
+DEFAULT_INGEST_AT = time(20, 0)
 # `worker_heartbeats.worker_id` and `jobs.claimed_by` are String(128).
 WORKER_ID_MAX = 128
 

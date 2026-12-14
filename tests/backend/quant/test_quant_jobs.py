@@ -21,6 +21,8 @@ from server.quant_worker import VERSION, config, jobs, scheduler
 SQLITE = "sqlite+aiosqlite:///:memory:"
 # Monday 30 November 2026, 18:40 in New York (EST, UTC-5).
 MONDAY_EVENING = datetime(2026, 11, 30, 23, 40, tzinfo=timezone.utc)
+# 20:10 New York time: after the default `QUANT_INGEST_AT` (20:00).
+MONDAY_NIGHT = datetime(2026, 12, 1, 1, 10, tzinfo=timezone.utc)
 
 
 def _factory():
@@ -326,7 +328,7 @@ async def test_the_loop_runs_a_scheduled_ingest_and_leaves_kinds_without_a_handl
         return {"rows": 1}
 
     lock = FakeLock()
-    code = await worker.run(_config(), factory, lock=lock, handlers={"ingest": ingest}, clock=lambda: MONDAY_EVENING,
+    code = await worker.run(_config(), factory, lock=lock, handlers={"ingest": ingest}, clock=lambda: MONDAY_NIGHT,
                             stop=stop)
     assert code == 0 and ran == [{"mode": "daily"}]
     assert lock.calls[0] == "acquire" and lock.calls[-1] == "release" and "alive" in lock.calls
@@ -383,6 +385,54 @@ async def test_a_rejected_job_stores_its_fixed_reason(factory):
         row = await session.get(QuantJob, job.id)
     assert row.status == "failed" and row.error.startswith("JobRejected: ") and "CLI-only" in row.error
     assert "/etc/passwd" not in row.error
+
+
+def test_the_default_ingest_waits_for_the_vendor():
+    """20:00 New York: after SEP/SFP and DAILY publish, and the hour from which
+    validation expects the day's session (`VENDOR_READY_TIME`)."""
+    from server.quant_worker.data.calendar import VENDOR_READY_TIME
+
+    assert config.DEFAULT_INGEST_AT == time(20, 0) == VENDOR_READY_TIME
+    assert config.WorkerConfig(database_url=SQLITE).ingest_at == time(20, 0)
+    assert scheduler.daily_ingest_date(MONDAY_EVENING, config.DEFAULT_INGEST_AT) is None  # 18:40 ET: too early
+    assert scheduler.daily_ingest_date(MONDAY_NIGHT, config.DEFAULT_INGEST_AT) == date(2026, 11, 30)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_snapshot_fails_its_ingest_job_so_it_is_retried(factory):
+    """The failed `data_snapshots` row is written (signals stay blocked), the
+    job is `failed` with a fixed-part error, and the scheduler queues the day's
+    ingest again 30 minutes later, up to `INGEST_ATTEMPTS`."""
+    from server.quant_worker import __main__ as worker
+    from server.quant_worker.data import ingest
+
+    stop = asyncio.Event()
+
+    async def handler(claimed):
+        stop.set()
+        # A daily with no passed snapshot behind it: `no_base_version`, nothing fetched.
+        return await ingest.run_job(claimed.payload, data_dir=Path("/nonexistent"), api_key="ndl-secret",
+                                    session_factory=factory, code_version="t", expected_session=date(2026, 11, 30))
+
+    assert await worker.run(_config(nasdaq_api_key="ndl-secret"), factory, lock=FakeLock(),
+                            handlers={"ingest": handler}, clock=lambda: MONDAY_NIGHT, stop=stop) == 0
+    async with factory() as session:
+        (job,) = (await session.scalars(select(QuantJob))).all()
+        (snap,) = (await session.scalars(select(QuantDataSnapshot))).all()
+        assert await jobs.signals_blocked(session)
+    assert snap.status == "failed"
+    assert job.dedupe_key == "ingest:daily:2026-11-30" and job.status == "failed" and job.result is None
+    assert job.error == (f"IngestFailed: the daily snapshot {snap.id} for 2026-11-30 failed validation "
+                         "(blocking: no_base_version, no_price_data)")
+    assert "ndl-secret" not in job.error
+
+    async with factory() as session:
+        early = MONDAY_NIGHT + timedelta(minutes=10)
+        assert await scheduler.tick(session, now=early, ingest_at=config.DEFAULT_INGEST_AT) == []
+    async with factory() as session:
+        later = MONDAY_NIGHT + scheduler.INGEST_RETRY_AFTER + timedelta(minutes=1)
+        queued = await scheduler.tick(session, now=later, ingest_at=config.DEFAULT_INGEST_AT)
+    assert [(j.kind, j.dedupe_key) for j in queued] == [("ingest", "ingest:daily:2026-11-30")]
 
 
 @pytest.mark.asyncio

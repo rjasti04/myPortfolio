@@ -1775,7 +1775,8 @@ AWS credential and no Hunter key:
 - **Secrets stay out of output.** The database URL and the vendor and broker
   keys are `repr=False`. `jobs.error` stores only `<ExceptionType>: the job
   failed; the worker log has the detail` (a `JobRejected` stores its fixed
-  sentence), and a snapshot issue `<Type>: <fixed sentence>` - never exception
+  sentence, and a failed ingest's `IngestFailed` its snapshot id, session and
+  blocking issue codes), and a snapshot issue `<Type>: <fixed sentence>` - never exception
   text. The full error goes to the worker log only, with every configured
   secret and any `api_key=`-style query credential redacted.
 - **One worker.** It takes `pg_try_advisory_lock` on a dedicated connection and

@@ -96,6 +96,9 @@ class Vendor:
             assert params["api_key"] == API_KEY and params["qopts.export"] == "true"
             dataset = CODES[path[len("/api/v3/datatables/"):-len(".json")]]
             since = params.get(sharadar.LAST_UPDATED_FILTER)
+            if since is not None and dataset in sharadar.FULL_DAILY_DATASETS:
+                # ACTIONS has no `lastupdated` column: the vendor rejects the filter.
+                return httpx.Response(400, json={"quandl_error": {"code": "QECx02", "message": "unknown filter"}})
             self._pending[dataset] = [r for r in self.tables[dataset] if since is None or r["lastupdated"] >= since]
             link = f"https://{self.link_host}/export/{dataset}.zip"
             return httpx.Response(200, json={"datatable_bulk_download": {"file": {"status": "fresh", "link": link}}})
@@ -119,6 +122,11 @@ class Vendor:
             "isdelisted": "Y" if delisted else "N", "cusips": f"{perma:06d}AA0", "sector": "Tech", "industry": "Software",
             "firstpricedate": first.isoformat(), "lastpricedate": last.isoformat(), "lastupdated": last.isoformat(),
         })
+
+    def action(self, ticker, day, action, value, contraticker=""):
+        # No `lastupdated`: SHARADAR/ACTIONS has none.
+        self.tables["actions"].append({"date": day.isoformat(), "action": action, "ticker": ticker,
+                                       "value": value, "contraticker": contraticker})
 
     def bar(self, ticker, day, close, *, dataset="sep", volume=1_000_000, updated=None):
         self.tables[dataset].append({
@@ -470,9 +478,16 @@ async def test_tbill_splice(tmp_path, quant_db):
 async def test_snapshot_diff(tmp_path, quant_db):
     s = bdays(dt.date(2023, 3, 6), 6)
     vendor = one_stock_vendor(s[:5])
+    vendor.action("ZZZ", s[1], "dividend", 0.10)
+    vendor.action("ZZZ", s[3], "dividend", 0.25)  # withdrawn by the vendor below
     first = await run_ingest("backfill", vendor, tmp_path, quant_db, s[4])
     assert first.status == "passed"
 
+    # ACTIONS has no `lastupdated`: a vendor withdrawal or a new action is only
+    # seen by fetching the whole table, and only replacing it drops the withdrawn row.
+    vendor.tables["actions"] = [r for r in vendor.tables["actions"] if r["date"] != s[3].isoformat()]
+    vendor.action("ZZZ", s[5], "dividend", 0.30)
+    export_calls = len(vendor.export_params)
     # The vendor corrects one historical close and publishes a new day.
     for row in vendor.tables["sep"]:
         if row["date"] == s[2].isoformat():
@@ -484,6 +499,10 @@ async def test_snapshot_diff(tmp_path, quant_db):
 
     sep_request = [p for p in vendor.export_params if p.get(sharadar.LAST_UPDATED_FILTER)]
     assert sep_request and all(p[sharadar.LAST_UPDATED_FILTER] == s[4].isoformat() for p in sep_request)
+    # The daily's own exports: four filtered, TICKERS and ACTIONS in full.
+    daily_exports = vendor.export_params[export_calls:]
+    assert sum(sharadar.LAST_UPDATED_FILTER not in p for p in daily_exports) == len(sharadar.FULL_DAILY_DATASETS) == 2
+    assert len(daily_exports) == len(sharadar.VENDOR_DATASETS)
     async with quant_db() as session:
         row = await session.get(QuantDataSnapshot, second.snapshot_id)
     assert row.previous_snapshot_id == first.snapshot_id
@@ -494,6 +513,9 @@ async def test_snapshot_diff(tmp_path, quant_db):
     assert lake.version == str(second.snapshot_id)
     stored = lake.read("sep").filter(pl.col("date") == s[2])["close_adj"].to_list()
     assert stored == [20.5]
+    actions = lake.read("actions").sort("date")
+    assert actions["date"].to_list() == [s[1], s[5]] and actions["value"].to_list() == [0.10, 0.30]
+    assert row.diff["datasets"]["actions"]["added"] == 1 and row.diff["datasets"]["actions"]["removed"] == 1
 
 
 def test_checksum_is_order_independent():
@@ -756,6 +778,28 @@ def test_validation_rules(tmp_path):
     assert {i["code"] for i in issues if i["severity"] == "blocking"} == {"duplicate_keys", "stale"}
 
 
+def test_stale_is_one_sided(tmp_path):
+    """A snapshot behind the expected session (a late or missing file) is stale
+    and blocks; one ahead of it (today's bars in before `VENDOR_READY_TIME`) is not."""
+    s = bdays(dt.date(2023, 3, 6), 4)
+    lake = build_lake(
+        tmp_path, sep=lake_bars(1, "AAA", s, 10.0),
+        tickers=lake_tickers([{"perma": 1, "ticker": "AAA", "first": s[0], "last": s[-1]}]),
+    )
+
+    def codes(expected):
+        session, issues = snapshots.validate(lake, expected_session=expected, previous_counts=None, held_permatickers={1})
+        assert session == s[-1]
+        return {i["code"] for i in issues if i["severity"] == "blocking"}
+
+    assert codes(s[-1]) == set()
+    assert codes(s[-2]) == set()  # fresh: the session is ahead of what 19:59 ET expects
+    assert codes(s[-1] + dt.timedelta(days=3)) == {"stale"}  # the next session's bars never came
+    _, issues = snapshots.validate(lake, expected_session=s[-1] + dt.timedelta(days=3), previous_counts=None, held_permatickers=set())
+    (stale,) = [i for i in issues if i["code"] == "stale"]
+    assert stale["detail"] == f"snapshot session {s[-1].isoformat()}, expected {(s[-1] + dt.timedelta(days=3)).isoformat()}"
+
+
 @pytest.mark.asyncio
 async def test_cli_and_job_contracts(tmp_path, quant_db):
     parser = argparse.ArgumentParser()
@@ -772,15 +816,28 @@ async def test_cli_and_job_contracts(tmp_path, quant_db):
     with pytest.raises(ValueError):
         await ingest.run_job({"mode": "everything"}, data_dir=tmp_path, api_key=API_KEY, session_factory=quant_db, code_version="t")
 
-    # A daily with no backfill behind it: one failed row, a result dict.
+    # A daily with no backfill behind it: one failed row, then the job fails
+    # (so the scheduler may retry it) with a message of fixed parts.
     s = bdays(dt.date(2023, 3, 6), 2)
-    out = await ingest.run_job(
-        {"mode": "daily"}, data_dir=tmp_path, api_key=API_KEY, session_factory=quant_db, code_version="t",
-        transport=one_stock_vendor(s).transport(), expected_session=s[-1], sleep=_no_sleep,
-    )
+    with pytest.raises(ingest.IngestFailed) as info:
+        await ingest.run_job(
+            {"mode": "daily"}, data_dir=tmp_path, api_key=API_KEY, session_factory=quant_db, code_version="t",
+            transport=one_stock_vendor(s).transport(), expected_session=s[-1], sleep=_no_sleep,
+        )
+    out = info.value.result.as_dict()
     assert out["status"] == "failed" and "no_base_version" in out["blocking"]
+    assert str(info.value) == f"the daily snapshot {out['snapshot_id']} for {s[-1].isoformat()} failed validation (blocking: {', '.join(out['blocking'])})"
     async with quant_db() as session:
-        assert len((await session.execute(select(QuantDataSnapshot))).scalars().all()) == 1
+        rows = (await session.execute(select(QuantDataSnapshot))).scalars().all()
+    assert [str(r.id) for r in rows] == [out["snapshot_id"]] and rows[0].status == "failed"
+
+    # A passed snapshot is the job's result, as before.
+    vendor = one_stock_vendor(s)
+    passed = await ingest.run_job(
+        {"mode": "backfill"}, data_dir=tmp_path, api_key=API_KEY, session_factory=quant_db, code_version="t",
+        transport=vendor.transport(), expected_session=s[-1], sleep=_no_sleep,
+    )
+    assert passed["status"] == "passed" and passed["blocking"] == []
 
 
 @pytest.mark.asyncio

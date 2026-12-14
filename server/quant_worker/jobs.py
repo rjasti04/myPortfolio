@@ -36,8 +36,16 @@ ORPHAN_ERROR = "abandoned: the worker stopped while this job was running"
 
 class JobRejected(ValueError):
     """A job refused for its payload. Its message is a fixed sentence written
-    here, never data, so it is the one exception text stored in `jobs.error`
-    as is; any other exception is stored as its type alone (`__main__`)."""
+    here, never data, so it is stored in `jobs.error` as is; any other
+    exception but a `JobFailed` is stored as its type alone (`__main__`)."""
+
+
+class JobFailed(RuntimeError):
+    """A job that ran and failed with an outcome already recorded elsewhere
+    (an ingest's `failed` snapshot row). Like a `JobRejected`, its message is
+    built here from ids, dates and fixed codes, never from exception text or
+    vendor data, so it is stored in `jobs.error` as is. The job is `failed`,
+    so the scheduler's retry policy applies to it."""
 
 
 def utcnow() -> datetime:

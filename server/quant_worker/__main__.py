@@ -44,7 +44,7 @@ PROG = "python -m server.quant_worker"
 _QUERY_SECRET = re.compile(r"(?i)\b(api_key|apikey|key_id|secret[a-z_]*|token|password)=([^&\s'\"]+)")
 
 Handler = Callable[[object], Awaitable[Optional[dict]]]
-# What `jobs.error` says after the exception's type, for anything but a JobRejected.
+# What `jobs.error` says after the exception's type, for anything but a JobRejected or JobFailed.
 JOB_FAILED_DETAIL = "the job failed; the worker log has the detail"
 # A handler's result with this key set to True: the handler requeued its own job (pre-emption).
 YIELDED = "yielded"
@@ -62,7 +62,7 @@ def _utcnow() -> datetime:
 
 
 def redact(message: str, secrets: tuple[str, ...] = ()) -> str:
-    """Error text as it may be logged (or stored, for a JobRejected): no configured secret, no query credential."""
+    """Error text as it may be logged (or stored, for a JobRejected or JobFailed): no configured secret, no query credential."""
     for secret in secrets:
         if secret:
             message = message.replace(secret, "[redacted]")
@@ -211,11 +211,11 @@ async def _execute(cfg, factory, handler: Handler, job, status, clock) -> None:
     except Exception as exc:
         # `jobs.error` is served to the admin: the exception's type and a fixed
         # sentence, never its text (a path, a line of a vendor file), except a
-        # JobRejected's, which is a fixed sentence by contract. The log, local
+        # JobRejected's or JobFailed's, built from fixed parts by contract. The log, local
         # to the host, keeps the redacted text.
         logger.error("quant_worker_job_failed job=%s kind=%s error=%s", job.id, job.kind,
                      redact(f"{type(exc).__name__}: {exc}", cfg.secrets))
-        detail = str(exc) if isinstance(exc, jobs.JobRejected) else JOB_FAILED_DETAIL
+        detail = str(exc) if isinstance(exc, (jobs.JobRejected, jobs.JobFailed)) else JOB_FAILED_DETAIL
         error = redact(f"{type(exc).__name__}: {detail}", cfg.secrets)
     finally:
         status.clear()

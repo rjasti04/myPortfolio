@@ -11,8 +11,9 @@ whole validation runs first and the row is inserted once, final. Held symbols
 come from `virtual_positions` (SELECT only).
 
 Blocking issues (C3 "vendor file late or missing", plus integrity):
-duplicate keys, no price data, staleness (snapshot session ≠ expected latest
-session), a dataset under 95% of its previous row count, more than 2% of held
+duplicate keys, no price data, staleness (snapshot session before the expected
+latest session; one after it - today's bars already in before
+`VENDOR_READY_TIME` - is not stale), a dataset under 95% of its previous row count, more than 2% of held
 symbols without a bar on the snapshot session, and any fetch or parse failure.
 Warnings (recorded, not blocking): gaps for active symbols, unexplained
 |daily return| > 50%, rows dropped because a ticker did not resolve.
@@ -137,7 +138,10 @@ def validate(
             issues.extend(_outliers(con, version, price_sets))
     finally:
         con.close()
-    if session is not None and session != expected_session:
+    # One-sided: a late or missing file leaves the session behind and blocks;
+    # bars published early (an ingest before `VENDOR_READY_TIME`) do not. The
+    # cycle still requires its own exact session (`runner._expected_snapshot`).
+    if session is not None and session < expected_session:
         issues.append(issue("stale", BLOCKING, detail=f"snapshot session {session.isoformat()}, expected {expected_session.isoformat()}"))
     for dataset, before in sorted((previous_counts or {}).items()):
         now = counts.get(dataset, 0)
