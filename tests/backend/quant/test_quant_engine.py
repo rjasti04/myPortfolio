@@ -290,7 +290,8 @@ def test_delisted_close_out(reason, stress, expected):
     panel.delist_idx = np.array([10, NEVER], dtype=np.int64)
     panel.delisting_reason = (reason, None)
     result = simulate(panel, cfg(delisting_stress=stress), strategy=Stub({2: {0: 0.5}, 15: {0: 0.5}}))
-    assert status(panel, 11)[0] == DELISTED and status(panel, 10)[0] != DELISTED
+    # R109: DELISTED from the last bar on (A0's "≤ t"); the close-out is still the session after it.
+    assert status(panel, 10)[0] == DELISTED and status(panel, 9)[0] != DELISTED
     value = result.weights[10, 0] * result.nav[10]
     assert value > 0
     # Closed on the session after the last bar, at last close × (1 + delisting return), with no cost.
@@ -794,3 +795,27 @@ def test_vol_floor():
     # On real noise the floor does not bind: σ* tracks the realised vol.
     noisy = 100.0 * np.exp(np.cumsum(0.01 * np.random.default_rng(5).standard_normal(n)))
     assert np.nanmin(primitives.sigma_star(noisy)) > 0.10
+
+
+# --- R108: the short borrow fee ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("multiplier", [1.0, 2.0])
+def test_short_pays_borrow(multiplier):
+    """A short pays 100 bp a year on its value, accrued at each close and scaled by the cost multiplier;
+    a long book pays none."""
+    from server.quant_worker.engine import costs
+
+    panel = ramp_panel(n=30, n_symbols=2)
+    short = simulate(panel, cfg(thresholds=NO_RISK, cost_multiplier=multiplier),
+                     strategy=Stub({2: {0: -0.4, 1: 0.2}}))
+    borrow = short.cost_breakdown["borrow"]
+    value = -np.where(short.weights < 0, short.weights, 0.0).sum(axis=1) * short.nav  # the short book at each close
+    expected = value * costs.SHORT_BORROW_BP_YEAR * 1e-4 / 252 * multiplier
+    assert borrow.sum() > 0 and borrow == pytest.approx(expected, rel=1e-9, abs=1e-12)
+    assert borrow[:3].sum() == 0.0  # nothing is short before the fill
+    total = sum(short.cost_breakdown[name] for name in ("spread", "impact", "fees", "borrow"))
+    assert short.costs == pytest.approx(total)
+
+    long = simulate(panel, cfg(thresholds=NO_RISK, cost_multiplier=multiplier), strategy=Stub({2: {0: 0.4, 1: 0.2}}))
+    assert long.cost_breakdown["borrow"].sum() == 0.0

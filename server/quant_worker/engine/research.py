@@ -13,16 +13,21 @@ Two job kinds, run by the worker loop (`__main__.default_handlers`):
    snapshot at all; a snapshot whose lake version has been pruned
    (`lake.KEEP_VERSIONS`); a list the snapshot cannot build; a snapshot too
    short for the holdout plus the template's warm-up; a second holdout of a
-   version.
+   version; a holdout whose window a family run has seen.
 2. *Snapshot*: the given one, else the latest passed (by session, then write
    time); its id is the lake version name.
 3. *Holdout* (R38): the last `HOLDOUT_SESSIONS` (756, three years of
    sessions - counted in sessions, not by date) of the snapshot's calendar are
    hidden from every other mode: the panel is built only up to the session
    756 before the snapshot's last, so no later price, fundamental, factor or
-   cash value is even loaded. `mode="holdout"` builds the full panel, runs the
-   version once over the hidden window (the history before it is the
-   strategy's warm-up only) and inserts the version's one `holdout_runs` row;
+   cash value is even loaded. The boundary is pinned per trial family (R104,
+   `family_window`): every later non-holdout run also ends at the family's
+   earliest succeeded run's last session, so a newer snapshot never moves it,
+   and the grid rebuilds its run's own window. `mode="holdout"` builds the full
+   panel and starts the session after the latest session any of the family's
+   runs saw - refused when that leaves fewer than 756 sessions (a run saw into
+   the window) - runs the version once over the hidden window (the history
+   before it is the strategy's warm-up only) and inserts the version's one `holdout_runs` row;
    a second request is refused (and the table's unique key and INSERT-only
    grant back that up). The holdout passes when its net excess Sharpe is > 0
    and its max drawdown is within the pre-registered limit.
@@ -39,7 +44,9 @@ Two job kinds, run by the worker loop (`__main__.default_handlers`):
    its points that ran count too, less its default point (B3).
    Renaming or recreating a deployment keeps its family, so it does not reset
    N. The trial-Sharpe variance is the sample variance (ddof 1) of the latest
-   (by `finished_at`) stored Sharpe of each distinct hash (None below two).
+   (by `finished_at`) stored Sharpe of each *other* distinct hash plus the run's
+   own (R102); below two finite values it is unknown, so with N > 1 the DSR is
+   null until the run's grid supplies a variance (`protocol.grid_deflation`).
 5. *Runs*: one `backtest_runs` row per run (per member version for
    `combined`), inserted `running` up front and updated at the end within
    `BACKTEST_UPDATE_COLUMNS`: metrics, the weekly series, diagnostics,
@@ -146,6 +153,7 @@ R_PRUNED = "the data snapshot's lake version has been pruned"
 R_UNIVERSE = "the deployment's universe cannot be built from this data snapshot"
 R_SHORT = "the data snapshot is too short for the holdout and the template's warm-up"
 R_HOLDOUT_DONE = "this version's one-time holdout run has already been made"
+R_HOLDOUT_SEEN = "a backtest in this version's family has seen part of the holdout window"
 R_COMBINED = "a combined backtest needs two to ten distinct deployment versions"
 R_RUN_MISSING = "the backtest run does not exist"
 R_RUN_NOT_READY = "the backtest run has not succeeded, so it has no grid to run"
@@ -328,23 +336,50 @@ def grid_trials_after_edit(grids: Iterable[tuple[Any, Optional[dt.datetime]]],
     return total
 
 
-def trial_variance(sharpes: Iterable[Optional[float]]) -> Optional[float]:
-    values = [float(s) for s in sharpes if s is not None and math.isfinite(float(s))]
-    return float(np.var(values, ddof=1)) if len(values) >= 2 else None
+trial_variance = protocol.trial_variance
 
 
-async def family_trials(session, version: VersionInfo, *, current_hash: Optional[str],
-                        holdout_in_hand: bool = False) -> protocol.FamilyTrials:
-    """The DSR inputs of `version`'s trial family (module docstring, item 4)."""
+async def _family(session, version: VersionInfo) -> tuple[list[VersionInfo], list[uuid.UUID]]:
+    """The versions of `version`'s trial family (module docstring, item 4) and their ids."""
     key = version.family_key
     rows = (await session.execute(
         select(QuantDeploymentVersion, QuantDeployment)
         .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
         .where(QuantDeployment.template == version.template)
     )).all()
-    members = [_info(v, d) for v, d in rows]
-    family = [m for m in members if m.family_key == key]
-    ids = [m.id for m in family] or [version.id]
+    family = [m for m in (_info(v, d) for v, d in rows) if m.family_key == key]
+    return family, [m.id for m in family] or [version.id]
+
+
+@dataclass(frozen=True)
+class FamilyWindow:
+    """What the family's succeeded backtest runs have seen (R104): `pin`, the earliest run's
+    last session, caps every later non-holdout run; `seen`, the latest, is where a holdout
+    may start after. None when the family has no run yet."""
+
+    pin: Optional[dt.date] = None
+    seen: Optional[dt.date] = None
+
+
+async def family_window(session, version: VersionInfo) -> FamilyWindow:
+    _, ids = await _family(session, version)
+    pin, seen = (await session.execute(
+        select(func.min(QuantBacktestRun.end_date), func.max(QuantBacktestRun.end_date))
+        .where(QuantBacktestRun.deployment_version_id.in_(ids), QuantBacktestRun.status == "succeeded")
+    )).one()
+    return FamilyWindow(pin=pin, seen=seen)
+
+
+def earliest_pin(windows: Iterable[FamilyWindow]) -> Optional[dt.date]:
+    pins = [w.pin for w in windows if w.pin is not None]
+    return min(pins) if pins else None
+
+
+async def family_trials(session, version: VersionInfo, *, current_hash: Optional[str],
+                        holdout_in_hand: bool = False) -> protocol.FamilyTrials:
+    """The DSR inputs of `version`'s trial family (module docstring, item 4)."""
+    key = version.family_key
+    family, ids = await _family(session, version)
     runs = (await session.execute(
         select(QuantBacktestRun.config_hash, QuantBacktestRun.metrics)
         .where(QuantBacktestRun.deployment_version_id.in_(ids), QuantBacktestRun.status == "succeeded")
@@ -367,8 +402,10 @@ async def family_trials(session, version: VersionInfo, *, current_hash: Optional
     )).scalars().all()
     grid_trials = grid_trials_after_edit(grids, created)
     n = count_trials(latest, offline, holdouts, current_hash, grid_trials)
+    others = tuple(float(v) for h, v in latest.items()
+                   if h != current_hash and v is not None and math.isfinite(float(v)))
     return protocol.FamilyTrials(
-        n_trials=n, trial_sharpe_variance=trial_variance(latest.values()), family_key=key,
+        n_trials=n, sharpes=others, family_key=key,
         detail={"distinct_configs": len(set(latest) | ({current_hash} if current_hash else set())),
                 "offline_trials": sum(offline), "holdouts": holdouts, "grid_trials": grid_trials,
                 "versions": len(ids)},
@@ -411,15 +448,31 @@ def open_lake(data_dir: Path, snapshot: SnapshotInfo):
 
 
 def prepare(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[VersionInfo], *, holdout: bool = False,
-            holdout_sessions: int = HOLDOUT_SESSIONS) -> Prepared:
+            holdout_sessions: int = HOLDOUT_SESSIONS, cut: Optional[dt.date] = None,
+            seen: Optional[dt.date] = None) -> Prepared:
     """The panel (to the visible cut-off, or the snapshot's end for a holdout) and one
-    configuration per version (module docstring, item 3). Blocking: run it in a thread."""
+    configuration per version (module docstring, item 3). Blocking: run it in a thread.
+
+    R104: a non-holdout run ends at the earlier of `last − holdout_sessions` and `cut`, the
+    family's pin; a holdout starts after `seen`, the last session any of the family's runs
+    saw, and is refused when that leaves fewer than `holdout_sessions`."""
     lake = open_lake(data_dir, snapshot)
     cal = load_calendar(lake)
     last = cal.index_on_or_before(snapshot.session_date)
     if last is None or last - holdout_sessions < 1:
         raise jobs.JobRejected(R_SHORT)
     visible_last = last - holdout_sessions
+    if holdout and seen is not None:
+        seen_idx = cal.index_on_or_before(seen)
+        if seen_idx is not None:
+            if last - seen_idx < holdout_sessions:
+                raise jobs.JobRejected(R_HOLDOUT_SEEN)
+            visible_last = seen_idx
+    elif not holdout and cut is not None:
+        cut_idx = cal.index_on_or_before(cut)
+        if cut_idx is None or cut_idx < 1:
+            raise jobs.JobRejected(R_SHORT)
+        visible_last = min(visible_last, cut_idx)
     end = cal.sessions[last] if holdout else cal.sessions[visible_last]
     tickers: list[str] = []
     for v in versions:
@@ -472,17 +525,20 @@ def _day(value: Any) -> dt.date:
 
 def compute_backtest(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[VersionInfo], mode: str,
                      trials: protocol.FamilyTrials, thresholds: Any,
-                     settings: protocol.ProtocolSettings) -> dict[str, Any]:
-    """Blocking: the run's stored values (`single`, `walk_forward`, `combined`)."""
-    prepared = prepare(data_dir, snapshot, versions)
+                     settings: protocol.ProtocolSettings, *, cut: Optional[dt.date] = None) -> dict[str, Any]:
+    """Blocking: the run's stored values (`single`, `walk_forward`, `combined`), cut at the
+    family's pin (R104)."""
+    prepared = prepare(data_dir, snapshot, versions, cut=cut)
     panel = prepared.panel
     if mode == "combined":
         result = simulate_combined(panel, prepared.configs)
         cash = benchmarks.cash_returns(panel, result.start, result.end)
+        n_trials = max(1, int(trials.n_trials))
+        variance, source = trials.variance_with(protocol.own_sharpe(result, cash))
         diag = metrics.diagnostics(
             result, benchmark_returns=benchmarks.single(panel, benchmarks.SPY, result.start, result.end),
             sixty_forty_returns=benchmarks.sixty_forty(panel, result.start, result.end), cash_returns=cash,
-            template=None, n_trials=trials.n_trials, trial_sharpe_variance=trials.trial_sharpe_variance,
+            template=None, n_trials=n_trials, trial_sharpe_variance=variance,
             bootstrap_paths=settings.bootstrap_paths, bootstrap_seed=settings.seed, mean_block=settings.mean_block,
         )
         diag["walkforward"] = walkforward.walk_forward(result, cash, warmup_sessions=settings.walkforward_warmup,
@@ -491,8 +547,7 @@ def compute_backtest(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[
             "members": [str(v.id) for v in versions],
             "components": {name: protocol.point_metrics(part.returns, cash) for name, part in result.components.items()},
         }
-        diag["trials"] = {"family_key": trials.family_key, "n_trials": trials.n_trials,
-                          "trial_sharpe_variance": trials.trial_sharpe_variance, **dict(trials.detail)}
+        diag["trials"] = protocol.trials_section(trials, n_trials, variance, source)
         diag = metrics.jsonable(diag)
         hash_ = combined_hash(versions)
         return {"result": result, "diagnostics": diag, "metrics": protocol.summary_metrics(result, diag, hash_),
@@ -504,8 +559,9 @@ def compute_backtest(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[
 
 
 def compute_holdout(data_dir: Path, snapshot: SnapshotInfo, version: VersionInfo, trials: protocol.FamilyTrials,
-                    registration: prereg.Preregistration, settings: protocol.ProtocolSettings) -> dict[str, Any]:
-    prepared = prepare(data_dir, snapshot, [version], holdout=True)
+                    registration: prereg.Preregistration, settings: protocol.ProtocolSettings, *,
+                    seen: Optional[dt.date] = None) -> dict[str, Any]:
+    prepared = prepare(data_dir, snapshot, [version], holdout=True, seen=seen)
     outcome = protocol.run_backtest(prepared.panel, prepared.configs[0], family_trials=trials,
                                     preregistration=registration, settings=settings, full=False,
                                     config_hash=version.config_hash)
@@ -556,13 +612,15 @@ async def run_backtest_job(payload: Mapping[str, Any], *, data_dir: Path, sessio
         current = combined_hash(versions) if request.mode == "combined" else primary.config_hash
         trials = await family_trials(session, primary, current_hash=current,
                                      holdout_in_hand=request.mode == "holdout")
+        owners = versions if request.mode == "combined" else [primary]
+        windows = [await family_window(session, v) for v in owners]
     await asyncio.to_thread(open_lake, data_dir, snapshot)  # refuse a pruned version before writing anything
 
     if request.mode == "holdout":
         return await _holdout(data_dir, snapshot, primary, trials, registrations[0], settings, session_factory,
-                              code_version)
+                              code_version, seen=windows[0].seen)
 
-    owners = versions if request.mode == "combined" else [primary]
+    cut = earliest_pin(windows)
     run_ids = [uuid.uuid4() for _ in owners]
     async with session_factory() as session:
         for run_id, v in zip(run_ids, owners, strict=True):
@@ -571,7 +629,7 @@ async def run_backtest_job(payload: Mapping[str, Any], *, data_dir: Path, sessio
         await session.commit()
     try:
         out = await asyncio.to_thread(compute_backtest, data_dir, snapshot, versions, request.mode, trials,
-                                      registrations[0], settings)
+                                      registrations[0], settings, cut=cut)
     except asyncio.CancelledError:
         await asyncio.shield(_fail_runs(session_factory, run_ids, now))
         raise
@@ -604,8 +662,9 @@ async def run_backtest_job(payload: Mapping[str, Any], *, data_dir: Path, sessio
 
 
 async def _holdout(data_dir, snapshot, version, trials, registration, settings, session_factory,
-                   code_version) -> dict[str, Any]:
-    out = await asyncio.to_thread(compute_holdout, data_dir, snapshot, version, trials, registration, settings)
+                   code_version, *, seen: Optional[dt.date] = None) -> dict[str, Any]:
+    out = await asyncio.to_thread(compute_holdout, data_dir, snapshot, version, trials, registration, settings,
+                                  seen=seen)
     async with session_factory() as session:
         backtest_run_id = await session.scalar(
             select(QuantBacktestRun.id)
@@ -666,8 +725,9 @@ class GridState:
 
 
 def prepare_grid(data_dir: Path, snapshot: SnapshotInfo, version: VersionInfo, run_id: uuid.UUID,
-                 settings: protocol.ProtocolSettings) -> GridState:
-    prepared = prepare(data_dir, snapshot, [version])
+                 settings: protocol.ProtocolSettings, *, cut: Optional[dt.date] = None) -> GridState:
+    """The run's own panel again: cut at the run's stored last session (R104)."""
+    prepared = prepare(data_dir, snapshot, [version], cut=cut)
     config = prepared.configs[0]
     grid = protocol.grid_plan(config, settings)
     start, end = protocol.window(prepared.panel, config)
@@ -721,9 +781,11 @@ async def run_sensitivity_job(payload: Mapping[str, Any], *, data_dir: Path, ses
         version = await load_version(session, run.deployment_version_id)
         snapshot_row = await session.get(QuantDataSnapshot, run.snapshot_id)
         diagnostics = dict(run.diagnostics)
+        run_metrics = dict(run.metrics or {})
+        run_end = run.end_date
     registration = check_preregistration(version)
     snapshot = SnapshotInfo(snapshot_row.id, snapshot_row.session_date)
-    state = await asyncio.to_thread(prepare_grid, data_dir, snapshot, version, run_id, settings)
+    state = await asyncio.to_thread(prepare_grid, data_dir, snapshot, version, run_id, settings, cut=run_end)
     directory = grid_dir(data_dir, run_id)
     check = preempt if preempt is not None else (
         (lambda: _default_preempt(session_factory)) if job_id is not None else None)
@@ -759,7 +821,8 @@ async def run_sensitivity_job(payload: Mapping[str, Any], *, data_dir: Path, ses
         await session.execute(
             update(QuantBacktestRun).where(QuantBacktestRun.id == run_id)
             .values(diagnostics=outcome.diagnostics, sensitivity=outcome.grid, gate_results=outcome.gate_results,
-                    verdict=outcome.verdict)
+                    verdict=outcome.verdict,
+                    metrics={**run_metrics, "dsr": metrics.get_path(outcome.diagnostics, "significance.dsr")})
             .execution_options(synchronize_session=False))
         await session.commit()
     await asyncio.to_thread(shutil.rmtree, directory, True)

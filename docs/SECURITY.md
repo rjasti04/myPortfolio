@@ -1854,12 +1854,18 @@ keys are set; a deployment reaches the paper book only through the step-up
 `/activate`, which the API refuses while *its* copy of the flag is off, so
 arming takes both (CB12). The API's copy also reaches the worker directly: its
 `quant-arming` lifespan task writes `quant.controls.api_paper_armed =
-QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` at every start-up, and the
-worker builds no broker for a cycle that reads it false and stops a batch
-(`paper_disarmed`) when its re-read before an order finds it false. The
-column defaults false and sits outside the worker's `UPDATE` grant, so the
-worker cannot arm itself, and switching the API flag off (or the surface dark)
-followed by an API restart disarms trading. Both copies parse through one
+QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` with a fresh `api_armed_at` at
+start-up and every 60 s, and the arming is a lease: the worker counts it only
+while it is true and `api_armed_at` is at most five minutes behind its own
+clock and at most 60 s ahead of it,
+builds no broker for a cycle that finds it otherwise and stops a batch
+(`paper_disarmed`) when its re-check before an order does. The column defaults
+false, sits outside the worker's `UPDATE` grant, and the controls guard trigger
+refuses the worker any write to `api_paper_armed` or `api_armed_at` (42501)
+even if a grant were widened, so the worker cannot arm itself; switching the
+API flag off (or the surface dark) followed by an API restart disarms trading,
+and so does stopping it, within five minutes - in every API process, since
+each one publishes and any left running keeps the lease fresh. Both copies parse through one
 function, `server.config.env.flag_value`: only `true` is on. Shadow deployments never call the factory. A
 `--dry-run` cycle wraps the client in `DryRunBroker`: reads go to the paper
 account, `submit_order` and `cancel_order` are recorded and never sent, and the

@@ -119,29 +119,35 @@ def panel_sigma_star(panel: Panel, *, span: int = 35, blend: float = 0.7, floor:
 
 
 def dollar_volume(panel: Panel) -> np.ndarray:
-    """U × shares per session (NaN where either is missing)."""
-    return panel.memo("dollar_volume", lambda: panel.close_unadj * panel.volume)
+    """Dollars traded per session (NaN where a bar is missing): the vendor's split-adjusted
+    close × its split-adjusted shares (`panel.close_split`), so a later split leaves every
+    earlier session unchanged - `data.pit.median_dollar_volume`'s basis (R103). A panel
+    without `close_split` (synthetic, placebo) uses its adjusted close."""
+    base = panel.close if panel.close_split is None else panel.close_split
+    return panel.memo("dollar_volume", lambda: base * panel.volume)
 
 
 def median_dollar_volume(panel: Panel, t: int, window: int = ADV_WINDOW) -> np.ndarray:
-    """Each symbol's median dollar volume over sessions t-window+1..t (NaN if none)."""
+    """Each symbol's median dollar volume over sessions t-window+1..t, a session with no
+    bar counting as $0 (`data.pit.median_dollar_volume`'s rule, R106); NaN for a symbol
+    with no bar in the window. Near the panel's start the window is the panel's sessions."""
     lo = max(0, t - window + 1)
     block = dollar_volume(panel)[lo:t + 1]
     out = np.full(panel.n_symbols, np.nan)
     have = np.any(~np.isnan(block), axis=0)
     if have.any():
-        out[have] = np.nanmedian(block[:, have], axis=0)
+        out[have] = np.median(np.nan_to_num(block[:, have], nan=0.0), axis=0)
     return out
 
 
 def status(panel: Panel, t: int) -> np.ndarray:
     """A0 data guards at SIGNAL(t): OK, STALE (no bar dated t), HALTED (zero volume),
-    DELISTED (after the last bar of a delisted symbol). int8 (N,)."""
+    DELISTED (a delisted symbol from its last bar on: A0's "≤ t", R109). int8 (N,)."""
     out = np.full(panel.n_symbols, OK, dtype=np.int8)
     out[np.isnan(panel.close[t])] = STALE
     vol = panel.volume[t]
     out[(out == OK) & ~np.isnan(vol) & (vol <= 0)] = HALTED
-    out[(panel.delist_idx != NEVER) & (panel.delist_idx < t)] = DELISTED
+    out[(panel.delist_idx != NEVER) & (panel.delist_idx <= t)] = DELISTED
     return out
 
 

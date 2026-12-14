@@ -262,3 +262,17 @@ def test_dsr_psr_mintrl():
     assert sig["haircut_sharpe"] == 0.5
     assert sig["dsr"] < sig["psr_zero"]
     assert sig["psr_haircut"] < sig["psr_zero"]
+
+
+def test_dsr_is_unknown_without_a_variance():
+    """R102: with more than one trial and no trial-Sharpe variance the DSR is None - never PSR(0) - and
+    `deflate` fills it in once a variance is known; one trial needs none."""
+    rng = np.random.default_rng(9)
+    r = rng.normal(0.0006, 0.01, 1000)
+    unknown = M.significance(r, n_trials=20)
+    assert unknown["dsr"] is None and unknown["expected_max_sharpe"] is None and unknown["psr_zero"] is not None
+    one = M.significance(r, n_trials=1)
+    assert one["dsr"] == one["psr_zero"] and one["expected_max_sharpe"] == 0.0
+    known = M.significance(r, n_trials=20, trial_sharpe_variance=0.3)
+    assert M.deflate(unknown, 0.3) == known
+    assert M.deflate({**unknown, "skew": None}, 0.3) == {**unknown, "skew": None}  # a missing input: unchanged

@@ -983,24 +983,59 @@ async def test_publish_arming(monkeypatch, case):
 
 
 @pytest.mark.asyncio
-async def test_arming_publisher_retries_until_written(monkeypatch):
-    """The start-up write is retried with back-off, and stops once it lands."""
+async def test_arming_publisher_refreshes_and_never_gives_up(monkeypatch):
+    """R111: the lease is rewritten every refresh; a failed write is retried (5, 15, 30, then every
+    refresh) forever, and the lapse is logged once, when failures outlast the lease."""
+    import asyncio
     from contextlib import asynccontextmanager
 
+    from structlog.testing import capture_logs
+
+    from server.models.quant import QuantControls
     from server.services.quant import limits as quant_limits
 
-    attempts, slept = [], []
+    async with db_session() as db:
+        db.add(QuantControls(id=1))
+        await db.commit()
+    down = {1, 2, *range(5, 14)}  # attempts 1-2 fail, 3-4 land, 5-13 fail, 14 lands
+    attempts, slept, now = [], [], [0.0]
 
     @asynccontextmanager
     async def factory():
         attempts.append(1)
-        if len(attempts) < 3:
+        if len(attempts) in down:
             raise ConnectionError("database down")
         async with db_session() as db:
             yield db
 
     async def sleep(seconds):
         slept.append(seconds)
+        now[0] += seconds
+        if len(slept) == 14:
+            raise asyncio.CancelledError  # the lifespan's shutdown: the only way it ends
 
-    await quant_limits.run_arming_publisher(session_factory=factory, retry=(1, 2, 3, 4), sleep=sleep)
-    assert len(attempts) == 3 and slept == [1, 2]
+    with capture_logs() as logs, pytest.raises(asyncio.CancelledError):
+        await quant_limits.run_arming_publisher(session_factory=factory, sleep=sleep, clock=lambda: now[0])
+    assert len(attempts) == 14
+    assert slept == [5, 15, 60, 60, 5, 15, 30, 60, 60, 60, 60, 60, 60, 60]
+    events = [entry["event"] for entry in logs]
+    # Attempt 4 landed at t=80; the failures after it outlast the 300 s lease at attempt 12 (t=430).
+    assert events.count("quant_arming_lease_lapsed") == 1
+    lapsed = next(entry for entry in logs if entry["event"] == "quant_arming_lease_lapsed")
+    assert lapsed["log_level"] == "error" and lapsed["failures"] == 8
+    assert events.count("quant_arming_published") == 2  # the first write, and the recovery - not every refresh
+    assert "quant_arming_publish_gave_up" not in events
+    assert all("down" not in str(entry) for entry in logs)  # the type name only
+    async with db_session() as db:
+        row = await db.get(QuantControls, 1)
+    assert row.api_armed_at is not None
+
+
+def test_the_api_refresh_fits_the_worker_lease():
+    """R111: the API's refresh and lease and the worker's lease are the same five minutes."""
+    from server.quant_worker.cycle import context as cyctx
+    from server.services.quant import limits as quant_limits
+
+    assert cyctx.API_ARMING_LEASE.total_seconds() == quant_limits.ARMING_LEASE_SECONDS
+    assert quant_limits.ARMING_REFRESH_SECONDS * 3 <= quant_limits.ARMING_LEASE_SECONDS
+    assert sum(quant_limits.ARMING_RETRY_SECONDS) < quant_limits.ARMING_LEASE_SECONDS

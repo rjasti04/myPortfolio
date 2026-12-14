@@ -95,8 +95,9 @@ async def lifespan(app: FastAPI):
         if settings.HUNTER_BROKER_SOCKET:
             background.append(asyncio.create_task(hunter_broker.serve(), name="hunter-broker"))
         background.append(asyncio.create_task(hunter_discovery.run_discovery(), name="hunter-discovery"))
-        # Quant (ADR-035, R95): publish the API's half of the paper-trading gate
-        # for the worker on every start, dark or not - going dark disarms it.
+        # Quant (ADR-035, R95, R111): keep the API's half of the paper-trading gate
+        # fresh for the worker (a lease, refreshed each minute), dark or not - going
+        # dark, or stopping the API, disarms it.
         background.append(asyncio.create_task(quant_limits.run_arming_publisher(), name="quant-arming"))
         # Quant (ADR-035, R72), dark until its flag is set: the watcher that
         # emails the owner the worker's alerts and raises its own when the

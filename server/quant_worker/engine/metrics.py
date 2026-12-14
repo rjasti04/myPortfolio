@@ -714,14 +714,15 @@ def significance(
 ) -> dict[str, Any]:
     """PSR vs 0 and vs the haircut published Sharpe, DSR and MinTRL for a return series.
     `published_sharpe` and `trial_sharpe_variance` are annualised (variance of annual
-    Sharpe ratios); they are converted to per-observation units here."""
+    Sharpe ratios); they are converted to per-observation units here. With more than one
+    trial and no variance the DSR is unknown (None, which fails its gate; R102): a variance
+    of 0 would deflate nothing, whatever N is."""
     r = _arr(excess_returns)
     n = r.size
     s = std(r)
     skew, kurt = moments(r)
     sr = float(r.mean()) / s if s > 0 else math.nan
-    var_period = (trial_sharpe_variance / periods_per_year) if trial_sharpe_variance is not None else 0.0
-    sr0 = expected_max_sharpe(n_trials, var_period)
+    out = _significance_core(sr, n, skew, kurt, n_trials, trial_sharpe_variance, periods_per_year)
     haircut_sr = None if published_sharpe is None else haircut * published_sharpe
     haircut_period = None if haircut_sr is None else haircut_sr / math.sqrt(periods_per_year)
     trl = min_trl(sr, 0.0, skew, kurt) if math.isfinite(sr) else math.nan
@@ -733,13 +734,38 @@ def significance(
         "psr_zero": _num(psr(sr, 0.0, n, skew, kurt)),
         "haircut_sharpe": _num(haircut_sr),
         "psr_haircut": None if haircut_period is None else _num(psr(sr, haircut_period, n, skew, kurt)),
-        "n_trials": int(n_trials),
-        "trial_sharpe_variance": _num(trial_sharpe_variance),
-        "expected_max_sharpe": _num(sr0 * math.sqrt(periods_per_year)),
-        "dsr": _num(psr(sr, sr0, n, skew, kurt)),
+        **out,
         "min_trl_obs": _num(trl),
         "min_trl_years": _num(trl / periods_per_year),
     }
+
+
+def _significance_core(sr: float, n_obs: int, skew: float, kurtosis: float, n_trials: int,
+                       trial_sharpe_variance: Optional[float], periods_per_year: int) -> dict[str, Any]:
+    if int(n_trials) > 1 and trial_sharpe_variance is None:
+        sr0 = None
+    else:
+        var_period = 0.0 if trial_sharpe_variance is None else trial_sharpe_variance / periods_per_year
+        sr0 = expected_max_sharpe(int(n_trials), var_period)
+    return {
+        "n_trials": int(n_trials),
+        "trial_sharpe_variance": _num(trial_sharpe_variance),
+        "expected_max_sharpe": None if sr0 is None else _num(sr0 * math.sqrt(periods_per_year)),
+        "dsr": None if sr0 is None else _num(psr(sr, sr0, n_obs, skew, kurtosis)),
+    }
+
+
+def deflate(sig: Mapping[str, Any], trial_sharpe_variance: float,
+            periods_per_year: int = PERIODS_PER_YEAR) -> dict[str, Any]:
+    """`significance()`'s output with the DSR recomputed at a trial-Sharpe variance found
+    later (the sensitivity grid's, R102). Unchanged when a stored input is missing."""
+    keys = ("sharpe_period", "n_obs", "skew", "kurtosis", "n_trials")
+    if any(sig.get(k) is None for k in keys):
+        return dict(sig)
+    core = _significance_core(float(sig["sharpe_period"]), int(sig["n_obs"]), float(sig["skew"]),
+                              float(sig["kurtosis"]), int(sig["n_trials"]), float(trial_sharpe_variance),
+                              periods_per_year)
+    return {**sig, **core}
 
 
 # --- the stored table ------------------------------------------------------------------

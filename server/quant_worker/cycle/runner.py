@@ -81,8 +81,9 @@ C3's operational responses the runner owns (fault-injection tested in
 The kill switch and the API's arming (R93-R95) are re-read from `controls`
 before every order: a switch engaged mid-batch sends no further buy and
 cancels the batch's open buys once; a disarmed API (`api_paper_armed`, false
-until the API writes it) builds no broker for the cycle and stops a batch it
-interrupts (`paper_disarmed`). A cycle that stops early with the switch
+until the API writes it, or an `api_armed_at` lease older than five minutes,
+R111) builds no broker for the cycle and stops a batch it interrupts
+(`paper_disarmed`). A cycle that stops early with the switch
 engaged still cancels open buys (`_kill_effects_on_stop`). A `post_close`
 reconciliation break still books the NAVs, stops and pauses of every
 deployment that holds no mismatched symbol (R99).
@@ -158,6 +159,9 @@ UNFILLED_SESSIONS = 3
 FLAGS_MAX_AGE = dt.timedelta(hours=24)
 BROKER_DOWN_REASONS = ("broker_error_streak", "broker_rate_limited", "execution_window_closed")
 # A post-close reconciliation break that leaves the other deployments' books sound (R99).
+# R111: the API armed paper trading but stopped refreshing the lease (stopped, or unable to write).
+_API_LAPSED = ("Paper trading is disarmed: the API's arming lapsed - it has not refreshed it for five minutes "
+               "(stopped, or unable to write to the database)")
 PARTIAL_UPDATE_REASONS = ("reconciliation_mismatch", "unknown_open_order")
 ORDER_SENDING = ("rebalance", "protective", "intraday")
 FORCED_DRY_RUN_KINDS = ("rebalance",)  # exits only reduce risk: never forced dry (Q14)
@@ -355,8 +359,10 @@ class Cycle:
             row = await session.get(QuantControls, 1)
         if row is None:  # fail closed: no row reads as engaged, and the worker never inserts one
             self.ctx.kill_switch, self.ctx.controls_missing, self.ctx.api_paper_armed = True, True, False
+            self.ctx.api_arming_lapsed = False
             return True
-        self.ctx.api_paper_armed = bool(row.api_paper_armed)  # R95: the API may have gone dark since ingest
+        # R95, R111: the API may have gone dark, or stopped refreshing its lease, since ingest.
+        self.ctx.api_paper_armed, self.ctx.api_arming_lapsed = cyctx.api_arming(row, self.now())
         if row.kill_switch_engaged:
             self.ctx.kill_switch, self.ctx.kill_engaged_at = True, row.engaged_at
         return self.ctx.kill_switch
@@ -444,7 +450,7 @@ class Cycle:
 
     async def step_ingest(self) -> StepResult:
         async with self.factory() as session:
-            self.ctx = await cyctx.load_context(session, self.day)
+            self.ctx = await cyctx.load_context(session, self.day, now=self.now())
         if self.ctx.controls_missing:
             self.alert_controls_missing()
         snap = self.ctx.snapshot
@@ -481,11 +487,14 @@ class Cycle:
                 self.ctx.ledger, self.ctx.risk_rows = {}, {}
                 names = [d.name for d in skipped]
                 if not self.ctx.api_paper_armed:
-                    await self.event("paper_disabled", {"deployments": names, "disarmed_by": "api"})
+                    lapsed = self.ctx.api_arming_lapsed
+                    await self.event("paper_disabled", {"deployments": names, "disarmed_by": "api",
+                                                        "lease_lapsed": lapsed})
                     self.alert("worker:paper_disarmed_by_api", "P2", "paper_disabled",
+                               _API_LAPSED if lapsed else
                                "Paper deployments are running but the API has not armed paper trading "
-                               "(QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED, published at its start-up)",
-                               {"cycle_id": self.id, "deployments": names})
+                               "(QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED, refreshed while it runs)",
+                               {"cycle_id": self.id, "deployments": names, "lease_lapsed": lapsed})
                 else:
                     await self.event("paper_disabled", {"deployments": names})
                     self.alert("worker:paper_disabled", "P2", "paper_disabled",
@@ -969,12 +978,18 @@ class Cycle:
             # R93, R95: `controls` again before every order - the owner may have pulled the switch, or the
             # API gone dark, while an earlier order waited out its lookup back-off.
             killed = await self.kill_switch_now()
+            if self.ctx.controls_missing:  # the row itself went away mid-batch: P1, not the API's arming
+                await self._hold_back(held_back)
+                self.alert_controls_missing()
+                return fail("controls_missing")
             if not self.ctx.api_paper_armed:
                 unsent = [o.client_order_id for o in self.planned if o.client_order_id not in journalled]
-                await self.event("paper_disarmed", {"unsent": unsent})
+                lapsed = self.ctx.api_arming_lapsed
+                await self.event("paper_disarmed", {"unsent": unsent, "lease_lapsed": lapsed})
                 self.alert("worker:paper_disarmed_by_api", "P2", "paper_disabled",
+                           _API_LAPSED if lapsed else
                            "The API disarmed paper trading during a batch; the rest of it was not sent",
-                           {"cycle_id": self.id, "unsent": unsent[:20]})
+                           {"cycle_id": self.id, "unsent": unsent[:20], "lease_lapsed": lapsed})
                 await self._hold_back(held_back)
                 return fail("paper_disarmed")
             if killed and order.side == "buy":

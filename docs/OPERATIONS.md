@@ -392,7 +392,8 @@ against production. This job closes that gap:
    `search_path` pinned and not owned by the role. Unlike the Hunter script it
    also proves behaviour, in one transaction it always rolls back: under
    `SET LOCAL ROLE quant_worker` the worker can pause a deployment and engage
-   the kill switch and is refused every other status, a release, a write to the
+   the kill switch and is refused every other status, a release, arming paper
+   trading (even through a temporary column grant), a write to the
    owner's tables, an alert acknowledgement, a risk decision, a `DELETE` and a
    read of `public` or `hunter`; a pre-registration is write-once for the admin
    role too; and two connections racing for the advisory lock as the role get
@@ -2074,7 +2075,10 @@ snapshot (the one it names, else the latest) and reads that snapshot's lake
 version, so a backtest pinned to a snapshot whose version has been pruned (only
 the newest `KEEP_VERSIONS`, five, are kept) is refused with "the data
 snapshot's lake version has been pruned"; so is a version without a
-pre-registration or a max-drawdown limit, and a second holdout. Refusals land
+pre-registration or a max-drawdown limit, a second holdout, and a holdout whose
+window a run in the family has already seen (fewer than 756 unseen sessions:
+"a backtest in this version's family has seen part of the holdout window").
+Refusals land
 in `jobs.error` as a fixed sentence; everything else goes to the worker log.
 Every `single` backtest queues its own `sensitivity_grid`, the lowest-priority
 kind and the longest: before each grid point it checks for a higher-priority
@@ -2147,26 +2151,35 @@ in the worker's file (step 1) **and** in the API's environment (restart
 `fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
 deployment to `paper`. Activation spends a step-up and refuses until the
 readiness list is empty (`docs/API.md`). Write it as `true`: in both files
-`1`, `yes` and `on` read as off. At every start-up the API's `quant-arming`
-task also publishes `QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` to
-`quant.controls.api_paper_armed`, and the worker builds no broker while that
-column is false - it is false until the API on this code has started once, and
-a paper deployment is then skipped each cycle with one P2
-(`worker:paper_disarmed_by_api`). If the write keeps failing the API retries
-for about 19 minutes, then logs `quant_arming_publish_gave_up`; the previous
-value stays in force until the next restart.
+`1`, `yes` and `on` read as off. The API's `quant-arming` task also
+publishes `QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` to
+`quant.controls.api_paper_armed`, with a fresh `api_armed_at`, at start-up and
+every 60 s while it runs. The arming is a lease: the worker counts the API as
+armed only while that column is true and `api_armed_at` is at most five minutes
+behind its own clock and at most 60 s ahead of it (`API_ARMING_LEASE`,
+`API_ARMING_SKEW`), and builds no broker otherwise - it is false until the API on
+this code has started once, and a paper deployment is then skipped each cycle
+with one P2 (`worker:paper_disarmed_by_api`, which says so when the lease lapsed). If
+a write fails the API retries after 5, 15 and 30 s, then every 60 s, never
+giving up (`quant_arming_publish_failed`), and logs `quant_arming_lease_lapsed`
+at error once the failures outlast the five-minute lease.
 
 **Disarming.** To stop paper trading from the API side, set
 `QUANT_PAPER_TRADING_ENABLED` (or `QUANT_ENABLED`) off in the API's environment
-and restart `fastapi.service`. The worker re-reads the column before every
+and restart `fastapi.service` - every API process: each one publishes, so a
+second process still running on the old environment keeps the lease fresh. The worker re-checks the arming before every
 order, so a batch already sending stops at its next order (`events` row
 `paper_disarmed` listing the unsent orders) and the next cycle sends nothing.
-Turning the worker's own flag off needs a worker restart instead. Only a
-restart disarms: **stopping** the API leaves the last published value in force,
-so a worker armed before the stop keeps trading. With the API down, engage the
-kill switch directly in `quant.controls` to stop new buys (sells and protective
-exits still go), or stop `quant-worker.service` to send nothing at all. A
-publisher that gives up raises no owner alert, only the error log line. A paper deployment trades
+A `controls` row that vanishes mid-batch stops it too, as `controls_missing`
+(P1).
+Turning the worker's own flag off needs a worker restart instead. **Stopping**
+every API process, or the API failing to write, also disarms: the lease lapses within
+five minutes and the worker sends nothing more; a quick restart does not
+disarm. The `worker:paper_disarmed_by_api` alert is emailed by the API's alert
+watcher, so with the API down it goes out once the API is back. To stop sooner
+with the API down, engage the kill switch directly in `quant.controls` to stop
+new buys (sells and protective exits still go), or stop `quant-worker.service`
+to send nothing at all. A paper deployment trades
 `exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
 completed month whose tracking error stays in band.
 

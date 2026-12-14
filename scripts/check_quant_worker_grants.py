@@ -414,6 +414,19 @@ async def prove_behaviour(conn, role: str = qg.ROLE) -> list[str]:
             "UPDATE quant.controls SET released_at = now() WHERE id = 1",
             allowed=False, setup=engaged,
         )
+        # R110: the arming columns are the API's - refused by the grant, and by the guard
+        # even with a (rolled-back) grant that would let the statement through.
+        await attempt(
+            "worker arms paper trading",
+            "UPDATE quant.controls SET api_paper_armed = true, api_armed_at = now() WHERE id = 1",
+            allowed=False,
+        )
+        await attempt(
+            "worker arms paper trading through a widened grant",
+            "UPDATE quant.controls SET api_paper_armed = true, api_armed_at = now() WHERE id = 1",
+            allowed=False,
+            setup=(f"GRANT UPDATE (api_paper_armed, api_armed_at) ON quant.controls TO {_ident(role)}",),
+        )
         await attempt(
             "worker engages in the owner's name",
             "UPDATE quant.controls SET kill_switch_engaged = true, engaged_at = now(), engaged_by = 'owner' WHERE id = 1",

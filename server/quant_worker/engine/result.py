@@ -46,7 +46,7 @@ class SimResult:
     gross_returns: np.ndarray  # (T',)
     costs: np.ndarray  # (T',) dollars paid that session
     cost_returns: np.ndarray  # (T',) costs[i] / nav[i-1]
-    cost_breakdown: dict[str, np.ndarray]  # "spread", "impact", "fees" -> (T',) dollars
+    cost_breakdown: dict[str, np.ndarray]  # "spread", "impact", "fees", "borrow" -> (T',) dollars
     weights: np.ndarray  # (T', N) end-of-session weights per panel column
     cash_weight: np.ndarray  # (T',) the safe asset / idle cash
     gross_exposure: np.ndarray  # (T',) Σ|w|

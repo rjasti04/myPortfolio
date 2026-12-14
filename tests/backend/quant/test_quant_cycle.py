@@ -211,10 +211,21 @@ async def state_of(factory, dep_id) -> dict:
         return dict((await session.get(QuantDeployment, dep_id)).state or {})
 
 
+async def refresh_arming(factory, at: dt.datetime) -> None:
+    """What the API's publisher does each minute (R111): an armed row's lease is fresh at `at`."""
+    async with factory() as session:
+        row = await session.get(QuantControls, 1)
+        if row is not None and row.api_paper_armed:
+            row.api_armed_at = at
+            await session.commit()
+
+
 async def run(factory, kind="rebalance", day=DAY, *, broker=None, panel=None, clock=None, dry_run=False,
-              actions=None, broker_factory=None):
+              actions=None, broker_factory=None, refresh=True):
     clock = clock or Clock(REBALANCE_AT if kind == "rebalance" else POST_CLOSE_AT if kind == "post_close"
                            else dt.datetime(2026, 1, 6, 14, 40, tzinfo=dt.timezone.utc))
+    if refresh:
+        await refresh_arming(factory, clock.at)
     return await runner.run_cycle_job(
         {"kind": kind, "session_date": day.isoformat(), "dry_run": dry_run}, cfg=CFG, session_factory=factory,
         code_version="test-1", broker_factory=broker_factory or (lambda: broker),
@@ -897,6 +908,7 @@ async def test_forced_dry_run_builds_the_dry_run_broker(factory, monkeypatch):
 
     monkeypatch.setattr(broker_factory_module, "make_broker", make_broker)
     clock = Clock(REBALANCE_AT)
+    await refresh_arming(factory, clock.at)
     result = await runner.run_cycle_job(
         {"kind": "rebalance", "session_date": DAY.isoformat(), "dry_run": False}, cfg=CFG, session_factory=factory,
         code_version="test-1", panel_loader=loader(PREV), actions_loader=lambda snap, start, end: [],
@@ -1024,9 +1036,94 @@ async def test_api_disarmed_sends_nothing(factory):
     result = await run(factory, broker_factory=lambda: built.append(1) or fake_broker())
     assert built == [] and result["orders_submitted"] == 0 and await rows(factory, QuantOrder) == []
     assert [e.payload for e in await rows(factory, QuantEvent, QuantEvent.kind == "paper_disabled")] == [
-        {"deployments": ["A"], "disarmed_by": "api"}]
+        {"deployments": ["A"], "disarmed_by": "api", "lease_lapsed": False}]
     (alert,) = await rows(factory, QuantAlert, QuantAlert.incident_key == "worker:paper_disarmed_by_api")
     assert alert.severity == "P2"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["fresh", "lapsed", "future", "never"])
+async def test_api_arming_lease(factory, case):
+    """R111: the API's arming counts only within five minutes of `api_armed_at`; a lapsed lease
+    disarms the paper book, and the alert says the lease lapsed."""
+    await snapshot(factory, PREV)
+    await deployment(factory, "A", weights={"SPY": 0.1}, cash=10000)
+    armed_at = {"fresh": REBALANCE_AT - dt.timedelta(minutes=4), "lapsed": REBALANCE_AT - dt.timedelta(minutes=6),
+                "future": REBALANCE_AT + dt.timedelta(minutes=6), "never": None}[case]
+    await set_controls(factory, api_armed_at=armed_at)
+    broker = fake_broker()
+    result = await run(factory, broker=broker, refresh=False)
+    if case == "fresh":
+        assert result["orders_submitted"] == 1 and len(submits(broker)) == 1
+        assert await rows(factory, QuantEvent, QuantEvent.kind == "paper_disabled") == []
+        return
+    assert result["orders_submitted"] == 0 and submits(broker) == []
+    (event,) = await rows(factory, QuantEvent, QuantEvent.kind == "paper_disabled")
+    assert event.payload == {"deployments": ["A"], "disarmed_by": "api", "lease_lapsed": True}
+    (alert,) = await rows(factory, QuantAlert, QuantAlert.incident_key == "worker:paper_disarmed_by_api")
+    assert "lapsed" in alert.title and alert.detail["lease_lapsed"] is True
+
+
+def test_api_arming_reads():
+    """R111: (armed, lapsed) from a controls row - no row, false, NULL time, stale, fresh."""
+    from types import SimpleNamespace
+
+    from server.quant_worker.cycle import context as cyctx
+
+    now = REBALANCE_AT
+    row = lambda armed, at: SimpleNamespace(api_paper_armed=armed, api_armed_at=at)  # noqa: E731
+    assert cyctx.api_arming(None, now) == (False, False)
+    assert cyctx.api_arming(row(False, now), now) == (False, False)
+    assert cyctx.api_arming(row(True, None), now) == (False, True)
+    assert cyctx.api_arming(row(True, now - cyctx.API_ARMING_LEASE), now) == (True, False)
+    assert cyctx.api_arming(row(True, now - cyctx.API_ARMING_LEASE - dt.timedelta(seconds=1)), now) == (False, True)
+    assert cyctx.api_arming(row(True, (now - dt.timedelta(minutes=1)).replace(tzinfo=None)), now) == (True, False)
+    # A lease dated ahead of the worker's clock gets 60 s of slack, not the whole five minutes.
+    assert cyctx.api_arming(row(True, now + cyctx.API_ARMING_SKEW), now) == (True, False)
+    assert cyctx.api_arming(row(True, now + dt.timedelta(minutes=2)), now) == (False, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["stale", "future"])
+async def test_api_lease_lapses_mid_batch(factory, case):
+    """R111: the lease re-read before every order - one gone stale (or moved far ahead) stops the batch."""
+    await snapshot(factory, PREV)
+    await deployment(factory, "A", weights={"SPY": 0.1, "QQQ": 0.1}, cash=10000)
+    shift = dt.timedelta(minutes=-6 if case == "stale" else 6)
+    broker = ControlsAfterFirstSubmit(factory, {"api_armed_at": REBALANCE_AT + shift})
+    result = await run(factory, broker=broker)
+    assert (result["stopped_at"], result["reason"]) == ("submit", "paper_disarmed")
+    assert len(submits(broker)) == 1
+    (event,) = await rows(factory, QuantEvent, QuantEvent.kind == "paper_disarmed")
+    assert len(event.payload["unsent"]) == 1 and event.payload["lease_lapsed"] is True
+    (alert,) = await rows(factory, QuantAlert, QuantAlert.incident_key == "worker:paper_disarmed_by_api")
+    assert "lapsed" in alert.title
+
+
+@pytest.mark.asyncio
+async def test_controls_row_gone_mid_batch(factory):
+    """R111: the `controls` row deleted mid-batch stops it as `controls_missing` (P1), not as the API's arming."""
+    from sqlalchemy import delete
+
+    class RowGone(ControlsAfterFirstSubmit):
+        async def submit_order(self, req):
+            placed = await FakeBroker.submit_order(self, req)
+            if not self.done:
+                self.done = True
+                async with self.factory() as session:
+                    await session.execute(delete(QuantControls))
+                    await session.commit()
+            return placed
+
+    await snapshot(factory, PREV)
+    await deployment(factory, "A", weights={"SPY": 0.1, "QQQ": 0.1}, cash=10000)
+    broker = RowGone(factory, {})
+    result = await run(factory, broker=broker)
+    assert (result["stopped_at"], result["reason"]) == ("submit", "controls_missing")
+    assert len(submits(broker)) == 1
+    (alert,) = await rows(factory, QuantAlert, QuantAlert.incident_key == "worker:controls_missing")
+    assert alert.severity == "P1"
+    assert await rows(factory, QuantAlert, QuantAlert.incident_key == "worker:paper_disarmed_by_api") == []
 
 
 @pytest.mark.asyncio
@@ -1128,6 +1225,7 @@ async def test_caps_hold_at_limit_price(factory, layer):
         cfg = replace(CFG, max_daily_notional=Decimal(1000))
     broker = fake_broker()
     clock = Clock(REBALANCE_AT)
+    await refresh_arming(factory, clock.at)
     result = await runner.run_cycle_job(
         {"kind": "rebalance", "session_date": DAY.isoformat(), "dry_run": False}, cfg=cfg, session_factory=factory,
         code_version="test-1", broker_factory=lambda: broker, panel_loader=loader(PREV),

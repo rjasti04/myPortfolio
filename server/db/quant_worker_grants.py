@@ -24,7 +24,9 @@ no Hunter row, no CREATE anywhere. Inside `quant`:
   rests on (`activation_label`, `activation_backtest_run_id`) are the API's.
 - **`controls`** - SELECT, and UPDATE on the engage columns. A trigger lets
   the kill switch go false -> true and never back; the release columns are
-  not granted at all.
+  not granted at all, and neither are the API's arming columns
+  (`api_paper_armed`, `api_armed_at`), which the trigger refuses as well
+  (revision `a0b1c2d3e4f5`), so a widened grant could not arm the worker.
 - **Append-only** (SELECT + INSERT): `data_snapshots`, `holdout_runs` (one
   run per version, so no re-roll), `target_portfolios`, `order_allocations`,
   `fills`, `fill_allocations`, `kill_stats`, `events`; `risk_events` with a

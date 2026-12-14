@@ -168,7 +168,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   ├── auth/                    # JWT helpers, dependencies, analytics session tokens
 │   ├── middlewares/             # request id, body size, rate limit, server timing
 │   ├── utils/                   # IP resolution, role normalisation, logging config
-│   ├── alembic/                 # Migrations (44 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, head f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`)
+│   ├── alembic/                 # Migrations (45 revisions, single head; c5d6e7f8a9b0 adds the `quant` schema, d6e7f8a9b0c1 adds `quant.instruments`, e8f9a0b1c2d3 adds the superuser `perm_*` columns, f9a0b1c2d3e4 adds `quant.controls.api_paper_armed`/`api_armed_at`, head a0b1c2d3e4f5 stops the `quant_worker` role writing them)
 │   └── requirements*.{in,txt}   # Direct deps (.in) and generated hash-pinned locks (.txt)
 ├── tests/                       # Automated test suites
 │   ├── backend/                 # pytest suites (unit + integration; quant/ for the Quant models, grants, worker guard, jobs, ingest, factors, catalog, templates, engine, costs, metrics, validation, monitor, research, instruments, deployments, the /quant routes, and PR 4's broker, allocation, limits, risk, alerts, cycle, scheduler and fault suites)

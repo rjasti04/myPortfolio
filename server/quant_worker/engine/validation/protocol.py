@@ -9,7 +9,8 @@ Pure computation (no I/O); `engine/research.py` wraps it in jobs.
 2. benchmarks (`benchmarks.py`, R39) - which also supply the equity, 60/40,
    template and four-factor inputs - and `metrics.diagnostics(...)` with the
    cash series, the panel's closes (signal diagnostics), the asset classes and
-   the trial family's N and trial-Sharpe variance (DSR, R29/R30);
+   the trial family's N and trial-Sharpe variance - the family's other Sharpes
+   and this run's own (DSR, R29/R30, R102);
 3. walk-forward (`walkforward.py`), robustness (`robustness.py`, R34) and
    placebos (`placebos.py`, R33) - the last two skipped with `full=False`
    (the `walk_forward` job mode);
@@ -23,9 +24,11 @@ Pure computation (no I/O); `engine/research.py` wraps it in jobs.
 distinct configuration's daily net returns), then `finish_sensitivity`: the
 plateau reading (`sensitivity.evaluate_plateau` with the pre-registered
 plateau thresholds) as `diagnostics["sensitivity"]`, PBO by CSCV over the
-grid's (T × configs) matrix of daily net excess returns as
-`diagnostics["pbo"]` (`PboResult.as_dict()`), the final `gates.evaluate` and
-`gates.verdict`. `run_sensitivity` runs the whole grid in one call.
+grid's (T × configs) matrix of daily net excess returns at the default run
+settings (the cost-multiplier points are a stress, not a trial: R107) as
+`diagnostics["pbo"]` (`PboResult.as_dict()`), the DSR re-deflated from the same
+points' Sharpes when the family left it unknown (R102, `grid_deflation`), the
+final `gates.evaluate` and `gates.verdict`. `run_sensitivity` runs the whole grid in one call.
 
 Work is shared where it can be: every point of a grid runs on the same `Panel`
 object, so the causal arrays the simulator and the templates memoise (marks,
@@ -43,8 +46,9 @@ tests pass a smaller `ProtocolSettings`. Every diagnostics value is plain JSON
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
 import numpy as np
 
@@ -80,12 +84,38 @@ JOB_SETTINGS = ProtocolSettings()
 
 @dataclass(frozen=True)
 class FamilyTrials:
-    """The DSR inputs from the version's trial family (R30; `research.family_trials`)."""
+    """The DSR inputs from the version's trial family (R30; `research.family_trials`).
+
+    `sharpes` are the latest stored Sharpes of the family's *other* distinct config hashes;
+    the run in hand adds its own (`variance_with`, R102). A `trial_sharpe_variance` given
+    directly is used as it is (`variance_source` "declared")."""
 
     n_trials: int = 1
     trial_sharpe_variance: Optional[float] = None
     family_key: Optional[str] = None
     detail: Mapping[str, Any] = field(default_factory=dict)
+    sharpes: tuple[float, ...] = ()
+
+    def variance_with(self, own_sharpe: Optional[float]) -> tuple[Optional[float], Optional[str]]:
+        """(variance of annual Sharpes, its source): "declared", "trials" (ddof 1 over the
+        family's Sharpes and the run's own), or (None, None) below two finite values."""
+        if self.trial_sharpe_variance is not None:
+            return float(self.trial_sharpe_variance), "declared"
+        variance = trial_variance((*self.sharpes, own_sharpe))
+        return (variance, "trials") if variance is not None else (None, None)
+
+
+def trial_variance(sharpes: Iterable[Optional[float]]) -> Optional[float]:
+    """Sample variance (ddof 1) of the finite values; None below two."""
+    values = [float(s) for s in sharpes if s is not None and math.isfinite(float(s))]
+    return float(np.var(values, ddof=1)) if len(values) >= 2 else None
+
+
+def default_setting_keys(configs: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The grid configurations at the default run settings (cost multiplier 1): the
+    parameter neighbourhood, without B3's cost stress (R102's grid variance, R107's PBO)."""
+    return [k for k, entry in configs.items()
+            if float((entry.get("settings") or {}).get("cost_multiplier", 1.0)) == 1.0]
 
 
 @dataclass
@@ -204,14 +234,16 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
 
     result = simulate(panel, config, strategy=strategy)
     cash = benchmarks.cash_returns(panel, result.start, result.end)
+    n_trials = max(1, int(trials.n_trials))
+    variance, source = trials.variance_with(own_sharpe(result, cash))
     bench_section, inputs = benchmarks.benchmarks(panel, result, template=template, params=params,
                                                   members=config.members, cash=cash)
     diag = metrics.diagnostics(
         result, benchmark_returns=inputs["benchmark_returns"], sixty_forty_returns=inputs["sixty_forty_returns"],
         template_benchmark_returns=inputs["template_benchmark_returns"], factor_returns=inputs["factor_returns"],
         cash_returns=cash, prices=panel.close[:result.end + 1], asset_classes=panel.asset_class, template=template,
-        template_family=family, published_sharpe=published_sharpe, n_trials=max(1, int(trials.n_trials)),
-        trial_sharpe_variance=trials.trial_sharpe_variance, bootstrap_paths=settings.bootstrap_paths,
+        template_family=family, published_sharpe=published_sharpe, n_trials=n_trials,
+        trial_sharpe_variance=variance, bootstrap_paths=settings.bootstrap_paths,
         bootstrap_seed=settings.seed, mean_block=settings.mean_block,
     )
     diag["benchmarks"] = bench_section
@@ -224,8 +256,7 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
             subsample_draws=settings.subsample_draws, subsample_fraction=settings.subsample_fraction)
         diag["placebos"] = placebos.placebos(panel, config, result, strategy=strategy, seed=settings.seed,
                                              n_portfolios=settings.random_portfolios, block=settings.placebo_block)
-    diag["trials"] = {"family_key": trials.family_key, "n_trials": max(1, int(trials.n_trials)),
-                      "trial_sharpe_variance": trials.trial_sharpe_variance, **dict(trials.detail)}
+    diag["trials"] = trials_section(trials, n_trials, variance, source)
     diag["thresholds"] = dataclasses.asdict(thresholds)
     diag["review"] = [g.as_dict() for g in gates.review_checks(diag, thresholds)]
     diag = metrics.jsonable(diag)
@@ -234,6 +265,36 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
     return ProtocolResult(result=result, diagnostics=diag, metrics=summary_metrics(result, diag, hash_),
                           weekly_series=weekly_series(result), gate_results=gate_results, thresholds=thresholds,
                           family=family)
+
+
+def own_sharpe(result: SimResult, cash: np.ndarray) -> float:
+    """The run's net excess Sharpe, as `return_risk.sharpe` and the stored `metrics.sharpe` read it."""
+    return metrics.sharpe(np.asarray(result.returns, dtype=float)[1:] - np.asarray(cash, dtype=float)[1:])
+
+
+def trials_section(trials: FamilyTrials, n_trials: int, variance: Optional[float],
+                   source: Optional[str]) -> dict[str, Any]:
+    return {"family_key": trials.family_key, "n_trials": n_trials, "trial_sharpe_variance": variance,
+            "variance_source": source, "family_sharpes": len(trials.sharpes), **dict(trials.detail)}
+
+
+def grid_deflation(diagnostics: Mapping[str, Any], results: Mapping[str, Mapping[str, Any]],
+                   keys: Sequence[str]) -> dict[str, Any]:
+    """R102: a run whose family left the DSR unknown (N > 1, under two Sharpes) takes its
+    trial-Sharpe variance from the grid's default-settings points. Otherwise unchanged."""
+    diag = dict(diagnostics)
+    trials = dict(diag.get("trials") or {})
+    sig = diag.get("significance")
+    if (not isinstance(sig, Mapping) or int(trials.get("n_trials") or 1) <= 1
+            or trials.get("trial_sharpe_variance") is not None):
+        return diag
+    variance = trial_variance(results[k].get("sharpe") for k in keys if k in results)
+    if variance is None:
+        return diag
+    diag["significance"] = metrics.deflate(sig, variance)
+    trials.update({"trial_sharpe_variance": variance, "variance_source": "grid"})
+    diag["trials"] = trials
+    return diag
 
 
 # --- the grid -------------------------------------------------------------------------------------
@@ -267,14 +328,16 @@ def finish_sensitivity(grid: sensitivity.SensitivityGrid, returns_by_key: Mappin
     configs = grid.configs()
     results = {key: point_metrics(returns_by_key[key], cash) for key in configs if key in returns_by_key}
     plateau = metrics.jsonable(sensitivity.evaluate_plateau(grid, results, **thresholds.plateau_kwargs()))
-    keys = [key for key in configs if key in returns_by_key]
+    # R107: PBO and the grid's trial variance over the parameter neighbourhood only; the cost
+    # multiplier is a stress (B3), and its points stay in the heatmap and the plateau.
+    keys = [key for key in default_setting_keys(configs) if key in returns_by_key]
     try:
         matrix = np.column_stack([np.asarray(returns_by_key[k], dtype=float)[1:] - cash[1:] for k in keys])
         pbo_section = metrics.jsonable(pbo.cscv(matrix, n_blocks=settings.pbo_blocks).as_dict())
     except ValueError:
         pbo_section = {"pbo": None, "n_configs": len(keys), "note": "PBO needs at least two configurations and "
                        f"{2 * settings.pbo_blocks} sessions"}
-    diag = dict(diagnostics)
+    diag = grid_deflation(diagnostics, results, keys)
     diag["sensitivity"] = plateau
     diag["pbo"] = pbo_section
     diag = metrics.jsonable(diag)

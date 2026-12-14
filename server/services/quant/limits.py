@@ -15,6 +15,7 @@ shadow deployment holds no capital.
 """
 
 import asyncio
+import time
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
@@ -59,8 +60,13 @@ from server.services.quant.common import dec, invalid, unprocessable, utcnow
 logger = structlog.get_logger(__name__)
 
 ZERO = Decimal("0")
-# Waits between attempts to publish the API's arming (R95); after the last, one error is logged.
-ARMING_RETRY_SECONDS = (5, 15, 30, 60, 120, 300, 600)
+# The API's arming is a lease (R95, R111): rewritten every ARMING_REFRESH_SECONDS while the API
+# runs; the worker honours it for ARMING_LEASE_SECONDS after `api_armed_at`
+# (`quant_worker.cycle.context.API_ARMING_LEASE`, the same five minutes). A failed write is
+# retried after each of ARMING_RETRY_SECONDS, then every ARMING_REFRESH_SECONDS, forever.
+ARMING_REFRESH_SECONDS = 60
+ARMING_RETRY_SECONDS = (5, 15, 30)
+ARMING_LEASE_SECONDS = 300
 # Also a readiness code: raising a committed deployment's capital past the cap is refused alike.
 CAPITAL_UNAVAILABLE = "capital_unavailable"
 RISK_FIELDS = tuple(policy.THRESHOLD_DEFAULTS)
@@ -150,7 +156,8 @@ def api_armed() -> bool:
 
 
 async def publish_arming(db: AsyncSession) -> Optional[bool]:
-    """Write `api_paper_armed` onto the controls row for the worker to read (R95).
+    """Write `api_paper_armed` and a fresh `api_armed_at` onto the controls row for the worker
+    to read (R95; the lease the worker honours, R111).
 
     Written whether or not `QUANT_ENABLED` is set: going dark is what disarms the
     worker. Returns the value written, or None when there is no row (the worker
@@ -162,28 +169,38 @@ async def publish_arming(db: AsyncSession) -> Optional[bool]:
     return armed if result.rowcount else None
 
 
-async def run_arming_publisher(*, session_factory=None, retry=ARMING_RETRY_SECONDS, sleep=asyncio.sleep) -> None:
-    """One write at start-up, retried with back-off until it lands (lifespan, outside TESTING).
+async def run_arming_publisher(*, session_factory=None, refresh: float = ARMING_REFRESH_SECONDS,
+                               retry=ARMING_RETRY_SECONDS, lease: float = ARMING_LEASE_SECONDS,
+                               sleep=asyncio.sleep, clock=time.monotonic) -> None:
+    """Keep the arming lease fresh for as long as the API runs (lifespan, outside TESTING; R111).
 
-    A failure leaves the previous value in place - which the worker keeps obeying - so it
-    is retried rather than dropped, and logged by type only (no URL, no SQL)."""
+    Never gives up: a failed write is retried (5, 15, 30 s, then every `refresh`), logged by
+    type only (no URL, no SQL), and once failures outlast the lease `quant_arming_lease_lapsed`
+    is logged at error - the worker has disarmed by then, and raises the owner's alert itself.
+    A stopped API stops refreshing, so the worker disarms within the lease."""
     from server.db.database import AsyncSessionLocal
 
     factory = session_factory or AsyncSessionLocal
-    waits = (0, *retry)
+    failures, lapsed, last_value = 0, False, object()
+    last_ok = clock()
     try:
-        for attempt, wait in enumerate(waits, start=1):
-            if wait:
-                await sleep(wait)
+        while True:
             try:
                 async with factory() as db:
                     armed = await publish_arming(db)
-            except Exception as exc:  # noqa: BLE001 - retried; the last failure is reported below
-                logger.warning("quant_arming_publish_failed", attempt=attempt, error=type(exc).__name__)
-                continue
-            logger.info("quant_arming_published", armed=armed)
-            return
-        logger.error("quant_arming_publish_gave_up", attempts=len(waits))
+            except Exception as exc:  # noqa: BLE001 - retried forever; the lapse is reported below
+                failures += 1
+                logger.warning("quant_arming_publish_failed", attempt=failures, error=type(exc).__name__)
+                if not lapsed and clock() - last_ok >= lease:
+                    lapsed = True
+                    logger.error("quant_arming_lease_lapsed", failures=failures)
+                wait = retry[failures - 1] if failures <= len(retry) else refresh
+            else:
+                if failures or armed != last_value:
+                    logger.info("quant_arming_published", armed=armed, after_failures=failures)
+                failures, lapsed, last_value, last_ok = 0, False, armed, clock()
+                wait = refresh
+            await sleep(wait)
     except asyncio.CancelledError:
         logger.info("quant_arming_publisher_cancelled")
         raise
