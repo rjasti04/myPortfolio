@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Mapping, MutableMapping, Optional
 
-from server.config.env import normalise_database_url
+from server.config.env import flag_value, normalise_database_url
 
 # The variables the worker reads (R4). The isolation test holds this list.
 READS = (
@@ -87,7 +87,7 @@ def _int(environ: Mapping[str, str], name: str, default: int, minimum: int = 1) 
 
 
 def _flag(environ: Mapping[str, str], name: str) -> bool:
-    return (_text(environ, name) or "").lower() in ("1", "true", "yes", "on")
+    return flag_value(environ.get(name))  # the API's own reading (R101): only `true` is on
 
 
 def _clock_time(environ: Mapping[str, str], name: str, default: time) -> time:

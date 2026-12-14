@@ -540,3 +540,23 @@ async def test_a_lost_lock_stops_the_worker(setup_db):
         assert lock.calls == ["acquire", "alive", "release"]
     finally:
         await _clean(factory)
+
+
+@pytest.mark.parametrize("value, on", [
+    ("true", True), ("TRUE", True), (" True ", True),
+    ("1", False), ("yes", False), ("on", False), ("false", False), ("", False), (None, False),
+])
+def test_flag_parser_is_shared(monkeypatch, value, on):
+    """R101: the API and the worker read QUANT_PAPER_TRADING_ENABLED with one parser, so they cannot disagree."""
+    from server.config import settings
+    from server.config.env import flag_value
+
+    assert flag_value(value) is on
+    environ = {"QUANT_DATABASE_URL": "postgresql+asyncpg://quant_worker@localhost/app"}
+    if value is not None:
+        environ["QUANT_PAPER_TRADING_ENABLED"] = value
+        monkeypatch.setenv("QUANT_PAPER_TRADING_ENABLED", value)
+    else:
+        monkeypatch.delenv("QUANT_PAPER_TRADING_ENABLED", raising=False)
+    assert config.load(environ).paper_trading_enabled is on
+    assert settings._env_flag("QUANT_PAPER_TRADING_ENABLED") is on

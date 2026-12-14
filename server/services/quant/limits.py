@@ -14,11 +14,14 @@ or paused (`status = 'paper'`, or `'paused'` with `mode = 'paper'`). A paused
 shadow deployment holds no capital.
 """
 
+import asyncio
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
+import structlog
+
 from fastapi import Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.models.quant import (
@@ -53,7 +56,11 @@ from server.services.hunter.step_up import spend_step_up
 from server.services.quant import common
 from server.services.quant.common import dec, invalid, unprocessable, utcnow
 
+logger = structlog.get_logger(__name__)
+
 ZERO = Decimal("0")
+# Waits between attempts to publish the API's arming (R95); after the last, one error is logged.
+ARMING_RETRY_SECONDS = (5, 15, 30, 60, 120, 300, 600)
 # Also a readiness code: raising a committed deployment's capital past the cap is refused alike.
 CAPITAL_UNAVAILABLE = "capital_unavailable"
 RISK_FIELDS = tuple(policy.THRESHOLD_DEFAULTS)
@@ -135,6 +142,51 @@ async def _get(db: AsyncSession, model, key, *, lock: bool = False):
 
 async def controls_row(db: AsyncSession, *, lock: bool = False) -> Optional[QuantControls]:
     return await _get(db, QuantControls, 1, lock=lock)
+
+
+def api_armed() -> bool:
+    """The API's half of the paper-trading gate (R95): the surface is on and paper trading is armed."""
+    return common.quant_enabled() and common.paper_trading_enabled()
+
+
+async def publish_arming(db: AsyncSession) -> Optional[bool]:
+    """Write `api_paper_armed` onto the controls row for the worker to read (R95).
+
+    Written whether or not `QUANT_ENABLED` is set: going dark is what disarms the
+    worker. Returns the value written, or None when there is no row (the worker
+    already reads a missing row as the kill switch engaged)."""
+    armed = api_armed()
+    result = await db.execute(update(QuantControls).where(QuantControls.id == 1)
+                              .values(api_paper_armed=armed, api_armed_at=utcnow()))
+    await db.commit()
+    return armed if result.rowcount else None
+
+
+async def run_arming_publisher(*, session_factory=None, retry=ARMING_RETRY_SECONDS, sleep=asyncio.sleep) -> None:
+    """One write at start-up, retried with back-off until it lands (lifespan, outside TESTING).
+
+    A failure leaves the previous value in place - which the worker keeps obeying - so it
+    is retried rather than dropped, and logged by type only (no URL, no SQL)."""
+    from server.db.database import AsyncSessionLocal
+
+    factory = session_factory or AsyncSessionLocal
+    waits = (0, *retry)
+    try:
+        for attempt, wait in enumerate(waits, start=1):
+            if wait:
+                await sleep(wait)
+            try:
+                async with factory() as db:
+                    armed = await publish_arming(db)
+            except Exception as exc:  # noqa: BLE001 - retried; the last failure is reported below
+                logger.warning("quant_arming_publish_failed", attempt=attempt, error=type(exc).__name__)
+                continue
+            logger.info("quant_arming_published", armed=armed)
+            return
+        logger.error("quant_arming_publish_gave_up", attempts=len(waits))
+    except asyncio.CancelledError:
+        logger.info("quant_arming_publisher_cancelled")
+        raise
 
 
 async def global_row(db: AsyncSession, *, lock: bool = False) -> Optional[QuantGlobalLimits]:

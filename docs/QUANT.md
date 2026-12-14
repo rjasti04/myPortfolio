@@ -650,7 +650,9 @@ what the backtest measured.
    research-access superuser gets 403 and the page does not offer it.
 2. **`POST …/activate`** (always needs a step-up) moves the deployment to
    paper. It also needs:
-   - `QUANT_PAPER_TRADING_ENABLED` on for both the API and the worker;
+   - `QUANT_PAPER_TRADING_ENABLED` set to `true` for both the API and the
+     worker (the API publishes its value to the worker at start-up, so
+     turning it off and restarting the API stops the worker sending orders);
    - the kill switch released;
    - a finished verdict;
    - dollar and global limits set;

@@ -2146,7 +2146,27 @@ a broker client; a paper deployment is then skipped each cycle with one P2
 in the worker's file (step 1) **and** in the API's environment (restart
 `fastapi.service`), which lets `POST /quant/deployments/{id}/activate` move a
 deployment to `paper`. Activation spends a step-up and refuses until the
-readiness list is empty (`docs/API.md`). A paper deployment trades
+readiness list is empty (`docs/API.md`). Write it as `true`: in both files
+`1`, `yes` and `on` read as off. At every start-up the API's `quant-arming`
+task also publishes `QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` to
+`quant.controls.api_paper_armed`, and the worker builds no broker while that
+column is false - it is false until the API on this code has started once, and
+a paper deployment is then skipped each cycle with one P2
+(`worker:paper_disarmed_by_api`). If the write keeps failing the API retries
+for about 19 minutes, then logs `quant_arming_publish_gave_up`; the previous
+value stays in force until the next restart.
+
+**Disarming.** To stop paper trading from the API side, set
+`QUANT_PAPER_TRADING_ENABLED` (or `QUANT_ENABLED`) off in the API's environment
+and restart `fastapi.service`. The worker re-reads the column before every
+order, so a batch already sending stops at its next order (`events` row
+`paper_disarmed` listing the unsent orders) and the next cycle sends nothing.
+Turning the worker's own flag off needs a worker restart instead. Only a
+restart disarms: **stopping** the API leaves the last published value in force,
+so a worker armed before the stop keeps trading. With the API down, engage the
+kill switch directly in `quant.controls` to stop new buys (sells and protective
+exits still go), or stop `quant-worker.service` to send nothing at all. A
+publisher that gives up raises no owner alert, only the error log line. A paper deployment trades
 `exposure × state.ramp.fraction`, starting at 25% and rising 25 points per
 completed month whose tracking error stays in band.
 
@@ -2212,7 +2232,11 @@ this; it is the operator's rule. Every cycle stamps its `code_version` on the
 **The kill switch.** `/quant.html`'s Overview, or `POST /api/quant/kill-switch`.
 Engaging is free and never needs step-up; releasing does. Engaged, every cycle
 drops new buys and internal crosses, cancels open buy orders, and still sends
-sells and protective exits. The worker engages it on its own (intraday −7%, a
+sells and protective exits. The worker re-reads the switch before every order,
+so one engaged mid-batch holds back the batch's remaining buys (one
+`kill_switch` blocked risk event) and cancels the buys it already sent; an
+order-sending cycle that stops early at any step still cancels open buys. That
+cancel needs only the worker's flag and keys, not the API's arming. The worker engages it on its own (intraday −7%, a
 −25% drawdown, a cash gap over 0.5% of equity) but never releases it, and
 **nothing ever liquidates automatically** - the switch included.
 
@@ -2222,7 +2246,11 @@ quant-worker`, so no cycle runs meanwhile) and close the positions from
 Alpaca's own paper dashboard. The next `post_close` will find the ledger and
 the broker disagreeing, pause the deployments holding the closed symbols
 (`reconciliation_mismatch`), freeze those symbols and raise a P1; stop or
-re-shadow those deployments on the page before trading again.
+re-shadow those deployments on the page before trading again. Every other
+deployment still gets that session's NAV row, stops and pause triggers (an
+`events` row `partial_update` names the ones left out); no account row and no
+re-allocation proposal is written for the session, and the cycle still stops
+at `reconcile`.
 
 **Alerts.** The worker writes `quant.alerts`; the API's `quant-alert-watcher`
 (running while `QUANT_ENABLED`) emails them to `ADMIN_EMAIL`. Acknowledge them

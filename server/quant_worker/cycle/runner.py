@@ -78,6 +78,15 @@ C3's operational responses the runner owns (fault-injection tested in
   unfilled `UNFILLED_SESSIONS` sessions running;
 - env ceilings that bound a batch: P3.
 
+The kill switch and the API's arming (R93-R95) are re-read from `controls`
+before every order: a switch engaged mid-batch sends no further buy and
+cancels the batch's open buys once; a disarmed API (`api_paper_armed`, false
+until the API writes it) builds no broker for the cycle and stops a batch it
+interrupts (`paper_disarmed`). A cycle that stops early with the switch
+engaged still cancels open buys (`_kill_effects_on_stop`). A `post_close`
+reconciliation break still books the NAVs, stops and pauses of every
+deployment that holds no mismatched symbol (R99).
+
 `post_close` also proposes capital re-allocations (`allocation.propose`, R61)
 and refreshes Alpaca's tradable / fractionable flags on `instruments`
 (`broker.assets.refresh_alpaca_flags`) for the paper book's tickers and held
@@ -101,6 +110,7 @@ from typing import Any, Callable, Mapping, Optional
 
 import numpy as np
 from sqlalchemy import and_, func, insert, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from server.models.quant import (
     QuantControls,
@@ -147,6 +157,8 @@ EXECUTION_CUTOFF = dt.timedelta(minutes=2)
 UNFILLED_SESSIONS = 3
 FLAGS_MAX_AGE = dt.timedelta(hours=24)
 BROKER_DOWN_REASONS = ("broker_error_streak", "broker_rate_limited", "execution_window_closed")
+# A post-close reconciliation break that leaves the other deployments' books sound (R99).
+PARTIAL_UPDATE_REASONS = ("reconciliation_mismatch", "unknown_open_order")
 ORDER_SENDING = ("rebalance", "protective", "intraday")
 FORCED_DRY_RUN_KINDS = ("rebalance",)  # exits only reduce risk: never forced dry (Q14)
 DRY_RUN_EVENT = "cycle_dry_run"
@@ -239,6 +251,10 @@ class Cycle:
         self.stopped_at: Optional[str] = None
         self.reason: Optional[str] = None
         self._controls_alerted = False
+        self._kill_effects_done = False
+        self.reconcile_cash_reason: Optional[str] = None
+        self.nav_excluded: set = set()  # deployments a reconciliation break left out of the update (R99)
+        self.partial_update = False
 
     # --- helpers the step modules call ---------------------------------------------------------------------------
 
@@ -338,10 +354,31 @@ class Cycle:
         async with self.factory() as session:
             row = await session.get(QuantControls, 1)
         if row is None:  # fail closed: no row reads as engaged, and the worker never inserts one
-            self.ctx.kill_switch, self.ctx.controls_missing = True, True
-        elif row.kill_switch_engaged:
+            self.ctx.kill_switch, self.ctx.controls_missing, self.ctx.api_paper_armed = True, True, False
+            return True
+        self.ctx.api_paper_armed = bool(row.api_paper_armed)  # R95: the API may have gone dark since ingest
+        if row.kill_switch_engaged:
             self.ctx.kill_switch, self.ctx.kill_engaged_at = True, row.engaged_at
         return self.ctx.kill_switch
+
+    async def _kill_effects_on_stop(self) -> None:
+        """R94: a cycle that stops early still cancels open buys while the kill switch is engaged.
+
+        Needs only the worker's own arming: a cancel removes risk, so neither a disarmed API
+        nor a missing `controls` row (which reads as engaged) holds it back. Once per cycle."""
+        if self._kill_effects_done or self.dry_run or self.ctx is None or self.family not in ORDER_SENDING:
+            return
+        self._kill_effects_done = True
+        try:
+            if not await self.kill_switch_now():
+                return
+            if self.broker is None:
+                self.broker = self.broker_factory()
+                if self.broker is None:
+                    return
+            await execution.kill_switch_effects(self)
+        except (CycleStop, BrokerError, SQLAlchemyError) as exc:  # the stop's own bookkeeping still runs
+            logger.warning("quant_cycle_kill_effects_failed error=%s", type(exc).__name__)
 
     def alert_controls_missing(self) -> None:
         """P1 once per cycle: the `controls` row is gone, so the kill switch reads as engaged."""
@@ -371,6 +408,7 @@ class Cycle:
                 await self.flush_alerts()
                 if not result.ok:
                     self.stopped_at, self.reason = name, result.reason
+                    await self._kill_effects_on_stop()
                     if self.family == "rebalance" and self._broker_down(result.reason):
                         self.alert(f"worker:broker_down:{self.day.isoformat()}", "P1", "broker_down",
                                    "The broker could not take the rebalance before the close; the day is skipped",
@@ -434,16 +472,25 @@ class Cycle:
         if not self.ctx.deployments:
             return OK
         if broker_factory_module.needs_broker(self.ctx.deployments):
-            broker = self.broker_factory()
+            # R95: no broker at all unless the API has published its arming as well.
+            broker = self.broker_factory() if self.ctx.api_paper_armed else None
             if broker is None:
                 skipped = [d for d in self.ctx.deployments if d.in_paper_book]
                 self.paper_disabled = True
                 self.ctx.deployments = [d for d in self.ctx.deployments if not d.in_paper_book]
                 self.ctx.ledger, self.ctx.risk_rows = {}, {}
-                await self.event("paper_disabled", {"deployments": [d.name for d in skipped]})
-                self.alert("worker:paper_disabled", "P2", "paper_disabled",
-                           "Paper deployments are running but paper trading is not armed in the worker",
-                           {"cycle_id": self.id, "deployments": [d.name for d in skipped]})
+                names = [d.name for d in skipped]
+                if not self.ctx.api_paper_armed:
+                    await self.event("paper_disabled", {"deployments": names, "disarmed_by": "api"})
+                    self.alert("worker:paper_disarmed_by_api", "P2", "paper_disabled",
+                               "Paper deployments are running but the API has not armed paper trading "
+                               "(QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED, published at its start-up)",
+                               {"cycle_id": self.id, "deployments": names})
+                else:
+                    await self.event("paper_disabled", {"deployments": names})
+                    self.alert("worker:paper_disabled", "P2", "paper_disabled",
+                               "Paper deployments are running but paper trading is not armed in the worker",
+                               {"cycle_id": self.id, "deployments": names})
             else:
                 self.broker = broker
                 await self._broker_startup()
@@ -543,7 +590,7 @@ class Cycle:
         acct_history = await nav.account_history(self)
         matrix = nav.returns_matrix([self.histories.get(d.id, []) for d in trading])
         inputs = nav.account_inputs(equity, acct_history, equity / last - 1.0 if last > 0 else None, matrix,
-                                    len(trading))
+                                    len(trading), peak=await nav.account_peak(self))
         prior = (acct_history[-1][3].get("account_state") if acct_history else None) or {}
         action = account_rules.account_actions(inputs, self.limit_table(), prior)
         if action.kill:
@@ -883,6 +930,7 @@ class Cycle:
             return OK
         cancelled: list[str] = []
         if await self.kill_switch_now():
+            self._kill_effects_done = True
             cancelled = await execution.kill_switch_effects(self)
         if self.dry_run:
             # A rebalance writes it even with nothing to send: it reached the broker, which is what
@@ -910,6 +958,7 @@ class Cycle:
             journalled = set((await session.execute(select(QuantOrder.client_order_id).where(
                 QuantOrder.client_order_id.in_([o.client_order_id for o in self.planned])))).scalars())
         buying_power: Optional[Decimal] = None
+        held_back: set[str] = set()
         for order in self.planned:
             if order.client_order_id in journalled:
                 continue  # a resumed cycle: looked up at ingest, never re-sent
@@ -917,6 +966,23 @@ class Cycle:
                 await self.event("execution_window_closed", {"unsent": [o.client_order_id for o in self.planned
                                                                         if o.client_order_id not in journalled]})
                 return fail("execution_window_closed")
+            # R93, R95: `controls` again before every order - the owner may have pulled the switch, or the
+            # API gone dark, while an earlier order waited out its lookup back-off.
+            killed = await self.kill_switch_now()
+            if not self.ctx.api_paper_armed:
+                unsent = [o.client_order_id for o in self.planned if o.client_order_id not in journalled]
+                await self.event("paper_disarmed", {"unsent": unsent})
+                self.alert("worker:paper_disarmed_by_api", "P2", "paper_disabled",
+                           "The API disarmed paper trading during a batch; the rest of it was not sent",
+                           {"cycle_id": self.id, "unsent": unsent[:20]})
+                await self._hold_back(held_back)
+                return fail("paper_disarmed")
+            if killed and order.side == "buy":
+                if not self._kill_effects_done:
+                    self._kill_effects_done = True
+                    await execution.kill_switch_effects(self)  # the buys this batch already sent
+                held_back.add(order.client_order_id)
+                continue
             if order.side == "buy" and buying_power is not None:
                 order = await self._fit_buying_power(order, buying_power)
                 if order is None:
@@ -927,7 +993,14 @@ class Cycle:
             journalled.add(order.client_order_id)
             if status == "rejected" and self.last_reject == "buying_power" and buying_power is None:
                 buying_power = ctxdec((await call(self, "account")).buying_power)
+        await self._hold_back(held_back)
         return OK
+
+    async def _hold_back(self, held_back: set[str]) -> None:
+        """The buys a mid-batch kill switch kept back, as one `kill_switch` blocked risk event (R93)."""
+        if held_back:
+            await self._blocked(self.planned, [o for o in self.planned if o.client_order_id not in held_back],
+                                "kill_switch")
 
     def _past_cutoff(self) -> bool:
         """C3: a rebalance sends nothing at or after close − `EXECUTION_CUTOFF`."""
@@ -1165,7 +1238,19 @@ class Cycle:
         self.positions = await call(self, "positions")
         if reason in (None, "cash_mismatch"):
             return OK  # a small cash gap is a P1, not a reason to skip the day's NAVs
+        if reason in PARTIAL_UPDATE_REASONS and self.reconcile_cash_reason in (None, "cash_mismatch"):
+            await self._update_unaffected()
         return fail(reason)
+
+    async def _update_unaffected(self) -> None:
+        """R99: the break's deployments are paused and frozen; every other one still gets its NAV row,
+        stops and pause triggers. The cycle still stops at `reconcile`."""
+        self.partial_update = True
+        try:
+            await self.step_update()
+        except (CycleStop, BrokerError, SQLAlchemyError) as exc:
+            logger.warning("quant_cycle_partial_update_failed error=%s", type(exc).__name__)
+        await self.event("partial_update", {"excluded": sorted(str(d) for d in self.nav_excluded)})
 
     # --- update --------------------------------------------------------------------------------------------------
 
@@ -1187,7 +1272,7 @@ class Cycle:
             await nav.update_step(self)
             for dep, reason in self.deferred_pauses:
                 await self.pause(dep, reason)
-            if self.broker is not None and self.ctx.paper_book:
+            if self.broker is not None and self.ctx.paper_book and not self.partial_update:
                 await allocation.propose(self)
         return OK
 

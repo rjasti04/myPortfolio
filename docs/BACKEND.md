@@ -60,9 +60,9 @@ Two conventions are worth internalising:
 
 ## `main.py`
 
-202 lines. Constructs the app, the middleware stack and the lifespan.
+215 lines. Constructs the app, the middleware stack and the lifespan.
 
-**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules eight
+**Startup/shutdown** — unless `TESTING=true`, `lifespan` schedules nine
 background tasks and up to four more:
 
 | Task | Function | Starts |
@@ -75,6 +75,7 @@ background tasks and up to four more:
 | `hunter-discovery` | `discovery.run_discovery` | Always: board polling has no switch of its own |
 | `hunter-autopilot` | `autopilot.run_autopilot` | Only when `HUNTER_WORKER_ENABLED` is true |
 | `hunter-broker` | `broker.serve` | Only when `HUNTER_BROKER_SOCKET` is set |
+| `quant-arming` | `quant.limits.run_arming_publisher` | Always, dark or not: writes `quant.controls.api_paper_armed = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` once, the API's half of the paper-trading gate the worker reads before every cycle and order; retries after 5, 15, 30, 60, 120, 300 and 600 s, then logs `quant_arming_publish_gave_up` and exits ([`quant/`](#quant-package)) |
 | `quant-alert-watcher` | `quant.alerts.run_alert_watcher` | Only when `QUANT_ENABLED` is true: emails the Quant worker's alerts and raises its own when the worker's heartbeat stops during market hours ([`quant/`](#quant-package)) |
 | `log-trimmer` | `log_service.run_log_trimmer` | Unless `LOGS_REDIS_URL=off`: keeps the newest `LOGS_MAX_ENTRIES` of `logs:list`, since Vector cannot trim |
 
@@ -969,7 +970,7 @@ only.
 | `instruments_catalog.py` | The curated facts the lake lacks: `LEVERAGED_INVERSE` and the cash-like list, and `ASSET_CLASS_BY_TICKER` for the presets' members and common ETFs. **Not exhaustive** - the lake has no fund name; an addition is a reviewed code change |
 | `tickers.py` | Ticker search and the §8 rules against `quant.instruments` (refuse, warn, per-list), symbol resolution (the listed permaticker, else the latest delisted), and the asset-class decision (the owner's override wins; a stock is `equity`; an unknown fund is assumed `equity` with a warning; a curated cash-like fund stays refused for trend templates whatever class it is given) |
 | `deployments.py` | Create, edit and version (A8: version n+1 only when the canonical `config_hash` or `offline_trials` changed; `config_hash` is `registry.config_hash`, the worker's own), pre-register, `stage` (A6: `backtested` is derived), `readiness()` in the contract's order, and the lifecycle - shadow, activate (stores `activation_label` and `activation_backtest_run_id`, writes `state.ramp = policy.ramp_initial(today)` at the first paper activation), pause, stop (`state.stop`; liquidate-now spends a step-up). The API owns `state.ramp` and `state.stop`; the worker merges its own keys |
-| `limits.py` | Per-deployment dollar limits and risk thresholds, global limits, portfolio limits (the C2 values are ceilings, A10), budgets and the kill switch. Each write compares the request with the stored row - or the §10 defaults and the C2 table - as exact Decimals and calls `spend_step_up` only when something moves toward more risk, after validation and before the write. "Committed capital" is the paper book: `paper`, or `paused` with `mode = paper` |
+| `limits.py` | Per-deployment dollar limits and risk thresholds, global limits, portfolio limits (the C2 values are ceilings, A10), budgets and the kill switch. Each write compares the request with the stored row - or the §10 defaults and the C2 table - as exact Decimals and calls `spend_step_up` only when something moves toward more risk, after validation and before the write. "Committed capital" is the paper book: `paper`, or `paused` with `mode = paper`. Also the API's arming (R95): `api_armed()` is `quant_enabled() and paper_trading_enabled()`, `publish_arming()` writes it to `controls.api_paper_armed` / `api_armed_at` (dark or not - going dark disarms the worker), and `run_arming_publisher()` is the `quant-arming` lifespan task that calls it once with back-off |
 | `research.py` | Queues `backtest` jobs with exactly the payload the worker's `parse_backtest` accepts, one active job per dedupe key (`backtest:<mode>:<version>`, `backtest:combined:<sha256[:32] of the sorted ids>`, `holdout:<version>`); the holdout; run and job reads, passed through as the worker stored them (a job error cut to 500 characters); `ready_run()`, the succeeded run of the version's exact hash on a passed snapshot |
 | `monitoring.py` | Bounded reads of what the worker writes - overview, exposure, orders, fills, NAV (756 sessions), risk events, data health (the newest 20 snapshots, the instrument count and as-of date, the heartbeat) - and the alert inbox with its acknowledgement. The ledgers fill as the worker's trading cycle runs: shadow deployments write NAV rows only, paper deployments also orders, fills and sub-ledger positions |
 | `alerts.py` | The alert watcher (R72), a lifespan task (`quant-alert-watcher`) started only when `QUANT_ENABLED`; the worker has no SMTP credential. Every `WATCH_INTERVAL_SECONDS` (60), each step in its own session closed before any mail goes out: (1) during NYSE regular hours (09:30-16:00 New York on a `data/calendar` session day) a newest `worker_heartbeats.beat_at` older than 2 minutes, or none, opens or bumps the `api:heartbeat` P1 (`source = 'api'`, the same open-incident upsert as `db.raise_alert`); (2) every unacknowledged P1 is emailed at once and again every 30 minutes until acknowledged; (3) every unacknowledged P2 never emailed, once; (4) after 18:00 New York, one P3 digest per New York date - the latest account NAV (equity, day return, drawdown), the day's order and fill counts, the open allocation proposals and up to 50 un-emailed P3 alerts - de-duplicated by an `events` row `alert_digest_sent`; a day with nothing to report sends nothing. At most `MAX_EMAILS_PER_TICK` (20) sends a tick, P1 first; each send's bookkeeping (`last_emailed_at`, `email_count`) is its own commit, so a crash re-sends at most one message, and a failed send changes nothing. A mail carries severity, title, kind, counts and times - never `detail`, a credential or a broker account id. Single instance (ADR-012): two watchers would each email the same incident |
@@ -1178,6 +1179,9 @@ and the `quant-alert-watcher` lifespan task only while on) and
 `QUANT_PAPER_TRADING_ENABLED` (the `paper_trading_disabled` readiness code)
 from `config/settings.py`; the worker reads its own copy of the paper flag
 before it builds a broker client (CB12), so arming paper trading takes both.
+The API's copy also reaches the worker through `quant.controls.api_paper_armed`,
+which the `quant-arming` lifespan task writes at every start-up. Both copies
+parse through `server.config.env.flag_value` (only `true` is on).
 
 What it may import is fixed: the standard library, SQLAlchemy, asyncpg, httpx,
 Polars, DuckDB, NumPy, Pydantic (the templates' parameter schemas),
@@ -1295,15 +1299,30 @@ host → data freshness → kill switch (a filter: buys and crosses dropped, sel
 and exits kept) → price collar → CB3 (50 orders a cycle, 200 a day, a cycle's
 notional ≤ account equity; a batch over any is stopped whole) → the
 reconciliation gate → the broker clock (drift > 2 s, or a closed market, stops
-the batch; R73). A shadow-only cycle never calls the broker factory; paper
+the batch; R73). The dollar layers hold at the limit price: the deployment
+layer clips on close × 1.05 for a buy (the close for a sell), the global and
+env layers on each netted order's `qty × limit_price` (R96). A shadow-only cycle never calls the broker factory; paper
 deployments with no broker (the flag off or no keys) are skipped with one P2
-(`worker:paper_disabled`). A dry run journals nothing and sends nothing: the
+(`worker:paper_disabled`), and with the API's `controls.api_paper_armed` false
+no broker is built either (an `events` row `paper_disabled` with
+`disarmed_by: "api"`, P2 `worker:paper_disarmed_by_api`). `submit` re-reads
+`controls` before every order: disarmed, the batch stops (`paper_disarmed`);
+the kill switch engaged, no further buy goes out, the batch's open buys are
+cancelled once and the held-back buys are one `kill_switch` blocked risk
+event (R93, R95). An order-sending, non-dry cycle that stops at any step with
+the switch engaged still cancels open buys (`_kill_effects_on_stop`, R94),
+building the broker if it had not and needing only the worker's flag and keys. A dry run journals nothing and sends nothing: the
 would-be orders, crosses and cancels go into one `events` row `cycle_dry_run`.
 The first rebalance after every activation is forced dry (`cycle_dry_run_forced`,
 and `dry_run_forced` in the job result) until a rebalance dry run that reached
 the broker is newer than the paper book's latest `activated_at`; exits never
 are. A missing `controls` row reads as the kill switch engaged, raises the P1
-`worker:controls_missing` and stops an order-sending batch. Each Appendix C3 failure mode has a fixed response and alert, raised between
+`worker:controls_missing` and stops an order-sending batch. A `post_close`
+whose reconciliation finds only a quantity mismatch or an unknown open order
+(no cash gap) still runs the update for every deployment holding no
+mismatched symbol, writes no account row when any was left out, proposes no
+re-allocation, records a `partial_update` event and stops at `reconcile`
+(R99). Each Appendix C3 failure mode has a fixed response and alert, raised between
 steps so no alert waits on a step's transaction.
 
 | Module | Holds |
@@ -1317,7 +1336,7 @@ steps so no alert waits on a step's transaction.
 | `execution.py` | Journal-before-submit (R67: the `orders` row and its `order_allocations` committed before `submit_order`), the unknown-outcome lookup (Q6, R68: `submit_unknown`, then `order_by_client_id` backing off 1 … 120 s; still unknown → symbol frozen, P1, never resent), the open-order match (CB4), the kill switch's effects (R66) and the broker-error breaker (CB7: three errors in 10 minutes or any 429 stop the cycle with a P2; a 401/403 stops all trading with a P1) |
 | `ledger.py` | The paper sub-ledgers (Q7): `book_broker_fill` (deduplicated on `broker_fill_id`, split by `netting.allocate_fill`, one transaction), `book_cross` (an `internal_cross` fill at the official close) and `apply_delta`, which keeps `virtual_positions`, `position_risk_state` and the sub-ledger cash in step. Never touches `engine/costs.py` (R75) |
 | `reconcile.py` | Q8, R69, CB6: corporate actions first (splits scale positions **and** `position_risk_state` levels; spin-offs pro rata to the parent's holders; cash mergers and delistings booked as sales), then quantity per symbol (1e-6 shares; unexplained → holders paused with `reconciliation_mismatch`, symbol frozen, P1), unknown open orders (P1) and cash (±$1; a gap over 0.5% of equity engages the kill switch). In full at `post_close`; `gate` before every batch |
-| `nav.py` | `post_close`'s update step (Q4): the shadow book re-run with `engine.simulator.simulate` from `state.shadow.started_on`, `deployment_nav_daily` (a paper row is its sub-ledger with `detail.shadow_nav` / `shadow_return`; a shadow row is its shadow book), close-based stops queued for the next protective cycle, deployment triggers (pause), `account_nav_daily` and the account triggers (a kill trigger engages the switch) |
+| `nav.py` | `post_close`'s update step (Q4): the shadow book re-run with `engine.simulator.simulate` from `state.shadow.started_on`, `deployment_nav_daily` (a paper row is its sub-ledger with `detail.shadow_nav` / `shadow_return`; a shadow row is its shadow book; `peak_nav` moves with funding transfers, `max(base + transfer, nav)` with `peak_base` / `peak_day` in `state.risk` so a re-run applies a transfer once), close-based stops queued for the next protective cycle, deployment triggers (pause), `account_nav_daily` and the account triggers (a kill trigger engages the switch; drawdown from the all-time peak equity, `account_peak`) |
 | `events.py` | `write_event` and `write_risk_event` (a Core INSERT of `RISK_EVENT_INSERT_COLUMNS` only) |
 
 **→ Setup and the runbook: [`OPERATIONS.md`](OPERATIONS.md#set-up-the-quant-worker)**

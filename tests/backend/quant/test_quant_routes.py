@@ -952,3 +952,55 @@ async def test_a_research_superuser_may_start_shadow_from_research(async_client,
     started = await async_client.post(f"{BASE}/deployments/{d['id']}/shadow", headers=researcher.headers)
 
     assert started.status_code == 200 and started.json()["status"] == "shadow"
+
+
+# --- review follow-up 2026-12-14 (R95): the API's half of the paper gate ------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["armed", "paper_off", "dark", "no_row"])
+async def test_publish_arming(monkeypatch, case):
+    """`api_paper_armed` = QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED, written dark or not; no row, no write."""
+    from server.config import settings
+    from server.models.quant import QuantControls
+    from server.services.quant import limits as quant_limits
+
+    monkeypatch.setattr(settings, "QUANT_ENABLED", case != "dark")
+    monkeypatch.setattr(settings, "QUANT_PAPER_TRADING_ENABLED", case != "paper_off")
+    if case != "no_row":
+        async with db_session() as db:
+            db.add(QuantControls(id=1, api_paper_armed=case != "armed"))  # the opposite: the write must flip it
+            await db.commit()
+    async with db_session() as db:
+        written = await quant_limits.publish_arming(db)
+    async with db_session() as db:
+        row = await db.get(QuantControls, 1)
+    if case == "no_row":
+        assert written is None and row is None
+        return
+    assert written is (case == "armed") and row.api_paper_armed is (case == "armed")
+    assert row.api_armed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_arming_publisher_retries_until_written(monkeypatch):
+    """The start-up write is retried with back-off, and stops once it lands."""
+    from contextlib import asynccontextmanager
+
+    from server.services.quant import limits as quant_limits
+
+    attempts, slept = [], []
+
+    @asynccontextmanager
+    async def factory():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise ConnectionError("database down")
+        async with db_session() as db:
+            yield db
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    await quant_limits.run_arming_publisher(session_factory=factory, retry=(1, 2, 3, 4), sleep=sleep)
+    assert len(attempts) == 3 and slept == [1, 2]

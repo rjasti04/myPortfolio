@@ -1817,9 +1817,13 @@ host outside `ALLOWED_HOSTS`, redirects included:
 | :--- | :--- | :--- |
 | `data.nasdaq.com` | Sharadar datasets through Nasdaq Data Link; the API key goes only here, as the `api_key` query parameter | Live |
 | `aws-gis-link-pro-us-east-1-datahub.s3.amazonaws.com` | The presigned bulk-export link the datatables API returns (`BULK_EXPORT_HOSTS`); never receives the API key | Live |
-| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set and a deployment is in the paper book |
+| `paper-api.alpaca.markets` | Alpaca **paper** trading, through the broker client (`server/quant_worker/broker/alpaca.py`), not the fetcher | Live, but dark: only while the worker's `QUANT_PAPER_TRADING_ENABLED` is on, both paper keys are set, the API has published `controls.api_paper_armed` and a deployment is in the paper book |
 
-Redirects are followed by hand and each hop is held to the same allowlist.
+Both worker HTTP clients (the fetcher and the broker) are built with
+`trust_env=False`, so `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and the like
+in the worker's environment are ignored: no proxy or substituted CA bundle
+ever sees a key. Redirects are followed by hand and each hop is held to the
+same allowlist.
 The key never reaches the download host, a log line or an exception:
 `FetchError` carries the dataset and a status only, and the `httpx` and
 `httpcore` loggers are held at `WARNING` because `httpx` logs full URLs. Every
@@ -1848,7 +1852,15 @@ vendor's message with both keys scrubbed - never a header or a query string.
 client, unless the worker's own `QUANT_PAPER_TRADING_ENABLED` is on and both
 keys are set; a deployment reaches the paper book only through the step-up
 `/activate`, which the API refuses while *its* copy of the flag is off, so
-arming takes both (CB12). Shadow deployments never call the factory. A
+arming takes both (CB12). The API's copy also reaches the worker directly: its
+`quant-arming` lifespan task writes `quant.controls.api_paper_armed =
+QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` at every start-up, and the
+worker builds no broker for a cycle that reads it false and stops a batch
+(`paper_disarmed`) when its re-read before an order finds it false. The
+column defaults false and sits outside the worker's `UPDATE` grant, so the
+worker cannot arm itself, and switching the API flag off (or the surface dark)
+followed by an API restart disarms trading. Both copies parse through one
+function, `server.config.env.flag_value`: only `true` is on. Shadow deployments never call the factory. A
 `--dry-run` cycle wraps the client in `DryRunBroker`: reads go to the paper
 account, `submit_order` and `cancel_order` are recorded and never sent, and the
 would-be orders land in one `events` row. The dry run is not optional: until a rebalance
@@ -1856,8 +1868,13 @@ dry run that reached the broker is newer than the latest activation in the
 paper book, the cycle forces the rebalance to run dry, so no new paper risk is
 sent before the owner has had one session to read the would-be orders
 (protective exits, which only reduce risk, are never held back). A missing
-`controls` row reads as the kill switch engaged: P1 `worker:controls_missing`,
-and the batch stops. A 401/403 from the broker halts all
+`controls` row reads as the kill switch engaged (and the API disarmed): P1
+`worker:controls_missing`, and the batch stops. `controls` is re-read before
+every order, so a switch engaged mid-batch sends no further buy and cancels the
+batch's open buys; an order-sending cycle that stops early with the switch
+engaged still cancels open buys, which needs only the worker's own flag and
+keys. Every per-order and daily dollar cap is held at the order's limit price
+(close × 1.05 for a buy at the deployment layer), not the reference close. A 401/403 from the broker halts all
 trading for the cycle with a P1 (CB7). The kill switch can be engaged by the
 worker but never released by it, and nothing - the switch included - ever
 liquidates automatically.

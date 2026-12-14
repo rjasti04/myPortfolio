@@ -6,7 +6,8 @@ with their active version, `deployment_limits`, `deployment_risk`,
 `risk_budgets` and funding (`allocated_capital` + Σ `capital_movements`
 effective by the session, Q4); `global_limits`; `portfolio_risk_limits`;
 `controls` (a missing row reads as the kill switch engaged, `controls_missing`;
-the worker never inserts it); the latest data snapshot; the paper sub-ledgers
+the worker never inserts it; `api_paper_armed`, the API's half of the paper
+gate, reads false when unset, R95); the latest data snapshot; the paper sub-ledgers
 (`virtual_positions`, `position_risk_state`); `instruments`.
 
 Writes, each inside the `quant_worker` grants:
@@ -191,6 +192,7 @@ class Context:
     kill_switch: bool
     kill_engaged_at: Optional[dt.datetime]
     controls_missing: bool = False  # no `controls` row: read as engaged (fail closed), never inserted
+    api_paper_armed: bool = False  # the API's half of the paper gate (R95); false or no row: nothing is sent
     ledger: dict[tuple[uuid.UUID, int], LedgerPosition] = field(default_factory=dict)
     risk_rows: dict[tuple[uuid.UUID, int], RiskRow] = field(default_factory=dict)
     instruments: dict[int, InstrumentRow] = field(default_factory=dict)
@@ -321,6 +323,7 @@ async def load_context(session: AsyncSession, session_date: dt.date) -> Context:
         kill_switch=bool(controls is None or controls.kill_switch_engaged),
         kill_engaged_at=None if controls is None else controls.engaged_at,
         controls_missing=controls is None,
+        api_paper_armed=bool(controls is not None and controls.api_paper_armed),
     )
     await load_ledger(session, ctx)
     return ctx

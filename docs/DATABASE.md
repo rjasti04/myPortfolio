@@ -613,7 +613,7 @@ Shared shape:
 | `global_limits` | Account-wide dollar limits (one row) | Read |
 | `portfolio_risk_limits` | One soft/hard portfolio limit per `limit_key` | Read |
 | `risk_budgets` | The owner's scale-down override of a deployment's risk budget | Read |
-| `controls` | The kill switch (one row): engage and release columns | Read; update the engage columns |
+| `controls` | The kill switch (one row): engage and release columns, plus the API's half of the paper-trading gate (`api_paper_armed` BOOLEAN NOT NULL, server default false, and `api_armed_at` timestamptz NULL), written by the API's `quant-arming` lifespan task at every start-up as `QUANT_ENABLED and QUANT_PAPER_TRADING_ENABLED` and read by the worker before every cycle and order | Read; update the engage columns |
 | `capital_movements` | A signed capital move into or out of a deployment's sub-ledger | Read |
 | `jobs` | The worker queue: `kind`, `priority`, `status`, `payload`, `dedupe_key`, claim, progress, `result`, `error`. A pre-empted `sensitivity_grid` sets its own row back to `queued` (clearing the claim, within `JOB_UPDATE_COLUMNS`) and keeps its `created_at` | Append and advance |
 | `worker_heartbeats` | One row per worker id, upserted every minute | Append and advance |
@@ -664,7 +664,8 @@ exists, and the later revision grants it with `table_grant_statements`. The role
   `pause_reason`, `state`, `updated_at` - never `activation_label` or
 `activation_backtest_run_id`, which are the API's. `controls`: `SELECT`, and `UPDATE` on
   `kill_switch_engaged`, `engaged_at`, `engaged_by`, `engaged_reason`,
-  `updated_at` - the release columns are not granted.
+  `updated_at` - the release columns and `api_paper_armed` / `api_armed_at` are not
+  granted, so the worker can neither release the switch nor arm itself.
 - Append-only (`SELECT`, `INSERT`) and append-and-advance (`SELECT`, `INSERT`,
   column `UPDATE`) as the table above says; `jobs`, `risk_events` and `alerts`
   take a column-limited `INSERT` (`jobs` without `requested_by`). No column
@@ -741,7 +742,7 @@ queries' `->>` extraction is not something GIN's `jsonb_ops` indexes.
 
 ## Migrations
 
-Forty-three revisions, a single linear chain, one head (`e8f9a0b1c2d3`). CI asserts exactly one head,
+Forty-four revisions, a single linear chain, one head (`f9a0b1c2d3e4`). CI asserts exactly one head,
 applies the chain against `postgres:16`, runs `alembic check` for model/schema
 drift, and verifies the chain is reversible (`downgrade base` then `upgrade
 head`).
@@ -791,6 +792,7 @@ head`).
 | 41 | `c5d6e7f8a9b0` | Quant (ADR-035): the [`quant` schema](#the-quant-schema) and its 27 tables, the seeded `controls` row, and on PostgreSQL the five guard and integrity triggers and the [`quant_worker` grants](#the-quant_worker-role) in a role-exists `DO` block. CI also asserts they landed in `quant` (27 then, 28 with `d6e7f8a9b0c1`) and none shares a name with a `public` or `hunter` table. Every table is new, so the previous release runs against it; the downgrade revokes, drops the triggers, the tables and the schema, without `CASCADE` |
 | 42 | `d6e7f8a9b0c1` | Quant PR 3 (R80, R82): the [`instruments`](#the-quant-schema) table and the `quant_worker` grant on it (SELECT, INSERT, column UPDATE; rendered from `quant_worker_grants` in the role-exists block); `deployments.activation_label` (with `ck_quant_deployments_activation_label`) and `activation_backtest_run_id` (`fk_quant_deployments_activation_backtest_run_id`, `SET NULL`), outside the worker's grant; `deployment_risk.daily_loss_pct` server default `0.05`, stored negatives flipped. Expand-only. The downgrade revokes, drops what it added, restores `-0.05` and flips positives back |
 | 43 | `e8f9a0b1c2d3` | Superuser permissions (ADR-037): five `users.perm_*` booleans (`NOT NULL`, server default `false`); `clear_superuser_grants` writes one `admin_superuser_revoked` audit row per existing grant (actor NULL, `reason: permissions_migration`) and clears it - existing superusers start with nothing; then `ck_users_superuser_permissions` (batch mode under SQLite). No grant for `hunter_worker` or `quant_worker`. The downgrade drops the CHECK and the columns and does **not** restore the cleared grants. The previous release reads safely against this schema, but its grant route fails closed on the CHECK. Post-deploy, run the Hunter `reconcile` CLI once (`docs/OPERATIONS.md`) (head) |
+| 44 | `f9a0b1c2d3e4` | Quant: `quant.controls` gains `api_paper_armed` (`BOOLEAN NOT NULL`, server default `false`) and `api_armed_at` (`timestamptz`, nullable), the API's half of the paper-trading gate. No GRANT runs: the worker's table-level `SELECT` covers the new columns and its column-limited `UPDATE` does not. Expand only - the previous release never reads them, and the column reads false (fail closed) until the API on this code starts once. The downgrade drops both |
 
 ---
 

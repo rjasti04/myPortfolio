@@ -21,11 +21,17 @@ Per paper deployment (`plan_deployment`), mirroring the simulator's
 4. **A0 and the deployment's dollar layer**: skip |delta $| < $25; risk exits →
    sells → buys, |delta $| descending; then max $ per position and the gross
    refusal (allocated capital), the max $ per order clip and the daily cap -
-   the clipped and deferred dollars are the deployment's carry.
+   the clipped and deferred dollars are the deployment's carry. The order and
+   daily caps hold at the limit price (Q5, R96): they clip an upper bound of
+   the journalled notional (`notional_factor`: a buy's collar limit is at most
+   close × 1.05, a sell's is under the close); position and gross stay at the
+   close, as exposure.
 
-On the netted orders (`account_layer`, `portfolio_layer`), §11's pre-trade
+On the netted orders (`dollar_layer`, `portfolio_layer`), §11's pre-trade
 order: the global dollar layer, the C2 portfolio limits, the env ceilings.
-A cut order keeps its per-deployment shares in proportion (`resize`).
+The dollar layers measure and cut each order at `qty × limit_price`, the
+notional the journal records (R96); C2 measures exposure at the reference
+price. A cut order keeps its per-deployment shares in proportion (`resize`).
 """
 
 from __future__ import annotations
@@ -169,8 +175,10 @@ def plan_deployment(plan: TargetPlan, view: PanelView, *, scale: float, scale_in
     d, refused_pos = limits.limit_position(d, h, caps.position_cap)
     d, refused_gross = limits.refuse_increases(d, h, gross_held=float(sum(abs(v) for v in held.values())),
                                                limit=caps.gross_limit(plan.nav))
-    d, clipped = limits.clip_order(d, caps.order_cap)
+    f = notional_factor(d)  # R96: close dollars -> the most the journal can record for them
+    d, clipped = limits.clip_order(d * f, caps.order_cap)
     d, deferred = limits.apply_daily_cap(d, daily_remaining)
+    d, clipped, deferred = d / f, clipped / f, deferred / f
     carried = clipped + deferred
     out.carry = {str(p): float(c) for p, c in zip(keep, carried, strict=True) if abs(c) > 0}
     out.log.update({
@@ -199,13 +207,25 @@ def plan_deployment(plan: TargetPlan, view: PanelView, *, scale: float, scale_in
 # --- the netted orders -------------------------------------------------------------------------------------------
 
 
-def resize(order: order_math.PlannedOrder, dollars: float, fractionable: bool) -> Optional[order_math.PlannedOrder]:
-    """The order cut to `|dollars|` at its reference price, its shares re-split pro rata."""
+BUY_NOTIONAL_FACTOR = 1.0 + float(order_math.COLLAR)
+
+
+def notional_factor(delta: np.ndarray) -> np.ndarray:
+    """Per close-dollar delta, the factor to an upper bound of its journalled notional (`qty × limit_price`):
+    a buy's collar limit is at most close × (1 + COLLAR), a sell's is below the close (R96)."""
+    return np.where(np.asarray(delta, dtype=np.float64) > 0, BUY_NOTIONAL_FACTOR, 1.0)
+
+
+def resize(order: order_math.PlannedOrder, dollars: float, fractionable: bool, *,
+           at_limit: bool = False) -> Optional[order_math.PlannedOrder]:
+    """The order cut to `|dollars|` at its reference price (or, `at_limit`, at its limit price - the notional
+    the journal records), its shares re-split pro rata."""
     want = abs(dollars)
-    current = float(order.qty * order.reference_price)
+    price = order.limit_price if at_limit else order.reference_price
+    current = float(order.qty * price)
     if want >= current - 1e-9:
         return order
-    qty = order_math.round_qty(dec(want) / order.reference_price, fractionable)
+    qty = order_math.round_qty(dec(want) / price, fractionable)
     if qty <= 0:
         return None
     sign = Decimal(1) if order.side == "buy" else Decimal(-1)
@@ -217,13 +237,18 @@ def _signed(order: order_math.PlannedOrder) -> float:
     return float(order.qty * order.reference_price) * (1 if order.side == "buy" else -1)
 
 
+def _signed_notional(order: order_math.PlannedOrder) -> float:
+    """Signed `qty × limit_price`: what the journal records and the dollar caps count (Q5, R96)."""
+    return float(order.qty * order.limit_price) * (1 if order.side == "buy" else -1)
+
+
 def dollar_layer(orders: Sequence[order_math.PlannedOrder], *, caps: DollarLimits, equity: float,
                  combined_held: Mapping[int, float], daily_remaining: float,
                  fractionable: Mapping[int, bool]) -> tuple[list[order_math.PlannedOrder], dict[str, Any]]:
     """One account-level dollar layer (global, or the env ceilings) over the netted orders, in priority order."""
     if not orders:
         return [], {}
-    d = np.array([_signed(o) for o in orders])
+    d = np.array([_signed_notional(o) for o in orders])
     h = np.array([combined_held.get(o.permaticker, 0.0) for o in orders])
     d, refused = limits.refuse_increases(d, h, gross_held=float(sum(abs(v) for v in combined_held.values())),
                                          limit=caps.gross_limit(equity))
@@ -231,7 +256,8 @@ def dollar_layer(orders: Sequence[order_math.PlannedOrder], *, caps: DollarLimit
     d, deferred = limits.apply_daily_cap(d, daily_remaining)
     out = []
     for order, amount in zip(orders, d, strict=True):
-        cut = resize(order, float(amount), fractionable.get(order.permaticker, False)) if abs(amount) > 0 else None
+        cut = (resize(order, float(amount), fractionable.get(order.permaticker, False), at_limit=True)
+               if abs(amount) > 0 else None)
         if cut is not None:
             out.append(cut)
     log = {"refused": {str(o.permaticker): float(r) for o, r in zip(orders, refused, strict=True) if r},

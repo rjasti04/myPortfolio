@@ -875,3 +875,13 @@ async def test_backfill_passes_with_consortium_acquisitionby_rows(tmp_path, quan
     assert result.status == "passed"
     assert not any(i["code"] == "duplicate_keys" for i in result.issues)
     assert result.row_counts["actions"] == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_client_ignores_proxy_environment(monkeypatch):
+    """R100: the vendor key never goes through a proxy named in the environment."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")
+    async with fetch.NasdaqDataLinkClient(API_KEY, sleep=_no_sleep) as client:
+        assert client._client.trust_env is False
+        assert not client._client._mounts
