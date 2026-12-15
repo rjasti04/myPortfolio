@@ -1,0 +1,1606 @@
+{
+ "F1": {
+  "diagnostics.benchmark": {
+   "abs": 30.130737639749885,
+   "n": 20,
+   "structure": "02291785295404e0b11bb49ab591ebd8ccdd76381a83376461a54881b2bab8cd",
+   "sum": 27.289504138754758,
+   "weighted": 17.94109968515699
+  },
+  "diagnostics.benchmarks": {
+   "abs": 97.68763936627691,
+   "n": 18,
+   "structure": "29719ce0e0a887086a79a96be265afb8288fd016019c8490f44a4be199112dcb",
+   "sum": 94.39735270223761,
+   "weighted": -67.80437397861623
+  },
+  "diagnostics.bootstrap": {
+   "abs": 5.587523468173236,
+   "n": 11,
+   "structure": "860d0d223f91680557747f2488055b6de48cf048fde6db82c7b67dcbb85a1567",
+   "sum": 5.587523468173236,
+   "weighted": -1.0431439525886135
+  },
+  "diagnostics.concentration": {
+   "abs": 0.6374569158949819,
+   "n": 2,
+   "structure": "822f880c32b180df6be3cb26a068391263976ad59ec50b58a0311a0166281fc5",
+   "sum": 0.6374569158949819,
+   "weighted": 0.5603551691474106
+  },
+  "diagnostics.drawdown": {
+   "abs": 0.28997706279120905,
+   "n": 4,
+   "structure": "b6655ec02ce1c7f1111b26996d2529b06c5df2706d526483d609aee8181b3c10",
+   "sum": 0.28997706279120905,
+   "weighted": 0.09367142589717957
+  },
+  "diagnostics.end": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "b72b601a3387e04204abf3095892e899c8525526f0dbd416f1ebf0146041fa80",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.excess_of_cash": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dff105f899c876739696e13a6a337966d5a78228de69d0c6c2d71ac6a573d982",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.implementation": {
+   "abs": 1174.0346181525294,
+   "n": 12,
+   "structure": "e1210e39b2554cae36912155efeaedd0a054830f75f262cbecef90eac2cd5131",
+   "sum": 1174.0346181525294,
+   "weighted": -535.1311637188903
+  },
+  "diagnostics.n_months": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "b36d0b3ab632d4b89f1badc0d50e5e407bf255f8a899ed658fdcb6948c66d587",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.n_sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce272a2fbd598243798161a7396cc4d297d8919275c6a2a45a1bee19642e1b91",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.periods_per_year": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "735fa8a3f3b38ed754d3e014aaa2be0452c57f02513f5cb61d3c4b930f7a9c98",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.placebos": {
+   "abs": 15.671424217196765,
+   "n": 15,
+   "structure": "8baae67ce42d07f03cbede54621efc623a22e9e83adf3250cdae059cad4a516c",
+   "sum": 15.524664254421676,
+   "weighted": 5.709418599979183
+  },
+  "diagnostics.return_risk": {
+   "abs": 6.899745267728824,
+   "n": 7,
+   "structure": "669c3be4352ce7480bda43bf2d48225d6bc3931ca3e1c96b7bbd15b4f7014e03",
+   "sum": 6.899745267728824,
+   "weighted": 0.33233377976665857
+  },
+  "diagnostics.review": {
+   "abs": 5.380522577202235,
+   "n": 4,
+   "structure": "5f72b0e6d95eff9c8cd2f819c978fd1af215b3a1ac6645dbbd4a4b7e2ad3bad4",
+   "sum": 5.380522577202235,
+   "weighted": 4.215351004629089
+  },
+  "diagnostics.robustness": {
+   "abs": 27.83425723466929,
+   "n": 25,
+   "structure": "29a42245f9d508ebaaaf1601e2fa2dd77c949f2c631f550f9d5e577430e955bd",
+   "sum": 27.717775806981194,
+   "weighted": 2.0307407836469205
+  },
+  "diagnostics.signal": {
+   "abs": 4.531597508209212,
+   "n": 28,
+   "structure": "df47f32b5cbe488429e6163841437535ab462ba5234e0712c832b07ed117fa3a",
+   "sum": 4.530777243049569,
+   "weighted": 0.5380828103130864
+  },
+  "diagnostics.significance": {
+   "abs": 526.0409927485359,
+   "n": 9,
+   "structure": "472e623cce82487ab927cbbbe8de626da676c0da79a545c833f550e24231418d",
+   "sum": 526.0409927485359,
+   "weighted": -392.63633845750206
+  },
+  "diagnostics.stability": {
+   "abs": 43.64598350058249,
+   "n": 43,
+   "structure": "b51fdc4d963cc447db280500774a4cd5b1101792958f78334eca2c48d0acca7d",
+   "sum": 43.64598350058249,
+   "weighted": 0.1728265573698174
+  },
+  "diagnostics.start": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "07f95ab17dacae45c12cb70afa944443a30367a720b0fa1d4e13847e3e5025cd",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.tail": {
+   "abs": 4.144982605649926,
+   "n": 15,
+   "structure": "4ba001cbf0ec5dc1d53184e439b94e0797cfd1e90c350a339e18d39a1bdfaaf2",
+   "sum": 3.651806492825802,
+   "weighted": -1.4039478331466184
+  },
+  "diagnostics.template": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "269757fa9223c63fd53e3ef4963983eb579bf26ecf7e1b05f6d9404853df5eea",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.template_family": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "bd778efadd9104b9670bacb85d9ed6311c9f89a7d6f5f73b717f4100bde34d93",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.thresholds": {
+   "abs": 19.0,
+   "n": 21,
+   "structure": "d0c3a22832d7b52f0e689099f4b4f88490539c30077b918e4d5efec2787ad56b",
+   "sum": 19.0,
+   "weighted": 1.391683530983212
+  },
+  "diagnostics.trials": {
+   "abs": 0.17510480407220233,
+   "n": 1,
+   "structure": "df723a360c374ed8fae7e8a4b990179482b3f83a7ff6c32e1feeb62bea2d6dc8",
+   "sum": 0.17510480407220233,
+   "weighted": 0.14734561192722986
+  },
+  "diagnostics.version": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "981f935b748e6033839bbf43d2ec3d1f003699ac8a4f836f72cf533dfb581b39",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.walkforward": {
+   "abs": 25.7298795626378,
+   "n": 19,
+   "structure": "009b0bf9637faac246acfef3c664f88ed4a5f72ce17a5dfb982265316de0baac",
+   "sum": 21.319147510000864,
+   "weighted": -0.29490063976926895
+  },
+  "gate_results": {
+   "abs": 48.26473011203497,
+   "n": 28,
+   "structure": "11e31939f8a99a912beef756438ca7c70e29a772b1bdc61987e7c4e642de75ad",
+   "sum": 48.26473011203497,
+   "weighted": 15.766054255705868
+  },
+  "grid.sample": {
+   "abs": 53.846945646123274,
+   "n": 6455,
+   "structure": "5ae16ec8be26c42dfdf4817ab17386854bfd5dfe369dd160fd3c447720273ae9",
+   "sum": 5.322379867470477,
+   "weighted": -0.043741728641432165
+  },
+  "metrics": {
+   "abs": 2805123.5436166753,
+   "n": 13,
+   "structure": "cc7deccfc1fd9a57bfa65f009a5dcb8b7a4d54cdbce4319b2cd4c764e03d9c2a",
+   "sum": 2805123.5436166753,
+   "weighted": -783806.9824355679
+  },
+  "panel.asset_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "e90111b4413963d096bd92f7f716354815edfada24ff3fa918313bfb6c3eb86e",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.cash": {
+   "abs": 1669.4856818769267,
+   "n": 1544,
+   "structure": "c88f9bded321ea14d38f68966f3f10143d40ffec2192f1b02c9cec73cec815a4",
+   "sum": 1669.4856818769267,
+   "weighted": 0.43307059827178085
+  },
+  "panel.close": {
+   "abs": 17832369.111704014,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17832369.111704014,
+   "weighted": 12345.84347534035
+  },
+  "panel.close_split": {
+   "abs": 18758385.44162251,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18758385.44162251,
+   "weighted": 13001.851950508248
+  },
+  "panel.close_unadj": {
+   "abs": 18777269.485595684,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18777269.485595684,
+   "weighted": 12280.020198899865
+  },
+  "panel.common_stock": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "99334e78cd695aa62a2bf87807e5e267c104ba151ed59313de00ee4779d83df3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delist_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3fc7b752a4488a7c8d94e1c9893495b9264b85474adf8cfbfa026a13f37545f3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delisting_reason": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "257d76f7f788403d204c57f7e772b6bca39297167a3a34821361eabe5aa6c93a",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.factors": {
+   "abs": 6.543027291667512,
+   "n": 176,
+   "structure": "04a15edb380f7398e100e5ec428165d539b4ec187b4a181840f3f916fb55a3c7",
+   "sum": 0.7331894342835011,
+   "weighted": 0.20537635289145023
+  },
+  "panel.fundamentals": {
+   "abs": 59509290700136.55,
+   "n": 42933,
+   "structure": "adb671712903206a68e009da2d5bfe33d0448302314668324f77c12b52c8cda5",
+   "sum": 55679438544865.836,
+   "weighted": 633357146420.2423
+  },
+  "panel.high": {
+   "abs": 17910393.141053993,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17910393.141053993,
+   "weighted": 12356.229806748845
+  },
+  "panel.is_etf": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "c2dc618eafe2ef0772c70dc109605d554087266588330d38a9c6b9d3b45c1518",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.low": {
+   "abs": 17753932.630512588,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17753932.630512588,
+   "weighted": 12085.055993877986
+  },
+  "panel.marketcap": {
+   "abs": 2137809294376157.2,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 2137809294376157.2,
+   "weighted": -6135049889226.311
+  },
+  "panel.mcap_rank": {
+   "abs": 16128206.0,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 16128206.0,
+   "weighted": 11902.837825658396
+  },
+  "panel.month_end_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3d35197910299fc1517a4a4756a94b6ab10c65a0df97d382a0aff4403a5e0653",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.open": {
+   "abs": 17831644.060027033,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17831644.060027033,
+   "weighted": 12434.027969955452
+  },
+  "panel.permatickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "51063183c586915999b8c7875785649d0e6c1f38eb847552fd93b0d022dbb32f",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.primary_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dd4bac645ca35f8b00957e6ecfcc8c7013a01746fe720c0f1570559e356a6934",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.rf_monthly": {
+   "abs": 0.15235827458632079,
+   "n": 70,
+   "structure": "4b3a96210b6ecfce0c126d15147dd15ccf9b148d82a1fcf0672060feec152eab",
+   "sum": 0.15235827458632079,
+   "weighted": 0.0016024600517540353
+  },
+  "panel.sector": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "49f6568512da821546a22f782bcb34f76d341918c8cc9e534408cbded1d5bfb7",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "fbe0433acf8806d77fc491ac07eb262ec72243a68d292a8949e7746ffed0b3ff",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.tickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "47b9a3e5004efb49d3c4da89c303e1da0442b69ab5f42f359f4ee4f85bee5d46",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.volume": {
+   "abs": 296478639383.07947,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 296478639383.07947,
+   "weighted": -223743825.00242186
+  },
+  "result.gross_returns": {
+   "abs": 10.821500832752625,
+   "n": 1291,
+   "structure": "72961ef0c3f514f8d3157a816ef00b24e274fdedb0813c668cbd8d430b7f0104",
+   "sum": 1.1443965786888513,
+   "weighted": 0.014183460723400071
+  },
+  "result.returns": {
+   "abs": 10.821820459124474,
+   "n": 1291,
+   "structure": "72961ef0c3f514f8d3157a816ef00b24e274fdedb0813c668cbd8d430b7f0104",
+   "sum": 1.1025037103021091,
+   "weighted": 0.015187515004509974
+  },
+  "result.weights": {
+   "abs": 1278.2818845739025,
+   "n": 210433,
+   "structure": "d067e6d17c66d3af10cf5de9ed821371e0fa79ca40c26bca029d772dbda0c462",
+   "sum": 1278.2818845739025,
+   "weighted": -0.3210904984571501
+  },
+  "weekly_series": {
+   "abs": 962224838.1114416,
+   "n": 777,
+   "structure": "a367b1951a2333dd9b0db0f0328e92d618a532834485a7b90a719d0a413a644e",
+   "sum": 962224838.1114416,
+   "weighted": 1890918.319117695
+  }
+ },
+ "F2": {
+  "diagnostics.benchmark": {
+   "abs": 14.934603075224617,
+   "n": 20,
+   "structure": "e0b4cb0262f7a67182aad1b5ea7e9ec95e593bcd0bffee48e1279ca20fa5f9a9",
+   "sum": 11.951144210555624,
+   "weighted": 7.585767500230632
+  },
+  "diagnostics.benchmarks": {
+   "abs": 101.87456339077941,
+   "n": 18,
+   "structure": "332dee28f797c5067bb2c648d40f6f6fdcf2cbf7bad39431f1846f230b54bf33",
+   "sum": 99.20572317907258,
+   "weighted": -71.25306311864136
+  },
+  "diagnostics.bootstrap": {
+   "abs": 3.9394845466417823,
+   "n": 11,
+   "structure": "860d0d223f91680557747f2488055b6de48cf048fde6db82c7b67dcbb85a1567",
+   "sum": 3.9394845466417823,
+   "weighted": -1.059677966171162
+  },
+  "diagnostics.concentration": {
+   "abs": 1.1348268804671302,
+   "n": 2,
+   "structure": "822f880c32b180df6be3cb26a068391263976ad59ec50b58a0311a0166281fc5",
+   "sum": -0.12444574566481148,
+   "weighted": -0.07045220543195518
+  },
+  "diagnostics.drawdown": {
+   "abs": 0.5294591046825221,
+   "n": 4,
+   "structure": "5fd16fd4559fe321c8a3b4d52171b7cb6d8ec705b0ea0dc7db50d69c7733d3fa",
+   "sum": 0.5294591046825221,
+   "weighted": 0.17142941832753678
+  },
+  "diagnostics.end": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "b72b601a3387e04204abf3095892e899c8525526f0dbd416f1ebf0146041fa80",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.excess_of_cash": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dff105f899c876739696e13a6a337966d5a78228de69d0c6c2d71ac6a573d982",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.implementation": {
+   "abs": 1147.8042968135044,
+   "n": 12,
+   "structure": "93d16b1e4fb803253cfa72929e69879006583e6617fdab03976e14685fc253be",
+   "sum": 1147.8042968135044,
+   "weighted": -429.7958381766546
+  },
+  "diagnostics.n_months": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3e859f92764cea1d882bfcecd4ffc3765fcd4f266315c53eedfcc198c89cef18",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.n_sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "0461016f4a4a1a46154f1ddc274df8e484b9fa382c3fa68ae449fe8a63e6d16b",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.periods_per_year": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "735fa8a3f3b38ed754d3e014aaa2be0452c57f02513f5cb61d3c4b930f7a9c98",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.placebos": {
+   "abs": 18.50311835014312,
+   "n": 15,
+   "structure": "b35c5b0be209e9bb1e04d730554469191c11c7d2313834ac7fc023865c647820",
+   "sum": 6.287987014020342,
+   "weighted": 7.145919114697172
+  },
+  "diagnostics.return_risk": {
+   "abs": 4.294407550199849,
+   "n": 7,
+   "structure": "86711d41e441ca3d43e9bf2e92176b99c5105c8eeddd09a151893db064c7417e",
+   "sum": 4.294407550199849,
+   "weighted": -0.35147011860933586
+  },
+  "diagnostics.review": {
+   "abs": 6.322740074665559,
+   "n": 4,
+   "structure": "54829b7c991cc1dcab31f4656b3ec3e3897d8f6ac6da7239d044a0e53d31a248",
+   "sum": 5.063467448533617,
+   "weighted": 5.449755607885569
+  },
+  "diagnostics.robustness": {
+   "abs": 17.538037665229737,
+   "n": 25,
+   "structure": "7990c3e2fd3d29fe4c877562f46de15289e1e394a2e490cc7b063af76540ab49",
+   "sum": 17.538037665229737,
+   "weighted": 0.5809076308833833
+  },
+  "diagnostics.signal": {
+   "abs": 4.451682957325968,
+   "n": 28,
+   "structure": "27664f0be970b7b67bf52ba8423ba006f01339c8bb5c08d13309bc3335a82362",
+   "sum": 0.5396164273539348,
+   "weighted": 0.3012937067923946
+  },
+  "diagnostics.significance": {
+   "abs": 1315.4987817729402,
+   "n": 9,
+   "structure": "5b2f1a8730285cdb19831e0be05477bf5af812e990f7cdb92798e1ee29810408",
+   "sum": 1315.4987817729402,
+   "weighted": -990.9753404021496
+  },
+  "diagnostics.stability": {
+   "abs": 12.613655592883749,
+   "n": 25,
+   "structure": "d5a5a568b9554459f384873aa57fa3c61a34c17945cc5847eb036364ae66d3d0",
+   "sum": 12.613655592883749,
+   "weighted": 1.3439988113827621
+  },
+  "diagnostics.start": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "6571647fd7b54c4d28e03ea26f3c2292662e3d98c86203f06cf6e19e387864d4",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.tail": {
+   "abs": 5.077768224332355,
+   "n": 15,
+   "structure": "4ba001cbf0ec5dc1d53184e439b94e0797cfd1e90c350a339e18d39a1bdfaaf2",
+   "sum": 4.727538738909337,
+   "weighted": -2.199890693123135
+  },
+  "diagnostics.template": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "1020c62b9973fca8f5b3d0a19595dec967a6930a57a454e95d81763b4f389f52",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.template_family": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "bd778efadd9104b9670bacb85d9ed6311c9f89a7d6f5f73b717f4100bde34d93",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.thresholds": {
+   "abs": 19.0,
+   "n": 21,
+   "structure": "d0c3a22832d7b52f0e689099f4b4f88490539c30077b918e4d5efec2787ad56b",
+   "sum": 19.0,
+   "weighted": 1.391683530983212
+  },
+  "diagnostics.trials": {
+   "abs": 0.09104739732876548,
+   "n": 1,
+   "structure": "df723a360c374ed8fae7e8a4b990179482b3f83a7ff6c32e1feeb62bea2d6dc8",
+   "sum": 0.09104739732876548,
+   "weighted": 0.07661374309443213
+  },
+  "diagnostics.version": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "981f935b748e6033839bbf43d2ec3d1f003699ac8a4f836f72cf533dfb581b39",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.walkforward": {
+   "abs": 15.577785275261066,
+   "n": 13,
+   "structure": "a8b3878304418867b4898c338faac1f704f8fb401b5a5ddb5eb715d050faba04",
+   "sum": 8.244891213868268,
+   "weighted": -5.9462582983492895
+  },
+  "gate_results": {
+   "abs": 34.36030545724324,
+   "n": 28,
+   "structure": "dc640aa710610af115ff512255c25129ee8bb674d37cd59218f7c6c2b0e4dfde",
+   "sum": 32.40562853960197,
+   "weighted": 10.016123302685006
+  },
+  "grid.sample": {
+   "abs": 40.562671725231795,
+   "n": 4475,
+   "structure": "64711ac88c330aa45ef0b4e93e3342eb085bad28cc0f8e42510bebd070b0489a",
+   "sum": 2.8757110246134516,
+   "weighted": -0.0607760941977368
+  },
+  "metrics": {
+   "abs": 1668122.7478201755,
+   "n": 13,
+   "structure": "f237318637e247872f38267cda5b7747b15afd4f9d153d0d4d919a2db48224c9",
+   "sum": 1668122.7478201755,
+   "weighted": -466135.46393105213
+  },
+  "panel.asset_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "e90111b4413963d096bd92f7f716354815edfada24ff3fa918313bfb6c3eb86e",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.cash": {
+   "abs": 1669.4856818769267,
+   "n": 1544,
+   "structure": "c88f9bded321ea14d38f68966f3f10143d40ffec2192f1b02c9cec73cec815a4",
+   "sum": 1669.4856818769267,
+   "weighted": 0.43307059827178085
+  },
+  "panel.close": {
+   "abs": 17832369.111704014,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17832369.111704014,
+   "weighted": 12345.84347534035
+  },
+  "panel.close_split": {
+   "abs": 18758385.44162251,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18758385.44162251,
+   "weighted": 13001.851950508248
+  },
+  "panel.close_unadj": {
+   "abs": 18777269.485595684,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18777269.485595684,
+   "weighted": 12280.020198899865
+  },
+  "panel.common_stock": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "99334e78cd695aa62a2bf87807e5e267c104ba151ed59313de00ee4779d83df3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delist_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3fc7b752a4488a7c8d94e1c9893495b9264b85474adf8cfbfa026a13f37545f3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delisting_reason": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "257d76f7f788403d204c57f7e772b6bca39297167a3a34821361eabe5aa6c93a",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.factors": {
+   "abs": 6.543027291667512,
+   "n": 176,
+   "structure": "04a15edb380f7398e100e5ec428165d539b4ec187b4a181840f3f916fb55a3c7",
+   "sum": 0.7331894342835011,
+   "weighted": 0.20537635289145023
+  },
+  "panel.fundamentals": {
+   "abs": 59509290700136.55,
+   "n": 42933,
+   "structure": "adb671712903206a68e009da2d5bfe33d0448302314668324f77c12b52c8cda5",
+   "sum": 55679438544865.836,
+   "weighted": 633357146420.2423
+  },
+  "panel.high": {
+   "abs": 17910393.141053993,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17910393.141053993,
+   "weighted": 12356.229806748845
+  },
+  "panel.is_etf": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "c2dc618eafe2ef0772c70dc109605d554087266588330d38a9c6b9d3b45c1518",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.low": {
+   "abs": 17753932.630512588,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17753932.630512588,
+   "weighted": 12085.055993877986
+  },
+  "panel.marketcap": {
+   "abs": 2137809294376157.2,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 2137809294376157.2,
+   "weighted": -6135049889226.311
+  },
+  "panel.mcap_rank": {
+   "abs": 16128206.0,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 16128206.0,
+   "weighted": 11902.837825658396
+  },
+  "panel.month_end_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3d35197910299fc1517a4a4756a94b6ab10c65a0df97d382a0aff4403a5e0653",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.open": {
+   "abs": 17831644.060027033,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17831644.060027033,
+   "weighted": 12434.027969955452
+  },
+  "panel.permatickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "51063183c586915999b8c7875785649d0e6c1f38eb847552fd93b0d022dbb32f",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.primary_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dd4bac645ca35f8b00957e6ecfcc8c7013a01746fe720c0f1570559e356a6934",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.rf_monthly": {
+   "abs": 0.15235827458632079,
+   "n": 70,
+   "structure": "4b3a96210b6ecfce0c126d15147dd15ccf9b148d82a1fcf0672060feec152eab",
+   "sum": 0.15235827458632079,
+   "weighted": 0.0016024600517540353
+  },
+  "panel.sector": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "49f6568512da821546a22f782bcb34f76d341918c8cc9e534408cbded1d5bfb7",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "fbe0433acf8806d77fc491ac07eb262ec72243a68d292a8949e7746ffed0b3ff",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.tickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "47b9a3e5004efb49d3c4da89c303e1da0442b69ab5f42f359f4ee4f85bee5d46",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.volume": {
+   "abs": 296478639383.07947,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 296478639383.07947,
+   "weighted": -223743825.00242186
+  },
+  "result.gross_returns": {
+   "abs": 8.169847567038826,
+   "n": 895,
+   "structure": "050f3ee0b408576f04379152a86ed9535bde0a8ec1bb0043938ea064e3693ac4",
+   "sum": 0.6142258661222617,
+   "weighted": 0.1222159709559959
+  },
+  "result.returns": {
+   "abs": 8.16718768413201,
+   "n": 895,
+   "structure": "050f3ee0b408576f04379152a86ed9535bde0a8ec1bb0043938ea064e3693ac4",
+   "sum": 0.5756606209490766,
+   "weighted": 0.11973780334144189
+  },
+  "result.weights": {
+   "abs": 825.9833753044134,
+   "n": 145885,
+   "structure": "8daf74e5e14e1a4ae7c81e78bfd118f1899ac9e1f182dc9b70d2f3d8f1d9a6b2",
+   "sum": 825.9833753044134,
+   "weighted": 2.4854053898752326
+  },
+  "weekly_series": {
+   "abs": 483854133.8528407,
+   "n": 540,
+   "structure": "5911c9ba79f15ec2b1fd94ace640c57fc76c504b5f003753a8728aba98ef5b48",
+   "sum": 483854133.8528407,
+   "weighted": -1152226.531889339
+  }
+ },
+ "F3": {
+  "diagnostics.benchmark": {
+   "abs": 13.12983603174483,
+   "n": 20,
+   "structure": "e0b4cb0262f7a67182aad1b5ea7e9ec95e593bcd0bffee48e1279ca20fa5f9a9",
+   "sum": 9.746296750029853,
+   "weighted": 4.691548145116779
+  },
+  "diagnostics.benchmarks": {
+   "abs": 101.73413946227421,
+   "n": 18,
+   "structure": "332dee28f797c5067bb2c648d40f6f6fdcf2cbf7bad39431f1846f230b54bf33",
+   "sum": 99.06529925056738,
+   "weighted": -71.1180599059766
+  },
+  "diagnostics.bootstrap": {
+   "abs": 3.183891338350165,
+   "n": 11,
+   "structure": "860d0d223f91680557747f2488055b6de48cf048fde6db82c7b67dcbb85a1567",
+   "sum": 2.984123874026791,
+   "weighted": -0.9637348822155897
+  },
+  "diagnostics.concentration": {
+   "abs": 1.9690402809243226,
+   "n": 2,
+   "structure": "822f880c32b180df6be3cb26a068391263976ad59ec50b58a0311a0166281fc5",
+   "sum": -0.5357359331225275,
+   "weighted": -0.40219827612158177
+  },
+  "diagnostics.drawdown": {
+   "abs": 0.33835112310640286,
+   "n": 4,
+   "structure": "b765e1d0779f44706ea45b4b4f62e115b34bf0d7a5465090fe31d65920619e4f",
+   "sum": 0.33835112310640286,
+   "weighted": 0.12353610113465019
+  },
+  "diagnostics.end": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "b72b601a3387e04204abf3095892e899c8525526f0dbd416f1ebf0146041fa80",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.excess_of_cash": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dff105f899c876739696e13a6a337966d5a78228de69d0c6c2d71ac6a573d982",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.implementation": {
+   "abs": 1080.5025794211037,
+   "n": 12,
+   "structure": "6e95f64789f62fdbf786484555d74e99fc2a9bdc15422aa5b212839e111520ec",
+   "sum": 1080.5025794211037,
+   "weighted": -559.345619630534
+  },
+  "diagnostics.n_months": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3e859f92764cea1d882bfcecd4ffc3765fcd4f266315c53eedfcc198c89cef18",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.n_sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "0461016f4a4a1a46154f1ddc274df8e484b9fa382c3fa68ae449fe8a63e6d16b",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.periods_per_year": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "735fa8a3f3b38ed754d3e014aaa2be0452c57f02513f5cb61d3c4b930f7a9c98",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.placebos": {
+   "abs": 12.806000920329852,
+   "n": 15,
+   "structure": "a7298d024cbf9b7fa6c79cbf999bf36ed49dbad23cb79522ef70974acaf63dc3",
+   "sum": 12.806000920329852,
+   "weighted": 6.024516548289241
+  },
+  "diagnostics.return_risk": {
+   "abs": 3.6794072691705946,
+   "n": 7,
+   "structure": "86711d41e441ca3d43e9bf2e92176b99c5105c8eeddd09a151893db064c7417e",
+   "sum": 3.6794072691705946,
+   "weighted": -0.37769635965476134
+  },
+  "diagnostics.review": {
+   "abs": 6.800938288373244,
+   "n": 4,
+   "structure": "54829b7c991cc1dcab31f4656b3ec3e3897d8f6ac6da7239d044a0e53d31a248",
+   "sum": 4.296162074326395,
+   "weighted": 5.789613520950505
+  },
+  "diagnostics.robustness": {
+   "abs": 14.605619265533033,
+   "n": 22,
+   "structure": "bb9b78da570e292668e928acf8427a72bfff16f3888889e738899d8fd082a2b6",
+   "sum": 14.605619265533033,
+   "weighted": 1.27236031002224
+  },
+  "diagnostics.signal": {
+   "abs": 1.8348353298199611,
+   "n": 28,
+   "structure": "3d20d90fb32b66fd57a49206edbd3f87a5bfb8e017513e45f8a1326b769a99b6",
+   "sum": 1.4134521217150173,
+   "weighted": -0.14149902229196545
+  },
+  "diagnostics.significance": {
+   "abs": 2035.7231794691188,
+   "n": 9,
+   "structure": "5b2f1a8730285cdb19831e0be05477bf5af812e990f7cdb92798e1ee29810408",
+   "sum": 2035.7231794691188,
+   "weighted": -1535.184320847307
+  },
+  "diagnostics.stability": {
+   "abs": 10.228247469411698,
+   "n": 25,
+   "structure": "d5a5a568b9554459f384873aa57fa3c61a34c17945cc5847eb036364ae66d3d0",
+   "sum": 10.228247469411698,
+   "weighted": 1.2910818875963006
+  },
+  "diagnostics.start": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "6571647fd7b54c4d28e03ea26f3c2292662e3d98c86203f06cf6e19e387864d4",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.tail": {
+   "abs": 6.643568792702087,
+   "n": 15,
+   "structure": "4ba001cbf0ec5dc1d53184e439b94e0797cfd1e90c350a339e18d39a1bdfaaf2",
+   "sum": 6.368271936233414,
+   "weighted": -2.680267842032817
+  },
+  "diagnostics.template": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ab3572767109eb91881ead1c3bb6f81bd953be1a694fd6a51b52fb078597036c",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.template_family": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "bd778efadd9104b9670bacb85d9ed6311c9f89a7d6f5f73b717f4100bde34d93",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.thresholds": {
+   "abs": 19.0,
+   "n": 21,
+   "structure": "d0c3a22832d7b52f0e689099f4b4f88490539c30077b918e4d5efec2787ad56b",
+   "sum": 19.0,
+   "weighted": 1.391683530983212
+  },
+  "diagnostics.trials": {
+   "abs": 0.08278535595171409,
+   "n": 1,
+   "structure": "df723a360c374ed8fae7e8a4b990179482b3f83a7ff6c32e1feeb62bea2d6dc8",
+   "sum": 0.08278535595171409,
+   "weighted": 0.06966147500036111
+  },
+  "diagnostics.version": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "981f935b748e6033839bbf43d2ec3d1f003699ac8a4f836f72cf533dfb581b39",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.walkforward": {
+   "abs": 11.195338773535074,
+   "n": 9,
+   "structure": "1e55b149a6a8de1ef7f557c14f87a973500f4d4276c2f6492c07df9064ff79a7",
+   "sum": 4.314194620360158,
+   "weighted": -3.326066452873335
+  },
+  "gate_results": {
+   "abs": 34.713155298460805,
+   "n": 28,
+   "structure": "90efc4f6e9b17354226c356d520c153efeddec9ce3d7fc1679f5cf39ef4aebe0",
+   "sum": 34.07212642935833,
+   "weighted": 11.778420935439007
+  },
+  "grid.sample": {
+   "abs": 22.168145505804887,
+   "n": 4475,
+   "structure": "61a4495db421a1eaf7856e71749b42f3100918aa9e43a104887ab4174920a730",
+   "sum": 2.284309185841787,
+   "weighted": 0.12341529464120435
+  },
+  "metrics": {
+   "abs": 1390721.9861508622,
+   "n": 13,
+   "structure": "f30ae97d87a9e7aa0a364fedb4030ecc559629ef88069cdb8df5fc463fc9e9d0",
+   "sum": 1390721.9861508622,
+   "weighted": -388598.3607083734
+  },
+  "panel.asset_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "e90111b4413963d096bd92f7f716354815edfada24ff3fa918313bfb6c3eb86e",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.cash": {
+   "abs": 1669.4856818769267,
+   "n": 1544,
+   "structure": "c88f9bded321ea14d38f68966f3f10143d40ffec2192f1b02c9cec73cec815a4",
+   "sum": 1669.4856818769267,
+   "weighted": 0.43307059827178085
+  },
+  "panel.close": {
+   "abs": 17832369.111704014,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17832369.111704014,
+   "weighted": 12345.84347534035
+  },
+  "panel.close_split": {
+   "abs": 18758385.44162251,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18758385.44162251,
+   "weighted": 13001.851950508248
+  },
+  "panel.close_unadj": {
+   "abs": 18777269.485595684,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 18777269.485595684,
+   "weighted": 12280.020198899865
+  },
+  "panel.common_stock": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "99334e78cd695aa62a2bf87807e5e267c104ba151ed59313de00ee4779d83df3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delist_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3fc7b752a4488a7c8d94e1c9893495b9264b85474adf8cfbfa026a13f37545f3",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delisting_reason": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "257d76f7f788403d204c57f7e772b6bca39297167a3a34821361eabe5aa6c93a",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.factors": {
+   "abs": 6.543027291667512,
+   "n": 176,
+   "structure": "04a15edb380f7398e100e5ec428165d539b4ec187b4a181840f3f916fb55a3c7",
+   "sum": 0.7331894342835011,
+   "weighted": 0.20537635289145023
+  },
+  "panel.fundamentals": {
+   "abs": 59509290700136.55,
+   "n": 42933,
+   "structure": "adb671712903206a68e009da2d5bfe33d0448302314668324f77c12b52c8cda5",
+   "sum": 55679438544865.836,
+   "weighted": 633357146420.2423
+  },
+  "panel.high": {
+   "abs": 17910393.141053993,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17910393.141053993,
+   "weighted": 12356.229806748845
+  },
+  "panel.is_etf": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "c2dc618eafe2ef0772c70dc109605d554087266588330d38a9c6b9d3b45c1518",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.low": {
+   "abs": 17753932.630512588,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17753932.630512588,
+   "weighted": 12085.055993877986
+  },
+  "panel.marketcap": {
+   "abs": 2137809294376157.2,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 2137809294376157.2,
+   "weighted": -6135049889226.311
+  },
+  "panel.mcap_rank": {
+   "abs": 16128206.0,
+   "n": 222307,
+   "structure": "af97030d589ec8c68811d4fa188da58208c79443b4ae4b47e11573382d37df8c",
+   "sum": 16128206.0,
+   "weighted": 11902.837825658396
+  },
+  "panel.month_end_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3d35197910299fc1517a4a4756a94b6ab10c65a0df97d382a0aff4403a5e0653",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.open": {
+   "abs": 17831644.060027033,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 17831644.060027033,
+   "weighted": 12434.027969955452
+  },
+  "panel.permatickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "51063183c586915999b8c7875785649d0e6c1f38eb847552fd93b0d022dbb32f",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.primary_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dd4bac645ca35f8b00957e6ecfcc8c7013a01746fe720c0f1570559e356a6934",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.rf_monthly": {
+   "abs": 0.15235827458632079,
+   "n": 70,
+   "structure": "4b3a96210b6ecfce0c126d15147dd15ccf9b148d82a1fcf0672060feec152eab",
+   "sum": 0.15235827458632079,
+   "weighted": 0.0016024600517540353
+  },
+  "panel.sector": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "49f6568512da821546a22f782bcb34f76d341918c8cc9e534408cbded1d5bfb7",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "fbe0433acf8806d77fc491ac07eb262ec72243a68d292a8949e7746ffed0b3ff",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.tickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "47b9a3e5004efb49d3c4da89c303e1da0442b69ab5f42f359f4ee4f85bee5d46",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.volume": {
+   "abs": 296478639383.07947,
+   "n": 226939,
+   "structure": "d157e7c9c5e9a2b5155f2feff0f4bd0fef905b366731a690b8fc6bf1a20db799",
+   "sum": 296478639383.07947,
+   "weighted": -223743825.00242186
+  },
+  "result.gross_returns": {
+   "abs": 4.375665924734454,
+   "n": 895,
+   "structure": "050f3ee0b408576f04379152a86ed9535bde0a8ec1bb0043938ea064e3693ac4",
+   "sum": 0.38006324936254093,
+   "weighted": 0.13110507983758798
+  },
+  "result.returns": {
+   "abs": 4.37493027871913,
+   "n": 895,
+   "structure": "050f3ee0b408576f04379152a86ed9535bde0a8ec1bb0043938ea064e3693ac4",
+   "sum": 0.3604793254113783,
+   "weighted": 0.1297318566339872
+  },
+  "result.weights": {
+   "abs": 471.20869050623014,
+   "n": 145885,
+   "structure": "8daf74e5e14e1a4ae7c81e78bfd118f1899ac9e1f182dc9b70d2f3d8f1d9a6b2",
+   "sum": 471.20869050623014,
+   "weighted": 0.7639659551690514
+  },
+  "weekly_series": {
+   "abs": 409668592.6199716,
+   "n": 540,
+   "structure": "5911c9ba79f15ec2b1fd94ace640c57fc76c504b5f003753a8728aba98ef5b48",
+   "sum": 409668592.6199716,
+   "weighted": -1207919.1373193124
+  }
+ },
+ "T1": {
+  "diagnostics.benchmark": {
+   "abs": 1.5942650827085358,
+   "n": 10,
+   "structure": "c84bec1616469b3f3399d65078f3a43edded01ce9b4e5060779dcb65156fd642",
+   "sum": 1.293990500933483,
+   "weighted": 0.3866457209266587
+  },
+  "diagnostics.benchmarks": {
+   "abs": 4.486702918332537,
+   "n": 18,
+   "structure": "046af62d70f35335435aa608c29e2c4a0c83f54b4b3f0e1b6dbbe463fe8d2b80",
+   "sum": 0.7244913239794095,
+   "weighted": 0.41659063811482466
+  },
+  "diagnostics.bootstrap": {
+   "abs": 3.018794254811014,
+   "n": 11,
+   "structure": "860d0d223f91680557747f2488055b6de48cf048fde6db82c7b67dcbb85a1567",
+   "sum": 2.706816369421339,
+   "weighted": -1.2901621481429482
+  },
+  "diagnostics.concentration": {
+   "abs": 1.3520693846678853,
+   "n": 2,
+   "structure": "822f880c32b180df6be3cb26a068391263976ad59ec50b58a0311a0166281fc5",
+   "sum": -0.506647034061656,
+   "weighted": -0.39765778367989507
+  },
+  "diagnostics.drawdown": {
+   "abs": 0.12770278402231988,
+   "n": 4,
+   "structure": "fe9fd24cec51bbff0238d739a8f4938fc32934b051cd607591483f6c6f31d9d5",
+   "sum": 0.12770278402231988,
+   "weighted": 0.04001536947769191
+  },
+  "diagnostics.end": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "b72b601a3387e04204abf3095892e899c8525526f0dbd416f1ebf0146041fa80",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.excess_of_cash": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "dff105f899c876739696e13a6a337966d5a78228de69d0c6c2d71ac6a573d982",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.implementation": {
+   "abs": 876.892107515543,
+   "n": 12,
+   "structure": "6b74f43f8becf48e67d538ed9077155cd39230ad227378ba6bd350b775ff68e3",
+   "sum": 876.892107515543,
+   "weighted": -537.396764195889
+  },
+  "diagnostics.n_months": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "8baed94731c3006607a19bf15e8a1efbcd5c125133de1c698bbcdf54a4cbfc9a",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.n_sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "a2add09823406ff7be9201fa4f0df7f6b41c74b07a2e617e8d07de00e8f03716",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.periods_per_year": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "735fa8a3f3b38ed754d3e014aaa2be0452c57f02513f5cb61d3c4b930f7a9c98",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.placebos": {
+   "abs": 10.740668390525824,
+   "n": 13,
+   "structure": "92cd02fffc35831e5d34c8ebce7e82967253e0b45b2d8e95d5491133b3e2cbdb",
+   "sum": 8.855218836984076,
+   "weighted": 1.3815404190700946
+  },
+  "diagnostics.return_risk": {
+   "abs": 4.43076484366922,
+   "n": 7,
+   "structure": "86711d41e441ca3d43e9bf2e92176b99c5105c8eeddd09a151893db064c7417e",
+   "sum": 4.43076484366922,
+   "weighted": -0.3055808999955139
+  },
+  "diagnostics.review": {
+   "abs": 5.928516985461113,
+   "n": 4,
+   "structure": "54829b7c991cc1dcab31f4656b3ec3e3897d8f6ac6da7239d044a0e53d31a248",
+   "sum": 4.069800566731572,
+   "weighted": 5.045583497226239
+  },
+  "diagnostics.robustness": {
+   "abs": 11.32505495562356,
+   "n": 20,
+   "structure": "3e6174a226ae2352627cf81f5ee796a6cc15fa92a8bac49e36a584c7fa3360cc",
+   "sum": 11.32505495562356,
+   "weighted": 2.0434049718302925
+  },
+  "diagnostics.signal": {
+   "abs": 5.918049272495442,
+   "n": 21,
+   "structure": "d2e2e72cfa8fa5b93e4a406d67513cecabea356b96632c569bd06ffb2e755d84",
+   "sum": 5.918049272495442,
+   "weighted": -1.7999285646430394
+  },
+  "diagnostics.significance": {
+   "abs": 2222.342304418872,
+   "n": 9,
+   "structure": "b4c09aa584a6b4b764ddc973e9d72ce660d70b62e51d917823c4338b78907a41",
+   "sum": 2222.342304418872,
+   "weighted": -1677.4217594624772
+  },
+  "diagnostics.stability": {
+   "abs": 11.178853529314784,
+   "n": 31,
+   "structure": "399dd369f88885bfb982a9410f1d723ef256a87b3fe5b32bbb006645968bcdc5",
+   "sum": 11.178853529314784,
+   "weighted": 0.9375935801841442
+  },
+  "diagnostics.start": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "7edb6e9696426e69f5c3687114fcb927c25247edf018f80f47a3e8f0115a7d57",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.tail": {
+   "abs": 4.6914508993661554,
+   "n": 15,
+   "structure": "4ba001cbf0ec5dc1d53184e439b94e0797cfd1e90c350a339e18d39a1bdfaaf2",
+   "sum": 4.618688185533142,
+   "weighted": -1.9380639354824463
+  },
+  "diagnostics.template": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "6cf2567d47170e1d3fcfee82238f66851761ea51c14f45cb78dda64bdd238032",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.template_family": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "8604fefc27c48108cb3a710a2319e873250a806af534f0da3f66e8117955ff9e",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.thresholds": {
+   "abs": 19.0,
+   "n": 21,
+   "structure": "d0c3a22832d7b52f0e689099f4b4f88490539c30077b918e4d5efec2787ad56b",
+   "sum": 19.0,
+   "weighted": 1.391683530983212
+  },
+  "diagnostics.trials": {
+   "abs": 0.08235258070465284,
+   "n": 1,
+   "structure": "df723a360c374ed8fae7e8a4b990179482b3f83a7ff6c32e1feeb62bea2d6dc8",
+   "sum": 0.08235258070465284,
+   "weighted": 0.069297307187016
+  },
+  "diagnostics.version": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "981f935b748e6033839bbf43d2ec3d1f003699ac8a4f836f72cf533dfb581b39",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "diagnostics.walkforward": {
+   "abs": 29.26420298898439,
+   "n": 15,
+   "structure": "a528e5c5c136e7923efb84a90a19e3c57dff6bc8a26781f547227731f16a615f",
+   "sum": 6.117222225824308,
+   "weighted": 9.44010270695143
+  },
+  "gate_results": {
+   "abs": 51.194337232279125,
+   "n": 24,
+   "structure": "008dbf7d6df5356c95db2a9db6d379578b71b7fd249c383c26eb1a6ba5fc73d8",
+   "sum": 50.88235934688945,
+   "weighted": 25.04844441983398
+  },
+  "grid.sample": {
+   "abs": 11.430567859103315,
+   "n": 5165,
+   "structure": "b6d012ecdea477585f89980f9df34c477b1bbf8b5197addca6922ece6c1d84db",
+   "sum": 1.045716528007765,
+   "weighted": -0.016194027528793717
+  },
+  "metrics": {
+   "abs": 1227308.5063836805,
+   "n": 13,
+   "structure": "5fb9bbc5491f2d01becdb60dd1aff3a74460dde11b472435bd19eab07c881c80",
+   "sum": 1227308.5063836805,
+   "weighted": -342890.4394315009
+  },
+  "panel.asset_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "bbecb4c1a1a2beacad4f30236af19afe1372293f30cd37536bf5cf1a562d2883",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.cash": {
+   "abs": 1669.4856818769267,
+   "n": 1544,
+   "structure": "c88f9bded321ea14d38f68966f3f10143d40ffec2192f1b02c9cec73cec815a4",
+   "sum": 1669.4856818769267,
+   "weighted": 0.43307059827178085
+  },
+  "panel.close": {
+   "abs": 966720.8407885779,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 966720.8407885779,
+   "weighted": 17.998222353437853
+  },
+  "panel.close_split": {
+   "abs": 966720.8407885779,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 966720.8407885779,
+   "weighted": 17.998222353437853
+  },
+  "panel.close_unadj": {
+   "abs": 966720.8407885779,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 966720.8407885779,
+   "weighted": 17.998222353437853
+  },
+  "panel.common_stock": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "3a0a06a135cb3d2bafba2f59ede1c39ee258a80b4780e98377758fbf278b5289",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delist_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "35ee9fc87192a0df9b55593ea00313951e7ef305176043cc4bc1201b13d27e52",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.delisting_reason": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "349ad638a7259af1848b43c1e9ed88d346d98eed85925aa7b6864e4b98154173",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.factors": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.fundamentals": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.high": {
+   "abs": 970587.7241517323,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 970587.7241517323,
+   "weighted": 18.070215242851646
+  },
+  "panel.is_etf": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "054f8d00d055772ec9e09dc5b1b456520ce306ea0b434cc79b9e2270676a6f89",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.low": {
+   "abs": 961887.236584635,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 961887.236584635,
+   "weighted": 17.908231241670705
+  },
+  "panel.marketcap": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.mcap_rank": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.month_end_idx": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.open": {
+   "abs": 965754.1199477895,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 965754.1199477895,
+   "weighted": 17.9802241310841
+  },
+  "panel.permatickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "a95ee668eb89db907e48243db194feac7a6569e2dfab88bdf8cea364dfc80e42",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.primary_class": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.rf_monthly": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "ce833560f51feb50d3a6190348910c44e45065a3b1b18ae4f046083a5c7df549",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.sector": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "349ad638a7259af1848b43c1e9ed88d346d98eed85925aa7b6864e4b98154173",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.sessions": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "fbe0433acf8806d77fc491ac07eb262ec72243a68d292a8949e7746ffed0b3ff",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.tickers": {
+   "abs": 0.0,
+   "n": 0,
+   "structure": "172060e837a6bcc8aa5071eb81b7a79c36e228339e6fff48b95108630f342ed0",
+   "sum": 0.0,
+   "weighted": 0.0
+  },
+  "panel.volume": {
+   "abs": 38600000000.0,
+   "n": 7720,
+   "structure": "e3aed65376563c65ffa9501fe99594a39dcdcf50a1219239ea06ca0a09111ab8",
+   "sum": 38600000000.0,
+   "weighted": 4388254.804208913
+  },
+  "result.gross_returns": {
+   "abs": 2.2347401026415947,
+   "n": 1033,
+   "structure": "71ce305a11ced80c9a2793ce1ae4838cdb28d07f6967cf408980a2931deff710",
+   "sum": 0.21219147403246932,
+   "weighted": 0.061610920464190685
+  },
+  "result.returns": {
+   "abs": 2.2342768059717693,
+   "n": 1033,
+   "structure": "71ce305a11ced80c9a2793ce1ae4838cdb28d07f6967cf408980a2931deff710",
+   "sum": 0.20923556576705415,
+   "weighted": 0.06147704232951094
+  },
+  "result.weights": {
+   "abs": 476.72741102137456,
+   "n": 5165,
+   "structure": "b6e0f6734e905f5a3164a3dcf31320af9ddbc682ae6c415182e0d9093f499cc3",
+   "sum": 476.72741102137456,
+   "weighted": -0.05787255880377379
+  },
+  "weekly_series": {
+   "abs": 463889284.4904377,
+   "n": 621,
+   "structure": "62d50dc491b5429783f56aef478f3520fd8da0215894b192ae29361899d5fc69",
+   "sum": 463889284.4904377,
+   "weighted": -99002.84687833255
+  }
+ }
+}
