@@ -39,6 +39,7 @@ from typing import Any
 
 import polars as pl
 
+from server.quant_worker import incidents
 from server.quant_worker.data import instruments, snapshots
 from server.quant_worker.data.calendar import expected_latest_session
 from server.quant_worker.data.cash import parse_tbill_csv
@@ -273,7 +274,7 @@ async def ingest(
     finally:
         await asyncio.to_thread(shutil.rmtree, work_dir, True)
 
-    return IngestResult(
+    result = IngestResult(
         snapshot_id=draft.id,
         kind=mode,
         status=draft.status,
@@ -282,6 +283,10 @@ async def ingest(
         issues=draft.issues,
         checksum=draft.checksum,
     )
+    if result.status != snapshots.PASSED:
+        # R129: for the job and the CLI alike; best effort, the failed row stands either way.
+        await incidents.snapshot_failed(session_factory, result)
+    return result
 
 
 async def _refresh_instruments(session_factory, version: LakeVersion, snapshot_id: uuid.UUID, code_version: str | None) -> None:

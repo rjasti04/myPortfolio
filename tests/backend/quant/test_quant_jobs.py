@@ -433,6 +433,13 @@ async def test_a_failed_snapshot_fails_its_ingest_job_so_it_is_retried(factory, 
     assert job.error == (f"IngestFailed: the daily snapshot {snap.id} for 2026-11-30 failed validation "
                          "(blocking: no_base_version, no_price_data)")
     assert "ndl-secret" not in job.error
+    # R129, R131: from the job, the failed snapshot is the one incident; the ingest raises no second.
+    incidents = await _incidents(factory)
+    assert set(incidents) == {"worker:snapshot:daily"}
+    alert = incidents["worker:snapshot:daily"]
+    assert alert.detail["snapshot_id"] == str(snap.id) and alert.detail["blocking"] == ["no_base_version",
+                                                                                        "no_price_data"]
+    assert alert.severity == ("P1" if alert.detail["paper_book"] else "P2") and alert.acknowledged_at is None
 
     async with factory() as session:
         early = MONDAY_NIGHT + timedelta(minutes=10)
@@ -700,3 +707,215 @@ def test_every_job_kind_has_a_child_handler():
     assert set(child.HANDLERS) == set(JOB_KINDS)
     for path in child.HANDLERS.values():
         assert callable(child.resolve(path))
+
+
+# --- R130, R131: the worker's own incidents ----------------------------------------------------------------------
+
+
+async def _incidents(factory):
+    async with factory() as session:
+        return {row.incident_key: row for row in (await session.scalars(select(QuantAlert))).all()}
+
+
+async def _seed_beat(factory, phase, *, worker_id="old-worker"):
+    at = SATURDAY_NOON - timedelta(hours=1)
+    async with factory() as session:
+        session.add(QuantWorkerHeartbeat(worker_id=worker_id, beat_at=at, started_at=at - timedelta(hours=5),
+                                         state={"phase": phase, "job_kind": None, "jobs": []}))
+        await session.commit()
+    return at
+
+
+async def _seed_running(factory, kind, *, claimed_by="old-worker"):
+    async with factory() as session:
+        job = QuantJob(kind=kind, priority=60, status="running", attempts=1, claimed_by=claimed_by,
+                       started_at=SATURDAY_NOON - timedelta(hours=2))
+        session.add(job)
+        await session.commit()
+        return job.id
+
+
+async def _start_then_stop(factory, handlers=None):
+    """Start-up only: `stop` is set before the first claim."""
+    from server.quant_worker import __main__ as worker
+
+    stop = asyncio.Event()
+    stop.set()
+    return await worker.run(_config(), factory, lock=FakeLock(), handlers=handlers or {}, clock=lambda: SATURDAY_NOON,
+                            stop=stop)
+
+
+def _unacknowledged(rows):
+    assert all(row.acknowledged_at is None and row.acknowledged_by is None for row in rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["died_mid_job", "crashed_idle"])
+async def test_unclean_restart_raises_an_alert(factory, case):
+    """R130: a start that finds the last beat not `stopped`, or jobs left running, raises the P2
+    `worker:restart` with the previous start, last beat and abandoned job ids; each abandoned job
+    raises its own R131 incident. Nothing acknowledges either."""
+    from server.quant_worker import __main__ as worker
+    from server.quant_worker import incidents
+
+    if case == "died_mid_job":
+        beat_at = await _seed_beat(factory, "running")
+        abandoned = await _seed_running(factory, "backtest")
+        previous_worker, phase = "old-worker", "running"
+    else:
+        class Broken(FakeLock):
+            async def alive(self):
+                raise RuntimeError("the database went away")
+
+        with pytest.raises(RuntimeError):  # R119: a crash leaves the last running phase
+            await worker.run(_config(), factory, lock=Broken(), handlers={}, clock=lambda: SATURDAY_NOON)
+        assert await _incidents(factory) == {}  # the first start found nothing behind it
+        beat_at, abandoned = SATURDAY_NOON, None
+        previous_worker, phase = "loop-worker", "idle"
+
+    assert await _start_then_stop(factory) == 0
+    found = await _incidents(factory)
+    restart = found.pop(incidents.RESTART_INCIDENT)
+    assert (restart.severity, restart.kind, restart.source, restart.occurrences) == (
+        "P2", "worker_restarted", "worker", 1)
+    detail = restart.detail
+    assert detail["worker_id"] == "loop-worker" and detail["previous_worker_id"] == previous_worker
+    assert detail["last_phase"] == phase and detail["last_beat_at"].startswith(_naive(beat_at).isoformat())
+    assert detail["previous_started_at"] is not None
+    if abandoned is None:
+        assert (detail["abandoned_jobs"], detail["abandoned_job_ids"]) == (0, [])
+        assert restart.title == "The Quant worker restarted after an unclean stop"
+        assert found == {}
+    else:
+        assert (detail["abandoned_jobs"], detail["abandoned_job_ids"]) == (1, [str(abandoned)])
+        assert restart.title.endswith("; 1 job(s) it was running were failed")
+        failed = found.pop("worker:job_failed:backtest")
+        assert (failed.severity, failed.detail["job_id"], failed.detail["error"]) == (
+            "P2", str(abandoned), jobs.ORPHAN_ERROR)
+        assert found == {}
+        _unacknowledged([failed])
+    _unacknowledged([restart])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["stopped", None])
+async def test_clean_restart_raises_none(factory, phase):
+    """R130: after a stop that ran its course - or on a first start, with no beat at all - a start
+    raises nothing, and nor does the next one."""
+    if phase is not None:
+        await _seed_beat(factory, phase)
+    assert await _start_then_stop(factory) == 0
+    assert await _start_then_stop(factory) == 0  # the first start's own clean stop
+    assert await _incidents(factory) == {}
+
+
+FAILED_JOB_CASES = {
+    # case: (job kind, what the handler raises, incident key, severity, alert kind)
+    "cycle": ("trading_cycle", RuntimeError("cycle broke: key sk-live-123"), "worker:job_failed:trading_cycle", "P1",
+              "job_failed"),
+    "refusal": ("backtest", jobs.JobRejected("the payload names no deployment"), "worker:job_refused:backtest", "P3",
+                "job_refused"),
+    # A refused cycle is a day's paper cycle that did not run: not left to the evening digest.
+    "cycle_refusal": ("trading_cycle", jobs.JobRejected("the cycle's session is not a trading day"),
+                      "worker:job_refused:trading_cycle", "P2", "job_refused"),
+    "crash": ("backtest", RuntimeError("GET https://data.nasdaq.com/x?api_key=sk-live-123"),
+              "worker:job_failed:backtest", "P2", "job_failed"),
+    "abandoned": ("monitoring", None, "worker:job_failed:monitoring", "P2", "job_failed"),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(FAILED_JOB_CASES))
+async def test_failed_job_raises_an_alert(factory, case):
+    """R131: a failed job raises `worker:job_failed:<kind>` - P1 for a trading cycle, else P2 - and a
+    refusal `worker:job_refused:<kind>` - P2 for a trading cycle, else P3 - with the job id and the
+    job's stored (redacted) error; a job a dead worker left running raises it at the next start."""
+    from server.quant_worker import __main__ as worker
+
+    kind, raised, key, severity, alert_kind = FAILED_JOB_CASES[case]
+    if raised is None:
+        job_id = await _seed_running(factory, kind)
+        assert await _start_then_stop(factory) == 0
+    else:
+        if kind == "trading_cycle":
+            await _snapshot(factory, "passed")  # the gate holds a cycle without one
+        job_id = (await _job(factory, kind)).id
+        stop = asyncio.Event()
+
+        async def handler(_job):
+            stop.set()
+            raise raised
+
+        assert await worker.run(_config(), factory, lock=FakeLock(), handlers={kind: handler},
+                                clock=lambda: SATURDAY_NOON, stop=stop) == 0
+    row = (await _rows(factory))[job_id]
+    assert row.status == "failed"
+    found = await _incidents(factory)
+    alert = found[key]
+    assert (alert.severity, alert.kind, alert.source, alert.occurrences) == (severity, alert_kind, "worker", 1)
+    assert alert.detail["job_id"] == str(job_id) and alert.detail["kind"] == kind
+    assert alert.detail["error"] == row.error and alert.detail["deployment_id"] is None
+    assert alert.title == f"A {kind} job {'was refused' if alert_kind == 'job_refused' else 'failed'}"
+    # The stored error is already the fixed sentence: the exception's own text never reaches the alert.
+    assert "sk-live-123" not in str(alert.detail) and "data.nasdaq.com" not in str(alert.detail)
+    _unacknowledged(found.values())
+    if case != "abandoned":
+        assert set(found) == {key}  # a clean start behind it: no restart incident
+
+
+@pytest.mark.asyncio
+async def test_a_job_incident_names_its_deployment_and_keeps_to_it(factory):
+    """R131: a bump keeps the title an incident opened with, so a title that names a deployment has
+    a key that does too - one deployment's failures never reopen as another's. An abandoned job's
+    incident names its deployment the same way."""
+    from server.models.quant import QuantDeployment
+    from server.quant_worker import incidents
+
+    alpha, beta = uuid.uuid4(), uuid.uuid4()
+    async with factory() as session:
+        for dep_id, name in ((alpha, "Alpha"), (beta, "Beta")):
+            session.add(QuantDeployment(id=dep_id, template="sma_timing", name=name, universe_kind="preset",
+                                        universe_preset="us_stocks_rule", schedule="daily"))
+        await session.commit()
+    try:
+        for dep_id, name in ((alpha, "Alpha"), (beta, "Beta"), (alpha, "Alpha")):
+            assert await incidents.job_failed(factory, job_id=uuid.uuid4(), kind="trading_cycle",
+                                              error="RuntimeError: x", deployment_id=dep_id, deployment_name=name,
+                                              now=SATURDAY_NOON)
+        found = await _incidents(factory)
+        a, b = found[f"worker:job_failed:trading_cycle:{alpha}"], found[f"worker:job_failed:trading_cycle:{beta}"]
+        assert (a.title, a.occurrences, a.severity) == ("A trading_cycle job for Alpha failed", 2, "P1")
+        assert (b.title, b.occurrences, b.detail["deployment_name"]) == ("A trading_cycle job for Beta failed", 1, "Beta")
+        assert len(found) == 2
+
+        abandoned = await _seed_running(factory, "backtest")
+        async with factory() as session:
+            row = await session.get(QuantJob, abandoned)
+            row.deployment_id = beta
+            await session.commit()
+        previous = await incidents.previous_run(factory)
+        assert [(job.id, job.deployment_name) for job in previous.abandoned] == [(abandoned, "Beta")]
+        assert await incidents.after_restart(factory, previous, worker_id="loop-worker", now=SATURDAY_NOON)
+        orphan = (await _incidents(factory))[f"worker:job_failed:backtest:{beta}"]
+        assert orphan.title == "A backtest job for Beta failed" and orphan.detail["error"] == jobs.ORPHAN_ERROR
+    finally:
+        async with factory() as session:
+            await session.execute(delete(QuantJob))
+            await session.execute(delete(QuantDeployment).where(QuantDeployment.id.in_([alpha, beta])))
+            await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_start_up_read_that_fails_raises_nothing():
+    """R130 is best effort: when the previous run cannot be read, the start goes on and nothing is raised."""
+    from server.quant_worker import incidents
+
+    class Broken:
+        async def __aenter__(self):
+            raise RuntimeError("the database went away")
+
+        async def __aexit__(self, *exc):
+            return None
+
+    assert await incidents.previous_run(lambda: Broken()) is None
+    assert await incidents.after_restart(lambda: Broken(), None, worker_id="w") is False

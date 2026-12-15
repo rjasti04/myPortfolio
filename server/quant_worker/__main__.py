@@ -10,7 +10,8 @@ before any model is imported.
 heartbeat thread -> per poll: scheduler tick, claim the next job a free slot
 may take, run it in its own process under a memory cap (`child.py`, R117,
 R118), record its outcome, and close any backtest run its job left `running`
-(`runs.py`, R121: also at start and every ten minutes). Kinds without a handler stay queued; a handler
+(`runs.py`, R121: also at start and every ten minutes), and raise an alert for a job that failed
+(`incidents.py`, R131). A start after an unclean stop raises one too (R130). Kinds without a handler stay queued; a handler
 that has put its own job back in the queue (a pre-empted sensitivity grid,
 `engine/research.py`) returns `{"yielded": True, ...}` and nothing is
 recorded - the job resumes on its next claim. SIGTERM and SIGINT stop it
@@ -245,6 +246,7 @@ async def _execute(cfg, factory, job, status, clock, *, handler: Optional[Handle
         # The handler put the job back in the queue itself, finished work saved: nothing to record.
         logger.info("quant_worker_job_yielded job=%s kind=%s", job.id, job.kind)
         return
+    error = outcome.error
     try:
         async with factory() as session:
             await jobs.finish(session, job, result=outcome.result, error=outcome.error, now=clock())
@@ -252,15 +254,20 @@ async def _execute(cfg, factory, job, status, clock, *, handler: Optional[Handle
         # Most likely a result that is not JSON. Record the failure rather than
         # leave the job running; if even that fails, the next start fails it.
         logger.error("quant_worker_job_finish_failed job=%s error=%s", job.id, type(exc).__name__)
+        error = f"the result could not be stored ({type(exc).__name__})"
         try:
             async with factory() as session:
-                await jobs.finish(session, job, error=f"the result could not be stored ({type(exc).__name__})",
-                                  now=clock())
+                await jobs.finish(session, job, error=error, now=clock())
         except Exception as again:
             logger.error("quant_worker_job_finish_failed job=%s error=%s", job.id, type(again).__name__)
     else:
         logger.info("quant_worker_job_finished job=%s kind=%s status=%s peak_mb=%s", job.id, job.kind, job.status,
                     outcome.peak_mb)
+    if error is not None:
+        from server.quant_worker import incidents
+
+        await incidents.job_failed(factory, job_id=job.id, kind=job.kind, error=error, deployment_id=deployment_id,
+                                   deployment_name=name, attempts=job.attempts, now=clock())  # R131
     # A job whose process died never closed its runs; close them from its record now (R121).
     await close_orphaned_runs(factory, clock)
 
@@ -353,11 +360,15 @@ async def run(
     tasks: dict[asyncio.Task, object] = {}
     clean = False  # only a stop that ran its course writes the `stopped` phase
     try:
+        from server.quant_worker import incidents
+
+        previous = await incidents.previous_run(factory)  # before the orphans are failed and the first beat
         async with factory() as session:
             orphans = await jobs.fail_orphans(session, now=clock())
         if orphans:
             logger.warning("quant_worker_orphans_failed count=%d", orphans)
         await close_orphaned_runs(factory, clock)  # R121: their runs too
+        await incidents.after_restart(factory, previous, worker_id=cfg.worker_id, now=clock())  # R130, R131
         heartbeat = jobs.Heartbeat(
             factory, cfg.worker_id, started_at=clock(), status=status, clock=clock, interval=cfg.heartbeat_seconds,
         )

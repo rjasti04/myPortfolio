@@ -25,6 +25,7 @@ from sqlalchemy.pool import StaticPool
 from server.db.schemas import HUNTER_SCHEMA, QUANT_SCHEMA
 from server.models import Base
 from server.models.quant.research import QuantDataSnapshot
+from server.models.quant.trading import QuantAlert
 from server.quant_worker.data import delisting, fetch, ingest, pit, sharadar, snapshots
 from server.quant_worker.data.calendar import calendar_from_dates
 from server.quant_worker.data.cash import cash_index, parse_tbill_csv
@@ -570,6 +571,60 @@ async def test_fetch_failure_writes_a_failed_snapshot(tmp_path, quant_db):
     async with quant_db() as session:
         rows = (await session.execute(select(QuantDataSnapshot))).scalars().all()
     assert [r.status for r in rows] == ["failed"]
+
+
+async def _alerts(factory) -> list[QuantAlert]:
+    async with factory() as session:
+        return list((await session.execute(select(QuantAlert))).scalars().all())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["fetch_failed", "stale"])
+async def test_failed_snapshot_raises_an_alert(tmp_path, quant_db, monkeypatch, case):
+    """R129: a snapshot that does not pass raises `worker:snapshot:<kind>` naming its session and
+    blocking codes - P1 while a deployment is in the paper book, else P2 - from the ingest call and
+    the CLI alike. A passed snapshot raises nothing, and acknowledges nothing."""
+    from server.quant_worker import scheduler
+
+    s = bdays(dt.date(2023, 3, 6), 6)
+    if case == "fetch_failed":
+        vendor = one_stock_vendor(s)
+        vendor.fail_status = 503
+        assert (await run_ingest("backfill", vendor, tmp_path, quant_db, s[-1])).status == "failed"
+        paper = False
+    else:
+        async def paper_book_running(_session):
+            return True
+
+        monkeypatch.setattr(scheduler, "paper_book_running", paper_book_running)
+        parser = argparse.ArgumentParser()
+        ingest.configure_parser(parser)
+        # The CLI: the vendor file for s[5] never came, so stale.
+        code = await ingest.run_from_args(
+            parser.parse_args(["--backfill"]), data_dir=tmp_path, api_key=API_KEY, session_factory=quant_db,
+            code_version="t", transport=one_stock_vendor(s[:5]).transport(), expected_session=s[5], sleep=_no_sleep,
+        )
+        assert code == ingest.EXIT_FAILED
+        paper = True
+    async with quant_db() as session:
+        (snap,) = (await session.execute(select(QuantDataSnapshot))).scalars().all()
+    (alert,) = await _alerts(quant_db)
+    blocking = sorted({i["code"] for i in snap.issues if i["severity"] == "blocking"})
+    assert case in blocking
+    assert (alert.incident_key, alert.severity, alert.kind, alert.source) == (
+        "worker:snapshot:backfill", "P1" if paper else "P2", "snapshot_failed", "worker")
+    assert alert.title == (f"The backfill data snapshot for {snap.session_date.isoformat()} did not pass "
+                           f"({', '.join(blocking)})")
+    assert alert.detail == {"snapshot_id": str(snap.id), "kind": "backfill", "session_date": snap.session_date.isoformat(),
+                            "status": "failed", "blocking": blocking, "issues": len(snap.issues), "paper_book": paper}
+    assert API_KEY not in str(alert.detail)
+
+    # A passed snapshot raises nothing, and the open incident stays the owner's to acknowledge.
+    passed = await run_ingest("backfill", one_stock_vendor(s[:5]), tmp_path, quant_db, s[4])
+    assert passed.status == "passed"
+    (still,) = await _alerts(quant_db)
+    assert still.id == alert.id and still.occurrences == 1
+    assert still.acknowledged_at is None and still.acknowledged_by is None
 
 
 @pytest.mark.asyncio
