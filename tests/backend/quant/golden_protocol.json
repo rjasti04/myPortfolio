@@ -115,7 +115,7 @@
   "diagnostics.significance": {
    "abs": 526.0409927485359,
    "n": 9,
-   "structure": "472e623cce82487ab927cbbbe8de626da676c0da79a545c833f550e24231418d",
+   "structure": "0d662dbb1bda9572c417f745ea7b500e95fb1ecad949e0dde4394660709720ac",
    "sum": 526.0409927485359,
    "weighted": -392.63633845750206
   },
@@ -197,11 +197,11 @@
    "weighted": -0.043741728641432165
   },
   "metrics": {
-   "abs": 2805123.5436166753,
-   "n": 13,
-   "structure": "cc7deccfc1fd9a57bfa65f009a5dcb8b7a4d54cdbce4319b2cd4c764e03d9c2a",
-   "sum": 2805123.5436166753,
-   "weighted": -783806.9824355679
+   "abs": 2805124.1589878085,
+   "n": 15,
+   "structure": "fa764675e6705f2a7928f6fd758953da0aa57a4edaf4043ceffda57fdc64b7e6",
+   "sum": 2805124.1589878085,
+   "weighted": -783800.9156391475
   },
   "panel.asset_class": {
    "abs": 0.0,
@@ -516,7 +516,7 @@
   "diagnostics.significance": {
    "abs": 1315.4987817729402,
    "n": 9,
-   "structure": "5b2f1a8730285cdb19831e0be05477bf5af812e990f7cdb92798e1ee29810408",
+   "structure": "e867d9ba093d5312be6a82e297c94f3dc8ec5024df265dcdd034a325835f867f",
    "sum": 1315.4987817729402,
    "weighted": -990.9753404021496
   },
@@ -598,11 +598,11 @@
    "weighted": -0.0607760941977368
   },
   "metrics": {
-   "abs": 1668122.7478201755,
-   "n": 13,
-   "structure": "f237318637e247872f38267cda5b7747b15afd4f9d153d0d4d919a2db48224c9",
-   "sum": 1668122.7478201755,
-   "weighted": -466135.46393105213
+   "abs": 1668123.1563357585,
+   "n": 15,
+   "structure": "5aba6e584effecd1e1f13c804ceeaa40d1e3ce3ecdb3379a44fc5bd112e1704c",
+   "sum": 1668123.1563357585,
+   "weighted": -466131.787464224
   },
   "panel.asset_class": {
    "abs": 0.0,
@@ -917,7 +917,7 @@
   "diagnostics.significance": {
    "abs": 2035.7231794691188,
    "n": 9,
-   "structure": "5b2f1a8730285cdb19831e0be05477bf5af812e990f7cdb92798e1ee29810408",
+   "structure": "e867d9ba093d5312be6a82e297c94f3dc8ec5024df265dcdd034a325835f867f",
    "sum": 2035.7231794691188,
    "weighted": -1535.184320847307
   },
@@ -999,11 +999,11 @@
    "weighted": 0.12341529464120435
   },
   "metrics": {
-   "abs": 1390721.9861508622,
-   "n": 13,
-   "structure": "f30ae97d87a9e7aa0a364fedb4030ecc559629ef88069cdb8df5fc463fc9e9d0",
-   "sum": 1390721.9861508622,
-   "weighted": -388598.3607083734
+   "abs": 1390722.3716576733,
+   "n": 15,
+   "structure": "d1a605c1763d0f5162da603af01f8195da52879366aac77f8f5a24455d539540",
+   "sum": 1390722.3716576733,
+   "weighted": -388595.8890043948
   },
   "panel.asset_class": {
    "abs": 0.0,
@@ -1318,7 +1318,7 @@
   "diagnostics.significance": {
    "abs": 2222.342304418872,
    "n": 9,
-   "structure": "b4c09aa584a6b4b764ddc973e9d72ce660d70b62e51d917823c4338b78907a41",
+   "structure": "e319eb2a3b43066ffa1fe812f98c54e82bacb044680f11038eacb7161cd53cf1",
    "sum": 2222.342304418872,
    "weighted": -1677.4217594624772
   },
@@ -1400,11 +1400,11 @@
    "weighted": -0.016194027528793717
   },
   "metrics": {
-   "abs": 1227308.5063836805,
-   "n": 13,
-   "structure": "5fb9bbc5491f2d01becdb60dd1aff3a74460dde11b472435bd19eab07c881c80",
-   "sum": 1227308.5063836805,
-   "weighted": -342890.4394315009
+   "abs": 1227308.8906654143,
+   "n": 15,
+   "structure": "503c371e82080c1fc265e27e9f6a5c849dbe47a2dc87482c6375e462f358c1ea",
+   "sum": 1227308.8906654143,
+   "weighted": -342888.79301369324
   },
   "panel.asset_class": {
    "abs": 0.0,

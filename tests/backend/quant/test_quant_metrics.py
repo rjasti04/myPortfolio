@@ -229,18 +229,32 @@ def test_missing_inputs_leave_keys_present_as_none():
 # --- R29: PSR, DSR, MinTRL ---------------------------------------------------------------
 
 
-def test_dsr_psr_mintrl():
-    """Bailey & López de Prado (2014), "The Deflated Sharpe Ratio: Correcting for Selection
+def test_dsr_published_example():
+    """R125: Bailey & López de Prado (2014), "The Deflated Sharpe Ratio: Correcting for Selection
     Bias, Backtest Overfitting and Non-Normality", J. Portfolio Management 40(5), numerical
     example: N = 100 trials whose annualised Sharpe ratios have variance 1/2; the selected
     strategy's annualised SR is 2.5 over T = 1,250 daily observations (5 years of 250
     days), skew -3, kurtosis 10. The paper reports SR0 ≈ 0.1132 (daily; ≈ 1.79 annualised)
-    and DSR ≈ 0.9004 - a 2.5 Sharpe that is not significant at 95% after 100 trials."""
+    and DSR ≈ 0.9004 - a 2.5 Sharpe that is not significant at 95% after 100 trials. Checked on
+    the per-period functions and again through the annual-unit path a stored run takes
+    (`deflate`, as the grid's deflation calls it), which stores SR0 annualised."""
     sr = 2.5 / math.sqrt(250)
     var = 0.5 / 250
-    sr0 = M.expected_max_sharpe(100, var)
-    assert sr0 == pytest.approx(0.1132, abs=5e-5)
+    assert M.expected_max_sharpe(100, var) == pytest.approx(0.1132, abs=5e-5)
     assert M.dsr(sr, 1250, -3.0, 10.0, 100, var) == pytest.approx(0.9004, abs=5e-5)
+
+    stored = M.deflate({"sharpe_period": sr, "n_obs": 1250, "skew": -3.0, "kurtosis": 10.0, "n_trials": 100}, 0.5,
+                       periods_per_year=250)
+    assert stored["expected_max_sharpe"] / math.sqrt(250) == pytest.approx(0.1132, abs=5e-5)
+    assert stored["dsr"] == pytest.approx(0.9004, abs=5e-5)
+    assert stored["trial_sharpe_variance"] == 0.5 and stored["n_trials"] == 100
+
+
+def test_dsr_psr_mintrl():
+    """PSR and MinTRL by hand; one trial deflates nothing; the diagnostics wrapper converts
+    annual inputs to per-period units (the published DSR example: `test_dsr_published_example`)."""
+    var = 0.5 / 250
+    sr0 = M.expected_max_sharpe(100, var)
 
     # Hand check, PSR: SR = 0.1 per period vs 0, T = 101, normal returns (skew 0, kurtosis 3):
     # z = 0.1·√100 / √(1 + (3-1)/4·0.01) = 1 / √1.005.

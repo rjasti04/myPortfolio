@@ -1200,6 +1200,55 @@ def test_trial_variance_includes_the_run():
     assert declared["trials"]["trial_sharpe_variance"] == 0.2
 
 
+def test_significance_records_its_method():
+    """R124: every run stores how its DSR was deflated (`significance.method`), and its headline
+    metrics carry SR0, the trial-Sharpe variance and the method beside the DSR; a DSR the grid
+    deflates records the grid as its source. Nothing about the values changes."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+
+    def run(trials):
+        return protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=False,
+                                     family_trials=trials)
+
+    def method(source, n_variance):
+        return {"version": protocol.DSR_METHOD_VERSION, "variance_source": source, "n_variance": n_variance}
+
+    family = run(protocol.FamilyTrials(n_trials=3, sharpes=(0.2, float("nan"))))
+    declared = run(protocol.FamilyTrials(n_trials=3, trial_sharpe_variance=0.2))
+    unknown = run(protocol.FamilyTrials(n_trials=3))
+    single = run(protocol.FamilyTrials(n_trials=1))
+    assert protocol.DSR_METHOD_VERSION == 2
+    assert family.diagnostics["significance"]["method"] == method("trials", 2)  # 0.2 and the run's own
+    assert declared.diagnostics["significance"]["method"] == method("declared", None)
+    assert unknown.diagnostics["significance"]["method"] == method(None, 1)
+    assert single.diagnostics["significance"]["method"] == method(None, 1)
+
+    for out in (family, declared, unknown, single):
+        sig, headline = out.diagnostics["significance"], out.metrics
+        assert headline["sr0"] == sig["expected_max_sharpe"]
+        assert headline["trial_sharpe_variance"] == sig["trial_sharpe_variance"]
+        assert headline["dsr_method"] == sig["method"]
+        assert headline["dsr"] == sig["dsr"] and headline["psr_zero"] == sig["psr_zero"]
+    assert family.metrics["sr0"] > 0 and family.metrics["dsr"] < family.metrics["psr_zero"]
+    assert unknown.metrics["sr0"] is None and unknown.metrics["dsr"] is None
+    assert single.metrics["sr0"] == 0.0 and single.metrics["dsr"] == single.metrics["psr_zero"]
+
+    grid = protocol.run_sensitivity(panel, config, diagnostics=unknown.diagnostics, preregistration=pre,
+                                    settings=SMALL)
+    keys = protocol.default_setting_keys(protocol.grid_plan(config, SMALL).configs())
+    finite = [k for k in keys if np.isfinite(grid.grid["results"][k]["sharpe"])]
+    assert grid.diagnostics["significance"]["method"] == method("grid", len(finite))
+    headline = protocol.significance_metrics(grid.diagnostics)
+    assert headline["sr0"] == grid.diagnostics["significance"]["expected_max_sharpe"] > 0
+    assert headline["dsr_method"]["variance_source"] == "grid"
+    # A family that already had a variance keeps its method: the grid does not replace it.
+    again = protocol.run_sensitivity(panel, config, diagnostics=family.diagnostics, preregistration=pre,
+                                     settings=SMALL)
+    assert again.diagnostics["significance"]["method"] == method("trials", 2)
+
+
 def test_grid_supplies_the_trial_variance():
     """R102: a DSR left unknown by the family is deflated by the grid's default-settings points before the verdict."""
     panel = _trend_panel(n=1100)

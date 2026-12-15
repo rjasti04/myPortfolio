@@ -535,13 +535,15 @@ def compute_backtest(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[
         result = simulate_combined(panel, prepared.configs)
         cash = benchmarks.cash_returns(panel, result.start, result.end)
         n_trials = max(1, int(trials.n_trials))
-        variance, source = trials.variance_with(protocol.own_sharpe(result, cash))
+        own = protocol.own_sharpe(result, cash)
+        variance, source = trials.variance_with(own)
         diag = metrics.diagnostics(
             result, benchmark_returns=benchmarks.single(panel, benchmarks.SPY, result.start, result.end),
             sixty_forty_returns=benchmarks.sixty_forty(panel, result.start, result.end), cash_returns=cash,
             template=None, n_trials=n_trials, trial_sharpe_variance=variance,
             bootstrap_paths=settings.bootstrap_paths, bootstrap_seed=settings.seed, mean_block=settings.mean_block,
         )
+        protocol.record_method(diag, source, trials.variance_count(own))
         diag["walkforward"] = walkforward.walk_forward(result, cash, warmup_sessions=settings.walkforward_warmup,
                                                        test_sessions=settings.walkforward_test)
         diag["combined"] = {
@@ -826,7 +828,7 @@ async def run_sensitivity_job(payload: Mapping[str, Any], *, data_dir: Path, ses
             update(QuantBacktestRun).where(QuantBacktestRun.id == run_id)
             .values(diagnostics=outcome.diagnostics, sensitivity=outcome.grid, gate_results=outcome.gate_results,
                     verdict=outcome.verdict,
-                    metrics={**run_metrics, "dsr": metrics.get_path(outcome.diagnostics, "significance.dsr")})
+                    metrics={**run_metrics, **protocol.significance_metrics(outcome.diagnostics)})
             .execution_options(synchronize_session=False))
         await session.commit()
     await asyncio.to_thread(shutil.rmtree, directory, True)

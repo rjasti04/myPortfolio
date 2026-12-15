@@ -196,6 +196,7 @@ async def test_backtest_job_end_to_end(tmp_path, quant_db):
                                               current_hash=digest)
     assert {r.deployment_version_id for r in rows} == {version_id, other} and rows[0].gate_results is None
     assert set(rows[0].diagnostics["combined"]["components"]) == {str(version_id), str(other)}
+    assert rows[0].metrics["dsr_method"] == rows[0].diagnostics["significance"]["method"]  # R124
     assert trials.n_trials == 2  # the combined run is a trial in the family
 
 
@@ -263,6 +264,10 @@ async def test_sensitivity_job_resumes_after_preemption(tmp_path, quant_db, monk
     assert run.verdict == done["verdict"] and run.sensitivity["status"] == "complete"
     assert run.sensitivity["n_run"] == total and run.diagnostics["pbo"]["n_configs"] == total
     assert "sensitivity" in run.diagnostics and run.diagnostics["robustness"]  # the backtest's sections kept
+    # R124: the headline DSR numbers follow the grid's deflation, the method with them.
+    assert {k: run.metrics[k] for k in protocol.significance_metrics(run.diagnostics)} == \
+        protocol.significance_metrics(run.diagnostics)
+    assert run.metrics["dsr_method"]["version"] == protocol.DSR_METHOD_VERSION
     final = {g["name"]: g for g in run.gate_results}
     assert final["pbo"]["value"] == run.diagnostics["pbo"]["pbo"]
     assert run.verdict == gates.verdict([gates.GateResult(**{**g, "keys": tuple(g["keys"])})

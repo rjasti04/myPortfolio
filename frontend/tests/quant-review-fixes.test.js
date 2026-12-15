@@ -485,3 +485,71 @@ describe('Quant console fixes: runs a job left behind, and failed grids (R122)',
     assert.equal(dom$.notJudged(null), false);
   });
 });
+
+describe('Quant console fixes: how the DSR was deflated (R124)', () => {
+  let validation;
+  before(async () => {
+    validation = await import('../js/quant/validation.js');
+  });
+  const shown = (metrics) =>
+    Object.fromEntries(
+      [...validation.metricFacts(metrics).querySelectorAll('.quant-fact')].map((item) => [
+        item.querySelector('dt').textContent,
+        item.querySelector('dd').textContent,
+      ])
+    );
+  const METHOD = (variance_source, n_variance) => ({ version: 2, variance_source, n_variance });
+
+  it('prints SR0, the variance of trial Sharpes and the method beside the DSR', () => {
+    const facts = shown({
+      dsr: 0.6123, psr_zero: 0.97, n_trials: 3, sr0: 1.2345, trial_sharpe_variance: 0.2, dsr_method: METHOD('trials', 3),
+    });
+    assert.equal(facts['Deflated Sharpe (DSR)'], '0.612');
+    assert.equal(facts['Benchmark Sharpe SR0'], '1.23');
+    assert.equal(facts['Variance of trial Sharpes'], '0.200');
+    assert.equal(facts['DSR method'], "Version 2: variance from the family's trials (3 Sharpes)");
+    const grid = shown({ dsr: 0.5, psr_zero: 0.9, n_trials: 5, dsr_method: METHOD('grid', 12) });
+    assert.equal(grid['DSR method'], "Version 2: variance from the sensitivity grid's default points (12 Sharpes)");
+    const declared = shown({ dsr: 0.5, psr_zero: 0.9, n_trials: 5, dsr_method: METHOD('declared', null) });
+    assert.equal(declared['DSR method'], 'Version 2: variance from a declared variance');
+  });
+
+  it('says why a DSR is missing, and that one trial deflates nothing', () => {
+    const unknown = shown({
+      dsr: null, psr_zero: 0.97, n_trials: 3, sr0: null, trial_sharpe_variance: null, dsr_method: METHOD(null, 1),
+    });
+    assert.equal(unknown['DSR method'], 'Version 2: no trial-Sharpe variance yet, so no DSR');
+    assert.equal(unknown['Deflated Sharpe (DSR)'], '—');
+    assert.equal(unknown['Benchmark Sharpe SR0'], '—');
+    const one = shown({ dsr: 0.97, psr_zero: 0.97, n_trials: 1, sr0: 0, trial_sharpe_variance: null, dsr_method: METHOD(null, 1) });
+    assert.equal(one['DSR method'], 'Version 2: one trial, nothing to deflate');
+    assert.equal(one['Deflated Sharpe (DSR)'], '0.970', 'one trial: equal to its PSR, and nothing to label');
+    assert.equal(one['Benchmark Sharpe SR0'], '0');
+  });
+
+  it('labels a run from before the fix whose DSR equals its PSR over N > 1 trials as not deflated', () => {
+    const legacy = shown({ dsr: 0.9876, psr_zero: 0.9876, n_trials: 805 });
+    assert.equal(legacy['Deflated Sharpe (DSR)'], '0.988: DSR not deflated (pre-fix method)');
+    assert.equal(legacy['DSR method'], 'Version 1, before 2026-12-14: a missing trial-Sharpe variance was read as 0');
+    // Deflated before the fix (its family had a variance): no label, and no method row made up for it.
+    const deflated = shown({ dsr: 0.61, psr_zero: 0.97, n_trials: 7 });
+    assert.equal(deflated['Deflated Sharpe (DSR)'], '0.610');
+    assert.equal('DSR method' in deflated, false);
+    // One trial before the fix: nothing was there to deflate.
+    assert.equal(shown({ dsr: 0.97, psr_zero: 0.97, n_trials: 1 })['Deflated Sharpe (DSR)'], '0.970');
+  });
+
+  it('shows the label in the report of such a run', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    const legacy = { metrics: { sharpe: 0.71, dsr: 0.9123, psr_zero: 0.9123, n_trials: 805 } };
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY(legacy)] }));
+    route(`GET /api/quant/backtests/${RUN_ID}`, ok(BACKTEST(legacy)));
+    await main.initQuantPage();
+    click($('quant-tab-validation'));
+    await settle(80);
+    const metrics = $('quant-panel-validation').querySelector('.quant-metrics').textContent;
+    assert.match(metrics, /0\.912: DSR not deflated \(pre-fix method\)/);
+    assert.match(metrics, /Trials counted\s*805/);
+  });
+});
