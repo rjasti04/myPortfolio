@@ -129,7 +129,7 @@ def random_walk_panel(panel: Panel, seed: int) -> Panel:
     sigma = _sigma(_log_returns(panel.close))
     noise = rng.standard_normal(panel.close.shape)
     walk = _cash_drift(panel)[:, None] - 0.5 * sigma[None, :] ** 2 + sigma[None, :] * noise
-    return panel.with_prices(_rebuild(panel.close, walk), volume=panel.volume.copy())
+    return panel.with_prices(_rebuild(panel.close, walk), volume=panel.volume)
 
 
 def block_shuffled_panel(panel: Panel, seed: int, block: int = BLOCK, *, demean: bool = True) -> Panel:
@@ -150,7 +150,7 @@ def block_shuffled_panel(panel: Panel, seed: int, block: int = BLOCK, *, demean:
         mean = np.nan_to_num(np.nanmean(np.where(np.isfinite(log_r[1:]), log_r[1:], np.nan), axis=0), nan=0.0) \
             if n > 1 else np.zeros(log_r.shape[1])
         shuffled = shuffled - mean[None, :] + _cash_drift(panel)[:, None] - 0.5 * sigma[None, :] ** 2
-    return panel.with_prices(_rebuild(panel.close, shuffled), volume=panel.volume.copy())
+    return panel.with_prices(_rebuild(panel.close, shuffled), volume=panel.volume)
 
 
 def gross_excess_sharpe(result: SimResult, cash: np.ndarray) -> tuple[float, int]:

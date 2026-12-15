@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import os
+import tracemalloc
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
@@ -28,10 +29,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from server.quant_worker.catalog.context import Panel
+from server.quant_worker.catalog import conservative_formula, multi_factor
+from server.quant_worker.catalog.context import SF1_FIELDS, Panel
+from server.quant_worker.data.calendar import load_calendar
+from server.quant_worker.data.lake import open_version
 from server.quant_worker.engine import research
+from server.quant_worker.engine.panel import build_panel
 from server.quant_worker.engine.simulator import config_hash
-from server.quant_worker.engine.validation import protocol
+from server.quant_worker.engine.validation import placebos, protocol
 from tests.backend.quant.synthetic_lake import write_lake
 
 GOLDEN = Path(__file__).with_name("golden_protocol.json")
@@ -180,3 +185,59 @@ def test_fingerprint_sees_a_one_ulp_free_change_but_not_rounding():
                     {"a": [1.0, float("nan"), 2.0], "b": np.arange(5, dtype=float), "c": "x"},  # NaN moved
                     {"a": [1.0, 2.0, float("nan")], "b": np.arange(5, dtype=float), "c": "y"}):
         assert not _same(fingerprint(changed), fingerprint(base))
+
+
+# --- where the memory went ------------------------------------------------------------------------
+
+
+def _nbytes(value: Any) -> int:
+    if isinstance(value, np.ndarray):
+        return value.nbytes if value.base is None else 0
+    if isinstance(value, Mapping):
+        return sum(_nbytes(v) for v in value.values())
+    return 0
+
+
+def panel_bytes(panel: Panel) -> int:
+    sections = panel_sections(panel)
+    return sum(_nbytes(v) for v in sections.values()) + sum(_nbytes(v) for v in panel.cache.values()
+                                                             if v is not sections["mcap_rank"])
+
+
+def test_build_panel_has_no_full_copies(lake):
+    """R116: building a rule-universe panel never holds a second copy of its (T, N) arrays -
+    the bars are scattered in place a year at a time and open/high/low adjusted in place. NumPy
+    reports its buffers to tracemalloc; Polars' do not count, and are bounded by the year."""
+    data_dir, snapshot = lake
+    store = open_version(data_dir, str(snapshot.id))
+    sessions = load_calendar(store).sessions
+    tracemalloc.start()
+    try:
+        panel = build_panel(store, start=sessions[0], end=sessions[-1], tickers=["SPY", "BIL"], rule_universe=True)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert panel.n_symbols > 150
+    assert peak <= 1.25 * panel_bytes(panel), (peak, panel_bytes(panel))
+
+
+def test_placebo_panel_shares_prices(lake):
+    """R116: a placebo panel holds one new close; open, high, low and the unadjusted close are one
+    read-only view of it, and the volume is the original's, not copies."""
+    data_dir, snapshot = lake
+    prepared = research.prepare(data_dir, snapshot, [_version("multi_factor", ())])
+    panel = prepared.panel
+    for build in (lambda: placebos.random_walk_panel(panel, 0), lambda: placebos.block_shuffled_panel(panel, 1)):
+        placebo = build()
+        for name in ("open", "high", "low", "close_unadj"):
+            follows = getattr(placebo, name)
+            assert np.shares_memory(follows, placebo.close) and not follows.flags.writeable, name
+            np.testing.assert_array_equal(follows, placebo.close)
+        assert placebo.volume is panel.volume and placebo.close_split is None and placebo.cache == {}
+
+
+def test_panel_loads_every_field_a_template_reads():
+    """R116: the panel loads SF1_FIELDS only, so every template's field list must be inside it
+    (each module also asserts this at import)."""
+    assert set(multi_factor.FUNDAMENTAL_FIELDS) <= set(SF1_FIELDS)
+    assert set(conservative_formula.FIELDS) <= set(SF1_FIELDS)

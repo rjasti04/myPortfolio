@@ -39,6 +39,12 @@ OK, STALE, HALTED, DELISTED = 0, 1, 2, 3
 ASSET_CLASSES = ("equity", "bond", "commodity", "real_estate", "currency", "cash", "other")
 
 
+# Every SF1 field a template reads: `multi_factor.FUNDAMENTAL_FIELDS` and `conservative_formula.FIELDS`,
+# each checked against this at import. `engine.panel.build_panel` loads only these (R116), since a
+# field left out would read as NaN, not fail.
+SF1_FIELDS = ("netinccmn", "equity", "ncfo", "capex", "ebit", "debt", "cashneq", "gp", "assets", "ncfdiv", "ncfcommon")
+
+
 @dataclass
 class FundamentalsTable:
     """SF1 rows (ART dimension) as flat arrays, queried point-in-time (A4).
@@ -192,13 +198,14 @@ class Panel:
 
     def with_prices(self, close: np.ndarray, **changes: Any) -> "Panel":
         """A copy with new adjusted closes (placebos, perturbation tests). Open,
-        high, low and the unadjusted close follow the new close unless given; the
-        cache is dropped."""
+        high, low and the unadjusted close follow the new close unless given, as
+        one read-only view of it rather than four copies (R116); the cache is
+        dropped."""
         close = np.asarray(close, dtype=np.float64)
-        changes.setdefault("open", close.copy())
-        changes.setdefault("high", close.copy())
-        changes.setdefault("low", close.copy())
-        changes.setdefault("close_unadj", close.copy())
+        follows = close.view()
+        follows.flags.writeable = False
+        for name in ("open", "high", "low", "close_unadj"):
+            changes.setdefault(name, follows)
         changes.setdefault("close_split", None)
         return replace(self, close=close, cache={}, **changes)
 
