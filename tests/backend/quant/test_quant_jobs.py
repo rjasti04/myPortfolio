@@ -1,6 +1,7 @@
 """R6, R7 and R15's gate: the job queue, the heartbeat, the scheduler and the loop around them."""
 
 import asyncio
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
@@ -16,9 +17,11 @@ from server.db import quant_worker_grants as qg
 from server.db.database import get_db
 from server.main import app
 from server.models.quant import QuantAlert, QuantDataSnapshot, QuantJob, QuantWorkerHeartbeat
-from server.quant_worker import VERSION, config, jobs, scheduler
+from server.quant_worker import VERSION, child, config, jobs, scheduler
 
 SQLITE = "sqlite+aiosqlite:///:memory:"
+# The suite's default database: one in-memory connection every session shares.
+SHARED_CONNECTION = os.getenv("TEST_DATABASE_URL", "sqlite").startswith("sqlite")
 # Monday 30 November 2026, 18:40 in New York (EST, UTC-5).
 MONDAY_EVENING = datetime(2026, 11, 30, 23, 40, tzinfo=timezone.utc)
 # 20:10 New York time: after the default `QUANT_INGEST_AT` (20:00).
@@ -41,9 +44,45 @@ async def _clean(factory):
         await session.commit()
 
 
+class _OneSessionAtATime:
+    """Sessions from one task at a time, under SQLite only.
+
+    The loop records a job's outcome in the job's own task while the loop polls in
+    another, and the in-memory database is one connection every session shares: one
+    task's ROLLBACK lands between the other's flushed UPDATE and its COMMIT, and the
+    outcome is lost (`serial_discovery_polls` in tests/backend/conftest.py). PostgreSQL
+    gives each session its own connection, so a `TEST_DATABASE_URL` run keeps the real
+    concurrency. A task may nest sessions; another task waits for the outermost to close.
+    """
+
+    def __init__(self, made):
+        self._made = made
+        self._lock = asyncio.Lock()
+        self._owner = None
+        self._depth = 0
+
+    @asynccontextmanager
+    async def __call__(self):
+        me = asyncio.current_task()
+        if self._owner is not me:
+            await self._lock.acquire()
+            self._owner = me
+        self._depth += 1
+        try:
+            async with self._made() as session:
+                yield session
+        finally:
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                self._lock.release()
+
+
 @pytest_asyncio.fixture
 async def factory(setup_db):
     made = _factory()
+    if SHARED_CONNECTION:
+        made = _OneSessionAtATime(made)
     await _clean(made)
     yield made
     await _clean(made)
@@ -193,7 +232,8 @@ async def test_heartbeat_written(factory):
     heartbeat = jobs.Heartbeat(factory, "hb-worker", started_at=started, status=status, clock=clock, pid=4242)
     await heartbeat.beat()
     (job,) = await _enqueue(factory, "ingest")
-    status.start(job)
+    status.start(child.Running(job=child.ChildJob(id=job.id, kind=job.kind, payload=None), started_at=started,
+                               cap_mb=1536, weight="heavy", pid=99))
     clock.advance(seconds=60)
     await heartbeat.beat()
     async with factory() as session:
@@ -203,7 +243,9 @@ async def test_heartbeat_written(factory):
     assert row.worker_id == "hb-worker" and row.pid == 4242 and row.code_version == VERSION
     assert _naive(row.beat_at) == _naive(started + timedelta(seconds=60))
     assert _naive(row.started_at) == _naive(started)
-    assert row.current_job_id == job.id and row.state == {"phase": "running", "job_kind": "ingest"}
+    assert row.current_job_id == job.id and row.state == {"phase": "running", "job_kind": "ingest", "jobs": [{
+        "id": str(job.id), "kind": "ingest", "weight": "heavy", "deployment_id": None, "deployment_name": None,
+        "started_at": started.isoformat(), "pid": 99, "memory_cap_mb": 1536, "peak_mb": None}]}
 
 
 @pytest.mark.asyncio
@@ -339,7 +381,8 @@ async def test_the_loop_runs_a_scheduled_ingest_and_leaves_kinds_without_a_handl
     assert rows["ingest"].dedupe_key == "ingest:daily:2026-11-30"
     assert rows["backtest"].id == backtest.id and rows["backtest"].status == "queued"
     assert rows["monitoring"].status == "failed" and rows["monitoring"].error == jobs.ORPHAN_ERROR
-    assert beat.worker_id == "loop-worker" and beat.state == {"phase": "idle", "job_kind": None}
+    # R119: a stop that ran its course says so in the last beat.
+    assert beat.worker_id == "loop-worker" and beat.state == {"phase": "stopped", "job_kind": None, "jobs": []}
 
 
 @pytest.mark.asyncio
@@ -478,3 +521,219 @@ def test_redact_scrubs_configured_secrets_and_query_credentials():
 
     text = redact("postgresql+asyncpg://quant_worker:pw@db/rj failed; token=abc&x=1", ("pw@db",))
     assert "pw@db" not in text and "token=[redacted]" in text and "x=1" in text
+
+
+# --- R117-R119: each job in its own process, slots by weight, the heartbeat thread --------------------------------
+
+CHILD = "tests.backend.quant.child_handlers"
+SATURDAY_NOON = datetime(2026, 12, 5, 17, 0, tzinfo=timezone.utc)  # nothing is due: the tick queues nothing
+
+
+async def _job(factory, kind, payload=None):
+    async with factory() as session:
+        made = await jobs.enqueue(session, kind, payload)
+        await session.commit()
+    return made
+
+
+async def _rows(factory):
+    async with factory() as session:
+        return {row.id: row for row in (await session.scalars(select(QuantJob))).all()}
+
+
+async def _run_until_done(factory, cfg, count, **kwargs):
+    """The worker loop until `count` jobs are finished, then a stop; returns the exit code."""
+    from server.quant_worker import __main__ as worker
+
+    stop = asyncio.Event()
+
+    async def watch():
+        while True:
+            rows = await _rows(factory)
+            if sum(row.status in ("succeeded", "failed") for row in rows.values()) >= count:
+                stop.set()
+                return
+            await asyncio.sleep(0.05)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await asyncio.wait_for(worker.run(cfg, factory, lock=FakeLock(), clock=lambda: SATURDAY_NOON,
+                                                 stop=stop, **kwargs), 60)
+    finally:
+        # The watcher ends itself once it sets `stop`. Cancelling it mid-query would invalidate the
+        # suite's one StaticPool connection, and the in-memory database with it.
+        if not watcher.done():
+            watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_child_result_and_refusal_round_trip():
+    """R117: a child reports its handler's result, a refusal's fixed sentence, a crash as its type
+    only (the vendor key in its text never leaves the child's log) and a yield."""
+    import os
+
+    cfg = _config(nasdaq_api_key="ndl-secret")
+
+    async def outcome(name, payload=None):
+        return await child.run_in_child(child.ChildJob(id=uuid.uuid4(), kind="backtest", payload=payload), cfg,
+                                        cap_mb=512, handler_path=f"{CHILD}:{name}", sample_seconds=0.05)
+
+    echoed = await outcome("echo", {"a": 1})
+    assert echoed.error is None and echoed.result["echo"] == {"a": 1} and echoed.result["pid"] != os.getpid()
+    assert (await outcome("refuse")).error == "JobRejected: the payload names no deployment"
+    crashed = await outcome("crash")
+    assert crashed.error == f"RuntimeError: {child.JOB_FAILED_DETAIL}"
+    assert (await outcome("yielded")).yielded is True
+
+
+@pytest.mark.asyncio
+async def test_memory_cap_fails_the_job_not_the_worker(factory):
+    """R117: a job past its cap is killed and failed with the cap and its peak; the worker keeps
+    claiming, and the next job runs."""
+    big = await _job(factory, "backtest", {"mb": 256, "hold": 30})
+    after = await _job(factory, "sensitivity_grid", {"x": 1})
+    code = await _run_until_done(factory, _config(job_memory_mb=128), 2,
+                                 child_handlers={"backtest": f"{CHILD}:allocate", "sensitivity_grid": f"{CHILD}:echo"})
+    rows = await _rows(factory)
+    assert code == 0
+    failed = rows[big.id]
+    assert failed.status == "failed" and failed.error.startswith(
+        "MemoryCapExceeded: the job's process passed its 128 MB memory cap (peak ")
+    assert failed.error.endswith("MB); the worker kept running")
+    assert rows[after.id].status == "succeeded" and rows[after.id].result["echo"] == {"x": 1}
+
+
+@pytest.mark.asyncio
+async def test_killed_child_fails_its_job(factory):
+    """R117: a child ended by a signal (the kernel's OOM killer sends SIGKILL) fails its job with
+    the signal; the worker goes on."""
+    killed = await _job(factory, "backtest", {})
+    after = await _job(factory, "sensitivity_grid", {"x": 2})
+    code = await _run_until_done(factory, _config(), 2,
+                                 child_handlers={"backtest": f"{CHILD}:die", "sensitivity_grid": f"{CHILD}:echo"})
+    rows = await _rows(factory)
+    assert code == 0
+    assert rows[killed.id].status == "failed" and rows[killed.id].error == (
+        "JobProcessKilled: the job's process was killed by signal 9, most likely out of memory")
+    assert rows[after.id].status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_slots_run_one_heavy_beside_one_light_job(factory):
+    """R118: a light job (monitoring) runs beside a heavy one; a second heavy job waits for the first."""
+    events = []
+    heavy_started, light_done = asyncio.Event(), asyncio.Event()
+
+    async def heavy(job):
+        events.append(("start", job.kind))
+        heavy_started.set()
+        if job.kind == "backtest":
+            await asyncio.wait_for(light_done.wait(), 10)  # only possible if the light job runs meanwhile
+        events.append(("end", job.kind))
+        return {}
+
+    async def light(job):
+        events.append(("start", job.kind))
+        await asyncio.wait_for(heavy_started.wait(), 10)
+        events.append(("end", job.kind))
+        light_done.set()
+        return {}
+
+    for kind in ("backtest", "sensitivity_grid", "monitoring"):
+        await _job(factory, kind, {})
+    code = await _run_until_done(factory, _config(), 3,
+                                 handlers={"backtest": heavy, "sensitivity_grid": heavy, "monitoring": light})
+    assert code == 0
+    assert events.index(("start", "backtest")) < events.index(("end", "monitoring")) < events.index(("end", "backtest"))
+    assert events.index(("end", "backtest")) < events.index(("start", "sensitivity_grid"))
+
+
+def test_free_kinds_cap_heavy_jobs_and_keep_ingest_apart_from_research():
+    """R118: which kinds a free slot may take, given what runs."""
+    from server.quant_worker import __main__ as worker
+
+    kinds = ("trading_cycle", "ingest", "monitoring", "backtest", "sensitivity_grid")
+
+    def running(*names):
+        return [child.Running(job=child.ChildJob(id=k, kind=name, payload=None), started_at=None, cap_mb=0,
+                              weight=child.weight(name)) for k, name in enumerate(names)]
+
+    assert worker.free_kinds(kinds, [], 1) == kinds
+    assert worker.free_kinds(kinds, running("backtest"), 1) == ("monitoring",)
+    assert worker.free_kinds(kinds, running("monitoring"), 1) == ("trading_cycle", "ingest", "backtest",
+                                                                   "sensitivity_grid")
+    assert worker.free_kinds(kinds, running("backtest", "monitoring"), 1) == ()
+    # With two heavy slots, an ingest still never runs beside research, nor research beside an ingest.
+    assert worker.free_kinds(kinds, running("sensitivity_grid"), 2) == ("trading_cycle", "monitoring", "backtest",
+                                                                        "sensitivity_grid")
+    assert worker.free_kinds(kinds, running("ingest"), 2) == ("trading_cycle", "monitoring")
+    assert worker.free_kinds(kinds, running("trading_cycle"), 2) == ("trading_cycle", "ingest", "monitoring",
+                                                                     "backtest", "sensitivity_grid")
+    assert {k for k in kinds if child.weight(k) == "light"} == {"monitoring"}
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_beats_while_the_loop_is_blocked(tmp_path):
+    """R119: the heartbeat thread keeps beating while this thread - the worker loop's - is blocked,
+    with its own loop and engine; its last beat after a clean stop says `stopped`."""
+    import time as clock_time
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from server.db.schemas import HUNTER_SCHEMA, QUANT_SCHEMA
+    from server.quant_worker import db
+
+    url = f"sqlite+aiosqlite:///{tmp_path / 'beat.db'}"
+
+    def make():
+        engine = create_async_engine(url).execution_options(schema_translate_map={QUANT_SCHEMA: None,
+                                                                                    HUNTER_SCHEMA: None})
+        return async_sessionmaker(bind=engine, expire_on_commit=False)
+
+    setup = make()
+    async with setup.kw["bind"].begin() as conn:
+        await conn.run_sync(QuantWorkerHeartbeat.__table__.create)
+    status = jobs.WorkerStatus()
+    status.start(child.Running(job=child.ChildJob(id=uuid.uuid4(), kind="backtest", payload=None),
+                               started_at=MONDAY_EVENING, cap_mb=1536, deployment_name="init"))
+    heartbeat = jobs.Heartbeat(None, "thread-worker", started_at=MONDAY_EVENING, status=status, interval=0.05)
+    beater = jobs.HeartbeatThread(heartbeat, make, db.dispose)
+    beater.start()
+    clock_time.sleep(0.6)  # noqa: ASYNC251 - blocking the loop on purpose: a task on it could not beat now
+    assert beater.beats >= 4
+    async with setup() as session:
+        row = (await session.scalars(select(QuantWorkerHeartbeat))).one()
+    assert row.state["phase"] == "running" and row.state["jobs"][0]["deployment_name"] == "init"
+    status.clear()
+    status.stopped = True
+    await asyncio.to_thread(beater.stop)
+    async with setup() as session:
+        row = (await session.scalars(select(QuantWorkerHeartbeat))).one()
+    assert row.state == {"phase": "stopped", "job_kind": None, "jobs": []}
+    await db.dispose(setup)
+
+
+@pytest.mark.asyncio
+async def test_a_crash_does_not_mark_the_worker_stopped(factory):
+    """R119: only a stop that ran its course writes `stopped`; a loop that died leaves the last
+    beat as it was, so the next start can tell (R130)."""
+    from server.quant_worker import __main__ as worker
+
+    class Broken(FakeLock):
+        async def alive(self):
+            raise RuntimeError("the database went away")
+
+    with pytest.raises(RuntimeError):
+        await worker.run(_config(), factory, lock=Broken(), handlers={}, clock=lambda: SATURDAY_NOON)
+    async with factory() as session:
+        beat = (await session.scalars(select(QuantWorkerHeartbeat))).one()
+    assert beat.state["phase"] == "idle"
+
+
+def test_every_job_kind_has_a_child_handler():
+    from server.models.quant._base import JOB_KINDS
+
+    assert set(child.HANDLERS) == set(JOB_KINDS)
+    for path in child.HANDLERS.values():
+        assert callable(child.resolve(path))

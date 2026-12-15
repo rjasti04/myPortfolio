@@ -1,7 +1,7 @@
 """The research jobs: backtests, the one-time holdout and the sensitivity grid (intent §7, §8, B1-B3;
 R30, R37, R38).
 
-Two job kinds, run by the worker loop (`__main__.default_handlers`):
+Two job kinds, run by the worker loop (`handlers.py`, each in its own process, `child.py`):
 
 **`backtest`** - payload `{"deployment_version_id": uuid, "mode": "single" | "walk_forward" |
 "combined" | "holdout", "snapshot_id"?: uuid, "deployment_version_ids"?: [uuid, ...]}`:
@@ -755,8 +755,11 @@ async def _requeue(session_factory, job_id: uuid.UUID, progress: float) -> None:
 
 
 async def _default_preempt(session_factory) -> bool:
+    """Yield to a queued heavy job that outranks the grid; a light one runs beside it (R118)."""
+    from server.quant_worker.child import HEAVY_KINDS
+
     async with session_factory() as session:
-        found = await jobs.preempt_requested(session, JOB_PRIORITIES[SENSITIVITY_KIND])
+        found = await jobs.preempt_requested(session, JOB_PRIORITIES[SENSITIVITY_KIND], kinds=sorted(HEAVY_KINDS))
         await session.rollback()
     return found
 

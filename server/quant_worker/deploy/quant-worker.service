@@ -67,8 +67,15 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # --- Resources ----------------------------------------------------------------
 # Operator-sized: leave the API, PostgreSQL and the Hunter worker their share of
 # the host. A backtest over the full universe is the peak; 2G is a starting point.
+# Each job runs in a child process under QUANT_JOB_MEMORY_MB (heavy) or
+# QUANT_LIGHT_JOB_MEMORY_MB (light), at OOM score 1000; keep both caps plus about
+# 200M for the worker itself under MemoryMax, and raise MemoryMax before
+# QUANT_MAX_HEAVY_JOBS (R117, R118).
 MemoryMax=2G
 MemorySwapMax=0
+# A kernel OOM kill takes a job's child, which the worker records on that job;
+# the default (stop) would stop the whole unit and abandon every job in flight.
+OOMPolicy=continue
 TasksMax=256
 CPUQuota=100%
 Nice=10
