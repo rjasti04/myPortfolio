@@ -148,7 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         end = time.time()
         width = {"stocks": args.stocks, "sessions": args.sessions, "panel_sessions": panel.n_sessions,
                  "panel_columns": panel.n_symbols, "template": args.template,
-                 "net_sharpe": outcome.metrics.get("sharpe"), "settings": dataclasses.asdict(settings)}
+                 "net_sharpe": outcome.metrics.get("sharpe"), "settings": dataclasses.asdict(settings),
+                 "scratch_mb": round((panel.scratch.filed_bytes if panel.scratch else 0) / 2**20)}
     finally:
         time.sleep(0.1)
         sampler.terminate()
@@ -157,7 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps({"width": width, "phases": report}, indent=1, default=str))
     else:
-        print(f"{args.template}: {width['panel_columns']} columns x {width['panel_sessions']} sessions")
+        print(f"{args.template}: {width['panel_columns']} columns x {width['panel_sessions']} sessions; "
+              f"{width['scratch_mb']} MB written to scratch files over the run")
         print(f"{'phase':32} {'secs':>7} {'peak RSS':>9} {'peak anon':>10} {'RSS at end':>11}")
         for row in report:
             print(f"{row['phase']:32} {row['seconds']:>7} {row['peak_rss_mb']:>7} MB {row['peak_anon_mb']:>8} MB "

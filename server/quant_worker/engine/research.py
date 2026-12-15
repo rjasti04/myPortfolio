@@ -122,6 +122,7 @@ from server.quant_worker.data import lake as lake_store
 from server.quant_worker.data.calendar import load_calendar
 from server.quant_worker.engine import metrics
 from server.quant_worker.engine.panel import build_panel
+from server.quant_worker.engine.scratch import Scratch
 from server.quant_worker.engine.simulator import DeploymentConfig, simulate_combined
 from server.quant_worker.engine.validation import benchmarks, protocol, walkforward
 
@@ -481,7 +482,7 @@ def prepare(data_dir: Path, snapshot: SnapshotInfo, versions: Sequence[VersionIn
     try:
         panel = build_panel(lake, start=cal.sessions[0], end=end, tickers=tickers,
                             rule_universe=any(v.rule_universe for v in versions), asset_classes=_asset_classes(versions),
-                            snapshot_id=str(snapshot.id), calendar=cal)
+                            snapshot_id=str(snapshot.id), calendar=cal, scratch=Scratch.for_data_dir(data_dir))
     except ValueError:
         raise jobs.JobRejected(R_UNIVERSE) from None
     try:

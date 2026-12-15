@@ -114,8 +114,30 @@ def sigma_star(prices: np.ndarray, *, span: int = 35, blend: float = 0.7, floor:
 
 def panel_sigma_star(panel: Panel, *, span: int = 35, blend: float = 0.7, floor: float = 0.04) -> np.ndarray:
     """σ* over the whole panel's adjusted closes, memoised per (span, blend, floor)."""
-    return panel.memo(f"sigma_star:{span}:{blend}:{floor}",
-                      lambda: sigma_star(panel.close, span=span, blend=blend, floor=floor))
+    return panel.memo_columns(f"sigma_star:{span}:{blend}:{floor}",
+                              lambda cols: sigma_star(panel.close[:, cols], span=span, blend=blend, floor=floor))
+
+
+def carried_forward(close: np.ndarray) -> np.ndarray:
+    """(T, N) closes carried forward over missing bars; NaN before a column's first bar.
+
+    One (T, N) float64 result beside an int32 row index and two boolean masks (R116). The
+    cells before a column's first bar - where a running count of its bars is still 0 - are
+    exactly those whose carried row is 0 in a column with no bar at row 0."""
+    close = np.asarray(close, dtype=np.float64)
+    if close.shape[0] == 0:
+        return close.copy()
+    index = np.int32 if close.shape[0] < 2**31 else np.int64
+    valid = ~np.isnan(close)
+    rows = np.where(valid, np.arange(close.shape[0], dtype=index)[:, None], index(0))
+    np.maximum.accumulate(rows, axis=0, out=rows)
+    out = np.take_along_axis(close, rows, axis=0)
+    before_first = rows == 0
+    del rows
+    before_first &= ~valid[0]
+    del valid
+    out[before_first] = np.nan
+    return out
 
 
 def dollar_volume(panel: Panel) -> np.ndarray:
@@ -124,7 +146,7 @@ def dollar_volume(panel: Panel) -> np.ndarray:
     earlier session unchanged - `data.pit.median_dollar_volume`'s basis (R103). A panel
     without `close_split` (synthetic, placebo) uses its adjusted close."""
     base = panel.close if panel.close_split is None else panel.close_split
-    return panel.memo("dollar_volume", lambda: base * panel.volume)
+    return panel.memo("dollar_volume", lambda: np.multiply(base, panel.volume, out=panel.wide()))
 
 
 def median_dollar_volume(panel: Panel, t: int, window: int = ADV_WINDOW) -> np.ndarray:
@@ -154,8 +176,11 @@ def status(panel: Panel, t: int) -> np.ndarray:
 def non_ok_streak(panel: Panel, t: int) -> np.ndarray:
     """Consecutive non-OK sessions ending at t, per symbol (0 if OK at t)."""
     def compute():
-        bad = np.isnan(panel.close) | (np.nan_to_num(panel.volume, nan=1.0) <= 0)
-        streak = np.zeros(bad.shape, dtype=np.int64)
+        # A missing volume is not a halt: NaN <= 0 is False, as nan_to_num(nan=1.0) made it,
+        # without a (T, N) copy of the volume (R116).
+        with np.errstate(invalid="ignore"):
+            bad = np.isnan(panel.close) | (panel.volume <= 0)
+        streak = panel.wide(np.int64)
         run = np.zeros(panel.n_symbols, dtype=np.int64)
         for i in range(bad.shape[0]):
             run = np.where(bad[i], run + 1, 0)

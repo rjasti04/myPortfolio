@@ -56,6 +56,7 @@ from server.quant_worker.data.delisting import delistings
 from server.quant_worker.data.factors import ff_factors_monthly
 from server.quant_worker.data.lake import LakeVersion
 from server.quant_worker.data.sharadar import CASH_ETF_TICKER, COMMON_STOCK_CATEGORIES, issuer_key
+from server.quant_worker.engine.scratch import Scratch, empty as scratch_empty, full as scratch_full
 
 PRICE_TABLES = ("SEP", "SFP")
 SF1_DIMENSION = "ART"
@@ -163,12 +164,14 @@ def build_panel(
     delisting_stress: bool = False,
     snapshot_id: Optional[str] = None,
     calendar: Optional[SessionCalendar] = None,
+    scratch: Optional[Scratch] = None,
 ) -> Panel:
     """The panel for sessions in [start, end]: `tickers` (a list deployment), every common
     stock (`rule_universe`), or both. `asset_classes` maps a ticker to one of
     `ASSET_CLASSES` (default "equity"; BIL "cash"). `with_factors` (default: whenever
     the panel has a stock) computes the monthly factors; `delisting_stress` passes
-    the −50% delisting return to them."""
+    the −50% delisting return to them. With a `scratch` (a job's, `engine.scratch`) the
+    wide arrays are file-backed, the same values (R116); the panel keeps it for its memos."""
     cal = calendar if calendar is not None else load_calendar(lake)
     full = np.array(cal.sessions, dtype="datetime64[D]")
     lo, hi = np.searchsorted(full, np.datetime64(start, "D")), np.searchsorted(full, np.datetime64(end, "D"), side="right")
@@ -202,13 +205,14 @@ def build_panel(
 
     # --- prices ---
     shape = (n_t, n_s)
-    arrays = {name: np.full(shape, np.nan) for name in ("open", "high", "low", "close", "volume", "close_adj", "close_unadj")}
+    arrays = {name: scratch_full(scratch, shape, np.nan)
+              for name in ("open", "high", "low", "close", "volume", "close_adj", "close_unadj")}
     for dataset, mask in (("sep", ~is_etf), ("sfp", is_etf)):
         wanted = [p for p, m in zip(perms, mask, strict=True) if m]
         if wanted and lake.has(dataset):
             _scatter_bars(lake, dataset, wanted, perms, sessions, first, last, arrays)
     # Open, high and low onto P's basis in place (R116): the same products, no new arrays.
-    factor = np.empty(shape)
+    factor = scratch_empty(scratch, shape)
     with np.errstate(invalid="ignore", divide="ignore"):
         np.divide(arrays["close_adj"], arrays["close"], out=factor)
     factor[~(np.isfinite(factor) & (factor > 0))] = np.nan
@@ -276,7 +280,7 @@ def build_panel(
     marketcap = primary = fundamentals = None
     cache: dict[str, np.ndarray] = {}
     if stock_cols.size:
-        marketcap, cache["mcap_rank"] = _marketcaps(lake, securities, perms, sessions, first, last)
+        marketcap, cache["mcap_rank"] = _marketcaps(lake, securities, perms, sessions, first, last, scratch)
         primary = _primary_class(perms, by_perm, is_etf, arrays["close"], arrays["volume"])
         fundamentals = _fundamentals(lake, [perms[k] for k in stock_cols], col_index, full, lo, last)
 
@@ -311,17 +315,19 @@ def build_panel(
         factors=factors,
         rf_monthly=rf_monthly,
         snapshot_id=snapshot_id,
+        scratch=scratch,
     )
     panel.cache.update(cache)
     return panel
 
 
 def _marketcaps(lake: LakeVersion, securities: pl.DataFrame, perms: list[int],
-                sessions: np.ndarray, first: dt.date, last: dt.date) -> tuple[np.ndarray, np.ndarray]:
+                sessions: np.ndarray, first: dt.date, last: dt.date,
+                scratch: Optional[Scratch] = None) -> tuple[np.ndarray, np.ndarray]:
     """DAILY market cap (T, N) and each column's rank among all common stocks that session."""
     shape = (sessions.size, len(perms))
-    caps = np.full(shape, np.nan)
-    ranks = np.full(shape, np.nan)
+    caps = scratch_full(scratch, shape, np.nan)
+    ranks = scratch_full(scratch, shape, np.nan)
     if not lake.has("daily"):
         return caps, ranks
     common = securities.filter((pl.col("table") == "SEP") & pl.col("category").is_in(sorted(COMMON_STOCK_CATEGORIES)))

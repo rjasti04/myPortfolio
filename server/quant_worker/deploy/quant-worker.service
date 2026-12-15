@@ -70,7 +70,11 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # Each job runs in a child process under QUANT_JOB_MEMORY_MB (heavy) or
 # QUANT_LIGHT_JOB_MEMORY_MB (light), at OOM score 1000; keep both caps plus about
 # 200M for the worker itself under MemoryMax, and raise MemoryMax before
-# QUANT_MAX_HEAVY_JOBS (R117, R118).
+# QUANT_MAX_HEAVY_JOBS (R117, R118). A job's wide arrays are file-backed scratch
+# under /var/lib/quant/research/scratch (R116): their pages count here as page
+# cache, which the kernel writes back and reclaims at the limit, so a larger
+# MemoryMax makes a full-universe backtest faster, not possible. Keep
+# QUANT_DATA_DIR on a disk, never tmpfs, where those pages could not be reclaimed.
 MemoryMax=2G
 MemorySwapMax=0
 # A kernel OOM kill takes a job's child, which the worker records on that job;

@@ -36,6 +36,9 @@ NEVER = np.iinfo(np.int64).max
 OK, STALE, HALTED, DELISTED = 0, 1, 2, 3
 
 # Asset classes for list templates (T1's equal-risk buckets, C2's limits).
+# Columns per block when a per-column (T, N) array is memoised (`Panel.memo_columns`): about 16 MB
+# of float64 per temporary over eight years of sessions, whatever the panel's width.
+MEMO_BLOCK_COLUMNS = 1024
 ASSET_CLASSES = ("equity", "bond", "commodity", "real_estate", "currency", "cash", "other")
 
 
@@ -181,6 +184,9 @@ class Panel:
     # (`primitives.dollar_volume`, R103). None for a synthetic panel.
     close_split: Optional[np.ndarray] = None
     cache: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    # `engine.scratch.Scratch` of a job's wide panel: its large memoised arrays, and a
+    # placebo's prices, live in files rather than anonymous memory (R116). None in memory.
+    scratch: Any = field(default=None, repr=False, compare=False)
 
     @property
     def n_sessions(self) -> int:
@@ -200,8 +206,10 @@ class Panel:
         """A copy with new adjusted closes (placebos, perturbation tests). Open,
         high, low and the unadjusted close follow the new close unless given, as
         one read-only view of it rather than four copies (R116); the cache is
-        dropped."""
+        dropped; the scratch, if any, carries over and holds the new close."""
         close = np.asarray(close, dtype=np.float64)
+        if self.scratch is not None:
+            close = self.scratch.keep(close)
         follows = close.view()
         follows.flags.writeable = False
         for name in ("open", "high", "low", "close_unadj"):
@@ -209,10 +217,33 @@ class Panel:
         changes.setdefault("close_split", None)
         return replace(self, close=close, cache={}, **changes)
 
-    def memo(self, key: str, compute):
-        """`compute()` once per panel under `key` (causal derived arrays only)."""
+    def wide(self, dtype: Any = np.float64) -> np.ndarray:
+        """An uninitialised (T, N) array for a derived field, in the panel's scratch file when it
+        has one (R116)."""
+        shape = (self.n_sessions, self.n_symbols)
+        return np.empty(shape, dtype) if self.scratch is None else self.scratch.empty(shape, dtype)
+
+    def memo_columns(self, key: str, compute, dtype: Any = np.float64):
+        """`memo` for a (T, N) array that is a per-column time series - elementwise operations and
+        running sums down each column, nothing across columns: `compute(cols)` returns the
+        columns of the slice `cols`, and the blocks are written into one `wide` array. Each
+        column gets exactly the operations the whole panel would give it, so the values are the
+        same, while the temporaries are a block's (`MEMO_BLOCK_COLUMNS`), not the panel's (R116)."""
         if key not in self.cache:
-            self.cache[key] = compute()
+            out = self.wide(dtype)
+            n = self.n_symbols
+            for lo in range(0, n, MEMO_BLOCK_COLUMNS):
+                cols = slice(lo, min(n, lo + MEMO_BLOCK_COLUMNS))
+                out[:, cols] = compute(cols)
+            self.cache[key] = out
+        return self.cache[key]
+
+    def memo(self, key: str, compute):
+        """`compute()` once per panel under `key` (causal derived arrays only); a large
+        array goes to the panel's scratch file, the same values (R116)."""
+        if key not in self.cache:
+            value = compute()
+            self.cache[key] = value if self.scratch is None else self.scratch.keep(value)
         return self.cache[key]
 
 
