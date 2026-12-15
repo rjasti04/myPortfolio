@@ -18,10 +18,9 @@ from server.db.database import get_db
 from server.main import app
 from server.models.quant import QuantAlert, QuantDataSnapshot, QuantJob, QuantWorkerHeartbeat
 from server.quant_worker import VERSION, child, config, jobs, scheduler
+from tests.backend.quant.one_session import SHARED_CONNECTION, OneSessionAtATime
 
 SQLITE = "sqlite+aiosqlite:///:memory:"
-# The suite's default database: one in-memory connection every session shares.
-SHARED_CONNECTION = os.getenv("TEST_DATABASE_URL", "sqlite").startswith("sqlite")
 # Monday 30 November 2026, 18:40 in New York (EST, UTC-5).
 MONDAY_EVENING = datetime(2026, 11, 30, 23, 40, tzinfo=timezone.utc)
 # 20:10 New York time: after the default `QUANT_INGEST_AT` (20:00).
@@ -44,45 +43,11 @@ async def _clean(factory):
         await session.commit()
 
 
-class _OneSessionAtATime:
-    """Sessions from one task at a time, under SQLite only.
-
-    The loop records a job's outcome in the job's own task while the loop polls in
-    another, and the in-memory database is one connection every session shares: one
-    task's ROLLBACK lands between the other's flushed UPDATE and its COMMIT, and the
-    outcome is lost (`serial_discovery_polls` in tests/backend/conftest.py). PostgreSQL
-    gives each session its own connection, so a `TEST_DATABASE_URL` run keeps the real
-    concurrency. A task may nest sessions; another task waits for the outermost to close.
-    """
-
-    def __init__(self, made):
-        self._made = made
-        self._lock = asyncio.Lock()
-        self._owner = None
-        self._depth = 0
-
-    @asynccontextmanager
-    async def __call__(self):
-        me = asyncio.current_task()
-        if self._owner is not me:
-            await self._lock.acquire()
-            self._owner = me
-        self._depth += 1
-        try:
-            async with self._made() as session:
-                yield session
-        finally:
-            self._depth -= 1
-            if self._depth == 0:
-                self._owner = None
-                self._lock.release()
-
-
 @pytest_asyncio.fixture
 async def factory(setup_db):
     made = _factory()
     if SHARED_CONNECTION:
-        made = _OneSessionAtATime(made)
+        made = OneSessionAtATime(made)
     await _clean(made)
     yield made
     await _clean(made)
@@ -571,8 +536,6 @@ async def _run_until_done(factory, cfg, count, **kwargs):
 async def test_child_result_and_refusal_round_trip():
     """R117: a child reports its handler's result, a refusal's fixed sentence, a crash as its type
     only (the vendor key in its text never leaves the child's log) and a yield."""
-    import os
-
     cfg = _config(nasdaq_api_key="ndl-secret")
 
     async def outcome(name, payload=None):

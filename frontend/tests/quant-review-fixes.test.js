@@ -418,3 +418,70 @@ describe('Quant review fixes: charts and labels at phone width (R91)', () => {
     assert.equal(dom$.humanize('advance'), 'Advance', 'only whole words');
   });
 });
+
+/* R122 (.claude/specs/2026-11-28-quant.md, follow-up 2026-12-15): the API reads a run its job
+   left behind as failed with the job's reason, and a grid whose job failed as `failed`. */
+describe('Quant console fixes: runs a job left behind, and failed grids (R122)', () => {
+  const ABANDONED = 'abandoned: the worker stopped while this job was running';
+  const CAP = "MemoryCapExceeded: the job's process passed its 1536 MB memory cap (peak 1602 MB); the worker kept running";
+  const GRID_FAILED = { verdict: null, sensitivity_status: 'failed', sensitivity: { status: 'failed', job_id: JOB_ID, error: CAP } };
+
+  it('reports an abandoned run as failed with its job\'s reason and does not poll it', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    const failed = { status: 'failed', verdict: null, sensitivity_status: 'none', metrics: null, finished_at: NOW };
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY(failed)] }));
+    route(
+      `GET /api/quant/backtests/${RUN_ID}`,
+      ok(BACKTEST({ ...failed, error: ABANDONED, weekly_series: null, diagnostics: null, sensitivity: null, gate_results: null }))
+    );
+    await main.initQuantPage();
+    click($('quant-tab-validation'));
+    await settle(80);
+    const host = $('quant-panel-validation');
+    assert.equal(host.querySelector('[role="alert"]').textContent.trim(), ABANDONED);
+    assert.equal(reads(RUN_ID), 1, 'read once, never polled');
+  });
+
+  it('reports a failed grid with its error and the verdict as not judged, and stops polling there', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    const gridRunning = { verdict: null, sensitivity_status: 'in_progress', sensitivity: { status: 'in_progress', done: 3, total: 12 } };
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY(gridRunning)] }));
+    route(`GET /api/quant/backtests/${RUN_ID}`, [ok(BACKTEST(gridRunning)), ok(BACKTEST(GRID_FAILED)), ok(BACKTEST(GRID_FAILED))]);
+    await main.initQuantPage();
+    click($('quant-tab-validation'));
+    await settle(80);
+    const host = $('quant-panel-validation');
+    assert.equal(reads(RUN_ID), 2, 'polled while the grid ran, then stopped when it failed');
+    const head = host.querySelector('.quant-report-head').textContent;
+    assert.match(head, /Verdict: not judged/);
+    assert.doesNotMatch(head, /Pending/, 'a run whose grid failed never reads as pending');
+    const alert = [...host.querySelectorAll('[role="alert"]')].map((node) => node.textContent).join(' ');
+    assert.match(alert, /The sensitivity grid failed: MemoryCapExceeded: the job's process passed its 1536 MB memory cap/);
+    assert.match(alert, /a new single backtest of the version queues a new grid/);
+    assert.equal(host.querySelector('.quant-progress'), null, 'no progress bar for a grid that stopped');
+  });
+
+  it('labels a run whose grid failed "Not judged" in the Backtests table', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY(GRID_FAILED)] }));
+    await main.initQuantPage();
+    click($('quant-tab-backtests'));
+    await settle();
+    const row = $('quant-panel-backtests').querySelector('tbody tr');
+    assert.match(row.textContent, /Not judged/);
+    assert.match(row.textContent, /Failed/);
+    assert.doesNotMatch(row.textContent, /Pending/);
+  });
+
+  it('notJudged: no verdict, and no grid coming - none follows it, or it failed', () => {
+    assert.equal(dom$.notJudged({ verdict: null, sensitivity_status: 'failed' }), true);
+    assert.equal(dom$.notJudged({ verdict: null, sensitivity_status: 'none' }), true);
+    assert.equal(dom$.notJudged({ verdict: null, sensitivity_status: 'pending' }), false);
+    assert.equal(dom$.notJudged({ verdict: null, sensitivity_status: 'in_progress' }), false);
+    assert.equal(dom$.notJudged({ verdict: 'rejected', sensitivity_status: 'failed' }), false);
+    assert.equal(dom$.notJudged(null), false);
+  });
+});

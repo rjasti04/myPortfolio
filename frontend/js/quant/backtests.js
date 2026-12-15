@@ -25,6 +25,7 @@ import {
   message,
   modeLabel,
   nextId,
+  notJudged,
   sensitivityLabel,
   verdictBadge,
 } from "./dom.js";
@@ -102,8 +103,8 @@ export function createBacktests(panel, ctx) {
         }
         if (column.key === "status") return humanize(run.status);
         if (column.key === "verdict") {
-          // A run no grid follows is never judged (R88).
-          return run.sensitivity_status === "none" && !run.verdict ? "Not judged" : verdictBadge(run.verdict);
+          // A run no grid follows, or whose grid failed, is never judged (R88, R122).
+          return notJudged(run) ? "Not judged" : verdictBadge(run.verdict);
         }
         if (column.key === "sensitivity") return sensitivityLabel(run.sensitivity_status);
         if (column.key === "window") return run.start_date ? `${run.start_date} to ${run.end_date}` : "—";

@@ -12,10 +12,16 @@ while one is queued or running returns that job (a holdout answers 409
 `holdout_queued`). Every run targets the deployment's current version (A8).
 
 Run results are passed through as the worker stored them; a job's error is the
-worker's fixed sentence, truncated to 500 characters.
+worker's fixed sentence, truncated to 500 characters. One thing is derived (R122):
+a run still stored `running` whose job is no longer queued or running reads
+`failed`, with the job's error, and a single run whose newest grid job failed reads
+`sensitivity_status: "failed"` - the rule the worker applies to the rows
+themselves (`server/quant_worker/runs.py`, R121), so the console does not wait for
+its next sweep.
 """
 
 import hashlib
+from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence
 
 from fastapi import Request
@@ -45,6 +51,12 @@ from server.services.quant import common
 from server.services.quant.common import conflict, current_version, not_found, truncate, unprocessable, utcnow
 
 BACKTEST_KIND = "backtest"
+GRID_KIND = "sensitivity_grid"
+# server/quant_worker/runs.py's sentences for a job that left no error of its own (a test asserts
+# they match; the API does not import the worker).
+JOB_GONE = "abandoned: the run's job no longer exists"
+JOB_ENDED = "abandoned: the run's job ended without finishing the run"
+CLOSED_JOB_STATUSES = ("failed", "cancelled")
 LIST_LIMIT_DEFAULT = 50
 LIST_LIMIT_MAX = 200
 
@@ -65,14 +77,69 @@ def run_mode(run: QuantBacktestRun) -> Optional[str]:
     return "single" if "robustness" in diagnostics else "walk_forward"
 
 
-def sensitivity_status(run: QuantBacktestRun) -> str:
-    """`pending` until the grid starts, `in_progress` while it runs, then `done`; `none` when
-    no grid will follow - the run failed, or only a `single` run enqueues one (R85)."""
+@dataclass
+class JobFacts:
+    """The jobs behind a page of runs (R122): each running run's own job, (status, error), and
+    each unjudged succeeded run's newest grid job, (id, status, error)."""
+
+    run_jobs: dict = field(default_factory=dict)
+    grid_jobs: dict = field(default_factory=dict)
+
+    def status(self, run: QuantBacktestRun) -> tuple[str, Optional[str]]:
+        """The run's status and error as the console shows them."""
+        if run.status != "running":
+            return run.status, run.error
+        job = self.run_jobs.get(run.job_id) if run.job_id is not None else None
+        if job is not None and job[0] in ACTIVE_JOB_STATUSES:
+            return "running", None
+        if job is None:
+            return "failed", JOB_GONE
+        return "failed", job[1] if job[0] in CLOSED_JOB_STATUSES and job[1] else JOB_ENDED
+
+    def failed_grid(self, run: QuantBacktestRun) -> Optional[dict]:
+        """`{"status": "failed", "job_id", "error"}` when the run's grid failed, else None."""
+        value = run.sensitivity
+        if isinstance(value, dict) and value.get("status") == "failed":
+            return {**value, "error": truncate(value.get("error"))}
+        job = self.grid_jobs.get(run.id)
+        if run.status == "succeeded" and run.verdict is None and job is not None and job[1] in CLOSED_JOB_STATUSES:
+            return {"status": "failed", "job_id": str(job[0]), "error": truncate(job[2] or JOB_ENDED)}
+        return None
+
+
+async def job_facts(db: AsyncSession, runs: Sequence[QuantBacktestRun]) -> JobFacts:
+    """Two queries at most, whatever the page's size."""
+    facts = JobFacts()
+    job_ids = [run.job_id for run in runs if run.status == "running" and run.job_id is not None]
+    if job_ids:
+        for job_id, status, error in (await db.execute(
+            select(QuantJob.id, QuantJob.status, QuantJob.error).where(QuantJob.id.in_(job_ids))
+            .execution_options(populate_existing=True)
+        )).all():
+            facts.run_jobs[job_id] = (status, error)
+    keys = {f"{GRID_KIND}:{run.id}": run.id for run in runs if run.status == "succeeded" and run.verdict is None}
+    if keys:
+        for job_id, key, status, error in (await db.execute(
+            select(QuantJob.id, QuantJob.dedupe_key, QuantJob.status, QuantJob.error)
+            .where(QuantJob.kind == GRID_KIND, QuantJob.dedupe_key.in_(list(keys)))
+            .order_by(QuantJob.created_at.desc())
+        )).all():
+            facts.grid_jobs.setdefault(keys[key], (job_id, status, error))
+    return facts
+
+
+def sensitivity_status(run: QuantBacktestRun, facts: Optional[JobFacts] = None) -> str:
+    """`pending` until the grid starts, `in_progress` while it runs, then `done`; `failed` when
+    its job failed (R122); `none` when no grid will follow - the run failed, or only a `single`
+    run enqueues one (R85)."""
+    facts = facts or JobFacts()
     value = run.sensitivity
     if isinstance(value, dict) and value.get("status") == "in_progress":
         return "in_progress"
-    if run.status == "failed":
+    if facts.status(run)[0] == "failed":
         return "none"
+    if facts.failed_grid(run) is not None:
+        return "failed"
     if value is None and run.verdict is None:
         return "none" if run_mode(run) in ("walk_forward", "combined") else "pending"
     return "done"
@@ -95,12 +162,14 @@ async def holdout_for(db: AsyncSession, version_id) -> Optional[QuantHoldoutRun]
 
 
 def _summary_fields(run: QuantBacktestRun, version: QuantDeploymentVersion, deployment: QuantDeployment,
-                    snapshot_date) -> dict[str, Any]:
+                    snapshot_date, facts: Optional[JobFacts] = None) -> dict[str, Any]:
+    facts = facts or JobFacts()
     return {
         "id": run.id, "deployment_id": deployment.id, "deployment_name": deployment.name,
         "deployment_version_id": version.id, "version": version.version, "config_hash": run.config_hash,
-        "matches_version": run.config_hash == version.config_hash, "status": run.status, "verdict": run.verdict,
-        "sensitivity_status": sensitivity_status(run), "mode": run_mode(run), "snapshot_id": run.snapshot_id,
+        "matches_version": run.config_hash == version.config_hash, "status": facts.status(run)[0],
+        "verdict": run.verdict, "sensitivity_status": sensitivity_status(run, facts), "mode": run_mode(run),
+        "snapshot_id": run.snapshot_id,
         "snapshot_session_date": snapshot_date, "start_date": run.start_date, "end_date": run.end_date,
         "metrics": run.metrics, "hindsight_selected": bool(version.hindsight_selected),
         "created_at": run.created_at, "finished_at": run.finished_at,
@@ -122,7 +191,7 @@ async def latest_run(db: AsyncSession, version: QuantDeploymentVersion) -> Optio
         _runs_statement().where(QuantBacktestRun.deployment_version_id == version.id)
         .order_by(QuantBacktestRun.created_at.desc()).limit(1)
     )).first()
-    return None if row is None else BacktestSummary(**_summary_fields(*row))
+    return None if row is None else BacktestSummary(**_summary_fields(*row, await job_facts(db, [row[0]])))
 
 
 # How many of a version's newest succeeded runs `ready_run` looks through for one that is not a
@@ -152,7 +221,8 @@ async def list_runs(db: AsyncSession, deployment_id=None, limit: int = LIST_LIMI
     rows = (await db.execute(
         statement.order_by(QuantBacktestRun.created_at.desc()).limit(min(max(limit, 1), LIST_LIMIT_MAX))
     )).all()
-    return BacktestsOut(runs=[BacktestSummary(**_summary_fields(*row)) for row in rows])
+    facts = await job_facts(db, [row[0] for row in rows])
+    return BacktestsOut(runs=[BacktestSummary(**_summary_fields(*row, facts)) for row in rows])
 
 
 async def get_run(db: AsyncSession, run_id) -> BacktestOut:
@@ -160,10 +230,11 @@ async def get_run(db: AsyncSession, run_id) -> BacktestOut:
     if row is None:
         raise not_found()
     run, version, deployment, _ = row
+    facts = await job_facts(db, [run])
     return BacktestOut(
-        **_summary_fields(*row), template=deployment.template, weekly_series=run.weekly_series,
-        diagnostics=run.diagnostics, sensitivity=run.sensitivity, gate_results=run.gate_results,
-        error=truncate(run.error), preregistration=version.preregistration,
+        **_summary_fields(*row, facts), template=deployment.template, weekly_series=run.weekly_series,
+        diagnostics=run.diagnostics, sensitivity=facts.failed_grid(run) or run.sensitivity,
+        gate_results=run.gate_results, error=truncate(facts.status(run)[1]), preregistration=version.preregistration,
         holdout=holdout_out(await holdout_for(db, version.id)),
     )
 

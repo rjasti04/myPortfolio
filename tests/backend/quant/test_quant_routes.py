@@ -33,6 +33,7 @@ from tests.backend.quant.quant_api_helpers import (
     quant_step_up,
     ready,
     reset_quant,
+    seed_job,
     seed_run,
     set_deployment,
     setup,
@@ -819,7 +820,8 @@ async def test_run_mode_and_sensitivity_none(async_client, monkeypatch):
         "combined": await seed_run(vid, snap, "c" * 64, verdict=None, diagnostics=COMBINED_DIAG,
                                    created_at=base + timedelta(seconds=3)),
         "failed": await seed_run(vid, snap, cfg, status="failed", verdict=None, created_at=base + timedelta(seconds=4)),
-        "running": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=base + timedelta(seconds=5)),
+        "running": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=base + timedelta(seconds=5),
+                                  job_id=await seed_job()),
     }
     runs = (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]
     by_id = {r["id"]: r for r in runs}
@@ -836,6 +838,79 @@ async def test_run_mode_and_sensitivity_none(async_client, monkeypatch):
         assert (row["mode"], row["sensitivity_status"]) == (mode, status), name
     detail = (await async_client.get(f"{BASE}/backtests/{ids['walk']}", headers=ctx.headers)).json()
     assert detail["mode"] == "walk_forward" and detail["sensitivity_status"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_run_status_follows_its_job(async_client, monkeypatch):
+    """R122: a run still stored `running` reads as its job stands - running while the job is, else
+    `failed` with the job's own error (a memory cap) or the fixed sentence for a job that ended
+    without one or is gone - in the list, the report and a deployment's latest run. A single run
+    whose newest grid job failed reads `sensitivity_status: "failed"` with that job's error, as does
+    one the worker has already marked; its verdict stays empty."""
+    from server.quant_worker import runs as worker_runs
+
+    cap = "MemoryCapExceeded: the job's process passed its 1536 MB memory cap (peak 1602 MB); the worker kept running"
+    ctx = await setup(async_client, monkeypatch)
+    d = await create(ctx)
+    version = d["current_version"]
+    vid, snap, cfg = version["id"], ctx.snapshot_id, version["config_hash"]
+    base = datetime.now(timezone.utc) - timedelta(minutes=10)
+
+    def at(n):
+        return base + timedelta(seconds=n)
+
+    ids = {
+        "computing": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=at(0),
+                                    job_id=await seed_job()),
+        "capped": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=at(1),
+                                 job_id=await seed_job(status="failed", error=cap)),
+        "cancelled": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=at(2),
+                                    job_id=await seed_job(status="cancelled")),
+        "gone": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=at(3)),
+        "grid_failed": await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(4)),
+        "grid_marked": await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(5),
+                                      sensitivity={"status": "failed", "job_id": str(uuid.uuid4()),
+                                                   "error": worker_runs.JOB_ENDED}),
+    }
+    await seed_job("sensitivity_grid", status="failed", error="an older failure", created_at=at(6),
+                   dedupe_key=f"sensitivity_grid:{ids['grid_failed']}")
+    grid_job = await seed_job("sensitivity_grid", status="failed", error=cap, created_at=at(7),
+                              dedupe_key=f"sensitivity_grid:{ids['grid_failed']}")
+    ids["grid_long"] = await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(-2))
+    await seed_job("sensitivity_grid", status="failed", error="JobFailed: " + "x" * 1500, created_at=at(9),
+                   dedupe_key=f"sensitivity_grid:{ids['grid_long']}")
+    # A job of another kind under a grid's key never speaks for the grid.
+    ids["not_a_grid"] = await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(-1))
+    await seed_job("backtest", status="failed", error=cap, created_at=at(11),
+                   dedupe_key=f"sensitivity_grid:{ids['not_a_grid']}")
+    expect = {  # name: (status, error, sensitivity_status)
+        "computing": ("running", None, "pending"),
+        "capped": ("failed", cap, "none"),
+        "cancelled": ("failed", worker_runs.JOB_ENDED, "none"),
+        "gone": ("failed", worker_runs.JOB_GONE, "none"),
+        "grid_failed": ("succeeded", None, "failed"),
+        "grid_marked": ("succeeded", None, "failed"),
+        "grid_long": ("succeeded", None, "failed"),
+        "not_a_grid": ("succeeded", None, "pending"),
+    }
+    listed = {r["id"]: r for r in (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]}
+    for name, (status, error, grid) in expect.items():
+        row = listed[str(ids[name])]
+        assert (row["status"], row["sensitivity_status"], row["verdict"]) == (status, grid, None), name
+        detail = (await async_client.get(f"{BASE}/backtests/{ids[name]}", headers=ctx.headers)).json()
+        assert (detail["status"], detail["error"], detail["sensitivity_status"]) == (status, error, grid), name
+    detail = (await async_client.get(f"{BASE}/backtests/{ids['grid_failed']}", headers=ctx.headers)).json()
+    assert detail["sensitivity"] == {"status": "failed", "job_id": str(grid_job), "error": cap}
+    detail = (await async_client.get(f"{BASE}/backtests/{ids['grid_marked']}", headers=ctx.headers)).json()
+    assert detail["sensitivity"]["status"] == "failed" and detail["sensitivity"]["error"] == worker_runs.JOB_ENDED
+
+    detail = (await async_client.get(f"{BASE}/backtests/{ids['grid_long']}", headers=ctx.headers)).json()
+    assert len(detail["sensitivity"]["error"]) == 500 and detail["sensitivity"]["error"].startswith("JobFailed: x")
+
+    # The deployment's latest run is the newest: the marked grid.
+    deployment = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    latest = deployment["latest_backtest"]
+    assert latest["id"] == str(ids["grid_marked"]) and latest["sensitivity_status"] == "failed"
 
 
 @pytest.mark.asyncio

@@ -276,12 +276,16 @@ async def test_sensitivity_job_resumes_after_preemption(tmp_path, quant_db, monk
 @pytest.mark.asyncio
 async def test_the_loop_resumes_a_preempted_grid(tmp_path, quant_db):
     """Through the worker loop: a grid yields to an ingest that arrives mid-grid, the loop runs the
-    ingest, then claims the grid again and finishes it - with nothing recorded for the yield."""
+    ingest, then claims the grid again and finishes it - with nothing recorded for the yield. One
+    session at a time: on the shared in-memory connection the loop's poll could roll back the
+    ingest's finish between its UPDATE and its COMMIT (`one_session.py`)."""
     from server.quant_worker import __main__ as worker
     from server.quant_worker import config
+    from tests.backend.quant.one_session import OneSessionAtATime
 
     _, _, version_id, _ = await _world(tmp_path, quant_db)
     await _backtest(quant_db, tmp_path, version_id)
+    factory = OneSessionAtATime(quant_db)
     stop = asyncio.Event()
     order = []
     checks = {"n": 0}
@@ -290,12 +294,12 @@ async def test_the_loop_resumes_a_preempted_grid(tmp_path, quant_db):
         async def preempt():
             checks["n"] += 1
             if checks["n"] == 2:  # an ingest is queued while the grid runs
-                async with quant_db() as session:
+                async with factory() as session:
                     await jobs.enqueue(session, "ingest", {"mode": "daily"})
                     await session.commit()
-            return await research._default_preempt(quant_db)
+            return await research._default_preempt(factory)
 
-        result = await research.run_sensitivity_job(job.payload, data_dir=tmp_path, session_factory=quant_db,
+        result = await research.run_sensitivity_job(job.payload, data_dir=tmp_path, session_factory=factory,
                                                     job_id=job.id, settings=SMALL, preempt=preempt)
         order.append("grid:yield" if result.get(worker.YIELDED) else "grid:done")
         if not result.get(worker.YIELDED):
@@ -319,7 +323,7 @@ async def test_the_loop_resumes_a_preempted_grid(tmp_path, quant_db):
     cfg = config.WorkerConfig(database_url="sqlite+aiosqlite:///:memory:", worker_id="w", poll_seconds=0.01,
                               heartbeat_seconds=3600)
     saturday = dt.datetime(2026, 11, 28, 18, 0, tzinfo=dt.timezone.utc)  # the scheduler queues nothing
-    code = await asyncio.wait_for(worker.run(cfg, quant_db, lock=Lock(), handlers={"sensitivity_grid": grid,
+    code = await asyncio.wait_for(worker.run(cfg, factory, lock=Lock(), handlers={"sensitivity_grid": grid,
                                                                                     "ingest": ingest},
                                              clock=lambda: saturday, stop=stop), 120)
     assert code == 0 and order == ["grid:yield", "ingest", "grid:done"]
@@ -338,3 +342,276 @@ def test_default_handlers_wire_the_research_jobs():
     cfg = config.WorkerConfig(database_url="sqlite+aiosqlite:///:memory:", worker_id="w")
     handlers = worker.default_handlers(cfg, factory=None)
     assert set(handlers) == {"ingest", "backtest", "sensitivity_grid", "trading_cycle", "monitoring"}
+
+
+# --- R121-R123: runs their job left running, and grids that failed ---------------------------------
+
+SATURDAY = dt.datetime(2026, 11, 28, 18, 0, tzinfo=dt.timezone.utc)  # the scheduler queues nothing
+CAP_ERROR = ("MemoryCapExceeded: the job's process passed its 1536 MB memory cap (peak 1602 MB); "
+             "the worker kept running")
+
+
+def _naive(moment):
+    """SQLite returns timestamps naive; compare in UTC."""
+    return moment.astimezone(dt.timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
+
+
+async def _ids(factory):
+    """A snapshot and a version for runs to point at: (snapshot id, version id, hash)."""
+    snapshot_id = uuid.uuid4()
+    await _snapshot(factory, snapshot_id, dt.date(2026, 11, 27))
+    _, version_id, digest = await _version(factory)
+    return snapshot_id, version_id, digest
+
+
+async def _job_row(factory, *, kind="backtest", status="failed", error=None, finished_at=None, dedupe_key=None,
+                   created_at=None):
+    job_id = uuid.uuid4()
+    values = {"created_at": created_at} if created_at is not None else {}
+    async with factory() as session:
+        session.add(QuantJob(id=job_id, kind=kind, priority=jobs.JOB_PRIORITIES[kind], status=status, payload={},
+                             error=error, finished_at=finished_at, dedupe_key=dedupe_key, **values))
+        await session.commit()
+    return job_id
+
+
+async def _run_row(factory, ids, *, job_id=None, status="running", verdict=None, sensitivity=None):
+    snapshot_id, version_id, digest = ids
+    run_id = uuid.uuid4()
+    async with factory() as session:
+        session.add(QuantBacktestRun(id=run_id, deployment_version_id=version_id, snapshot_id=snapshot_id,
+                                     job_id=job_id, config_hash=digest, status=status, verdict=verdict,
+                                     sensitivity=sensitivity))
+        await session.commit()
+    return run_id
+
+
+async def _get_run(factory, run_id) -> QuantBacktestRun:
+    async with factory() as session:
+        return await session.get(QuantBacktestRun, run_id, populate_existing=True)
+
+
+@pytest.mark.asyncio
+async def test_close_orphaned_runs_copies_the_jobs_reason(quant_db):
+    """R121: a run left `running` by a job that ended fails with that job's own error and finish
+    time - a memory cap, the worker stopping under it - or a fixed sentence when the job is gone or
+    ended without closing the run. A run whose job is still active, and a closed run, are left
+    alone; a second pass changes nothing."""
+    from server.quant_worker import runs
+
+    ids = await _ids(quant_db)
+    ended = dt.datetime(2026, 11, 27, 21, 5, tzinfo=dt.timezone.utc)
+    abandoned = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, error=jobs.ORPHAN_ERROR,
+                                                                    finished_at=ended))
+    capped = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, error=CAP_ERROR, finished_at=ended))
+    cancelled = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, status="cancelled", finished_at=ended))
+    finished = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, status="succeeded", finished_at=ended))
+    gone = await _run_row(quant_db, ids, job_id=None)
+    active = {status: await _run_row(quant_db, ids, job_id=await _job_row(quant_db, status=status))
+              for status in ("queued", "running")}
+    closed = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, error=CAP_ERROR), status="failed")
+
+    async with quant_db() as session:
+        found = await runs.close_orphaned_runs(session, now=SATURDAY)
+    assert {row.run_id: (row.what, row.error) for row in found} == {
+        abandoned: ("run", jobs.ORPHAN_ERROR), capped: ("run", CAP_ERROR), cancelled: ("run", runs.JOB_ENDED),
+        finished: ("run", runs.JOB_ENDED), gone: ("run", runs.JOB_GONE)}
+    for run_id, error in ((abandoned, jobs.ORPHAN_ERROR), (capped, CAP_ERROR), (cancelled, runs.JOB_ENDED),
+                          (finished, runs.JOB_ENDED)):
+        run = await _get_run(quant_db, run_id)
+        assert (run.status, run.error, _naive(run.finished_at)) == ("failed", error, _naive(ended)), run_id
+    run = await _get_run(quant_db, gone)
+    assert (run.status, run.error, _naive(run.finished_at)) == ("failed", runs.JOB_GONE, _naive(SATURDAY))
+    for run_id in active.values():
+        run = await _get_run(quant_db, run_id)
+        assert (run.status, run.error, run.finished_at) == ("running", None, None)
+    run = await _get_run(quant_db, closed)
+    assert (run.status, run.error) == ("failed", None)
+
+    async with quant_db() as session:
+        assert await runs.close_orphaned_runs(session, now=SATURDAY) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_grid_is_recorded_on_its_run(quant_db):
+    """R121: a single run whose newest grid job failed records `sensitivity.status = "failed"`, the
+    job and its error, and keeps a NULL verdict - nothing judges it. A grid still active speaks for
+    the run over an older failure; a run with a verdict is never touched - its grid jobs are not even
+    read - and recording is once."""
+    from server.quant_worker import runs
+
+    ids = await _ids(quant_db)
+    earlier = dt.datetime(2026, 11, 27, 21, 0, tzinfo=dt.timezone.utc)
+    later = earlier + dt.timedelta(minutes=5)
+    run_id = await _run_row(quant_db, ids, status="succeeded")
+    key = f"{research.SENSITIVITY_KIND}:{run_id}"
+    await _job_row(quant_db, kind="sensitivity_grid", error="old failure", dedupe_key=key, created_at=earlier)
+    newest = await _job_row(quant_db, kind="sensitivity_grid", status="running", dedupe_key=key, created_at=later)
+    judged = await _run_row(quant_db, ids, status="succeeded", verdict="rejected", sensitivity={"points": {}})
+    await _job_row(quant_db, kind="sensitivity_grid", error=CAP_ERROR, dedupe_key=f"sensitivity_grid:{judged}")
+
+    async with quant_db() as session:
+        sync_engine = session.get_bind()
+    bound = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        bound.extend(value for value in (parameters or ()) if isinstance(value, str))
+
+    event.listen(sync_engine, "before_cursor_execute", capture)
+    try:
+        async with quant_db() as session:
+            assert await runs.close_orphaned_runs(session, now=SATURDAY) == []
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", capture)
+    assert key in bound and f"sensitivity_grid:{judged}" not in bound  # the scan follows the runs awaiting a verdict
+    async with quant_db() as session:
+        job = await session.get(QuantJob, newest)
+        job.status, job.error = "failed", CAP_ERROR
+        await session.commit()
+    async with quant_db() as session:
+        found = await runs.close_orphaned_runs(session, now=SATURDAY)
+    assert [(row.run_id, row.what, row.job_id, row.error) for row in found] == [(run_id, "grid", newest, CAP_ERROR)]
+    run = await _get_run(quant_db, run_id)
+    assert run.status == "succeeded" and run.verdict is None
+    assert run.sensitivity == {"status": "failed", "job_id": str(newest), "error": CAP_ERROR}
+    other = await _get_run(quant_db, judged)
+    assert (other.verdict, other.sensitivity) == ("rejected", {"points": {}})
+    async with quant_db() as session:
+        assert await runs.close_orphaned_runs(session, now=SATURDAY) == []
+
+
+@pytest.mark.asyncio
+async def test_repair_runs_lists_then_applies_under_the_lock(quant_db):
+    """R123: `repair-runs` lists what R121 would close and changes nothing; `--apply` closes it
+    under the worker's advisory lock and refuses while the worker holds it; a second apply finds
+    nothing."""
+    from server.quant_worker import __main__ as worker
+    from server.quant_worker import guard
+
+    ids = await _ids(quant_db)
+    run_id = await _run_row(quant_db, ids, job_id=await _job_row(quant_db, error=jobs.ORPHAN_ERROR))
+    code, rows = await worker.repair_runs(quant_db, apply=False)
+    assert code == 0 and rows == [{"run_id": str(run_id), "closes": "run", "job_id": rows[0]["job_id"],
+                                   "job_status": "failed", "error": jobs.ORPHAN_ERROR}]
+    assert (await _get_run(quant_db, run_id)).status == "running"
+
+    class Held:
+        released = False
+
+        async def acquire(self):
+            return False
+
+        async def release(self):
+            self.released = True
+
+    assert await worker.repair_runs(quant_db, apply=True, lock=Held()) == (guard.EXIT_SECOND_INSTANCE, [])
+    assert await worker.repair_runs(quant_db, apply=True, lock=None) == (guard.EXIT_SECOND_INSTANCE, [])
+    assert (await _get_run(quant_db, run_id)).status == "running"
+
+    class Free(Held):
+        async def acquire(self):
+            return True
+
+    lock = Free()
+    code, rows = await worker.repair_runs(quant_db, apply=True, lock=lock)
+    assert code == 0 and [row["run_id"] for row in rows] == [str(run_id)] and lock.released
+    run = await _get_run(quant_db, run_id)
+    assert (run.status, run.error) == ("failed", jobs.ORPHAN_ERROR)
+    assert await worker.repair_runs(quant_db, apply=True, lock=Free()) == (0, [])
+
+
+class _Lock:
+    """The advisory lock, held; `alive` marks the loop's first poll (start-up done)."""
+
+    def __init__(self):
+        self.polling = asyncio.Event()
+
+    async def acquire(self):
+        return True
+
+    async def alive(self):
+        self.polling.set()
+        return True
+
+    async def release(self):
+        return None
+
+
+async def _until(check, seconds: float = 30.0):
+    deadline = asyncio.get_running_loop().time() + seconds
+    while not await check():
+        assert asyncio.get_running_loop().time() < deadline, "timed out"
+        await asyncio.sleep(0.02)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["start", "after_job", "sweep"])
+async def test_the_loop_closes_orphaned_runs(quant_db, when):
+    """R121, through the worker loop. `start`: the production case - a job the last worker left
+    running is failed with the abandoned sentence, and its run with it. `after_job`: a job whose
+    process passes its memory cap is failed with the cap (R117), the worker lives, and the run
+    reads the same error. `sweep`: a run orphaned while the loop runs is closed by the next
+    ten-minute sweep, not before."""
+    from server.quant_worker import __main__ as worker
+    from server.quant_worker import config, runs
+    from tests.backend.quant.one_session import OneSessionAtATime
+
+    factory = OneSessionAtATime(quant_db)
+    ids = await _ids(factory)
+    now = [SATURDAY]
+    stop, lock = asyncio.Event(), _Lock()
+    cfg = config.WorkerConfig(database_url="sqlite+aiosqlite:///:memory:", worker_id="w", poll_seconds=0.01,
+                              heartbeat_seconds=3600, job_memory_mb=128)
+    child_handlers = {"backtest": "tests.backend.quant.child_handlers:allocate"}
+    job_id = None
+    if when == "start":
+        job_id = await _job_row(factory, status="running")
+        run_id = await _run_row(factory, ids, job_id=job_id)
+    elif when == "after_job":
+        async with factory() as session:
+            job_id = (await jobs.enqueue(session, "backtest", {"mb": 256, "hold": 30})).id
+            await session.commit()
+        run_id = await _run_row(factory, ids, job_id=job_id)
+
+    async def closed():
+        return (await _get_run(factory, run_id)).status == "failed"
+
+    if when == "start":
+        stop.set()  # start-up only
+    loop = asyncio.create_task(worker.run(cfg, factory, lock=lock, child_handlers=child_handlers,
+                                          clock=lambda: now[0], stop=stop))
+    try:
+        if when == "after_job":
+            await _until(closed, 60)
+        elif when == "sweep":
+            await asyncio.wait_for(lock.polling.wait(), 30)
+            job_id = await _job_row(factory, error=CAP_ERROR)
+            run_id = await _run_row(factory, ids, job_id=job_id)
+            await asyncio.sleep(0.2)  # many polls, no sweep yet
+            assert not await closed()
+            now[0] += dt.timedelta(seconds=runs.SWEEP_SECONDS + 1)
+            await _until(closed)
+        stop.set()
+        assert await asyncio.wait_for(loop, 60) == 0
+    finally:
+        stop.set()
+        await asyncio.gather(loop, return_exceptions=True)
+    async with factory() as session:
+        job = await session.get(QuantJob, job_id, populate_existing=True)
+    run = await _get_run(factory, run_id)
+    assert job.status == "failed" and run.status == "failed" and run.error == job.error
+    if when == "start":
+        assert job.error == jobs.ORPHAN_ERROR
+    elif when == "after_job":
+        assert job.error.startswith("MemoryCapExceeded: the job's process passed its 128 MB memory cap")
+
+
+def test_the_worker_and_the_api_agree_on_run_repair():
+    """R121/R122: the API derives what the worker writes, with the same sentences and kind."""
+    from server.quant_worker import runs
+    from server.services.quant import research as api_research
+
+    assert runs.GRID_KIND == research.SENSITIVITY_KIND == api_research.GRID_KIND
+    assert (api_research.JOB_GONE, api_research.JOB_ENDED) == (runs.JOB_GONE, runs.JOB_ENDED)
+    assert tuple(api_research.CLOSED_JOB_STATUSES) == runs.CLOSED_STATUSES
+    assert len(runs.JOB_GONE) <= jobs.ERROR_MAX_CHARS and len(runs.JOB_ENDED) <= jobs.ERROR_MAX_CHARS

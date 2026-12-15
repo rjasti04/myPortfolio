@@ -32,6 +32,7 @@ import {
   loading,
   message,
   modeLabel,
+  notJudged,
   passBadge,
   verdictBadge,
 } from "./dom.js";
@@ -158,6 +159,16 @@ function sensitivitySection(run, threshold) {
     body.appendChild(emptyState(noGridText(run)));
     return node;
   }
+  if (run.sensitivity_status === "failed") {
+    const error = run.sensitivity?.error;
+    body.appendChild(
+      message(
+        `The sensitivity grid failed${error ? `: ${String(error)}` : "."} The run has no verdict; a new single backtest of the version queues a new grid.`,
+        "error"
+      )
+    );
+    return node;
+  }
   if (run.sensitivity_status !== "done") {
     body.appendChild(sensitivityProgress(run));
     return node;
@@ -272,8 +283,8 @@ export function renderReport(run, { catalog = null } = {}) {
   const head = el("div", "quant-report-head");
   head.appendChild(el("h3", "quant-report-title", `${run?.deployment_name ?? "Backtest"}, version ${run?.version ?? "?"}`));
   const labels = el("div", "quant-badges");
-  // A run no grid follows is never judged: "Pending" would wait forever (R88).
-  const unjudged = run?.status === "succeeded" && run?.sensitivity_status === "none" && !run?.verdict;
+  // A run no grid follows, or whose grid failed, is never judged: "Pending" would wait forever (R88, R122).
+  const unjudged = run?.status === "succeeded" && notJudged(run);
   labels.appendChild(unjudged ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run?.verdict, "Verdict"));
   if (run?.hindsight_selected) labels.appendChild(hindsightBadge());
   if (run?.mode === "combined" || run?.matches_version === false) labels.appendChild(badge("Combined run", "muted", "layer-group"));

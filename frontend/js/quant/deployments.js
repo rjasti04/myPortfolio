@@ -37,6 +37,7 @@ import {
   keyValue,
   loading,
   message,
+  notJudged,
   sensitivityLabel,
   sentenceList,
   stageBadge,
@@ -176,7 +177,7 @@ export function createDeployments(panel, ctx) {
     } else {
       const labels = el("div", "quant-badges");
       labels.append(
-        run.sensitivity_status === "none" && !run.verdict ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run.verdict, "Verdict"),
+        notJudged(run) ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run.verdict, "Verdict"),
         badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders")
       );
       body.appendChild(labels);

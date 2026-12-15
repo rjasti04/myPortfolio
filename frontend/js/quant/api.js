@@ -250,8 +250,8 @@ export function pollJob(id, { onUpdate, isCurrent } = {}) {
   );
 }
 
-/** Polls a backtest run until it has finished and its sensitivity grid is done - or no grid
- *  follows it (`none`: a failed, walk-forward or combined run, R88). */
+/** Polls a backtest run until it has finished and its sensitivity grid is done or failed - or no
+ *  grid follows it (`none`: a failed, walk-forward or combined run, R88). */
 export function pollRun(id, { onUpdate, isCurrent } = {}) {
   return poll(
     () => send(`/backtests/${encodeURIComponent(id)}`),
@@ -259,6 +259,7 @@ export function pollRun(id, { onUpdate, isCurrent } = {}) {
       !result.ok ||
       result.data?.status === "failed" ||
       result.data?.sensitivity_status === "done" ||
+      result.data?.sensitivity_status === "failed" ||
       result.data?.sensitivity_status === "none",
     { onUpdate, isCurrent }
   );

@@ -1,4 +1,4 @@
-"""`python -m server.quant_worker [run | ingest ... | cycle ...]`: the worker process (R3, R5-R7).
+"""`python -m server.quant_worker [run | ingest ... | cycle ... | repair-runs]`: the worker process (R3, R5-R7).
 
 Every subcommand first refuses to start, with exit code 78, while the
 environment holds a credential `guard.py` forbids - before anything that
@@ -9,7 +9,8 @@ before any model is imported.
 `run` (the default) is the worker loop: role check -> advisory lock ->
 heartbeat thread -> per poll: scheduler tick, claim the next job a free slot
 may take, run it in its own process under a memory cap (`child.py`, R117,
-R118), record its outcome. Kinds without a handler stay queued; a handler
+R118), record its outcome, and close any backtest run its job left `running`
+(`runs.py`, R121: also at start and every ten minutes). Kinds without a handler stay queued; a handler
 that has put its own job back in the queue (a pre-empted sensitivity grid,
 `engine/research.py`) returns `{"yielded": True, ...}` and nothing is
 recorded - the job resumes on its next claim. SIGTERM and SIGINT stop it
@@ -23,6 +24,8 @@ is logged by type and the scheduler falls back to the NYSE calendar.
 `cycle --kind {post_close,protective,rebalance} --date YYYY-MM-DD [--dry-run]`
 the one-shot trading cycle (PR 4 contract Q14; the first production cycle is a
 dry run, ADR-035). Both take the same lock, so stop the service first.
+`repair-runs` lists the runs `runs.py` would close; `repair-runs --apply`
+closes them under the same lock (R123).
 
 Exit codes are in `guard.py`.
 """
@@ -258,6 +261,45 @@ async def _execute(cfg, factory, job, status, clock, *, handler: Optional[Handle
     else:
         logger.info("quant_worker_job_finished job=%s kind=%s status=%s peak_mb=%s", job.id, job.kind, job.status,
                     outcome.peak_mb)
+    # A job whose process died never closed its runs; close them from its record now (R121).
+    await close_orphaned_runs(factory, clock)
+
+
+async def close_orphaned_runs(factory, clock: Callable[[], datetime]) -> list:
+    """`runs.close_orphaned_runs`, best effort: a failure is logged and the next sweep retries."""
+    from server.quant_worker import runs
+
+    try:
+        async with factory() as session:
+            closed = await runs.close_orphaned_runs(session, now=clock())
+    except Exception as exc:
+        logger.error("quant_worker_orphaned_runs_failed error=%s", type(exc).__name__)
+        return []
+    for row in closed:
+        logger.warning("quant_worker_orphaned_run_closed run=%s closes=%s job=%s job_status=%s", row.run_id, row.what,
+                       row.job_id, row.job_status)
+    return closed
+
+
+async def repair_runs(factory, *, apply: bool, lock=None) -> tuple[int, list[dict]]:
+    """`repair-runs` (R123): what R121 would close, as dicts; with `apply`, close them in one
+    transaction under `lock` (the worker's advisory lock: the service must be stopped). Returns
+    (exit code, rows)."""
+    from server.quant_worker import runs
+
+    if not apply:
+        async with factory() as session:
+            found = await runs.find_orphaned_runs(session)
+            await session.rollback()
+        return 0, [row.as_dict() for row in found]
+    if lock is None or not await lock.acquire():
+        return guard.EXIT_SECOND_INSTANCE, []
+    try:
+        async with factory() as session:
+            closed = await runs.close_orphaned_runs(session)
+        return 0, [row.as_dict() for row in closed]
+    finally:
+        await lock.release()
 
 
 async def _wait(stop: asyncio.Event, wake: asyncio.Event, seconds: float) -> None:
@@ -289,7 +331,7 @@ async def run(
     per kind); `handlers` runs a test's callables in this process instead. `heartbeat_factory`
     builds the heartbeat thread's session factory on that thread (R119); without it the beat
     is a task on this loop. `market_clocks` defaults to a `MarketClocks` over this configuration."""
-    from server.quant_worker import child, db, jobs, scheduler
+    from server.quant_worker import child, db, jobs, runs, scheduler
 
     stop = stop or asyncio.Event()
     paths = dict(child.HANDLERS if child_handlers is None else child_handlers)
@@ -315,6 +357,7 @@ async def run(
             orphans = await jobs.fail_orphans(session, now=clock())
         if orphans:
             logger.warning("quant_worker_orphans_failed count=%d", orphans)
+        await close_orphaned_runs(factory, clock)  # R121: their runs too
         heartbeat = jobs.Heartbeat(
             factory, cfg.worker_id, started_at=clock(), status=status, clock=clock, interval=cfg.heartbeat_seconds,
         )
@@ -329,6 +372,7 @@ async def run(
                     ",".join(kinds), cfg.max_heavy_jobs)
 
         wake = asyncio.Event()
+        next_sweep = clock() + timedelta(seconds=runs.SWEEP_SECONDS)
         while not stop.is_set():
             # The lock's connection is checked before every claim: if it dropped,
             # PostgreSQL released the lock and another worker may hold it now.
@@ -338,6 +382,9 @@ async def run(
                 for task in tasks:
                     task.cancel()  # kills its child; the next worker's start fails the job
                 return guard.EXIT_LOCK_LOST
+            if clock() >= next_sweep:
+                await close_orphaned_runs(factory, clock)
+                next_sweep = clock() + timedelta(seconds=runs.SWEEP_SECONDS)
             job = None
             wanted = free_kinds(kinds, list(tasks.values()), cfg.max_heavy_jobs)
             try:
@@ -480,6 +527,32 @@ async def _cycle(cfg: config.WorkerConfig, args: argparse.Namespace) -> int:
         await db.dispose(factory)
 
 
+async def _repair_runs(cfg: config.WorkerConfig, args: argparse.Namespace) -> int:
+    """`repair-runs [--apply]`: list the runs R121 closes; `--apply` closes them (R123)."""
+    from server.quant_worker import db
+
+    if _refuse_non_postgres(cfg.database_url):
+        return guard.EXIT_FORBIDDEN_ENV
+    factory = db.session_factory(cfg.database_url)
+    try:
+        problem = await db.confinement_problem(factory)
+        if problem:
+            sys.stderr.write(f"quant-worker: refusing to start, {problem}: the database guards bind that role only\n")
+            return guard.EXIT_FORBIDDEN_ENV
+        lock = db.AdvisoryLock(db.engine_of(factory)) if args.apply else None
+        code, rows = await repair_runs(factory, apply=bool(args.apply), lock=lock)
+        if code == guard.EXIT_SECOND_INSTANCE:
+            sys.stderr.write("quant-worker: the worker is running (it holds the advisory lock) and closes these "
+                             "itself at start and every ten minutes; stop quant-worker first to apply by hand\n")
+            return code
+        for row in rows:
+            print(json.dumps(row))
+        print(json.dumps({"applied": bool(args.apply), "count": len(rows)}))
+        return code
+    finally:
+        await db.dispose(factory)
+
+
 def cycle_summary(payload: dict, result) -> dict:
     """What `cycle` prints: the cycle id, the dry-run flag and the result's scalar fields
     (lists and mappings - orders, per-deployment detail - stay in the journal and the log).
@@ -516,6 +589,10 @@ def _parse(argv: list[str]) -> argparse.Namespace:
                               help="the session the cycle is for")
     cycle_parser.add_argument("--dry-run", action="store_true",
                               help="read the paper account, send nothing (the first production cycle)")
+    repair_parser = commands.add_parser(
+        "repair-runs", help="list backtest runs left running by a job that ended (R123); --apply closes them")
+    repair_parser.add_argument("--apply", action="store_true",
+                               help="close them, under the advisory lock (stop the service first)")
     return parser.parse_args(argv)
 
 
@@ -540,6 +617,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return asyncio.run(_ingest(cfg, args))
     if args.command == "cycle":
         return asyncio.run(_cycle(cfg, args))
+    if args.command == "repair-runs":
+        return asyncio.run(_repair_runs(cfg, args))
     return asyncio.run(_amain(cfg))
 
 

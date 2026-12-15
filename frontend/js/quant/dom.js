@@ -228,6 +228,11 @@ export function modeLabel(mode) {
   return MODE_LABELS[mode] || "";
 }
 
+/** A run that will never get a verdict: no grid follows it (`none`, R88) or its grid failed (R122). */
+export function notJudged(run) {
+  return !run?.verdict && (run?.sensitivity_status === "none" || run?.sensitivity_status === "failed");
+}
+
 /** `sensitivity_status` as a table cell reads it: `none` is "Not run", not "None". */
 export function sensitivityLabel(status) {
   return status === "none" ? "Not run" : humanize(status);
