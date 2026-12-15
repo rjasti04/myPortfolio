@@ -628,6 +628,24 @@ async def test_failed_snapshot_raises_an_alert(tmp_path, quant_db, monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_a_failed_snapshot_alerts_even_when_pruning_fails(tmp_path, quant_db, monkeypatch):
+    """R129: the alert is raised once the failed row stands, before anything that may still fail
+    after it - here the prune of old versions - so the incident is the snapshot's, at its severity."""
+    def prune(*_args, **_kwargs):
+        raise OSError("disk went read-only")
+
+    monkeypatch.setattr(ingest, "prune", prune)
+    s = bdays(dt.date(2023, 3, 6), 5)
+    vendor = one_stock_vendor(s)
+    vendor.fail_status = 503
+    with pytest.raises(OSError):
+        await run_ingest("backfill", vendor, tmp_path, quant_db, s[-1])
+    (alert,) = await _alerts(quant_db)
+    assert (alert.incident_key, alert.kind) == ("worker:snapshot:backfill", "snapshot_failed")
+    assert "fetch_failed" in alert.detail["blocking"] and alert.acknowledged_at is None
+
+
+@pytest.mark.asyncio
 async def test_fetch_egress_is_allowlisted(tmp_path):
     vendor = Vendor()
     vendor.link_host = "s3.amazonaws.com"  # arbitrary S3 host outside BULK_EXPORT_HOSTS: refused
