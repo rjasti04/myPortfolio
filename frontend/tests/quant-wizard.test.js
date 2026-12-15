@@ -420,6 +420,72 @@ describe('Quant wizard (R52)', () => {
     assert.match(panel().querySelector('.quant-readiness').textContent, /Shadow/);
   });
 
+  /* R128: the Create step names the deployments that already have this exact configuration. */
+  const OTHER = '99999999-9999-4999-8999-999999999999';
+  const EXPECTED_BODY = {
+    name: 'Momentum again',
+    template: 'momentum_rotation',
+    params: {},
+    universe: { kind: 'preset', preset: 'multi_asset_20' },
+    offline_trials: 0,
+  };
+  const toCreateStep = async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route('GET /api/quant/limits', ok({ limits: null, allocated_total: 0, active_deployments: 0 }));
+    await main.initQuantPage();
+    click($('quant-tab-new'));
+    await settle();
+    click(panel().querySelector('input[name="quant-template"][value="momentum_rotation"]'));
+    click(button('Next'));
+    type(panel().querySelector('input[name="name"]'), 'Momentum again');
+    click(button('Next'));
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    click(button('Next'));
+    assert.match(title(), /Step 4 of 10: Create/);
+    await settle();
+  };
+
+  it('warns before Create when the configuration already exists, as text, and still creates (R128)', async () => {
+    route(
+      'POST /api/quant/deployments/preview',
+      ok({ config_hash: 'abc123', duplicates: [{ deployment_id: OTHER, name: 'Momentum <b>A</b>', version: 2, stage: 'shadow' }] })
+    );
+    await toCreateStep();
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/deployments/preview')[0]), EXPECTED_BODY);
+    const warning = panel().querySelector('.quant-duplicates');
+    assert.match(warning.textContent, /This configuration already exists/);
+    assert.match(warning.textContent, /Same configuration as Momentum <b>A<\/b> \(version 2\)/);
+    assert.equal(warning.querySelector('b'), null, 'a name is text, never markup');
+    assert.equal(warning.querySelector('button').getAttribute('aria-label'), 'Open Momentum <b>A</b>');
+
+    route('POST /api/quant/deployments', ok(DEPLOYMENT(), 201));
+    click(button('Create deployment'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/deployments')[0]), EXPECTED_BODY);
+    assert.match(title(), /Step 5 of 10/);
+  });
+
+  it('opens the existing deployment from the warning, and a failed check says nothing (R128)', async () => {
+    route('POST /api/quant/deployments/preview', [
+      fail(500),
+      ok({ config_hash: 'abc123', duplicates: [{ deployment_id: OTHER, name: 'Momentum A', version: 1, stage: 'draft' }] }),
+    ]);
+    await toCreateStep();
+    assert.equal(panel().querySelector('.quant-duplicates').textContent, '', 'a failed check shows no warning');
+    assert.ok(button('Create deployment'), 'and Create is still offered');
+
+    click(button('Back'));
+    click(button('Next'));
+    await settle();
+    assert.match(panel().querySelector('.quant-duplicates').textContent, /Same configuration as Momentum A \(version 1\)/);
+    click(panel().querySelector('.quant-duplicates button'));
+    await settle();
+    assert.equal($('quant-tab-deployments').getAttribute('aria-selected'), 'true');
+    assert.equal(find('POST', '/api/quant/deployments').length, 0, 'opening it created nothing');
+  });
+
   it('shows the sensitivity grid in progress, then swaps in the heatmaps when it finishes', async () => {
     admitAdmin();
     route('GET /api/quant/catalog', ok(CATALOG()));

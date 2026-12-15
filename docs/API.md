@@ -1612,6 +1612,7 @@ and readiness and just before the write, so a refused request costs no grant.
 | `POST /quant/tickers/validate` | `TickerValidateIn` → `TickerValidateOut` | — | `valid`, the normalised tickers, the resolved asset classes and the `issues` (rules below) |
 | `GET /quant/deployments` | → `DeploymentsOut` | — | |
 | `POST /quant/deployments` → 201 | `DeploymentCreate` → `DeploymentOut` | — | 409 `name_taken`; 422 `preset_not_for_template`, `ticker_validation_failed`, parameter errors |
+| `POST /quant/deployments/preview` | `DeploymentCreate` → `DeploymentPreviewOut` | — | 422 as create (the name is left to create). Writes nothing: answers the `config_hash` create would store and `duplicates`, every deployment version already holding it (`deployment_id`, `name`, `version`, `stage`; at most 20). A create's `DeploymentOut` carries the same `duplicates`, the new deployment left out (R128) |
 | `GET /quant/deployments/{id}` | → `DeploymentOut` | — | 404 `not_found` |
 | `PATCH /quant/deployments/{id}` | `DeploymentPatch` → `DeploymentOut` | — | 409 `name_taken`, `deployment_stopped`; 422 as create. Editing params, universe or `offline_trials` writes version n+1 only when the canonical config or `offline_trials` changed |
 | `PUT /quant/deployments/{id}/preregistration` | `PreregistrationIn` → `DeploymentOut` | — | 409 `preregistration_locked`, `deployment_stopped` (the row is locked first) |

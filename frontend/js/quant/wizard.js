@@ -714,6 +714,43 @@ export function createWizard(panel, ctx) {
     return `Custom list of ${universe.tickers.length}: ${universe.tickers.join(" ")}`;
   }
 
+  /** The body Create sends, and the duplicate check before it (R128). */
+  function createBody() {
+    return {
+      name: state.name,
+      template: template().key,
+      params: state.params,
+      universe:
+        state.universe.kind === "preset"
+          ? { kind: "preset", preset: state.universe.preset }
+          : { kind: "custom", tickers: state.universe.tickers, asset_classes: state.universe.asset_classes },
+      offline_trials: state.offlineTrials,
+    };
+  }
+
+  /** R128: other deployments' versions with this exact configuration, named before Create. A
+   *  warning only - Create stays available - and a check that fails says nothing. */
+  function checkDuplicates(host) {
+    const mine = seq;
+    send("/deployments/preview", { method: "POST", json: createBody() }).then((result) => {
+      if (!live(mine) || !result.ok) return;
+      const duplicates = Array.isArray(result.data?.duplicates) ? result.data.duplicates : [];
+      if (!duplicates.length) return;
+      const list = el("ul", "quant-sentences quant-issues-warn quant-duplicates-list");
+      for (const dup of duplicates) {
+        const item = el("li", "", `Same configuration as ${dup.name} (version ${dup.version})`);
+        const open = button("Open", { iconName: "chevron-right", label: `Open ${dup.name}` });
+        open.addEventListener("click", () => ctx.openDeployment?.(dup.deployment_id));
+        item.append(" ", open);
+        list.appendChild(item);
+      }
+      host.replaceChildren(
+        message("This configuration already exists. Create it only if you mean to run the same configuration again.", "warn"),
+        list
+      );
+    });
+  }
+
   function renderCreate(body, actions, slot) {
     const tpl = template();
     const changed = Object.entries(state.params);
@@ -727,19 +764,13 @@ export function createWizard(panel, ctx) {
       ])
     );
     if (state.universe?.kind === "custom") body.appendChild(hindsightBadge());
+    const duplicates = el("div", "quant-duplicates");
+    body.appendChild(duplicates);
+    checkDuplicates(duplicates);
     const create = button("Create deployment", { variant: "primary", iconName: "plus" });
     create.addEventListener("click", async () => {
       const mine = seq;
-      const json = {
-        name: state.name,
-        template: tpl.key,
-        params: state.params,
-        universe:
-          state.universe.kind === "preset"
-            ? { kind: "preset", preset: state.universe.preset }
-            : { kind: "custom", tickers: state.universe.tickers, asset_classes: state.universe.asset_classes },
-        offline_trials: state.offlineTrials,
-      };
+      const json = createBody();
       const result = await busy(create, () => send("/deployments", { method: "POST", json }));
       if (!live(mine) || !result) return;
       if (!result.ok) {

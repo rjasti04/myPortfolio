@@ -16,6 +16,10 @@ for the new version. Limits and thresholds change in place (`limits.py`).
 function the simulator stamps on a run - over the template, the params with
 every default applied, the tickers and the universe value.
 
+**Duplicates (R128).** `preview` answers the hash Create would store and every
+other deployment's version that already has it, writing nothing; Create returns
+the same list. A warning only: an identical configuration is allowed.
+
 **Stage (A6).** The stored status stays `draft` until `/shadow` or
 `/activate`; `stage` reads `backtested` when the current version has a
 succeeded run of its exact hash on a passed snapshot.
@@ -51,8 +55,10 @@ from server.schemas.quant import (
     DeploymentCreate,
     DeploymentOut,
     DeploymentPatch,
+    DeploymentPreviewOut,
     DeploymentsOut,
     DeploymentSummary,
+    DuplicateOut,
     PauseIn,
     RampOut,
     Readiness,
@@ -73,6 +79,7 @@ from server.services.quant.common import (
 )
 
 SHADOW_CODES = ("invalid_status", "preregistration_missing", "backtest_missing")
+MAX_DUPLICATES = 20  # named in a warning; more would not change what it says
 
 
 # --- universes ----------------------------------------------------------------------------------
@@ -225,7 +232,8 @@ def _ramp(state) -> Optional[RampOut]:
         return None
 
 
-async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[list[TickerIssue]] = None) -> DeploymentOut:
+async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[list[TickerIssue]] = None,
+                         duplicates: Optional[list[DuplicateOut]] = None) -> DeploymentOut:
     d = await fresh_deployment(db, deployment_id)
     version = await fresh_current(db, deployment_id)
     spec = registry.spec(d.template)
@@ -242,7 +250,8 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
         activation_label=d.activation_label, activation_backtest_run_id=d.activation_backtest_run_id,
         stopped_at=d.stopped_at, stop_mode=d.stop_mode, latest_backtest=await research.latest_run(db, version),
         holdout=research.holdout_out(await research.holdout_for(db, version.id)), readiness=ready,
-        ramp=_ramp(d.state), warnings=list(warnings or []), created_at=d.created_at, updated_at=d.updated_at,
+        ramp=_ramp(d.state), warnings=list(warnings or []), duplicates=list(duplicates or []),
+        created_at=d.created_at, updated_at=d.updated_at,
     )
 
 
@@ -290,6 +299,33 @@ def _new_version(deployment_id, number: int, template: str, params: dict, resolv
     )
 
 
+async def duplicates_of(db: AsyncSession, config_hash: str, exclude=None) -> list[DuplicateOut]:
+    """Every deployment version with this config hash, oldest deployment first - but
+    `exclude`'s, the one just created (R128). At most `MAX_DUPLICATES`."""
+    statement = (
+        select(QuantDeploymentVersion.version, QuantDeployment)
+        .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
+        .where(QuantDeploymentVersion.config_hash == config_hash)
+        .order_by(QuantDeployment.created_at, QuantDeployment.name, QuantDeploymentVersion.version)
+        .limit(MAX_DUPLICATES)
+    )
+    if exclude is not None:
+        statement = statement.where(QuantDeployment.id != exclude)
+    rows = (await db.execute(statement)).all()
+    return [DuplicateOut(deployment_id=d.id, name=d.name, version=number, stage=await stage_of(db, d))
+            for number, d in rows]
+
+
+async def preview(db: AsyncSession, data: DeploymentCreate) -> DeploymentPreviewOut:
+    """R128: the hash `create` would store for this body, and the versions that already have it.
+    Validates the universe and params as Create does (the same refusals); writes nothing, and
+    leaves the name to Create."""
+    resolved = await resolve_universe(db, data.template, data.universe)
+    params = validated_params(data.template, data.params, resolved.tickers)
+    digest = registry.config_hash(data.template, params, resolved.tickers, resolved.universe)
+    return DeploymentPreviewOut(config_hash=digest, duplicates=await duplicates_of(db, digest))
+
+
 async def create(db: AsyncSession, user, data: DeploymentCreate, request: Optional[Request]) -> DeploymentOut:
     spec = registry.spec(data.template)
     await _name_free(db, data.name)
@@ -311,7 +347,8 @@ async def create(db: AsyncSession, user, data: DeploymentCreate, request: Option
     await db.flush()
     common.audit(db, user, "deployment.created", request, deployment_id=deployment.id, version_id=version.id)
     await db.commit()
-    return await deployment_out(db, deployment.id, resolved.warnings)
+    duplicates = await duplicates_of(db, version.config_hash, exclude=deployment.id)
+    return await deployment_out(db, deployment.id, resolved.warnings, duplicates)
 
 
 async def patch(db: AsyncSession, user, deployment_id, data: DeploymentPatch, request: Optional[Request]) -> DeploymentOut:

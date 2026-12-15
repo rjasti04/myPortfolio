@@ -3542,7 +3542,7 @@ run asked for by id but older than those 50 is fetched by id and listed
 first. The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,431 lines)
+### `wizard.js` (1,462 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk
@@ -3554,8 +3554,11 @@ universe is a frozen preset or a custom list (`parseTickers()` splits on
 commas and whitespace and upper-cases), with ticker search
 (`GET /quant/tickers/search`), validation (`POST /quant/tickers/validate`)
 whose refusals and warnings are listed as sentences, per-ticker asset-class
-overrides and the hindsight label on a custom list. Step 4 posts
-`POST /quant/deployments`; from then on each step writes to that deployment
+overrides and the hindsight label on a custom list. Step 4 first sends its
+body to `POST /quant/deployments/preview` and, when other deployments' versions
+already have that config hash, warns "Same configuration as <name> (version n)"
+with an Open button for each (R128; a warning only, and a failed check shows
+nothing). Create posts `POST /quant/deployments`; from then on each step writes to that deployment
 (`PUT …/limits`, `…/risk`, `…/preregistration`, `POST /quant/backtests`,
 `…/holdout`, `…/shadow`, `…/activate`) and reads back its `DeploymentOut`,
 whose `readiness` lists are shown as sentences under the step. Custom-universe

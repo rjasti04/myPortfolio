@@ -258,6 +258,7 @@ QUANT_CALLS = [
     ("POST", "/step-up"),
     ("GET", "/deployments"),
     ("POST", "/deployments"),
+    ("POST", "/deployments/preview"),
     ("GET", "/deployments/{}"),
     ("PUT", "/deployments/{}/preregistration"),
     ("PUT", "/deployments/{}/limits"),

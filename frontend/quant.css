@@ -499,6 +499,17 @@
   line-height: var(--leading-relaxed);
 }
 
+/* The Create step's duplicate-configuration warning (R128): hidden until the check finds one. */
+.quant-duplicates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.quant-duplicates:empty {
+  display: none;
+}
+
 .quant-issues-refuse li::marker {
   content: "✕ ";
   color: var(--color-error);

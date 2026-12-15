@@ -52,6 +52,7 @@ from server.schemas.quant import (
     DeploymentCreate,
     DeploymentOut,
     DeploymentPatch,
+    DeploymentPreviewOut,
     DeploymentsOut,
     DollarLimitsIn,
     ExposureOut,
@@ -157,6 +158,13 @@ async def create_deployment(
     data: DeploymentCreate, request: Request, user: User = Depends(require_quant), db: AsyncSession = Depends(get_db)
 ):
     return await deployments.create(db, user, data, request)
+
+
+@router.post("/deployments/preview", response_model=DeploymentPreviewOut)
+async def preview_deployment(data: DeploymentCreate, db: AsyncSession = Depends(get_db)):
+    """R128: the config hash Create would store for this body and the deployment versions that
+    already have it. Writes nothing; Create's refusals apply."""
+    return await deployments.preview(db, data)
 
 
 @router.get("/deployments/{deployment_id}", response_model=DeploymentOut)

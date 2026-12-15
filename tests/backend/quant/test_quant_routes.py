@@ -1114,3 +1114,64 @@ def test_the_api_refresh_fits_the_worker_lease():
     assert cyctx.API_ARMING_LEASE.total_seconds() == quant_limits.ARMING_LEASE_SECONDS
     assert quant_limits.ARMING_REFRESH_SECONDS * 3 <= quant_limits.ARMING_LEASE_SECONDS
     assert sum(quant_limits.ARMING_RETRY_SECONDS) < quant_limits.ARMING_LEASE_SECONDS
+
+
+# --- R128: the same configuration, named before Create ------------------------------------------------------------
+
+
+def _body(name="fresh", tickers=("SPY", "TLT"), **extra):
+    return {"name": name, "template": "sma_timing", "params": {},
+            "universe": {"kind": "custom", "tickers": list(tickers)}, **extra}
+
+
+async def _deployment_count() -> int:
+    async with db_session() as db:
+        return len((await db.execute(select(QuantDeployment.id))).all())
+
+
+@pytest.mark.asyncio
+async def test_preview_names_duplicates(async_client, monkeypatch):
+    """R128: the preview answers the hash Create would store and every deployment version that
+    already has it - a later version included - writes nothing, and refuses what Create refuses."""
+    ctx = await setup(async_client, monkeypatch)
+
+    async def preview(body):
+        return await async_client.post(f"{BASE}/deployments/preview", json=body, headers=ctx.headers)
+
+    empty = await preview(_body())
+    assert empty.status_code == 200 and empty.json()["duplicates"] == []
+    original = await create(ctx, "Original")
+    assert original["current_version"]["config_hash"] == empty.json()["config_hash"]
+    count = await _deployment_count()
+
+    answer = (await preview(_body(offline_trials=7))).json()  # offline trials are not configuration
+    assert answer == {"config_hash": original["current_version"]["config_hash"], "duplicates": [
+        {"deployment_id": original["id"], "name": "Original", "version": 1, "stage": "draft"}]}
+    assert (await preview(_body(tickers=("SPY", "GLD")))).json()["duplicates"] == []
+
+    # A version written by an edit counts as well, named by its own number.
+    patched = await async_client.patch(f"{BASE}/deployments/{original['id']}",
+                                       json={"params": {"sma_months": 12}}, headers=ctx.headers)
+    assert patched.status_code == 200 and patched.json()["current_version"]["version"] == 2
+    edited = (await preview(_body(params={"sma_months": 12}))).json()
+    assert edited["duplicates"] == [{"deployment_id": original["id"], "name": "Original", "version": 2, "stage": "draft"}]
+    assert edited["config_hash"] == patched.json()["current_version"]["config_hash"]
+
+    refused = await preview(_body(tickers=("NOPE",)))
+    assert refused.status_code == 422
+    assert await _deployment_count() == count  # the preview wrote nothing
+
+
+@pytest.mark.asyncio
+async def test_create_returns_duplicates(async_client, monkeypatch):
+    """R128: Create carries the same list, the new deployment left out; a read of it does not."""
+    ctx = await setup(async_client, monkeypatch)
+    first = await create(ctx, "First")
+    assert first["duplicates"] == []
+    second = await create(ctx, "Second")
+    assert second["duplicates"] == [{"deployment_id": first["id"], "name": "First", "version": 1, "stage": "draft"}]
+    third = await create(ctx, "Third")
+    assert [d["name"] for d in third["duplicates"]] == ["First", "Second"]
+    assert (await create(ctx, "Other", tickers=("SPY", "GLD")))["duplicates"] == []
+    read = await async_client.get(f"{BASE}/deployments/{second['id']}", headers=ctx.headers)
+    assert read.status_code == 200 and read.json()["duplicates"] == []

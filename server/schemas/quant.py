@@ -363,6 +363,22 @@ class RampOut(BaseModel):
     last_step_on: Optional[date]
 
 
+class DuplicateOut(BaseModel):
+    """A deployment version that already has this configuration's hash (item 4, R128)."""
+
+    deployment_id: UUID
+    name: str
+    version: int
+    stage: DeploymentStage  # that deployment's, as `DeploymentOut.stage`
+
+
+class DeploymentPreviewOut(BaseModel):
+    """`POST /quant/deployments/preview`: what Create would store, written nowhere (R128)."""
+
+    config_hash: str
+    duplicates: list[DuplicateOut] = Field(default_factory=list)
+
+
 class DeploymentOut(BaseModel):
     id: UUID
     name: str
@@ -394,6 +410,8 @@ class DeploymentOut(BaseModel):
     ramp: Optional[RampOut]
     # Ticker warnings from this request's validation (create and PATCH only).
     warnings: list[TickerIssue] = Field(default_factory=list)
+    # Other deployments' versions with the same config hash (create only, R128).
+    duplicates: list[DuplicateOut] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
