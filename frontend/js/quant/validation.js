@@ -40,7 +40,8 @@ import {
 const isNum = (value) => typeof value === "number" && Number.isFinite(value);
 
 /* R124: before R102 (2026-12-14) a missing trial-Sharpe variance was read as 0, so N trials
-   deflated nothing: SR0 was 0 and the DSR equalled the PSR. Such a run stored no method. */
+   deflated nothing: the stored SR0 (`significance.expected_max_sharpe`) was exactly 0 and the
+   DSR equalled the PSR. Such a run stored no method. */
 const PRE_FIX_LABEL = "DSR not deflated (pre-fix method)";
 const PRE_FIX_METHOD = "Version 1, before 2026-12-14: a missing trial-Sharpe variance was read as 0";
 const VARIANCE_SOURCES = {
@@ -49,19 +50,19 @@ const VARIANCE_SOURCES = {
   grid: "the sensitivity grid's default points",
 };
 
-function preFixDsr(metrics) {
-  return (
-    !metrics.dsr_method &&
-    isNum(metrics.n_trials) &&
-    metrics.n_trials > 1 &&
-    isNum(metrics.dsr) &&
-    metrics.dsr === metrics.psr_zero
-  );
+/* The stored SR0 says it exactly; where the run's diagnostics are not at hand, a DSR equal to
+   its PSR does (a deflated run's could only match it where both round to 0 or 1). */
+function preFixDsr(metrics, significance) {
+  if (metrics.dsr_method || !isNum(metrics.n_trials) || metrics.n_trials <= 1 || !isNum(metrics.dsr)) return false;
+  if (significance && typeof significance === "object" && "expected_max_sharpe" in significance) {
+    return significance.expected_max_sharpe === 0;
+  }
+  return metrics.dsr === metrics.psr_zero;
 }
 
 /* How the DSR was deflated (`dsr_method`, R124), in words. */
-function dsrMethodText(method, metrics) {
-  if (preFixDsr(metrics)) return PRE_FIX_METHOD;
+function dsrMethodText(method, metrics, preFix) {
+  if (preFix) return PRE_FIX_METHOD;
   if (!method || typeof method !== "object") return null;
   const version = isNum(method.version) ? `Version ${method.version}` : "Version unknown";
   const source = VARIANCE_SOURCES[method.variance_source];
@@ -74,7 +75,7 @@ function dsrMethodText(method, metrics) {
 }
 
 /* Headline metrics, in the contract's order, each with how it prints (the whole metrics
-   object is the second argument). */
+   object is the second argument, and whether the DSR predates the fix the third). */
 const METRICS = [
   ["sharpe", "Sharpe", (v) => fmtNum(v, 2)],
   ["cagr", "CAGR", (v) => fmtPct(v)],
@@ -82,12 +83,12 @@ const METRICS = [
   ["sortino", "Sortino", (v) => fmtNum(v, 2)],
   ["calmar", "Calmar", (v) => fmtNum(v, 2)],
   ["max_dd", "Max drawdown", (v) => fmtPct(v)],
-  ["dsr", "Deflated Sharpe (DSR)", (v, m) => (preFixDsr(m) ? `${fmtNum(v, 3)}: ${PRE_FIX_LABEL}` : fmtNum(v, 3))],
+  ["dsr", "Deflated Sharpe (DSR)", (v, m, preFix) => (preFix ? `${fmtNum(v, 3)}: ${PRE_FIX_LABEL}` : fmtNum(v, 3))],
   ["psr_zero", "PSR (Sharpe > 0)", (v) => fmtNum(v, 3)],
   ["n_trials", "Trials counted", (v) => fmtNum(v, 0)],
   ["sr0", "Benchmark Sharpe SR0", (v) => fmtNum(v, 2)],
   ["trial_sharpe_variance", "Variance of trial Sharpes", (v) => fmtNum(v, 3)],
-  ["dsr_method", "DSR method", (v, m) => dsrMethodText(v, m)],
+  ["dsr_method", "DSR method", (v, m, preFix) => dsrMethodText(v, m, preFix)],
   ["turnover_annual_one_way", "Turnover (annual, one way)", (v) => fmtPct(v, 0)],
   ["cost_drag_bp", "Cost drag (bp a year)", (v) => fmtNum(v, 1)],
   ["break_even_cost_multiple", "Break-even cost multiple", (v) => fmtNum(v, 2)],
@@ -99,11 +100,16 @@ const METRICS = [
   ["config_hash", "Config hash", (v) => (typeof v === "string" ? v.slice(0, 12) : v)],
 ];
 
-export function metricFacts(metrics) {
+/** The headline metrics; `significance` is the run's `diagnostics.significance` where it is at hand (R124). */
+export function metricFacts(metrics, significance = null) {
   if (!metrics || typeof metrics !== "object") return emptyState("No metrics yet.");
+  const preFix = preFixDsr(metrics, significance);
   // A pre-fix run stored no method: name the old one in its place.
-  const shown = preFixDsr(metrics) ? { ...metrics, dsr_method: null } : metrics;
-  const rows = METRICS.filter(([key]) => key in shown).map(([key, label, show]) => [label, show(shown[key], shown) ?? "—"]);
+  const shown = preFix ? { ...metrics, dsr_method: null } : metrics;
+  const rows = METRICS.filter(([key]) => key in shown).map(([key, label, show]) => [
+    label,
+    show(shown[key], shown, preFix) ?? "—",
+  ]);
   return rows.length ? facts(rows, "quant-metrics") : emptyState("No metrics yet.");
 }
 
@@ -350,7 +356,7 @@ export function renderReport(run, { catalog = null } = {}) {
   }
 
   const metrics = card({ title: "Headline metrics", iconName: "chart-line" });
-  metrics.body.appendChild(metricFacts(run?.metrics));
+  metrics.body.appendChild(metricFacts(run?.metrics, run?.diagnostics?.significance));
   root.appendChild(metrics.node);
 
   const gates = card({ title: "Validation gates", iconName: "circle-check" });

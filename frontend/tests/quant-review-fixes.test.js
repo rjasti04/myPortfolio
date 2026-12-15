@@ -491,9 +491,9 @@ describe('Quant console fixes: how the DSR was deflated (R124)', () => {
   before(async () => {
     validation = await import('../js/quant/validation.js');
   });
-  const shown = (metrics) =>
+  const shown = (metrics, significance) =>
     Object.fromEntries(
-      [...validation.metricFacts(metrics).querySelectorAll('.quant-fact')].map((item) => [
+      [...validation.metricFacts(metrics, significance).querySelectorAll('.quant-fact')].map((item) => [
         item.querySelector('dt').textContent,
         item.querySelector('dd').textContent,
       ])
@@ -539,10 +539,28 @@ describe('Quant console fixes: how the DSR was deflated (R124)', () => {
     assert.equal(shown({ dsr: 0.97, psr_zero: 0.97, n_trials: 1 })['Deflated Sharpe (DSR)'], '0.970');
   });
 
+  it('decides from the stored SR0 where the diagnostics are at hand, not from a DSR and PSR that both round to 1', () => {
+    const saturated = { dsr: 1, psr_zero: 1, n_trials: 59 };
+    const deflated = shown(saturated, { expected_max_sharpe: 1.79 });
+    assert.equal(deflated['Deflated Sharpe (DSR)'], '1', 'SR0 above 0: it was deflated');
+    assert.equal('DSR method' in deflated, false);
+    const notDeflated = shown(saturated, { expected_max_sharpe: 0 });
+    assert.equal(notDeflated['Deflated Sharpe (DSR)'], '1: DSR not deflated (pre-fix method)');
+    // A stored SR0 of 0 with the DSR below the PSR cannot happen; the SR0 still decides.
+    assert.equal(shown({ dsr: 0.5, psr_zero: 0.9, n_trials: 7 }, { expected_max_sharpe: 0 })['DSR method'],
+      'Version 1, before 2026-12-14: a missing trial-Sharpe variance was read as 0');
+    // A current run carries its method, whatever its SR0.
+    const current = shown({ ...saturated, dsr_method: METHOD('trials', 3) }, { expected_max_sharpe: 0 });
+    assert.equal(current['Deflated Sharpe (DSR)'], '1');
+  });
+
   it('shows the label in the report of such a run', async () => {
     admitAdmin();
     route('GET /api/quant/catalog', ok(CATALOG()));
-    const legacy = { metrics: { sharpe: 0.71, dsr: 0.9123, psr_zero: 0.9123, n_trials: 805 } };
+    const legacy = {
+      metrics: { sharpe: 0.71, dsr: 0.9123, psr_zero: 0.9123, n_trials: 805 },
+      diagnostics: { return_risk: { sharpe: 0.71 }, significance: { expected_max_sharpe: 0, dsr: 0.9123, n_trials: 805 } },
+    };
     route('GET /api/quant/backtests', ok({ runs: [SUMMARY(legacy)] }));
     route(`GET /api/quant/backtests/${RUN_ID}`, ok(BACKTEST(legacy)));
     await main.initQuantPage();

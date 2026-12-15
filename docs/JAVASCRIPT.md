@@ -3519,7 +3519,7 @@ to fit its longest axis label, and the tornado draws each parameter's label
 above its bar. Colours come from CSS tokens
 through `quant.css` classes; text enters the SVG through `textContent` only.
 
-### `validation.js` (485 lines)
+### `validation.js` (491 lines)
 
 The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the
