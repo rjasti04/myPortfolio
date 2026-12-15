@@ -531,6 +531,11 @@ POST /api/quant/deployments
 - **`offline_trials`** is how many configurations you tried outside the app
   before this one. It feeds the deflated Sharpe ratio, so be honest.
 
+Before Create, the page asks `POST /quant/deployments/preview` for the config
+hash and names any version that already holds it ("This configuration already
+exists"). Creating it anyway is allowed, but it is the same configuration run
+again.
+
 **Every distinct configuration is a trial.** The validation protocol counts
 trials per family (template + preset or ticker set): each version with its
 own `config_hash`, plus `offline_trials`, later holdouts and, once a new
@@ -608,7 +613,18 @@ above 0.5, give `rejected`:
 | Signal IC t-stat (Newey-West) | ≥ 2.0 | factor |
 
 A missing value fails its gate: the default answer is reject. The sensitivity
-grid is a robustness check, not a search. A version whose result depends on
+grid is a robustness check, not a search.
+
+**Reading the DSR.** The deflated Sharpe tests the run's Sharpe against
+**SR0**, the Sharpe the best of the family's N trials would show by luck alone;
+SR0 grows with N and with the variance of the trials' Sharpes. The report shows
+"Benchmark Sharpe SR0", "Variance of trial Sharpes" and "DSR method" (where
+that variance came from - a declared figure, the family's trials or the
+sensitivity grid's default points - and over how many Sharpes). A run judged
+before the method was recorded, with N > 1 and a stored SR0 of exactly 0, read
+a missing variance as 0 and deflated nothing: its DSR is its PSR, and the
+report labels it "DSR not deflated (pre-fix method)". Its stored verdict is
+unchanged; run the backtest again for a deflated one. A version whose result depends on
 the exact parameter value fails the plateau gates even when its headline
 Sharpe looks good.
 

@@ -519,10 +519,13 @@ list. The worker never imports `server.config.settings`, so `AWS_REGION`,
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | `QUANT_DATABASE_URL` | *(required)* | The `quant_worker` role's URL, normalised as the API's is ([Required](#required)). Must be PostgreSQL |
-| `QUANT_DATA_DIR` | `/var/lib/quant` | The Parquet lake (`lake/`: content-addressed parts, one manifest per snapshot, `CURRENT`) and in-flight downloads (`downloads/`). Must be writable by the worker; the unit's `StateDirectory` is this path |
+| `QUANT_DATA_DIR` | `/var/lib/quant` | The Parquet lake (`lake/`: content-addressed parts, one manifest per snapshot, `CURRENT`), in-flight downloads (`downloads/`) and research jobs' scratch arrays (`research/scratch/`, unlinked as soon as they are made). Must be writable by the worker and on a disk, never `tmpfs` (scratch pages are page cache the kernel writes back under pressure); the unit's `StateDirectory` is this path |
 | `QUANT_WORKER_ID` | `quant-worker@<hostname>` | The heartbeat row's key and `jobs.claimed_by`, cut to 128 characters |
 | `QUANT_WORKER_POLL_SECONDS` | `15` | Seconds between claim attempts when nothing is queued; an integer ≥ 1 |
-| `QUANT_HEARTBEAT_SECONDS` | `60` | Seconds between heartbeat upserts; an integer ≥ 5 |
+| `QUANT_HEARTBEAT_SECONDS` | `15` | Seconds between heartbeat upserts; an integer ≥ 5. The beat runs in its own thread, with its own event loop and engine, so it keeps beating while a job runs |
+| `QUANT_JOB_MEMORY_MB` | `1536` | The anonymous-memory cap, in MB, of each heavy job's child process (`backtest`, `sensitivity_grid`, `ingest`, `trading_cycle`), sampled from the child's RSS; an integer ≥ 64. Past it the worker kills the child and fails the job `MemoryCapExceeded`, and keeps claiming |
+| `QUANT_LIGHT_JOB_MEMORY_MB` | `256` | The same cap for the light kind (`monitoring`); an integer ≥ 64 |
+| `QUANT_MAX_HEAVY_JOBS` | `1` | Heavy jobs run at once; one light job may run beside them. Keep this many heavy caps, one light cap and about 200 MB for the worker under the unit's `MemoryMax`, and raise `MemoryMax` first |
 | `QUANT_INGEST_AT` | `20:00` | `HH:MM`, 24-hour, `America/New_York`: on a weekday after this time the scheduler queues that day's ingest. The default is after SEP/SFP (about 17:30) and DAILY (about 19:00) publish, and is the hour from which validation expects the day's session (`VENDOR_READY_TIME`) |
 | `NASDAQ_DATA_LINK_API_KEY` | *(unset)* | Sharadar via Nasdaq Data Link, sent only to `data.nasdaq.com` as the `api_key` query parameter. Unset, the worker still starts, but `ingest --backfill` / `--daily` exit 78 without fetching or writing a snapshot (an `ingest` job fails); `--tbill` needs no key |
 | `QUANT_ALPACA_KEY_ID`, `QUANT_ALPACA_SECRET_KEY` | *(unset)* | Alpaca **paper** keys, sent only to `paper-api.alpaca.markets` in the `APCA-API-KEY-ID` / `APCA-API-SECRET-KEY` headers. With either unset, `broker/factory.make_broker` returns nothing: paper deployments are skipped with one P2 (`worker:paper_disabled`) and shadow deployments run as before |

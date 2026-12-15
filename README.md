@@ -155,7 +155,7 @@ No Three.js, React, Vue, Tailwind, or CSS preprocessor is used anywhere.
 │   │                            #   services/quant/ for the Quant API: deployments, limits, monitoring, presets, research, tickers, instruments_catalog, alerts (the `quant-alert-watcher` lifespan task); limits also runs the `quant-arming` lifespan task, which publishes the API's half of the paper-trading gate
 │   ├── hunter_worker/           # Hunter's Playwright browser worker (no AWS credential; secrets via the broker socket)
 │   │   └── adapters/            # ATS form adapters (greenhouse, lever, ashby, workday) and portal adapters (portal, icims, successfactors, taleo, oracle, mygreenhouse); drivers.py picks one
-│   ├── quant_worker/            # Quant's numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler; runs ingest, backtest, sensitivity_grid, trading_cycle and monitoring jobs
+│   ├── quant_worker/            # Quant's numerics worker (no JWT secret, no AWS credential): guard, config, jobs, scheduler, child (each job in its own memory-capped process), runs (closes runs a dead job left open), incidents (its own alerts); runs ingest, backtest, sensitivity_grid, trading_cycle and monitoring jobs
 │   │   ├── data/                # Sharadar ingest, Parquet lake, point-in-time helpers, snapshots, in-house Fama-French factors, the `quant.instruments` reference (instruments.py)
 │   │   ├── catalog/             # Six strategy templates, their Pydantic parameter schemas, write-once pre-registration, A0 primitives
 │   │   ├── engine/              # Panel builder, cost table, fills, simulator (incl. combined netted runs), B2 metrics, research.py (the backtest and sensitivity_grid jobs)
@@ -736,6 +736,7 @@ activation as a dry run on its own; `--dry-run` runs one sooner.
 python -m server.quant_worker                                  # the worker loop
 python -m server.quant_worker ingest --backfill | --daily | --tbill CSV
 python -m server.quant_worker cycle --kind post_close|protective|rebalance --date YYYY-MM-DD [--dry-run]
+python -m server.quant_worker repair-runs [--apply]            # list runs a dead job left running or whose grid failed; --apply closes them (exits 75 while the worker holds its lock)
 ```
 
 **→ Details: [`docs/OPERATIONS.md`](docs/OPERATIONS.md#set-up-the-quant-worker) (setup, backfill, exit codes) and [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) (the Quant worker's variables)**
