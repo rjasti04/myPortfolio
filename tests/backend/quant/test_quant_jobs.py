@@ -590,6 +590,81 @@ async def test_killed_child_fails_its_job(factory):
 
 
 @pytest.mark.asyncio
+async def test_a_child_that_cannot_start_fails_its_job_and_alerts(factory, monkeypatch):
+    """R117 (security review of 76c972f): a process that cannot start - EAGAIN or ENOMEM when
+    memory is tight - fails its job with a fixed sentence and raises its alert; the worker goes on
+    and the next job runs. Nothing is left `running`."""
+    import errno
+    import multiprocessing.context
+
+    real_start, calls = multiprocessing.context.SpawnProcess.start, []
+
+    def start(process):
+        calls.append(process.name)
+        if len(calls) == 1:
+            raise OSError(errno.EAGAIN, "Resource temporarily unavailable")
+        return real_start(process)
+
+    monkeypatch.setattr(multiprocessing.context.SpawnProcess, "start", start)
+    first = await _job(factory, "backtest", {})
+    after = await _job(factory, "sensitivity_grid", {"x": 3})
+    code = await _run_until_done(factory, _config(), 2,
+                                 child_handlers={"backtest": f"{CHILD}:echo", "sensitivity_grid": f"{CHILD}:echo"})
+    rows = await _rows(factory)
+    assert code == 0
+    assert rows[first.id].status == "failed" and rows[first.id].error == (
+        "JobProcessFailed: the worker could not start or follow the job's process (BlockingIOError)")  # EAGAIN
+    assert rows[after.id].status == "succeeded"
+    alert = (await _incidents(factory))["worker:job_failed:backtest"]
+    assert alert.severity == "P2" and alert.acknowledged_at is None
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_or_unreadable_result_fails_its_job(monkeypatch):
+    """R117 (security review of 76c972f): the parent reads at most `RESULT_MAX_BYTES` of a child's
+    report and kills a child that sends more; a report that does not unpickle fails the job too."""
+    import pickle
+
+    monkeypatch.setattr(child, "RESULT_MAX_BYTES", 1024 * 1024)
+
+    async def run(payload, name="oversized"):
+        return await child.run_in_child(child.ChildJob(id=uuid.uuid4(), kind="backtest", payload=payload), _config(),
+                                        cap_mb=512, handler_path=f"{CHILD}:{name}", sample_seconds=0.05)
+
+    big = await run({"mb": 3})
+    assert big.error == "JobResultTooLarge: the job's process reported more than 1 MB" and big.result is None
+
+    def unreadable(data):
+        raise pickle.UnpicklingError("garbled")
+
+    monkeypatch.setattr(child.pickle, "loads", unreadable)
+    garbled = await run({"a": 1}, name="echo")
+    assert garbled.error == ("JobResultUnreadable: the job's process sent a result that could not be read "
+                             "(UnpicklingError)")
+
+
+@pytest.mark.asyncio
+async def test_any_failure_to_run_a_job_still_finishes_it(factory, monkeypatch):
+    """R117/R131: whatever `run_in_child` raises, `_execute` records the job as failed and alerts,
+    rather than leave it `running` until the next start."""
+    from server.quant_worker import __main__ as worker
+
+    async def broken(*args, **kwargs):
+        raise MemoryError()
+
+    monkeypatch.setattr(child, "run_in_child", broken)
+    made = await _job(factory, "backtest", {})
+    async with factory() as session:
+        claimed = await jobs.claim_next(session, "w", kinds=("backtest",))
+    assert claimed is not None and claimed.id == made.id
+    await worker._execute(_config(), factory, claimed, jobs.WorkerStatus(), lambda: SATURDAY_NOON)
+    row = (await _rows(factory))[made.id]
+    assert row.status == "failed" and row.error == (
+        "JobProcessFailed: the worker could not start or follow the job's process (MemoryError)")
+    assert "worker:job_failed:backtest" in await _incidents(factory)
+
+
+@pytest.mark.asyncio
 async def test_slots_run_one_heavy_beside_one_light_job(factory):
     """R118: a light job (monitoring) runs beside a heavy one; a second heavy job waits for the first."""
     events = []

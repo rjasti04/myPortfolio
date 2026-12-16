@@ -45,3 +45,8 @@ async def baseline(job, cfg, factory):
     from server.quant_worker import child, db  # noqa: F401
 
     return {"anon_mb": child.anon_rss_mb(os.getpid())}
+
+
+async def oversized(job, cfg, factory):
+    """A result far larger than any job's summary (the parent reads at most `RESULT_MAX_BYTES`)."""
+    return {"blob": "x" * (int(job.payload["mb"]) * 1024 * 1024)}

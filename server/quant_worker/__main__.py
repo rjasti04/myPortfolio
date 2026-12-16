@@ -240,6 +240,9 @@ async def _execute(cfg, factory, job, status, clock, *, handler: Optional[Handle
             outcome = await _in_process(cfg, handler, job)
         else:
             outcome = await child.run_in_child(spec, cfg, cap_mb=cap, handler_path=handler_path, running=running)
+    except Exception as exc:  # whatever went wrong, the job is finished and alerted, never left running
+        logger.error("quant_worker_job_process_failed job=%s kind=%s error=%s", job.id, job.kind, type(exc).__name__)
+        outcome = child.Outcome(error=child.start_failed_error(exc))
     finally:
         status.finish(running)
     if outcome.yielded and outcome.error is None:

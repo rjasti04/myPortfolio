@@ -29,6 +29,7 @@ import asyncio
 import importlib
 import logging
 import multiprocessing
+import pickle
 import re
 import signal
 from dataclasses import dataclass
@@ -41,6 +42,9 @@ HEAVY_KINDS = frozenset({"backtest", "sensitivity_grid", "ingest", "trading_cycl
 LIGHT_KINDS = frozenset({"monitoring"})
 RESEARCH_KINDS = frozenset({"backtest", "sensitivity_grid"})
 SAMPLE_SECONDS = 0.5
+# The largest outcome the parent reads from a child: a job's result is a small JSON summary, so
+# anything near this is a fault, and reading it whole would sit outside the child's memory cap.
+RESULT_MAX_BYTES = 8 * 1024 * 1024
 OOM_SCORE_ADJ = 1000
 # The handler each kind runs in its child: "module:function", called as `await fn(job, cfg, factory)`.
 HANDLERS = {
@@ -101,6 +105,34 @@ def killed_error(signum: int) -> str:
 
 def exited_error(code: Optional[int]) -> str:
     return f"JobProcessExited: the job's process exited with code {code} before reporting a result"
+
+
+def start_failed_error(exc: BaseException) -> str:
+    return f"JobProcessFailed: the worker could not start or follow the job's process ({type(exc).__name__})"
+
+
+def result_too_large_error() -> str:
+    return f"JobResultTooLarge: the job's process reported more than {RESULT_MAX_BYTES // (1024 * 1024)} MB"
+
+
+def result_unreadable_error(exc: BaseException) -> str:
+    return f"JobResultUnreadable: the job's process sent a result that could not be read ({type(exc).__name__})"
+
+
+class ResultTooLarge(Exception):
+    """The child's message was longer than `RESULT_MAX_BYTES`."""
+
+
+def _read_outcome(receive) -> Any:
+    """The child's message, at most `RESULT_MAX_BYTES`, unpickled. `Connection.recv_bytes` refuses
+    a longer one with OSError("bad message length") before reading it."""
+    try:
+        data = receive.recv_bytes(maxlength=RESULT_MAX_BYTES)
+    except OSError as exc:
+        if "bad message length" in str(exc):
+            raise ResultTooLarge() from None
+        raise
+    return pickle.loads(data)
 
 
 def anon_rss_mb(pid: int) -> Optional[int]:
@@ -186,6 +218,17 @@ def child_main(job: ChildJob, cfg, handler_path: str, conn) -> None:
     conn.close()
 
 
+def _stop(process) -> None:
+    """Kill and reap the child if it was started; a no-op for one that never was."""
+    if process.pid is None:
+        return
+    try:
+        process.kill()
+        process.join()
+    except (OSError, ValueError):
+        pass  # already gone
+
+
 @dataclass
 class Running:
     """A job in flight, as the heartbeat reports it (`jobs.WorkerStatus`)."""
@@ -207,18 +250,39 @@ async def run_in_child(job: ChildJob, cfg, *, cap_mb: int, handler_path: Optiona
     receive, send = ctx.Pipe(duplex=False)
     process = ctx.Process(target=child_main, args=(job, cfg, handler_path or HANDLERS[job.kind], send),
                           name=f"quant-job-{job.kind}", daemon=False)
-    await asyncio.to_thread(process.start)
-    send.close()
-    if running is not None:
-        running.pid = process.pid
     peak, outcome = 0, None
     try:
+        starting = asyncio.ensure_future(asyncio.to_thread(process.start))
+        try:
+            await asyncio.shield(starting)
+        except asyncio.CancelledError:
+            # Let the start finish so the child it made can be killed (below), not left running.
+            await asyncio.gather(starting, return_exceptions=True)
+            raise
+        except Exception as exc:  # EAGAIN or ENOMEM under pressure, TasksMax: the job fails, the worker runs on
+            logger.error("quant_worker_job_start_failed job=%s kind=%s error=%s", job.id, job.kind, type(exc).__name__)
+            _stop(process)
+            return Outcome(error=start_failed_error(exc))
+        finally:
+            send.close()
+        if running is not None:
+            running.pid = process.pid
         while True:
             if receive.poll():
                 try:
-                    outcome = receive.recv()
+                    outcome = await asyncio.to_thread(_read_outcome, receive)
                 except EOFError:
                     outcome = None
+                except ResultTooLarge:
+                    _stop(process)
+                    logger.error("quant_worker_job_result_too_large job=%s kind=%s max_bytes=%d", job.id, job.kind,
+                                 RESULT_MAX_BYTES)
+                    return Outcome(error=result_too_large_error(), peak_mb=peak or None)
+                except Exception as exc:  # a broken pipe, or an outcome that does not unpickle
+                    _stop(process)
+                    logger.error("quant_worker_job_result_unread job=%s kind=%s error=%s", job.id, job.kind,
+                                 type(exc).__name__)
+                    return Outcome(error=result_unreadable_error(exc), peak_mb=peak or None)
                 break
             if not process.is_alive():
                 if receive.poll():
@@ -238,8 +302,7 @@ async def run_in_child(job: ChildJob, cfg, *, cap_mb: int, handler_path: Optiona
             await asyncio.sleep(sample_seconds)
         await asyncio.to_thread(process.join)
     except asyncio.CancelledError:
-        process.kill()
-        await asyncio.to_thread(process.join)
+        _stop(process)
         raise
     finally:
         receive.close()
