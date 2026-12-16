@@ -1977,7 +1977,10 @@ for `monitoring`), sampled from the child's anonymous RSS. A child past its cap
 is killed and its job failed "MemoryCapExceeded: the job's process passed its N
 MB memory cap (peak X MB); the worker kept running"; a child the kernel kills
 fails its job "JobProcessKilled: the job's process was killed by signal 9, most
-likely out of memory". Either way the worker keeps claiming jobs. The child
+likely out of memory". A child that cannot be started (`EAGAIN`, `ENOMEM`,
+`TasksMax`) fails its job "JobProcessFailed", a result over 8 MB
+"JobResultTooLarge" (refused before it is read), and one that cannot be read
+"JobResultUnreadable". Either way the worker keeps claiming jobs. The child
 raises its own OOM score, and the unit's `OOMPolicy=continue` keeps a kernel OOM
 kill from stopping the service (the default would stop it and abandon every
 job). Keep `QUANT_MAX_HEAVY_JOBS` heavy caps, one light cap and about 200M for
@@ -2089,6 +2092,31 @@ SELECT occurred_at, code_version, payload FROM quant.events
 WHERE kind = 'instruments_refresh_failed' ORDER BY occurred_at DESC LIMIT 5;
 SELECT max(last_price_date), count(*) FROM quant.instruments;
 ```
+
+**Checking the presets.** A preset is frozen and never edited, but the
+reference it is judged against moves, so check the list presets when one is
+frozen and after a reference refresh. Run the read-only CLI on the **API host**
+with the API's environment (it uses the API's database session and the same
+rules as Create, `deployments.check_universe`):
+
+```bash
+python -m server.services.quant.preset_check [--preset KEY]... [--template KEY] [--tickers A,B,...]
+python -m server.services.quant.preset_check --template trend_ensemble --tickers SPY,IWM,EFA
+```
+
+With no option it judges every list preset against every template it fits;
+`--preset` (repeatable) and `--template` narrow that. `--tickers` judges a
+typed list instead (exclusive with `--preset`), against `--template` or every
+template that takes a list. It prints one JSON line per check: `valid`, the
+`refusals` and `warnings` (`{ticker, code, rule}`), `rules` giving each rule
+family `passed`, `warned` or `refused`, `reference_as_of`, and `derivable` -
+the list "Use this preset without the refused tickers" would create, with each
+dropped ticker's rule, median dollar volume and sessions - when a preset is
+refused over named tickers only and the rest passes. The broker rule reads
+`warned` (`alpaca_unchecked`) for every fund the broker has not checked. It
+exits `0` when nothing checked is refused, `1` when anything is, and `2` on a
+usage error. It writes nothing. A refused preset stays as it is: the owner
+either derives a list from it in the wizard or a new preset key is frozen.
 
 **Research jobs.** The loop also runs `backtest` and `sensitivity_grid` jobs
 when they are queued; the admin queues them from `/quant.html`

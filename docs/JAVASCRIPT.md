@@ -3450,9 +3450,12 @@ time. `send(path, {method, json})` goes through `authenticatedFetch` and
 resolves `{ok, status, data, detail, code, issues}` - never throws: a network
 failure is `status: 0`. `code` is the bare `detail` string, or `detail.code`
 for ticker validation's 422 (`ticker_validation_failed`, whose `issues` are
-the `TickerIssue` list). `READINESS` words every readiness code, `MESSAGES`
-every other coded refusal (route table, Hunter's step-up codes included) and
-`TICKER_ISSUES` every ticker rule; `issueSentence(issue)` and
+the `TickerIssue` list, blocking refusals first). `READINESS` words every readiness code, `MESSAGES`
+every other coded refusal (route table, Hunter's step-up codes and the
+derived universe's `universe_drop_stale` and `preset_not_refused` included),
+`TICKER_ISSUES` every ticker rule and `TICKER_RULES` each rule family
+(`TickerIssue.rule`); `droppedSentence(item)` words one ticker a derived list
+dropped ("RWX: dropped by the liquidity rule - it ..."); `issueSentence(issue)` and
 `describe(result)` turn a code, a 422 field list or a status into one
 sentence. `isDenied(result)` is a 401, or a 403 that is not
 `step_up_required`.
@@ -3463,9 +3466,14 @@ return, and stops when `isCurrent()` turns false; `pollJob(id)` polls
 `GET /quant/jobs/{id}` until `succeeded`, `failed` or `cancelled`, and
 `pollRun(id)` polls `GET /quant/backtests/{id}` until the sensitivity grid is
 no longer in progress, or `sensitivity_status` is `none` (no grid will
-follow). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
-finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
-`setPollTiming()` shortens the delays for the tests.
+follow). `pollList(fetchOnce, isDone, {onUpdate, isCurrent})` re-reads a list
+the page has just drawn on a slower clock (5 s × 1.5, capped at 30 s, the first
+read after one delay), and `listGone(result)` ends such a poll on a 401, 403 or
+404 while a transient failure retries (R135). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
+finished job wrote. `stopPolls()` stops every poll (sign-out, page clear,
+`pagehide`); a page restored from the back/forward cache reads its tab again
+(`main.js`'s `pageshow` listener), so its polls start over;
+`setPollTiming()` and `setListPollTiming()` shorten the delays for the tests.
 
 ### `dom.js` (539 lines)
 
@@ -3476,8 +3484,22 @@ re-authentication"), `field` (label plus `aria-describedby` hint), `input`,
 `textarea`, `checkbox`, `numberField`, `message` / `showMessage`,
 `revealInStrip` (scrolls the tab strip or the wizard's steps to a node
 without moving the page), `announce`, `busy(btn, fn)` (`aria-busy` and `aria-disabled`, never
-`disabled`), the badges `stageBadge`, `verdictBadge`, `passBadge` and
-`hindsightBadge`, the formatters `fmtMoney`, `fmtPct`, `fmtNum`, `fmtAge` and
+`disabled`), the badges `stageBadge`, `verdictBadge`, `passBadge`,
+`gateBadge` (a gate's `passed`, `failed`, `pending`, `not_run` or
+`not_applicable`), `stateVerdictBadge(state, verdict)` (by `verdict_state`:
+"Pending" only while a verdict can still come, "Not judged", "No backtest
+yet") and `hindsightBadge`, `notJudgedNote(state, note)` ("Not judged: <why>."),
+`runningLabel(stage, activeVersion)` ("running vN" only in shadow or paper,
+"paused (vN)", "stopped (last ran vN)", else "not running"), `liveAge(seconds)`
+(a relative time one shared one-second ticker keeps counting while the page is
+visible; `stopLiveAges()` stops it), `swapKeepingFocus(old, new)` (a polled
+redraw that puts focus back on the same row's control), `droppedList(dropped)`
+(each ticker a derived list dropped, its rule and the reference's figures),
+`provenanceBlock(provenance)` (a version's `universe_provenance`: the preset,
+its frozen date, the reference date and the dropped tickers; nothing for a
+preset or a typed list), `familyHoldoutNotice(holdout)` ("Holdout used on
+<date> by <deployment>", the window no longer out-of-sample for the family),
+the formatters `fmtMoney`, `fmtPct`, `fmtNum`, `fmtAge` and
 `humanize` (which upper-cases the acronyms ADV, API, ATR, CAGR, DSR, ETF, NAV,
 OAT, PBO and PSR: `dsr_min` → "DSR min"), the labels `modeLabel(mode)` and
 `sensitivityLabel(status)` (`none` → "Not run"), `facts` (a definition list), `keyValue` (a generic rendering of
@@ -3523,8 +3545,13 @@ through `quant.css` classes; text enters the SVG through `textContent` only.
 
 The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the
-headline metrics with the trial count, DSR and PSR (`metricFacts`), the
-`gate_results` table (`gateTable`), the NAV, frictionless-NAV and drawdown
+headline metrics with the trial count, DSR and PSR (`metricFacts`), the data
+snapshot the run read (`snapshotFact`: session, kind, status and short id) with
+its non-blocking warnings folded below (`snapshotWarningList`), the family's
+holdout notice (`familyHoldoutNotice`), the
+`gate_results` table (`gateTable`; `gateState(gate, run)` reads each row's
+`status`, and a gate still `pending` on a run that will never be judged reads
+"Not run"), the NAV, frictionless-NAV and drawdown
 charts from `weekly_series`, the sensitivity grid - progress while it runs
 (`sensitivityProgress`), then the plateau reading, the tornado and every
 heatmap - the holdout (`holdoutFacts`), the pre-registration
@@ -3554,7 +3581,15 @@ universe is a frozen preset or a custom list (`parseTickers()` splits on
 commas and whitespace and upper-cases), with ticker search
 (`GET /quant/tickers/search`), validation (`POST /quant/tickers/validate`)
 whose refusals and warnings are listed as sentences, per-ticker asset-class
-overrides and the hindsight label on a custom list. Step 4 first sends its
+overrides and the hindsight label on a custom list. Choosing a list preset
+asks `POST /quant/universe/check` (once per visit to the step) and shows the
+reference date, whether the preset passes, and its refusals and warnings; a
+preset refused over named tickers whose remainder passes offers "Use this
+preset without the refused tickers", which keeps the preset picked, labels the
+list hindsight-selected and shows each dropped ticker's rule, and is sent as
+`{kind: "derived", preset, drop}` (`universeBody`) so the server re-derives
+it. Next is refused on a refused preset until another universe or the derived
+list is chosen. Step 4 first sends its
 body to `POST /quant/deployments/preview` and, when other deployments' versions
 already have that config hash, warns "Same configuration as <name> (version n)"
 with an Open button for each (R128; a warning only, and a failed check shows
@@ -3584,7 +3619,11 @@ number of the version running, the dollar limits, risk thresholds and budget,
 the readiness lists as sentences, and the latest backtest and holdout. A
 trailing stop prints as "Percentage, 10.0%", "ATR multiple, 3 × ATR(20)" or
 "Off"; the research card reads an unjudged run as "not judged" and its grid
-through `sensitivityLabel`. The lifecycle actions each ask first: pause
+through `sensitivityLabel`, with the verdict by `verdict_state` and the
+`verdict_note`. The version card's meta is `runningLabel`; it shows the
+version's `provenanceBlock` for a derived list and the `family_holdout`
+notice. While a deployment's verdict is still coming the list re-reads itself
+(`pollList`) and redraws with `swapKeepingFocus`. The lifecycle actions each ask first: pause
 (offered only in `shadow` or `paper`, its confirmation saying how to resume),
 stop and hold, stop and liquidate, liquidate now (step-up), shadow, and
 activate on paper (step-up). After an action, focus moves to the redrawn
@@ -3599,7 +3638,9 @@ opening its report on the Validation tab, and a form that queues runs
 (`POST /quant/backtests`) over one or more deployments in `single`,
 `walk_forward` or `combined` mode (`combined` needs two, as the API's
 `combined_needs_two` says). Each run row shows its mode, "Not judged" for a
-run without a verdict and sensitivity "Not run" for `none`. Queued jobs are
+run without a verdict and sensitivity "Not run" for `none`. While any run is
+unfinished (`unfinishedRun`: running, or waiting on its grid's verdict) the
+list re-reads itself on `pollList`'s clock. Queued jobs are
 kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
 the report of the run it wrote.
@@ -3615,7 +3656,9 @@ heartbeat, the latest data snapshot, and one card per deployment
 written nothing yet, equity, dollars traded and risk events say they are empty
 instead of painting a zero. Engaging the kill switch asks once; releasing it is a
 step-up. The gate's probe answer is rendered directly (`render(data)`), so the
-first paint costs no second request.
+first paint costs no second request. While drawn, the tab re-reads
+`/quant/overview` on `pollList`'s clock and redraws only the parts whose data
+moved; the heartbeat's age is a `liveAge`.
 
 ### `paper.js` (175 lines)
 
@@ -3630,8 +3673,10 @@ contract yet, so it is described, not computed.
 
 The Data tab (`GET /quant/data/health`): the latest snapshot and the newest
 twenty, the instrument reference's size and as-of session
-(`quant.instruments`), and the worker's heartbeat with its age. A snapshot's
-issues render generically, as text.
+(`quant.instruments`), and the worker's heartbeat with its age (a `liveAge`).
+A snapshot's issues render generically, as text. The tab re-reads
+`/quant/data/health` on `pollList`'s clock, redrawing the heartbeat each time
+and the snapshot cards only when a snapshot or the reference moved.
 
 ### `limits.js` (317 lines)
 

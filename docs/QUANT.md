@@ -528,6 +528,25 @@ POST /api/quant/deployments
   ETFs, leveraged or inverse funds, cash-like funds (trend templates only),
   and anything Alpaca cannot trade. `asset_classes` overrides the curated
   class, which matters for T1's buckets.
+- **Presets are checked too.** A preset is frozen, but the instrument
+  reference behind the rules is refreshed, so a preset can later fail one,
+  the liquidity rule for instance. When a universe is chosen at the Universe
+  step, the wizard checks it against the rules Create applies, liquidity and
+  broker included (`POST /quant/universe/check`), refusals first
+  and warnings apart, each named by its rule family. While the broker has not
+  checked a fund, the broker rule reads as a warning (`alpaca_unchecked`), not
+  a pass.
+- **"Use this preset without the refused tickers".** When a list preset is
+  refused over named tickers only and the rest passes, the wizard offers it
+  (`{"kind": "derived", "preset": …, "drop": [...]}`). The result is a
+  **custom list**: it keeps the `hindsight_selected` label, like any list
+  chosen after the preset was fixed, and is its own trial family (below). The
+  version records the preset, its frozen date, each dropped ticker with the
+  rule that dropped it, and the reference date (`universe_provenance`,
+  immutable), so the audit trail shows a rule removed the ticker, not its
+  performance. The server re-derives the refused set; a `drop` that no longer
+  matches it is refused (`universe_drop_stale`). It does not change how the
+  list is judged.
 - **`offline_trials`** is how many configurations you tried outside the app
   before this one. It feeds the deflated Sharpe ratio, so be honest.
 
@@ -541,7 +560,12 @@ trials per family (template + preset or ticker set): each version with its
 own `config_hash`, plus `offline_trials`, later holdouts and, once a new
 version follows it, a finished sensitivity grid's points. It deflates the
 Sharpe for them, so ten tweaked versions need a far better backtest to pass
-than the published defaults would.
+than the published defaults would. A typed or derived list is a family of its
+own (its sorted ticker set; `family_key` in
+`server/quant_worker/catalog/family.py`), so the trials and holdouts already
+run on the source preset are not counted against it. If you tried
+configurations on the preset before deriving the list, enter them as
+`offline_trials`.
 
 ### 2. Pre-register it
 
@@ -588,6 +612,12 @@ The modes:
 | `combined` | Two to ten deployments in one netted book: the correlation and the combined drawdown |
 | holdout (`POST /quant/backtests/{id}/holdout`) | The sessions after the latest end date of any finished backtest in the family, to the snapshot's last session - at least 756 (about three years). Every other mode ends 756 sessions before the snapshot's end, and never later than the family's first finished run did, so the boundary stays put as data grows. Run **once** per version: a second attempt is refused, a window shorter than 756 sessions (a run has seen part of it) is refused, and each holdout after the family's first counts as a trial |
 
+**The holdout is spent per family.** Once any version in a family has run its
+holdout, that window is no longer out-of-sample for the family. The deployment
+and every report in the family say so ("Holdout used on <date> by
+<deployment>"; `family_holdout` in the API), including on versions that have
+not run one themselves.
+
 The verdict counts **hard gates**. All of them passing gives `validated`,
 exactly one failing gives `unvalidated`, and two or more failing, or PBO
 above 0.5, give `rejected`:
@@ -613,7 +643,20 @@ above 0.5, give `rejected`:
 | Signal IC t-stat (Newey-West) | ≥ 2.0 | factor |
 
 A missing value fails its gate: the default answer is reject. The sensitivity
-grid is a robustness check, not a search.
+grid is a robustness check, not a search. Until the grid has run, the gates
+that need it - PBO and the three plateau criteria, and the DSR while its
+trial-Sharpe variance waits for the grid - read **pending**, as do a
+walk-forward run's robustness and placebo gates, which it never computes. A
+pending gate has not been computed: it is neither passed nor failed, and no
+verdict is given while any gate is pending. The grid's final evaluation leaves
+none pending, so there a missing value fails as above.
+
+A run's verdict reads **Pending** only while one can still come. A run that
+will never get one reads **Not judged**, with the reason: the backtest failed,
+its sensitivity grid failed or was never queued, or it is a walk-forward or
+combined run. Each report also shows the data snapshot the run read (its
+session date and status) and the non-blocking warnings that snapshot passed
+with.
 
 **Reading the DSR.** The deflated Sharpe tests the run's Sharpe against
 **SR0**, the Sharpe the best of the family's N trials would show by luck alone;
@@ -731,6 +774,8 @@ of them together may diversify less than their names suggest.
 | :--- | :--- | :--- |
 | 422 `preset_not_for_template` | e.g. `us_stocks_rule` with a trend template, or a list preset with F2 | Pick a preset from the "Fits" column above |
 | 422 `ticker_validation_failed`, `cash_like` | BIL or SGOV in a T1-T3 list | Remove it: BIL is already the safe asset |
+| 422 `universe_drop_stale` | A derived universe's `drop` is no longer exactly the tickers the preset is refused over (the reference changed) | Check the preset again and use the list it offers now |
+| 422 `preset_not_refused` | A derived universe from a preset that passes as it is, or from the rule preset | Use the preset itself |
 | 422 parameter error | Out of bounds, unknown key, `exit < enter`, `min_regression_obs > regression_months` | Use `GET /quant/catalog` for the JSON Schema |
 | 422 on `top_k` | `top_k > ⌊N/2⌋` for T3 | Lower `top_k` or lengthen the list |
 | 409 `preregistration_missing` | Backtest or shadow before pre-registering | Step 2 |
