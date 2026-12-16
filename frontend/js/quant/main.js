@@ -31,7 +31,7 @@ import { loadSiteTheme } from "../site-theme.js";
 import { closeAllDropdowns, initHeaderControls } from "../navigation.js";
 import { isDenied, send, stopPolls } from "./api.js";
 import { dismissStepUp } from "./step-up.js";
-import { el, icon, message, revealInStrip } from "./dom.js";
+import { el, icon, message, revealInStrip, stopLiveAges } from "./dom.js";
 import { ADMIN_PAGE_PERMISSIONS, holds, holdsAny } from "../permissions.js";
 import { createOverview } from "./overview.js";
 import { createWizard } from "./wizard.js";
@@ -159,6 +159,7 @@ function clearPrivateContent() {
   pendingRun = null;
   pendingDeployment = null;
   stopPolls();
+  stopLiveAges();
   dismissStepUp();
   loaded.clear();
   for (const name of TABS) {
@@ -379,6 +380,11 @@ function bindTabs() {
   });
   window.addEventListener("hashchange", () => {
     if (admitted) selectTab(tabFromHash(), { history: "none" });
+  });
+  // `pagehide` stops every poll (api.js); a page restored from the back/forward cache reads its
+  // tab again, so its lists start following again rather than showing what was cached (R135).
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && admitted) loadTab(activeTab, { force: true });
   });
   const refresh = $("quant-refresh");
   refresh.addEventListener("click", async () => {

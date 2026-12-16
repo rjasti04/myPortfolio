@@ -2,11 +2,13 @@
  * The Data tab (`GET /quant/data/health`): the latest snapshot and the
  * newest twenty, the instrument reference's size and as-of session, and the
  * worker's heartbeat. A snapshot's issues are rendered generically, as text.
+ * The tab re-reads itself on the list clock while it is drawn, and the
+ * heartbeat's age counts between reads (R135).
  */
 
 import { dataTable } from "../admin-ui.js";
-import { describe, send } from "./api.js";
-import { badge, card, el, emptyState, facts, failure, fmtAge, fmtNum, formatDate, humanize, keyValue, loading } from "./dom.js";
+import { describe, listGone, pollList, send } from "./api.js";
+import { badge, card, el, emptyState, facts, failure, fmtNum, formatDate, humanize, keyValue, liveAge, loading } from "./dom.js";
 
 function statusBadge(status) {
   return status === "passed" ? badge("Passed", "ok", "circle-check") : badge(humanize(status) || "Unknown", "danger", "times-circle");
@@ -15,7 +17,32 @@ function statusBadge(status) {
 export function createData(panel, ctx) {
   let seq = 0;
 
+  function heartbeatCard(heartbeat) {
+    const beat = card({ title: "Worker heartbeat", iconName: "server" });
+    const last = () => {
+      const wrap = el("span", "quant-inline");
+      wrap.append(liveAge(heartbeat.age_seconds), ` (${formatDate(heartbeat.beat_at)})`);
+      return wrap;
+    };
+    beat.body.appendChild(
+      heartbeat
+        ? facts([
+            ["Worker", heartbeat.worker_id],
+            ["Last beat", last()],
+            ["Current job", heartbeat.current_job_id || "Idle"],
+            ["Code version", heartbeat.code_version || "—"],
+          ])
+        : emptyState("No heartbeat yet: the worker has not started.")
+    );
+    return beat.node;
+  }
+
+  // What the tab last drew: the snapshot part's data, and the heartbeat card (R135).
+  let drawnSnapshots = null;
+  let beatNode = null;
+
   function render(health) {
+    drawnSnapshots = JSON.stringify([health.latest, health.snapshots, health.instruments]);
     const latest = health.latest;
     const snap = card({ title: "Latest snapshot", iconName: "database" });
     if (!latest) {
@@ -47,18 +74,7 @@ export function createData(panel, ctx) {
       ])
     );
 
-    const beat = card({ title: "Worker heartbeat", iconName: "server" });
-    const heartbeat = health.heartbeat;
-    beat.body.appendChild(
-      heartbeat
-        ? facts([
-            ["Worker", heartbeat.worker_id],
-            ["Last beat", `${fmtAge(heartbeat.age_seconds)} (${formatDate(heartbeat.beat_at)})`],
-            ["Current job", heartbeat.current_job_id || "Idle"],
-            ["Code version", heartbeat.code_version || "—"],
-          ])
-        : emptyState("No heartbeat yet: the worker has not started.")
-    );
+    beatNode = heartbeatCard(health.heartbeat);
 
     const history = card({ title: "Recent snapshots", iconName: "database" });
     const rows = health.snapshots || [];
@@ -84,8 +100,24 @@ export function createData(panel, ctx) {
         : emptyState("No snapshots yet.")
     );
     const grid = el("div", "quant-detail-grid");
-    grid.append(snap.node, ref.node, beat.node);
+    grid.append(snap.node, ref.node, beatNode);
     panel.replaceChildren(grid, history.node);
+  }
+
+  /* A poll's answer: the heartbeat card each time (it holds no control); the snapshot cards
+     only when a snapshot or the reference moved, with an open Issues list left open. */
+  function refresh(health) {
+    if (!beatNode?.isConnected) return;
+    if (JSON.stringify([health.latest, health.snapshots, health.instruments]) !== drawnSnapshots) {
+      const open = panel.querySelector("details.quant-diagnostics")?.open;
+      render(health);
+      const details = panel.querySelector("details.quant-diagnostics");
+      if (open && details) details.open = true;
+      return;
+    }
+    const next = heartbeatCard(health.heartbeat);
+    beatNode.replaceWith(next);
+    beatNode = next;
   }
 
   async function load() {
@@ -99,6 +131,13 @@ export function createData(panel, ctx) {
       return;
     }
     render(result.data || {});
+    pollList(() => send("/data/health"), listGone, {
+      isCurrent: () => mine === seq && ctx.current(),
+      onUpdate: (next) => {
+        if (next.ok) refresh(next.data || {});
+        else if (ctx.isDenied(next)) ctx.onDenied();
+      },
+    });
   }
 
   return {

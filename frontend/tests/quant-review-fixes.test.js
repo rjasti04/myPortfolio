@@ -1,4 +1,4 @@
-import { describe, it, before } from 'node:test';
+import { describe, it, before, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   $,
@@ -683,5 +683,175 @@ describe('Quant console fixes: the B3 panel reads the grid it was given (R134)',
     assert.equal(validation.plateauOf({ sensitivity: { status: 'complete' }, diagnostics: { sensitivity: reading } }), reading);
     assert.equal(validation.plateauOf({ sensitivity: { status: 'complete', plateau_oat: true } }), null);
     assert.equal(validation.plateauOf({}), null);
+  });
+});
+
+describe('Quant console fixes: lists that keep up, and ages that count (R135)', () => {
+  const RUNNING = SUMMARY({ verdict: null, sensitivity_status: 'in_progress' });
+  const JUDGED = SUMMARY({ verdict: 'rejected', sensitivity_status: 'done' });
+  const panelOf = (name) => $(`quant-panel-${name}`);
+  const HEALTH = (heartbeat) => ({
+    latest: null,
+    snapshots: [],
+    heartbeat: { worker_id: 'quant-1', beat_at: NOW, age_seconds: 1, current_job_id: JOB_ID, code_version: '0.2.0', ...heartbeat },
+    instruments: { count: 0, as_of: null },
+  });
+
+  beforeEach(() => api.setListPollTiming({ initial: 0, max: 0, factor: 1 }));
+  afterEach(() => {
+    api.stopPolls();
+    api.setListPollTiming({ initial: 5000, max: 30000, factor: 1.5 });
+  });
+
+  it('re-reads the Backtests list while a run is unfinished, and stops once every run is done', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    route('GET /api/quant/backtests', [ok({ runs: [RUNNING] }), ok({ runs: [RUNNING] }), ok({ runs: [JUDGED] })]);
+    await main.initQuantPage();
+    click($('quant-tab-backtests'));
+    await settle(80);
+    const row = panelOf('backtests').querySelector('tbody tr');
+    assert.match(row.textContent, /Rejected/, 'the verdict the Validation tab shows, without a Refresh');
+    assert.doesNotMatch(row.textContent, /Pending|In progress/);
+    assert.equal(find('GET', '/api/quant/backtests').length, 3, 'read until no run was unfinished, then left alone');
+  });
+
+  it('reads a list of finished runs once', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    route('GET /api/quant/backtests', ok({ runs: [JUDGED, SUMMARY({ id: OLD_RUN, status: 'failed', verdict: null, sensitivity_status: 'none' })] }));
+    await main.initQuantPage();
+    click($('quant-tab-backtests'));
+    await settle(40);
+    assert.equal(find('GET', '/api/quant/backtests').length, 1);
+  });
+
+  it('redraws the runs table only when it changed, and keeps focus on the same row\'s button', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [] }));
+    // Two rows of one version: only the row key tells their Open buttons apart.
+    let answer = ok({ runs: [RUNNING, SUMMARY({ id: OLD_RUN, verdict: 'rejected' })] });
+    route('GET /api/quant/backtests', () => answer);
+    await main.initQuantPage();
+    click($('quant-tab-backtests'));
+    await settle(10);
+    const table = panelOf('backtests').querySelector('table');
+    const open = [...table.querySelectorAll('tbody tr')].find((tr) => tr.dataset.key === RUN_ID).querySelector('button');
+    open.focus();
+    await settle(20);
+    assert.equal(panelOf('backtests').querySelector('table'), table, 'an unchanged answer redraws nothing');
+    answer = ok({ runs: [JUDGED, SUMMARY({ id: OLD_RUN, verdict: 'rejected' })] });
+    await settle(20);
+    const redrawn = panelOf('backtests').querySelector('table');
+    assert.notEqual(redrawn, table);
+    const focused = document.activeElement;
+    assert.equal(focused.tagName, 'BUTTON');
+    assert.ok(redrawn.contains(focused), 'focus moved to the redrawn table, not <body>');
+    assert.equal(focused.closest('tr').dataset.key, RUN_ID, 'the same row');
+  });
+
+  it('refreshes the Overview\'s deployment cards and tiles but leaves a reason being typed alone', async () => {
+    admitAdmin();
+    let overview = OVERVIEW({ deployments: [LIST_ROW] });
+    route('GET /api/quant/overview', () => ok(overview));
+    await main.initQuantPage();
+    await settle(5);
+    const panel = panelOf('overview');
+    const kill = panel.querySelector('.quant-kill');
+    const reason = panel.querySelector('input[name="reason"]');
+    reason.focus();
+    reason.value = 'checking a fill';
+    overview = OVERVIEW({ deployments: [{ ...LIST_ROW, latest_verdict: 'rejected' }], open_alerts: 2 });
+    await settle(20);
+    assert.match(byText(panel, '.quant-dep-card', 'Momentum test').textContent, /Latest verdict: Rejected/);
+    assert.match(byText(panel, '.admin-kpis > *', 'Open alerts').textContent, /2/);
+    assert.equal(panel.querySelector('.quant-kill'), kill, 'the kill switch was not redrawn');
+    assert.equal(document.activeElement, reason);
+    assert.equal(reason.value, 'checking a fill');
+
+    // A kill switch engaged elsewhere is redrawn, and focus stays in it, not on <body>.
+    const controls = { ...OVERVIEW().controls, kill_switch_engaged: true, engaged_at: NOW, engaged_by: 'risk_engine', engaged_reason: 'drawdown' };
+    overview = OVERVIEW({ deployments: [{ ...LIST_ROW, latest_verdict: 'rejected' }], open_alerts: 2, controls });
+    await settle(20);
+    const engaged = panel.querySelector('.quant-kill');
+    assert.notEqual(engaged, kill);
+    assert.match(engaged.textContent, /Engaged: no new orders/);
+    assert.ok(engaged.contains(document.activeElement));
+  });
+
+  it('keeps the Data tab\'s heartbeat age counting between reads, and re-reads the tab', async () => {
+    dom$.stopLiveAges();
+    mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse(NOW) });
+    try {
+      admitAdmin();
+      let health = HEALTH({});
+      route('GET /api/quant/data/health', () => ok(health));
+      await main.initQuantPage();
+      click($('quant-tab-data'));
+      await settle(5);
+      const panel = panelOf('data');
+      const age = () => panel.querySelector('.quant-age').textContent;
+      assert.equal(age(), '1 s ago');
+      mock.timers.tick(1000);
+      assert.equal(age(), '2 s ago', 'a second later, without a read');
+      mock.timers.tick(60000);
+      assert.equal(age(), '62 s ago');
+      health = HEALTH({ current_job_id: null, age_seconds: 3 });
+      await settle(20);
+      assert.match(panel.textContent, /Current job\s*Idle/, 'the next read shows the job finished');
+      assert.equal(age(), '3 s ago');
+    } finally {
+      dom$.stopLiveAges(); // its interval was a mocked one
+      mock.timers.reset();
+    }
+  });
+
+  it('stops the age ticker once no age is on the page', () => {
+    dom$.stopLiveAges();
+    mock.timers.enable({ apis: ['setInterval', 'Date'], now: 0 });
+    try {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const node = dom$.liveAge(5);
+      host.appendChild(node);
+      mock.timers.tick(1000);
+      assert.equal(node.textContent, '6 s ago');
+      host.remove();
+      mock.timers.tick(1000);
+      const again = dom$.liveAge(5);
+      document.body.appendChild(again);
+      mock.timers.tick(1000);
+      assert.equal(again.textContent, '6 s ago', 'a new age restarts the ticker it stopped');
+      again.remove();
+      assert.equal(dom$.liveAge(null).textContent, '—');
+      assert.equal(dom$.liveAge(null).dataset.since, undefined, 'no moment, nothing to count');
+    } finally {
+      dom$.stopLiveAges();
+      mock.timers.reset();
+    }
+  });
+
+  it('reads the tab again when the page comes back from the back/forward cache', async () => {
+    admitAdmin();
+    route('GET /api/quant/overview', () => ok(OVERVIEW({ deployments: [LIST_ROW] })));
+    await main.initQuantPage();
+    click($('quant-tab-overview')); // the URL's hash may name another tab after earlier tests
+    await settle();
+    const reads = () => find('GET', '/api/quant/overview').length;
+    const before = reads();
+    const pageshow = (persisted) => {
+      const event = new dom.window.Event('pageshow');
+      Object.defineProperty(event, 'persisted', { value: persisted });
+      return event;
+    };
+    window.dispatchEvent(new dom.window.Event('pagehide'));
+    window.dispatchEvent(pageshow(false));
+    await settle();
+    assert.equal(reads(), before, 'stopped by pagehide, and a fresh load is no restore');
+    window.dispatchEvent(pageshow(true));
+    await settle();
+    // This block's list clock has no delay, so the restored tab's poll is reading again too.
+    assert.ok(reads() > before + 1, 'the restored page reads its tab and its poll starts again');
+    api.stopPolls();
   });
 });

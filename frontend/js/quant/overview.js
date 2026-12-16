@@ -8,11 +8,15 @@
  * Until PR 4's trading cycle fills the ledgers, equity, dollars traded and
  * risk events are empty; each says so rather than painting a zero nobody
  * measured. Engaging the kill switch asks once; releasing it is a step-up.
+ *
+ * The tab re-reads itself on the list clock while it is drawn (R135): each part
+ * is redrawn only when its own data changed, the kill switch only when its state
+ * did, and the heartbeat's age counts between reads.
  */
 
 import { statTile } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
-import { describe, send } from "./api.js";
+import { describe, listGone, pollList, send } from "./api.js";
 import { withStepUp } from "./step-up.js";
 import {
   announce,
@@ -25,15 +29,16 @@ import {
   facts,
   failure,
   field,
-  fmtAge,
   fmtMoney,
   formatDate,
   hindsightBadge,
   humanize,
   input,
+  liveAge,
   loading,
   message,
   stageBadge,
+  swapKeepingFocus,
   verdictBadge,
 } from "./dom.js";
 
@@ -135,12 +140,7 @@ export function createOverview(panel, ctx) {
     return undefined;
   }
 
-  function render(data) {
-    seq += 1;
-    const limits = data.global_limits;
-    const top = el("div", "quant-overview-top");
-    top.appendChild(killSwitch(data.controls || {}));
-
+  function statusCard(data) {
     const flags = card({ title: "Status", iconName: "circle-info" });
     flags.body.appendChild(
       data.paper_trading_enabled
@@ -149,9 +149,14 @@ export function createOverview(panel, ctx) {
     );
     const heartbeat = data.heartbeat;
     const snapshot = data.latest_snapshot;
+    const beat = () => {
+      const wrap = el("span", "quant-inline");
+      wrap.append(liveAge(heartbeat.age_seconds), ` (${heartbeat.worker_id})`);
+      return wrap;
+    };
     flags.body.appendChild(
       facts([
-        ["Worker heartbeat", heartbeat ? `${fmtAge(heartbeat.age_seconds)} (${heartbeat.worker_id})` : "No heartbeat yet"],
+        ["Worker heartbeat", heartbeat ? beat() : "No heartbeat yet"],
         [
           "Latest data snapshot",
           snapshot
@@ -165,8 +170,11 @@ export function createOverview(panel, ctx) {
         ],
       ])
     );
-    top.appendChild(flags.node);
+    return flags.node;
+  }
 
+  function tilesRow(data) {
+    const limits = data.global_limits;
     const tiles = el("div", "admin-kpis quant-kpis");
     tiles.append(
       statTile({
@@ -204,8 +212,10 @@ export function createOverview(panel, ctx) {
         action: "Open the alert inbox",
       })
     );
-    ctx.setTabBadge?.("alerts", data.open_alerts);
+    return tiles;
+  }
 
+  function eventsCard(data) {
     const events = card({ title: "Recent risk events", iconName: "triangle-exclamation" });
     const list = data.recent_risk_events || [];
     if (!list.length) {
@@ -222,7 +232,10 @@ export function createOverview(panel, ctx) {
       }
       events.body.appendChild(ul);
     }
+    return events.node;
+  }
 
+  function deploymentsCard(data) {
     const deps = card({ title: "Deployments", iconName: "layer-group", meta: `${(data.deployments || []).length}` });
     if (!(data.deployments || []).length) {
       deps.body.appendChild(emptyState("No deployments yet. Start one in the New deployment tab."));
@@ -231,7 +244,55 @@ export function createOverview(panel, ctx) {
       for (const summary of data.deployments) grid.appendChild(deploymentCard(summary, { onOpen: ctx.openDeployment }));
       deps.body.appendChild(grid);
     }
-    panel.replaceChildren(top, tiles, deps.node, events.node);
+    return deps.node;
+  }
+
+  /* Each part, the data it is drawn from, and how it is drawn. */
+  const PARTS = {
+    kill: [(data) => data.controls || {}, (data) => killSwitch(data.controls || {})],
+    status: [(data) => [data.paper_trading_enabled, data.heartbeat?.worker_id, data.heartbeat?.beat_at, data.latest_snapshot], statusCard],
+    tiles: [(data) => [data.global_limits, data.allocated_total, data.active_deployments, data.traded_today, data.equity, data.equity_date, data.open_alerts, data.open_p1_alerts], tilesRow],
+    deps: [(data) => data.deployments || [], deploymentsCard],
+    events: [(data) => data.recent_risk_events || [], eventsCard],
+  };
+  let shown = {};
+
+  function render(data) {
+    seq += 1;
+    const nodes = {};
+    shown = {};
+    for (const [name, [pick, draw]] of Object.entries(PARTS)) {
+      nodes[name] = draw(data);
+      shown[name] = { text: JSON.stringify(pick(data)), node: nodes[name] };
+    }
+    const top = el("div", "quant-overview-top");
+    top.append(nodes.kill, nodes.status);
+    ctx.setTabBadge?.("alerts", data.open_alerts);
+    panel.replaceChildren(top, nodes.tiles, nodes.deps, nodes.events);
+    follow(seq);
+  }
+
+  /* A poll's answer: redraw only the parts whose data moved, keeping focus where it was. */
+  function refresh(data) {
+    for (const [name, [pick, draw]] of Object.entries(PARTS)) {
+      const text = JSON.stringify(pick(data));
+      const part = shown[name];
+      if (!part || part.text === text || !part.node.isConnected) continue;
+      const node = draw(data);
+      swapKeepingFocus(part.node, node);
+      shown[name] = { text, node };
+    }
+    ctx.setTabBadge?.("alerts", data.open_alerts);
+  }
+
+  function follow(mine) {
+    pollList(() => send("/overview"), listGone, {
+      isCurrent: () => mine === seq && ctx.current(),
+      onUpdate: (result) => {
+        if (result.ok) refresh(result.data || {});
+        else if (ctx.isDenied(result)) ctx.onDenied();
+      },
+    });
   }
 
   async function load() {

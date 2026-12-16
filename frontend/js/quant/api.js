@@ -159,15 +159,23 @@ export function isDenied(result) {
 // --- Polling ------------------------------------------------------------------------
 // Jobs (`GET /quant/jobs/{id}`) and a run's sensitivity grid are polled with a
 // growing delay, stop once done, pause while the page is hidden and stop on
-// `pagehide` or sign-out.
+// `pagehide` or sign-out. Lists (the Backtests runs while one is unfinished, the
+// Overview and the Data tab's health) are polled the same way on a slower clock
+// that starts after the first draw (R135).
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 const timing = { initial: 1500, max: 15000, factor: 1.6 };
+const listTiming = { initial: 5000, max: 30000, factor: 1.5 };
 const polls = new Set();
 
 /** Tests shorten the delays. */
 export function setPollTiming(next) {
   Object.assign(timing, next);
+}
+
+/** Tests shorten the list delays (R135). */
+export function setListPollTiming(next) {
+  Object.assign(listTiming, next);
 }
 
 function isHidden() {
@@ -179,10 +187,10 @@ function isHidden() {
  * `isCurrent()` turns false - the run was replaced, the tab cleared), handing
  * each result to `onUpdate`. Resolves the last result, or null when stopped.
  */
-export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () => true } = {}) {
+export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () => true, clock = timing, wait = false } = {}) {
   return new Promise((resolve) => {
     const handle = { timer: null, stopped: false, waiting: false };
-    let delay = timing.initial;
+    let delay = clock.initial;
     const finish = (value) => {
       if (handle.stopped) return;
       handle.stopped = true;
@@ -212,7 +220,7 @@ export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () =>
         return;
       }
       handle.timer = setTimeout(tick, delay);
-      delay = Math.min(timing.max, delay * timing.factor);
+      delay = Math.min(clock.max, delay * clock.factor);
     };
     handle.stop = () => finish(null);
     handle.resume = () => {
@@ -221,8 +229,28 @@ export function poll(fetchOnce, isDone, { onUpdate = () => {}, isCurrent = () =>
       tick();
     };
     polls.add(handle);
-    tick();
+    if (wait) {
+      // A list was just drawn: its first re-read waits one delay.
+      handle.timer = setTimeout(tick, delay);
+      delay = Math.min(clock.max, delay * clock.factor);
+    } else {
+      tick();
+    }
   });
+}
+
+/**
+ * Re-reads a list the page has just drawn (R135): `fetchOnce` after a delay that grows from
+ * 5 s to 30 s, `onUpdate` with each answer, until `isDone(answer)` or `isCurrent()` turns
+ * false. Paused while the page is hidden, stopped on sign-out and `pagehide` like any poll.
+ */
+export function pollList(fetchOnce, isDone, { onUpdate, isCurrent } = {}) {
+  return poll(fetchOnce, isDone, { onUpdate, isCurrent, clock: listTiming, wait: true });
+}
+
+/** A list poll's end: the caller is refused or the list is gone; a transient failure retries. */
+export function listGone(result) {
+  return !result.ok && (result.status === 401 || result.status === 403 || result.status === 404);
 }
 
 /* `JobOut.result` is the worker's result, passed through

@@ -3403,7 +3403,7 @@ least `{load, clear}`; `main.js` builds them lazily and hands each the shared
 `ctx`. Dialogs are native `<dialog>`s from `step-up.js`'s `createDialog()`;
 plain confirmations use the site's `confirmAction()` (`confirm-dialog.js`).
 
-### `quant/main.js` (506 lines)
+### `quant/main.js` (512 lines)
 
 The page entry. `initQuantPage()` is Hunter's gate narrowed to the Quant
 permission: `/auth/me` first (signed out → the sign-in state, a failed call →
@@ -3443,7 +3443,7 @@ Validation tab on one run), `resumeWizard(id)`, and `takeRun()` /
 the gate; `clearPrivateContent()` empties every tab, dismisses the step-up and
 stops every poll first.
 
-### `api.js` (281 lines)
+### `api.js` (309 lines)
 
 Plumbing, no DOM. `quantUrl(path)` is `${API_BASE}/quant${path}`, read at call
 time. `send(path, {method, json})` goes through `authenticatedFetch` and
@@ -3467,7 +3467,7 @@ follow). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
 finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
 `setPollTiming()` shortens the delays for the tests.
 
-### `dom.js` (406 lines)
+### `dom.js` (464 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3592,7 +3592,7 @@ detail's title. A draft can
 be resumed in the wizard. The contract has no endpoint for older versions, so
 only the current one is shown.
 
-### `backtests.js` (223 lines)
+### `backtests.js` (263 lines)
 
 The Backtests tab: every run, newest first (`GET /quant/backtests`), each
 opening its report on the Validation tab, and a form that queues runs
@@ -3604,7 +3604,7 @@ kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
 the report of the run it wrote.
 
-### `overview.js` (258 lines)
+### `overview.js` (319 lines)
 
 The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,
@@ -3626,7 +3626,7 @@ trading cycle fills them once a deployment is in paper; until then each
 section says it is empty. Slippage has no field in the
 contract yet, so it is described, not computed.
 
-### `data.js` (111 lines)
+### `data.js` (150 lines)
 
 The Data tab (`GET /quant/data/health`): the latest snapshot and the newest
 twenty, the instrument reference's size and as-of session

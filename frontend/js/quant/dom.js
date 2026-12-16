@@ -221,6 +221,39 @@ export function fmtAge(seconds) {
   return `${Math.round(seconds / 86400)} days ago`;
 }
 
+/* Relative times that keep counting (R135): each `liveAge` node holds the moment it
+   stands for, and one shared one-second ticker rewrites the visible ones. The ticker
+   skips while the page is hidden and stops itself once no such node is on the page. */
+let ageTicker = null;
+
+function tickAges() {
+  if (typeof document === "undefined") return stopLiveAges();
+  if (document.visibilityState === "hidden") return undefined;
+  const nodes = document.querySelectorAll(".quant-age[data-since]");
+  if (!nodes.length) return stopLiveAges();
+  const now = Date.now();
+  for (const node of nodes) {
+    const text = fmtAge((now - Number(node.dataset.since)) / 1000);
+    if (node.textContent !== text) node.textContent = text;
+  }
+  return undefined;
+}
+
+/** "12 s ago" that reads "13 s ago" a second later: `seconds` old as of now. */
+export function liveAge(seconds) {
+  const node = el("span", "quant-age", fmtAge(seconds));
+  if (!isNum(seconds)) return node;
+  node.dataset.since = String(Date.now() - seconds * 1000);
+  if (!ageTicker) ageTicker = setInterval(tickAges, 1000);
+  return node;
+}
+
+/** Stops the relative-time ticker (sign-out; tests' teardown). */
+export function stopLiveAges() {
+  if (ageTicker) clearInterval(ageTicker);
+  ageTicker = null;
+}
+
 /* Words the server's keys spell in lower case that read as acronyms (R91). */
 const ACRONYMS = new Set(["adv", "api", "atr", "cagr", "dsr", "etf", "nav", "oat", "pbo", "psr"]);
 
@@ -253,6 +286,31 @@ export function sensitivityLabel(status) {
 }
 
 // --- Generic structures -------------------------------------------------------------------
+
+/**
+ * Replaces `oldNode` with `newNode` - a list a poll redrew (R135) - and puts keyboard focus
+ * back on the matching control: the same row (`data-key`) and the same accessible name. With
+ * no match it lands on `newNode` itself, never on <body>.
+ */
+export function swapKeepingFocus(oldNode, newNode) {
+  const active = typeof document === "undefined" ? null : document.activeElement;
+  if (!active || active === document.body || !oldNode.contains(active)) {
+    oldNode.replaceWith(newNode);
+    return;
+  }
+  const key = active.closest("[data-key]")?.dataset.key ?? null;
+  const name = (control) => control.getAttribute("aria-label") || control.textContent;
+  const label = name(active);
+  oldNode.replaceWith(newNode);
+  const scope = key === null ? newNode : [...newNode.querySelectorAll("[data-key]")].find((node) => node.dataset.key === key);
+  const match = scope && [...scope.querySelectorAll(active.tagName)].find((node) => name(node) === label);
+  if (match) {
+    match.focus();
+    return;
+  }
+  if (!newNode.hasAttribute("tabindex")) newNode.tabIndex = -1;
+  newNode.focus();
+}
 
 /** A label/value list. `rows`: [[label, value | Node], ...]. */
 export function facts(rows, className = "") {

@@ -77,7 +77,11 @@ export function useQuantDom() {
     };
   });
 
-  after(() => {
+  after(async () => {
+    // List polls and the relative-time ticker outlive a test (R135): stop them before the
+    // window goes, or a timer fires into a closed document.
+    (await import('../js/quant/api.js')).stopPolls();
+    (await import('../js/quant/dom.js')).stopLiveAges();
     dom.window.close();
     for (const name of GLOBALS) delete global[name];
   });
