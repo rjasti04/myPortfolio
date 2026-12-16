@@ -84,6 +84,8 @@ class JobFacts:
 
     run_jobs: dict = field(default_factory=dict)
     grid_jobs: dict = field(default_factory=dict)
+    # The runs whose grid jobs were looked up: only these can be known to have none (R139).
+    grid_checked: set = field(default_factory=set)
 
     def status(self, run: QuantBacktestRun) -> tuple[str, Optional[str]]:
         """The run's status and error as the console shows them."""
@@ -106,6 +108,11 @@ class JobFacts:
             return {"status": "failed", "job_id": str(job[0]), "error": truncate(job[2] or JOB_ENDED)}
         return None
 
+    def no_grid(self, run: QuantBacktestRun) -> bool:
+        """An unjudged single run with no grid job at all (R139). The worker enqueues the grid in
+        the transaction that marks the run succeeded, so a run without one never gets a verdict."""
+        return run.id in self.grid_checked and run.id not in self.grid_jobs and run.sensitivity is None
+
 
 async def job_facts(db: AsyncSession, runs: Sequence[QuantBacktestRun]) -> JobFacts:
     """Two queries at most, whatever the page's size."""
@@ -118,6 +125,7 @@ async def job_facts(db: AsyncSession, runs: Sequence[QuantBacktestRun]) -> JobFa
         )).all():
             facts.run_jobs[job_id] = (status, error)
     keys = {f"{GRID_KIND}:{run.id}": run.id for run in runs if run.status == "succeeded" and run.verdict is None}
+    facts.grid_checked = set(keys.values())
     if keys:
         for job_id, key, status, error in (await db.execute(
             select(QuantJob.id, QuantJob.dedupe_key, QuantJob.status, QuantJob.error)
@@ -130,8 +138,8 @@ async def job_facts(db: AsyncSession, runs: Sequence[QuantBacktestRun]) -> JobFa
 
 def sensitivity_status(run: QuantBacktestRun, facts: Optional[JobFacts] = None) -> str:
     """`pending` until the grid starts, `in_progress` while it runs, then `done`; `failed` when
-    its job failed (R122); `none` when no grid will follow - the run failed, or only a `single`
-    run enqueues one (R85)."""
+    its job failed (R122); `none` when no grid will follow - the run failed, only a `single`
+    run enqueues one (R85), or this single run has no grid job at all (R139)."""
     facts = facts or JobFacts()
     value = run.sensitivity
     if isinstance(value, dict) and value.get("status") == "in_progress":
@@ -141,8 +149,33 @@ def sensitivity_status(run: QuantBacktestRun, facts: Optional[JobFacts] = None) 
     if facts.failed_grid(run) is not None:
         return "failed"
     if value is None and run.verdict is None:
-        return "none" if run_mode(run) in ("walk_forward", "combined") else "pending"
+        return "none" if run_mode(run) in ("walk_forward", "combined") or facts.no_grid(run) else "pending"
     return "done"
+
+
+# Why a run will never get a verdict (R139), as the console prints it after "Not judged: ".
+NOT_JUDGED_NOTES = {
+    "failed": "the backtest failed",
+    "grid_failed": "its sensitivity grid failed",
+    "walk_forward": "a walk-forward run is a stability check and gets no verdict",
+    "combined": "a combined run nets several versions and gets no verdict",
+    "no_grid": "no sensitivity grid was queued for it",
+}
+
+
+def verdict_state(status: str, verdict: Optional[str], grid: str, mode: Optional[str]) -> tuple[str, Optional[str]]:
+    """(`judged` | `pending` | `not_judged`, the reason when not judged) for a run (R139), from
+    its derived status and `sensitivity_status`: a verdict badge says "Pending" only while one
+    can still come."""
+    if verdict is not None:
+        return "judged", None
+    if status == "failed":
+        return "not_judged", NOT_JUDGED_NOTES["failed"]
+    if grid == "failed":
+        return "not_judged", NOT_JUDGED_NOTES["grid_failed"]
+    if grid == "none":
+        return "not_judged", NOT_JUDGED_NOTES.get(mode or "", NOT_JUDGED_NOTES["no_grid"])
+    return "pending", None
 
 
 def holdout_out(row: Optional[QuantHoldoutRun]) -> Optional[HoldoutOut]:
@@ -164,12 +197,14 @@ async def holdout_for(db: AsyncSession, version_id) -> Optional[QuantHoldoutRun]
 def _summary_fields(run: QuantBacktestRun, version: QuantDeploymentVersion, deployment: QuantDeployment,
                     snapshot_date, facts: Optional[JobFacts] = None) -> dict[str, Any]:
     facts = facts or JobFacts()
+    status, grid, mode = facts.status(run)[0], sensitivity_status(run, facts), run_mode(run)
+    state, note = verdict_state(status, run.verdict, grid, mode)
     return {
         "id": run.id, "deployment_id": deployment.id, "deployment_name": deployment.name,
         "deployment_version_id": version.id, "version": version.version, "config_hash": run.config_hash,
-        "matches_version": run.config_hash == version.config_hash, "status": facts.status(run)[0],
-        "verdict": run.verdict, "sensitivity_status": sensitivity_status(run, facts), "mode": run_mode(run),
-        "snapshot_id": run.snapshot_id,
+        "matches_version": run.config_hash == version.config_hash, "status": status,
+        "verdict": run.verdict, "sensitivity_status": grid, "mode": mode,
+        "verdict_state": state, "verdict_note": note, "snapshot_id": run.snapshot_id,
         "snapshot_session_date": snapshot_date, "start_date": run.start_date, "end_date": run.end_date,
         "metrics": run.metrics, "hindsight_selected": bool(version.hindsight_selected),
         "created_at": run.created_at, "finished_at": run.finished_at,

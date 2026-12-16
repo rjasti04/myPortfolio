@@ -48,6 +48,7 @@ import {
   sentenceList,
   showMessage,
   stageBadge,
+  stateVerdictBadge,
   textarea,
   verdictBadge,
 } from "./dom.js";
@@ -1359,7 +1360,7 @@ export function createWizard(panel, ctx) {
     body.appendChild(
       facts([
         ["Stage", stageBadge(dep.stage)],
-        ["Latest verdict", verdictBadge(dep.latest_backtest?.verdict)],
+        ["Latest verdict", stateVerdictBadge(dep.latest_backtest ? dep.latest_backtest.verdict_state : "none", dep.latest_backtest?.verdict)],
         ["Validation label at activation", dep.activation_label ? verdictBadge(dep.activation_label) : "Not activated"],
       ])
     );

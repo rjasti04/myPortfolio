@@ -37,7 +37,10 @@ import {
   liveAge,
   loading,
   message,
+  notJudgedNote,
+  runningLabel,
   stageBadge,
+  stateVerdictBadge,
   swapKeepingFocus,
   verdictBadge,
 } from "./dom.js";
@@ -49,15 +52,18 @@ export function deploymentCard(summary, { onOpen = null } = {}) {
   head.appendChild(stageBadge(summary.stage));
   node.appendChild(head);
   const labels = el("div", "quant-badges");
-  labels.appendChild(verdictBadge(summary.latest_verdict, "Latest verdict"));
+  labels.appendChild(stateVerdictBadge(summary.verdict_state, summary.latest_verdict, "Latest verdict"));
   if (summary.activation_label) labels.appendChild(verdictBadge(summary.activation_label, "At activation"));
   if (summary.hindsight_selected) labels.appendChild(hindsightBadge());
   node.appendChild(labels);
+  const why = notJudgedNote(summary.verdict_state, summary.verdict_note);
+  if (why) node.appendChild(why);
   node.appendChild(
     facts([
       ["Template", `${summary.template_label} · ${humanize(summary.template)}`],
       ["Mode", humanize(summary.mode)],
-      ["Version", summary.active_version ? `${summary.current_version} (running ${summary.active_version})` : `${summary.current_version} (not running)`],
+      // One phrase for the stage and the version it ran, never "Stopped" beside "running" (R139).
+      ["Version", `${summary.current_version} · ${runningLabel(summary.stage, summary.active_version)}`],
       ["Allocated capital", summary.allocated_capital ? fmtMoney(summary.allocated_capital) : "Not set"],
     ])
   );

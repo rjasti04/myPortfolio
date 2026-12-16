@@ -175,6 +175,35 @@ export function passBadge(passed, applicable = true) {
   return badge("Pending", "muted", "circle-notch");
 }
 
+/**
+ * A latest verdict by its state (`verdict_state`, R139): the verdict once judged, "Pending" only
+ * while one can still come, "Not judged" when none ever will, "No backtest yet" before any run.
+ * With no state (an older API) it reads the verdict as before.
+ */
+export function stateVerdictBadge(state, verdict, prefix = "") {
+  const text = (word) => (prefix ? `${prefix}: ${word.charAt(0).toLowerCase()}${word.slice(1)}` : word);
+  if (state === "not_judged") return badge(text("Not judged"), "muted", "circle-info");
+  if (state === "none") return badge(text("No backtest yet"), "muted", "circle-info");
+  return verdictBadge(verdict, prefix);
+}
+
+/** Why a run is not judged (`verdict_note`), as a line of its own; null when there is nothing to say. */
+export function notJudgedNote(state, note) {
+  return state === "not_judged" && note ? el("p", "quant-hint", `Not judged: ${note}.`) : null;
+}
+
+/**
+ * What a deployment runs (R139): "running vN" only while it trades (`shadow`, `paper`);
+ * "paused (vN)", "stopped (last ran vN)"; otherwise "not running".
+ */
+export function runningLabel(stage, activeVersion) {
+  if (!activeVersion) return "not running";
+  if (stage === "shadow" || stage === "paper") return `running v${activeVersion}`;
+  if (stage === "paused") return `paused (v${activeVersion})`;
+  if (stage === "stopped") return `stopped (last ran v${activeVersion})`;
+  return "not running";
+}
+
 /* A gate's state (`GateResult.status`, R133); "Not run" is a pending gate no grid will ever fill. */
 const GATE_STATE = {
   passed: ["Passed", "ok", "circle-check"],

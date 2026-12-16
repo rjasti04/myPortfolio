@@ -20,6 +20,7 @@ from server.main import app
 from server.models.quant import QuantAlert, QuantDeployment, QuantFill, QuantJob, QuantRiskBudget
 from server.models.token import RefreshToken
 from server.services.hunter.step_up import require_step_up
+from server.services.quant import research
 from tests.backend.hunter_helpers import db_session, make_account
 from tests.backend.hunter_helpers import step_up as hunter_step_up
 from tests.backend.quant.quant_api_helpers import (
@@ -822,11 +823,16 @@ async def test_run_mode_and_sensitivity_none(async_client, monkeypatch):
         "failed": await seed_run(vid, snap, cfg, status="failed", verdict=None, created_at=base + timedelta(seconds=4)),
         "running": await seed_run(vid, snap, cfg, status="running", verdict=None, created_at=base + timedelta(seconds=5),
                                   job_id=await seed_job()),
+        # The worker queues the grid as it marks the run succeeded; one with no grid job never gets one (R139).
+        "single_no_grid": await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG,
+                                         created_at=base + timedelta(seconds=6)),
     }
+    await seed_job("sensitivity_grid", status="queued", dedupe_key=f"sensitivity_grid:{ids['single_pending']}")
     runs = (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]
     by_id = {r["id"]: r for r in runs}
     expect = {
         "single_pending": ("single", "pending"),
+        "single_no_grid": ("single", "none"),
         "single_done": ("single", "done"),
         "walk": ("walk_forward", "none"),
         "combined": ("combined", "none"),
@@ -879,7 +885,8 @@ async def test_run_status_follows_its_job(async_client, monkeypatch):
     ids["grid_long"] = await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(-2))
     await seed_job("sensitivity_grid", status="failed", error="JobFailed: " + "x" * 1500, created_at=at(9),
                    dedupe_key=f"sensitivity_grid:{ids['grid_long']}")
-    # A job of another kind under a grid's key never speaks for the grid.
+    # A job of another kind under a grid's key never speaks for the grid: the run has no grid job, so
+    # none will come (R139) - `none`, not the other job's failure.
     ids["not_a_grid"] = await seed_run(vid, snap, cfg, verdict=None, diagnostics=SINGLE_DIAG, created_at=at(-1))
     await seed_job("backtest", status="failed", error=cap, created_at=at(11),
                    dedupe_key=f"sensitivity_grid:{ids['not_a_grid']}")
@@ -891,7 +898,7 @@ async def test_run_status_follows_its_job(async_client, monkeypatch):
         "grid_failed": ("succeeded", None, "failed"),
         "grid_marked": ("succeeded", None, "failed"),
         "grid_long": ("succeeded", None, "failed"),
-        "not_a_grid": ("succeeded", None, "pending"),
+        "not_a_grid": ("succeeded", None, "none"),
     }
     listed = {r["id"]: r for r in (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]}
     for name, (status, error, grid) in expect.items():
@@ -911,6 +918,60 @@ async def test_run_status_follows_its_job(async_client, monkeypatch):
     deployment = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
     latest = deployment["latest_backtest"]
     assert latest["id"] == str(ids["grid_marked"]) and latest["sensitivity_status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_summary_verdict_state(async_client, monkeypatch):
+    """R139: a deployment's latest verdict says `pending` only while one can still come; a run that
+    failed, whose grid failed or was never queued, or a walk-forward or combined run is
+    `not_judged` with the reason - the same answer in the list, the Overview, the deployment's
+    latest run and the Backtests table. The stage and the running version are reported as stored."""
+    ctx = await setup(async_client, monkeypatch)
+    base = datetime.now(timezone.utc) - timedelta(minutes=5)
+    notes = research.NOT_JUDGED_NOTES
+
+    async def deployment(name, **run):
+        d = await create(ctx, name)
+        if run:
+            version = d["current_version"]
+            run_id = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"], created_at=base, **run)
+            d["run_id"] = run_id
+        return d
+
+    cases = {
+        "none": (await deployment("vs none"), ("none", None, None)),
+        "judged": (await deployment("vs judged", verdict="rejected", diagnostics=SINGLE_DIAG), ("judged", None, "rejected")),
+        "pending": (await deployment("vs pending", verdict=None, diagnostics=SINGLE_DIAG), ("pending", None, None)),
+        "grid_failed": (await deployment("vs grid failed", verdict=None, diagnostics=SINGLE_DIAG),
+                        ("not_judged", notes["grid_failed"], None)),
+        "walk": (await deployment("vs walk", verdict=None, diagnostics=WALK_DIAG),
+                 ("not_judged", notes["walk_forward"], None)),
+        "failed": (await deployment("vs failed", status="failed", verdict=None), ("not_judged", notes["failed"], None)),
+        "stopped": (await deployment("vs stopped", verdict=None, diagnostics=SINGLE_DIAG),
+                    ("not_judged", notes["no_grid"], None)),
+    }
+    await seed_job("sensitivity_grid", status="queued", dedupe_key=f"sensitivity_grid:{cases['pending'][0]['run_id']}")
+    await seed_job("sensitivity_grid", status="cancelled",
+                   dedupe_key=f"sensitivity_grid:{cases['grid_failed'][0]['run_id']}")
+    await set_deployment(cases["stopped"][0]["id"], status="stopped", active_version=1, stopped_at=base)
+
+    listed = {d["id"]: d for d in (await async_client.get(f"{BASE}/deployments", headers=ctx.headers)).json()["deployments"]}
+    overview = {d["id"]: d for d in (await async_client.get(f"{BASE}/overview", headers=ctx.headers)).json()["deployments"]}
+    runs = {r["id"]: r for r in (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"]}
+    for name, (d, (state, note, verdict)) in cases.items():
+        for source in (listed, overview):
+            row = source[d["id"]]
+            assert (row["verdict_state"], row["verdict_note"], row["latest_verdict"]) == (state, note, verdict), name
+        detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+        latest = detail["latest_backtest"]
+        if state == "none":
+            assert latest is None
+            continue
+        assert (latest["verdict_state"], latest["verdict_note"]) == (state, note), name
+        assert (runs[str(d["run_id"])]["verdict_state"], runs[str(d["run_id"])]["verdict_note"]) == (state, note), name
+    stopped = listed[cases["stopped"][0]["id"]]
+    assert (stopped["stage"], stopped["active_version"]) == ("stopped", 1)
+    assert listed[cases["judged"][0]["id"]]["stage"] == "backtested"
 
 
 @pytest.mark.asyncio

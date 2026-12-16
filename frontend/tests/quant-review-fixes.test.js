@@ -855,3 +855,118 @@ describe('Quant console fixes: lists that keep up, and ages that count (R135)', 
     api.stopPolls();
   });
 });
+
+describe('Quant console fixes: one stage, one running version, verdicts that resolve (R139)', () => {
+  const OTHER = '66666666-6666-4666-8666-666666666666';
+  const NO_GRID = 'no sensitivity grid was queued for it';
+  const STOPPED = {
+    ...LIST_ROW, id: OTHER, name: 'Trend - multi-asset', stage: 'stopped', current_version: 1, active_version: 1,
+    latest_verdict: null, verdict_state: 'not_judged', verdict_note: NO_GRID,
+  };
+
+  it('says what each stage runs, never "running" beside Stopped', () => {
+    assert.equal(dom$.runningLabel('shadow', 2), 'running v2');
+    assert.equal(dom$.runningLabel('paper', 3), 'running v3');
+    assert.equal(dom$.runningLabel('paused', 1), 'paused (v1)');
+    assert.equal(dom$.runningLabel('stopped', 1), 'stopped (last ran v1)');
+    assert.equal(dom$.runningLabel('draft', null), 'not running');
+    assert.equal(dom$.runningLabel('backtested', null), 'not running');
+  });
+
+  it('labels a stopped deployment on the Overview by what it last ran, and its verdict as not judged with why', async () => {
+    admitAdmin(OVERVIEW({ deployments: [STOPPED] }));
+    await main.initQuantPage();
+    await settle(5);
+    const text = byText($('quant-panel-overview'), '.quant-dep-card', 'Trend - multi-asset').textContent.replace(/\s+/g, ' ');
+    assert.match(text, /Stopped/);
+    assert.match(text, /1 · stopped \(last ran v1\)/);
+    assert.doesNotMatch(text, /running/);
+    assert.match(text, /Latest verdict: not judged/);
+    assert.match(text, /Not judged: no sensitivity grid was queued for it\./);
+    assert.doesNotMatch(text, /Pending/, 'no badge that waits forever');
+  });
+
+  it('marks the Deployments list the same way, and re-reads it while a verdict is coming', async () => {
+    api.setListPollTiming({ initial: 0, max: 0, factor: 1 });
+    try {
+      admitAdmin();
+      const pending = { ...LIST_ROW, verdict_state: 'pending', latest_verdict: null };
+      const judged = { ...LIST_ROW, verdict_state: 'judged', latest_verdict: 'rejected' };
+      route('GET /api/quant/deployments', [ok({ deployments: [pending, STOPPED] }), ok({ deployments: [judged, STOPPED] })]);
+      await main.initQuantPage();
+      click($('quant-tab-deployments'));
+      await settle(40);
+      const rows = [...$('quant-panel-deployments').querySelectorAll('tbody tr')];
+      assert.match(rows[0].textContent, /Rejected/, 'the verdict arrived without a Refresh');
+      assert.match(rows[1].textContent, /Not judged/);
+      assert.match(rows[1].textContent, /no sensitivity grid was queued for it/);
+      assert.doesNotMatch(rows[1].textContent, /Pending/);
+      assert.equal(find('GET', '/api/quant/deployments').length, 2, 'read until no verdict was coming');
+    } finally {
+      api.stopPolls();
+      api.setListPollTiming({ initial: 5000, max: 30000, factor: 1.5 });
+    }
+  });
+
+  it('keeps focus on the same row\'s Open button when a poll redraws the Deployments list (R135)', async () => {
+    admitAdmin();
+    const pending = { ...LIST_ROW, verdict_state: 'pending', latest_verdict: null };
+    let answer = ok({ deployments: [pending, STOPPED] });
+    route('GET /api/quant/deployments', () => answer);
+    api.setListPollTiming({ initial: 0, max: 0, factor: 1 });
+    try {
+      await main.initQuantPage();
+      click($('quant-tab-deployments'));
+      await settle(10);
+      const table = $('quant-panel-deployments').querySelector('table');
+      const open = [...table.querySelectorAll('tbody tr')].find((tr) => tr.dataset.key === OTHER).querySelector('button');
+      open.focus();
+      await settle(10);
+      assert.ok(find('GET', '/api/quant/deployments').length > 1, 'the list is being re-read');
+      assert.equal($('quant-panel-deployments').querySelector('table'), table, 'an unchanged answer redraws nothing');
+      // The verdict arrives on the next poll: the list is redrawn under the focused button.
+      answer = ok({ deployments: [{ ...LIST_ROW, verdict_state: 'judged', latest_verdict: 'rejected' }, STOPPED] });
+      await settle(20);
+      const redrawn = $('quant-panel-deployments').querySelector('table');
+      assert.notEqual(redrawn, table);
+      const focused = document.activeElement;
+      assert.equal(focused.tagName, 'BUTTON', `focus is on ${focused.tagName}.${focused.className}`);
+      assert.ok(redrawn.contains(focused), 'focus moved into the redrawn table, not onto its card or <body>');
+      assert.equal(focused.closest('tr').dataset.key, OTHER, 'the same row');
+    } finally {
+      api.stopPolls();
+      api.setListPollTiming({ initial: 5000, max: 30000, factor: 1.5 });
+    }
+  });
+
+  it('shows no "At activation" badge before activation, and the version card says what was last run', async () => {
+    admitAdmin();
+    const latest = SUMMARY({ verdict: null, sensitivity_status: 'none', verdict_state: 'not_judged', verdict_note: NO_GRID });
+    route('GET /api/quant/deployments', ok({ deployments: [{ ...STOPPED, id: ID }] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ status: 'stopped', stage: 'stopped', active_version: 1, latest_backtest: latest })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const text = $('quant-panel-deployments').textContent.replace(/\s+/g, ' ');
+    assert.doesNotMatch(text, /At activation/, 'never activated: no label to wait for');
+    assert.match(text, /stopped \(last ran v1\)/);
+    assert.doesNotMatch(text, /running v1/);
+    assert.match(text, /Verdict: not judged/);
+    assert.match(text, /Not judged: no sensitivity grid was queued for it\./);
+
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ status: 'stopped', stage: 'stopped', active_version: 1, activation_label: 'unvalidated', latest_backtest: latest })));
+    click($('quant-refresh'));
+    await settle();
+    assert.match($('quant-panel-deployments').textContent, /At activation: Unvalidated/);
+  });
+
+  it('reads a summary from an older API by its verdict alone', () => {
+    const text = (node) => node.textContent.trim();
+    assert.equal(text(dom$.stateVerdictBadge(undefined, 'validated')), 'Validated');
+    assert.equal(text(dom$.stateVerdictBadge(undefined, null)), 'Pending');
+    assert.equal(text(dom$.stateVerdictBadge('pending', null, 'Latest verdict')), 'Latest verdict: Pending');
+    assert.equal(text(dom$.stateVerdictBadge('none', null, 'Latest verdict')), 'Latest verdict: no backtest yet');
+    assert.equal(text(dom$.stateVerdictBadge('judged', 'rejected', 'Latest verdict')), 'Latest verdict: Rejected');
+    assert.equal(dom$.notJudgedNote('pending', 'anything'), null);
+  });
+});

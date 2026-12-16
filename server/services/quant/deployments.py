@@ -265,6 +265,8 @@ async def summary(db: AsyncSession, d: QuantDeployment) -> DeploymentSummary:
         stage=await stage_of(db, d, version), mode=d.mode, current_version=version.version,
         active_version=d.active_version, activation_label=d.activation_label,
         latest_verdict=None if latest is None else latest.verdict,
+        verdict_state="none" if latest is None else latest.verdict_state,
+        verdict_note=None if latest is None else latest.verdict_note,
         allocated_capital=None if own is None else dec(own.allocated_capital),
         hindsight_selected=bool(version.hindsight_selected), updated_at=d.updated_at,
     )

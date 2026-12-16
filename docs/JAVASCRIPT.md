@@ -3467,7 +3467,7 @@ follow). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
 finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
 `setPollTiming()` shortens the delays for the tests.
 
-### `dom.js` (464 lines)
+### `dom.js` (493 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3542,7 +3542,7 @@ run asked for by id but older than those 50 is fetched by id and listed
 first. The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,462 lines)
+### `wizard.js` (1,463 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk
@@ -3575,7 +3575,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (438 lines)
+### `deployments.js` (483 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters
@@ -3604,7 +3604,7 @@ kept in a per-tab map (cleared on sign-out), so Refresh re-lists and re-polls
 them; their progress is spoken in the job region, and a finished job offers
 the report of the run it wrote.
 
-### `overview.js` (319 lines)
+### `overview.js` (325 lines)
 
 The Overview tab (`GET /quant/overview`): the kill switch, the paper-trading
 flag, capital against its cap, active deployments against their maximum,

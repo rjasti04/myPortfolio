@@ -43,6 +43,10 @@ DeploymentStatus = Literal["draft", "backtested", "shadow", "paper", "paused", "
 # `stage` is `status` with `backtested` derived (contract A6).
 DeploymentStage = DeploymentStatus
 Verdict = Literal["validated", "unvalidated", "rejected"]
+# What a verdict badge can say (R139): `judged` (the verdict is set), `pending` (one is coming),
+# `not_judged` (none ever will: the run failed, its grid failed or never was queued, or it is a
+# walk-forward or combined run), `none` (no run yet).
+VerdictState = Literal["judged", "pending", "not_judged", "none"]
 RunStatus = Literal["running", "succeeded", "failed"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 JobKind = Literal["trading_cycle", "ingest", "backtest", "sensitivity_grid", "monitoring"]
@@ -318,11 +322,15 @@ class BacktestSummary(BaseModel):
     status: RunStatus
     verdict: Optional[Verdict]
     # `pending` until the grid starts, then `in_progress`, then `done`; `failed` when the grid's
-    # job failed (R122); `none` for a run no grid follows (failed, walk-forward or combined).
+    # job failed (R122); `none` for a run no grid follows (failed, walk-forward or combined, or a
+    # single run with no grid job at all, R139).
     sensitivity_status: Literal["pending", "in_progress", "done", "failed", "none"]
     # Read off the finished run's diagnostics (the table keeps no mode column); None while
     # running or when none were stored.
     mode: Optional[Literal["single", "walk_forward", "combined"]] = None
+    # Whether a verdict is set, coming or never coming, and why not (R139).
+    verdict_state: VerdictState = "pending"
+    verdict_note: Optional[str] = None
     snapshot_id: UUID
     snapshot_session_date: Optional[date]
     start_date: Optional[date]
@@ -428,6 +436,9 @@ class DeploymentSummary(BaseModel):
     active_version: Optional[int]
     activation_label: Optional[Verdict]
     latest_verdict: Optional[Verdict]
+    # The latest run's `verdict_state` and `verdict_note`; `none` before any run (R139).
+    verdict_state: VerdictState = "none"
+    verdict_note: Optional[str] = None
     allocated_capital: Optional[MoneyOut]
     hindsight_selected: bool
     updated_at: datetime

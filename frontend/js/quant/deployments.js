@@ -8,12 +8,12 @@
  * paper (step-up). Each action asks first; each refusal is a sentence.
  *
  * The contract lists no endpoint for a deployment's older versions, so the
- * detail shows the current version and the number of the one running.
+ * detail shows the current version and what it runs: "running vN" only while it trades (R139).
  */
 
 import { dataTable } from "../admin-ui.js";
 import { confirmAction } from "../confirm-dialog.js";
-import { READINESS, describe, send } from "./api.js";
+import { READINESS, describe, listGone, pollList, send } from "./api.js";
 import { withStepUp } from "./step-up.js";
 import { holdoutFacts, metricFacts, preregistrationFacts } from "./validation.js";
 import {
@@ -38,9 +38,13 @@ import {
   loading,
   message,
   notJudged,
+  notJudgedNote,
+  runningLabel,
   sensitivityLabel,
   sentenceList,
   stageBadge,
+  stateVerdictBadge,
+  swapKeepingFocus,
   verdictBadge,
 } from "./dom.js";
 
@@ -62,7 +66,7 @@ export function createDeployments(panel, ctx) {
 
   function versionCard(dep) {
     const version = dep.current_version || {};
-    const { node, body } = card({ title: `Version ${version.version ?? "?"}`, iconName: "file-lines", meta: dep.active_version ? `running v${dep.active_version}` : "not running" });
+    const { node, body } = card({ title: `Version ${version.version ?? "?"}`, iconName: "file-lines", meta: runningLabel(dep.stage, dep.active_version) });
     const changed = new Set(version.changed_from_default || []);
     const rows = Object.entries(version.params || {}).map(([key, value]) => ({ key, value }));
     body.appendChild(
@@ -176,11 +180,11 @@ export function createDeployments(panel, ctx) {
       body.appendChild(emptyState("No backtest of the current version yet."));
     } else {
       const labels = el("div", "quant-badges");
-      labels.append(
-        notJudged(run) ? badge("Verdict: not judged", "muted", "circle-info") : verdictBadge(run.verdict, "Verdict"),
-        badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders")
-      );
+      const state = run.verdict_state ?? (notJudged(run) ? "not_judged" : undefined);
+      labels.append(stateVerdictBadge(state, run.verdict, "Verdict"), badge(`Sensitivity: ${sensitivityLabel(run.sensitivity_status)}`, "muted", "sliders"));
       body.appendChild(labels);
+      const why = notJudgedNote(state, run.verdict_note);
+      if (why) body.appendChild(why);
       body.appendChild(metricFacts(run.metrics));
       const open = button("Open the validation report", { iconName: "circle-check" });
       open.addEventListener("click", () => ctx.openRun(run.id));
@@ -329,7 +333,9 @@ export function createDeployments(panel, ctx) {
     title.tabIndex = -1;
     head.appendChild(title);
     const labels = el("div", "quant-badges");
-    labels.append(stageBadge(dep.stage), verdictBadge(dep.activation_label, "At activation"));
+    labels.append(stageBadge(dep.stage));
+    // Only a deployment that was activated has a label at activation; "Pending" would wait forever (R139).
+    if (dep.activation_label) labels.append(verdictBadge(dep.activation_label, "At activation"));
     if (dep.current_version?.hindsight_selected) labels.appendChild(hindsightBadge());
     head.appendChild(labels);
     head.appendChild(
@@ -367,22 +373,50 @@ export function createDeployments(panel, ctx) {
     showDetail(result.data, mine)?.focus();
   }
 
+  // What the list last drew, and the `seq` whose list poll is running (R135).
+  let drawnList = null;
+  let polling = 0;
+  const verdictComing = (rows) => rows.some((row) => row.verdict_state === "pending");
+
   async function loadList(mine = seq) {
     const result = await send("/deployments");
     if (!live(mine)) return;
     if (!result.ok) {
       if (ctx.isDenied(result)) return ctx.onDenied();
+      drawnList = null;
       listHost.replaceChildren(failure(describe(result), () => loadList(seq)));
       return;
     }
     const rows = result.data?.deployments || [];
+    drawList(rows);
+    followList(mine, rows);
+  }
+
+  /* Re-reads the list while a deployment's verdict is still coming (R135, R139). */
+  function followList(mine, rows) {
+    if (polling === mine || !verdictComing(rows)) return;
+    polling = mine;
+    pollList(() => send("/deployments"), (result) => listGone(result) || (result.ok && !verdictComing(result.data?.deployments || [])), {
+      isCurrent: () => live(mine),
+      onUpdate: (result) => {
+        if (result.ok) drawList(result.data?.deployments || []);
+        else if (ctx.isDenied(result)) ctx.onDenied();
+      },
+    }).then(() => {
+      if (polling === mine) polling = 0;
+    });
+  }
+
+  function drawList(rows) {
+    const text = JSON.stringify(rows);
+    if (text === drawnList && listHost.firstChild) return;
+    drawnList = text;
     if (!rows.length) {
       listHost.replaceChildren(emptyState("No deployments yet. Start one in the New deployment tab."));
       return;
     }
     // In a card, as the admin dashboard's tables are, not on the backdrop.
     const { node, body } = card({ title: "All deployments", iconName: "layer-group", meta: String(rows.length), className: "admin-card--table" });
-    listHost.replaceChildren(node);
     body.appendChild(
       dataTable({
         caption: "Deployments",
@@ -405,7 +439,12 @@ export function createDeployments(panel, ctx) {
           }
           if (column.key === "template") return `${row.template_label} · v${row.current_version}`;
           if (column.key === "stage") return stageBadge(row.stage);
-          if (column.key === "verdict") return verdictBadge(row.latest_verdict);
+          if (column.key === "verdict") {
+            const wrap = el("span", "quant-inline");
+            wrap.append(stateVerdictBadge(row.verdict_state, row.latest_verdict));
+            if (row.verdict_state === "not_judged" && row.verdict_note) wrap.append(el("span", "quant-hint", row.verdict_note));
+            return wrap;
+          }
           if (column.key === "capital") return row.allocated_capital ? fmtMoney(row.allocated_capital) : "—";
           const open = button("Open", { iconName: "chevron-right", label: `Open ${row.name}` });
           open.addEventListener("click", () => openDetail(row.id));
@@ -413,11 +452,16 @@ export function createDeployments(panel, ctx) {
         },
       })
     );
+    // Swapped in once filled, so focus can find the same row's control in the new table (R135).
+    const old = listHost.firstElementChild;
+    if (old && old.classList.contains("admin-card")) swapKeepingFocus(old, node);
+    else listHost.replaceChildren(node);
   }
 
   async function load() {
     const mine = ++seq;
     panel.replaceChildren(detailHost, listHost);
+    drawnList = null;
     listHost.replaceChildren(loading());
     const wanted = ctx.takeDeployment?.() || selected;
     await loadList(mine);
@@ -430,6 +474,7 @@ export function createDeployments(panel, ctx) {
     clear() {
       seq += 1;
       selected = null;
+      drawnList = null;
       listHost.replaceChildren();
       detailHost.replaceChildren();
       panel.replaceChildren();
