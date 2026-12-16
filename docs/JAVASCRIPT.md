@@ -3467,7 +3467,7 @@ follow). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
 finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
 `setPollTiming()` shortens the delays for the tests.
 
-### `dom.js` (392 lines)
+### `dom.js` (406 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3519,7 +3519,7 @@ to fit its longest axis label, and the tornado draws each parameter's label
 above its bar. Colours come from CSS tokens
 through `quant.css` classes; text enters the SVG through `textContent` only.
 
-### `validation.js` (491 lines)
+### `validation.js` (539 lines)
 
 The validation report for one `BacktestOut` (the contract's "Backtest JSON").
 `renderReport(run, {catalog})` draws the verdict and hindsight labels, the

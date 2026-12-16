@@ -50,13 +50,16 @@ let main;
 let dom$;
 let charts;
 let limits;
+let validation;
+let api;
 
 before(async () => {
   main = await import('../js/quant/main.js');
+  validation = await import('../js/quant/validation.js');
   dom$ = await import('../js/quant/dom.js');
   charts = await import('../js/quant/charts.js');
   limits = await import('../js/quant/limits.js');
-  const api = await import('../js/quant/api.js');
+  api = await import('../js/quant/api.js');
   api.setPollTiming({ initial: 0, max: 0, factor: 1 });
 });
 
@@ -569,5 +572,83 @@ describe('Quant console fixes: how the DSR was deflated (R124)', () => {
     const metrics = $('quant-panel-validation').querySelector('.quant-metrics').textContent;
     assert.match(metrics, /0\.912: DSR not deflated \(pre-fix method\)/);
     assert.match(metrics, /Trials counted\s*805/);
+  });
+});
+
+describe('Quant console fixes: gates the grid has not run yet (R133)', () => {
+  const GRID_RUNNING = { verdict: null, sensitivity_status: 'in_progress', sensitivity: { status: 'in_progress', done: 3, total: 12 } };
+  const PROVISIONAL = [
+    { name: 'dsr', value: 0.97, threshold: 0.95, passed: true, applicable: true, keys: [], note: null, status: 'passed' },
+    { name: 'pbo', value: null, threshold: 0.2, passed: null, applicable: true, keys: [], note: 'waits for the sensitivity grid', status: 'pending' },
+    { name: 'max_drawdown', value: 0.31, threshold: 0.25, passed: false, applicable: true, keys: [], note: null, status: 'failed' },
+    {
+      name: 'plateau_joint', value: null, threshold: { positive_share: 0.9, median_r: 0.8 }, passed: null, applicable: true, keys: [],
+      note: 'waits for the sensitivity grid', status: 'pending',
+    },
+  ];
+  const rowOf = (host, label) => byText(host.querySelector('.quant-gates'), 'tbody tr', label);
+
+  it('shows a gate the grid has not computed as Pending, not Failed, while the grid runs', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY(GRID_RUNNING)] }));
+    route(`GET /api/quant/backtests/${RUN_ID}`, ok(BACKTEST({ ...GRID_RUNNING, gate_results: PROVISIONAL })));
+    await main.initQuantPage();
+    click($('quant-tab-validation'));
+    await settle(80);
+    const host = $('quant-panel-validation');
+    for (const label of ['PBO', 'Plateau joint']) {
+      const row = rowOf(host, label);
+      assert.equal(row.dataset.state, 'pending', label);
+      assert.match(row.querySelector('[data-label="Result"]').textContent, /Pending/, label);
+      assert.doesNotMatch(row.textContent, /Failed/, label);
+      assert.match(row.querySelector('[data-label="Note"]').textContent, /waits for the sensitivity grid/);
+    }
+    assert.match(rowOf(host, 'Max drawdown').querySelector('[data-label="Result"]').textContent, /Failed/, 'a computed failure still fails');
+    assert.match(rowOf(host, 'DSR').querySelector('[data-label="Result"]').textContent, /Passed/);
+  });
+
+  it('reads a row stored before the status field as pending only while the run awaits its grid', () => {
+    const legacy = (name, value = null) => ({ name, value, threshold: 0.2, passed: false, applicable: true, keys: [], note: null });
+    const waiting = { verdict: null, sensitivity_status: 'pending', mode: 'single' };
+    assert.equal(validation.gateState(legacy('pbo'), waiting), 'pending');
+    assert.equal(validation.gateState(legacy('dsr'), waiting), 'pending');
+    const blankOat = legacy('plateau_one_at_a_time', { r10: null, r20: null, max_step: null, sign_change: null });
+    assert.equal(validation.gateState(blankOat, waiting), 'pending', 'an object of nulls is no value');
+    assert.equal(validation.gateState(legacy('max_drawdown', 0.31), waiting), 'failed', 'a computed gate keeps its failure');
+    assert.equal(validation.gateState(legacy('max_drawdown'), waiting), 'failed', 'only gates the grid fills wait for it');
+    assert.equal(validation.gateState(legacy('pbo', 0.4), waiting), 'failed', 'a value is a result');
+    // A judged run's table is its final one: a missing input there fails, as it always has.
+    assert.equal(validation.gateState(legacy('pbo'), { ...waiting, verdict: 'rejected', sensitivity_status: 'done' }), 'failed');
+    assert.equal(validation.gateState({ ...legacy('pbo'), applicable: false }, waiting), 'not_applicable');
+    assert.equal(validation.gateState({ ...legacy('pbo'), passed: true }, waiting), 'passed');
+  });
+
+  it('says "Not run" for a gate no grid will ever fill, and why', () => {
+    const walk = { verdict: null, sensitivity_status: 'none', mode: 'walk_forward' };
+    const lag = { name: 'execution_lag', value: null, threshold: 0.7, passed: null, applicable: true, keys: [], note: 'not computed by a walk-forward run', status: 'pending' };
+    assert.equal(validation.gateState(lag, walk), 'not_run');
+    assert.equal(validation.gateState({ ...lag, status: undefined, passed: false }, walk), 'not_run', 'a legacy walk-forward row too');
+    const failedGrid = { verdict: null, sensitivity_status: 'failed', mode: 'single' };
+    const pbo = { name: 'pbo', value: null, threshold: 0.2, passed: null, applicable: true, keys: [], note: 'waits for the sensitivity grid', status: 'pending' };
+    assert.equal(validation.gateState(pbo, failedGrid), 'not_run');
+    assert.equal(validation.gateState(pbo, { ...failedGrid, sensitivity_status: 'in_progress' }), 'pending');
+
+    const table = validation.gateTable([pbo, lag], walk);
+    const notes = [...table.querySelectorAll('[data-label="Note"]')].map((node) => node.textContent);
+    assert.deepEqual(notes, ['No sensitivity grid follows this run, so this gate is not computed.', 'Not computed by a walk-forward run.']);
+    assert.ok([...table.querySelectorAll('[data-label="Result"]')].every((node) => /Not run/.test(node.textContent)));
+    const gridGone = validation.gateTable([pbo], failedGrid).querySelector('[data-label="Note"]').textContent;
+    assert.equal(gridGone, 'The sensitivity grid failed, so this gate was never computed.');
+  });
+
+  it('gives every gate state its word and glyph, never colour alone', () => {
+    const words = { passed: 'Passed', failed: 'Failed', pending: 'Pending', not_run: 'Not run', not_applicable: 'Not applicable' };
+    for (const [state, word] of Object.entries(words)) {
+      const node = dom$.gateBadge(state);
+      assert.equal(node.textContent.trim(), word);
+      assert.ok(node.querySelector('svg, i, .fa, [class*="icon"]'), `${state} carries a glyph`);
+    }
+    assert.equal(dom$.gateBadge('nonsense').textContent.trim(), 'Pending');
   });
 });

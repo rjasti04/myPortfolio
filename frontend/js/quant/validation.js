@@ -26,6 +26,7 @@ import {
   fmtNum,
   fmtPct,
   formatDate,
+  gateBadge,
   hindsightBadge,
   humanize,
   keyValue,
@@ -121,8 +122,53 @@ function cellText(value) {
   return String(value);
 }
 
-/** The `gate_results` table: name, value, threshold, result, note. */
-export function gateTable(gates) {
+/* Gates a run's provisional table cannot judge (R133): the grid's own, and the DSR while its trial
+   variance waits on the grid; a walk-forward run never computes the robustness and placebo gates.
+   Mirrors `GRID_GATES` and `WALK_FORWARD_SKIPS` in server/quant_worker/engine/validation/gates.py. */
+const GRID_GATES = new Set(["pbo", "plateau_one_at_a_time", "plateau_heatmaps", "plateau_joint"]);
+const WALK_FORWARD_SKIPS = new Set(["execution_lag", "double_costs", "leave_one_out", "subsamples", "placebos"]);
+const GATE_STATUSES = new Set(["passed", "failed", "pending", "not_applicable"]);
+
+const blank = (value) =>
+  value === null ||
+  value === undefined ||
+  (typeof value === "object" && Object.values(value).every((v) => v === null || v === undefined));
+
+function awaitsGrid(name, run) {
+  return GRID_GATES.has(name) || name === "dsr" || (run?.mode === "walk_forward" && WALK_FORWARD_SKIPS.has(name));
+}
+
+/**
+ * A gate row's state (R133): `passed`, `failed`, `pending`, `not_run` or `not_applicable`.
+ * The server's `status` decides; a row stored before it had one reads `pending` where the run has
+ * no verdict yet and the gate's input was never computed, rather than the `failed` it was written
+ * as. A pending gate on a run no grid will ever follow is `not_run`: "Pending" would wait forever.
+ * Display only - no verdict is formed here.
+ */
+export function gateState(gate, run = null) {
+  if (gate?.applicable === false) return "not_applicable";
+  let state = GATE_STATUSES.has(gate?.status) ? gate.status : null;
+  if (!state) {
+    state = gate?.passed === true ? "passed" : gate?.passed === false ? "failed" : "pending";
+    if (state === "failed" && run && !run.verdict && blank(gate?.value) && awaitsGrid(gate?.name, run)) state = "pending";
+  }
+  return state === "pending" && run && notJudged(run) ? "not_run" : state;
+}
+
+function gateNote(gate, state, run) {
+  if (state === "not_run") {
+    if (run?.mode === "walk_forward" && WALK_FORWARD_SKIPS.has(gate?.name)) return "Not computed by a walk-forward run.";
+    return run?.sensitivity_status === "failed"
+      ? "The sensitivity grid failed, so this gate was never computed."
+      : "No sensitivity grid follows this run, so this gate is not computed.";
+  }
+  if (gate?.note) return String(gate.note);
+  if (state !== "pending") return "—";
+  return gate?.name === "dsr" ? "Waits for the trial-Sharpe variance from the sensitivity grid." : "Waits for the sensitivity grid.";
+}
+
+/** The `gate_results` table: name, value, threshold, result, note; `run` labels gates still waiting (R133). */
+export function gateTable(gates, run = null) {
   if (!Array.isArray(gates) || !gates.length) return emptyState("No gate results yet.");
   const wrap = el("div", "admin-table-wrap");
   const table = el("table", "admin-table quant-gates");
@@ -153,8 +199,10 @@ export function gateTable(gates) {
     }
     const result = el("td");
     result.dataset.label = "Result";
-    result.appendChild(passBadge(gate?.passed, gate?.applicable));
-    const note = el("td", "quant-note", gate?.note ? String(gate.note) : "—");
+    const state = gateState(gate, run);
+    tr.dataset.state = state;
+    result.appendChild(gateBadge(state));
+    const note = el("td", "quant-note", gateNote(gate, state, run));
     note.dataset.label = "Note";
     tr.append(result, note);
     body.appendChild(tr);
@@ -360,7 +408,7 @@ export function renderReport(run, { catalog = null } = {}) {
   root.appendChild(metrics.node);
 
   const gates = card({ title: "Validation gates", iconName: "circle-check" });
-  gates.body.appendChild(gateTable(run?.gate_results));
+  gates.body.appendChild(gateTable(run?.gate_results, run));
   root.appendChild(gates.node);
 
   root.appendChild(seriesSection(run?.weekly_series));

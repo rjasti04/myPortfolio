@@ -785,7 +785,7 @@ def test_protocol_fills_every_gate_input():
         if name in pending or name in ("subsamples", "factor_alpha_t", "ic_t"):
             continue
         assert all(metrics.has_path(d, k) for k in keys), name
-    assert {g["name"] for g in out.gate_results if g["applicable"] and not g["passed"]} >= pending
+    assert {g["name"] for g in out.gate_results if g["status"] == "pending"} == pending  # R133
     grid = protocol.run_sensitivity(panel, config, diagnostics=d, preregistration=pre, settings=SMALL)
     assert set(grid.diagnostics) >= {"sensitivity", "pbo"} and grid.pbo["n_configs"] == grid.grid["n_configs"]
     assert grid.verdict in gates.VALIDATION_VERDICTS
@@ -793,6 +793,66 @@ def test_protocol_fills_every_gate_input():
                              grid.pbo["pbo"])
     assert grid.verdict == expected
     json.dumps(grid.grid, allow_nan=False)
+
+
+def test_provisional_gates_are_pending():
+    """R133: before the grid, the gates whose input only the grid makes - and the DSR while its
+    variance waits for it - are `pending` with no value and `passed` None; a walk-forward run's
+    skipped robustness and placebo gates too. A pending gate is no failure, and no verdict is
+    formed while one is pending."""
+    panel = _trend_panel(n=1100)
+    config = DeploymentConfig(name="t2", template="sma_timing", members=("A", "B", "C"), start=259)
+    pre = prereg.Preregistration(**PREREG)
+
+    def table(trials, *, full=True):
+        out = protocol.run_backtest(panel, config, preregistration=pre, settings=SMALL, full=full,
+                                    family_trials=trials)
+        return {g["name"]: g for g in out.gate_results}
+
+    known = table(protocol.FamilyTrials(n_trials=4, trial_sharpe_variance=0.2))
+    assert {n for n, g in known.items() if g["status"] == "pending"} == set(gates.GRID_GATES)
+    for name in gates.GRID_GATES:
+        g = known[name]
+        assert g["passed"] is None and g["value"] is None and g["applicable"]
+        assert g["note"] == "waits for the sensitivity grid" and g["threshold"] is not None
+    assert known["dsr"]["status"] in ("passed", "failed") and isinstance(known["dsr"]["passed"], bool)
+    assert {g["status"] for g in known.values()} <= set(gates.GATE_STATUSES)
+    assert all(g["status"] == "not_applicable" for g in known.values() if not g["applicable"])
+
+    waiting = table(protocol.FamilyTrials(n_trials=3))  # N > 1, no variance yet: the grid gives it
+    assert waiting["dsr"]["status"] == "pending"
+    assert waiting["dsr"]["note"] == "waits for the trial-Sharpe variance from the sensitivity grid"
+    assert table(protocol.FamilyTrials(n_trials=1))["dsr"]["status"] != "pending"  # nothing to deflate
+
+    walk = table(protocol.FamilyTrials(n_trials=4, trial_sharpe_variance=0.2), full=False)
+    skipped = {n for n in gates.WALK_FORWARD_SKIPS if walk[n]["applicable"]}
+    assert skipped and all(walk[n]["status"] == "pending" for n in skipped)
+    assert {"leave_one_out", "placebos"} <= skipped  # trend: subsamples is a factor gate
+
+    results = gates.evaluate({}, gates.GateThresholds(max_drawdown_limit=0.2), family="trend",
+                             pending=gates.GRID_GATES)
+    assert not {g.name for g in gates.failures(results)} & gates.GRID_GATES
+    with pytest.raises(ValueError, match="pending"):
+        gates.verdict(results, None)
+    with pytest.raises(ValueError, match="unknown gates"):
+        gates.evaluate({}, family="trend", pending={"no_such_gate"})
+
+
+def test_final_gates_unchanged():
+    """R133: the grid's final table names nothing pending - a missing value still fails, as it
+    always has - and the verdict is the same rule over the same results."""
+    thresholds = gates.GateThresholds(max_drawdown_limit=0.25)
+    diag = _passing_diagnostics()
+    for name in ("pbo", "sensitivity"):
+        diag.pop(name, None)
+    final = gates.evaluate(diag, thresholds, family="trend")
+    assert not [g for g in final if g.status == "pending"]
+    missing = {g.name for g in gates.failures(final)}
+    assert missing == set(gates.GRID_GATES)  # absent inputs fail the final table
+    assert all(g.passed is False and g.status == "failed" for g in final if g.name in missing)
+    assert gates.verdict(final, None) == "rejected"
+    passing = gates.evaluate(_passing_diagnostics(), thresholds, family="trend")
+    assert gates.verdict(passing, 0.1) == "validated" and all(g.status == "passed" for g in passing if g.applicable)
 
 
 # --- R37: pre-registration -------------------------------------------------------------------------------------
@@ -1190,7 +1250,8 @@ def test_trial_variance_includes_the_run():
     unknown, gate = run(protocol.FamilyTrials(n_trials=3))
     assert unknown["trials"]["variance_source"] is None and unknown["trials"]["trial_sharpe_variance"] is None
     assert unknown["significance"]["dsr"] is None and unknown["significance"]["expected_max_sharpe"] is None
-    assert gate["dsr"]["applicable"] and not gate["dsr"]["passed"]  # a missing value fails its gate
+    # Unknown until the grid supplies the variance: pending, not failed (R133); the final table fails it.
+    assert gate["dsr"]["status"] == "pending" and gate["dsr"]["passed"] is None
 
     single, _ = run(protocol.FamilyTrials(n_trials=1))
     assert single["significance"]["dsr"] == single["significance"]["psr_zero"]  # nothing to deflate

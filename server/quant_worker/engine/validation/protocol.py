@@ -15,9 +15,11 @@ Pure computation (no I/O); `engine/research.py` wraps it in jobs.
    placebos (`placebos.py`, R33) - the last two skipped with `full=False`
    (the `walk_forward` job mode);
 4. `gates.evaluate` with the thresholds of the version's pre-registration
-   (R37): the sensitivity and PBO gates fail here because their inputs do
-   not exist yet - the stored gate results are provisional and the verdict is
-   left for the grid.
+   (R37): the sensitivity and PBO gates - and the DSR while its variance
+   waits for the grid - are `pending` here because their inputs do not exist
+   yet (`provisional_pending`, R133), as are the robustness and placebo gates
+   of a walk-forward run, which never computes them. The stored gate results
+   are provisional and the verdict is left for the grid.
 
 **The grid** - the sensitivity job's half, in resumable pieces: `grid_plan`
 (`sensitivity.build_grid` around the version's parameters), `run_point` (one
@@ -309,11 +311,26 @@ def run_backtest(panel: Panel, config: DeploymentConfig, *, template: Optional[s
     diag["thresholds"] = dataclasses.asdict(thresholds)
     diag["review"] = [g.as_dict() for g in gates.review_checks(diag, thresholds)]
     diag = metrics.jsonable(diag)
-    gate_results = metrics.jsonable([g.as_dict() for g in gates.evaluate(diag, thresholds, family=family)])
+    waiting = provisional_pending(diag, full=full)
+    gate_results = metrics.jsonable([g.as_dict() for g in gates.evaluate(diag, thresholds, family=family,
+                                                                         pending=waiting)])
     hash_ = config_hash or result.config_hash
     return ProtocolResult(result=result, diagnostics=diag, metrics=summary_metrics(result, diag, hash_),
                           weekly_series=weekly_series(result), gate_results=gate_results, thresholds=thresholds,
                           family=family)
+
+
+def provisional_pending(diagnostics: Mapping[str, Any], *, full: bool) -> frozenset[str]:
+    """The gates the backtest's provisional table names `pending` (R133): the grid's own, the
+    DSR when the family left its variance unknown over N > 1 trials (the grid supplies it,
+    `grid_deflation`), and without `full` the gates whose sections a walk-forward run skips."""
+    waiting = set(gates.GRID_GATES)
+    trials = diagnostics.get("trials") or {}
+    if int(trials.get("n_trials") or 1) > 1 and trials.get("trial_sharpe_variance") is None:
+        waiting.add("dsr")
+    if not full:
+        waiting |= gates.WALK_FORWARD_SKIPS
+    return frozenset(waiting)
 
 
 def own_sharpe(result: SimResult, cash: np.ndarray) -> float:

@@ -175,6 +175,20 @@ export function passBadge(passed, applicable = true) {
   return badge("Pending", "muted", "circle-notch");
 }
 
+/* A gate's state (`GateResult.status`, R133); "Not run" is a pending gate no grid will ever fill. */
+const GATE_STATE = {
+  passed: ["Passed", "ok", "circle-check"],
+  failed: ["Failed", "danger", "times-circle"],
+  pending: ["Pending", "muted", "circle-notch"],
+  not_run: ["Not run", "muted", "circle-info"],
+  not_applicable: ["Not applicable", "muted", "circle-info"],
+};
+
+export function gateBadge(state) {
+  const [text, tone, glyph] = GATE_STATE[state] || GATE_STATE.pending;
+  return badge(text, tone, glyph);
+}
+
 export function hindsightBadge() {
   const node = badge("Hindsight-selected", "warn", "eye");
   node.title = "A custom ticker list chosen with knowledge of the past: its backtest flatters it.";
