@@ -234,6 +234,265 @@ async def test_custom_list_label(async_client, monkeypatch):
     assert detail["latest_backtest"]["hindsight_selected"] is True
 
 
+# --- R136, R137: the Universe step's check, and a preset without its refused tickers -----------
+
+MULTI = presets.PRESETS["multi_asset_20"]
+# The owner's multi-asset list (item 9): the preset without RWX, in the preset's order.
+NINETEEN = ["SPY", "IWM", "EFA", "EEM", "EWJ", "VNQ", "TLT", "IEF", "SHY", "LQD", "HYG", "TIP", "EMB", "BWX", "GLD",
+            "SLV", "DBC", "USO", "UUP"]
+
+
+async def _multi_world(ctx, **overrides) -> None:
+    """Every member of multi_asset_20 seeded clean, but RWX below the liquidity floor, plus any
+    member given its own seed kwargs."""
+    seeds = {"RWX": {**GOOD, "mdv": 1e6}, **overrides}
+    for ticker in MULTI.tickers:
+        await seed_instrument(ctx.snapshot_id, ticker, **seeds.get(ticker, GOOD))
+
+
+async def _check(ctx, template: str, universe: dict, expect: int = 200) -> dict:
+    response = await ctx.client.post(f"{BASE}/universe/check", json={"template": template, "universe": universe},
+                                     headers=ctx.headers)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_universe_check_orders_refusals_first(async_client, monkeypatch):
+    """R136: refusals and warnings apart, each with its code and rule family; Create's 422 lists
+    the same issues blocking-first, and splits them the same way."""
+    ctx = await setup(async_client, monkeypatch, funds=())
+    await seed_instrument(ctx.snapshot_id, "SPY", **GOOD)
+    await seed_instrument(ctx.snapshot_id, "TLT")  # never checked at the broker: a warning
+    await seed_instrument(ctx.snapshot_id, "RWX", **{**GOOD, "mdv": 1e6})
+    symbols = ["TLT", "SPY", "RWX", "NOPE"]
+    body = await _check(ctx, "sma_timing", {"kind": "custom", "tickers": symbols})
+    assert body["valid"] is False and body["kind"] == "custom" and body["hindsight_selected"] is True
+    assert body["reference_as_of"] == "2026-11-27" and body["derivable"] is None
+    assert [(i["ticker"], i["code"], i["rule"]) for i in body["refusals"]] == [
+        ("RWX", "etf_illiquid", "liquidity"), ("NOPE", "unknown_ticker", "reference")]
+    assert [(i["ticker"], i["code"], i["rule"]) for i in body["warnings"]] == [("TLT", "alpaca_unchecked", "broker")]
+    assert {i["level"] for i in body["refusals"]} == {"refuse"} and {i["level"] for i in body["warnings"]} == {"warn"}
+
+    detail = (await create(ctx, tickers=symbols, expect=422))["detail"]
+    assert detail["code"] == "ticker_validation_failed"
+    assert [i["level"] for i in detail["issues"]] == ["refuse", "refuse", "warn"]
+    assert detail["refusals"] == body["refusals"] and detail["warnings"] == body["warnings"]
+    clean = await _check(ctx, "sma_timing", {"kind": "custom", "tickers": ["SPY", "TLT"]})
+    assert clean["valid"] is True and clean["refusals"] == [] and clean["warnings"] == body["warnings"]
+
+
+@pytest.mark.asyncio
+async def test_preset_checked_against_instruments(async_client, monkeypatch):
+    """R136: a frozen preset is checked against the reference like any list, at the Universe
+    step, without editing it. Refused over RWX only, the rest passing: `derivable` is the
+    owner's nineteen funds, with RWX dropped by the liquidity rule and its figures then."""
+    ctx = await setup(async_client, monkeypatch, funds=())
+    await _multi_world(ctx, SHY={})  # SHY not yet checked at the broker: a warning, not a refusal
+    for template in ("trend_ensemble", "sma_timing", "momentum_rotation"):
+        body = await _check(ctx, template, {"kind": "preset", "preset": "multi_asset_20"})
+        assert body["valid"] is False and body["kind"] == "preset" and body["preset"] == "multi_asset_20"
+        assert body["hindsight_selected"] is False and body["tickers"] == list(MULTI.tickers)
+        assert [(i["ticker"], i["code"], i["rule"]) for i in body["refusals"]] == [("RWX", "etf_illiquid", "liquidity")]
+        assert [(i["ticker"], i["code"]) for i in body["warnings"]] == [("SHY", "alpaca_unchecked")]
+        derivable = body["derivable"]
+        assert derivable["preset"] == "multi_asset_20" and derivable["preset_created"] == "2026-11-30"
+        assert derivable["drop"] == ["RWX"] and derivable["tickers"] == NINETEEN
+        assert derivable["asset_classes"] == {t: MULTI.asset_classes[t] for t in NINETEEN}
+        assert derivable["dropped"] == [{
+            "ticker": "RWX", "code": "etf_illiquid", "rule": "liquidity",
+            "message": "a fund whose 63-session median dollar volume is below $5M or unknown",
+            "median_dollar_volume": 1e6, "sessions": 2000}]
+        assert [(i["ticker"], i["code"]) for i in derivable["warnings"]] == [("SHY", "alpaca_unchecked")]
+    # Create still refuses the preset itself: nothing passes silently.
+    refused = await create(ctx, template="trend_ensemble", universe={"kind": "preset", "preset": "multi_asset_20"},
+                           expect=422)
+    assert [i["ticker"] for i in refused["detail"]["refusals"]] == ["RWX"]
+
+    await seed_funds(ctx.snapshot_id, presets.PRESETS["sector_spdrs_11"].tickers)
+    sectors = await _check(ctx, "sma_timing", {"kind": "preset", "preset": "sector_spdrs_11"})
+    assert sectors["valid"] is True and sectors["refusals"] == [] and sectors["derivable"] is None
+    rule = await _check(ctx, "multi_factor", {"kind": "preset", "preset": "us_stocks_rule"})
+    assert (rule["valid"], rule["tickers"], rule["hindsight_selected"]) == (True, [], False)
+    wrong = await _check(ctx, "multi_factor", {"kind": "preset", "preset": "sector_spdrs_11"}, expect=422)
+    assert wrong["detail"] == "preset_not_for_template"
+
+
+@pytest.mark.asyncio
+async def test_derive_drops_only_refused_tickers(async_client, monkeypatch):
+    """R137: "Use this preset without the refused tickers" stores a custom list of the rest,
+    labelled hindsight-selected, and the version records the preset, its date, and each ticker
+    dropped with the rule that dropped it. Provenance is outside the config hash, survives a
+    params-only edit, and goes when the universe is replaced."""
+    ctx = await setup(async_client, monkeypatch, funds=())
+    await _multi_world(ctx)
+    derived = {"kind": "derived", "preset": "multi_asset_20", "drop": ["rwx"]}
+    checked = await _check(ctx, "trend_ensemble", derived)
+    assert (checked["valid"], checked["kind"], checked["hindsight_selected"]) == (True, "derived", True)
+    assert checked["tickers"] == NINETEEN and checked["refusals"] == []
+
+    created = await create(ctx, "multi", template="trend_ensemble", universe=derived)
+    version = created["current_version"]
+    assert version["tickers"] == NINETEEN and version["hindsight_selected"] is True
+    assert version["universe"] == {"preset": None, "asset_classes": {t: MULTI.asset_classes[t] for t in NINETEEN}}
+    assert (created["universe_kind"], created["universe_preset"]) == ("custom", None)
+    provenance = {
+        "source": "preset_without_refused_tickers", "preset": "multi_asset_20", "preset_created": "2026-11-30",
+        "dropped": [{"ticker": "RWX", "code": "etf_illiquid", "rule": "liquidity",
+                     "message": "a fund whose 63-session median dollar volume is below $5M or unknown",
+                     "median_dollar_volume": 1e6, "sessions": 2000}],
+        "reference_as_of": "2026-11-27"}
+    assert version["universe_provenance"] == provenance
+    assert (await version_row(version["id"])).universe_provenance == provenance
+    # The same nineteen typed by hand are the same configuration: provenance is not hashed.
+    typed = await async_client.post(f"{BASE}/deployments/preview", json={
+        "name": "typed", "template": "trend_ensemble", "params": {},
+        "universe": {"kind": "custom", "tickers": NINETEEN}}, headers=ctx.headers)
+    assert typed.status_code == 200, typed.text
+    assert typed.json()["config_hash"] == version["config_hash"]
+    assert [d["name"] for d in typed.json()["duplicates"]] == ["multi"]
+
+    edited = await async_client.patch(f"{BASE}/deployments/{created['id']}", json={"params": {"vol_target": 0.12}},
+                                      headers=ctx.headers)
+    assert edited.status_code == 200, edited.text
+    second = edited.json()["current_version"]
+    assert second["version"] == 2 and second["universe_provenance"] == provenance
+    assert second["hindsight_selected"] is True
+    replaced = await async_client.patch(f"{BASE}/deployments/{created['id']}", json={
+        "universe": {"kind": "custom", "tickers": ["SPY", "TLT"]}}, headers=ctx.headers)
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["current_version"]["universe_provenance"] is None
+    plain = await create(ctx, template="trend_ensemble", universe={"kind": "custom", "tickers": ["SPY", "TLT"]})
+    assert plain["current_version"]["universe_provenance"] is None
+
+
+@pytest.mark.asyncio
+async def test_derive_refuses_when_another_ticker_fails(async_client, monkeypatch):
+    """R137: `drop` must name exactly the tickers refused now - a second failing fund is never
+    dropped behind the owner's back - and a derivation is offered only when the rest passes."""
+    ctx = await setup(async_client, monkeypatch, funds=())
+    await _multi_world(ctx, USO={"tradable": False})
+    body = await _check(ctx, "trend_ensemble", {"kind": "preset", "preset": "multi_asset_20"})
+    assert [(i["ticker"], i["rule"]) for i in body["refusals"]] == [("RWX", "liquidity"), ("USO", "broker")]
+    assert body["derivable"]["drop"] == ["RWX", "USO"]
+    stale = {"kind": "derived", "preset": "multi_asset_20", "drop": ["RWX"]}
+    for attempt in (
+        await _check(ctx, "trend_ensemble", stale, expect=422),
+        await create(ctx, template="trend_ensemble", universe=stale, expect=422),
+    ):
+        assert attempt["detail"] == "universe_drop_stale"
+    too_many = {"kind": "derived", "preset": "multi_asset_20", "drop": ["RWX", "USO", "SPY"]}
+    assert (await create(ctx, template="trend_ensemble", universe=too_many, expect=422))["detail"] == \
+        "universe_drop_stale"
+    both = await create(ctx, template="trend_ensemble",
+                        universe={"kind": "derived", "preset": "multi_asset_20", "drop": ["USO", "RWX"]})
+    assert len(both["current_version"]["tickers"]) == 18
+    assert [d["ticker"] for d in both["current_version"]["universe_provenance"]["dropped"]] == ["RWX", "USO"]
+
+
+@pytest.mark.asyncio
+async def test_derive_is_offered_only_when_it_helps(async_client, monkeypatch):
+    """R137: nothing to drop is 422 `preset_not_refused` (use the preset); a remainder that is
+    itself refused is no offer, and Create says why with the remainder's issues."""
+    ctx = await setup(async_client, monkeypatch, funds=())
+    sectors = presets.PRESETS["sector_spdrs_11"].tickers
+    await seed_funds(ctx.snapshot_id, sectors)
+    passing = {"kind": "derived", "preset": "sector_spdrs_11", "drop": ["XLK"]}
+    assert (await create(ctx, universe=passing, expect=422))["detail"] == "preset_not_refused"
+    rule = {"kind": "derived", "preset": "us_stocks_rule", "drop": ["SPY"]}
+    assert (await create(ctx, template="multi_factor", universe=rule, expect=422))["detail"] == "preset_not_refused"
+
+    # momentum_rotation needs four: with eight of eleven sectors illiquid, three are left.
+    await reset_quant()
+    ctx = await setup(async_client, monkeypatch, funds=())
+    for ticker in sectors:
+        await seed_instrument(ctx.snapshot_id, ticker, **(GOOD if ticker in sectors[:3] else {**GOOD, "mdv": 1e6}))
+    body = await _check(ctx, "momentum_rotation", {"kind": "preset", "preset": "sector_spdrs_11"})
+    assert len(body["refusals"]) == 8 and body["derivable"] is None
+    short = await create(ctx, template="momentum_rotation", universe={
+        "kind": "derived", "preset": "sector_spdrs_11", "drop": list(sectors[3:])}, expect=422)
+    assert short["detail"]["code"] == "ticker_validation_failed"
+    assert [i["code"] for i in short["detail"]["refusals"]] == ["list_too_short"]
+
+
+@pytest.mark.asyncio
+async def test_preset_check_cli_reports_without_editing(async_client, monkeypatch):
+    """R136 at freeze time: the read-only CLI judges each list preset against every template it
+    fits, with each rule family's status, and the owner's typed list the same way. The frozen
+    presets are untouched."""
+    from server.services.quant import preset_check
+
+    ctx = await setup(async_client, monkeypatch, funds=())
+    await _multi_world(ctx, SHY={})
+    await seed_funds(ctx.snapshot_id, presets.PRESETS["sector_spdrs_11"].tickers)
+    async with db_session() as db:
+        lines = await preset_check.check(db)
+        typed = await preset_check.check(db, template="trend_ensemble", tickers=NINETEEN)
+    assert [(line["preset"], line["template"], line["valid"]) for line in lines] == [
+        ("multi_asset_20", "trend_ensemble", False), ("multi_asset_20", "sma_timing", False),
+        ("multi_asset_20", "momentum_rotation", False), ("sector_spdrs_11", "trend_ensemble", True),
+        ("sector_spdrs_11", "sma_timing", True), ("sector_spdrs_11", "momentum_rotation", True)]
+    multi = lines[0]
+    assert multi["refusals"] == [{"ticker": "RWX", "code": "etf_illiquid", "rule": "liquidity"}]
+    assert multi["rules"]["liquidity"] == "refused" and multi["rules"]["broker"] == "warned"
+    assert multi["derivable"]["drop"] == ["RWX"] and multi["derivable"]["tickers"] == NINETEEN
+    assert multi["derivable"]["rules"] == {**dict.fromkeys(multi["rules"], "passed"), "broker": "warned"}
+    assert lines[3]["rules"] == dict.fromkeys(multi["rules"], "passed")
+    [line] = typed
+    assert (line["preset"], line["valid"], line["tickers"], line["refusals"]) == (None, True, 19, [])
+    assert line["rules"]["liquidity"] == "passed" and line["warnings"] == [
+        {"ticker": "SHY", "code": "alpaca_unchecked", "rule": "broker"}]
+    assert _preset_digest() == PRESET_DIGEST
+
+
+def test_preset_check_cli_exit_codes(monkeypatch, capsys):
+    from contextlib import asynccontextmanager
+
+    from server.services.quant import preset_check
+
+    answers = []
+
+    async def fake_check(db, *, preset_keys=None, template=None, tickers=None):
+        answers.append((preset_keys, template, tickers))
+        return [{"preset": "multi_asset_20", "template": "sma_timing", "valid": valid}]
+
+    @asynccontextmanager
+    async def factory():
+        yield object()
+
+    monkeypatch.setattr(preset_check, "check", fake_check)
+    valid = False
+    assert preset_check.main(["--preset", "multi_asset_20", "--template", "sma_timing"], factory) == 1
+    assert json.loads(capsys.readouterr().out)["valid"] is False
+    valid = True
+    assert preset_check.main(["--tickers", "spy, tlt,,", "--template", "sma_timing"], factory) == 0
+    assert answers == [(["multi_asset_20"], "sma_timing", None), (None, "sma_timing", ["spy", "tlt"])]
+    for argv in (["--tickers", "SPY", "--preset", "multi_asset_20"], ["--tickers", " , "],
+                 ["--tickers", "SPY", "--template", "conservative_formula"], ["--preset", "us_stocks_rule"]):
+        with pytest.raises(SystemExit) as exc:
+            preset_check.main(argv, factory)
+        assert exc.value.code == 2
+    monkeypatch.undo()
+
+    async def bad_ticker(db, **_):
+        from server.schemas.quant import UniverseCheckIn
+
+        UniverseCheckIn(template="sma_timing", universe={"kind": "custom", "tickers": ["NOT A TICKER"]})
+
+    monkeypatch.setattr(preset_check, "check", bad_ticker)
+    assert preset_check.main(["--tickers", "NOT A TICKER"], factory) == 2
+    assert "invalid_tickers" in capsys.readouterr().err
+
+
+def test_every_ticker_code_has_a_rule_family():
+    from typing import get_args
+
+    from server.schemas.quant import TickerIssueCode, TickerRule
+
+    assert set(tickers.RULES) == set(get_args(TickerIssueCode))
+    assert set(tickers.RULES.values()) == set(get_args(TickerRule))
+
+
 # --- R48 ----------------------------------------------------------------------------------------
 
 

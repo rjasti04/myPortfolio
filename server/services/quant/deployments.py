@@ -30,8 +30,9 @@ worker advances it), and `stop` (`{"immediate": bool}`) at `/stop`. Every
 other key is the worker's, and both sides merge rather than replace.
 """
 
-from datetime import datetime
-from typing import Any, Optional
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any, Iterable, Optional
 
 from fastapi import HTTPException, Request
 from pydantic import ValidationError
@@ -58,12 +59,17 @@ from server.schemas.quant import (
     DeploymentPreviewOut,
     DeploymentsOut,
     DeploymentSummary,
+    DerivableOut,
+    DerivedUniverse,
+    DroppedTicker,
     DuplicateOut,
     PauseIn,
     RampOut,
     Readiness,
     StopIn,
     TickerIssue,
+    UniverseCheckIn,
+    UniverseCheckOut,
     VersionOut,
 )
 from server.services.quant import common, limits, presets, research, tickers
@@ -87,26 +93,120 @@ MAX_DUPLICATES = 20  # named in a warning; more would not change what it says
 
 class Resolved:
     """A universe as stored: the version's tickers, universe value and hindsight flag, plus the
-    deployment's universe kind and preset key, and the warnings validation raised."""
+    deployment's universe kind and preset key, the warnings validation raised, and where a
+    derived list came from (R137; None otherwise)."""
 
     def __init__(self, *, tickers: list[str], universe: dict, hindsight: bool, kind: str,
-                 preset: Optional[str], warnings: list[TickerIssue]):
+                 preset: Optional[str], warnings: list[TickerIssue], provenance: Optional[dict] = None):
         self.tickers, self.universe, self.hindsight = tickers, universe, hindsight
         self.kind, self.preset, self.warnings = kind, preset, warnings
+        self.provenance = provenance
 
 
-def _ticker_refusal(issues: list[TickerIssue]) -> HTTPException:
+def _ticker_refusal(issues: Iterable[TickerIssue]) -> HTTPException:
+    """422 `ticker_validation_failed`: `issues` blocking refusals first (R136), and the same
+    issues split into `refusals` and `warnings`."""
+    ordered = tickers.blocking_first(issues)
     return HTTPException(status_code=422, detail={
-        "code": common.TICKER_VALIDATION_FAILED, "issues": [i.model_dump() for i in issues]})
+        "code": common.TICKER_VALIDATION_FAILED,
+        "issues": [i.model_dump() for i in ordered],
+        "refusals": [i.model_dump() for i in ordered if i.level == "refuse"],
+        "warnings": [i.model_dump() for i in ordered if i.level != "refuse"],
+    })
+
+
+def _preset_for(template: str, key: str) -> presets.Preset:
+    preset = presets.get(key)
+    if preset is None or not preset.fits(template):
+        raise unprocessable(common.PRESET_NOT_FOR_TEMPLATE)
+    return preset
+
+
+DERIVED_SOURCE = "preset_without_refused_tickers"
+
+
+@dataclass
+class Derivation:
+    """A list preset without the tickers it is refused over (R137). `remaining` is the rest
+    validated as Create validates a custom list; `ok` when it passes."""
+
+    preset: presets.Preset
+    drop: list[str]  # in the preset's order
+    dropped: list[DroppedTicker]  # one per refusal, so a ticker refused twice shows both rules
+    remaining: tickers.Validation
+
+    @property
+    def ok(self) -> bool:
+        return self.remaining.valid
+
+    def out(self) -> DerivableOut:
+        return DerivableOut(preset=self.preset.key, preset_created=self.preset.created, drop=self.drop,
+                            tickers=self.remaining.tickers, asset_classes=self.remaining.asset_classes,
+                            dropped=self.dropped, warnings=self.remaining.warnings)
+
+    def provenance(self, reference_as_of: Optional[date]) -> dict:
+        """What the version records: the audit trail's "the liquidity rule removed RWX"."""
+        return {
+            "source": DERIVED_SOURCE, "preset": self.preset.key, "preset_created": self.preset.created.isoformat(),
+            "dropped": [d.model_dump(mode="json") for d in self.dropped],
+            "reference_as_of": None if reference_as_of is None else reference_as_of.isoformat(),
+        }
+
+
+async def derive(db: AsyncSession, template: str, preset: presets.Preset,
+                 full: tickers.Validation) -> Optional[Derivation]:
+    """The preset without every ticker it is refused over, the rest re-validated with the
+    preset's own asset classes. None when there is nothing to drop or a refusal is about the
+    list rather than a ticker; dropping tickers cannot cure that."""
+    refusals = full.refusals
+    if not refusals or any(i.ticker is None for i in refusals):
+        return None
+    refused = {i.ticker for i in refusals}
+    rest = [t for t in preset.tickers if t not in refused]
+    remaining = await tickers.validate(db, template, rest, {t: preset.asset_classes[t] for t in rest})
+    dropped = []
+    for i in refusals:
+        instrument = full.instruments.get(i.ticker)
+        volume = None if instrument is None else instrument.median_dollar_volume
+        dropped.append(DroppedTicker(
+            ticker=i.ticker, code=i.code, rule=i.rule, message=i.message,
+            median_dollar_volume=None if volume is None else float(volume),
+            sessions=None if instrument is None else int(instrument.sessions or 0)))
+    return Derivation(preset=preset, drop=[t for t in preset.tickers if t in refused], dropped=dropped,
+                      remaining=remaining)
+
+
+async def _resolve_derived(db: AsyncSession, template: str, universe: DerivedUniverse) -> Resolved:
+    """R137: re-derived here, never taken from the client. 422 `preset_not_refused` for a preset
+    that passes as it is (or the rule preset), `universe_drop_stale` when `drop` is not exactly
+    the set refused now, and `ticker_validation_failed` when dropping is not enough."""
+    preset = _preset_for(template, universe.preset)
+    if preset.kind == "rule":
+        raise unprocessable(common.PRESET_NOT_REFUSED)
+    full = await tickers.validate(db, template, list(preset.tickers), dict(preset.asset_classes))
+    if full.valid:
+        raise unprocessable(common.PRESET_NOT_REFUSED)
+    derivation = await derive(db, template, preset, full)
+    if derivation is None:
+        raise _ticker_refusal(full.issues)
+    if {tickers.normalise(t) for t in universe.drop} != set(derivation.drop):
+        raise unprocessable(common.UNIVERSE_DROP_STALE)
+    if not derivation.ok:
+        raise _ticker_refusal(derivation.remaining.issues)
+    remaining = derivation.remaining
+    return Resolved(tickers=remaining.tickers, universe={"preset": None, "asset_classes": remaining.asset_classes},
+                    hindsight=True, kind="custom", preset=None, warnings=remaining.warnings,
+                    provenance=derivation.provenance(await tickers.reference_as_of(db)))
 
 
 async def resolve_universe(db: AsyncSession, template: str, universe) -> Resolved:
-    """The contract's Universes paragraph: a preset list, the rule preset, or a custom list
-    (labelled `hindsight_selected`). Lists are validated against every §8 rule."""
+    """The contract's Universes paragraph: a preset list, the rule preset, a custom list
+    (labelled `hindsight_selected`), or a list preset without its refused tickers (stored as a
+    custom list, labelled the same, R137). Lists are validated against every §8 rule."""
+    if universe.kind == "derived":
+        return await _resolve_derived(db, template, universe)
     if universe.kind == "preset":
-        preset = presets.get(universe.preset)
-        if preset is None or not preset.fits(template):
-            raise unprocessable(common.PRESET_NOT_FOR_TEMPLATE)
+        preset = _preset_for(template, universe.preset)
         if preset.kind == "rule":
             return Resolved(tickers=[], universe=preset.universe(), hindsight=False, kind="preset",
                             preset=preset.key, warnings=[])
@@ -120,6 +220,36 @@ async def resolve_universe(db: AsyncSession, template: str, universe) -> Resolve
         raise _ticker_refusal(result.issues)
     return Resolved(tickers=result.tickers, universe={"preset": None, "asset_classes": result.asset_classes},
                     hindsight=True, kind="custom", preset=None, warnings=result.warnings)
+
+
+async def check_universe(db: AsyncSession, data: UniverseCheckIn) -> UniverseCheckOut:
+    """`POST /quant/universe/check` (R136): the universe judged as Create would judge it,
+    blocking refusals first and warnings apart, and - for a list preset refused over named
+    tickers only, whose rest passes - what "use it without them" would create. Writes nothing.
+    A derived universe answers as Create would: valid, or the same 422."""
+    as_of = await tickers.reference_as_of(db)
+    universe = data.universe
+    if universe.kind == "derived":
+        resolved = await _resolve_derived(db, data.template, universe)
+        return UniverseCheckOut(valid=True, kind="derived", preset=universe.preset, hindsight_selected=True,
+                                tickers=resolved.tickers, asset_classes=resolved.universe["asset_classes"],
+                                refusals=[], warnings=resolved.warnings, reference_as_of=as_of)
+    if universe.kind == "preset":
+        preset = _preset_for(data.template, universe.preset)
+        if preset.kind == "rule":
+            return UniverseCheckOut(valid=True, kind="preset", preset=preset.key, hindsight_selected=False,
+                                    tickers=[], asset_classes={}, refusals=[], warnings=[], reference_as_of=as_of)
+        full = await tickers.validate(db, data.template, list(preset.tickers), dict(preset.asset_classes))
+        derivation = None if full.valid else await derive(db, data.template, preset, full)
+        return UniverseCheckOut(
+            valid=full.valid, kind="preset", preset=preset.key, hindsight_selected=False, tickers=full.tickers,
+            asset_classes=full.asset_classes, refusals=full.refusals, warnings=full.warnings,
+            derivable=derivation.out() if derivation is not None and derivation.ok else None,
+            reference_as_of=as_of)
+    full = await tickers.validate(db, data.template, universe.tickers, universe.asset_classes)
+    return UniverseCheckOut(valid=full.valid, kind="custom", preset=None, hindsight_selected=True,
+                            tickers=full.tickers, asset_classes=full.asset_classes, refusals=full.refusals,
+                            warnings=full.warnings, reference_as_of=as_of)
 
 
 def validated_params(template: str, values, universe_tickers: list[str], loc: tuple = ("body", "params")) -> dict:
@@ -165,6 +295,7 @@ def version_out(template: str, version: QuantDeploymentVersion) -> VersionOut:
         config_hash=version.config_hash, offline_trials=int(version.offline_trials or 0),
         hindsight_selected=bool(version.hindsight_selected), preregistration=version.preregistration,
         preregistered_at=version.preregistered_at, created_at=version.created_at,
+        universe_provenance=version.universe_provenance if isinstance(version.universe_provenance, dict) else None,
     )
 
 
@@ -297,7 +428,8 @@ def _new_version(deployment_id, number: int, template: str, params: dict, resolv
         deployment_id=deployment_id, version=number, params=params, tickers=list(resolved.tickers),
         universe=resolved.universe,
         config_hash=registry.config_hash(template, params, resolved.tickers, resolved.universe),
-        offline_trials=offline, hindsight_selected=resolved.hindsight, created_by=user.id, created_at=utcnow(),
+        offline_trials=offline, hindsight_selected=resolved.hindsight, universe_provenance=resolved.provenance,
+        created_by=user.id, created_at=utcnow(),
     )
 
 
@@ -369,7 +501,7 @@ async def patch(db: AsyncSession, user, deployment_id, data: DeploymentPatch, re
         else:
             resolved = Resolved(tickers=[str(t) for t in (current.tickers or [])], universe=current.universe,
                                 hindsight=bool(current.hindsight_selected), kind=d.universe_kind,
-                                preset=d.universe_preset, warnings=[])
+                                preset=d.universe_preset, warnings=[], provenance=current.universe_provenance)
         values = data.params if data.params is not None else current.params
         params = validated_params(d.template, values, resolved.tickers)
         offline = data.offline_trials if data.offline_trials is not None else int(current.offline_trials or 0)

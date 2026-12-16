@@ -79,6 +79,8 @@ from server.schemas.quant import (
     TickerSearchOut,
     TickerValidateIn,
     TickerValidateOut,
+    UniverseCheckIn,
+    UniverseCheckOut,
 )
 from server.services.hunter import step_up as step_up_service
 from server.services.hunter.step_up import require_step_up
@@ -143,6 +145,15 @@ async def validate_tickers(data: TickerValidateIn, db: AsyncSession = Depends(ge
     result = await tickers.validate(db, data.template, data.tickers, data.asset_classes)
     return TickerValidateOut(valid=result.valid, tickers=[tickers.normalise(t) for t in data.tickers],
                              asset_classes=result.asset_classes, issues=result.issues)
+
+
+@router.post("/universe/check", response_model=UniverseCheckOut)
+async def check_universe(data: UniverseCheckIn, db: AsyncSession = Depends(get_db)):
+    """R136, R137: the wizard's Universe step. The universe judged as Create would judge it -
+    blocking refusals first, warnings apart, machine-readable codes and rule families - and, for
+    a list preset refused over named tickers only, what using it without them would create.
+    Writes nothing."""
+    return await deployments.check_universe(db, data)
 
 
 # --- deployments --------------------------------------------------------------------------------

@@ -30,6 +30,10 @@ NAME_TAKEN = "name_taken"
 DEPLOYMENT_STOPPED = "deployment_stopped"
 PRESET_NOT_FOR_TEMPLATE = "preset_not_for_template"
 TICKER_VALIDATION_FAILED = "ticker_validation_failed"
+# R137: a derived universe's `drop` no longer names exactly the tickers the preset is refused
+# over, or the preset is not refused at all (use it as it is).
+UNIVERSE_DROP_STALE = "universe_drop_stale"
+PRESET_NOT_REFUSED = "preset_not_refused"
 PREREGISTRATION_LOCKED = "preregistration_locked"
 PREREGISTRATION_MISSING = "preregistration_missing"
 INVALID_STATUS = "invalid_status"

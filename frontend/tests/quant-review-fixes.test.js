@@ -970,3 +970,148 @@ describe('Quant console fixes: one stage, one running version, verdicts that res
     assert.equal(dom$.notJudgedNote('pending', 'anything'), null);
   });
 });
+
+describe('Quant console fixes: the Universe step checks a preset, and offers it without its refused tickers (R136, R137)', () => {
+  const NINETEEN = ['SPY', 'IWM', 'EFA', 'EEM', 'EWJ', 'VNQ', 'TLT', 'IEF', 'SHY', 'LQD', 'HYG', 'TIP', 'EMB', 'BWX', 'GLD', 'SLV', 'DBC', 'USO', 'UUP'];
+  const RWX = { code: 'etf_illiquid', level: 'refuse', ticker: 'RWX', message: 'illiquid', rule: 'liquidity' };
+  const SHY = { code: 'alpaca_unchecked', level: 'warn', ticker: 'SHY', message: 'unchecked', rule: 'broker' };
+  const DROPPED = { ticker: 'RWX', code: 'etf_illiquid', rule: 'liquidity', message: 'illiquid', median_dollar_volume: 1000000, sessions: 2000 };
+  const REFUSED = (overrides = {}) => ({
+    valid: false, kind: 'preset', preset: 'multi_asset_20', hindsight_selected: false, tickers: PRESETS().presets[0].tickers,
+    asset_classes: {}, refusals: [RWX], warnings: [SHY], reference_as_of: '2026-11-27',
+    derivable: {
+      preset: 'multi_asset_20', preset_created: '2026-11-30', drop: ['RWX'], tickers: NINETEEN,
+      asset_classes: Object.fromEntries(NINETEEN.map((t) => [t, 'equity'])), dropped: [DROPPED], warnings: [SHY],
+    },
+    ...overrides,
+  });
+  const panel = () => $('quant-panel-new');
+  const next = () => click(byText(panel(), 'button', 'Next'));
+  const title = () => $('quant-wizard-title').textContent;
+
+  const toUniverse = async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route('GET /api/quant/limits', ok({ limits: null, allocated_total: 0, active_deployments: 0 }));
+    await main.initQuantPage();
+    click($('quant-tab-new'));
+    await settle();
+    click(panel().querySelector('input[name="quant-template"][value="momentum_rotation"]'));
+    next();
+    type(panel().querySelector('input[name="name"]'), 'Trend - multi-asset');
+    next();
+    assert.match(title(), /Step 3 of 10: Universe/);
+  };
+
+  it('checks the preset when picked, lists refusals first and warnings apart, and will not go on', async () => {
+    await toUniverse();
+    route('POST /api/quant/universe/check', ok(REFUSED()));
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/universe/check')[0]), {
+      template: 'momentum_rotation', universe: { kind: 'preset', preset: 'multi_asset_20' },
+    });
+    const check = panel().querySelector('.quant-preset-check');
+    assert.match(check.textContent, /as of 2026-11-27/);
+    assert.match(check.textContent, /Multi-asset 20 cannot be used as frozen/);
+    assert.match(check.querySelector('.quant-issues-refuse').textContent, /RWX is a fund trading under \$5M a day/);
+    assert.match(check.querySelector('.quant-issues-warn').textContent, /SHY has not been checked against the broker yet/);
+    const labels = [...check.querySelectorAll('.quant-issues .quant-label')].map((node) => node.textContent);
+    assert.deepEqual(labels, ['Refused (1)', 'Warnings (1)'], 'blocking refusals first, warnings apart');
+
+    next();
+    await settle();
+    assert.match(title(), /Step 3 of 10/, 'a refused preset does not advance');
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /Use it without the refused tickers, or choose another universe/);
+    assert.equal(dom.window.document.activeElement, check.querySelector('.quant-derive button'));
+    assert.equal(find('POST', '/api/quant/universe/check').length, 1, 'one check per visit');
+  });
+
+  it('uses the preset without RWX: the dropped ticker, its rule and figures, the label, and the body Create sends', async () => {
+    await toUniverse();
+    route('POST /api/quant/universe/check', ok(REFUSED()));
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    await settle();
+    const offer = panel().querySelector('.quant-derive');
+    assert.match(offer.textContent, /Hindsight-selected/);
+    assert.match(offer.textContent, /came from Multi-asset 20 \(frozen 2026-11-30\)/);
+    assert.match(offer.textContent, /RWX: dropped by the liquidity rule - it is a fund trading under \$5M a day/);
+    assert.match(offer.textContent, /\$1,000,000 a day \(63-day median\), 2,000 sessions of history/);
+    assert.match(offer.querySelector('.quant-tickers').textContent, /^SPY IWM .* UUP$/);
+    const use = offer.querySelector('button');
+    assert.equal(use.getAttribute('aria-label'), 'Use Multi-asset 20 without RWX');
+    click(use);
+    await settle();
+
+    assert.match(title(), /Step 4 of 10: Create/);
+    const text = panel().textContent;
+    assert.match(text, /Multi-asset 20 without RWX: a custom list of 19/);
+    assert.match(text, /Hindsight-selected/);
+    assert.match(text, /Dropped from the preset by its rules/);
+    const expected = { kind: 'derived', preset: 'multi_asset_20', drop: ['RWX'] };
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/deployments/preview')[0]).universe, expected);
+    route('POST /api/quant/deployments', fail(422, 'universe_drop_stale'));
+    click(byText(panel(), 'button', 'Create deployment'));
+    await settle();
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/deployments')[0]).universe, expected);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /The refused tickers have changed since the preset was checked/);
+
+    // Back keeps the derived list while the same tickers are refused.
+    click(byText(panel(), 'button', 'Back'));
+    await settle();
+    assert.equal(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]').checked, true);
+    next();
+    await settle();
+    assert.match(title(), /Step 4 of 10: Create/);
+    assert.match(panel().textContent, /without RWX/);
+  });
+
+  it('offers nothing when dropping would not be enough, and a failed check blocks with its sentence', async () => {
+    await toUniverse();
+    route('POST /api/quant/universe/check', [fail(500), ok(REFUSED({ derivable: null }))]);
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    await settle();
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /Something went wrong/);
+    next();
+    await settle();
+    assert.match(title(), /Step 3 of 10/);
+    const check = panel().querySelector('.quant-preset-check');
+    assert.match(check.textContent, /would not leave a list this template accepts/);
+    assert.equal(check.querySelector('.quant-derive'), null);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /This preset is refused as frozen\. Choose another universe\./);
+  });
+
+  it('goes on at once with a preset that passes', async () => {
+    await toUniverse();
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    await settle();
+    assert.match(panel().querySelector('.quant-preset-check').textContent, /All 20 tickers in Multi-asset 20 pass/);
+    next();
+    await settle();
+    assert.match(title(), /Step 4 of 10: Create/);
+    assert.doesNotMatch(panel().textContent, /Hindsight-selected/, 'a frozen preset is not hindsight-selected');
+  });
+
+  it('shows a derived version\'s provenance on its deployment, as text', async () => {
+    admitAdmin();
+    const hostile = { ...DROPPED, ticker: '<img src=x onerror=alert(1)>', message: '<b>x</b>', code: 'not_a_code', rule: 'liquidity' };
+    const provenance = {
+      source: 'preset_without_refused_tickers', preset: 'multi_asset_20', preset_created: '2026-11-30',
+      dropped: [DROPPED, hostile], reference_as_of: '2026-11-27',
+    };
+    route('GET /api/quant/deployments', ok({ deployments: [{ ...LIST_ROW, hindsight_selected: true }] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({
+      current_version: { ...DEPLOYMENT().current_version, hindsight_selected: true, universe_provenance: provenance },
+    })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const block = $('quant-panel-deployments').querySelector('.quant-provenance');
+    assert.match(block.textContent, /Derived from the preset multi_asset_20 \(frozen 2026-11-30\) without the tickers its rules refused, judged on the instrument reference as of 2026-11-27\. Dropped by a rule, not for performance\./);
+    assert.match(block.textContent, /RWX: dropped by the liquidity rule/);
+    assert.equal(block.querySelector('img'), null, 'a ticker is text, never markup');
+    assert.equal(block.querySelector('b'), null);
+    assert.equal(dom$.provenanceBlock(null), null, 'nothing for a preset or a typed list');
+  });
+});

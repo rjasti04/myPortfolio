@@ -88,7 +88,9 @@ export function useQuantDom() {
 
   beforeEach(() => {
     calls.length = 0;
-    routes = {};
+    // The wizard checks a list preset at the Universe step (R136): unless a test says
+    // otherwise, every preset passes as frozen.
+    routes = { 'POST /api/quant/universe/check': (call) => ok(UNIVERSE_CHECK({ preset: bodyOf(call).universe?.preset ?? null })) };
     localStorage.clear();
     localStorage.setItem('rj_access_token', 'admin-token');
     dom.window.history.replaceState(null, '', '/quant.html');
@@ -158,6 +160,21 @@ export const CATALOG = () => ({
     source_max: 500,
   },
   asset_classes: ['equity', 'bond', 'commodity', 'real_estate', 'currency', 'cash', 'other'],
+});
+
+/* `UniverseCheckOut` (R136) for a preset that passes; `derivable` is the R137 offer. */
+export const UNIVERSE_CHECK = (overrides = {}) => ({
+  valid: true,
+  kind: 'preset',
+  preset: 'multi_asset_20',
+  hindsight_selected: false,
+  tickers: PRESETS().presets[0].tickers,
+  asset_classes: {},
+  refusals: [],
+  warnings: [],
+  derivable: null,
+  reference_as_of: '2026-11-27',
+  ...overrides,
 });
 
 export const PRESETS = () => ({

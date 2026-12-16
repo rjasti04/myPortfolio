@@ -136,6 +136,10 @@ class QuantDeploymentVersion(CreatedMixin, Base):
     hindsight_selected = Column(Boolean, nullable=False, default=False, server_default=sa.false())
     preregistration = Column(JSONType, nullable=True)
     preregistered_at = Column(DateTime(timezone=True), nullable=True)
+    # Where a list derived from a preset came from (R137): the preset, its frozen date and each
+    # ticker dropped with the rule that dropped it. NULL for a preset or a typed list. Outside
+    # the config hash; immutable like the tickers it explains (revision b1c2d3e4f5a7).
+    universe_provenance = Column(JSONType, nullable=True)
     created_by = user_ref("deployment_versions", "created_by")
 
     __table_args__ = (

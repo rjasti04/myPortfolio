@@ -27,6 +27,7 @@ import {
   button,
   checkbox,
   clearInvalid,
+  droppedList,
   el,
   emptyState,
   facts,
@@ -513,7 +514,9 @@ export function createWizard(panel, ctx) {
       main.appendChild(el("p", "quant-hint", preset.description));
       if (preset.tickers?.length) main.appendChild(el("p", "quant-tickers", preset.tickers.join(" ")));
       main.appendChild(el("p", "quant-hint", `Frozen on ${preset.created}; not chosen with hindsight.`));
-      option.append(radio(`preset:${preset.key}`, currentKind === "preset" && state.universe?.preset === preset.key), main);
+      // A list derived from this preset (R137) keeps its preset picked, so going Back shows the check again.
+      const mine = (currentKind === "preset" || currentKind === "derived") && state.universe?.preset === preset.key;
+      option.append(radio(`preset:${preset.key}`, mine), main);
       choice.appendChild(option);
     }
     if (!fitting.length) choice.appendChild(emptyState("No preset fits this template."));
@@ -535,6 +538,18 @@ export function createWizard(panel, ctx) {
     choice.appendChild(customOption);
     body.appendChild(choice);
 
+    // R136: a list preset is judged here as Create will judge it - refusals first, warnings
+    // apart - and, refused over named tickers only, offered without them (R137).
+    const presetCheck = el("div", "quant-validation quant-preset-check");
+    presetCheck.setAttribute("aria-live", "polite");
+    body.appendChild(presetCheck);
+    const checks = new Map(); // preset key -> the check's answer, for this visit to the step
+    let checkSeq = 0;
+    const pickedPreset = () => {
+      const picked = choice.querySelector('input[name="quant-universe"]:checked');
+      return picked?.value.startsWith("preset:") ? fitting.find((preset) => `preset:${preset.key}` === picked.value) || null : null;
+    };
+
     // The custom list editor.
     const editor = el("div", "quant-universe-editor");
     const list = textarea({ name: "tickers", rows: 4, value: state.universe?.kind === "custom" ? state.universe.tickers.join(" ") : "" });
@@ -555,8 +570,97 @@ export function createWizard(panel, ctx) {
     const syncEditor = () => {
       const picked = choice.querySelector('input[name="quant-universe"]:checked');
       editor.hidden = picked?.value !== "custom";
+      const preset = pickedPreset();
+      if (preset?.kind === "list") checkPreset(preset);
+      else {
+        checkSeq += 1;
+        presetCheck.replaceChildren();
+      }
     };
     choice.addEventListener("change", syncEditor);
+
+    /** `POST /universe/check` for a list preset, once per visit; null when it could not answer. */
+    async function checkPreset(preset) {
+      if (checks.has(preset.key)) {
+        showPresetCheck(preset, checks.get(preset.key));
+        return checks.get(preset.key);
+      }
+      const ask = ++checkSeq;
+      const mine = seq;
+      presetCheck.replaceChildren(loading(`Checking ${preset.name} against the instrument reference…`));
+      const result = await send("/universe/check", {
+        method: "POST",
+        json: { template: tpl.key, universe: { kind: "preset", preset: preset.key } },
+      });
+      if (!live(mine) || !presetCheck.isConnected) return null;
+      if (!result.ok) {
+        if (ask === checkSeq) {
+          presetCheck.replaceChildren();
+          refuse(slot, result);
+        }
+        return null;
+      }
+      checks.set(preset.key, result.data);
+      if (ask === checkSeq) showPresetCheck(preset, result.data);
+      return result.data;
+    }
+
+    function showPresetCheck(preset, out) {
+      const refusals = Array.isArray(out.refusals) ? out.refusals : [];
+      const warnings = Array.isArray(out.warnings) ? out.warnings : [];
+      const count = Array.isArray(out.tickers) ? out.tickers.length : preset.tickers.length;
+      presetCheck.replaceChildren(
+        el(
+          "p",
+          "quant-hint",
+          out.reference_as_of ? `Checked against the instrument reference as of ${out.reference_as_of}.` : "The instrument reference has not been loaded yet."
+        )
+      );
+      presetCheck.appendChild(
+        out.valid
+          ? message(`All ${count} tickers in ${preset.name} pass the ticker rules.`, "ok")
+          : message(`${preset.name} cannot be used as frozen: the ticker rules refuse it, as listed below.`, "error")
+      );
+      if (refusals.length || warnings.length) presetCheck.appendChild(issuesBlock([...refusals, ...warnings]));
+      if (out.valid) return;
+      const derivable = out.derivable;
+      if (!derivable) {
+        presetCheck.appendChild(el("p", "quant-hint", "Dropping the refused tickers would not leave a list this template accepts. Choose another universe."));
+        return;
+      }
+      const box = el("div", "quant-derive");
+      const head = el("div", "quant-option-head");
+      head.append(el("span", "quant-option-title", "Use this preset without the refused tickers"), hindsightBadge());
+      box.appendChild(head);
+      box.appendChild(
+        el(
+          "p",
+          "quant-hint",
+          `Creates a custom list of the other ${derivable.tickers.length} tickers. Like any list you choose, it is labelled hindsight-selected. The version records that it came from ${preset.name} (frozen ${derivable.preset_created}) and which rule dropped each ticker, so the audit trail shows a rule removed it, not its performance.`
+        )
+      );
+      box.appendChild(droppedList(derivable.dropped));
+      box.appendChild(el("p", "quant-tickers", derivable.tickers.join(" ")));
+      const use = button("Use this preset without the refused tickers", {
+        iconName: "chevron-right",
+        label: `Use ${preset.name} without ${derivable.drop.join(", ")}`,
+      });
+      use.addEventListener("click", () => {
+        state.universe = {
+          kind: "derived",
+          preset: preset.key,
+          preset_created: derivable.preset_created,
+          drop: [...derivable.drop],
+          tickers: [...derivable.tickers],
+          asset_classes: { ...derivable.asset_classes },
+          dropped: derivable.dropped,
+        };
+        state.validated = null;
+        go(state.step + 1);
+      });
+      box.appendChild(use);
+      presetCheck.appendChild(box);
+    }
     syncEditor();
 
     function showValidation(result) {
@@ -687,6 +791,28 @@ export function createWizard(panel, ctx) {
         return;
       }
       if (picked.value.startsWith("preset:")) {
+        const preset = pickedPreset();
+        if (preset?.kind === "list") {
+          const out = await busy(next, () => checkPreset(preset));
+          if (!out || !presetCheck.isConnected) return;
+          if (!out.valid) {
+            const derived = state.universe?.kind === "derived" && state.universe.preset === preset.key ? state.universe : null;
+            const same = derived && out.derivable && [...out.derivable.drop].sort().join(" ") === [...derived.drop].sort().join(" ");
+            if (same) {
+              // Back from Create with the derived list still current: keep it.
+              go(state.step + 1);
+              return;
+            }
+            const use = presetCheck.querySelector(".quant-derive button");
+            showMessage(
+              slot,
+              use ? "This preset is refused as frozen. Use it without the refused tickers, or choose another universe." : "This preset is refused as frozen. Choose another universe.",
+              "error"
+            );
+            (use || picked).focus();
+            return;
+          }
+        }
         state.universe = { kind: "preset", preset: picked.value.slice("preset:".length) };
         go(state.step + 1);
         return;
@@ -711,8 +837,20 @@ export function createWizard(panel, ctx) {
   function universeText() {
     const universe = state.universe;
     if (!universe) return "—";
-    if (universe.kind === "preset") return presets.find((preset) => preset.key === universe.preset)?.name || universe.preset;
+    const name = (key) => presets.find((preset) => preset.key === key)?.name || key;
+    if (universe.kind === "preset") return name(universe.preset);
+    if (universe.kind === "derived") {
+      return `${name(universe.preset)} without ${universe.drop.join(", ")}: a custom list of ${universe.tickers.length}: ${universe.tickers.join(" ")}`;
+    }
     return `Custom list of ${universe.tickers.length}: ${universe.tickers.join(" ")}`;
+  }
+
+  /** A derived list is sent as the preset and the tickers to drop: the server re-derives it and
+   *  refuses a `drop` that is no longer exactly what the rules refuse (R137). */
+  function universeBody(universe) {
+    if (universe.kind === "preset") return { kind: "preset", preset: universe.preset };
+    if (universe.kind === "derived") return { kind: "derived", preset: universe.preset, drop: universe.drop };
+    return { kind: "custom", tickers: universe.tickers, asset_classes: universe.asset_classes };
   }
 
   /** The body Create sends, and the duplicate check before it (R128). */
@@ -721,10 +859,7 @@ export function createWizard(panel, ctx) {
       name: state.name,
       template: template().key,
       params: state.params,
-      universe:
-        state.universe.kind === "preset"
-          ? { kind: "preset", preset: state.universe.preset }
-          : { kind: "custom", tickers: state.universe.tickers, asset_classes: state.universe.asset_classes },
+      universe: universeBody(state.universe),
       offline_trials: state.offlineTrials,
     };
   }
@@ -764,7 +899,11 @@ export function createWizard(panel, ctx) {
         ["Offline trials", fmtNum(state.offlineTrials, 0)],
       ])
     );
-    if (state.universe?.kind === "custom") body.appendChild(hindsightBadge());
+    if (state.universe?.kind === "custom" || state.universe?.kind === "derived") body.appendChild(hindsightBadge());
+    if (state.universe?.kind === "derived") {
+      body.appendChild(el("p", "quant-label", "Dropped from the preset by its rules"));
+      body.appendChild(droppedList(state.universe.dropped));
+    }
     const duplicates = el("div", "quant-duplicates");
     body.appendChild(duplicates);
     checkDuplicates(duplicates);

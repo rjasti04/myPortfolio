@@ -25,6 +25,9 @@ PR3_REVISION = REPO / "server/alembic/versions/d6e7f8a9b0c1_quant_instruments.py
 ARMING_REVISION = REPO / "server/alembic/versions/f9a0b1c2d3e4_quant_api_arming.py"
 GUARD_REVISION = REPO / "server/alembic/versions/a0b1c2d3e4f5_quant_controls_guard_arming.py"
 ARMING_COLUMNS = {"controls": {"api_paper_armed", "api_armed_at"}}
+# Follow-up 2026-12-16 (R137): where a derived universe came from.
+PROVENANCE_REVISION = REPO / "server/alembic/versions/b1c2d3e4f5a7_quant_universe_provenance.py"
+PROVENANCE_COLUMNS = {"deployment_versions": {"universe_provenance"}}
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -239,7 +242,8 @@ def test_the_revision_round_trips():
     for name, args, _ in calls:
         if name == "create_table":
             columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
-            later = PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
+            later = (PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
+                     | PROVENANCE_COLUMNS.get(args[0], set()))
             assert columns == set(models[args[0]].c.keys()) - later, args[0]
     names = [name for name, _, _ in calls]
     tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
@@ -281,7 +285,8 @@ def test_the_revision_is_the_single_head():
     script = ScriptDirectory.from_config(config)
     # Quant's revisions are no longer the head: the superuser permissions
     # revision (spec 2026-12-12) sits on top of them.
-    assert script.get_heads() == ["a0b1c2d3e4f5"]
+    assert script.get_heads() == ["b1c2d3e4f5a7"]
+    assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"
     assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
     assert script.get_revision("f9a0b1c2d3e4").down_revision == "e8f9a0b1c2d3"
     assert script.get_revision("e8f9a0b1c2d3").down_revision == "d6e7f8a9b0c1"
@@ -443,3 +448,43 @@ def test_the_controls_guard_revision_round_trips():
     module.upgrade()
     module.downgrade()
     assert calls == []
+
+
+def test_the_provenance_revision_round_trips():
+    """R137: one nullable JSONB column on `deployment_versions`, added before the version guard
+    is replaced by the same body plus one check, so the provenance is as immutable as the
+    tickers; the downgrade restores the first revision's body verbatim, then drops the column.
+    The worker's table-level SELECT covers the column, so no grant runs."""
+    module = _revision_module(PROVENANCE_REVISION)
+    first = _revision_module()
+    assert module.PREVIOUS_GUARD == first.VERSION_GUARD
+    assert module.VERSION_GUARD == first.VERSION_GUARD.replace(
+        "     OR NEW.config_hash IS DISTINCT FROM OLD.config_hash THEN",
+        "     OR NEW.config_hash IS DISTINCT FROM OLD.config_hash\n" + module.PROVENANCE_CHECK + " THEN", 1)
+    assert "NEW.universe_provenance IS DISTINCT FROM OLD.universe_provenance" in module.VERSION_GUARD
+    assert "current_user" not in module.VERSION_GUARD and "SECURITY DEFINER" not in module.VERSION_GUARD
+    assert "SET search_path = pg_catalog, pg_temp" in module.VERSION_GUARD
+    assert qg.QUANT_GRANTS["deployment_versions"]["SELECT"] is qg.ALL_COLUMNS
+    model = _tables(QUANT_SCHEMA)["deployment_versions"]
+    assert model.c.universe_provenance.nullable is True
+
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert [name for name, _, _ in calls] == ["add_column", "execute"]
+    (_, (table, column), kwargs) = calls[0]
+    assert (table, column.name, column.nullable, kwargs) == (
+        "deployment_versions", "universe_provenance", True, {"schema": "quant"})
+    assert calls[1] == ("execute", (module.VERSION_GUARD,), {})
+    calls.clear()
+    module.downgrade()
+    assert calls == [("execute", (module.PREVIOUS_GUARD,), {}),
+                     ("drop_column", ("deployment_versions", "universe_provenance"), {"schema": "quant"})]
+    # On SQLite the column still comes and goes; no plpgsql runs.
+    calls.clear()
+    sqlite = _Recorder(calls)
+    sqlite.get_context = lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
+    module.op = sqlite
+    module.upgrade()
+    module.downgrade()
+    assert [name for name, _, _ in calls] == ["add_column", "drop_column"]

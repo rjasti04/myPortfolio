@@ -148,11 +148,17 @@ TickerIssueCode = Literal[
 ]
 
 
+# The rule family an issue belongs to (R136): what the owner reads as "dropped by the liquidity
+# rule", and a stable key a client can group refusals by.
+TickerRule = Literal["list", "reference", "history", "liquidity", "fund_type", "broker", "asset_class"]
+
+
 class TickerIssue(BaseModel):
     code: TickerIssueCode
     level: Literal["refuse", "warn"]
     ticker: Optional[str] = None  # None for a list-level issue
     message: str
+    rule: Optional[TickerRule] = None
 
 
 class TickerOut(BaseModel):
@@ -212,7 +218,65 @@ class CustomUniverse(_In):
     asset_classes: dict[Ticker, AssetClass] = Field(default_factory=dict, max_length=500)
 
 
-Universe = Annotated[Union[PresetUniverse, CustomUniverse], Field(discriminator="kind")]
+class DerivedUniverse(_In):
+    """A list preset without the tickers it is refused over (R137): stored as a custom list,
+    labelled hindsight-selected, with where it came from in `universe_provenance`. `drop`
+    must name exactly the tickers the preset is refused over now, so the list created is the
+    one the owner was shown."""
+
+    kind: Literal["derived"]
+    preset: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    drop: list[Ticker] = Field(min_length=1, max_length=500)
+
+
+Universe = Annotated[Union[PresetUniverse, CustomUniverse, DerivedUniverse], Field(discriminator="kind")]
+
+
+class UniverseCheckIn(_In):
+    template: TemplateKey
+    universe: Universe
+
+
+class DroppedTicker(BaseModel):
+    """One refusal that took a ticker out of a preset (R137), with the reference's figures
+    for it then: what the audit trail shows instead of a performance reason."""
+
+    ticker: str
+    code: TickerIssueCode
+    rule: Optional[TickerRule]
+    message: str
+    median_dollar_volume: Optional[float] = None
+    sessions: Optional[int] = None
+
+
+class DerivableOut(BaseModel):
+    """What "Use this preset without the refused tickers" would create (R137)."""
+
+    preset: str
+    preset_created: date
+    drop: list[str]  # send back as `DerivedUniverse.drop`
+    tickers: list[str]  # the remaining members, in the preset's order
+    asset_classes: dict[str, AssetClass]
+    dropped: list[DroppedTicker]
+    warnings: list[TickerIssue]  # the remaining members' warnings
+
+
+class UniverseCheckOut(BaseModel):
+    """`POST /quant/universe/check` (R136): the universe as Create would judge it, blocking
+    refusals first and warnings apart. `derivable` is set when a list preset is refused over
+    named tickers only and the rest of it passes."""
+
+    valid: bool
+    kind: Literal["preset", "custom", "derived"]
+    preset: Optional[str]
+    hindsight_selected: bool  # what Create would label it: a preset is not, a typed or derived list is
+    tickers: list[str]
+    asset_classes: dict[str, AssetClass]
+    refusals: list[TickerIssue]
+    warnings: list[TickerIssue]
+    derivable: Optional[DerivableOut] = None
+    # The session of the snapshot the reference was last refreshed from; None = never.
+    reference_as_of: Optional[date] = None
 
 
 class DeploymentCreate(_In):
@@ -308,6 +372,9 @@ class VersionOut(BaseModel):
     preregistration: Optional[dict[str, Any]]
     preregistered_at: Optional[datetime]
     created_at: datetime
+    # Where a derived list came from (R137): the preset, its frozen date and each ticker dropped
+    # with the rule that dropped it. None for a preset or a typed list. Outside the config hash.
+    universe_provenance: Optional[dict[str, Any]] = None
 
 
 class BacktestSummary(BaseModel):

@@ -6,7 +6,8 @@
  * `server/schemas/quant.py` is the wire contract. Every route is under
  * `/api/quant`; a refusal carries its reason code as a bare `detail` string,
  * except ticker validation, whose 422 `detail` is
- * `{code: "ticker_validation_failed", issues: [TickerIssue...]}`. A code is
+ * `{code: "ticker_validation_failed", issues, refusals, warnings}` - the same
+ * TickerIssues, blocking refusals first and then split (R136). A code is
  * always shown as a sentence, never as raw JSON (R52).
  *
  * Nothing here touches the DOM.
@@ -46,6 +47,8 @@ export const MESSAGES = {
   deployment_stopped: "This deployment is stopped and can no longer be changed.",
   preset_not_for_template: "That preset universe does not fit the chosen template.",
   ticker_validation_failed: "Some tickers were refused. Fix the issues listed and try again.",
+  universe_drop_stale: "The refused tickers have changed since the preset was checked. Go back to the Universe step and check it again.",
+  preset_not_refused: "That preset now passes as frozen. Go back to the Universe step and use the preset itself.",
   preregistration_locked: "This version is already pre-registered. A pre-registration is written once and never replaced.",
   order_above_daily: "The per-order cap cannot be above the daily cap.",
   position_above_capital: "The position cap cannot be above the allocated capital.",
@@ -80,6 +83,24 @@ export const TICKER_ISSUES = {
   list_too_short: "The list has fewer tickers than the template needs.",
   list_too_long: "The list has more tickers than the template allows.",
 };
+
+/* `TickerIssue.rule`: the family a code belongs to (R136), as "dropped by the ..." reads it. */
+export const TICKER_RULES = {
+  list: "list rule",
+  reference: "instrument-reference rule",
+  history: "price-history rule",
+  liquidity: "liquidity rule",
+  fund_type: "fund-type rule",
+  broker: "broker rule",
+  asset_class: "asset-class rule",
+};
+
+/** One ticker a derived list dropped (R137): the rule that dropped it, then why. */
+export function droppedSentence(item) {
+  const rule = TICKER_RULES[item?.rule];
+  const why = TICKER_ISSUES[item?.code] || String(item?.message || "was refused");
+  return `${item?.ticker}: dropped by ${rule ? `the ${rule}` : "a ticker rule"} - it ${why}.`;
+}
 
 /** One ticker issue as a sentence. */
 export function issueSentence(issue) {

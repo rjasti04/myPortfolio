@@ -3443,7 +3443,7 @@ Validation tab on one run), `resumeWizard(id)`, and `takeRun()` /
 the gate; `clearPrivateContent()` empties every tab, dismisses the step-up and
 stops every poll first.
 
-### `api.js` (309 lines)
+### `api.js` (330 lines)
 
 Plumbing, no DOM. `quantUrl(path)` is `${API_BASE}/quant${path}`, read at call
 time. `send(path, {method, json})` goes through `authenticatedFetch` and
@@ -3467,7 +3467,7 @@ follow). `jobRunId(job)` and `jobHoldoutId(job)` read the run a
 finished job wrote. `stopPolls()` stops every poll (sign-out, page clear);
 `setPollTiming()` shortens the delays for the tests.
 
-### `dom.js` (493 lines)
+### `dom.js` (524 lines)
 
 DOM helpers. Re-exports `badge`, `card`, `el`, `emptyState`, `formatDate` and
 `icon` from `admin-ui.js` and adds the page's own: `nextId`, `button` (an
@@ -3542,7 +3542,7 @@ run asked for by id but older than those 50 is fetched by id and listed
 first. The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,463 lines)
+### `wizard.js` (1,602 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk
@@ -3575,7 +3575,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (483 lines)
+### `deployments.js` (487 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters

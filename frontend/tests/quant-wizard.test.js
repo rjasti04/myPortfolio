@@ -189,9 +189,10 @@ describe('Quant wizard (R52)', () => {
     click(panel().querySelector('button[aria-label="Add GLD"]'));
     assert.match(panel().querySelector('textarea[name="tickers"]').value, /GLD/);
 
-    // ...then a fitting preset instead.
+    // ...then a fitting preset instead, checked against the reference before it is used (R136).
     click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
     click(button('Next'));
+    await settle();
 
     // 4. Create.
     assert.match(title(), /Step 4 of 10: Create/);
@@ -443,8 +444,8 @@ describe('Quant wizard (R52)', () => {
     click(button('Next'));
     click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
     click(button('Next'));
-    assert.match(title(), /Step 4 of 10: Create/);
     await settle();
+    assert.match(title(), /Step 4 of 10: Create/);
   };
 
   it('warns before Create when the configuration already exists, as text, and still creates (R128)', async () => {

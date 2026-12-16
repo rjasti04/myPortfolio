@@ -10,6 +10,7 @@
  */
 
 import { badge, card, el, emptyState, formatDate, icon } from "../admin-ui.js";
+import { droppedSentence } from "./api.js";
 
 export { badge, card, el, emptyState, formatDate, icon };
 
@@ -405,6 +406,36 @@ export function sentenceList(items, className = "") {
   const list = el("ul", `quant-sentences${className ? ` ${className}` : ""}`);
   for (const text of items) list.appendChild(el("li", "", text));
   return list;
+}
+
+/** The tickers a list derived from a preset dropped (R137): each with the rule that dropped it
+ *  and the reference's figures for it then. Text only - a ticker or a message is never markup. */
+export function droppedList(dropped) {
+  const items = (Array.isArray(dropped) ? dropped : []).map((item) => {
+    const figures = [];
+    if (isNum(item?.median_dollar_volume)) figures.push(`${fmtMoney(item.median_dollar_volume)} a day (63-day median)`);
+    if (isNum(item?.sessions)) figures.push(`${fmtNum(item.sessions, 0)} sessions of history`);
+    return figures.length ? `${droppedSentence(item)} Reference figures: ${figures.join(", ")}.` : droppedSentence(item);
+  });
+  return sentenceList(items, "quant-issues-refuse quant-dropped");
+}
+
+/** Where a derived universe came from (R137), as the version records it: the preset, its frozen
+ *  date and each dropped ticker's rule. Nothing for a preset or a typed list. */
+export function provenanceBlock(provenance, presetName) {
+  if (!provenance || typeof provenance !== "object" || !Array.isArray(provenance.dropped)) return null;
+  const wrap = el("div", "quant-provenance");
+  const name = presetName || provenance.preset || "a preset";
+  const asOf = provenance.reference_as_of ? `, judged on the instrument reference as of ${provenance.reference_as_of}` : "";
+  wrap.appendChild(
+    el(
+      "p",
+      "quant-hint",
+      `Derived from the preset ${name} (frozen ${provenance.preset_created || "on an unrecorded date"}) without the tickers its rules refused${asOf}. Dropped by a rule, not for performance.`
+    )
+  );
+  wrap.appendChild(droppedList(provenance.dropped));
+  return wrap;
 }
 
 /** A loading line while the first answer is in flight. */
