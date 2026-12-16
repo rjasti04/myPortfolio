@@ -118,6 +118,7 @@ from server.models.quant._base import JOB_PRIORITIES
 from server.quant_worker import jobs
 from server.quant_worker.catalog import preregistration as prereg
 from server.quant_worker.catalog import registry
+from server.quant_worker.catalog.family import family_key  # re-exported: the API reads the same key (R141)
 from server.quant_worker.data import lake as lake_store
 from server.quant_worker.data.calendar import load_calendar
 from server.quant_worker.engine import metrics
@@ -205,18 +206,6 @@ class BacktestRequest:
     mode: str
     version_ids: tuple[uuid.UUID, ...]  # the primary first
     snapshot_id: Optional[uuid.UUID]
-
-
-def family_key(template: str, universe_kind: str, universe_preset: Optional[str], tickers: Iterable[str],
-               universe: Any) -> str:
-    """The trial family (R30): template + preset key, else template + sorted ticker set,
-    else (a custom rule) template + the universe's canonical JSON."""
-    if universe_kind == "preset" and universe_preset:
-        return f"{template}|preset:{universe_preset}"
-    names = sorted({str(t) for t in tickers or ()})
-    if names:
-        return f"{template}|custom:{','.join(names)}"
-    return f"{template}|rule:{json.dumps(universe, sort_keys=True, separators=(',', ':'), default=str)}"
 
 
 def _uuid(value: Any) -> uuid.UUID:

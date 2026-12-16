@@ -420,6 +420,21 @@ export function droppedList(dropped) {
   return sentenceList(items, "quant-issues-refuse quant-dropped");
 }
 
+/** R141: the one-time holdout this version's trial family has used - when, and by which
+ *  deployment - on every report and deployment view in the family. Null when none has. */
+export function familyHoldoutNotice(holdout) {
+  if (!holdout || typeof holdout !== "object" || !holdout.used_at) return null;
+  const when = formatDate(holdout.used_at);
+  const by = holdout.own ? "this version" : `${String(holdout.deployment_name ?? "another deployment")} (version ${holdout.version ?? "?"})`;
+  const more = Number(holdout.count) > 1 ? ` The family has ${holdout.count} holdout runs.` : "";
+  const node = message(
+    `Holdout used on ${when} by ${by}. Its window is no longer out-of-sample for any version in this trial family.${more}`,
+    "warn"
+  );
+  node.classList.add("quant-family-holdout");
+  return node;
+}
+
 /** Where a derived universe came from (R137), as the version records it: the preset, its frozen
  *  date and each dropped ticker's rule. Nothing for a preset or a typed list. */
 export function provenanceBlock(provenance, presetName) {

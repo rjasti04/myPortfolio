@@ -435,6 +435,13 @@
   display: none;
 }
 
+/* A report's snapshot id (R140): eight characters, the whole id on hover. */
+.quant-snapshot abbr {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
 .quant-tickers {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;

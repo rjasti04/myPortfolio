@@ -620,3 +620,14 @@ def test_the_worker_and_the_api_agree_on_run_repair():
     assert (api_research.JOB_GONE, api_research.JOB_ENDED) == (runs.JOB_GONE, runs.JOB_ENDED)
     assert tuple(api_research.CLOSED_JOB_STATUSES) == runs.CLOSED_STATUSES
     assert len(runs.JOB_GONE) <= jobs.ERROR_MAX_CHARS and len(runs.JOB_ENDED) <= jobs.ERROR_MAX_CHARS
+
+
+def test_the_api_reads_snapshot_issues_as_the_worker_writes_them():
+    """R140: the report lists a snapshot's non-blocking issues; the API skips the blocking ones by
+    the worker's own severity word, without importing the worker's Polars module."""
+    from server.quant_worker.data import snapshots
+    from server.services.quant import research as api_research
+
+    assert api_research.SNAPSHOT_BLOCKING == snapshots.BLOCKING
+    sample = snapshots.issue("stale", snapshots.WARNING, dataset="SEP", count=3)
+    assert {"code", "severity", "dataset", "count"} <= set(sample)

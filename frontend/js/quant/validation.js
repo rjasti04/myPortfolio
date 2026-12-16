@@ -23,6 +23,7 @@ import {
   emptyState,
   facts,
   failure,
+  familyHoldoutNotice,
   fmtNum,
   fmtPct,
   formatDate,
@@ -35,6 +36,7 @@ import {
   modeLabel,
   notJudged,
   passBadge,
+  sentenceList,
   verdictBadge,
 } from "./dom.js";
 
@@ -377,6 +379,34 @@ export function preregistrationFacts(prereg) {
   return wrap;
 }
 
+/** R140: the snapshot a run read - its session, kind, status and id (8 characters, the whole
+ *  id on hover) - or, from an older API, its session alone. */
+function snapshotFact(run) {
+  const snapshot = run?.snapshot;
+  if (!snapshot || typeof snapshot !== "object") return run?.snapshot_session_date ?? "—";
+  const wrap = el("span", "quant-snapshot");
+  const full = String(snapshot.id ?? "");
+  const id = el("abbr", "", full.slice(0, 8));
+  id.title = full;
+  wrap.append(`${snapshot.session_date ?? "—"} · ${humanize(snapshot.kind)} · ${humanize(snapshot.status)} · `, id);
+  return wrap;
+}
+
+/** The warnings that snapshot passed with, `{code, dataset, count}`, folded; null when none. */
+function snapshotWarningList(snapshot) {
+  const warnings = Array.isArray(snapshot?.warnings) ? snapshot.warnings : [];
+  if (!warnings.length) return null;
+  const box = el("details", "quant-diagnostics quant-snapshot-warnings");
+  box.appendChild(el("summary", "", `Data snapshot warnings (${warnings.length})`));
+  box.appendChild(
+    sentenceList(
+      warnings.map((item) => `${String(item?.code ?? "unknown")}${item?.dataset ? ` in ${String(item.dataset)}` : ""}: ${fmtNum(Number(item?.count), 0)}`),
+      "quant-issues-warn"
+    )
+  );
+  return box;
+}
+
 /**
  * The full report. `catalog` (CatalogOut) supplies the default heatmap
  * threshold when the pre-registration did not tighten it.
@@ -394,14 +424,18 @@ export function renderReport(run, { catalog = null } = {}) {
   if (run?.mode === "combined" || run?.matches_version === false) labels.appendChild(badge("Combined run", "muted", "layer-group"));
   else if (run?.mode === "walk_forward") labels.appendChild(badge(modeLabel(run.mode), "muted", "chart-line"));
   head.appendChild(labels);
+  const snapshotWarnings = snapshotWarningList(run?.snapshot);
   head.appendChild(
     facts([
       ["Status", humanize(run?.status)],
       ["Window", run?.start_date ? `${run.start_date} to ${run.end_date}` : "—"],
-      ["Data snapshot", run?.snapshot_session_date ?? "—"],
+      ["Data snapshot", snapshotFact(run)],
       ["Finished", run?.finished_at ? formatDate(run.finished_at) : "—"],
     ])
   );
+  if (snapshotWarnings) head.appendChild(snapshotWarnings);
+  const familyHoldout = familyHoldoutNotice(run?.family_holdout);
+  if (familyHoldout) head.appendChild(familyHoldout);
   root.appendChild(head);
 
   if (run?.status === "failed") {

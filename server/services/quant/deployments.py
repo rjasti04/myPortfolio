@@ -380,7 +380,8 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
         paused_at=d.paused_at, paused_by=d.paused_by, pause_reason=d.pause_reason, activated_at=d.activated_at,
         activation_label=d.activation_label, activation_backtest_run_id=d.activation_backtest_run_id,
         stopped_at=d.stopped_at, stop_mode=d.stop_mode, latest_backtest=await research.latest_run(db, version),
-        holdout=research.holdout_out(await research.holdout_for(db, version.id)), readiness=ready,
+        holdout=research.holdout_out(await research.holdout_for(db, version.id)),
+        family_holdout=await research.family_holdout(db, d, version), readiness=ready,
         ramp=_ramp(d.state), warnings=list(warnings or []), duplicates=list(duplicates or []),
         created_at=d.created_at, updated_at=d.updated_at,
     )

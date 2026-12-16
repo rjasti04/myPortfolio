@@ -288,6 +288,8 @@ API_WORKER_MODULES = frozenset({
     "server.quant_worker.catalog.base", "server.quant_worker.catalog.params",
     "server.quant_worker.catalog.registry", "server.quant_worker.catalog.preregistration",
     "server.quant_worker.alloc.policy", "server.quant_worker.data.calendar",
+    # R141: the trial family key, so the API names the holdout a family used with the worker's own key.
+    "server.quant_worker.catalog.family",
 })
 API_WORKER_PARENTS = frozenset({
     "server.quant_worker", "server.quant_worker.catalog", "server.quant_worker.alloc", "server.quant_worker.data",

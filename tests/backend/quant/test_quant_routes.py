@@ -1236,3 +1236,74 @@ async def test_create_returns_duplicates(async_client, monkeypatch):
     assert (await create(ctx, "Other", tickers=("SPY", "GLD")))["duplicates"] == []
     read = await async_client.get(f"{BASE}/deployments/{second['id']}", headers=ctx.headers)
     assert read.status_code == 200 and read.json()["duplicates"] == []
+
+
+@pytest.mark.asyncio
+async def test_run_carries_its_snapshot(async_client, monkeypatch):
+    """R140 (the part D3 does not decide): a report names the snapshot it read - id, kind, status,
+    session - and that snapshot's non-blocking issues as `{code, dataset, count}`. A malformed
+    stored entry is skipped, never echoed."""
+    from server.models.quant import QuantDataSnapshot
+
+    ctx = await setup(async_client, monkeypatch)
+    async with db_session() as db:
+        snapshot = await db.get(QuantDataSnapshot, ctx.snapshot_id)
+        snapshot.issues = [
+            {"code": "held_missing", "severity": "warning", "dataset": "SFP", "count": 4, "examples": ["X"]},
+            {"code": "outlier_return", "severity": "warning", "count": True},
+            {"code": "never_shown", "severity": "blocking", "count": 1},
+            "not an issue", {"severity": "warning"}, {"code": "x" * 300, "severity": "warning", "dataset": "y" * 300},
+        ]
+        await db.commit()
+    d = await create(ctx)
+    version = d["current_version"]
+    run_id = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"])
+    body = (await async_client.get(f"{BASE}/backtests/{run_id}", headers=ctx.headers)).json()
+    assert body["snapshot"] == {
+        "id": str(ctx.snapshot_id), "kind": "daily", "status": "passed", "session_date": "2026-11-27",
+        "warnings": [
+            {"code": "held_missing", "dataset": "SFP", "count": 4},
+            {"code": "outlier_return", "dataset": None, "count": 1},
+            {"code": "x" * 64, "dataset": "y" * 64, "count": 1},
+        ],
+    }
+    listed = (await async_client.get(f"{BASE}/backtests", headers=ctx.headers)).json()["runs"][0]
+    assert "snapshot" not in listed, "the list stays light: the report carries the snapshot"
+
+
+@pytest.mark.asyncio
+async def test_family_holdout_notice(async_client, monkeypatch):
+    """R141 (the part D4 does not decide): every view of a version whose trial family has used
+    its holdout names when and by whom - its own deployment, a sibling on the same tickers - and
+    a deployment in another family says nothing. The API reads the worker's own family key."""
+    from server.models.quant import QuantHoldoutRun
+    from server.quant_worker.catalog import family
+    from server.quant_worker.engine import research as worker_research
+
+    assert worker_research.family_key is family.family_key
+    ctx = await setup(async_client, monkeypatch)
+    first = await create(ctx, "Trend A", tickers=("SPY", "TLT"))
+    sibling = await create(ctx, "Trend B", tickers=("TLT", "SPY"))  # same set, another order
+    other = await create(ctx, "Trend C", tickers=("SPY", "GLD"))
+    version = first["current_version"]
+    run_id = await seed_run(version["id"], ctx.snapshot_id, version["config_hash"])
+    used = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+    async with db_session() as db:
+        db.add(QuantHoldoutRun(deployment_version_id=uuid.UUID(version["id"]), backtest_run_id=run_id,
+                               snapshot_id=ctx.snapshot_id, holdout_start=datetime(2023, 12, 1).date(),
+                               holdout_end=datetime(2026, 11, 27).date(), metrics={"sharpe": 0.4}, passed=True,
+                               created_at=used))
+        await db.commit()
+
+    async def notice(deployment_id):
+        return (await async_client.get(f"{BASE}/deployments/{deployment_id}", headers=ctx.headers)).json()[
+            "family_holdout"]
+
+    own = await notice(first["id"])
+    assert own == {"used_at": own["used_at"], "deployment_id": first["id"], "deployment_name": "Trend A", "version": 1,
+                   "count": 1, "own": True}
+    assert own["used_at"].startswith("2026-12-01T15:30")
+    assert {**(await notice(sibling["id"])), "used_at": None} == {**own, "used_at": None, "own": False}
+    assert await notice(other["id"]) is None
+    report = (await async_client.get(f"{BASE}/backtests/{run_id}", headers=ctx.headers)).json()
+    assert report["family_holdout"]["deployment_name"] == "Trend A" and report["family_holdout"]["own"] is True

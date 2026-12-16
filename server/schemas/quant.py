@@ -427,6 +427,19 @@ ReadinessCode = Literal[
 ]
 
 
+class FamilyHoldoutOut(BaseModel):
+    """R141: the one-time holdout this version's trial family has used - the first, by when it
+    ran - so every view in the family says "Holdout used on <date> by <deployment>". `count`
+    is every holdout in the family; `own` when it was this very version's."""
+
+    used_at: datetime
+    deployment_id: UUID
+    deployment_name: str
+    version: int
+    count: int
+    own: bool
+
+
 class Readiness(BaseModel):
     shadow: list[ReadinessCode]  # empty = `/shadow` would succeed
     activate: list[ReadinessCode]  # empty = `/activate` would succeed (given a step-up)
@@ -481,6 +494,7 @@ class DeploymentOut(BaseModel):
     stop_mode: Optional[Literal["hold", "liquidate"]]
     latest_backtest: Optional[BacktestSummary]  # the current version's newest run
     holdout: Optional[HoldoutOut]  # the current version's one-time run
+    family_holdout: Optional[FamilyHoldoutOut] = None  # R141: the holdout its family has used
     readiness: Readiness
     ramp: Optional[RampOut]
     # Ticker warnings from this request's validation (create and PATCH only).
@@ -667,6 +681,24 @@ class JobsOut(BaseModel):
     jobs: list[JobOut]
 
 
+class SnapshotWarning(BaseModel):
+    code: str
+    dataset: Optional[str] = None
+    count: int
+
+
+class RunSnapshotOut(BaseModel):
+    """The data snapshot a run read (R140), shown beside its verdict: which data, how it was
+    judged, and the warnings it passed with. Blocking issues are not listed: a run reads only a
+    passed snapshot."""
+
+    id: UUID
+    kind: str
+    status: str
+    session_date: date
+    warnings: list[SnapshotWarning]
+
+
 class BacktestOut(BacktestSummary):
     template: TemplateKey
     weekly_series: Optional[dict[str, Any]]
@@ -676,6 +708,8 @@ class BacktestOut(BacktestSummary):
     error: Optional[str]
     preregistration: Optional[dict[str, Any]]
     holdout: Optional[HoldoutOut]
+    snapshot: Optional[RunSnapshotOut] = None
+    family_holdout: Optional[FamilyHoldoutOut] = None  # R141, for the run's version
 
 
 class BacktestsOut(BaseModel):

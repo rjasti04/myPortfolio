@@ -43,10 +43,14 @@ from server.schemas.quant import (
     BacktestRequest,
     BacktestsOut,
     BacktestSummary,
+    FamilyHoldoutOut,
     HoldoutOut,
     JobOut,
     JobsOut,
+    RunSnapshotOut,
+    SnapshotWarning,
 )
+from server.quant_worker.catalog.family import family_key
 from server.services.quant import common
 from server.services.quant.common import conflict, current_version, not_found, truncate, unprocessable, utcnow
 
@@ -266,12 +270,77 @@ async def get_run(db: AsyncSession, run_id) -> BacktestOut:
         raise not_found()
     run, version, deployment, _ = row
     facts = await job_facts(db, [run])
+    snapshot = await db.get(QuantDataSnapshot, run.snapshot_id)
     return BacktestOut(
         **_summary_fields(*row, facts), template=deployment.template, weekly_series=run.weekly_series,
         diagnostics=run.diagnostics, sensitivity=facts.failed_grid(run) or run.sensitivity,
         gate_results=run.gate_results, error=truncate(facts.status(run)[1]), preregistration=version.preregistration,
         holdout=holdout_out(await holdout_for(db, version.id)),
+        snapshot=None if snapshot is None else run_snapshot_out(snapshot),
+        family_holdout=await family_holdout(db, deployment, version),
     )
+
+
+# `quant_worker/data/snapshots.py::BLOCKING`, which a test asserts; that module imports Polars.
+SNAPSHOT_BLOCKING = "blocking"
+TEXT_MAX = 64
+
+
+def run_snapshot_out(snapshot: QuantDataSnapshot) -> RunSnapshotOut:
+    """R140: the snapshot a run read and its non-blocking issues, each `{code, dataset, count}`.
+    Read defensively: `issues` is the worker's JSON, and an entry of the wrong shape is skipped."""
+    warnings = []
+    for item in snapshot.issues if isinstance(snapshot.issues, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("code"), str):
+            continue
+        if item.get("severity") == SNAPSHOT_BLOCKING:
+            continue
+        count = item.get("count")
+        dataset = item.get("dataset")
+        warnings.append(SnapshotWarning(
+            code=item["code"][:TEXT_MAX], dataset=dataset[:TEXT_MAX] if isinstance(dataset, str) else None,
+            count=count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else 1))
+    return RunSnapshotOut(id=snapshot.id, kind=snapshot.kind, status=snapshot.status,
+                          session_date=snapshot.session_date, warnings=warnings)
+
+
+def _family_of(deployment: QuantDeployment, version: QuantDeploymentVersion) -> str:
+    """The worker's trial family (R30), read the way `engine/research.py::_info` reads it."""
+    return _family(deployment.template, deployment.universe_kind, deployment.universe_preset, version.tickers,
+                   version.universe)
+
+
+def _family(template: str, universe_kind: str, universe_preset: Optional[str], tickers: Any, universe: Any) -> str:
+    names = [str(t) for t in tickers] if isinstance(tickers, list) else []
+    return family_key(template, universe_kind, universe_preset, names, universe)
+
+
+async def family_holdout(db: AsyncSession, deployment: QuantDeployment,
+                         version: QuantDeploymentVersion) -> Optional[FamilyHoldoutOut]:
+    """R141: the first holdout run in `version`'s trial family, or None. Only the template's own
+    holdouts can share a family, and a preset's family only that preset's, so only those are read -
+    the columns the family key and the notice need, never a holdout's metrics."""
+    key = _family_of(deployment, version)
+    statement = (
+        select(QuantHoldoutRun.created_at.label("used_at"), QuantDeploymentVersion.id.label("version_id"),
+               QuantDeploymentVersion.version, QuantDeploymentVersion.tickers, QuantDeploymentVersion.universe,
+               QuantDeployment.id.label("deployment_id"), QuantDeployment.name, QuantDeployment.universe_kind,
+               QuantDeployment.universe_preset)
+        .join(QuantDeploymentVersion, QuantDeploymentVersion.id == QuantHoldoutRun.deployment_version_id)
+        .join(QuantDeployment, QuantDeployment.id == QuantDeploymentVersion.deployment_id)
+        .where(QuantDeployment.template == deployment.template)
+        .order_by(QuantHoldoutRun.created_at, QuantHoldoutRun.id)
+    )
+    if deployment.universe_kind == "preset" and deployment.universe_preset:
+        statement = statement.where(QuantDeployment.universe_kind == "preset",
+                                    QuantDeployment.universe_preset == deployment.universe_preset)
+    family = [row for row in (await db.execute(statement)).all()
+              if _family(deployment.template, row.universe_kind, row.universe_preset, row.tickers, row.universe) == key]
+    if not family:
+        return None
+    first = family[0]
+    return FamilyHoldoutOut(used_at=first.used_at, deployment_id=first.deployment_id, deployment_name=first.name,
+                            version=first.version, count=len(family), own=first.version_id == version.id)
 
 
 def job_out(job: QuantJob) -> JobOut:

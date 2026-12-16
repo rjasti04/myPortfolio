@@ -1115,3 +1115,53 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
     assert.equal(dom$.provenanceBlock(null), null, 'nothing for a preset or a typed list');
   });
 });
+
+describe('Quant console fixes: a report names its data, and a family names its spent holdout (R140, R141)', () => {
+  const SNAP = 'abcdef12-3456-4789-8abc-def012345678';
+  const USED = { used_at: '2026-12-01T15:30:00Z', deployment_id: ID, deployment_name: 'Trend <i>A</i>', version: 2, count: 1, own: false };
+
+  it('shows the snapshot a run read: session, kind, status and a short id with the whole one on hover', () => {
+    const run = BACKTEST({
+      snapshot: {
+        id: SNAP, kind: 'daily', status: 'passed', session_date: '2026-11-27',
+        warnings: [{ code: 'held_missing', dataset: 'SFP', count: 4 }, { code: '<b>odd</b>', dataset: null, count: 1 }],
+      },
+    });
+    const report = validation.renderReport(run);
+    const fact = byText(report, '.quant-fact', 'Data snapshot');
+    assert.match(fact.textContent.replace(/\s+/g, ' '), /2026-11-27 · Daily · Passed · abcdef12/);
+    const id = fact.querySelector('abbr');
+    assert.equal(id.textContent, 'abcdef12');
+    assert.equal(id.title, SNAP);
+    const warnings = report.querySelector('.quant-snapshot-warnings');
+    assert.match(warnings.querySelector('summary').textContent, /Data snapshot warnings \(2\)/);
+    assert.match(warnings.textContent, /held_missing in SFP: 4/);
+    assert.equal(warnings.querySelector('b'), null, 'a stored code is text, never markup');
+    // An older API sends the session alone.
+    const older = validation.renderReport(BACKTEST({ snapshot: undefined, snapshot_session_date: '2026-11-20' }));
+    assert.match(byText(older, '.quant-fact', 'Data snapshot').textContent, /2026-11-20/);
+    assert.equal(older.querySelector('.quant-snapshot-warnings'), null);
+  });
+
+  it('says on a report when its family used the holdout, and by whom, as text', () => {
+    const report = validation.renderReport(BACKTEST({ family_holdout: USED }));
+    const notice = report.querySelector('.quant-family-holdout');
+    assert.match(notice.textContent, /Holdout used on .*2026.* by Trend <i>A<\/i> \(version 2\)\./);
+    assert.match(notice.textContent, /no longer out-of-sample for any version in this trial family/);
+    // The message's own icon is an <i>; the name's "<i>" must stay text inside it.
+    assert.ok([...notice.querySelectorAll('i')].every((node) => node.textContent === ''), 'a name is text, never markup');
+    const own = validation.renderReport(BACKTEST({ family_holdout: { ...USED, own: true, count: 2 } }));
+    assert.match(own.querySelector('.quant-family-holdout').textContent, /by this version\..*The family has 2 holdout runs\./);
+    assert.equal(validation.renderReport(BACKTEST()).querySelector('.quant-family-holdout'), null, 'nothing when none was used');
+  });
+
+  it('says the same on the deployment\'s version card', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [LIST_ROW] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ family_holdout: USED })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    assert.match($('quant-panel-deployments').querySelector('.quant-family-holdout').textContent, /by Trend <i>A<\/i> \(version 2\)/);
+  });
+});

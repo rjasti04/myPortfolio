@@ -25,6 +25,7 @@ import {
   el,
   emptyState,
   facts,
+  familyHoldoutNotice,
   failure,
   field,
   fmtMoney,
@@ -101,6 +102,8 @@ export function createDeployments(panel, ctx) {
     // R137: a list derived from a preset says which preset, and which rule dropped each ticker.
     const provenance = provenanceBlock(version.universe_provenance);
     if (provenance) body.appendChild(provenance);
+    const familyHoldout = familyHoldoutNotice(dep.family_holdout);
+    if (familyHoldout) body.appendChild(familyHoldout);
     const universe = el("details", "quant-diagnostics");
     universe.appendChild(el("summary", "", "Universe as stored"));
     universe.appendChild(keyValue(version.universe || {}));
