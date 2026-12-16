@@ -219,5 +219,6 @@
     "playground@claude-plugins-official": false,
     "superdesign@claude-plugins-official": false
   },
-  "effortLevel": "medium"
+  "effortLevel": "medium",
+  "autoCompactWindow": 400000
 }
