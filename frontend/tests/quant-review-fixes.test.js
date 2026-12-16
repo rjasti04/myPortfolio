@@ -10,6 +10,7 @@ import {
   JOB_ID,
   NOW,
   OVERVIEW,
+  PLATEAU,
   PRESETS,
   RUN_ID,
   SUMMARY,
@@ -650,5 +651,37 @@ describe('Quant console fixes: gates the grid has not run yet (R133)', () => {
       assert.ok(node.querySelector('svg, i, .fa, [class*="icon"]'), `${state} carries a glyph`);
     }
     assert.equal(dom$.gateBadge('nonsense').textContent.trim(), 'Pending');
+  });
+});
+
+describe('Quant console fixes: the B3 panel reads the grid it was given (R134)', () => {
+  const b3 = (host) => byText(host, '.admin-card', 'Sensitivity (B3)');
+
+  it('shows the plateau reading, tornado and heatmap once the grid is done', async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/backtests', ok({ runs: [SUMMARY()] }));
+    route(`GET /api/quant/backtests/${RUN_ID}`, ok(BACKTEST()));
+    await main.initQuantPage();
+    click($('quant-tab-validation'));
+    await settle(80);
+    const card = b3($('quant-panel-validation'));
+    const text = card.textContent.replace(/\s+/g, ' ');
+    assert.match(text, /Plateau overall\s*Failed/);
+    assert.match(text, /One at a time\s*Passed/);
+    assert.match(text, /Heatmaps\s*Failed/);
+    assert.match(text, /Joint draws\s*Passed/);
+    assert.match(text, /Joint positive share\s*94%/);
+    assert.match(text, /Joint median ratio\s*0\.81/);
+    assert.doesNotMatch(text, /Pending/, 'a finished grid has nothing pending');
+    assert.equal(card.querySelectorAll('figure').length, 2, 'the tornado and one heatmap');
+  });
+
+  it('falls back to the diagnostics copy of the reading, and never reads the grid\'s own top level', () => {
+    const reading = PLATEAU();
+    assert.equal(validation.plateauOf({ sensitivity: { status: 'complete', plateau: reading } }), reading);
+    assert.equal(validation.plateauOf({ sensitivity: { status: 'complete' }, diagnostics: { sensitivity: reading } }), reading);
+    assert.equal(validation.plateauOf({ sensitivity: { status: 'complete', plateau_oat: true } }), null);
+    assert.equal(validation.plateauOf({}), null);
   });
 });

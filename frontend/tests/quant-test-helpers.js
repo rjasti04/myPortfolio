@@ -261,6 +261,23 @@ export const DEPLOYMENT = (overrides = {}) => ({
   ...overrides,
 });
 
+export const PLATEAU = (overrides = {}) => ({
+  plateau: false,
+  plateau_oat: true,
+  plateau_heatmaps: false,
+  plateau_joint: true,
+  joint_positive_share: 0.94,
+  joint_median_r: 0.81,
+  tornado: [
+    { param: 'top_k', metric: 'sharpe', values: [2, 3, 4], r: [0.8, 1, 0.9], passed: true },
+    { param: 'window_multiplier', metric: 'sharpe', values: [0.8, 1, 1.2], r: [0.4, 1, 1.1], passed: false },
+  ],
+  heatmaps: [
+    { name: 'costs_by_window', x: 'window_multiplier', y: 'cost_multiple', x_values: [0.8, 1, 1.2], y_values: [1, 2], r: [[0.9, 0.4], [1, 0.7], [1.1, 0.6]], share: 0.67, passed: true },
+  ],
+  ...overrides,
+});
+
 export const BACKTEST = (overrides = {}) => ({
   ...SUMMARY(),
   template: 'momentum_rotation',
@@ -271,20 +288,15 @@ export const BACKTEST = (overrides = {}) => ({
     drawdown: [0, 0, -0.029, 0],
   },
   diagnostics: { return_risk: { sharpe: 0.71, sortino: 0.95 }, costs: { cost_drag_bp: 41 } },
+  // The worker's stored shape (protocol.finish_sensitivity): the reading sits under `plateau` (R134).
   sensitivity: {
-    plateau: false,
-    plateau_oat: true,
-    plateau_heatmaps: false,
-    plateau_joint: true,
-    joint_positive_share: 0.94,
-    joint_median_r: 0.81,
-    tornado: [
-      { param: 'top_k', metric: 'sharpe', values: [2, 3, 4], r: [0.8, 1, 0.9], passed: true },
-      { param: 'window_multiplier', metric: 'sharpe', values: [0.8, 1, 1.2], r: [0.4, 1, 1.1], passed: false },
-    ],
-    heatmaps: [
-      { name: 'costs_by_window', x: 'window_multiplier', y: 'cost_multiple', x_values: [0.8, 1, 1.2], y_values: [1, 2], r: [[0.9, 0.4], [1, 0.7], [1.1, 0.6]], share: 0.67, passed: true },
-    ],
+    status: 'complete',
+    template: 'momentum_rotation',
+    n_points: 40,
+    n_configs: 40,
+    n_run: 40,
+    default_key: 'top_k=3',
+    plateau: PLATEAU(),
   },
   gate_results: [
     { name: 'dsr_min', value: 0.91, threshold: 0.95, passed: false, applicable: true, keys: ['dsr'], note: 'Deflated by 4 trials.' },

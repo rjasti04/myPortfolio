@@ -247,6 +247,16 @@ function noGridText(run) {
   return "No sensitivity grid follows this run, so it carries no verdict.";
 }
 
+/* The plateau reading (R134): the worker stores the grid as `run.sensitivity`
+   ({status, n_configs, results, plateau: {plateau, plateau_oat, ..., tornado, heatmaps}}) and the
+   same reading as `diagnostics.sensitivity`; read either, never the grid's own top level. */
+export function plateauOf(run) {
+  const nested = run?.sensitivity?.plateau;
+  if (nested && typeof nested === "object") return nested;
+  const diag = run?.diagnostics?.sensitivity;
+  return diag && typeof diag === "object" ? diag : null;
+}
+
 function sensitivitySection(run, threshold) {
   const { node, body } = card({ title: "Sensitivity (B3)", iconName: "sliders" });
   if (run.sensitivity_status === "none") {
@@ -267,8 +277,8 @@ function sensitivitySection(run, threshold) {
     body.appendChild(sensitivityProgress(run));
     return node;
   }
-  const sens = run.sensitivity;
-  if (!sens || typeof sens !== "object") {
+  const sens = plateauOf(run);
+  if (!sens) {
     body.appendChild(emptyState("The grid finished but reported nothing."));
     return node;
   }
