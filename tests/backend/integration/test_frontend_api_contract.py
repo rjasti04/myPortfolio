@@ -256,6 +256,7 @@ QUANT_CALLS = [
     ("GET", "/tickers/search"),
     ("POST", "/tickers/validate"),
     ("POST", "/universe/check"),
+    ("POST", "/tickers/broker-check"),
     ("POST", "/step-up"),
     ("GET", "/deployments"),
     ("POST", "/deployments"),

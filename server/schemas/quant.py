@@ -49,7 +49,7 @@ Verdict = Literal["validated", "unvalidated", "rejected"]
 VerdictState = Literal["judged", "pending", "not_judged", "none"]
 RunStatus = Literal["running", "succeeded", "failed"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
-JobKind = Literal["trading_cycle", "ingest", "backtest", "sensitivity_grid", "monitoring"]
+JobKind = Literal["trading_cycle", "ingest", "backtest", "sensitivity_grid", "monitoring", "broker_check"]
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -194,6 +194,12 @@ class TickerValidateIn(_In):
     template: TemplateKey
     tickers: list[Ticker] = Field(min_length=1, max_length=500)
     asset_classes: dict[Ticker, AssetClass] = Field(default_factory=dict, max_length=500)
+
+
+class BrokerCheckIn(_In):
+    """R138: the funds to look up at the broker (the Universe step sends those it warns about)."""
+
+    tickers: list[Ticker] = Field(min_length=1, max_length=100)
 
 
 class TickerValidateOut(BaseModel):
@@ -670,7 +676,8 @@ class JobOut(BaseModel):
     # gives `{"mode", "backtest_run_ids": [...], "snapshot_id", "config_hash",
     # "n_trials", "sensitivity_job_id"}`, its holdout `{"mode": "holdout",
     # "holdout_run_id", "snapshot_id", ...}`, a `sensitivity_grid` job
-    # `{"backtest_run_id", "verdict", ...}`.
+    # `{"backtest_run_id", "verdict", ...}`, a `broker_check` job `{"symbols",
+    # "checked", "tradable", "fractionable", "unknown", "rows"}`.
     result: Optional[dict[str, Any]]
     created_at: datetime
     started_at: Optional[datetime]

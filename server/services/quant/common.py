@@ -20,6 +20,7 @@ from server.services.hunter.common import (  # noqa: F401 - re-exported for the 
     coded,
     conflict,
     not_found,
+    too_many,
     unprocessable,
     utcnow,
     write_audit,
@@ -51,6 +52,11 @@ HOLDOUT_QUEUED = "holdout_queued"
 BACKTEST_NOT_SUCCEEDED = "backtest_not_succeeded"
 NOT_CURRENT_VERSION = "not_current_version"
 ALREADY_ACKNOWLEDGED = "already_acknowledged"
+BROKER_CHECK_NOTHING = "broker_check_nothing_to_check"
+# R138 (D8): 429 once `BROKER_CHECK_PER_HOUR` broker checks were queued in the last hour, by anyone:
+# every check spends the one paper account's rate budget, which the trading cycle needs.
+BROKER_CHECK_RATE_LIMITED = "broker_check_rate_limited"
+BROKER_CHECK_PER_HOUR = 6
 
 # A job's stored error is the worker's fixed sentence; the API shows at most this much.
 ERROR_MAX = 500

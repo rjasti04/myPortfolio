@@ -1,6 +1,7 @@
 """The job kinds this build runs, one function each, called in the job's own process (`child.py`).
 
-`ingest` (PR 1), `backtest` and `sensitivity_grid` (PR 2), `trading_cycle` and `monitoring` (PR 4).
+`ingest` (PR 1), `backtest` and `sensitivity_grid` (PR 2), `trading_cycle` and `monitoring` (PR 4),
+`broker_check` (R138).
 Each is `await handler(job, cfg, factory)` with the child's `ChildJob`, the worker's configuration
 and a session factory on the child's own engine, and imports its module lazily, so a child loads
 only the code its kind needs.
@@ -46,3 +47,9 @@ async def monitoring(job, cfg, factory) -> Optional[dict]:
 
     return await monitoring_job.run_monitoring_job(job.payload or {}, session_factory=factory, code_version=VERSION,
                                                    job_id=job.id)
+
+
+async def broker_check(job, cfg, factory) -> Optional[dict]:
+    from server.quant_worker import broker_check as check
+
+    return await check.run_broker_check_job(job.payload or {}, cfg=cfg, session_factory=factory)

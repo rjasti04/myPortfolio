@@ -716,6 +716,14 @@ def test_free_kinds_cap_heavy_jobs_and_keep_ingest_apart_from_research():
     assert worker.free_kinds(kinds, running("trading_cycle"), 2) == ("trading_cycle", "ingest", "monitoring",
                                                                      "backtest", "sensitivity_grid")
     assert {k for k in kinds if child.weight(k) == "light"} == {"monitoring"}
+    # R138: a broker check waits out a trading cycle - they share the paper account's rate budget.
+    kinds += ("broker_check",)
+    assert worker.free_kinds(kinds, running("trading_cycle"), 2) == ("trading_cycle", "ingest", "monitoring",
+                                                                     "backtest", "sensitivity_grid")
+    assert worker.free_kinds(kinds, running("backtest"), 2) == ("trading_cycle", "monitoring", "backtest",
+                                                                "sensitivity_grid", "broker_check")
+    assert worker.free_kinds(kinds, running("broker_check"), 1) == ("trading_cycle", "ingest", "backtest",
+                                                                     "sensitivity_grid")
 
 
 @pytest.mark.asyncio
@@ -782,6 +790,9 @@ def test_every_job_kind_has_a_child_handler():
     assert set(child.HANDLERS) == set(JOB_KINDS)
     for path in child.HANDLERS.values():
         assert callable(child.resolve(path))
+    # R138: the broker check only reads the broker and writes four columns - a light job beside the heavy one.
+    assert child.weight("broker_check") == "light" and child.HEAVY_KINDS.isdisjoint(child.LIGHT_KINDS)
+    assert child.HEAVY_KINDS | child.LIGHT_KINDS == set(JOB_KINDS)
 
 
 # --- R130, R131: the worker's own incidents ----------------------------------------------------------------------

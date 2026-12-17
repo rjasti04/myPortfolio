@@ -550,6 +550,79 @@ export function createWizard(panel, ctx) {
       return picked?.value.startsWith("preset:") ? fitting.find((preset) => `preset:${preset.key}` === picked.value) || null : null;
     };
 
+    /* R138: a broker-rule issue (not tradable, not fractionable, not yet checked) can be settled
+       by asking the broker. One read-only lookup of the tickers those issues name - a job, one
+       at a time - and, when it has finished, `recheck` judges the universe again. The finished
+       job's sentence outlives the redraw it causes. */
+    let brokerNote = null;
+    function brokerLine(job) {
+      if (job?.status === "queued") return "The broker check is queued.";
+      if (job?.status === "running") return "Asking the broker…";
+      if (job?.status === "succeeded") {
+        const out = job.result || {};
+        const count = (value) => fmtNum(Number(value) || 0, 0);
+        return `The broker answered for ${count(out.checked)} ${Number(out.checked) === 1 ? "ticker" : "tickers"}: ${count(out.tradable)} tradable, ${count(out.fractionable)} fractionable, ${count(out.unknown)} it does not list.`;
+      }
+      if (job?.status === "cancelled") return "The broker check was cancelled.";
+      return job?.error ? `The broker check failed: ${String(job.error)}` : "The broker check failed.";
+    }
+    function brokerCheck(issues, recheck) {
+      const tickers = [...new Set(issues.filter((issue) => issue.rule === "broker" && issue.ticker).map((issue) => issue.ticker))].slice(0, 100);
+      if (!tickers.length && !brokerNote) return null;
+      const box = el("div", "quant-broker-check");
+      const status = brokerNote ? message(brokerNote.text, brokerNote.tone) : el("p", "quant-hint");
+      if (!tickers.length) {
+        box.appendChild(status);
+        return box;
+      }
+      box.appendChild(
+        el(
+          "p",
+          "quant-hint",
+          `Ask the broker whether ${tickers.join(", ")} can be traded and bought in fractions. A read-only lookup: it places no order.`
+        )
+      );
+      const ask = button("Check at the broker", { iconName: "magnifying-glass", label: `Check ${tickers.join(", ")} at the broker` });
+      box.append(ask, status);
+      let line = status;
+      const show = (text, tone = null) => {
+        const node = tone ? message(text, tone) : el("p", "quant-hint", text);
+        line.replaceWith(node);
+        line = node;
+      };
+      ask.addEventListener("click", async () => {
+        const mine = seq;
+        const here = () => live(mine) && box.isConnected;
+        const posted = await busy(ask, () => send("/tickers/broker-check", { method: "POST", json: { tickers } }));
+        if (!here() || !posted) return;
+        if (!posted.ok) {
+          refuse(slot, posted);
+          return;
+        }
+        ask.disabled = true;
+        show(brokerLine(posted.data));
+        // The route answers a queued job, or the one already in flight (202 or 200).
+        const done = await pollJob(posted.data.id, {
+          isCurrent: here,
+          onUpdate: (update) => {
+            if (update.ok) show(brokerLine(update.data));
+          },
+        });
+        if (!here() || !done) return;
+        ask.disabled = false;
+        if (!done.ok) {
+          refuse(slot, done);
+          return;
+        }
+        const succeeded = done.data.status === "succeeded";
+        brokerNote = { text: brokerLine(done.data), tone: succeeded ? "ok" : "error" };
+        show(brokerNote.text, brokerNote.tone);
+        announce(brokerNote.text);
+        if (succeeded) recheck();
+      });
+      return box;
+    }
+
     // The custom list editor.
     const editor = el("div", "quant-universe-editor");
     const list = textarea({ name: "tickers", rows: 4, value: state.universe?.kind === "custom" ? state.universe.tickers.join(" ") : "" });
@@ -622,6 +695,11 @@ export function createWizard(panel, ctx) {
           : message(`${preset.name} cannot be used as frozen: the ticker rules refuse it, as listed below.`, "error")
       );
       if (refusals.length || warnings.length) presetCheck.appendChild(issuesBlock([...refusals, ...warnings]));
+      const broker = brokerCheck([...refusals, ...warnings], () => {
+        checks.delete(preset.key);
+        if (pickedPreset() === preset) checkPreset(preset);
+      });
+      if (broker) presetCheck.appendChild(broker);
       if (out.valid) return;
       const derivable = out.derivable;
       if (!derivable) {
@@ -668,6 +746,10 @@ export function createWizard(panel, ctx) {
       const out = result.data;
       verdict.appendChild(out.valid ? message(`${out.tickers.length} tickers can be used.`, "ok") : message("Some tickers were refused.", "error"));
       if (out.issues?.length) verdict.appendChild(issuesBlock(out.issues));
+      const broker = brokerCheck(out.issues || [], () => {
+        if (!editor.hidden) validate();
+      });
+      if (broker) verdict.appendChild(broker);
       const assumed = (out.issues || []).filter((issue) => issue.code === "asset_class_assumed" && issue.ticker);
       if (assumed.length && catalog.asset_classes?.length) {
         const grid = el("div", "quant-grid");

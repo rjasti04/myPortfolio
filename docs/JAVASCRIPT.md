@@ -3443,7 +3443,7 @@ Validation tab on one run), `resumeWizard(id)`, and `takeRun()` /
 the gate; `clearPrivateContent()` empties every tab, dismisses the step-up and
 stops every poll first.
 
-### `api.js` (330 lines)
+### `api.js` (332 lines)
 
 Plumbing, no DOM. `quantUrl(path)` is `${API_BASE}/quant${path}`, read at call
 time. `send(path, {method, json})` goes through `authenticatedFetch` and
@@ -3569,7 +3569,7 @@ run asked for by id but older than those 50 is fetched by id and listed
 first. The wizard, Deployments and Backtests reuse the
 report.
 
-### `wizard.js` (1,602 lines)
+### `wizard.js` (1,684 lines)
 
 The New tab: the new-deployment wizard (R52), in the order `STEPS` fixes -
 template, parameters, universe, create, budget and dollar limits, risk

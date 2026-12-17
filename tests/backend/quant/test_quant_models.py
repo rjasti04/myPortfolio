@@ -28,6 +28,8 @@ ARMING_COLUMNS = {"controls": {"api_paper_armed", "api_armed_at"}}
 # Follow-up 2026-12-16 (R137): where a derived universe came from.
 PROVENANCE_REVISION = REPO / "server/alembic/versions/b1c2d3e4f5a7_quant_universe_provenance.py"
 PROVENANCE_COLUMNS = {"deployment_versions": {"universe_provenance"}}
+# Follow-up 2026-12-16 (R138, the owner's D8): the broker_check job kind.
+BROKER_CHECK_REVISION = REPO / "server/alembic/versions/c4d5e6f7a8b0_quant_broker_check_job.py"
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -169,6 +171,8 @@ def test_job_priorities_follow_r6():
     assert order[0] == "trading_cycle"
     assert order[-1] == "sensitivity_grid"
     assert qb.JOB_PRIORITIES["trading_cycle"] > qb.JOB_PRIORITIES["backtest"] > qb.JOB_PRIORITIES["sensitivity_grid"]
+    # R138: a research user's broker check never jumps the light slot ahead of monitoring.
+    assert qb.JOB_PRIORITIES["monitoring"] > qb.JOB_PRIORITIES["broker_check"] > qb.JOB_PRIORITIES["backtest"]
     jobs = _tables(QUANT_SCHEMA)["jobs"]
     queue = next(index for index in jobs.indexes if index.name == "ix_quant_jobs_queue")
     assert [str(key) for key in queue.expressions] == ["priority DESC", "jobs.created_at"]
@@ -285,7 +289,8 @@ def test_the_revision_is_the_single_head():
     script = ScriptDirectory.from_config(config)
     # Quant's revisions are no longer the head: the superuser permissions
     # revision (spec 2026-12-12) sits on top of them.
-    assert script.get_heads() == ["b1c2d3e4f5a7"]
+    assert script.get_heads() == ["c4d5e6f7a8b0"]
+    assert script.get_revision("c4d5e6f7a8b0").down_revision == "b1c2d3e4f5a7"
     assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"
     assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
     assert script.get_revision("f9a0b1c2d3e4").down_revision == "e8f9a0b1c2d3"
@@ -448,6 +453,30 @@ def test_the_controls_guard_revision_round_trips():
     module.upgrade()
     module.downgrade()
     assert calls == []
+
+
+def test_the_broker_check_revision_round_trips():
+    """R138 (D8): `ck_quant_jobs_kind` gains `broker_check` and keeps every kind it had, so the
+    model's list is the revision's; the downgrade deletes the broker-check jobs before it narrows
+    the constraint back, or the old check would refuse the rows."""
+    module = _revision_module(BROKER_CHECK_REVISION)
+    assert module.KINDS == qb.JOB_KINDS
+    assert module.PREVIOUS_KINDS == tuple(kind for kind in qb.JOB_KINDS if kind != "broker_check")
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert calls == [
+        ("drop_constraint", ("ck_quant_jobs_kind", "jobs"), {"schema": "quant", "type_": "check"}),
+        ("create_check_constraint", ("ck_quant_jobs_kind", "jobs", module._check(qb.JOB_KINDS)), {"schema": "quant"}),
+    ]
+    calls.clear()
+    module.downgrade()
+    assert calls == [
+        ("execute", ("DELETE FROM quant.jobs WHERE kind = 'broker_check'",), {}),
+        ("drop_constraint", ("ck_quant_jobs_kind", "jobs"), {"schema": "quant", "type_": "check"}),
+        ("create_check_constraint", ("ck_quant_jobs_kind", "jobs", module._check(module.PREVIOUS_KINDS)),
+         {"schema": "quant"}),
+    ]
 
 
 def test_the_provenance_revision_round_trips():

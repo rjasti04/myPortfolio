@@ -162,7 +162,9 @@ def free_kinds(kinds, running, max_heavy: int) -> tuple[str, ...]:
     """The kinds a free slot may take now (R118), in `kinds`' order: a heavy kind while fewer than
     `max_heavy` heavy jobs run, a light kind while no light job does; never an ingest beside a
     research job or another ingest (both would hold a lake's worth of memory, and two ingests
-    would write the lake at once), nor a research job beside an ingest."""
+    would write the lake at once), nor a research job beside an ingest; nor a broker check beside
+    a trading cycle (R138: both spend the one paper account's rate budget, and a 429 stops the
+    cycle)."""
     from server.quant_worker import child
 
     heavy = [r.job.kind for r in running if r.weight == "heavy"]
@@ -171,6 +173,8 @@ def free_kinds(kinds, running, max_heavy: int) -> tuple[str, ...]:
     for kind in kinds:
         if child.weight(kind) == "light":
             if light:
+                continue
+            if kind == "broker_check" and "trading_cycle" in heavy:
                 continue
         else:
             if len(heavy) >= max_heavy:

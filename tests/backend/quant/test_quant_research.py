@@ -346,7 +346,10 @@ def test_default_handlers_wire_the_research_jobs():
 
     cfg = config.WorkerConfig(database_url="sqlite+aiosqlite:///:memory:", worker_id="w")
     handlers = worker.default_handlers(cfg, factory=None)
-    assert set(handlers) == {"ingest", "backtest", "sensitivity_grid", "trading_cycle", "monitoring"}
+    assert set(handlers) == {"ingest", "backtest", "sensitivity_grid", "trading_cycle", "monitoring", "broker_check"}
+    from server.models.quant._base import JOB_KINDS
+
+    assert set(handlers) == set(JOB_KINDS), "every kind a job can have is wired (R138 added broker_check)"
 
 
 # --- R121-R123: runs their job left running, and grids that failed ---------------------------------

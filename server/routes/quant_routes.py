@@ -45,6 +45,7 @@ from server.schemas.quant import (
     BacktestRequest,
     BacktestsOut,
     BudgetsIn,
+    BrokerCheckIn,
     BudgetsOut,
     CatalogOut,
     ControlsOut,
@@ -145,6 +146,19 @@ async def validate_tickers(data: TickerValidateIn, db: AsyncSession = Depends(ge
     result = await tickers.validate(db, data.template, data.tickers, data.asset_classes)
     return TickerValidateOut(valid=result.valid, tickers=[tickers.normalise(t) for t in data.tickers],
                              asset_classes=result.asset_classes, issues=result.issues)
+
+
+@router.post("/tickers/broker-check", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
+async def broker_check(
+    data: BrokerCheckIn, request: Request, response: Response, user: User = Depends(require_quant),
+    db: AsyncSession = Depends(get_db),
+):
+    """R138 (D8): queue the worker's read-only lookup of Alpaca's tradable and fractionable flags
+    for these funds, or answer the check already queued or running (200 then, not 202)."""
+    job, created = await research.enqueue_broker_check(db, user, data.tickers, request)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return job
 
 
 @router.post("/universe/check", response_model=UniverseCheckOut)

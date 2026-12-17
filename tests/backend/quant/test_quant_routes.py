@@ -1307,3 +1307,68 @@ async def test_family_holdout_notice(async_client, monkeypatch):
     assert await notice(other["id"]) is None
     report = (await async_client.get(f"{BASE}/backtests/{run_id}", headers=ctx.headers)).json()
     assert report["family_holdout"]["deployment_name"] == "Trend A" and report["family_holdout"]["own"] is True
+
+
+@pytest.mark.asyncio
+async def test_broker_check_queues_once(async_client, monkeypatch):
+    """R138 (D8): one broker check at a time - the funds `instruments` lists, normalised, in
+    order - and a second request answers the active job (200) instead of queueing another; a list
+    of funds nobody knows is refused before anything is queued."""
+    from server.models.audit_event import AuditEvent
+
+    ctx = await setup(async_client, monkeypatch)
+    url = f"{BASE}/tickers/broker-check"
+    first = await async_client.post(url, json={"tickers": ["spy", " TLT", "NOPE", "SPY"]}, headers=ctx.headers)
+    assert first.status_code == 202, first.text
+    job = first.json()
+    assert job["kind"] == "broker_check" and job["status"] == "queued" and job["priority"] == 50
+    assert await _job_payload(job["id"]) == {"symbols": ["SPY", "TLT"]}
+    again = await async_client.post(url, json={"tickers": ["GLD"]}, headers=ctx.headers)
+    assert again.status_code == 200 and again.json()["id"] == job["id"]
+    async with db_session() as db:
+        kinds = (await db.execute(select(QuantJob.kind))).scalars().all()
+        audits = (await db.execute(select(AuditEvent.event_type).where(
+            AuditEvent.event_type == "quant.broker_check.requested"))).scalars().all()
+    assert kinds == ["broker_check"] and len(audits) == 1
+
+    nobody = await async_client.post(url, json={"tickers": ["NOPE"]}, headers=ctx.headers)
+    assert nobody.status_code == 422 and nobody.json()["detail"] == "broker_check_nothing_to_check"
+    for body in ({"tickers": []}, {"tickers": ["SPY"] * 101}, {"tickers": ["S P Y"]}, {}):
+        assert (await async_client.post(url, json=body, headers=ctx.headers)).status_code == 422, body
+
+
+@pytest.mark.asyncio
+async def test_broker_check_hourly_cap(async_client, monkeypatch):
+    """R138 (D8): every broker check spends the paper account's rate budget, so the API queues at
+    most `BROKER_CHECK_PER_HOUR` an hour, by anyone (429 `broker_check_rate_limited` past it); a
+    request while one is active still answers that job, and checks older than an hour no longer
+    count."""
+    from server.services.quant import common
+
+    ctx = await setup(async_client, monkeypatch)
+    url = f"{BASE}/tickers/broker-check"
+    cap = common.BROKER_CHECK_PER_HOUR
+    ids = []
+    for _ in range(cap):
+        response = await async_client.post(url, json={"tickers": ["SPY"]}, headers=ctx.headers)
+        assert response.status_code == 202, response.text
+        ids.append(uuid.UUID(response.json()["id"]))
+        if len(ids) == cap:
+            break
+        async with db_session() as db:
+            (await db.get(QuantJob, ids[-1])).status = "succeeded"
+            await db.commit()
+    # The last one is still queued: a request answers it rather than counting against the cap.
+    active = await async_client.post(url, json={"tickers": ["TLT"]}, headers=ctx.headers)
+    assert active.status_code == 200 and uuid.UUID(active.json()["id"]) == ids[-1]
+    async with db_session() as db:
+        (await db.get(QuantJob, ids[-1])).status = "succeeded"
+        await db.commit()
+    refused = await async_client.post(url, json={"tickers": ["TLT"]}, headers=ctx.headers)
+    assert refused.status_code == 429 and refused.json()["detail"] == "broker_check_rate_limited"
+    async with db_session() as db:
+        assert len((await db.execute(select(QuantJob.id))).scalars().all()) == cap
+        (await db.get(QuantJob, ids[0])).created_at = datetime.now(timezone.utc) - timedelta(hours=1, minutes=1)
+        await db.commit()
+    again = await async_client.post(url, json={"tickers": ["TLT"]}, headers=ctx.headers)
+    assert again.status_code == 202, again.text

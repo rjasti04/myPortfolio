@@ -1116,6 +1116,116 @@ describe('Quant console fixes: the Universe step checks a preset, and offers it 
   });
 });
 
+describe('Quant console fixes: the Universe step asks the broker about broker-rule tickers (R138)', () => {
+  const SHY = { code: 'alpaca_unchecked', level: 'warn', ticker: 'SHY', message: 'unchecked', rule: 'broker' };
+  const UUP = { code: 'alpaca_not_fractionable', level: 'warn', ticker: 'UUP', message: 'whole shares', rule: 'broker' };
+  const RWX = { code: 'etf_illiquid', level: 'refuse', ticker: 'RWX', message: 'illiquid', rule: 'liquidity' };
+  const CHECK = (warnings) => ({
+    valid: true, kind: 'preset', preset: 'multi_asset_20', hindsight_selected: false, tickers: PRESETS().presets[0].tickers,
+    asset_classes: {}, refusals: [], warnings, reference_as_of: '2026-11-27', derivable: null,
+  });
+  const BROKER_JOB = (overrides = {}) => JOB({ kind: 'broker_check', priority: 70, deployment_id: null, ...overrides });
+  const COUNTS = { symbols: ['SHY', 'UUP'], checked: 2, tradable: 2, fractionable: 1, unknown: 0, rows: 2 };
+  const panel = () => $('quant-panel-new');
+  const next = () => click(byText(panel(), 'button', 'Next'));
+
+  const toUniverse = async () => {
+    admitAdmin();
+    route('GET /api/quant/catalog', ok(CATALOG()));
+    route('GET /api/quant/presets', ok(PRESETS()));
+    route('GET /api/quant/limits', ok({ limits: null, allocated_total: 0, active_deployments: 0 }));
+    await main.initQuantPage();
+    click($('quant-tab-new'));
+    await settle();
+    click(panel().querySelector('input[name="quant-template"][value="momentum_rotation"]'));
+    next();
+    type(panel().querySelector('input[name="name"]'), 'Trend - multi-asset');
+    next();
+  };
+  const pickPreset = async () => {
+    click(panel().querySelector('input[name="quant-universe"][value="preset:multi_asset_20"]'));
+    await settle();
+    return panel().querySelector('.quant-preset-check');
+  };
+
+  it('asks about the broker-rule tickers only, follows the job, and checks the preset again when it is done', async () => {
+    await toUniverse();
+    let checks = 0;
+    route('POST /api/quant/universe/check', () => ok(CHECK(checks++ === 0 ? [SHY, UUP, { ...SHY }] : [UUP])));
+    const states = [BROKER_JOB({ status: 'running' }), BROKER_JOB({ status: 'succeeded', result: COUNTS })];
+    route(`GET /api/quant/jobs/${JOB_ID}`, () => ok(states.length > 1 ? states.shift() : states[0]));
+    route('POST /api/quant/tickers/broker-check', ok(BROKER_JOB(), 202));
+    const check = await pickPreset();
+    const box = check.querySelector('.quant-broker-check');
+    assert.ok(box, 'offered beside the broker warnings');
+    assert.match(box.textContent, /Ask the broker whether SHY, UUP can be traded and bought in fractions\. A read-only lookup: it places no order\./);
+    const ask = byText(box, 'button', 'Check at the broker');
+    assert.equal(ask.getAttribute('aria-label'), 'Check SHY, UUP at the broker');
+
+    click(ask);
+    await settle(80);
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/tickers/broker-check')[0]), { tickers: ['SHY', 'UUP'] }, 'each ticker once, only the broker rule\'s');
+    assert.ok(find('GET', `/api/quant/jobs/${JOB_ID}`).length >= 2, 'the job is followed to its end');
+    assert.equal(find('POST', '/api/quant/universe/check').length, 2, 'the preset is checked again once the broker answered');
+    const after = panel().querySelector('.quant-preset-check');
+    assert.match(after.textContent, /The broker answered for 2 tickers: 2 tradable, 1 fractionable, 0 it does not list\./, 'the counts outlive the redraw');
+    assert.match(after.querySelector('.quant-issues-warn').textContent, /UUP is not fractionable at the broker/);
+    assert.doesNotMatch(after.querySelector('.quant-issues-warn').textContent, /SHY/);
+    assert.match($('quant-status').textContent, /The broker answered for 2 tickers/);
+  });
+
+  it('shows a failed job\'s error and a refused request\'s sentence, and does not check again', async () => {
+    await toUniverse();
+    route('POST /api/quant/universe/check', ok(CHECK([SHY])));
+    const error = 'BrokerCheckFailed: the broker did not answer (timeout); nothing was recorded';
+    route(`GET /api/quant/jobs/${JOB_ID}`, ok(BROKER_JOB({ status: 'failed', error })));
+    route('POST /api/quant/tickers/broker-check', [
+      fail(422, 'broker_check_nothing_to_check'),
+      ok(BROKER_JOB({ status: 'running' })),
+      fail(429, 'broker_check_rate_limited'),
+    ]);
+    const check = await pickPreset();
+    click(byText(check, 'button', 'Check at the broker'));
+    await settle(40);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /None of these tickers is in the instrument reference, so there is nothing to ask the broker\./);
+    assert.equal(find('GET', `/api/quant/jobs/${JOB_ID}`).length, 0);
+
+    click(byText(check, 'button', 'Check at the broker'));
+    await settle(80);
+    assert.match(check.querySelector('.quant-broker-check').textContent, /The broker check failed: BrokerCheckFailed: the broker did not answer \(timeout\); nothing was recorded/);
+    assert.equal(find('POST', '/api/quant/universe/check').length, 1, 'a failed lookup changes nothing, so nothing is checked again');
+    assert.equal(byText(check, 'button', 'Check at the broker').disabled, false, 'it can be asked again');
+
+    click(byText(check, 'button', 'Check at the broker'));
+    await settle(40);
+    assert.match(panel().querySelector('.quant-msg-slot').textContent, /asked as often as an hour allows/, 'the hourly cap says when to come back');
+  });
+
+  it('offers nothing without a broker-rule issue, and re-validates a custom list after the lookup', async () => {
+    await toUniverse();
+    route('POST /api/quant/universe/check', ok(CHECK([])));
+    const check = await pickPreset();
+    assert.equal(check.querySelector('.quant-broker-check'), null, 'no broker issue, no lookup');
+
+    click(panel().querySelector('input[name="quant-universe"][value="custom"]'));
+    await settle();
+    type(panel().querySelector('textarea[name="tickers"]'), 'SPY TLT GLD IEF SHY RWX');
+    let validations = 0;
+    route('POST /api/quant/tickers/validate', () =>
+      ok({ valid: false, tickers: ['SPY', 'TLT', 'GLD', 'IEF', 'SHY', 'RWX'], asset_classes: {}, issues: validations++ === 0 ? [SHY, RWX] : [RWX] })
+    );
+    route('POST /api/quant/tickers/broker-check', ok(BROKER_JOB(), 202));
+    route(`GET /api/quant/jobs/${JOB_ID}`, ok(BROKER_JOB({ status: 'succeeded', result: { ...COUNTS, symbols: ['SHY'], checked: 1, tradable: 1, fractionable: 1 } })));
+    click(byText(panel(), 'button', 'Validate list'));
+    await settle();
+    click(byText(panel().querySelector('.quant-validation:not(.quant-preset-check)'), 'button', 'Check at the broker'));
+    await settle(80);
+    assert.deepEqual(bodyOf(find('POST', '/api/quant/tickers/broker-check')[0]), { tickers: ['SHY'] }, 'the refused RWX is no broker question');
+    assert.equal(find('POST', '/api/quant/tickers/validate').length, 2, 'the list is validated again');
+    assert.match(panel().textContent, /The broker answered for 1 ticker: 1 tradable, 1 fractionable, 0 it does not list\./);
+  });
+});
+
 describe('Quant console fixes: a report names its data, and a family names its spent holdout (R140, R141)', () => {
   const SNAP = 'abcdef12-3456-4789-8abc-def012345678';
   const USED = { used_at: '2026-12-01T15:30:00Z', deployment_id: ID, deployment_name: 'Trend <i>A</i>', version: 2, count: 1, own: false };

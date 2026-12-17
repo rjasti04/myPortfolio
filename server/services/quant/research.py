@@ -22,10 +22,11 @@ its next sweep.
 
 import hashlib
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, Optional, Sequence
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,7 @@ from server.models.quant import (
     QuantDeployment,
     QuantDeploymentVersion,
     QuantHoldoutRun,
+    QuantInstrument,
     QuantJob,
 )
 from server.models.quant._base import ACTIVE_JOB_STATUSES, JOB_PRIORITIES
@@ -52,10 +54,14 @@ from server.schemas.quant import (
 )
 from server.quant_worker.catalog.family import family_key
 from server.services.quant import common
+from server.services.quant import tickers as tickers_service
 from server.services.quant.common import conflict, current_version, not_found, truncate, unprocessable, utcnow
 
 BACKTEST_KIND = "backtest"
 GRID_KIND = "sensitivity_grid"
+# R138: one broker check at a time, whoever asks (the worker paces its requests).
+BROKER_CHECK_KIND = "broker_check"
+BROKER_CHECK_KEY = "broker_check"
 # server/quant_worker/runs.py's sentences for a job that left no error of its own (a test asserts
 # they match; the API does not import the worker).
 JOB_GONE = "abandoned: the run's job no longer exists"
@@ -376,9 +382,10 @@ async def _active(db: AsyncSession, key: str) -> Optional[QuantJob]:
     )).scalar_one_or_none()
 
 
-async def _enqueue_all(db: AsyncSession, user, items: list[tuple[str, dict, Any]]) -> list[tuple[QuantJob, bool]]:
-    """Each (dedupe key, payload, deployment id) as a queued job, or the active one under the key.
-    One retry: a unique-index race with a concurrent request finds that request's job."""
+async def _enqueue_all(db: AsyncSession, user, items: list[tuple[str, dict, Any]],
+                       kind: str = BACKTEST_KIND) -> list[tuple[QuantJob, bool]]:
+    """Each (dedupe key, payload, deployment id) as a queued `kind` job, or the active one under the
+    key. One retry: a unique-index race with a concurrent request finds that request's job."""
     for attempt in range(2):
         out: list[tuple[QuantJob, bool]] = []
         try:
@@ -389,7 +396,7 @@ async def _enqueue_all(db: AsyncSession, user, items: list[tuple[str, dict, Any]
                     continue
                 now = utcnow()
                 job = QuantJob(
-                    kind=BACKTEST_KIND, priority=JOB_PRIORITIES[BACKTEST_KIND], status="queued", payload=payload,
+                    kind=kind, priority=JOB_PRIORITIES[kind], status="queued", payload=payload,
                     dedupe_key=key, deployment_id=deployment_id, requested_by=user.id, attempts=0,
                     created_at=now, updated_at=now,
                 )
@@ -429,6 +436,38 @@ async def enqueue_backtests(db: AsyncSession, user, data: BacktestRequest, reque
                          mode=data.mode)
     await db.commit()
     return JobsOut(jobs=[job_out(job) for job, _ in queued])
+
+
+async def enqueue_broker_check(db: AsyncSession, user, tickers: Sequence[str],
+                               request: Optional[Request]) -> tuple[JobOut, bool]:
+    """R138 (D8): queue a read-only lookup of Alpaca's flags for the given funds - those
+    `instruments` lists, normalised and in order - or answer the broker check already queued or
+    running (one at a time: the worker paces each request, and the trading cycle shares the keys).
+    A new check past `BROKER_CHECK_PER_HOUR` in the last hour is 429. (The job, whether this call
+    queued it.)"""
+    wanted = list(dict.fromkeys(tickers_service.normalise(t) for t in tickers))
+    known = set((await db.execute(
+        select(QuantInstrument.ticker).where(QuantInstrument.ticker.in_(wanted))
+    )).scalars().all())
+    symbols = [t for t in wanted if t in known]
+    if not symbols:
+        raise unprocessable(common.BROKER_CHECK_NOTHING)
+    active = await _active(db, BROKER_CHECK_KEY)
+    if active is not None:
+        return job_out(active), False
+    since = utcnow() - timedelta(hours=1)
+    recent = (await db.execute(
+        select(func.count()).select_from(QuantJob)
+        .where(QuantJob.kind == BROKER_CHECK_KIND, QuantJob.created_at >= since)
+    )).scalar_one()
+    if recent >= common.BROKER_CHECK_PER_HOUR:
+        raise common.too_many(common.BROKER_CHECK_RATE_LIMITED)
+    [(job, created)] = await _enqueue_all(db, user, [(BROKER_CHECK_KEY, {"symbols": symbols}, None)],
+                                          kind=BROKER_CHECK_KIND)
+    if created:
+        common.audit(db, user, "broker_check.requested", request, job_id=job.id, symbols=len(symbols))
+    await db.commit()
+    return job_out(job), created
 
 
 async def enqueue_holdout(db: AsyncSession, user, run_id, request: Optional[Request]) -> JobOut:

@@ -40,15 +40,17 @@ STOP_MODES = ("hold", "liquidate")
 # Who engaged the kill switch or paused a deployment. Only the owner releases.
 ACTORS = ("owner", "worker")
 
-JOB_KINDS = ("trading_cycle", "ingest", "backtest", "sensitivity_grid", "monitoring")
+JOB_KINDS = ("trading_cycle", "ingest", "backtest", "sensitivity_grid", "monitoring", "broker_check")
 JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 # Claimed by `priority DESC, created_at ASC` (R6): the trading cycle pre-empts
 # everything, sensitivity grids run last. Stored on the row so the claim is one
-# index scan; the worker and the API both stamp it from this map.
+# index scan; the worker and the API both stamp it from this map. A broker check
+# (R138), which a research user can queue, yields the one light slot to monitoring.
 JOB_PRIORITIES = {
     "trading_cycle": 100,
     "ingest": 80,
     "monitoring": 60,
+    "broker_check": 50,
     "backtest": 40,
     "sensitivity_grid": 20,
 }

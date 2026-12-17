@@ -530,7 +530,8 @@
   display: none;
 }
 
-.quant-derive {
+.quant-derive,
+.quant-broker-check {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

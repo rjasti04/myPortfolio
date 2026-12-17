@@ -39,7 +39,7 @@ from typing import Any, Optional
 logger = logging.getLogger("quant_worker")
 
 HEAVY_KINDS = frozenset({"backtest", "sensitivity_grid", "ingest", "trading_cycle"})
-LIGHT_KINDS = frozenset({"monitoring"})
+LIGHT_KINDS = frozenset({"monitoring", "broker_check"})
 RESEARCH_KINDS = frozenset({"backtest", "sensitivity_grid"})
 SAMPLE_SECONDS = 0.5
 # The largest outcome the parent reads from a child: a job's result is a small JSON summary, so
@@ -53,6 +53,7 @@ HANDLERS = {
     "sensitivity_grid": "server.quant_worker.handlers:sensitivity_grid",
     "trading_cycle": "server.quant_worker.handlers:trading_cycle",
     "monitoring": "server.quant_worker.handlers:monitoring",
+    "broker_check": "server.quant_worker.handlers:broker_check",
 }
 # What `jobs.error` says after the exception's type, for anything but a JobRejected or JobFailed.
 JOB_FAILED_DETAIL = "the job failed; the worker log has the detail"

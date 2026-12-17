@@ -49,6 +49,8 @@ export const MESSAGES = {
   ticker_validation_failed: "Some tickers were refused. Fix the issues listed and try again.",
   universe_drop_stale: "The refused tickers have changed since the preset was checked. Go back to the Universe step and check it again.",
   preset_not_refused: "That preset now passes as frozen. Go back to the Universe step and use the preset itself.",
+  broker_check_nothing_to_check: "None of these tickers is in the instrument reference, so there is nothing to ask the broker.",
+  broker_check_rate_limited: "The broker has been asked as often as an hour allows. Try again later.",
   preregistration_locked: "This version is already pre-registered. A pre-registration is written once and never replaced.",
   order_above_daily: "The per-order cap cannot be above the daily cap.",
   position_above_capital: "The position cap cannot be above the allocated capital.",
