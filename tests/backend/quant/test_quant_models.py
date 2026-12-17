@@ -30,6 +30,9 @@ PROVENANCE_REVISION = REPO / "server/alembic/versions/b1c2d3e4f5a7_quant_univers
 PROVENANCE_COLUMNS = {"deployment_versions": {"universe_provenance"}}
 # Follow-up 2026-12-16 (R138, the owner's D8): the broker_check job kind.
 BROKER_CHECK_REVISION = REPO / "server/alembic/versions/c4d5e6f7a8b0_quant_broker_check_job.py"
+# Follow-up 2026-12-16 (R141, the owner's D4): an activation override's written reason.
+REASON_REVISION = REPO / "server/alembic/versions/d5e6f7a8b9c1_quant_activation_reason.py"
+REASON_COLUMNS = {"deployments": {"activation_reason"}}
 
 # Intent §13, exactly.
 QUANT_TABLES = {
@@ -247,7 +250,7 @@ def test_the_revision_round_trips():
         if name == "create_table":
             columns = {item.name for item in args[1:] if isinstance(item, sa.Column)}
             later = (PR3_COLUMNS.get(args[0], set()) | ARMING_COLUMNS.get(args[0], set())
-                     | PROVENANCE_COLUMNS.get(args[0], set()))
+                     | PROVENANCE_COLUMNS.get(args[0], set()) | REASON_COLUMNS.get(args[0], set()))
             assert columns == set(models[args[0]].c.keys()) - later, args[0]
     names = [name for name, _, _ in calls]
     tables_in_order = [args[0] for name, args, _ in calls if name == "create_table"]
@@ -287,9 +290,10 @@ def test_the_revision_is_the_single_head():
     config = Config()
     config.set_main_option("script_location", str(REPO / "server/alembic"))
     script = ScriptDirectory.from_config(config)
-    # Quant's revisions are no longer the head: the superuser permissions
-    # revision (spec 2026-12-12) sits on top of them.
-    assert script.get_heads() == ["c4d5e6f7a8b0"]
+    # The first Quant revision is far from the head: the superuser permissions revision
+    # (spec 2026-12-12) and the follow-ups sit on it; the activation reason (R141) is last.
+    assert script.get_heads() == ["d5e6f7a8b9c1"]
+    assert script.get_revision("d5e6f7a8b9c1").down_revision == "c4d5e6f7a8b0"
     assert script.get_revision("c4d5e6f7a8b0").down_revision == "b1c2d3e4f5a7"
     assert script.get_revision("b1c2d3e4f5a7").down_revision == "a0b1c2d3e4f5"
     assert script.get_revision("a0b1c2d3e4f5").down_revision == "f9a0b1c2d3e4"
@@ -477,6 +481,27 @@ def test_the_broker_check_revision_round_trips():
         ("create_check_constraint", ("ck_quant_jobs_kind", "jobs", module._check(module.PREVIOUS_KINDS)),
          {"schema": "quant"}),
     ]
+
+
+def test_the_activation_reason_revision_round_trips():
+    """R141 (D4): one nullable column, as long as the model's, NULL on every existing row; the
+    worker's UPDATE grant is column-level and does not name it, so the reason is the API's."""
+    module = _revision_module(REASON_REVISION)
+    model = _tables(QUANT_SCHEMA)["deployments"]
+    assert model.c.activation_reason.nullable is True
+    assert model.c.activation_reason.type.length == 500
+    assert "activation_reason" not in qg.DEPLOYMENT_UPDATE_COLUMNS
+    calls = []
+    module.op = _Recorder(calls)
+    module.upgrade()
+    assert [name for name, _, _ in calls] == ["add_column"]
+    (_, (table, column), kwargs) = calls[0]
+    assert (table, column.name, column.nullable, column.type.length, kwargs) == (
+        "deployments", "activation_reason", True, 500, {"schema": "quant"})
+    assert column.server_default is None, "no reason is invented for an existing activation"
+    calls.clear()
+    module.downgrade()
+    assert calls == [("drop_column", ("deployments", "activation_reason"), {"schema": "quant"})]
 
 
 def test_the_provenance_revision_round_trips():

@@ -38,6 +38,7 @@ from server.auth.permissions import Permission
 from server.db.database import get_db
 from server.models.user import User
 from server.schemas.quant import (
+    ActivateIn,
     AlertAckIn,
     AlertOut,
     AlertsOut,
@@ -242,10 +243,11 @@ async def shadow_deployment(
 async def activate_deployment(
     deployment_id: UUID,
     request: Request,
+    data: Optional[ActivateIn] = Body(None),
     user: User = Depends(require_step_up("quant_activate", gate=require_admin)),
     db: AsyncSession = Depends(get_db),
 ):
-    return await deployments.activate(db, user, deployment_id, request)
+    return await deployments.activate(db, user, deployment_id, data or ActivateIn(), request)
 
 
 @router.post("/deployments/{deployment_id}/pause", response_model=DeploymentOut)

@@ -57,6 +57,9 @@ BROKER_CHECK_NOTHING = "broker_check_nothing_to_check"
 # every check spends the one paper account's rate budget, which the trading cycle needs.
 BROKER_CHECK_RATE_LIMITED = "broker_check_rate_limited"
 BROKER_CHECK_PER_HOUR = 6
+OVERRIDE_REASON_REQUIRED = "override_reason_required"
+# R141 (D4): the shortest written reason that activates a Rejected version.
+OVERRIDE_REASON_MIN = 20
 # R137: `universe_provenance.source` of a list derived from a preset without its refused tickers.
 DERIVED_SOURCE = "preset_without_refused_tickers"
 
@@ -96,7 +99,9 @@ def pydantic_errors(exc, prefix: tuple = ()) -> list[dict[str, Any]]:
 
 
 def audit(db: AsyncSession, user, action: str, request: Optional[Request] = None, **ids: Any) -> None:
-    """One `audit_events` row, `quant.<action>`, carrying ids and kinds only. The caller commits."""
+    """One `audit_events` row, `quant.<action>`, carrying ids and kinds only - and the one text
+    an action is recorded for, an activation override's written reason (R141, D4: the owner's
+    own justification, at most 500 characters). The caller commits."""
     details = {key: (str(value) if value is not None and not isinstance(value, (bool, int)) else value)
                for key, value in ids.items()}
     write_audit(db, user.id, f"quant.{action}", request, details or None)

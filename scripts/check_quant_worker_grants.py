@@ -15,9 +15,9 @@ against it, positively and negatively:
   covers every column). `public` and `hunter` are held to "nothing at all";
 - no sequence privilege in any of the three schemas (no Quant key is serial);
 - no default privileges name the role, so a new table stays invisible;
-- the activation label and its run (`deployments.activation_label`,
-  `activation_backtest_run_id`, PR 3 contract A3) are not the worker's to
-  update;
+- the activation label, its run and its override reason
+  (`deployments.activation_label`, `activation_backtest_run_id`, PR 3
+  contract A3; `activation_reason`, R141) are not the worker's to update;
 - the role is no superuser, has no memberships, and every guard and integrity
   trigger exists, is enabled, is BEFORE ... FOR EACH ROW on exactly its
   events, is not SECURITY DEFINER, pins `search_path = pg_catalog, pg_temp`
@@ -79,7 +79,7 @@ OWNER_ONLY_COLUMNS = {
 }
 # The API's own columns on `deployments` (PR 3 contract A3): never in the
 # worker's UPDATE. Held to the matrix by tests/backend/quant/test_quant_grants.py.
-API_ONLY_DEPLOYMENT_COLUMNS = ("activation_label", "activation_backtest_run_id")
+API_ONLY_DEPLOYMENT_COLUMNS = ("activation_label", "activation_backtest_run_id", "activation_reason")
 DENIED = "42501"
 # The `pg_trigger.tgtype` event bits read back for each guard (4, 8, 16, 32).
 TRIGGER_EVENTS = ("INSERT", "DELETE", "UPDATE", "TRUNCATE")

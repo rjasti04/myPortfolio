@@ -660,7 +660,11 @@ async def test_activation_gate(async_client, monkeypatch, case):
     d = await _activation_world(ctx, case)
     detail = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
     assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
-    response = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", headers=ctx.headers)
+    # R141 (the owner's D4): a Rejected verdict still activates - it is the label, not a gate - but
+    # only with a written reason (`test_quant_routes.py::test_activating_a_rejected_version_needs_a_reason`).
+    reason = "Paper-only check of the execution path; the rejection is understood."
+    body = {"override_reason": reason} if case == "success_rejected_label" else None
+    response = await async_client.post(f"{BASE}/deployments/{d['id']}/activate", json=body, headers=ctx.headers)
     if case.startswith("success"):
         assert detail["readiness"]["activate"] == []
         assert response.status_code == 200, response.text
@@ -669,9 +673,11 @@ async def test_activation_gate(async_client, monkeypatch, case):
         assert (out["status"], out["mode"], out["active_version"]) == ("paper", "paper", 1)
         assert out["activation_label"] == label and out["activation_backtest_run_id"] == str(d["run_id"])
         assert out["activated_at"] is not None and out["paused_at"] is None
+        assert out["activation_reason"] == (reason if body else None)
         async with db_session() as db:
             row = await db.get(QuantDeployment, uuid.UUID(d["id"]))
         assert (row.activation_label, row.activation_backtest_run_id) == (label, d["run_id"])
+        assert row.activation_reason == (reason if body else None)
         return
     assert detail["readiness"]["activate"][0] == case, detail["readiness"]
     assert response.status_code == 409, response.text

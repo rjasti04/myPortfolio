@@ -28,6 +28,7 @@ import {
   familyHoldoutNotice,
   failure,
   field,
+  flagInvalid,
   fmtMoney,
   fmtNum,
   fmtPct,
@@ -48,6 +49,7 @@ import {
   stageBadge,
   stateVerdictBadge,
   swapKeepingFocus,
+  textarea,
   verdictBadge,
 } from "./dom.js";
 
@@ -179,6 +181,10 @@ export function createDeployments(panel, ctx) {
         list.id = `quant-detail-ready-${key}`;
         body.appendChild(list);
       }
+      // R141 (D4): not a blocker - a Rejected verdict still activates, with a written reason.
+      if (key === "activate" && dep.activation_override_required) {
+        body.appendChild(message("Its backtest's verdict is Rejected: activating needs a written reason (Lifecycle, below).", "warn"));
+      }
     }
     return node;
   }
@@ -254,7 +260,37 @@ export function createDeployments(panel, ctx) {
       return node;
     }
     const activate = button("Activate on paper", { variant: "primary", iconName: "paper-plane", note: "Needs re-authentication" });
-    activate.addEventListener("click", () => act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` }));
+    // R141 (the owner's D4): a version whose run is Rejected activates only with a written reason,
+    // 20 to 500 characters, kept beside the verdict and in the audit log. The server holds the
+    // same rule; checking here first saves spending the step-up on a refusal.
+    const override =
+      dep.activation_override_required && !(dep.readiness?.activate || []).length
+        ? textarea({ name: "override_reason", rows: 3, maxLength: 500, autocomplete: "off" })
+        : null;
+    activate.addEventListener("click", () => {
+      if (!override) {
+        act(activate, { path: "activate", step: true, done: `${dep.name} is active on paper.` });
+        return;
+      }
+      const reason = override.value.trim();
+      if (reason.length < 20) {
+        flagInvalid(override, slot, "Write at least 20 characters on why this Rejected version should run on paper.");
+        return;
+      }
+      override.removeAttribute("aria-invalid");
+      act(activate, {
+        path: "activate",
+        step: true,
+        json: { override_reason: reason },
+        confirm: {
+          title: `Activate ${dep.name} although it was Rejected?`,
+          body: "Its backtest's validation verdict is Rejected. It will trade on paper, labelled Rejected at activation, with your reason recorded beside the verdict and in the audit log.",
+          confirmLabel: "Activate on paper",
+          destructive: false,
+        },
+        done: `${dep.name} is active on paper; its override reason is recorded.`,
+      });
+    });
     // Enabled only when nothing blocks it (amendment A11): `/activate` spends
     // the step-up grant before its readiness checks. A blocked button points
     // at the Readiness card's sentences; every showDetail() re-evaluates.
@@ -266,6 +302,13 @@ export function createDeployments(panel, ctx) {
         btn.disabled = true;
         btn.setAttribute("aria-describedby", `quant-detail-ready-${key}`);
       }
+    }
+    if (override) {
+      body.appendChild(
+        field("Why activate a Rejected version?", override, {
+          hint: "Required, 20 to 500 characters. Kept beside the Rejected verdict and in the audit log; it does not change the verdict.",
+        })
+      );
     }
     row.append(shadow, activate);
     body.appendChild(row);
@@ -355,6 +398,10 @@ export function createDeployments(panel, ctx) {
         ["Mode", humanize(dep.mode)],
         ["Universe", dep.universe_kind === "preset" ? `Preset ${dep.universe_preset}` : "Custom list"],
         ["Activated", dep.activated_at ? formatDate(dep.activated_at) : "Never"],
+        // R141 (D4): a Rejected activation names its override, or says an older one recorded none.
+        ...(dep.activation_label === "rejected"
+          ? [["At activation", dep.activation_reason ? `Rejected - override: ${dep.activation_reason}` : "Rejected - no override reason recorded"]]
+          : []),
         ["Paused", dep.paused_at ? `${formatDate(dep.paused_at)} by ${humanize(dep.paused_by)}${dep.pause_reason ? `: ${dep.pause_reason}` : ""}` : "No"],
       ])
     );

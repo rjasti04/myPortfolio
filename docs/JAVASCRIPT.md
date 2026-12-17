@@ -3610,7 +3610,7 @@ spends its grant before its readiness checks (Shadow likewise on
 draft at its first unfinished step (Deployments' "Continue"). State lives in
 the closure only.
 
-### `deployments.js` (493 lines)
+### `deployments.js` (540 lines)
 
 The Deployments tab: the list (`GET /quant/deployments`) and one deployment's
 detail (`GET /quant/deployments/{id}`) - the current version's parameters

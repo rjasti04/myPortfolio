@@ -1316,4 +1316,66 @@ describe('Quant console fixes: a report names its data, and a family names its s
     await settle();
     assert.match($('quant-panel-deployments').querySelector('.quant-source-holdout').textContent, /by Multi <i>B<\/i> \(version 3\)/);
   });
+
+  it('asks for a written reason before activating a Rejected version, and shows it after (D4)', async () => {
+    admitAdmin();
+    const ready = { shadow: [], activate: [] };
+    const reason = 'Paper-only check of the execution path; the grid rejection is understood.';
+    route('GET /api/quant/deployments', ok({ deployments: [LIST_ROW] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ readiness: ready, activation_override_required: true })));
+    route(`POST /api/quant/deployments/${ID}/activate`, ok(DEPLOYMENT({
+      status: 'paper', stage: 'paper', readiness: { shadow: ['invalid_status'], activate: ['invalid_status'] },
+      activated_at: NOW, activation_label: 'rejected', activation_reason: `${reason} <img src=x onerror=alert(1)>`,
+    })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const detail = $('quant-panel-deployments');
+    assert.match(detail.textContent, /Its backtest's verdict is Rejected: activating needs a written reason/);
+    const box = detail.querySelector('textarea[name="override_reason"]');
+    assert.ok(box, 'the reason is asked for on the Lifecycle card');
+    assert.equal(box.maxLength, 500);
+    assert.match(document.getElementById(box.getAttribute('aria-describedby')).textContent, /Required, 20 to 500 characters/);
+
+    // Too short: refused here, before any step-up is spent.
+    type(box, '  too short  ');
+    click(byText(detail, 'button', 'Activate on paper'));
+    await settle();
+    assert.equal(find('POST', `/api/quant/deployments/${ID}/activate`).length, 0);
+    assert.equal(box.getAttribute('aria-invalid'), 'true');
+    assert.match(detail.querySelector('.quant-msg-slot').textContent, /Write at least 20 characters/);
+
+    type(box, `  ${reason}  `);
+    click(byText(detail, 'button', 'Activate on paper'));
+    await settle();
+    const dialog = document.querySelector('.confirm-modal');
+    assert.match(dialog.textContent, /although it was Rejected/);
+    click(dialog.querySelector('.confirm-modal-confirm'));
+    await settle(40);
+    assert.deepEqual(bodyOf(find('POST', `/api/quant/deployments/${ID}/activate`)[0]), { override_reason: reason });
+    const fact = byText(detail, '.quant-fact', 'At activation');
+    assert.match(fact.textContent, /Rejected - override: Paper-only check/);
+    assert.equal(fact.querySelector('img'), null, 'a reason is text, never markup');
+  });
+
+  it('needs no reason for any other verdict, and says when an older Rejected activation recorded none', async () => {
+    admitAdmin();
+    route('GET /api/quant/deployments', ok({ deployments: [LIST_ROW] }));
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ readiness: { shadow: [], activate: [] } })));
+    route(`POST /api/quant/deployments/${ID}/activate`, ok(DEPLOYMENT({ status: 'paper', stage: 'paper', activation_label: 'validated' })));
+    await main.initQuantPage();
+    main.ctx.openDeployment(ID);
+    await settle();
+    const detail = $('quant-panel-deployments');
+    assert.equal(detail.querySelector('textarea[name="override_reason"]'), null);
+    click(byText(detail, 'button', 'Activate on paper'));
+    await settle(40);
+    assert.equal(bodyOf(find('POST', `/api/quant/deployments/${ID}/activate`)[0]), undefined, 'no body, as before');
+    assert.equal(byText(detail, '.quant-fact', 'At activation'), undefined, 'only a Rejected activation names an override');
+
+    route(`GET /api/quant/deployments/${ID}`, ok(DEPLOYMENT({ activated_at: NOW, activation_label: 'rejected', activation_reason: null })));
+    main.ctx.openDeployment(ID);
+    await settle();
+    assert.match(byText(detail, '.quant-fact', 'At activation').textContent, /Rejected - no override reason recorded/);
+  });
 });

@@ -69,6 +69,9 @@ class QuantDeployment(TimestampMixin, Base):
     # The validation verdict of the run the last paper activation rested on (R49,
     # PR 3 contract A3): shown, not gated. The owner's - not in the worker's grant.
     activation_label = Column(String(12), nullable=True)
+    # R141 (the owner's D4): the written reason an activation on a `rejected` run needs, 20 to
+    # 500 characters; NULL for every activation that needed none. Like the label, the owner's.
+    activation_reason = Column(String(500), nullable=True)
     # backtest_runs -> deployment_versions -> deployments closes a cycle, so,
     # like `fk_quant_deployments_active_version`, it is added by ALTER after
     # both tables exist (`use_alter`): `create_all` and `drop_all` can order them.

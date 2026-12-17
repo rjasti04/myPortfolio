@@ -53,6 +53,7 @@ from server.quant_worker.catalog import preregistration as prereg
 from server.quant_worker.catalog import registry
 from server.quant_worker.data.calendar import MARKET_TZ
 from server.schemas.quant import (
+    ActivateIn,
     DeploymentCreate,
     DeploymentOut,
     DeploymentPatch,
@@ -368,7 +369,7 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
     d = await fresh_deployment(db, deployment_id)
     version = await fresh_current(db, deployment_id)
     spec = registry.spec(d.template)
-    ready, _ = await readiness(db, d, version)
+    ready, run = await readiness(db, d, version)
     return DeploymentOut(
         id=d.id, name=d.name, template=d.template, template_label=spec.label, family=spec.family,
         status=d.status, stage=await stage_of(db, d, version), mode=d.mode, universe_kind=d.universe_kind,
@@ -379,6 +380,7 @@ async def deployment_out(db: AsyncSession, deployment_id, warnings: Optional[lis
         budget=limits.budget_out(await limits._get(db, QuantRiskBudget, d.id)),
         paused_at=d.paused_at, paused_by=d.paused_by, pause_reason=d.pause_reason, activated_at=d.activated_at,
         activation_label=d.activation_label, activation_backtest_run_id=d.activation_backtest_run_id,
+        activation_reason=d.activation_reason, activation_override_required=_override_required(run),
         stopped_at=d.stopped_at, stop_mode=d.stop_mode, latest_backtest=await research.latest_run(db, version),
         holdout=research.holdout_out(await research.holdout_for(db, version.id)),
         family_holdout=await research.family_holdout(db, d, version),
@@ -584,9 +586,27 @@ async def shadow(db: AsyncSession, user, deployment_id, request: Optional[Reques
     return await deployment_out(db, d.id)
 
 
-async def activate(db: AsyncSession, user, deployment_id, request: Optional[Request]) -> DeploymentOut:
+def _override_required(run) -> bool:
+    """R141 (the owner's D4): activating on a Rejected run needs a written reason."""
+    return run is not None and run.verdict == "rejected"
+
+
+def _override_reason(run, data: ActivateIn) -> Optional[str]:
+    """The reason to store: None when the run is not Rejected (a reason sent anyway is not
+    kept); else the trimmed text, or 422 `override_reason_required` under 20 characters."""
+    if not _override_required(run):
+        return None
+    reason = (data.override_reason or "").strip()
+    if len(reason) < common.OVERRIDE_REASON_MIN:
+        raise unprocessable(common.OVERRIDE_REASON_REQUIRED)
+    return reason
+
+
+async def activate(db: AsyncSession, user, deployment_id, data: ActivateIn,
+                   request: Optional[Request]) -> DeploymentOut:
     """Paper activation (R49). The route has already spent the step-up (A7: the one route whose
-    step-up is the dependency form). The verdict is stored as the label, not gated (§8).
+    step-up is the dependency form). The verdict is stored as the label, not gated (§8) - except
+    that a `rejected` one needs a written reason, kept with the label and in the audit (R141, D4).
 
     The global-limits row is locked first: two activations at once would otherwise both pass
     the capital and active-count checks, each blind to the other. Capital raises and global
@@ -597,15 +617,18 @@ async def activate(db: AsyncSession, user, deployment_id, request: Optional[Requ
     ready, run = await readiness(db, d, version)
     if ready.activate:
         raise conflict(ready.activate[0])
+    reason = _override_reason(run, data)
     now = utcnow()
     d.status, d.mode, d.active_version, d.activated_at = "paper", "paper", version.version, now
     d.activation_label, d.activation_backtest_run_id = run.verdict, run.id
+    d.activation_reason = reason
     _clear_pause(d)
     # The New York session date, as the worker's ramp check reads it (R86).
     _merge_state(d, "ramp", policy.ramp_initial(datetime.now(MARKET_TZ).date()), only_if_absent=True)
     d.updated_at = now
+    extra = {"override_reason": reason} if reason is not None else {}
     common.audit(db, user, "deployment.activated", request, deployment_id=d.id, version_id=version.id,
-                 backtest_run_id=run.id)
+                 backtest_run_id=run.id, verdict=run.verdict, override=reason is not None, **extra)
     await db.commit()
     return await deployment_out(db, d.id)
 

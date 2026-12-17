@@ -503,6 +503,10 @@ class DeploymentOut(BaseModel):
     activated_at: Optional[datetime]
     activation_label: Optional[Verdict]
     activation_backtest_run_id: Optional[UUID]
+    # R141 (D4): the override's written reason, when the run activation rested on was Rejected.
+    activation_reason: Optional[str] = None
+    # Activating now rests on a Rejected run, so `/activate` needs `override_reason`.
+    activation_override_required: bool = False
     stopped_at: Optional[datetime]
     stop_mode: Optional[Literal["hold", "liquidate"]]
     latest_backtest: Optional[BacktestSummary]  # the current version's newest run
@@ -546,6 +550,12 @@ class DeploymentsOut(BaseModel):
 
 class PauseIn(_In):
     reason: Optional[Reason] = None
+
+
+class ActivateIn(_In):
+    # R141 (D4): required - 20 to 500 characters once trimmed - when the run activation rests
+    # on is `rejected`; ignored, and not stored, otherwise.
+    override_reason: Optional[Reason] = None
 
 
 class StopIn(_In):

@@ -377,6 +377,68 @@ async def test_a_grant_is_spendable_from_either_page(async_client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_activating_a_rejected_version_needs_a_reason(async_client, monkeypatch):
+    """R141 (the owner's D4): a version whose run is Rejected activates only with a written reason
+    of 20 to 500 characters, on top of the step-up it always spent; the reason is kept beside the
+    label and in the audit event. Any other verdict activates as before, and a reason sent with
+    it is not kept. Nothing about the verdict, the gates or readiness changes."""
+    from server.models.audit_event import AuditEvent
+
+    ctx = await setup(async_client, monkeypatch)
+    d = await ready(ctx, verdict="rejected")
+    url = f"{BASE}/deployments/{d['id']}/activate"
+    out = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert out["activation_override_required"] is True and out["activation_reason"] is None
+    assert out["readiness"]["activate"] == [], "a Rejected verdict still blocks nothing; it needs a reason"
+
+    for body in (None, {}, {"override_reason": "  Nineteen chars...  "}, {"override_reason": " " * 40}):
+        assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+        refused = await async_client.post(url, json=body, headers=ctx.headers)
+        assert refused.status_code == 422, (body, refused.text)
+        assert refused.json()["detail"] == "override_reason_required", body
+    for body in ({"override_reason": "x" * 501}, {"override_reason": "A" * 30, "verdict": "validated"}):
+        assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+        assert (await async_client.post(url, json=body, headers=ctx.headers)).status_code == 422, body
+    unchanged = (await async_client.get(f"{BASE}/deployments/{d['id']}", headers=ctx.headers)).json()
+    assert (unchanged["status"], unchanged["activation_label"], unchanged["activation_reason"]) == ("draft", None, None)
+
+    reason = "Paper-only check of the execution path; the grid rejection is understood."
+    no_grant = await async_client.post(url, json={"override_reason": reason}, headers=ctx.headers)
+    assert no_grant.status_code == 403 and no_grant.json()["detail"] == STEP_UP, "the reason never replaces the step-up"
+
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    activated = await async_client.post(url, json={"override_reason": f"  {reason}  "}, headers=ctx.headers)
+    assert activated.status_code == 200, activated.text
+    body = activated.json()
+    assert (body["status"], body["activation_label"], body["activation_reason"]) == ("paper", "rejected", reason)
+    assert body["activation_backtest_run_id"] == str(d["run_id"])
+
+    # A Validated version needs none, and a reason sent anyway is not stored.
+    other = await ready(ctx, "Validated one", verdict="validated")
+    detail = (await async_client.get(f"{BASE}/deployments/{other['id']}", headers=ctx.headers)).json()
+    assert detail["activation_override_required"] is False
+    assert (await quant_step_up(async_client, ctx.admin)).status_code == 200
+    plain = await async_client.post(f"{BASE}/deployments/{other['id']}/activate", json={"override_reason": reason},
+                                    headers=ctx.headers)
+    assert plain.status_code == 200, plain.text
+    assert (plain.json()["activation_label"], plain.json()["activation_reason"]) == ("validated", None)
+
+    async with db_session() as db:
+        events = (await db.execute(
+            select(AuditEvent).where(AuditEvent.event_type == "quant.deployment.activated").order_by(AuditEvent.created_at)
+        )).scalars().all()
+    mine = [e.details for e in events if e.details["deployment_id"] in (d["id"], other["id"])]
+    by_deployment = {e["deployment_id"]: e for e in mine}
+    assert len(mine) == 2, "one event per activation; a refused one writes none"
+    assert by_deployment[d["id"]]["override"] is True
+    assert by_deployment[d["id"]]["override_reason"] == reason
+    assert by_deployment[d["id"]]["verdict"] == "rejected"
+    assert by_deployment[other["id"]]["override"] is False
+    assert "override_reason" not in by_deployment[other["id"]]
+    assert by_deployment[other["id"]]["verdict"] == "validated"
+
+
+@pytest.mark.asyncio
 async def test_quant_step_up_audits_under_its_own_name(async_client, monkeypatch):
     from server.models.audit_event import AuditEvent
 
